@@ -80,7 +80,9 @@ _SVG_SPEC = (
         "check the project before re-running."
     ),
 )
-_ALLOWED_HOSTS = ("flow-content.google", ".google", "flow.google.com")
+_CDN_HOST = "flow-content.google"
+_JPEG_MIME = "image/jpeg"
+_ALLOWED_HOSTS = (_CDN_HOST, ".google", "flow.google.com")
 _ENTITLEMENT_CODES = frozenset({7, 11})
 _PAID_PLAN_HINT = (
     "Flow's Nano Banana 3 layer/SVG tools require a paid Google AI plan (Pro/Ultra) "
@@ -102,7 +104,7 @@ def _validate_cdn_url(url: str) -> str:
     ):
         raise WireFormatError(
             detail=f"Refusing non-Google layer download URL host: {host!r}",
-            route="flow-content.google",
+            route=_CDN_HOST,
             charged="no",
         )
     return url
@@ -154,7 +156,7 @@ def parse_b7qelb_reply(
         wf_id = _str(_at(row, 2))
         if not media_id or not wf_id:
             continue
-        mime = _str(_at(row, 6, 0, 18)) or ("image/jpeg" if idx == 0 else "image/png")
+        mime = _str(_at(row, 6, 0, 18)) or (_JPEG_MIME if idx == 0 else "image/png")
         dims_list = _as_list(_at(row, 6, 2))
         dims = (
             (dims_list[0], dims_list[1])
@@ -230,7 +232,7 @@ def parse_ny6mhc_reply(text: str, *, project_id: str) -> LayeredSvgResult:
         if not url or not mid:
             continue
         mime = _str(_at(row, 1)) or "image/png"
-        ext = "jpg" if mime == "image/jpeg" else "png"
+        ext = "jpg" if mime == _JPEG_MIME else "png"
         raw_name = _str(_at(row, 0)) or f"layer_{idx:02d}.{ext}"
         assets.append(
             SvgLayerAsset(
@@ -275,7 +277,7 @@ async def _fetch_layer_bytes(
     if img_resp.status_code != 200:
         raise WireFormatError(
             detail=f"layer download failed with HTTP {img_resp.status_code}",
-            route="flow-content.google",
+            route=_CDN_HOST,
             charged="no",
         )
     return layer, img_resp.content
@@ -291,13 +293,14 @@ async def save_decomposed_layers(
     saved_layers: list[DecomposedLayer] = []
     for layer, raw in fetched:
         ext = extension_from_magic(raw[:16]) or (
-            ".jpg" if layer.mime_type == "image/jpeg" else ".png"
+            ".jpg" if layer.mime_type == _JPEG_MIME else ".png"
         )
         role = "background" if layer.index == 0 else f"fg{layer.index}"
         dest = out_dir / f"layer_{layer.index:02d}_{role}{ext}"
         await asyncio.to_thread(dest.write_bytes, raw)
         saved_layers.append(replace(layer, path=dest))
-    return replace(parsed, layers=tuple(saved_layers))
+    saved: DecomposeLayersResult = replace(parsed, layers=tuple(saved_layers))
+    return saved
 
 
 def _unique_layer_filename(raw_name: str, idx: int, ext: str, used: set[str]) -> str:
@@ -327,7 +330,7 @@ async def save_svg_layers(
     used_names: set[str] = set()
     saved_assets: list[SvgLayerAsset] = []
     for idx, (asset, raw) in enumerate(downloaded):
-        ext = "jpg" if asset.mime_type == "image/jpeg" else "png"
+        ext = "jpg" if asset.mime_type == _JPEG_MIME else "png"
         safe_name = _unique_layer_filename(asset.filename, idx, ext, used_names)
         embed_map[asset.filename] = (asset.mime_type, raw)
         embed_map[safe_name] = (asset.mime_type, raw)
@@ -349,13 +352,14 @@ async def save_svg_layers(
     stem = sanitize_layer_filename(raw_stem, "layered")[:12]
     svg_path = out_dir / f"{stem}_layered.svg"
     await asyncio.to_thread(svg_path.write_text, svg_text, encoding="utf-8")
-    return replace(
+    written: LayeredSvgResult = replace(
         parsed,
         svg_code=svg_text,
         svg_path=svg_path,
         embedded=embed,
         layers=tuple(saved_assets),
     )
+    return written
 
 
 def _direct_ended_error(ended: DirectAttemptEnded, *, action_label: str) -> GFlowError | None:
@@ -440,7 +444,7 @@ async def _download_svg_asset(
     if resp.status_code != 200:
         raise WireFormatError(
             detail=f"SVG layer download failed with HTTP {resp.status_code}",
-            route="flow-content.google",
+            route=_CDN_HOST,
             charged="no",
         )
     return asset, resp.content

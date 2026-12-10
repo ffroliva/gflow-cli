@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -35,6 +34,10 @@ from gflow_cli.api.image_layers import (
     MAX_SVG_IMAGE_INPUTS,
     DecomposeLayersResult,
     LayeredSvgResult,
+    default_run_dir,
+    input_stem,
+    layers_payload,
+    svg_payload,
     validate_svg_image_count,
 )
 from gflow_cli.api.video import is_media_uuid
@@ -68,12 +71,6 @@ def _layer_visibility(settings: Settings, project_id: str | None) -> BrowserVisi
     if project_id is None:
         return client_visibility(settings)
     return client_visibility(settings, (Route.DIRECT,))
-
-
-def _default_run_dir(settings: Settings, kind: str, label: str) -> Path:
-    stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in label)[:32].strip("_") or kind
-    return settings.output_dir / kind / f"{stamp}_{safe}"
 
 
 @spends_credits(True)
@@ -246,8 +243,9 @@ async def _run_layers(  # noqa: PLR0913
     as_json: bool,
 ) -> None:
     settings = get_settings()
-    stem = source.stem if isinstance(source, Path) else source[:8]
-    target_dir = out_dir or _default_run_dir(settings, "layers", stem)
+    target_dir = out_dir or default_run_dir(
+        settings.output_dir, "layers", input_stem(source, "layers")
+    )
     async with FlowApiClient(
         profile_dir=profile_dir,
         visibility=_layer_visibility(settings, project_id),
@@ -278,12 +276,9 @@ async def _run_svg(  # noqa: PLR0913
     as_json: bool,
 ) -> None:
     settings = get_settings()
-    stem = (
-        base_image.stem
-        if isinstance(base_image, Path)
-        else (base_image[:8] if isinstance(base_image, str) else "svg")
+    target_dir = out_dir or default_run_dir(
+        settings.output_dir, "svg", input_stem(base_image, "svg")
     )
-    target_dir = out_dir or _default_run_dir(settings, "svg", stem)
     async with FlowApiClient(
         profile_dir=profile_dir,
         visibility=_layer_visibility(settings, project_id),
@@ -312,28 +307,7 @@ def _emit_layers_result(
 ) -> None:
     warnings = project.title_warnings()
     if as_json:
-        json_output.emit(
-            {
-                "status": "ok",
-                "project_id": result.project_id,
-                "source_media_id": result.source_media_id,
-                "workflow_id": result.workflow_id,
-                "collection_id": result.collection_id,
-                "out_dir": str(out_dir),
-                "layers": [
-                    {
-                        "index": layer.index,
-                        "media_id": layer.media_id,
-                        "workflow_id": layer.workflow_id,
-                        "mime_type": layer.mime_type,
-                        "dimensions": list(layer.dimensions) if layer.dimensions else None,
-                        "path": str(layer.path) if layer.path else None,
-                    }
-                    for layer in result.layers
-                ],
-                **({"warnings": warnings} if warnings else {}),
-            }
-        )
+        json_output.emit(layers_payload(result, out_dir, warnings))
         return
     table = Table(title="Decomposed Image Layers")
     table.add_column("index", justify="right")
@@ -359,28 +333,7 @@ def _emit_svg_result(
 ) -> None:
     warnings = project.title_warnings()
     if as_json:
-        json_output.emit(
-            {
-                "status": "ok",
-                "project_id": result.project_id,
-                "media_id": result.media_id,
-                "workflow_id": result.workflow_id,
-                "collection_id": result.collection_id,
-                "svg_path": str(result.svg_path) if result.svg_path else None,
-                "embedded": result.embedded,
-                "out_dir": str(out_dir),
-                "layers": [
-                    {
-                        "filename": asset.filename,
-                        "media_id": asset.media_id,
-                        "mime_type": asset.mime_type,
-                        "path": str(asset.path) if asset.path else None,
-                    }
-                    for asset in result.layers
-                ],
-                **({"warnings": warnings} if warnings else {}),
-            }
-        )
+        json_output.emit(svg_payload(result, out_dir, warnings))
         return
     svg_label = safe_path_text(result.svg_path) if result.svg_path else "-"
     console.print(f"[bold green]Layered SVG:[/bold green] {svg_label}")

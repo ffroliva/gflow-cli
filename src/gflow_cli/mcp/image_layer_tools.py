@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import click
 import structlog
@@ -16,8 +16,10 @@ from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import Aspect
 from gflow_cli.api.image_layers import (
     MAX_SVG_IMAGE_INPUTS,
-    DecomposeLayersResult,
-    LayeredSvgResult,
+    default_run_dir,
+    input_stem,
+    layers_payload,
+    svg_payload,
     validate_svg_image_count,
 )
 from gflow_cli.api.video import is_media_uuid
@@ -30,6 +32,7 @@ from gflow_cli.worker.daemon import with_browser_visibility
 
 log = structlog.get_logger(__name__)
 
+_T = TypeVar("_T")
 _AspectParam = Literal["1:1", "9:16", "16:9", "3:4", "4:3"] | None
 _SvgToolInputs = tuple[Path | str | None, tuple[Path | str, ...], Aspect | None]
 
@@ -58,9 +61,7 @@ def _confine_out_dir(
         return None, common._bad_param("Invalid out_dir", str(exc))  # pyright: ignore[reportPrivateUsage]
     if raw_dir is not None:
         return root, None
-    stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)[:32].strip("_") or kind
-    return root / kind / f"{stamp}_{safe}", None
+    return default_run_dir(root, kind, stem), None
 
 
 def _default_mcp_project(
@@ -76,66 +77,6 @@ def _default_mcp_project(
         return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Default Project Belongs To Another Profile", exc.message
         )
-
-
-def _format_layers_envelope(
-    result: DecomposeLayersResult,
-    out_dir: Path,
-    *,
-    warnings: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "status": "ok",
-        "project_id": result.project_id,
-        "source_media_id": result.source_media_id,
-        "workflow_id": result.workflow_id,
-        "collection_id": result.collection_id,
-        "out_dir": str(out_dir),
-        "layers": [
-            {
-                "index": layer.index,
-                "media_id": layer.media_id,
-                "workflow_id": layer.workflow_id,
-                "mime_type": layer.mime_type,
-                "dimensions": list(layer.dimensions) if layer.dimensions else None,
-                "path": str(layer.path) if layer.path else None,
-            }
-            for layer in result.layers
-        ],
-    }
-    if warnings:
-        payload["warnings"] = warnings
-    return payload
-
-
-def _format_svg_envelope(
-    result: LayeredSvgResult,
-    out_dir: Path,
-    *,
-    warnings: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "status": "ok",
-        "project_id": result.project_id,
-        "media_id": result.media_id,
-        "workflow_id": result.workflow_id,
-        "collection_id": result.collection_id,
-        "svg_path": str(result.svg_path) if result.svg_path else None,
-        "embedded": result.embedded,
-        "out_dir": str(out_dir),
-        "layers": [
-            {
-                "filename": asset.filename,
-                "media_id": asset.media_id,
-                "mime_type": asset.mime_type,
-                "path": str(asset.path) if asset.path else None,
-            }
-            for asset in result.layers
-        ],
-    }
-    if warnings:
-        payload["warnings"] = warnings
-    return payload
 
 
 def _validate_svg_tool_args(
@@ -167,6 +108,48 @@ def _validate_svg_tool_args(
     return (base_img, tuple(ref_list), aspect_enum), None
 
 
+async def _run_on_flow(  # noqa: PLR0913
+    *,
+    tool: str,
+    profile: str,
+    project: str | None,
+    visibility: str | None,
+    title: str,
+    op: Callable[[FlowApiClient, str], Awaitable[_T]],
+) -> tuple[_T, ProjectInfo] | dict[str, Any]:
+    """Resolve the profile and project, take a rate-limit token and the profile lock, run *op*."""
+    resolved_profile = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
+    if isinstance(resolved_profile, dict):
+        return resolved_profile
+    resolved_project, proj_pin_err = _default_mcp_project(project, resolved_profile)
+    if proj_pin_err is not None:
+        return proj_pin_err
+    settings = with_browser_visibility(get_settings(), common._visibility_setting(visibility))  # pyright: ignore[reportPrivateUsage]
+    client_vis = (
+        client_visibility(settings)
+        if resolved_project is None
+        else client_visibility(settings, (Route.DIRECT,))
+    )
+    if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        log.warning("mcp.tool.rate_limited", tool=tool)
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
+    async with (
+        common._profile_lock(resolved_profile),  # pyright: ignore[reportPrivateUsage]
+        FlowApiClient(
+            profile_dir=settings.profile_subdir(resolved_profile),
+            visibility=client_vis,
+            out_dir=settings.output_dir,
+            settings=settings,
+        ) as client,
+    ):
+        proj = (
+            ProjectInfo(project_id=resolved_project, title=title)
+            if resolved_project is not None
+            else await client.create_project(title=title)
+        )
+        return await op(client, proj.project_id), proj
+
+
 @server.tool(
     name="gflow_decompose_image_layers",
     description=(
@@ -196,50 +179,25 @@ async def gflow_decompose_image_layers(  # noqa: PLR0913
     if src_err is not None or resolved_src is None:
         assert src_err is not None
         return src_err
-    stem = resolved_src.stem if isinstance(resolved_src, Path) else resolved_src[:8]
-    target_dir, dir_err = _confine_out_dir(out_dir, "layers", stem)
+    target_dir, dir_err = _confine_out_dir(out_dir, "layers", input_stem(resolved_src, "layers"))
     if dir_err is not None or target_dir is None:
         assert dir_err is not None
         return dir_err
-    resolved_profile = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
-    if isinstance(resolved_profile, dict):
-        return resolved_profile
-
-    resolved_project, proj_pin_err = _default_mcp_project(project, resolved_profile)
-    if proj_pin_err is not None:
-        return proj_pin_err
-    settings = with_browser_visibility(get_settings(), common._visibility_setting(vis))  # pyright: ignore[reportPrivateUsage]
-    profile_dir = settings.profile_subdir(resolved_profile)
-    client_vis = (
-        client_visibility(settings)
-        if resolved_project is None
-        else client_visibility(settings, (Route.DIRECT,))
-    )
     clean_prompt = prompt.strip() if isinstance(prompt, str) and prompt.strip() else None
-
-    if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
-        log.warning("mcp.tool.rate_limited", tool="gflow_decompose_image_layers")
-        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
-
-    async with common._profile_lock(resolved_profile):  # pyright: ignore[reportPrivateUsage]
-        async with FlowApiClient(
-            profile_dir=profile_dir,
-            visibility=client_vis,
-            out_dir=settings.output_dir,
-            settings=settings,
-        ) as client:
-            proj = (
-                ProjectInfo(project_id=resolved_project, title="gflow-cli layers")
-                if resolved_project is not None
-                else await client.create_project(title="gflow-cli layers")
-            )
-            result = await client.decompose_image_layers(
-                resolved_src,
-                project_id=proj.project_id,
-                prompt=clean_prompt,
-                out_dir=target_dir,
-            )
-    return _format_layers_envelope(result, target_dir, warnings=proj.title_warnings())
+    outcome = await _run_on_flow(
+        tool="gflow_decompose_image_layers",
+        profile=profile,
+        project=project,
+        visibility=vis,
+        title="gflow-cli layers",
+        op=lambda client, project_id: client.decompose_image_layers(
+            resolved_src, project_id=project_id, prompt=clean_prompt, out_dir=target_dir
+        ),
+    )
+    if isinstance(outcome, dict):
+        return outcome
+    result, proj = outcome
+    return layers_payload(result, target_dir, proj.title_warnings())
 
 
 @server.tool(
@@ -280,53 +238,27 @@ async def gflow_generate_svg_layers(  # noqa: PLR0913
         assert inputs_err is not None
         return inputs_err
     base_img, ref_items, aspect_enum = validated
-    stem = (
-        base_img.stem
-        if isinstance(base_img, Path)
-        else (base_img[:8] if isinstance(base_img, str) else "svg")
-    )
-    target_dir, dir_err = _confine_out_dir(out_dir, "svg", stem)
+    target_dir, dir_err = _confine_out_dir(out_dir, "svg", input_stem(base_img, "svg"))
     if dir_err is not None or target_dir is None:
         assert dir_err is not None
         return dir_err
-    resolved_profile = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
-    if isinstance(resolved_profile, dict):
-        return resolved_profile
-
-    resolved_project, proj_pin_err = _default_mcp_project(project, resolved_profile)
-    if proj_pin_err is not None:
-        return proj_pin_err
-    settings = with_browser_visibility(get_settings(), common._visibility_setting(vis))  # pyright: ignore[reportPrivateUsage]
-    profile_dir = settings.profile_subdir(resolved_profile)
-    client_vis = (
-        client_visibility(settings)
-        if resolved_project is None
-        else client_visibility(settings, (Route.DIRECT,))
+    outcome = await _run_on_flow(
+        tool="gflow_generate_svg_layers",
+        profile=profile,
+        project=project,
+        visibility=vis,
+        title="gflow-cli svg",
+        op=lambda client, project_id: client.generate_svg_layers(
+            clean_prompt,
+            project_id=project_id,
+            aspect=aspect_enum,
+            base_image=base_img,
+            references=ref_items,
+            out_dir=target_dir,
+            embed=embed,
+        ),
     )
-
-    if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
-        log.warning("mcp.tool.rate_limited", tool="gflow_generate_svg_layers")
-        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
-
-    async with common._profile_lock(resolved_profile):  # pyright: ignore[reportPrivateUsage]
-        async with FlowApiClient(
-            profile_dir=profile_dir,
-            visibility=client_vis,
-            out_dir=settings.output_dir,
-            settings=settings,
-        ) as client:
-            proj = (
-                ProjectInfo(project_id=resolved_project, title="gflow-cli svg")
-                if resolved_project is not None
-                else await client.create_project(title="gflow-cli svg")
-            )
-            result = await client.generate_svg_layers(
-                clean_prompt,
-                project_id=proj.project_id,
-                aspect=aspect_enum,
-                base_image=base_img,
-                references=ref_items,
-                out_dir=target_dir,
-                embed=embed,
-            )
-    return _format_svg_envelope(result, target_dir, warnings=proj.title_warnings())
+    if isinstance(outcome, dict):
+        return outcome
+    result, proj = outcome
+    return svg_payload(result, target_dir, proj.title_warnings())

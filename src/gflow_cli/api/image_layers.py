@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from gflow_cli.api.image import Aspect
 from gflow_cli.errors import ConfigurationError
@@ -13,7 +15,6 @@ from gflow_cli.paths import image_dimensions, jpeg_exif_orientation
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 #: Flow's public first-party "SVG Editor" template applet id and version (required by ``NY6MHc``).
 SVG_EDITOR_APPLET_ID = "73537abf-077c-4a0f-a2bc-780034e741db"
@@ -152,3 +153,73 @@ def infer_aspect_for_image(path: Path) -> Aspect:
         width, height = height, width
     ratio = width / height
     return min(_ASPECT_RATIOS, key=lambda item: abs(item[1] - ratio))[0]
+
+
+def input_stem(item: Path | str | None, fallback: str) -> str:
+    """A short label for a run folder: a file's stem, or a media id's first 8 characters."""
+    if isinstance(item, Path):
+        return item.stem
+    return item[:8] if item else fallback
+
+
+def default_run_dir(output_dir: Path, kind: str, label: str) -> Path:
+    """``<output_dir>/<kind>/<UTC stamp>_<label>``, the folder a run writes to by default."""
+    stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in label)[:32].strip("_") or kind
+    return output_dir / kind / f"{stamp}_{safe}"
+
+
+def layers_payload(
+    result: DecomposeLayersResult, out_dir: Path, warnings: list[dict[str, str]]
+) -> dict[str, Any]:
+    """The JSON result of ``image layers`` and ``gflow_decompose_image_layers``."""
+    payload: dict[str, Any] = {
+        "status": "ok",
+        "project_id": result.project_id,
+        "source_media_id": result.source_media_id,
+        "workflow_id": result.workflow_id,
+        "collection_id": result.collection_id,
+        "out_dir": str(out_dir),
+        "layers": [
+            {
+                "index": layer.index,
+                "media_id": layer.media_id,
+                "workflow_id": layer.workflow_id,
+                "mime_type": layer.mime_type,
+                "dimensions": list(layer.dimensions) if layer.dimensions else None,
+                "path": str(layer.path) if layer.path else None,
+            }
+            for layer in result.layers
+        ],
+    }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
+
+
+def svg_payload(
+    result: LayeredSvgResult, out_dir: Path, warnings: list[dict[str, str]]
+) -> dict[str, Any]:
+    """The JSON result of ``image svg`` and ``gflow_generate_svg_layers``."""
+    payload: dict[str, Any] = {
+        "status": "ok",
+        "project_id": result.project_id,
+        "media_id": result.media_id,
+        "workflow_id": result.workflow_id,
+        "collection_id": result.collection_id,
+        "svg_path": str(result.svg_path) if result.svg_path else None,
+        "embedded": result.embedded,
+        "out_dir": str(out_dir),
+        "layers": [
+            {
+                "filename": asset.filename,
+                "media_id": asset.media_id,
+                "mime_type": asset.mime_type,
+                "path": str(asset.path) if asset.path else None,
+            }
+            for asset in result.layers
+        ],
+    }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload

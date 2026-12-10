@@ -993,7 +993,10 @@ class MediaEditSurface(GenerationSurface):
                 if base_image is not None
                 else None
             )
-            ref_ids = tuple([await self._resolve_layer_input_id(project_id, r) for r in references])
+            resolved_refs: list[str] = []
+            for ref in references:
+                resolved_refs.append(await self._resolve_layer_input_id(project_id, ref))
+            ref_ids = tuple(resolved_refs)
             from gflow_cli.api.transports.migrated_image_layers import (
                 generate_svg_layers_in_page,
             )

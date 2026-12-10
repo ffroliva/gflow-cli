@@ -174,3 +174,21 @@ def test_cli_layers_and_svg_json_happy_path(
     assert data2["status"] == "ok"
     assert data2["embedded"] is True
     assert data2["svg_path"] == str(svg_file)
+
+    # Plain output: a layer table and an SVG summary line instead of JSON.
+    res3 = runner.invoke(
+        main, ["image", "layers", "22222222-3333-4444-5555-666666666666", "--project", proj_id]
+    )
+    assert res3.exit_code == 0, res3.output
+    assert "Decomposed Image Layers" in res3.output
+    assert "l0-uuid" in res3.output
+    res4 = runner.invoke(main, ["image", "svg", "Split eye", "--project", proj_id])
+    assert res4.exit_code == 0, res4.output
+    assert "Layered SVG" in res4.output
+
+
+def test_cli_layers_rejects_a_file_that_is_not_an_image(tmp_path: Path) -> None:
+    not_image = tmp_path / "notes.png"
+    not_image.write_bytes(b"plain text, not an image")
+    res = CliRunner().invoke(main, ["image", "layers", str(not_image)])
+    assert res.exit_code == 2

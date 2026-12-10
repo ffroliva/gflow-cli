@@ -292,3 +292,42 @@ async def test_mcp_layer_tools_rate_limit_and_project_title_warnings(
     monkeypatch.setattr(mcp_tools._rate_limiter, "acquire", _blocked)  # pyright: ignore[reportPrivateUsage]
     limited = await gflow_generate_svg_layers(prompt="Poster", out_dir="rate_limited")
     assert limited["status"] == "rate_limited"
+
+
+@pytest.mark.asyncio
+async def test_mcp_layer_tools_refuse_bad_input_before_any_flow_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _create_profile(home)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    config.reset_settings()
+    missing = str(out_dir / "missing.png")
+
+    cases: list[tuple[dict[str, Any], str]] = [
+        (await gflow_decompose_image_layers(source=missing), "Invalid Source Image"),
+        (await gflow_generate_svg_layers(prompt="  "), "Invalid Prompt"),
+        (await gflow_generate_svg_layers(prompt="p", image=missing), "Invalid Base Image"),
+        (
+            await gflow_generate_svg_layers(prompt="p", reference_images=[missing]),
+            "Invalid Reference Image",
+        ),
+        (
+            await gflow_generate_svg_layers(prompt="p", aspect="21:9"),  # type: ignore[arg-type]
+            "Invalid Aspect Ratio",
+        ),
+    ]
+    for envelope, title in cases:
+        assert envelope["status"] == "error", envelope
+        assert envelope["error"]["title"] == title, envelope
+
+    for envelope in (
+        await gflow_decompose_image_layers(source=missing, browser_visibility="sideways"),  # type: ignore[arg-type]
+        await gflow_generate_svg_layers(prompt="p", browser_visibility="sideways"),  # type: ignore[arg-type]
+        await gflow_decompose_image_layers(source=missing, project="not a project id!"),
+        await gflow_generate_svg_layers(prompt="p", project="not a project id!"),
+    ):
+        assert envelope["status"] == "error", envelope
