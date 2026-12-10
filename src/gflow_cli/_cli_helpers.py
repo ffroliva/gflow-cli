@@ -1114,8 +1114,6 @@ HEADLESS_UI_SURFACES: Final = frozenset(
         "video extend",
         "media trash",
         "image i2i --ref",
-        "image layers",
-        "image svg",
         "video upscale 720p",
         "video upscale 270p",
         # 4K needs an Ultra account, which was not available to measure: it follows the

@@ -300,6 +300,18 @@ async def save_decomposed_layers(
     return replace(parsed, layers=tuple(saved_layers))
 
 
+def _unique_layer_filename(raw_name: str, idx: int, ext: str, used: set[str]) -> str:
+    candidate = sanitize_layer_filename(raw_name, f"layer_{idx:02d}.{ext}")
+    if candidate in used:
+        candidate = f"layer_{idx:02d}.{ext}"
+        suffix = 1
+        while candidate in used:
+            candidate = f"layer_{idx:02d}_{suffix}.{ext}"
+            suffix += 1
+    used.add(candidate)
+    return candidate
+
+
 async def save_svg_layers(
     parsed: LayeredSvgResult,
     downloaded: list[tuple[SvgLayerAsset, bytes]],
@@ -311,10 +323,11 @@ async def save_svg_layers(
     await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
     embed_map: dict[str, tuple[str, bytes]] = {}
     renames: dict[str, str] = {}
+    used_names: set[str] = set()
     saved_assets: list[SvgLayerAsset] = []
     for idx, (asset, raw) in enumerate(downloaded):
         ext = "jpg" if asset.mime_type == "image/jpeg" else "png"
-        safe_name = sanitize_layer_filename(asset.filename, f"layer_{idx:02d}.{ext}")
+        safe_name = _unique_layer_filename(asset.filename, idx, ext, used_names)
         embed_map[asset.filename] = (asset.mime_type, raw)
         embed_map[safe_name] = (asset.mime_type, raw)
         if asset.filename != safe_name:
@@ -331,7 +344,8 @@ async def save_svg_layers(
         if embed
         else rewrite_svg_hrefs(parsed.svg_code, renames)
     )
-    stem = (parsed.media_id or parsed.workflow_id or "layered")[:12]
+    raw_stem = parsed.media_id or parsed.workflow_id or "layered"
+    stem = sanitize_layer_filename(raw_stem, "layered")[:12]
     svg_path = out_dir / f"{stem}_layered.svg"
     await asyncio.to_thread(svg_path.write_text, svg_text, encoding="utf-8")
     return replace(

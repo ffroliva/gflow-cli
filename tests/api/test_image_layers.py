@@ -20,6 +20,8 @@ from gflow_cli.api.image_layers import (
     MAX_SVG_IMAGE_INPUTS,
     SVG_EDITOR_APPLET_ID,
     SVG_EDITOR_APPLET_VERSION,
+    LayeredSvgResult,
+    SvgLayerAsset,
     embed_svg_layers,
     infer_aspect_for_image,
     rewrite_svg_hrefs,
@@ -41,13 +43,18 @@ from gflow_cli.api.transports.direct_http._image_layers import (
     parse_ny6mhc_reply,
     run_direct_image_layers,
     run_direct_svg_layers,
+    save_svg_layers,
 )
 from gflow_cli.api.transports.frame_builder import (
     build_b7qelb_body,
     build_ny6mhc_body,
     build_rpc_body,
 )
-from gflow_cli.api.transports.migrated_image_layers import _arm_and_mint
+from gflow_cli.api.transports.migrated_image_layers import (
+    _arm_and_mint,
+    decompose_image_layers_in_page,
+    generate_svg_layers_in_page,
+)
 from gflow_cli.errors import (
     ConfigurationError,
     FlowHostMigratedError,
@@ -615,6 +622,188 @@ async def test_run_layer_op_maps_auto_to_headless_and_keeps_headed(
         page_fn=lambda _p: _async_return("ok"),
     )
     assert seen_settings == [VisibilitySetting.HEADLESS, VisibilitySetting.HEADED]
+
+
+@pytest.mark.asyncio
+async def test_save_svg_layers_deduplicates_colliding_names_and_sanitizes_stem(
+    tmp_path: Path,
+) -> None:
+    parsed = LayeredSvgResult(
+        project_id="proj-1",
+        media_id="../../bad/stem!",
+        workflow_id="wf-1",
+        collection_id=None,
+        svg_code='<svg><image href="层.png"/><image href="图.png"/></svg>',
+        svg_path=None,
+        embedded=False,
+        preview_url=None,
+        layers=(
+            SvgLayerAsset(
+                filename="层.png",
+                mime_type="image/png",
+                image_url="https://flow-content.google/a.png",
+                media_id="m1",
+            ),
+            SvgLayerAsset(
+                filename="图.png",
+                mime_type="image/png",
+                image_url="https://flow-content.google/b.png",
+                media_id="m2",
+            ),
+        ),
+    )
+    png_a = _make_png(2, 2)
+    png_b = _make_png(3, 3)
+    res = await save_svg_layers(
+        parsed,
+        [(parsed.layers[0], png_a), (parsed.layers[1], png_b)],
+        tmp_path / "svg_collide",
+        embed=False,
+    )
+    assert res.svg_path is not None and res.svg_path.parent == (tmp_path / "svg_collide")
+    assert res.svg_path.name == "stem_layered.svg"
+    names = [layer.filename for layer in res.layers]
+    assert len(set(names)) == 2
+    assert all(layer.path is not None and layer.path.is_file() for layer in res.layers)
+    assert res.layers[0].path is not None and res.layers[0].path.read_bytes() == png_a
+    assert res.layers[1].path is not None and res.layers[1].path.read_bytes() == png_b
+    svg_text = res.svg_path.read_text(encoding="utf-8")
+    for name in names:
+        assert f'href="{name}"' in svg_text
+
+
+@pytest.mark.asyncio
+async def test_migrated_in_page_layers_and_svg_roundtrip_and_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    png_bytes = _make_png(4, 4)
+
+    class _FakeResp:
+        def __init__(self, status: int, url: str, body: bytes) -> None:
+            self.status = status
+            self.url = url
+            self._body = body
+
+        async def body(self) -> bytes:
+            return self._body
+
+    class _FakeRequest:
+        def __init__(self, status: int = 200) -> None:
+            self.status = status
+
+        async def get(self, url: str, **_kw: Any) -> _FakeResp:
+            return _FakeResp(self.status, url, png_bytes)
+
+    class _FakePage:
+        def __init__(self, *, dl_status: int = 200) -> None:
+            self.request = _FakeRequest(status=dl_status)
+
+        async def evaluate(self, script: str, arg: Any = None) -> Any:
+            if not arg:
+                return {"at": "at-page", "bl": "bl-page", "fsid": "999"}
+            url = str(arg[0])
+            if f"rpcids={LAYERS_RPCID}" in url:
+                return {
+                    "status": 200,
+                    "text": _wrb_envelope(
+                        LAYERS_RPCID,
+                        [
+                            [
+                                [
+                                    "l0",
+                                    None,
+                                    "w0",
+                                    None,
+                                    None,
+                                    None,
+                                    [[None] * 18 + ["image/png"], None, [4, 4]],
+                                ]
+                            ],
+                            "wf-root",
+                            "col-root",
+                        ],
+                    ),
+                }
+            if f"rpcids={MEDIA_READ_RPCID}" in url:
+                return {
+                    "status": 200,
+                    "text": _wrb_envelope(
+                        MEDIA_READ_RPCID,
+                        [
+                            "l0",
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            [[None] * 13 + ["https://flow-content.google/l0"]],
+                        ],
+                    ),
+                }
+            if f"rpcids={SVG_LAYERS_RPCID}" in url:
+                return {
+                    "status": 200,
+                    "text": _wrb_envelope(
+                        SVG_LAYERS_RPCID,
+                        [
+                            '<svg><image href="bg.png"/></svg>',
+                            [["bg.png", "image/png", "https://flow-content.google/bg", "m0"]],
+                            None,
+                            "mid-page-svg",
+                            None,
+                            None,
+                            None,
+                            "wf-page-svg",
+                            "col-page-svg",
+                        ],
+                    ),
+                }
+            return {"status": 500, "text": ""}
+
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._arm_page",
+        lambda *_a, **_kw: _async_return(None),
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._mint",
+        lambda *_a, **_kw: _async_return("page-tok"),
+    )
+
+    page = _FakePage()
+    res_layers = await decompose_image_layers_in_page(
+        page,  # type: ignore[arg-type]
+        project_id="proj-1",
+        source_media_id="src-1",
+        prompt="Split objects",
+        out_dir=tmp_path / "page_layers",
+    )
+    assert len(res_layers.layers) == 1
+    assert res_layers.layers[0].path is not None and res_layers.layers[0].path.exists()
+
+    res_svg = await generate_svg_layers_in_page(
+        page,  # type: ignore[arg-type]
+        project_id="proj-1",
+        prompt="Poster",
+        aspect=Aspect.PORTRAIT,
+        base_media_id=None,
+        reference_media_ids=(),
+        out_dir=tmp_path / "page_svg",
+        embed=True,
+    )
+    assert res_svg.svg_path is not None and res_svg.svg_path.exists()
+    assert "data:image/png;base64," in res_svg.svg_path.read_text(encoding="utf-8")
+
+    bad_page = _FakePage(dl_status=404)
+    with pytest.raises(WireFormatError, match="HTTP 404"):
+        await generate_svg_layers_in_page(
+            bad_page,  # type: ignore[arg-type]
+            project_id="proj-1",
+            prompt="Poster",
+            aspect=Aspect.SQUARE,
+            base_media_id=None,
+            reference_media_ids=(),
+            out_dir=tmp_path / "page_svg_err",
+        )
 
 
 async def _async_return(value: Any) -> Any:

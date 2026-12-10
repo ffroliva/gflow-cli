@@ -219,3 +219,76 @@ async def test_mcp_layer_tools_reject_wrong_profile_pinned_project(
 def test_no_spend_removes_layer_and_svg_tools() -> None:
     assert "gflow_decompose_image_layers" in mcp_server_module._SPEND_TOOLS
     assert "gflow_generate_svg_layers" in mcp_server_module._SPEND_TOOLS
+
+
+@pytest.mark.asyncio
+async def test_mcp_layer_tools_rate_limit_and_project_title_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.dto import ProjectInfo
+    from gflow_cli.mcp import tools as mcp_tools
+
+    home = tmp_path / "home"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _create_profile(home)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    config.reset_settings()
+
+    img = out_dir / "src.png"
+    img.write_bytes(_png_bytes())
+
+    class _CreatedProjectClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _CreatedProjectClient:
+            return self
+
+        async def __aexit__(self, *_args: Any) -> None:
+            return None
+
+        async def create_project(self, *, title: str) -> ProjectInfo:
+            del title
+            return ProjectInfo(
+                project_id="11111111-1111-1111-1111-111111111111",
+                title="Different Name",
+                title_unconfirmed=True,
+            )
+
+        async def decompose_image_layers(
+            self, source: Path | str, *, project_id: str, prompt: str | None, out_dir: Path
+        ) -> DecomposeLayersResult:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            p = out_dir / "l0.jpg"
+            p.write_bytes(b"bg")
+            return DecomposeLayersResult(
+                source_media_id="src-1",
+                project_id=project_id,
+                workflow_id="wf-1",
+                collection_id=None,
+                layers=(
+                    DecomposedLayer(
+                        index=0,
+                        media_id="l0",
+                        workflow_id="w0",
+                        mime_type="image/jpeg",
+                        dimensions=(8, 8),
+                        path=p,
+                    ),
+                ),
+            )
+
+    monkeypatch.setattr("gflow_cli.mcp.image_layer_tools.FlowApiClient", _CreatedProjectClient)
+    warn_res = await gflow_decompose_image_layers(source=str(img), out_dir="warn_layers")
+    assert warn_res["status"] == "ok"
+    assert warn_res["warnings"]
+    assert warn_res["warnings"][0]["type"] == "project_title_unconfirmed"
+
+    async def _blocked() -> bool:
+        return False
+
+    monkeypatch.setattr(mcp_tools._rate_limiter, "acquire", _blocked)  # pyright: ignore[reportPrivateUsage]
+    limited = await gflow_generate_svg_layers(prompt="Poster", out_dir="rate_limited")
+    assert limited["status"] == "rate_limited"

@@ -78,8 +78,13 @@ def _default_mcp_project(
         )
 
 
-def _format_layers_envelope(result: DecomposeLayersResult, out_dir: Path) -> dict[str, Any]:
-    return {
+def _format_layers_envelope(
+    result: DecomposeLayersResult,
+    out_dir: Path,
+    *,
+    warnings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
         "status": "ok",
         "project_id": result.project_id,
         "source_media_id": result.source_media_id,
@@ -98,10 +103,18 @@ def _format_layers_envelope(result: DecomposeLayersResult, out_dir: Path) -> dic
             for layer in result.layers
         ],
     }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
 
 
-def _format_svg_envelope(result: LayeredSvgResult, out_dir: Path) -> dict[str, Any]:
-    return {
+def _format_svg_envelope(
+    result: LayeredSvgResult,
+    out_dir: Path,
+    *,
+    warnings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
         "status": "ok",
         "project_id": result.project_id,
         "media_id": result.media_id,
@@ -120,6 +133,9 @@ def _format_svg_envelope(result: LayeredSvgResult, out_dir: Path) -> dict[str, A
             for asset in result.layers
         ],
     }
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
 
 
 def _validate_svg_tool_args(
@@ -201,6 +217,10 @@ async def gflow_decompose_image_layers(  # noqa: PLR0913
     )
     clean_prompt = prompt.strip() if isinstance(prompt, str) and prompt.strip() else None
 
+    if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        log.warning("mcp.tool.rate_limited", tool="gflow_decompose_image_layers")
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
+
     async with common._profile_lock(resolved_profile):  # pyright: ignore[reportPrivateUsage]
         async with FlowApiClient(
             profile_dir=profile_dir,
@@ -219,7 +239,7 @@ async def gflow_decompose_image_layers(  # noqa: PLR0913
                 prompt=clean_prompt,
                 out_dir=target_dir,
             )
-    return _format_layers_envelope(result, target_dir)
+    return _format_layers_envelope(result, target_dir, warnings=proj.title_warnings())
 
 
 @server.tool(
@@ -284,6 +304,10 @@ async def gflow_generate_svg_layers(  # noqa: PLR0913
         else client_visibility(settings, (Route.DIRECT,))
     )
 
+    if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        log.warning("mcp.tool.rate_limited", tool="gflow_generate_svg_layers")
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
+
     async with common._profile_lock(resolved_profile):  # pyright: ignore[reportPrivateUsage]
         async with FlowApiClient(
             profile_dir=profile_dir,
@@ -305,4 +329,4 @@ async def gflow_generate_svg_layers(  # noqa: PLR0913
                 out_dir=target_dir,
                 embed=embed,
             )
-    return _format_svg_envelope(result, target_dir)
+    return _format_svg_envelope(result, target_dir, warnings=proj.title_warnings())
