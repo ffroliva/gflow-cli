@@ -1,0 +1,413 @@
+"""Unit tests for Nano Banana 3 image layer decomposition (b7qELb) and layered SVG (NY6MHc)."""
+
+from __future__ import annotations
+
+import json
+import struct
+import zlib
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+
+from gflow_cli.api import flow_wire
+from gflow_cli.api.image import Aspect
+from gflow_cli.api.image_layers import (
+    MAX_SVG_IMAGE_INPUTS,
+    SVG_EDITOR_APPLET_ID,
+    SVG_EDITOR_APPLET_VERSION,
+    embed_svg_layers,
+    infer_aspect_for_image,
+    rewrite_svg_hrefs,
+    sanitize_layer_filename,
+    validate_svg_image_count,
+)
+from gflow_cli.api.transports.direct_http._image_layers import (
+    LAYERS_RPCID,
+    MEDIA_READ_RPCID,
+    SVG_LAYERS_RPCID,
+    parse_as29s_image_url,
+    parse_b7qelb_reply,
+    parse_ny6mhc_reply,
+    run_direct_image_layers,
+    run_direct_svg_layers,
+)
+from gflow_cli.api.transports.frame_builder import (
+    build_b7qelb_body,
+    build_ny6mhc_body,
+    build_rpc_body,
+)
+from gflow_cli.errors import (
+    ConfigurationError,
+    InsufficientCreditsError,
+    WafRejectionError,
+    WireFormatError,
+)
+
+
+def _make_png(width: int, height: int) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack("!I", len(data)) + kind + data + struct.pack("!I", crc)
+
+    ihdr = struct.pack("!IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    raw_scanline = b"\x00" + b"\xff\x00\x00\xff" * width
+    idat = zlib.compress(raw_scanline * height)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+
+def _wrb_envelope(rpcid: str, payload: Any) -> str:
+    frame = json.dumps([["wrb.fr", rpcid, json.dumps(payload), None, None, None, "generic"]])
+    return ")]}'\n\n" + f"{len(frame)}\n{frame}\n"
+
+
+def _err_envelope(rpcid: str, code: int) -> str:
+    frame = json.dumps([["wrb.fr", rpcid, None, None, None, [code], "generic"]])
+    return ")]}'\n\n" + f"{len(frame)}\n{frame}\n"
+
+
+def test_build_b7qelb_body_shape() -> None:
+    body = build_b7qelb_body(
+        media_id="src-uuid-1",
+        project_id="proj-1",
+        recaptcha_token="tok-123",
+        at_token="at-xyz",
+        batch_id="BATCH-1",
+        prompt="Separate iris",
+    )
+    outer = json.loads(parse_qs(body)["f.req"][0])[0][0]
+    assert outer[0] == "b7qELb"
+    inner = json.loads(outer[1])
+    assert inner[0] == "src-uuid-1"
+    assert inner[1] == "Separate iris"
+    assert inner[2] == [
+        None,
+        22,
+        None,
+        None,
+        None,
+        "proj-1",
+        None,
+        None,
+        None,
+        None,
+        ["tok-123", 1],
+    ]
+    assert inner[3] is None
+    assert inner[4] == "BATCH-1"
+
+
+def test_build_ny6mhc_body_includes_svg_applet_and_media_roles() -> None:
+    body = build_ny6mhc_body(
+        prompt="Layered poster",
+        aspect=Aspect.PORTRAIT_THREE_FOUR,
+        project_id="proj-1",
+        recaptcha_token="tok-abc",
+        at_token="at-xyz",
+        base_media_id="base-1",
+        reference_media_ids=("ref-1", "ref-2"),
+    )
+    outer = json.loads(parse_qs(body)["f.req"][0])[0][0]
+    assert outer[0] == "NY6MHc"
+    inner = json.loads(outer[1])
+    assert inner[0] == "Layered poster"
+    assert inner[1] == 4  # Aspect.PORTRAIT_THREE_FOUR
+    assert inner[5] == [
+        None,
+        22,
+        None,
+        None,
+        None,
+        "proj-1",
+        None,
+        None,
+        None,
+        None,
+        ["tok-abc", 1],
+    ]
+    assert inner[6] == [None, None, [SVG_EDITOR_APPLET_ID, None, SVG_EDITOR_APPLET_VERSION]]
+    assert inner[10] == [
+        ["base-1", None, None, None, 2],
+        ["ref-1", None, None, None, 1],
+        ["ref-2", None, None, None, 1],
+    ]
+
+
+def test_svg_helpers_and_filename_sanitization(tmp_path: Path) -> None:
+    assert sanitize_layer_filename("../evil/../../layer 1?.png", "fallback.png") == "layer_1_.png"
+    assert sanitize_layer_filename("...", "fallback.png") == "fallback.png"
+
+    svg = '<svg><image href="../evil/bg.png"/><image xlink:href="fg.png"/></svg>'
+    rewritten = rewrite_svg_hrefs(svg, {"../evil/bg.png": "bg.png"})
+    assert 'href="bg.png"' in rewritten
+    assert 'xlink:href="fg.png"' in rewritten
+
+    embedded = embed_svg_layers(
+        rewritten,
+        {"bg.png": ("image/jpeg", b"JPEG"), "fg.png": ("image/png", b"PNG")},
+    )
+    assert "data:image/jpeg;base64,SlBFRw==" in embedded
+    assert "data:image/png;base64,UE5H" in embedded
+
+    validate_svg_image_count("base", ["r"] * (MAX_SVG_IMAGE_INPUTS - 1))
+    with pytest.raises(ConfigurationError):
+        validate_svg_image_count("base", ["r"] * MAX_SVG_IMAGE_INPUTS)
+
+    portrait = tmp_path / "p.png"
+    portrait.write_bytes(_make_png(300, 400))
+    assert infer_aspect_for_image(portrait) is Aspect.PORTRAIT_THREE_FOUR
+    square = tmp_path / "s.png"
+    square.write_bytes(_make_png(512, 512))
+    assert infer_aspect_for_image(square) is Aspect.SQUARE
+
+
+def test_parse_b7qelb_and_as29s_replies() -> None:
+    reply = _wrb_envelope(
+        LAYERS_RPCID,
+        [
+            [
+                ["layer-0", None, "wf-0", None, None, None, [None, None, [1080, 810]]],
+                [
+                    "layer-1",
+                    None,
+                    "wf-1",
+                    None,
+                    None,
+                    None,
+                    [[None] * 18 + ["image/png"], None, [1080, 810]],
+                ],
+            ],
+            "wf-root",
+            "col-root",
+        ],
+    )
+    parsed = parse_b7qelb_reply(reply, source_media_id="src-0", project_id="proj-1")
+    assert parsed.workflow_id == "wf-root"
+    assert parsed.collection_id == "col-root"
+    assert [layer.media_id for layer in parsed.layers] == ["layer-0", "layer-1"]
+    assert parsed.layers[0].mime_type == "image/jpeg"
+    assert parsed.layers[1].mime_type == "image/png"
+    assert parsed.layers[1].dimensions == (1080, 810)
+
+    as_reply = _wrb_envelope(
+        MEDIA_READ_RPCID,
+        [
+            "layer-1",
+            None,
+            None,
+            None,
+            None,
+            None,
+            [[None] * 13 + ["https://flow-content.google/x"]],
+        ],
+    )
+    assert parse_as29s_image_url(as_reply, "layer-1") == "https://flow-content.google/x"
+
+
+def test_parse_ny6mhc_and_refusal_errors() -> None:
+    svg_reply = _wrb_envelope(
+        SVG_LAYERS_RPCID,
+        [
+            '<svg xmlns="http://www.w3.org/2000/svg"><image href="bg.png"/></svg>',
+            [["bg.png", "image/png", "https://flow-content.google/bg", "mid-bg"]],
+            "https://flow-content.google/preview",
+            "mid-svg",
+            None,
+            None,
+            None,
+            "wf-svg",
+            "col-svg",
+        ],
+    )
+    parsed = parse_ny6mhc_reply(svg_reply, project_id="proj-1")
+    assert parsed.media_id == "mid-svg"
+    assert parsed.workflow_id == "wf-svg"
+    assert parsed.collection_id == "col-svg"
+    assert len(parsed.layers) == 1
+    assert parsed.layers[0].filename == "bg.png"
+
+    with pytest.raises(ConfigurationError, match="gRPC code 7") as exc_info:
+        parse_b7qelb_reply(_err_envelope(LAYERS_RPCID, 7), source_media_id="s", project_id="p")
+    assert "paid Google AI plan" in (exc_info.value.remediation_hint or "")
+
+    with pytest.raises(WireFormatError, match="non-Google"):
+        parse_as29s_image_url(
+            _wrb_envelope(
+                MEDIA_READ_RPCID,
+                [
+                    "layer-1",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    [[None] * 13 + ["https://evil.example/payload"]],
+                ],
+            ),
+            "layer-1",
+        )
+
+
+def test_parse_b7qelb_unusual_activity_and_insufficient_credits() -> None:
+    waf = json.dumps(
+        [
+            [
+                "wrb.fr",
+                LAYERS_RPCID,
+                None,
+                None,
+                None,
+                [7, None, [[None, ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]]],
+                "generic",
+            ]
+        ]
+    )
+    with pytest.raises(WafRejectionError) as waf_exc:
+        parse_b7qelb_reply(")]}'\n\n" + waf, source_media_id="s", project_id="p")
+    assert waf_exc.value.charged == "no"
+
+    credits_err = json.dumps(
+        [
+            [
+                "wrb.fr",
+                SVG_LAYERS_RPCID,
+                None,
+                None,
+                None,
+                [8, None, [[None, ["PUBLIC_ERROR_INSUFFICIENT_CREDITS"]]]],
+                "generic",
+            ]
+        ]
+    )
+    with pytest.raises(InsufficientCreditsError):
+        parse_ny6mhc_reply(")]}'\n\n" + credits_err, project_id="p")
+
+
+@pytest.mark.asyncio
+async def test_run_direct_image_layers_and_svg_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = flow_wire.Tokens(at="at-token", fsid="123", bl="bl-token")
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._image_layers._project_shell",
+        lambda *_a, **_kw: _async_return(shell),
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._image_layers._session_headers",
+        lambda *_a, **_kw: _async_return({"cookie": "SID=1"}),
+    )
+
+    png_bytes = _make_png(4, 4)
+
+    class _DummyTokens:
+        async def mint(self, *_a: Any, **_kw: Any) -> str:
+            return "recaptcha-tok"
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "flow-content.google":
+            return httpx.Response(200, content=png_bytes)
+        rpcids = request.url.params.get("rpcids", "")
+        if rpcids == LAYERS_RPCID:
+            return httpx.Response(
+                200,
+                text=_wrb_envelope(
+                    LAYERS_RPCID,
+                    [
+                        [
+                            [
+                                "l0",
+                                None,
+                                "w0",
+                                None,
+                                None,
+                                None,
+                                [[None] * 18 + ["image/png"], None, [4, 4]],
+                            ]
+                        ],
+                        "wf-root",
+                        "col-root",
+                    ],
+                ),
+            )
+        if rpcids == MEDIA_READ_RPCID:
+            return httpx.Response(
+                200,
+                text=_wrb_envelope(
+                    MEDIA_READ_RPCID,
+                    [
+                        "l0",
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        [[None] * 13 + ["https://flow-content.google/l0"]],
+                    ],
+                ),
+            )
+        if rpcids == SVG_LAYERS_RPCID:
+            return httpx.Response(
+                200,
+                text=_wrb_envelope(
+                    SVG_LAYERS_RPCID,
+                    [
+                        '<svg><image href="../sneaky/bg.png"/></svg>',
+                        [
+                            [
+                                "../sneaky/bg.png",
+                                "image/png",
+                                "https://flow-content.google/svg0",
+                                "m0",
+                            ]
+                        ],
+                        None,
+                        "mid-svg",
+                        None,
+                        None,
+                        None,
+                        "wf-svg",
+                        "col-svg",
+                    ],
+                ),
+            )
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    transport = httpx.MockTransport(_handler)
+    layers_dir = tmp_path / "layers"
+    res = await run_direct_image_layers(
+        tokens=_DummyTokens(),  # type: ignore[arg-type]
+        page=object(),  # type: ignore[arg-type]
+        profile_dir=tmp_path,
+        project_id="proj-1",
+        source_media_id="src-1",
+        prompt=None,
+        out_dir=layers_dir,
+        http_transport=transport,
+    )
+    assert len(res.layers) == 1
+    assert res.layers[0].path is not None and res.layers[0].path.exists()
+
+    svg_dir = tmp_path / "svg"
+    svg_res = await run_direct_svg_layers(
+        tokens=_DummyTokens(),  # type: ignore[arg-type]
+        page=object(),  # type: ignore[arg-type]
+        profile_dir=tmp_path,
+        project_id="proj-1",
+        prompt="Test SVG",
+        aspect=Aspect.SQUARE,
+        base_media_id="src-1",
+        reference_media_ids=(),
+        out_dir=svg_dir,
+        embed=True,
+        http_transport=transport,
+    )
+    assert svg_res.svg_path is not None and svg_res.svg_path.exists()
+    assert svg_res.embedded is True
+    assert "data:image/png;base64," in svg_res.svg_path.read_text(encoding="utf-8")
+    assert build_rpc_body(MEDIA_READ_RPCID, ["l0"], "at")
+
+
+async def _async_return(value: Any) -> Any:
+    return value

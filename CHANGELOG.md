@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Nano Banana 3 single-request image layer decomposition (`gflow image layers` /
+  `gflow_decompose_image_layers`, `b7qELb`) and layered SVG generation (`gflow image svg` /
+  `gflow_generate_svg_layers`, `NY6MHc`) on `flow.google.com`.** Splits a flat local image or
+  Flow media UUID into full-canvas layers (Layer 0 inpainted background plus transparent RGBA
+  foreground PNGs) in one call, and generates structured layered SVGs (`<g>` groups, editable
+  `<text>`, and aligned RGBA companion PNGs, optionally inlined as `data:` URIs with `--embed` /
+  `embed=True`, up to 14 combined `--image`/`--ref` inputs). Routes over direct HTTP with a
+  headless `IMAGE_GENERATION` reCAPTCHA mint and includes an in-page headless fallback under a
+  configured proxy or `ui_automation`. Requires a paid Google AI plan (Pro/Ultra) and spends 0
+  Veo credits.
+
 ### Documentation
 
 - **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (Português do Brasil)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.

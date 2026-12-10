@@ -11,6 +11,7 @@ import functools
 import time
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -21,6 +22,13 @@ from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.generation_route import (
     Route,
     plan_visibility,
+)
+from gflow_cli.api.image import Aspect
+from gflow_cli.api.image_layers import (
+    DecomposeLayersResult,
+    LayeredSvgResult,
+    infer_aspect_for_image,
+    validate_svg_image_count,
 )
 from gflow_cli.api.image_upscale import (
     TargetResolution,
@@ -48,8 +56,9 @@ from gflow_cli.paths import adjust_key_extension
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
-    from pathlib import Path
+    from collections.abc import Awaitable, Callable, Generator
+
+    from playwright.async_api import Page
 
     from gflow_cli.api._flow_retry import BeforeSubmit, RetryHost
     from gflow_cli.api.dto import GenerationCheckpointObserver
@@ -851,3 +860,165 @@ class MediaEditSurface(GenerationSurface):
                     "retry with --browser-visibility headed (MCP browser_visibility='headed')."
                 )
             await self._raise_with_incident(exc, phase="video_extend")
+
+    def _require_migrated_for_layers(self, feature: str) -> None:
+        if self.served_route(prefer_migrated=True) == "migrated":
+            return
+        raise FlowHostMigratedError(
+            detail=(
+                f"{feature} is supported only on flow.google.com, and "
+                "GFLOW_CLI_FLOW_HOST=labs.google switched that host off"
+            ),
+            remediation_hint="Unset GFLOW_CLI_FLOW_HOST (or set flow.google.com) and re-run.",
+            charged="no",
+        )
+
+    @staticmethod
+    def _labs_only_refusal(feature: str) -> Callable[[str], GFlowError | None]:
+        def check(reason: str) -> GFlowError | None:
+            if reason not in {"flow_host_labs", "served_labs"}:
+                return None
+            return FlowHostMigratedError(
+                detail=f"{feature} is unavailable because Flow served labs.google ({reason}).",
+                remediation_hint="Use an account served flow.google.com without labs fallback.",
+                charged="no",
+            )
+
+        return check
+
+    async def _resolve_layer_input_id(self, project_id: str, item: Path | str) -> str:
+        if not isinstance(item, Path):
+            return item
+        ref = await self.upload_reference_in_place(project_id, item)  # type: ignore[attr-defined]
+        if ref is None:
+            raise FlowHostMigratedError(
+                detail="Image upload in place is unavailable on labs.google.",
+                remediation_hint="Use flow.google.com and re-run.",
+                charged="no",
+            )
+        return ref.name
+
+    async def _run_layer_op(
+        self,
+        *,
+        direct_attr: str,
+        feature: str,
+        direct_fn: Callable[[BeforeSubmit | None], Awaitable[Any]],
+        page_fn: Callable[[Page], Awaitable[Any]],
+    ) -> Any:
+        async def in_page() -> Any:
+            page = await self._checkout_page()
+            try:
+                return await page_fn(page)
+            finally:
+                self._checkin_page(page)
+
+        if not hasattr(type(self.transport), direct_attr):
+            return await in_page()
+        return await run_with_retry(
+            cast("RetryHost", self),
+            direct=direct_fn,
+            ui=in_page,
+            setting=VisibilitySetting(self.settings.browser_visibility),
+            no_ui_fallback=self._labs_only_refusal(feature),
+        )
+
+    async def decompose_image_layers(
+        self,
+        source: Path | str,
+        *,
+        project_id: str,
+        prompt: str | None = None,
+        out_dir: Path,
+    ) -> DecomposeLayersResult:
+        """Split a local image or project media ID into aligned raster layers (``b7qELb``)."""
+        self._require_migrated_for_layers("image layer decomposition")
+        try:
+            source_id = await self._resolve_layer_input_id(project_id, source)
+            from gflow_cli.api.transports.migrated_image_layers import (
+                decompose_image_layers_in_page,
+            )
+
+            return await self._run_layer_op(
+                direct_attr="decompose_image_layers_direct",
+                feature="image layer decomposition",
+                direct_fn=lambda before: cast(
+                    "DirectHttpTransport", self.transport
+                ).decompose_image_layers_direct(
+                    project_id=project_id,
+                    source_media_id=source_id,
+                    prompt=prompt,
+                    out_dir=out_dir,
+                    on_before_submit=before,
+                ),
+                page_fn=lambda page: decompose_image_layers_in_page(
+                    page,
+                    project_id=project_id,
+                    source_media_id=source_id,
+                    prompt=prompt,
+                    out_dir=out_dir,
+                ),
+            )
+        except Exception as exc:
+            await self._raise_with_incident(exc, phase="image_layers")
+
+    async def generate_svg_layers(  # noqa: PLR0913
+        self,
+        prompt: str,
+        *,
+        project_id: str,
+        aspect: Aspect | None = None,
+        base_image: Path | str | None = None,
+        references: tuple[Path | str, ...] = (),
+        out_dir: Path,
+        embed: bool = False,
+    ) -> LayeredSvgResult:
+        """Generate a layered SVG from prompt and optional base/ref images (``NY6MHc``)."""
+        validate_svg_image_count(base_image, references)
+        self._require_migrated_for_layers("layered SVG generation")
+        resolved_aspect = aspect
+        if resolved_aspect is None:
+            resolved_aspect = (
+                infer_aspect_for_image(base_image)
+                if isinstance(base_image, Path)
+                else Aspect.LANDSCAPE
+            )
+        try:
+            base_id = (
+                await self._resolve_layer_input_id(project_id, base_image)
+                if base_image is not None
+                else None
+            )
+            ref_ids = tuple([await self._resolve_layer_input_id(project_id, r) for r in references])
+            from gflow_cli.api.transports.migrated_image_layers import (
+                generate_svg_layers_in_page,
+            )
+
+            return await self._run_layer_op(
+                direct_attr="generate_svg_layers_direct",
+                feature="layered SVG generation",
+                direct_fn=lambda before: cast(
+                    "DirectHttpTransport", self.transport
+                ).generate_svg_layers_direct(
+                    project_id=project_id,
+                    prompt=prompt,
+                    aspect=resolved_aspect,
+                    base_media_id=base_id,
+                    reference_media_ids=ref_ids,
+                    out_dir=out_dir,
+                    embed=embed,
+                    on_before_submit=before,
+                ),
+                page_fn=lambda page: generate_svg_layers_in_page(
+                    page,
+                    project_id=project_id,
+                    prompt=prompt,
+                    aspect=resolved_aspect,
+                    base_media_id=base_id,
+                    reference_media_ids=ref_ids,
+                    out_dir=out_dir,
+                    embed=embed,
+                ),
+            )
+        except Exception as exc:
+            await self._raise_with_incident(exc, phase="image_svg")
