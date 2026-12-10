@@ -93,3 +93,26 @@ def test_a_completed_nano_pro_run_is_never_skipped() -> None:
         skip_if_nano_pro_unavailable(False, _PICKER + "Nano Banana 3")
     except pytest.skip.Exception:
         pytest.fail("a completed run was skipped")
+
+
+def test_the_mcp_json_reply_ends_the_offered_list_at_its_quote() -> None:
+    reply = '{"detail": "' + _PICKER + 'Nano Banana 3", "remediation_hint": "Pro"}'
+    with pytest.raises(pytest.skip.Exception, match="Nano Banana 3$"):
+        skip_if_nano_pro_unavailable(True, reply)
+
+
+def test_a_direct_access_refusal_skips_a_failed_nano_pro_run() -> None:
+    with pytest.raises(pytest.skip.Exception, match=MODEL_ACCESS_DENIED):
+        skip_if_nano_pro_unavailable(True, f"reason: {MODEL_ACCESS_DENIED}")
+
+
+@pytest.mark.parametrize(
+    "offered",
+    ["", "Nano Banana 3, " * 30 + "Nano Banana Pro", "Nano-Banana PRO"],
+    ids=["empty-list", "pro-past-200-chars", "relabelled-uppercase"],
+)
+def test_a_picker_miss_that_may_be_drift_is_not_skipped(offered: str) -> None:
+    try:
+        skip_if_nano_pro_unavailable(True, _PICKER + offered)
+    except pytest.skip.Exception:
+        pytest.fail(f"skipped a picker miss that may be selector drift: {offered!r}")

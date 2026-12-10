@@ -365,9 +365,10 @@ def skip_if_nano_pro_unavailable(failed: bool, reply: str) -> None:
     skip_if_model_access_denied(text, NANO_PRO)
     _, found, rest = text.partition(NANO_PRO_NOT_OFFERED)
     # The list ends at the JSON quote or, in the console output, at the hint's arrow.
-    offered = rest.partition("offered: ")[2].split('"')[0].split(" -> ")[0][:200]
-    if found and "Pro" not in offered:
-        pytest.skip(f"Flow's image model picker listed no Nano Banana Pro entry: {offered}")
+    offered = rest.partition("offered: ")[2].split('"')[0].split(" -> ")[0].strip()
+    entries = [entry.lower().split() for entry in offered.split(",") if entry.strip()]
+    if found and entries and not any("pro" in words for words in entries):
+        pytest.skip(f"Flow's image model picker listed no Nano Banana Pro entry: {offered[:200]}")
 
 
 def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> None:
