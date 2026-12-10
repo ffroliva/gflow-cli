@@ -108,7 +108,8 @@ def test_upscale_json_prints_the_saved_result(
     # The route is not this test's subject (test_direct_upscale_scales_e2e pins it): a 2K image
     # goes direct since #1888, and a clip goes direct when Flow's listing confirms it (#1890).
     assert payload["route"] in {"direct", "ui"}
-    assert payload["visibility"] in {"headed", "headless"}
+    # A direct read of an export Flow already holds launches no browser (visibility null).
+    assert payload["visibility"] in {"headed", "headless"} or payload["route"] == "direct"
     saved = Path(payload["path"])
     assert saved.is_file()
     assert payload["bytes"] == saved.stat().st_size > 0

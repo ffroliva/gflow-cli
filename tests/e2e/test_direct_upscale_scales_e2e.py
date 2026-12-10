@@ -15,7 +15,8 @@ balance the run left unchanged. A clip that already carries the export takes the
 no-submit path, which is still direct. 4K is never sent (it bills credits).
 
 On an account whose download menu does not offer 1080p, Flow refuses every ``p0UkFb`` as
-unusual activity; the refusal tests assert that the final error points to the clip's download
+unusual activity (exit 10), or names the refusal (``MODEL_ACCESS_DENIED``, exit 22); the
+refusal tests assert that the final error points to the clip's download
 options (#1573), and skip on an account Flow accepts.
 
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
@@ -234,9 +235,9 @@ def test_mcp_upscale_goes_direct(
 
 
 #: #1573: on one account whose download menu did not offer 1080p, Flow refused every
-#: ``p0UkFb`` as unusual activity. A success never counts as a pass: these tests skip when Flow
-#: accepts the upscale (the account is offered the scale) or every candidate already holds a
-#: 1080p export (no ``p0UkFb`` is sent).
+#: ``p0UkFb`` as unusual activity; Flow can also name the refusal (exit 22). A success never
+#: counts as a pass: these tests skip when Flow accepts the upscale (the account is offered
+#: the scale) or every candidate already holds a 1080p export (no ``p0UkFb`` is sent).
 _OMNI = "AND model = 'omni_1_2_flash'"
 
 
@@ -244,8 +245,10 @@ def _assert_refusal_hint(error: dict[str, Any]) -> None:
     hint = error["remediation_hint"]
     assert "download options" in hint, hint
     if error["type"].endswith("/upscale-unavailable"):
-        # Since 2026-12-10 Flow can name the refusal (PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7,
-        # headed token included): exit 22, the scale is not offered, so no retry is suggested.
+        # Flow named the refusal (PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7, with a headed token
+        # too, 2026-12-10): exit 22. Whether that is a tier gate or a spent daily allowance is
+        # not settled (#559); either way nothing ran, and the hint names the download options.
+        assert error["charged"] == "no", error
         return
     assert (error["charged"], error["next_action"]) == ("no", "wait"), error
     # The headed retry is offered only when the retry ran headless (#1573 review).
