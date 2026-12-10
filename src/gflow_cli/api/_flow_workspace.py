@@ -483,17 +483,24 @@ class WorkspaceSurface(FlowSession):
     async def upload_reference_in_place(self, project_id: str, path: Path) -> ImageRef | None:
         """:meth:`upload_reference` without the REST fallback: ``None`` where the host Flow
         served has no in-place upload (labs), so the caller keeps its own path (#772)."""
+        return await self._upload_reference_in_place(project_id, path)
+
+    async def _upload_reference_in_place(
+        self, project_id: str, path: Path, *, headless_auto: bool = False
+    ) -> ImageRef | None:
         await validate_image_file(path)
         # A class-level lookup: a mock transport answers every instance attribute.
         if hasattr(type(self.transport), "upload_reference_ui"):
-            return await self._upload_through_retry(project_id, path)
+            return await self._upload_through_retry(project_id, path, headless_auto=headless_auto)
         uploader = cast(
             "Callable[..., Awaitable[ImageRef | None]] | None",
             getattr(self.transport, "upload_reference", None),
         )
         return None if uploader is None else await uploader(project_id=project_id, path=path)
 
-    async def _upload_through_retry(self, project_id: str, path: Path) -> ImageRef | None:
+    async def _upload_through_retry(
+        self, project_id: str, path: Path, *, headless_auto: bool = False
+    ) -> ImageRef | None:
         """A direct-capable transport's upload, through the refusal retry loop (Task 13).
 
         An upload bills nothing, so no checkpoint is written around it.
@@ -502,11 +509,17 @@ class WorkspaceSurface(FlowSession):
         def transport() -> DirectUploads:
             return cast("DirectUploads", self.transport)  # re-read: a relaunch replaces it
 
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        retry_setting = (
+            VisibilitySetting.HEADLESS
+            if headless_auto and setting is VisibilitySetting.AUTO
+            else setting
+        )
         return await run_with_retry(
             cast("RetryHost", self),
             direct=lambda _before: transport().upload_reference(project_id=project_id, path=path),
             ui=lambda: transport().upload_reference_ui(project_id=project_id, path=path),
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=retry_setting,
         )
 
     async def archive_workflow(self, workflow_id: str, project_id: str) -> None:

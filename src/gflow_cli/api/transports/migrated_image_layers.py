@@ -136,9 +136,12 @@ async def _arm_and_mint(page: Page, project_id: str) -> tuple[str, dict[str, str
                 remediation_hint="Image layers and SVG tools require flow.google.com.",
             ) from ended
         if "mint_failure" in reason:
+            cause = ended.__cause__
+            if isinstance(cause, RecaptchaError):
+                raise cause from ended
             raise RecaptchaError(
                 detail=f"Could not mint IMAGE_GENERATION reCAPTCHA token ({reason}).",
-                retryable=True,
+                retryable=False,
             ) from ended
         raise WireFormatError(
             detail=f"Could not initialize flow.google.com page session ({reason or ended.outcome})",

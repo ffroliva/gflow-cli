@@ -889,7 +889,7 @@ class MediaEditSurface(GenerationSurface):
     async def _resolve_layer_input_id(self, project_id: str, item: Path | str) -> str:
         if not isinstance(item, Path):
             return item
-        ref = await self.upload_reference_in_place(project_id, item)  # type: ignore[attr-defined]
+        ref = await self._upload_reference_in_place(project_id, item, headless_auto=True)  # type: ignore[attr-defined]
         if ref is None:
             raise FlowHostMigratedError(
                 detail="Image upload in place is unavailable on labs.google.",

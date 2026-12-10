@@ -14,6 +14,7 @@ import pytest
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api._flow_media_edit import MediaEditSurface
+from gflow_cli.api._flow_workspace import WorkspaceSurface
 from gflow_cli.api.image import Aspect
 from gflow_cli.api.image_layers import (
     MAX_SVG_IMAGE_INPUTS,
@@ -525,14 +526,63 @@ async def test_migrated_arm_and_mint_classifies_host_vs_recaptcha(
     with pytest.raises(FlowHostMigratedError):
         await _arm_and_mint(object(), "proj-1")  # type: ignore[arg-type]
 
-    async def _raise_mint(*_a: Any, **_kw: Any) -> str:
-        raise DirectAttemptEnded(NotSent("mint_failure:RecaptchaError"))
+    async def _raise_mint_nonretryable(*_a: Any, **_kw: Any) -> str:
+        orig = RecaptchaError(detail="empty token", retryable=False)
+        raise DirectAttemptEnded(NotSent("mint_failure:RecaptchaError")) from orig
 
-    monkeypatch.setattr("gflow_cli.api.transports.migrated_image_layers._mint", _raise_mint)
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._mint", _raise_mint_nonretryable
+    )
     with pytest.raises(RecaptchaError) as rc_exc:
         await _arm_and_mint(object(), "proj-1")  # type: ignore[arg-type]
     assert rc_exc.value.charged == "no"
-    assert rc_exc.value.retryable is True
+    assert rc_exc.value.retryable is False
+
+    async def _raise_mint_retryable(*_a: Any, **_kw: Any) -> str:
+        orig = RecaptchaError(detail="navigation race", retryable=True)
+        raise DirectAttemptEnded(NotSent("mint_failure:RecaptchaError")) from orig
+
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._mint", _raise_mint_retryable
+    )
+    with pytest.raises(RecaptchaError) as rc_exc2:
+        await _arm_and_mint(object(), "proj-1")  # type: ignore[arg-type]
+    assert rc_exc2.value.charged == "no"
+    assert rc_exc2.value.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_upload_through_retry_respects_headless_auto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen_settings: list[VisibilitySetting] = []
+
+    async def _fake_workspace_retry(_host: Any, **kwargs: Any) -> None:
+        seen_settings.append(kwargs["setting"])
+        return None
+
+    monkeypatch.setattr("gflow_cli.api._flow_workspace.run_with_retry", _fake_workspace_retry)
+
+    class _DummyUploadHost(WorkspaceSurface):
+        def __init__(self, vis: str) -> None:
+            self.settings = type("_S", (), {"browser_visibility": vis})()
+            self.transport = type("_T", (), {"upload_reference_ui": lambda *_a, **_kw: None})()
+
+    p = tmp_path / "x.png"
+    await _DummyUploadHost("auto")._upload_through_retry(  # pyright: ignore[reportPrivateUsage]
+        "proj-1", p, headless_auto=True
+    )
+    await _DummyUploadHost("headed")._upload_through_retry(  # pyright: ignore[reportPrivateUsage]
+        "proj-1", p, headless_auto=True
+    )
+    await _DummyUploadHost("auto")._upload_through_retry(  # pyright: ignore[reportPrivateUsage]
+        "proj-1", p, headless_auto=False
+    )
+    assert seen_settings == [
+        VisibilitySetting.HEADLESS,
+        VisibilitySetting.HEADED,
+        VisibilitySetting.AUTO,
+    ]
 
 
 @pytest.mark.asyncio
