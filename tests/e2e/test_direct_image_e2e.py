@@ -26,7 +26,7 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
-from tests.e2e.conftest import skip_if_model_access_denied, skip_if_run_refused_model
+from tests.e2e.conftest import skip_if_nano_pro_unavailable
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,16 +56,8 @@ def _t2i(env: RedactedEnv, target: Path, *extra: str) -> subprocess.CompletedPro
     )
 
 
-# Flow refuses it on some accounts (plan entitlement or spent daily allowance): the
-# direct wire answers MODEL_ACCESS_DENIED and the UI picker leaves it out (exit 11).
-_NANO_PRO = "Nano Banana Pro (GEM_PIX_2)"
-_NANO_PRO_NOT_OFFERED = "image model 'GEM_PIX_2' matched 0 entries"
-
-
 def _skip_if_nano_pro_unavailable(proc: subprocess.CompletedProcess[str]) -> None:
-    if proc.returncode == 11 and _NANO_PRO_NOT_OFFERED in proc.stdout + proc.stderr:
-        pytest.skip(f"Flow's model picker does not offer {_NANO_PRO} on this account")
-    skip_if_run_refused_model(proc, _NANO_PRO)
+    skip_if_nano_pro_unavailable(proc.returncode != 0, proc.stdout + proc.stderr)
 
 
 def _image_transports(env: RedactedEnv) -> list[str | None]:
@@ -152,8 +144,7 @@ def test_mcp_nano_pro_portrait_goes_direct(
         )
     )
 
-    if result["status"] != "completed":
-        skip_if_model_access_denied(json.dumps(result), _NANO_PRO)
+    skip_if_nano_pro_unavailable(result["status"] != "completed", json.dumps(result))
     assert result["status"] == "completed", result
     assert _image_transports(e2e_env) == ["direct_http"]
 

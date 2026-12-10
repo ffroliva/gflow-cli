@@ -9,6 +9,8 @@ import pytest
 from gflow_cli.errors import FlowHostMigratedError, WireFormatError
 from tests.e2e.conftest import (
     MODEL_ACCESS_DENIED,
+    NANO_PRO_NOT_OFFERED,
+    skip_if_nano_pro_unavailable,
     skip_if_run_refused_model,
     skip_on_migrated_host,
 )
@@ -62,3 +64,32 @@ def test_any_other_failure_is_not_skipped() -> None:
         skip_if_run_refused_model(_proc(1, "PUBLIC_ERROR_UNSAFE_GENERATION"), "nano-pro")
     except pytest.skip.Exception:
         pytest.fail("a failure that is not a model-access refusal was skipped")
+
+
+_PICKER = f"{NANO_PRO_NOT_OFFERED} on the migrated host; offered: "
+
+
+def test_a_picker_with_no_pro_entry_skips_and_names_what_it_offered() -> None:
+    reply = _PICKER + "Nano Banana 2 Lite, Nano Banana 3 -> Choose one... Docs: Pro tips"
+    with pytest.raises(pytest.skip.Exception, match="Nano Banana 2 Lite, Nano Banana 3$"):
+        skip_if_nano_pro_unavailable(True, reply)
+
+
+def test_a_picker_refusal_wrapped_across_lines_still_skips() -> None:
+    wrapped = _PICKER.replace(" matched ", "\n  matched ") + "Nano\nBanana 3"
+    with pytest.raises(pytest.skip.Exception):
+        skip_if_nano_pro_unavailable(True, wrapped)
+
+
+def test_a_picker_that_lists_a_pro_entry_is_drift_not_a_skip() -> None:
+    try:
+        skip_if_nano_pro_unavailable(True, _PICKER + "Nano Banana Pro v2, Nano Banana 3")
+    except pytest.skip.Exception:
+        pytest.fail("a picker that lists a Pro entry was skipped; that is selector drift")
+
+
+def test_a_completed_nano_pro_run_is_never_skipped() -> None:
+    try:
+        skip_if_nano_pro_unavailable(False, _PICKER + "Nano Banana 3")
+    except pytest.skip.Exception:
+        pytest.fail("a completed run was skipped")
