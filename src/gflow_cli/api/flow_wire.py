@@ -825,6 +825,11 @@ async def direct_create_project(
         raise _create_outcome_unknown()
     info = _created_project(frames[0], title)
     _record_wire_host(profile_dir, settings)
+    from gflow_cli.api.transports.direct_http._session import (  # noqa: PLC0415
+        record_found_project,
+    )
+
+    record_found_project(profile_dir, info.project_id)
     log.info("project.create_wire", ms=round(elapsed * 1000))
     return info
 

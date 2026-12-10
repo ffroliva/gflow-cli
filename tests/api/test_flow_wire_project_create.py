@@ -185,14 +185,19 @@ async def test_the_write_has_its_own_longer_deadline(
     ],
 )
 async def test_a_lost_or_unreadable_reply_is_outcome_unknown_not_charged(
-    profile: Path, flow: _Flow, rpc: object
+    profile: Path, flow: _Flow, rpc: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from gflow_cli.api.transports.direct_http import _session
+
+    found: set[tuple[Path, str]] = set()
+    monkeypatch.setattr(_session, "_found_projects", found)
     flow.rpc = rpc  # type: ignore[assignment]
     with pytest.raises(RpcResponseUnavailableError) as exc:
         await flow_wire.direct_create_project(profile, "My film")
     assert exc.value.charged == "no"
     assert exc.value.next_action == "reconcile"
     assert "My film" not in str(exc.value)
+    assert found == set()
 
 
 async def test_a_post_send_timeout_is_its_own_reason(profile: Path, flow: _Flow) -> None:
@@ -356,3 +361,14 @@ async def test_an_open_credits_window_does_not_block_a_create(profile: Path, flo
     flow.rpc = lambda _r: httpx.Response(200, text=_create_reply([PID, ["My film"]]))
     info = await flow_wire.direct_create_project(profile, "My film")
     assert info.project_id == PID
+
+
+async def test_direct_create_project_seeds_found_projects(
+    profile: Path, flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.transports.direct_http import _session
+
+    found: set[tuple[Path, str]] = set()
+    monkeypatch.setattr(_session, "_found_projects", found)
+    info = await flow_wire.direct_create_project(profile, "My film")
+    assert (profile, info.project_id) in found

@@ -530,14 +530,14 @@ The rows marked "earlier run" come from a run of the same day, before the snapsh
 | Shell tokens (`at`, `f.sid`, `bl`) in `flow_wire` | per profile, per process | any non-200 or unparseable reply; a direct-route fetch before a mint; a Flow-accepted renewal (`flow_wire.session_recovered`) |
 | Signed-out mark in `flow_wire` | per profile, per process, 300 s | a Flow-accepted renewal or health probe |
 | Model catalog snapshot (`services/model_catalog.py`) | per profile, on disk, 24 h | `--refresh`; a `gflow doctor` catalog read rewrites it |
-| Found projects in the direct route (`ngNC2`) | per profile and project, per process | never within the process |
+| Found projects in the direct route (`ngNC2`) | per profile and project, per process (seeded on create too, [#1931](https://github.com/ffroliva/gflow-cli/issues/1931)) | never within the process |
 | Extend listing (`_extend_listing_cache`) | per project, per client session | the client closes |
 
 1. Session material and anything a write can change lives for one process at most. Only values Flow publishes for every account alike and no billed decision reads (the model catalog's families and retirement dates) are kept on disk, with a TTL and a refresh flag.
 2. The credit balance is never cached between reads. `--max-credits` caps by the quote Flow gives for the request itself, never by a stored balance or a stored price.
 3. Writes are never cached. A write that changes a cached value drops it, or, where the write creates the value, may seed it.
 
-A new read cache states its row in this table. One concrete repeated read is recorded for removal: `image t2i` without `--project` reads `ngNC2` for the project the same command has just created ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).
+A new read cache states its row in this table. Projects created by the same command seed `_found_projects` (`record_found_project`) so the direct route skips the redundant `ngNC2` check ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).
 
 ## Browser use — current architecture
 

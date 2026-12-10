@@ -81,8 +81,25 @@ async def _shell(client: httpx.AsyncClient, page: Page, profile_dir: Path) -> fl
 PROJECT_READ_RPC = "ngNC2"
 _NOT_FOUND = 5
 _PROJECT_READ_S = 3.0  # measured 0.1-0.2 s; a hung read fails open after 3 s
-#: Projects this process has read as found, per profile: the check is paid once per project.
+#: Projects this process has read as found or created, per profile: ``ngNC2`` is paid
+#: once per project (#1931).
 _found_projects: set[tuple[Path, str]] = set()
+
+
+def _project_key(profile_dir: Path, project_id: str) -> tuple[Path, str]:
+    """Canonical ``_found_projects`` key across relative and resolved ``Path`` aliases."""
+    return (profile_dir.resolve(), project_id)
+
+
+def is_found_project(profile_dir: Path, project_id: str) -> bool:
+    """Whether ``(profile_dir, project_id)`` was already confirmed or created in-process."""
+    return _project_key(profile_dir, project_id) in _found_projects
+
+
+def record_found_project(profile_dir: Path, project_id: object) -> None:
+    """Seed ``_found_projects`` after the same command creates ``project_id`` (#1931)."""
+    if isinstance(project_id, str) and project_id.strip():
+        _found_projects.add(_project_key(profile_dir, project_id))
 
 
 async def _project_shell(
@@ -98,7 +115,7 @@ async def _project_shell(
     shell = await _shell(client, page, profile_dir)
     # shortcut: a found project is not re-read, so one deleted later in a long-lived process
     # goes to Flow unchecked (the pre-#1864 behaviour); re-read per call if that matters.
-    if (profile_dir, project_id) in _found_projects:
+    if is_found_project(profile_dir, project_id):
         return shell
     headers = await _session_headers(page, profile_dir)  # a cookie failure is NotSent, as below
     body = build_rpc_body(PROJECT_READ_RPC, [f"tools/PINHOLE/projects/{project_id}"], shell.at)
@@ -111,7 +128,7 @@ async def _project_shell(
         log.info("direct.project_unread", cause=type(exc).__name__)
         return shell
     if any(rpcid == PROJECT_READ_RPC and frame for rpcid, frame in parse_frames(text)):
-        _found_projects.add((profile_dir, project_id))
+        _found_projects.add(_project_key(profile_dir, project_id))
     elif any(e.rpcid == PROJECT_READ_RPC and e.code == _NOT_FOUND for e in rpc_errors(text)):
         raise ConfigurationError(
             detail=(
