@@ -171,8 +171,6 @@ async def _read_prompt_state(
     page: Page, selector: str, *, chip_selectors: str = ""
 ) -> tuple[str, str | None]:
     """Return ``("ok", text)``, ``("missing", None)``, or ``("unavailable", None)``."""
-    if not callable(getattr(page, "evaluate", None)):
-        return "unavailable", None
     raw: Any = await page.evaluate(PROMPT_TEXT_JS, [selector, chip_selectors])
     if isinstance(raw, dict) and "found" in raw:
         data = cast("dict[str, Any]", raw)
@@ -182,8 +180,6 @@ async def _read_prompt_state(
         if data["found"] is True and isinstance(text, str):
             return "ok", text
         return "unavailable", None
-    if isinstance(raw, str):
-        return "ok", raw
     return "unavailable", None
 
 

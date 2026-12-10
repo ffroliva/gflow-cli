@@ -32,6 +32,7 @@ from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ASPECT_LIGATURE,
     COMPOSER,
+    COMPOSER_CHIP_SELECTORS,
     IMAGE_SUBMIT_RPC,
     INGREDIENTS_LIGATURE,
     MENTION_CHIP,
@@ -642,11 +643,8 @@ async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
         )
 
 
-_CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
-
-
 async def _prompt_text(page: Page, selector: str) -> str:
-    text = await read_prompt_text(page, selector, chip_selectors=_CHIP_SELECTORS)
+    text = await read_prompt_text(page, selector, chip_selectors=COMPOSER_CHIP_SELECTORS)
     return " ".join((text or "").split())
 
 
@@ -763,7 +761,7 @@ async def _prepare_clip_editor_edit(
         request.prompt,
         selector=CLIP_EDITOR_PROMPT,
         append=False,
-        chip_selectors=_CHIP_SELECTORS,
+        chip_selectors=COMPOSER_CHIP_SELECTORS,
     )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)
     # After the model is confirmed and the prompt typed, with every menu closed: the quote

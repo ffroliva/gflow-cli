@@ -18,6 +18,7 @@ from gflow_cli.api.transports._mc_page_guards import (
     PROMO_DIALOG_CLOSE,
     PROMPT_TEXT_JS,
     _expected_prompt,
+    _read_prompt_state,
     _remaining_append_text,
     dismiss_late_overlays,
     insert_prompt_text,
@@ -108,7 +109,6 @@ class _FakePromptPage:
         steal_after_chars: int | None = None,
         force_box_text: str | None = None,
         missing_dom: bool = False,
-        use_dom_dict: bool = False,
         overlay_click_fails: bool = False,
     ) -> None:
         self.box_selector = box_selector
@@ -120,7 +120,6 @@ class _FakePromptPage:
         self.stole_once = False
         self.force_box_text = force_box_text
         self.missing_dom = missing_dom
-        self.use_dom_dict = use_dom_dict
         self.overlay_click_fails = overlay_click_fails
         self.focus = "dialog" if steal_immediately else "box"
         self.selected_all = False
@@ -139,7 +138,7 @@ class _FakePromptPage:
             if self.missing_dom:
                 return {"found": False, "text": None}
             text = self.force_box_text if self.force_box_text is not None else self.box_text
-            return {"found": True, "text": text} if self.use_dom_dict else text
+            return {"found": True, "text": text}
         return None
 
 
@@ -345,9 +344,7 @@ async def test_missing_dom_editor_raises_drift_instead_of_bypassing_verification
 async def test_failed_overlay_dismiss_reports_false_and_logs_un_dismissed(
     install_log_capture: Any,
 ) -> None:
-    page = _FakePromptPage(
-        COMPOSER, steal_immediately=True, use_dom_dict=True, overlay_click_fails=True
-    )
+    page = _FakePromptPage(COMPOSER, steal_immediately=True, overlay_click_fails=True)
     assert await dismiss_late_overlays(page) is False
 
     # Force a retry that still fails to dismiss the overlay, while refocus restores typing.
@@ -369,7 +366,6 @@ async def test_character_portrait_prompt_mismatch_marks_charged_no(
     page = _FakePromptPage(
         migrated_character.PROMPT_BOX,
         force_box_text="corrupted portrait",
-        use_dom_dict=True,
     )
     submit_clicks = 0
     monkeypatch.setattr(migrated_character, "_character_ids", AsyncMock(return_value=set()))
@@ -399,7 +395,6 @@ async def test_character_body_prompt_mismatch_preserves_orphan_reconcile_hint(
     page = _FakePromptPage(
         migrated_character.PROMPT_BOX,
         force_box_text="corrupted body",
-        use_dom_dict=True,
     )
     monkeypatch.setattr(
         migrated_character, "_create_from_prompt", AsyncMock(return_value=("char-123", None))
@@ -453,7 +448,6 @@ async def test_local_video_edit_binds_send_prompt_to_main_composer_and_multiline
     page = _FakePromptPage(
         migrated_video_edit.MAIN_COMPOSER_SELECTOR,
         force_box_text="line one\nline two",
-        use_dom_dict=True,
     )
     req = EditVideoRequest(
         source_video=__import__("pathlib").Path("clip.mp4"), prompt="line one\nline two"
@@ -468,3 +462,12 @@ async def test_local_video_edit_binds_send_prompt_to_main_composer_and_multiline
         append=True,
         selector=migrated_video_edit.MAIN_COMPOSER_SELECTOR,
     )
+
+
+@pytest.mark.asyncio
+async def test_read_prompt_state_rejects_non_dict_payloads_as_unavailable() -> None:
+    class _MalformedPage:
+        async def evaluate(self, _expr: str, _arg: Any = None) -> Any:
+            return "bare string"
+
+    assert await _read_prompt_state(_MalformedPage(), COMPOSER) == ("unavailable", None)  # type: ignore[arg-type]

@@ -689,19 +689,19 @@ def test_an_aspect_the_clip_does_not_have_is_not_retryable() -> None:
 
 @pytest.mark.asyncio
 async def test_the_prompt_box_holding_the_prompt_passes() -> None:
-    page = MagicMock(evaluate=AsyncMock(return_value="  golden\n glow "))
+    page = MagicMock(evaluate=AsyncMock(return_value={"found": True, "text": "  golden\n glow "}))
     await ORIGINAL_REQUIRE_PROMPT(page, "box", "golden glow")
 
 
 @pytest.mark.asyncio
 async def test_a_missed_query_left_as_text_is_removed(clock: _Clock) -> None:
     page = MagicMock(
-        evaluate=AsyncMock(return_value="keep this @ref-d56d9d65.png"),
+        evaluate=AsyncMock(return_value={"found": True, "text": "keep this @ref-d56d9d65.png"}),
         keyboard=MagicMock(press=AsyncMock()),
     )
     await edit_mod._remove_typed_query(page, "box", "@ref-d56d9d65.png")
     assert page.keyboard.press.await_count == len("@ref-d56d9d65.png")
     page.keyboard.press.reset_mock()
-    page.evaluate = AsyncMock(return_value="nothing typed")
+    page.evaluate = AsyncMock(return_value={"found": True, "text": "nothing typed"})
     await edit_mod._remove_typed_query(page, "box", "@ref-d56d9d65.png")
     page.keyboard.press.assert_not_called()
