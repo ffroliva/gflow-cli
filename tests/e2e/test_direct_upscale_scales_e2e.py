@@ -15,7 +15,8 @@ balance the run left unchanged. A clip that already carries the export takes the
 no-submit path, which is still direct. 4K is never sent (it bills credits).
 
 On an account whose download menu does not offer 1080p, Flow refuses every ``p0UkFb`` as
-unusual activity; the refusal tests assert that the final error points to the clip's download
+unusual activity (exit 10), or names the refusal (``MODEL_ACCESS_DENIED``, exit 22); the
+refusal tests assert that the final error points to the clip's download
 options (#1573), and skip on an account Flow accepts.
 
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
@@ -234,16 +235,24 @@ def test_mcp_upscale_goes_direct(
 
 
 #: #1573: on one account whose download menu did not offer 1080p, Flow refused every
-#: ``p0UkFb`` as unusual activity. A success never counts as a pass: these tests skip when Flow
-#: accepts the upscale (the account is offered the scale) or every candidate already holds a
-#: 1080p export (no ``p0UkFb`` is sent).
+#: ``p0UkFb`` as unusual activity; Flow can also name the refusal (exit 22). A success never
+#: counts as a pass: these tests skip when Flow accepts the upscale (the account is offered
+#: the scale) or every candidate already holds a 1080p export (no ``p0UkFb`` is sent).
 _OMNI = "AND model = 'omni_1_2_flash'"
 
 
 def _assert_refusal_hint(error: dict[str, Any]) -> None:
-    assert (error["charged"], error["next_action"]) == ("no", "wait"), error
     hint = error["remediation_hint"]
+    if error["type"].endswith("/upscale-unavailable"):
+        # Flow named the refusal (PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7, with a headed token
+        # too), or the headed menu said the scale is "disabled on your account plan" (both
+        # 2026-12-10): exit 22, nothing accepted, so not charged and no retry offered.
+        assert (error["charged"], error["next_action"]) == ("no", "none"), error
+        assert "download options" in hint or "account plan" in hint, hint
+        assert "--browser-visibility headed" not in hint, hint
+        return
     assert "download options" in hint, hint
+    assert (error["charged"], error["next_action"]) == ("no", "wait"), error
     # The headed retry is offered only when the retry ran headless (#1573 review).
     assert ("--browser-visibility headed" in hint) == (OUTER_VISIBILITY != "headed"), hint
 
@@ -266,7 +275,7 @@ def test_cli_refused_upscale_points_to_the_download_options(
             continue
         if proc.returncode == 0:
             pytest.skip("Flow accepted the 1080p upscale: this account is offered it (#1573)")
-        assert proc.returncode == 10, _reason(proc)
+        assert proc.returncode in (10, 22), _reason(proc)
         _assert_refusal_hint(json.loads(proc.stdout)["error"])
         break
     else:
@@ -298,7 +307,8 @@ def test_mcp_refused_upscale_points_to_the_download_options(
         if result.get("status") in ("completed", "ok"):
             continue  # accepted, or an existing export: never a pass
         error = result["error"]  # the MCP error envelope nests the problem, as --json does
-        assert error["type"].endswith("/waf-rejection"), result  # the exit-10 class
+        # The exit-10 class, or exit 22 when Flow names the refusal (MODEL_ACCESS_DENIED).
+        assert error["type"].endswith(("/waf-rejection", "/upscale-unavailable")), result
         _assert_refusal_hint(error)
         break
     else:

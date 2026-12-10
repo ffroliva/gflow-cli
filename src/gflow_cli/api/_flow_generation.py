@@ -318,12 +318,18 @@ class GenerationSurface(WorkspaceSurface):
         finally:
             self._checkin_page(page)
 
-    async def download(self, name_or_url: str, out_path: Path) -> Path:
+    async def download(
+        self, name_or_url: str, out_path: Path, *, check_final_host: bool = False
+    ) -> Path:
         """Download an asset (image or video) to `out_path`. Returns out_path.
 
         Retries 5xx (transient CDN hiccups) via the tenacity layer. 429 from
         Google's CDN on signed URLs is rare-to-impossible in practice but the
         retry predicate handles it uniformly if it ever happens.
+
+        ``check_final_host`` refuses a response whose redirects ended off Google's
+        download hosts (SSRF guard, as in :meth:`download_image`), for a URL taken
+        from a server reply.
         """
         url = (
             name_or_url
@@ -341,6 +347,8 @@ class GenerationSurface(WorkspaceSurface):
                 self._checkin_page(page)
 
         resp = await self._run_with_retry(attempt, route=route)
+        if check_final_host:
+            _validate_fife_final_url(str(resp.url))
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.

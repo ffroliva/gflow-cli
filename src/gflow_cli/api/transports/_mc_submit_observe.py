@@ -24,9 +24,11 @@ from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, mark_possibly_billed
 from gflow_cli.api.submit_policy import add_detail as _add_detail
 from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
+    _CARET_TO_END_JS,
     ABORTED_BEFORE_SEND,
     BATCHEXECUTE_GLOB,
     COMPOSER,
+    COMPOSER_CHIP_SELECTORS,
     IMAGE_REPLY_BUDGET_S,
     IMAGE_STATUS_RPC,
     IMAGE_STATUS_SUBMIT_RPC,
@@ -63,6 +65,7 @@ from gflow_cli.api.transports._mc_common import (
     url_rpcids,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
+from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
     generation_record,
@@ -698,22 +701,31 @@ class SubmitObserveMixin(MentionMixin):
 
     # --- prompt + submit --------------------------------------------------------
 
-    async def send_prompt(self, page: Page, prompt: str, *, append: bool = False) -> None:
+    async def send_prompt(
+        self, page: Page, prompt: str, *, append: bool = False, selector: str = COMPOSER
+    ) -> None:
         """Type the prompt. ``append=True`` keeps what is already in the composer — the
         mention chips an r2v run just attached — and leaves the caret where the last one
         put it, rather than clicking and moving it."""
-        composer = page.locator(COMPOSER).first
+        composer = page.locator(selector).first
         if not await composer.count():
             raise UiSelectorDriftError(
-                detail=f"migrated host: composer ({COMPOSER}) not found (host=migrated)",
+                detail=f"migrated host: composer ({selector}) not found (host=migrated)",
             )
         if not append:
             # _close_pane's docstring names THIS click as the one that surfaced a
             # stuck settings pane as a bare 5 s TimeoutError naming only the composer.
-            await self._click(page, composer, named=COMPOSER, timeout=5000)
+            await self._click(page, composer, named=selector, timeout=5000)
         # insert_text dispatches input events without key presses: a newline in the
         # prompt lands as text instead of an Enter that might submit early.
-        await page.keyboard.insert_text(prompt)
+        await insert_prompt_text(
+            page,
+            prompt,
+            selector=selector,
+            chip_selectors=COMPOSER_CHIP_SELECTORS,
+            caret_to_end_js=_CARET_TO_END_JS,
+            refocus=lambda: self._click(page, composer, named=selector, timeout=5000),
+        )
         log.info("migrated.prompt_typed", chars=len(prompt))
 
     async def submit_and_observe(
