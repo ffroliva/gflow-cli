@@ -304,6 +304,9 @@ class _EveryProject:
     def __contains__(self, _key: object) -> bool:
         return True
 
+    def add(self, _key: object) -> None:
+        pass
+
 
 @pytest.fixture(autouse=True)
 def _direct_projects_found(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:

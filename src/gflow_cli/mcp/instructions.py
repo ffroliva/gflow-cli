@@ -30,6 +30,7 @@ _NO_SPEND_INSTRUCTIONS = """\
 # gflow-cli MCP Agent Brief (NO-SPEND mode)
 
 This server runs in **NO-SPEND mode**: all credit-spending tools (`gflow_generate_image`,
+`gflow_decompose_image_layers`, `gflow_generate_svg_layers`,
 `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`,
 `gflow_movie_run`, `gflow_generate_audio`) are NOT registered and any call to them fails
 as an unknown tool. Do not attempt paid generation or work around the policy; ask the
