@@ -14,7 +14,8 @@ key ``veo_3_1_upsampler_4k`` from Flow's model catalog and the record id Flow's 
 
 Every read before the submit ends ``NotSent`` on failure, so the retry loop runs the
 download menu instead. The derived record is read first and an existing one is polled, not
-resubmitted. A failure after the POST is ``Indeterminate`` and is never resent.
+resubmitted. A failure after the POST is ``Indeterminate`` and is never resent, except Flow
+refusing the item by name, which is raised as exit 22, not charged (nothing was accepted).
 
 The token-free reads also answer with no browser at all (spike 2026-12-08): the profile's
 stored cookies and the shell's ``at`` (:func:`flow_wire.read_text`). :func:`browserless_upscale`

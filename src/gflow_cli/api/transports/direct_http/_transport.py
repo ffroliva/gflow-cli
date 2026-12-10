@@ -336,7 +336,8 @@ class DirectHttpTransport(UiAutomationTransport):
     ) -> bytes:
         """Upscale or export a catalogued clip over direct HTTP; its mp4 or GIF bytes.
 
-        The caller routes first (:func:`upscale_source`). As :meth:`generate_video`, every
+        The caller routes first (:func:`upscale_source`). Flow refusing the item by name raises
+        ``UpscaleUnavailableError`` (exit 22, not charged); as :meth:`generate_video`, every
         other outcome raises ``DirectAttemptEnded`` for the retry loop, whose UI step is the
         download menu. 1080p, 720p and the GIF cost 0 credits, so no balance is read; 4K
         (direct by decision, unmeasured) reads no quote: a credit cap routes it to the menu.

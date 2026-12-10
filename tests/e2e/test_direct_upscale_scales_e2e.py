@@ -248,6 +248,7 @@ def _assert_refusal_hint(error: dict[str, Any]) -> None:
         # too), or the headed menu said the scale is "disabled on your account plan" (both
         # 2026-12-10): exit 22, nothing accepted, so not charged and no retry offered.
         assert (error["charged"], error["next_action"]) == ("no", "none"), error
+        assert "download options" in hint or "account plan" in hint, hint
         assert "--browser-visibility headed" not in hint, hint
         return
     assert "download options" in hint, hint

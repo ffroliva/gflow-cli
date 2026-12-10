@@ -109,7 +109,8 @@ def test_upscale_json_prints_the_saved_result(
     # goes direct since #1888, and a clip goes direct when Flow's listing confirms it (#1890).
     assert payload["route"] in {"direct", "ui"}
     # A direct read of an export Flow already holds launches no browser (visibility null).
-    assert payload["visibility"] in {"headed", "headless"} or payload["route"] == "direct"
+    no_browser = {None} if payload["route"] == "direct" else set()
+    assert payload["visibility"] in {"headed", "headless"} | no_browser
     saved = Path(payload["path"])
     assert saved.is_file()
     assert payload["bytes"] == saved.stat().st_size > 0
