@@ -14,7 +14,8 @@ key ``veo_3_1_upsampler_4k`` from Flow's model catalog and the record id Flow's 
 
 Every read before the submit ends ``NotSent`` on failure, so the retry loop runs the
 download menu instead. The derived record is read first and an existing one is polled, not
-resubmitted. A failure after the POST is ``Indeterminate`` and is never resent.
+resubmitted. A failure after the POST is ``Indeterminate`` and is never resent, except Flow
+refusing the item by name, which is raised as exit 22, not charged (nothing was accepted).
 
 The token-free reads also answer with no browser at all (spike 2026-12-08): the profile's
 stored cookies and the shell's ``at`` (:func:`flow_wire.read_text`). :func:`browserless_upscale`
@@ -153,32 +154,40 @@ async def run_direct_upscale(
     else read the derived record, submit once if absent, poll, download, check."""
     started = time.perf_counter()
     attempt = SubmitAttempt(_P0UKFB, profile_dir, tokens, on_before_submit=on_before_submit)
-    async with _client(http_transport) as client, attempt:
-        shell = await _project_shell(client, page, profile_dir, project_id)
-        read = _reader(client, page, profile_dir, shell, f"/project/{project_id}")
-        try:
-            data, existing = await _before_submit(client, read, source, project_id)
-        except DirectAttemptEnded:
-            raise
-        except Exception as exc:  # a read failed before anything billed was sent
-            raise not_sent(f"upscale_read:{type(exc).__name__}") from exc
-        if data is None:
-            derived = _expected_id(source)
-            if existing is None:
-                token = await attempt.mint()
-                body = build_rpc_body("p0UkFb", _payload(source, project_id, token), shell.at)
-                headers = await _session_headers(page, profile_dir)
-                edit_path = f"/project/{project_id}/edit/{source.media_id}"
-                request = _post_request("p0UkFb", edit_path, shell, headers, body)
-                reply = await _send(attempt, client, request, source)
-                if source.scale == "4k":  # unmeasured suffix: read the id Flow's reply names
-                    derived = _derived_id(reply.text, source.workflow_id) or derived
-                log.info("direct.upscale_post", media_id=source.media_id, derived=derived)
-            record = await _poll(read, derived, _POLL_TIMEOUT_S, poll_interval_s)
-            if not record.is_done:
-                raise _unavailable(source, record.failure_message, route="batchexecute:jwpduf")
-            data = await _fetch_clip(client, read, record)
-            _check_mp4_resolution(data, source.scale)
+    try:
+        async with _client(http_transport) as client, attempt:
+            shell = await _project_shell(client, page, profile_dir, project_id)
+            read = _reader(client, page, profile_dir, shell, f"/project/{project_id}")
+            try:
+                data, existing = await _before_submit(client, read, source, project_id)
+            except DirectAttemptEnded:
+                raise
+            except Exception as exc:  # a read failed before anything billed was sent
+                raise not_sent(f"upscale_read:{type(exc).__name__}") from exc
+            if data is None:
+                derived = _expected_id(source)
+                if existing is None:
+                    token = await attempt.mint()
+                    body = build_rpc_body("p0UkFb", _payload(source, project_id, token), shell.at)
+                    headers = await _session_headers(page, profile_dir)
+                    edit_path = f"/project/{project_id}/edit/{source.media_id}"
+                    request = _post_request("p0UkFb", edit_path, shell, headers, body)
+                    reply = await _send(attempt, client, request, source)
+                    if source.scale == "4k":  # unmeasured suffix: read the id Flow's reply names
+                        derived = _derived_id(reply.text, source.workflow_id) or derived
+                    log.info("direct.upscale_post", media_id=source.media_id, derived=derived)
+                record = await _poll(read, derived, _POLL_TIMEOUT_S, poll_interval_s)
+                if not record.is_done:
+                    raise _unavailable(source, record.failure_message, route="batchexecute:jwpduf")
+                data = await _fetch_clip(client, read, record)
+                _check_mp4_resolution(data, source.scale)
+    except DirectAttemptEnded as ended:
+        # Flow refused the item before rendering anything: raised outside the attempt, as the
+        # image upscale's refusal is, so the retry loop does not turn it into a reconcile (#559).
+        refused = ended.error
+        if isinstance(refused, UpscaleUnavailableError) and refused.route == REFUSED_BEFORE_RENDER:
+            raise refused from ended
+        raise
     log.info(
         "direct.upscale",
         media_id=source.media_id,

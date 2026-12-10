@@ -801,6 +801,24 @@ async def test_default_scale_without_a_catalog_row_resolves_in_the_menu(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_named_refusal_before_render_is_not_charged(tmp_path: Path) -> None:
+    """#559: Flow refusing the ``p0UkFb`` item itself (``MODEL_ACCESS_DENIED``, gRPC 7,
+    measured 2026-12-10) accepted nothing, so it is ``charged: no``, never a reconcile."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_MODEL_ACCESS_DENIED", code=7)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(UpscaleUnavailableError) as info:
+        await _upscale(client, menu, tmp_path, scale="1080p")
+
+    err = info.value
+    assert (err.charged, err.resolved_next_action(), err.retryable) == ("no", "none", False)
+    assert "PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7" in err.detail
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_explicit_1080p_refusal_does_not_fall_back(tmp_path: Path) -> None:
     _catalog()
     flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_UNSUPPORTED_ITEM")])
