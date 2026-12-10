@@ -500,7 +500,7 @@ async def test_replace_mode_clears_again_when_the_dialog_took_the_clear_too() ->
 
 
 @pytest.mark.asyncio
-async def test_replace_mode_refuses_text_appended_to_a_kept_template() -> None:
+async def test_replace_mode_refuses_when_the_retry_still_leaves_other_text() -> None:
     page = _FakePromptPage(COMPOSER, initial_text="template ", force_box_text="template new")
 
     with pytest.raises(UiSelectorDriftError, match="template new"):

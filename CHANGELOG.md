@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `video extend`, `video edit` and `character create`. When the prompt did not land, it
   closes the dialog, returns to the same prompt box and types the prompt once more, keeping
   attached references and line breaks. If the box still holds something else, the command
-  stops before submitting with exit 23 and nothing is charged.
+  stops with exit 23 before that prompt is submitted.
 
 ### Documentation
 

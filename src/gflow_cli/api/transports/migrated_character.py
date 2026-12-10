@@ -1444,8 +1444,6 @@ async def _create_from_prompt(
     except GFlowError as exc:
         if not sent:
             _charged_nothing(exc)
-        elif exc.retryable is not False:
-            _unsafe_to_retry(exc, after_request)
         raise
     try:
         entity_id = await _prompt_created_id(page, project_id, got, sent, known)
