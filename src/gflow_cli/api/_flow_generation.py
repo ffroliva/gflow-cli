@@ -216,8 +216,13 @@ def _validate_fife_url(url: str) -> None:
         raise ValueError(msg)
     host = parts.hostname or ""
     # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
+    # 2026-12: the new frontend's iFxMud status reply carries the signed result on
+    # ``lh3.googleusercontent.com/asb/...`` — accept Google's own image CDN here too.
     if not (
-        host == "flow-content.google" or host.endswith(".google") or host == _MIGRATED_FLOW_HOST
+        host == "flow-content.google"
+        or host.endswith(".google")
+        or host == _MIGRATED_FLOW_HOST
+        or host.endswith(".googleusercontent.com")
     ):
         msg = f"Refusing download from unexpected host: {host!r}"
         raise ValueError(msg)

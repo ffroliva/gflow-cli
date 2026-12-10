@@ -401,6 +401,64 @@ def _image_request_listener(
     return on_request
 
 
+import re as _re
+
+# New flow.google.com frontend (2026-12): images are delivered on ``iFxMud`` status
+# replies (submit ``Z9cAtf``), NOT ``ogiZ0b``. A done frame carries a signed
+# ``lh3.googleusercontent.com/asb/`` URL plus dimensions and the record's uuids.
+_NF_ASB = _re.compile(r"https://lh3\.googleusercontent\.com/asb/[A-Za-z0-9_-]+")
+_NF_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_NF_REC = _re.compile(
+    r'\\?"(' + _NF_UUID + r')\\?"\s*,\s*\\?"(' + _NF_UUID + r')\\?"\s*,\s*\\?"(' + _NF_UUID + r')\\?"'
+)
+_NF_DIMS = _re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
+
+
+def _newfrontend_images(text: str, request: "GenerateImageRequest") -> list["GeneratedImage"]:
+    """Images a new-frontend ``iFxMud``/``Z9cAtf`` reply names; ``[]`` when it has no URL yet.
+
+    A submit/running frame carries no signed URL, so it yields nothing; only the done
+    frame (status 3) carries ``lh3.../asb/<token>`` + pixel dimensions and the record's
+    ``[workflow, project, media]`` uuids.
+    """
+    if not text:
+        return []
+    urls: list[str] = []
+    seen: set[str] = set()
+    for u in _NF_ASB.findall(text):
+        tok = u.rsplit("/", 1)[-1]
+        if tok not in seen:
+            seen.add(tok)
+            urls.append(u)
+    if not urls:
+        return []
+    wf = pro = med = None
+    m = _NF_REC.search(text)
+    if m is not None:
+        wf, pro, med = m.group(1), m.group(2), m.group(3)
+    dims: tuple[int, int] = (0, 0)
+    for dm in _NF_DIMS.finditer(text):
+        w, h = int(dm.group(1)), int(dm.group(2))
+        if 256 <= w <= 8192 and 256 <= h <= 8192:
+            dims = (w, h)
+            break
+    out: list[GeneratedImage] = []
+    for u in urls:
+        out.append(
+            GeneratedImage(
+                media_name=med or u.rsplit("/", 1)[-1].split("=", 1)[0],
+                workflow_id=wf or "",
+                seed=0,
+                prompt=request.prompt,
+                model_name_type=None,
+                aspect_ratio=request.aspect.value,
+                fife_url=u,
+                dimensions=dims,
+            )
+        )
+    return out
+
+
 def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
     """Extract GeneratedImage DTOs from an ogiZ0b batchexecute response.
 
@@ -1177,8 +1235,33 @@ class SubmitObserveMixin(MentionMixin):
                 body_characters=None if found is None else len(found[1]),
             )
 
+        _nf_acc: dict[str, GeneratedImage] = {}
+
+        async def on_response_new(response: Any) -> None:
+            # New flow.google.com frontend (2026-12): the image result rides an
+            # ``iFxMud`` status reply (submit is ``Z9cAtf``) instead of ``ogiZ0b``.
+            # Accumulate across status frames so a multi-image run reaches its count.
+            if result.done() or body_lost.done():
+                return
+            rpc = url_rpcid(str(getattr(response, "url", "")))
+            if rpc not in ("iFxMud", "Z9cAtf"):
+                return
+            if int(getattr(response, "status", 0) or 0) != 200:
+                return
+            try:
+                new_text = await response.text()
+            except Exception:  # noqa: BLE001 - a lost body is not this reader's concern
+                return
+            for img in _newfrontend_images(new_text, request):
+                _nf_acc[img.media_name] = img
+            if len(_nf_acc) >= max(1, request.count) and not result.done():
+                imgs = list(_nf_acc.values())[: request.count]
+                log.info("migrated.image_from_new_frontend", rpc=rpc, count=len(imgs))
+                result.set_result(imgs)
+
         page.on("request", on_request)
         page.on("response", on_response)
+        page.on("response", on_response_new)
         try:
             if guarded:
                 await page.route(_is_image_submit, guard)
@@ -1224,6 +1307,7 @@ class SubmitObserveMixin(MentionMixin):
                 result.exception()
             page.remove_listener("request", on_request)
             page.remove_listener("response", on_response)
+            page.remove_listener("response", on_response_new)
             if guarded:
                 try:
                     await page.unroute(_is_image_submit, guard)
