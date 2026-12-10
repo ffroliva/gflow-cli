@@ -241,9 +241,13 @@ _OMNI = "AND model = 'omni_1_2_flash'"
 
 
 def _assert_refusal_hint(error: dict[str, Any]) -> None:
-    assert (error["charged"], error["next_action"]) == ("no", "wait"), error
     hint = error["remediation_hint"]
     assert "download options" in hint, hint
+    if error["type"].endswith("/upscale-unavailable"):
+        # Since 2026-12-10 Flow can name the refusal (PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7,
+        # headed token included): exit 22, the scale is not offered, so no retry is suggested.
+        return
+    assert (error["charged"], error["next_action"]) == ("no", "wait"), error
     # The headed retry is offered only when the retry ran headless (#1573 review).
     assert ("--browser-visibility headed" in hint) == (OUTER_VISIBILITY != "headed"), hint
 
@@ -266,7 +270,7 @@ def test_cli_refused_upscale_points_to_the_download_options(
             continue
         if proc.returncode == 0:
             pytest.skip("Flow accepted the 1080p upscale: this account is offered it (#1573)")
-        assert proc.returncode == 10, _reason(proc)
+        assert proc.returncode in (10, 22), _reason(proc)
         _assert_refusal_hint(json.loads(proc.stdout)["error"])
         break
     else:
@@ -298,7 +302,8 @@ def test_mcp_refused_upscale_points_to_the_download_options(
         if result.get("status") in ("completed", "ok"):
             continue  # accepted, or an existing export: never a pass
         error = result["error"]  # the MCP error envelope nests the problem, as --json does
-        assert error["type"].endswith("/waf-rejection"), result  # the exit-10 class
+        # The exit-10 class, or exit 22 when Flow names the refusal (MODEL_ACCESS_DENIED).
+        assert error["type"].endswith(("/waf-rejection", "/upscale-unavailable")), result
         _assert_refusal_hint(error)
         break
     else:

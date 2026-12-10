@@ -2,9 +2,10 @@
 
 Runs the CLI as a subprocess on a live profile: a 2K image upscale and a 1080p video export
 of items already in the profile's catalog, with ``--project`` given (the subprocess gets an
-empty catalog, so the download-menu route runs). Asserts that stdout is exactly one JSON
-object with the fields the MCP tool returns and that the file it names exists. An item Flow
-offers no such scale for must print the JSON error with exit 22, and the next one is tried.
+empty catalog; the route, direct or the download menu, is the product's choice). Asserts
+that stdout is exactly one JSON object with the fields the MCP tool returns and that the
+file it names exists. An item Flow offers no such scale for must print the JSON error with
+exit 22, and the next one is tried.
 
 **Cost.** 0 credits: a 2K image upscale and a 1080p export measured 0 credits (2026-10-07,
 menu path). Each run can leave one 1080p export of a clip in its project.
@@ -103,7 +104,10 @@ def test_upscale_json_prints_the_saved_result(
     assert proc.returncode == 0, f"exit {proc.returncode}: {proc.stdout[-2000:]}"
     assert payload["status"] == "ok"
     assert (payload["media_id"], payload["project_id"]) == (media_id, project_id)
-    assert (payload["scale"], payload["route"]) == (scale, "ui")
+    assert payload["scale"] == scale
+    # The route is not this test's subject (test_direct_upscale_scales_e2e pins it): a 2K image
+    # goes direct since #1888, and a clip goes direct when Flow's listing confirms it (#1890).
+    assert payload["route"] in {"direct", "ui"}
     assert payload["visibility"] in {"headed", "headless"}
     saved = Path(payload["path"])
     assert saved.is_file()
