@@ -301,14 +301,15 @@ async def save_decomposed_layers(
 
 
 def _unique_layer_filename(raw_name: str, idx: int, ext: str, used: set[str]) -> str:
+    # *used* holds casefolded names: Windows and macOS file systems ignore case.
     candidate = sanitize_layer_filename(raw_name, f"layer_{idx:02d}.{ext}")
-    if candidate in used:
+    if candidate.casefold() in used:
         candidate = f"layer_{idx:02d}.{ext}"
         suffix = 1
-        while candidate in used:
+        while candidate.casefold() in used:
             candidate = f"layer_{idx:02d}_{suffix}.{ext}"
             suffix += 1
-    used.add(candidate)
+    used.add(candidate.casefold())
     return candidate
 
 

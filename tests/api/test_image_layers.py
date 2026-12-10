@@ -886,3 +886,34 @@ async def test_in_page_failure_after_the_billed_send_is_not_reported_as_uncharge
 
 async def _async_return(value: Any) -> Any:
     return value
+
+
+@pytest.mark.asyncio
+async def test_save_svg_layers_keeps_names_that_differ_only_in_case_apart(tmp_path: Path) -> None:
+    # Windows and macOS treat A.png and a.png as one file; the second would overwrite the first.
+    assets = tuple(
+        SvgLayerAsset(
+            filename=name,
+            mime_type="image/png",
+            image_url=f"https://flow-content.google/{i}.png",
+            media_id=f"m{i}",
+        )
+        for i, name in enumerate(("A.png", "a.png"))
+    )
+    parsed = LayeredSvgResult(
+        project_id="proj-1",
+        media_id="mid",
+        workflow_id=None,
+        collection_id=None,
+        svg_code='<svg><image href="A.png"/><image href="a.png"/></svg>',
+        svg_path=None,
+        embedded=False,
+        preview_url=None,
+        layers=assets,
+    )
+    res = await save_svg_layers(
+        parsed, [(assets[0], b"one"), (assets[1], b"two")], tmp_path / "o", embed=False
+    )
+    names = [layer.filename.casefold() for layer in res.layers]
+    assert len(set(names)) == 2
+    assert [layer.path.read_bytes() for layer in res.layers if layer.path] == [b"one", b"two"]
