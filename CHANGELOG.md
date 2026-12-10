@@ -18,7 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flow's UI waited for `ogiZ0b`, exited 9 after 180 s ("no ogiZ0b image result") and did not
   download an image Flow had already made. The UI path now accepts either wire, through the
   CLI, MCP `gflow_generate_image` and `gflow serve`. A status reply counts only after this
-  run's own `Z9cAtf` submit and only for media that were not on the project grid before it.
+  run's own `Z9cAtf` submit, only for a record that submit's reply names (or, when the reply
+  names none, for media that were not on the project grid before it), and each image keeps
+  the ids of its own record. A failed `Z9cAtf` reply or a refusal on a status reply ends
+  the run at once instead of after 180 s, and a stray `Z9cAtf` counts as a submit.
   An image-to-image submit that does not carry every attached reference is raised, naming
   the finished media, as on `ogiZ0b`. If fewer images arrive than were asked for, the run
   returns the ones Flow finished. The image download accepts `lh3.googleusercontent.com`

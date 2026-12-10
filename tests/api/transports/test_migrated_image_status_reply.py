@@ -16,6 +16,7 @@ import pytest
 
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.transports import _mc_submit_observe
+from gflow_cli.api.transports._mc_common import IMAGE_STATUS_SUBMIT_RPC, SubmitWatch
 from gflow_cli.api.transports._mc_submit_observe import status_reply_images
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import TransportTimeoutError, WafRejectionError, WireFormatError
@@ -35,6 +36,9 @@ MEDIA = "33333333-3333-4333-8333-333333333333"
 WORKFLOW = "11111111-1111-4111-8111-111111111111"
 REF = "44444444-4444-4444-8444-444444444444"
 ASB = "https://lh3.googleusercontent.com/asb/AF1QipTestToken_abc-123"
+PROJECT = "22222222-2222-4222-8222-222222222222"
+OTHER = "66666666-6666-4666-8666-666666666666"
+SECOND = "55555555-5555-4555-8555-555555555555"
 
 
 def _status(name: str, rpcid: str = "iFxMud") -> tuple[str, str]:
@@ -118,6 +122,7 @@ async def test_a_reference_missing_from_the_status_submit_is_raised_naming_the_i
         await MigratedComposer().submit_images_and_observe(page, _request(), reference_ids=(REF,))
 
     assert REF in str(info.value)
+    assert MEDIA in str(info.value)  # the image Flow made is named, so it can be kept
     assert info.value.route == "batchexecute:Z9cAtf"
 
 
@@ -145,21 +150,28 @@ async def test_a_failed_status_poll_is_not_the_runs_verdict() -> None:
     assert images[0].media_name == MEDIA
 
 
+def _record(workflow: str, media: str, url: str | None, size: int = 1024) -> list[Any]:
+    done = None if url is None else [[url, [size, size]]]
+    return [[workflow, PROJECT, media], 3 if url else 2, done]
+
+
 def test_a_frame_naming_several_images_pairs_each_url_with_its_own_ids() -> None:
-    second = "55555555-5555-4555-8555-555555555555"
-    payload = [
-        [WORKFLOW, "p", MEDIA],
-        [WORKFLOW, "p", second],
-    ]
-    text = json.dumps(payload).replace('"p"', '"22222222-2222-4222-8222-222222222222"')
-    body = json.loads(text) + [[ASB + "1", [1024, 1024]], [ASB + "2", [1024, 1024]]]
+    body = [[_record(WORKFLOW, MEDIA, ASB + "1", 1024), _record(OTHER, SECOND, ASB + "2", 768)]]
 
     images = status_reply_images(_frame("iFxMud", body), _request(count=2))
 
-    assert [(i.media_name, i.fife_url) for i in images] == [
-        (MEDIA, ASB + "1=s0"),
-        (second, ASB + "2=s0"),
+    assert [(i.media_name, i.fife_url, i.dimensions) for i in images] == [
+        (MEDIA, ASB + "1=s0", (1024, 1024)),
+        (SECOND, ASB + "2=s0", (768, 768)),
     ]
+
+
+def test_a_running_record_listed_first_does_not_lend_its_ids_to_a_finished_one() -> None:
+    body = [[_record(OTHER, SECOND, None), _record(WORKFLOW, MEDIA, ASB)]]
+
+    images = status_reply_images(_frame("iFxMud", body), _request(count=2))
+
+    assert [(i.media_name, i.workflow_id) for i in images] == [(MEDIA, WORKFLOW)]
 
 
 def test_a_url_without_its_ids_is_not_an_image_and_its_token_is_never_an_id() -> None:
@@ -167,15 +179,58 @@ def test_a_url_without_its_ids_is_not_an_image_and_its_token_is_never_an_id() ->
     assert status_reply_images(_frame("iFxMud", [[ASB, [1024, 1024]]]), _request()) == []
 
 
-def test_one_url_with_several_id_triples_takes_the_first_triple() -> None:
-    other = "55555555-5555-4555-8555-555555555555"
-    project = "22222222-2222-4222-8222-222222222222"
-    body = [[WORKFLOW, project, MEDIA], [other, project, other], [ASB, [1024, 1024]]]
-
-    images = status_reply_images(_frame("iFxMud", body), _request())
-
-    assert [(i.media_name, i.workflow_id) for i in images] == [(MEDIA, WORKFLOW)]
-
-
 def test_a_running_frame_names_no_image() -> None:
     assert status_reply_images(_frame("iFxMud", FIXTURE["ifx_running"]), _request()) == []
+
+
+def _z9_reply(*ids: str) -> tuple[str, str]:
+    return (_batch_url("Z9cAtf"), _frame("Z9cAtf", [[list(ids), 1]]))
+
+
+async def test_another_runs_finished_image_does_not_settle_this_one(short_budget: None) -> None:
+    """The Z9cAtf reply names this run's workflow; an older run's record is not it."""
+    page = _page(_z9_reply(OTHER, PROJECT), _status("ifx_done"))
+
+    with pytest.raises(TransportTimeoutError):
+        await MigratedComposer().submit_images_and_observe(page, _request())
+
+
+async def test_a_submit_reply_naming_only_the_project_falls_back_to_the_grid_baseline() -> None:
+    page = _page(_z9_reply(PROJECT), _status("ifx_done"))
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA
+
+
+async def test_without_submit_ids_or_a_grid_baseline_no_status_record_is_trusted(
+    short_budget: None,
+) -> None:
+    page = _page(_status("ifx_done"))
+    page.dom.grid_reads = [None]  # the grid could not be read before the click
+
+    with pytest.raises(TransportTimeoutError):
+        await MigratedComposer().submit_images_and_observe(page, _request())
+
+
+async def test_a_failed_status_submit_is_raised_at_once_not_after_the_budget() -> None:
+    page = _page((_batch_url("Z9cAtf"), "", 500), _status("ifx_done"))
+
+    with pytest.raises(WireFormatError, match="HTTP 500"):
+        await MigratedComposer().submit_images_and_observe(page, _request())
+
+
+async def test_a_refusal_on_a_status_reply_is_the_typed_refusal() -> None:
+    refusal = [["wrb.fr", "iFxMud", None, None, None, _refusal_status("declined:unusual")]]
+    page = _page(
+        _z9_reply(WORKFLOW, PROJECT),
+        (_batch_url("iFxMud"), ")]}'\n\n10\n" + json.dumps(refusal) + "\n"),
+    )
+
+    with pytest.raises(WafRejectionError):
+        await MigratedComposer().submit_images_and_observe(page, _request())
+
+
+def test_a_status_submit_counts_as_a_generation_submit() -> None:
+    """A stray Z9cAtf before the click withholds the region's ``charged: no`` claim."""
+    assert IMAGE_STATUS_SUBMIT_RPC in SubmitWatch._RPCS  # pyright: ignore[reportPrivateUsage]

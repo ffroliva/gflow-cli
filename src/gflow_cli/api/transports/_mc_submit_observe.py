@@ -28,6 +28,8 @@ from gflow_cli.api.transports._mc_common import (
     BATCHEXECUTE_GLOB,
     COMPOSER,
     IMAGE_REPLY_BUDGET_S,
+    IMAGE_STATUS_RPC,
+    IMAGE_STATUS_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     LISTING_READ_BUDGET_S,
     LISTING_RPC,
@@ -55,6 +57,7 @@ from gflow_cli.api.transports._mc_common import (
     batch_rpcids,
     body_rpcid,
     body_without_prompt,
+    carries_rpc,
     request_body,
     url_rpcid,
     url_rpcids,
@@ -403,80 +406,96 @@ def _image_request_listener(
     return on_request
 
 
-#: Image submit and status rpcs of the flow.google.com frontend served since about
-#: 2026-12-10 02:20 UTC to some accounts (#1954, #1955, #1957): the submit is
-#: ``Z9cAtf`` and the finished image arrives on an ``iFxMud`` status reply, not on
-#: ``ogiZ0b``. Other accounts are still served ``ogiZ0b``, so the observer accepts both.
-IMAGE_STATUS_SUBMIT_RPC = "Z9cAtf"
-IMAGE_STATUS_RPC = "iFxMud"
+#: ``Z9cAtf`` / ``iFxMud`` (#1954): other accounts are still served ``ogiZ0b``, so the
+#: observer accepts both.
 _STATUS_IMAGE_RPCS = (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC)
 _ASB_URL = re.compile(r"https://lh3\.googleusercontent\.com/asb/[A-Za-z0-9_-]+")
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-#: The ``[workflow, project, media]`` id triple a finished record carries.
+_UUID_RE = re.compile(_UUID)
+#: The ``[workflow, project, media]`` id triple a record carries.
 _ID_TRIPLE = re.compile(rf'"({_UUID})"\s*,\s*"({_UUID})"\s*,\s*"({_UUID})"')
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
 
 
-def _status_frame_images(payload: Any, request: GenerateImageRequest) -> list[GeneratedImage]:
+@dataclass(frozen=True)
+class _StatusRecord:
+    """One finished image a status frame names, with the project slot of its id triple."""
+
+    rpcid: str
+    image: GeneratedImage
+    project: str
+
+
+def _status_frame_images(
+    payload: Any, request: GenerateImageRequest
+) -> list[tuple[GeneratedImage, str]]:
     """The finished images one ``iFxMud``/``Z9cAtf`` frame names, ``[]`` while it has none.
 
-    A running frame carries no signed URL. A finished one carries a signed
-    ``lh3.googleusercontent.com/asb/<token>`` URL, the record's
-    ``[workflow, project, media]`` ids and its pixel size. The frame is read as text
-    rather than by slot index: its layout was reported by one contributor's capture and
-    is not measured here, so only the URL, the id triple and the size are relied on.
+    A running record carries no signed URL. A finished one carries a signed
+    ``lh3.googleusercontent.com/asb/<token>`` URL, its ``[workflow, project, media]`` ids
+    before it and its pixel size after it. The frame is read as text rather than by slot
+    index: its layout was reported by one contributor's capture and is not measured here.
+    Each URL takes the id triple nearest before it and the size nearest after it, so a
+    running record or an echoed reference listed earlier cannot lend it their ids.
     """
     text = json.dumps(payload)
-    urls = list(dict.fromkeys(_ASB_URL.findall(text)))
-    if not urls:
-        return []
-    triples = _ID_TRIPLE.findall(text)
+    triples = [(m.start(), m.groups()) for m in _ID_TRIPLE.finditer(text)]
     sizes = [
-        (int(w), int(h))
-        for w, h in _DIMS.findall(text)
-        if _MIN_SIDE <= int(w) <= _MAX_SIDE and _MIN_SIDE <= int(h) <= _MAX_SIDE
+        (m.start(), (int(m[1]), int(m[2])))
+        for m in _DIMS.finditer(text)
+        if _MIN_SIDE <= int(m[1]) <= _MAX_SIDE and _MIN_SIDE <= int(m[2]) <= _MAX_SIDE
     ]
-    if len(triples) == len(urls):
-        ids = triples
-    elif len(urls) == 1 and triples:
-        ids = triples[:1]  # one image: the record's own triple comes first (#1956 capture)
-    else:
-        # The /asb/ token is the capability to fetch the image, never an id: a URL with
-        # no id of its own is skipped, and the run reports what it did not receive.
-        log.warning("migrated.image_status_ids_unpaired", urls=len(urls), ids=len(triples))
-        return []
-    images: list[GeneratedImage] = []
-    for i, url in enumerate(urls):
-        workflow, _project, media = ids[i]
-        images.append(
-            GeneratedImage(
-                media_name=media,
-                workflow_id=workflow,
-                seed=0,
-                prompt=request.prompt,
-                model_name_type=None,  # #789: the reply names no model
-                aspect_ratio=request.aspect.value,
-                # The bare token redirects to a 512 px preview; ``=s0`` asks for the
-                # original size.
-                fife_url=url + "=s0",
-                dimensions=sizes[i] if len(sizes) == len(urls) else (sizes[:1] or [(0, 0)])[0],
-            )
+    found: dict[str, tuple[GeneratedImage, str]] = {}
+    for m in _ASB_URL.finditer(text):
+        ids = [t for at, t in triples if at < m.start()]
+        if not ids:
+            # The /asb/ token is the capability to fetch the image, never an id.
+            log.warning("migrated.image_status_url_without_ids")
+            continue
+        workflow, project, media = ids[-1]
+        size = next((wh for at, wh in sizes if at > m.end()), (0, 0))
+        found.setdefault(
+            m[0],
+            (
+                GeneratedImage(
+                    media_name=media,
+                    workflow_id=workflow,
+                    seed=0,
+                    prompt=request.prompt,
+                    model_name_type=None,  # #789: the reply names no model
+                    aspect_ratio=request.aspect.value,
+                    # The bare token redirects to a 512 px preview; ``=s0`` asks for the
+                    # original size.
+                    fife_url=m[0] + "=s0",
+                    dimensions=size,
+                ),
+                project,
+            ),
         )
-    return images
+    return list(found.values())
 
 
-def status_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
-    """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal the submit states."""
-    refusal = _submit_refusal(text, (IMAGE_STATUS_SUBMIT_RPC,))
+def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
+    """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
+
+    shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
+    failure layout is not measured. Upgrade when a refused status reply is captured.
+    """
+    refusal = _submit_refusal(text, _STATUS_IMAGE_RPCS)
     if refusal is not None:
         raise refusal
     return [
-        image
+        _StatusRecord(rpcid, image, project)
         for rpcid, payload in parse_frames(text)
         if rpcid in _STATUS_IMAGE_RPCS
-        for image in _status_frame_images(payload, request)
+        for image, project in _status_frame_images(payload, request)
     ]
+
+
+def status_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
+    """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states."""
+    return [record.image for record in _status_records(text, request)]
 
 
 def _status_submit_problem(body: str, expected_ids: Sequence[str]) -> str | None:
@@ -496,36 +515,70 @@ def _status_submit_problem(body: str, expected_ids: Sequence[str]) -> str | None
     )
 
 
+def _failed_status_submit(status: int) -> WireFormatError:
+    return WireFormatError(
+        detail=f"migrated image submit answered HTTP {status}",
+        status=status,
+        route=f"batchexecute:{IMAGE_STATUS_SUBMIT_RPC}",
+    )
+
+
 @dataclass
 class _StatusWire:
     """Page listeners for the ``Z9cAtf``/``iFxMud`` image wire (#1954).
 
-    A status reply counts only once this run's own ``Z9cAtf`` left, and only for media
-    that were not on the grid before the click, so an unrelated poll cannot settle the
-    run.
+    A status reply counts only once this run's own ``Z9cAtf`` left, never for an id the
+    run attached or the grid held before the click, and only for a record this run's
+    ``Z9cAtf`` reply names. When that reply names no id of a record (its layout is not
+    measured), a record counts only if the grid was read before the click.
     """
 
     request: GenerateImageRequest
     result: asyncio.Future[list[GeneratedImage]]
     body_lost: asyncio.Future[None]
     verdicts: _VerdictTracker
+    submit_left: asyncio.Event
     known: set[str]
     attached: tuple[str, ...]
+    baseline_read: bool
     submit_seen: asyncio.Event = field(default_factory=asyncio.Event)
+    submit_ids: set[str] = field(default_factory=set[str])
+    projects: set[str] = field(default_factory=set[str])
     images: dict[str, GeneratedImage] = field(default_factory=dict[str, GeneratedImage])
 
     def on_request(self, raw_request: Any) -> None:
-        if IMAGE_STATUS_SUBMIT_RPC not in url_rpcids(str(getattr(raw_request, "url", ""))):
+        if not carries_rpc(raw_request, frozenset((IMAGE_STATUS_SUBMIT_RPC,))):
             return
         self.submit_seen.set()
         problem = _status_submit_problem(request_body(raw_request), self.attached)
+        # No route guard reads this body: judged here so the run does not wait for one.
+        self.verdicts.judged(raw_request, aborted=False)
+        self.submit_left.set()
         if problem is not None:
-            # No route guard reads this body: raised once the run settles, naming the
-            # finished media, as for an ogiZ0b submit no guard saw.
+            # Raised once the run settles, naming the finished media, as for an ogiZ0b
+            # submit no guard saw.
             self.verdicts.record(
                 raw_request,
                 WireFormatError(detail=problem, route=f"batchexecute:{IMAGE_STATUS_SUBMIT_RPC}"),
             )
+
+    def _is_this_runs(self, record: _StatusRecord) -> bool:
+        image = record.image
+        if image.media_name in self.known:
+            return False
+        if record.rpcid == IMAGE_STATUS_SUBMIT_RPC or {image.workflow_id, image.media_name} & (
+            self.submit_ids
+        ):
+            return True
+        # The submit reply named no id of any record (only its project, or nothing).
+        return self.baseline_read and not (self.submit_ids - self.projects - self.known)
+
+    def _take(self, records: list[_StatusRecord], submit_ids: list[str]) -> None:
+        self.submit_ids.update(submit_ids)
+        self.projects.update(record.project for record in records)
+        for record in records:
+            if self._is_this_runs(record):
+                self.images.setdefault(record.image.media_name, record.image)
 
     async def on_response(self, response: Any) -> None:
         result = self.result
@@ -534,22 +587,20 @@ class _StatusWire:
         rpcids = url_rpcids(str(getattr(response, "url", "")))
         if not any(r in _STATUS_IMAGE_RPCS for r in rpcids):
             return
-        if int(getattr(response, "status", 0) or 0) != 200:  # noqa: PLR2004
-            return  # one failed poll is not the run's verdict; the next one reads it
+        status = int(getattr(response, "status", 0) or 0)
+        if status != 200:  # noqa: PLR2004
+            if IMAGE_STATUS_SUBMIT_RPC in rpcids:  # the submit failed; a failed poll did not
+                result.set_exception(_failed_status_submit(status))
+            return
         try:
             text = await response.text()
-        except Exception:  # noqa: BLE001 - a later status reply carries the image again
-            return
-        try:
-            images = status_reply_images(text, self.request)
+            records = _status_records(text, self.request)
         except Exception as exc:  # noqa: BLE001 - delivered through the waiting future
-            if not result.done():
+            if isinstance(exc, GFlowError) and not result.done():
                 result.set_exception(exc)
-            return
-        for image in images:
-            if image.media_name not in self.known:
-                self.images.setdefault(image.media_name, image)
-        if len(self.images) >= max(1, self.request.count) and not result.done():
+            return  # an unreadable body: a later status reply carries the image again
+        self._take(records, _UUID_RE.findall(text) if IMAGE_STATUS_SUBMIT_RPC in rpcids else [])
+        if len(self.images) >= self.request.count and not result.done():
             log.info("migrated.image_from_status_reply", count=len(self.images))
             result.set_result(list(self.images.values())[: self.request.count])
 
@@ -1353,8 +1404,10 @@ class SubmitObserveMixin(MentionMixin):
             result,
             body_lost,
             verdicts,
+            submit_left,
             known={*(baseline or ()), *reference_ids, *entity_ids},
             attached=(*reference_ids, *entity_ids),
+            baseline_read=baseline is not None,
         )
 
         listeners = {
