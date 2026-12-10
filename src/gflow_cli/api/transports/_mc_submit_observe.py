@@ -448,6 +448,7 @@ def _newfrontend_images(text: str, request: "GenerateImageRequest") -> list["Gen
             GeneratedImage(
                 media_name=med or u.rsplit("/", 1)[-1].split("=", 1)[0],
                 workflow_id=wf or "",
+                project_id=pro or None,
                 seed=0,
                 prompt=request.prompt,
                 model_name_type=None,

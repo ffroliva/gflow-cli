@@ -248,6 +248,9 @@ class GeneratedImage:
     # was retried, as the generation surface observed them; recorded and in ``--json``.
     visibility: str | None = None
     retried: bool = False
+    # Owning Flow project id when the producing reply named it (migrated iFxMud triple).
+    # Lets the download reach Flow's own original-quality source; None when unknown.
+    project_id: str | None = None
 
     @property
     def route(self) -> str:
