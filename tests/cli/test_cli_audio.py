@@ -28,7 +28,7 @@ def test_audio_narrate_json_reports_provider_and_output(tmp_path: Path) -> None:
             main, ["audio", "narrate", "hello", "--out-file", str(output), "--json"]
         )
     assert response.exit_code == 0, response.output
-    assert json.loads(response.output) == {
+    assert json.loads(response.stdout) == {
         "status": "ok",
         "out_file": str(output),
         "provider": "edge",
@@ -69,7 +69,7 @@ def test_audio_narrate_output_id_prints_only_the_output_path(tmp_path: Path) -> 
             main, ["audio", "narrate", "hello", "--out-file", str(output), "-o", "id"]
         )
     assert response.exit_code == 0, response.output
-    assert response.output.strip() == str(output)
+    assert response.stdout.strip() == str(output)
 
 
 def test_audio_narrate_expands_home_in_paths(

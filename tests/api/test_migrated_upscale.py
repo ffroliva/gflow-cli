@@ -289,3 +289,12 @@ async def test_image_upscale_wrong_bytes_at_2k_is_a_free_retry() -> None:
     with pytest.raises(WireFormatError) as exc_info:
         await _run(page)
     assert (exc_info.value.charged, exc_info.value.resolved_next_action()) == ("no", "retry")
+
+
+async def test_an_unresponsive_image_download_button_is_drift_not_an_unexpected_error() -> None:
+    """#1868, the shared helper: the detail view's download button will not take the click."""
+    page = fake_page([FakeItem("2K")], download_clickable=False)
+
+    with pytest.raises(UiSelectorDriftError, match="download button .* did not respond") as exc:
+        await _run(page)
+    assert exc.value.charged == "no"

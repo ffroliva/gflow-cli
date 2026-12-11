@@ -8,6 +8,7 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from gflow_cli import cli_instructions
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.dto import AssetInfo
 from gflow_cli.api.image import AgentInstruction, ProjectBrief
 from gflow_cli.cli import main
@@ -44,10 +45,14 @@ _BRIEF_STUB = ProjectBrief(
 class _FakeClient:
     """Fake FlowApiClient stubbing instructions methods."""
 
-    def __init__(self, brief: ProjectBrief | None = None, **_kw):
+    def __init__(self, brief: ProjectBrief | None = None, *, route: str = "labs", **_kw):
         self.brief = brief if brief is not None else _BRIEF_STUB
+        self.route = route
         self.patched_payloads: list[dict] = []
         self.uploads: list[tuple[str, Path]] = []
+
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        return self.route
 
     async def __aenter__(self):
         return self
@@ -56,6 +61,7 @@ class _FakeClient:
         return False
 
     async def get_agent_info(self, project_id: str) -> ProjectBrief:
+        require_labs_instructions(self, route="projectInitialData")  # as FlowApiClient does
         return self.brief
 
     async def patch_agent_info(
@@ -65,6 +71,7 @@ class _FakeClient:
         enabled: bool | None = None,
         cards: tuple[AgentInstruction, ...] | None = None,
     ) -> ProjectBrief:
+        require_labs_instructions(self, route="agentInfo")  # as FlowApiClient does
         payload = {"project_id": project_id}
         if enabled is not None:
             payload["enabled"] = enabled
@@ -133,6 +140,22 @@ def test_list_cards_json_output(monkeypatch):
     assert len(data["cards"]) == 2
     assert data["cards"][0]["title"] == "Crayon art"
     assert data["cards"][0]["id"] == "card-id-a"
+
+
+def test_a_failed_list_read_is_an_uncharged_retry_1810(monkeypatch):
+    from gflow_cli.errors import WireFormatError
+
+    client = _FakeClient()
+
+    async def _drift(_project_id: str) -> ProjectBrief:
+        raise WireFormatError(detail="tRPC reply missing 'result' dict")
+
+    client.get_agent_info = _drift
+    _patch_client(monkeypatch, client)
+
+    res = CliRunner().invoke(main, ["instructions", "list", "--project", "proj-123", "--json"])
+    error = json.loads(res.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "retry")
 
 
 def test_list_requires_project():
@@ -397,3 +420,39 @@ def test_toggle_mode_off(monkeypatch):
 
     assert len(client.patched_payloads) == 1
     assert client.patched_payloads[0]["enabled"] is False
+
+
+def test_instructions_commands_refuse_migrated_host_exit_36(monkeypatch, tmp_path: Path):
+    """#1812: `instructions` refuses flow.google.com with exit 36 before reads or uploads."""
+    client = _FakeClient(route="migrated")
+    _patch_client(monkeypatch, client)
+
+    res_list = CliRunner().invoke(main, ["instructions", "list", "--project", "proj-123", "--json"])
+    assert res_list.exit_code == 36, res_list.output
+    err = json.loads(res_list.stdout)["error"]
+    assert err["type"].endswith("/flow-host-migrated")
+    assert (err["charged"], err["next_action"]) == ("no", "none")
+
+    res_add = CliRunner().invoke(
+        main, ["instructions", "add", "T", "--text", "body", "--project", "proj-123"]
+    )
+    assert res_add.exit_code == 36, res_add.output
+
+    img = tmp_path / "ref.png"
+    img.write_bytes(b"PNG")
+    apply_file = tmp_path / "brief.json"
+    apply_file.write_text(
+        json.dumps([{"title": "T", "text": "body", "ref": [str(img)]}]), encoding="utf-8"
+    )
+    res_apply = CliRunner().invoke(
+        main, ["instructions", "apply", str(apply_file), "--project", "proj-123"]
+    )
+    assert res_apply.exit_code == 36, res_apply.output
+    assert client.uploads == []
+    assert client.patched_payloads == []
+
+    res_toggle = CliRunner().invoke(
+        main, ["instructions", "toggle-mode", "--on", "--project", "proj-123"]
+    )
+    assert res_toggle.exit_code == 36, res_toggle.output
+    assert client.patched_payloads == []

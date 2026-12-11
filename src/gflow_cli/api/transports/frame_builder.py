@@ -19,6 +19,7 @@ import json
 from urllib.parse import urlencode
 
 from gflow_cli.api.image import Aspect
+from gflow_cli.api.image_layers import SVG_EDITOR_APPLET_ID, SVG_EDITOR_APPLET_VERSION
 
 # entry[4], as Flow's own submit sends it (route-aborted captures, 2026-11-22). 9:16 and
 # 16:9 are also proven by direct POSTs (768x1376, 1376x768); the other three by capture.
@@ -47,10 +48,12 @@ def build_ogiz0b_body(
     """Return the form-encoded ``f.req`` + ``at`` body for one ``ogiZ0b`` POST.
 
     One entry per image: ``len(entry_seeds)`` is the image count (two entries returned two
-    images in one POST, measured 2026-11-22). ``references`` are in-project images as
-    ``(media_id, display_name)``: Flow's own I2I submit carries each at ``entry[2]`` and
-    as a chip ahead of the prompt text, which then starts with two spaces (captured
-    2026-11-22; multi-image repetition per entry captured and proven live 2026-11-25).
+    images in one POST, measured 2026-11-22). ``references`` are images as
+    ``(media_id, display_name)``, in the project or in another one of the account (#933):
+    Flow's own I2I submit carries each at ``entry[2]`` and as a chip ahead of the prompt
+    text, which then starts with two spaces (captured
+    2026-11-22; multi-image repetition per entry captured and proven live 2026-11-25). Several
+    references are one chip each, separated by a two-space text run (captured 2026-12-08, #1906).
     ``characters`` are ``(entity_id, name)``: each at ``entry[10]`` and as a character
     chip, the text then starting with one space (captured 2026-11-23; multi-image
     repetition per entry captured and proven live 2026-11-25). The two are never combined:
@@ -214,8 +217,91 @@ def _prompt_document(
 ) -> list[object]:
     """``entry[8]``: the prompt as Flow's composer serialises it, chips first."""
     if references:
-        return [[[None, [[media_id, name] for media_id, name in references]], [f"  {prompt}"]]]
+        # One chip run per image, two spaces between them (#1906, captured with two).
+        runs: list[object] = []
+        for media_id, name in references:
+            runs += [[None, [[media_id, name]]], ["  "]]
+        runs[-1] = [f"  {prompt}"]
+        return [runs]
     if characters:
         chips = [[None, None, [entity_id, name]] for entity_id, name in characters]
         return [[[None, *chips], [f" {prompt}"]]]
     return [[[prompt]]]
+
+
+def build_b7qelb_body(
+    *,
+    media_id: str,
+    project_id: str,
+    recaptcha_token: str,
+    at_token: str,
+    batch_id: str,
+    prompt: str | None = None,
+    collection_id: str | None = None,
+    applet_ctx: list[object] | None = None,
+) -> str:
+    """Build the form-encoded body for one ``b7qELb`` (``DECOMPOSE_IMAGE_LAYERS``) POST."""
+    ctx: list[object] = [
+        None,
+        22,
+        None,
+        None,
+        None,
+        project_id,
+        None,
+        collection_id,
+        None,
+        None,
+        [recaptcha_token, 1],
+    ]
+    payload: list[object] = [media_id, prompt, ctx, applet_ctx, batch_id]
+    return build_rpc_body("b7qELb", payload, at_token)
+
+
+def build_ny6mhc_body(
+    *,
+    prompt: str,
+    aspect: Aspect,
+    project_id: str,
+    recaptcha_token: str,
+    at_token: str,
+    base_media_id: str | None = None,
+    reference_media_ids: tuple[str, ...] = (),
+    collection_id: str | None = None,
+    applet_id: str = SVG_EDITOR_APPLET_ID,
+    applet_version: str = SVG_EDITOR_APPLET_VERSION,
+) -> str:
+    """Build the form-encoded body for one ``NY6MHc`` (``GENERATE_SVG_LAYERS``) POST."""
+    ctx: list[object] = [
+        None,
+        22,
+        None,
+        None,
+        None,
+        project_id,
+        None,
+        collection_id,
+        None,
+        None,
+        [recaptcha_token, 1],
+    ]
+    applet_ctx: list[object] = [None, None, [applet_id, None, applet_version]]
+    media_list: list[list[object]] = []
+    if base_media_id is not None:
+        media_list.append([base_media_id, None, None, None, 2])
+    for ref_id in reference_media_ids:
+        media_list.append([ref_id, None, None, None, 1])
+    payload: list[object] = [
+        prompt,
+        _ASPECT_WIRE[aspect],
+        None,
+        None,
+        None,
+        ctx,
+        applet_ctx,
+        None,
+        None,
+        None,
+        media_list,
+    ]
+    return build_rpc_body("NY6MHc", payload, at_token)

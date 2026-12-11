@@ -249,3 +249,26 @@ def test_browser_cookie3_is_loaded_without_shadowcopy() -> None:
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["True", "False", "False"], out.stdout
+
+
+def test_a_direct_import_in_a_test_never_loads_shadowcopy() -> None:
+    """#1905: tests that patch ``browser_cookie3`` import it directly. Without the suite's
+    guard, that import loaded the real ``shadowcopy`` (WMI over COM) into the xdist worker,
+    a process-global state gflow itself never creates. A fresh process, because production's
+    ``_browser_cookie3()`` sets the same key and would hide a missing guard in a worker."""
+    import subprocess
+
+    code = "; ".join(
+        [
+            "import sys",
+            "import tests.conftest",
+            "guarded = 'shadowcopy' in sys.modules and sys.modules['shadowcopy'] is None",
+            "import browser_cookie3",
+            "print(guarded, 'wmi' in sys.modules, 'pythoncom' in sys.modules)",
+        ]
+    )
+    root = Path(__file__).resolve().parents[2]
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.split() == ["True", "False", "False"], out.stdout

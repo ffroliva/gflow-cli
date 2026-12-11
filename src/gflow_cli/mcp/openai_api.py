@@ -1,4 +1,4 @@
-"""OpenAI-compatible ``POST /v1/images/generations`` on ``gflow serve`` (#1365).
+"""OpenAI-compatible ``/v1/images/generations``, ``/v1/images/edits`` and ``GET /v1/models``.
 
 An adapter, not a second generation path: the route validates the OpenAI request, calls
 ``tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
@@ -19,6 +19,8 @@ import base64
 import json
 import math
 import re
+import shutil
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,16 +29,29 @@ from urllib.parse import urlsplit
 
 import structlog
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE
+from starlette.datastructures import FormData, UploadFile
+from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
+from starlette.types import Message
 
-from gflow_cli.api.image import Model
+from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, reference_cap_for
 from gflow_cli.mcp import openai_errors
+from gflow_cli.paths import extension_from_magic, image_dimensions
 
 log = structlog.get_logger()
 
 PATH = "/v1/images/generations"
+MODELS_PATH = "/v1/models"
+EDITS_PATH = "/v1/images/edits"
+#: Whole multipart body of an edit; OpenAI's own per-image cap for its gpt-image models.
+MAX_EDIT_BODY = 50 * 1024 * 1024
+#: ``image`` for one file; the OpenAI SDK names each file of a list ``image[]``.
+_IMAGE_FIELDS = ("image", "image[]")
+#: One documented ``model`` name per Flow image model, in the order the docs list them.
+MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {
@@ -189,12 +204,14 @@ def _is_loopback(netloc: str) -> bool:
         return False
 
 
-def _check_headers(request: Request, *, check_origin: bool) -> None:
+def _check_headers(
+    request: Request, *, check_origin: bool, content_type: str = "application/json"
+) -> None:
     """Refuse what a hostile web page or a rebinding DNS name could send to the daemon.
 
-    Without a token, a page in the user's browser can POST here: a ``text/plain`` body needs
-    no CORS preflight, so Content-Type and Origin are checked, and Host guards against DNS
-    rebinding. With a token, the browser cannot attach the ``Authorization`` header.
+    Without a token, a page in the user's browser can POST here: a ``text/plain`` body or a
+    multipart form needs no CORS preflight, so Content-Type and Origin are checked, and Host
+    guards against DNS rebinding. With a token, the browser cannot attach ``Authorization``.
     """
     if request.method != "POST":
         raise _RequestError(
@@ -205,10 +222,9 @@ def _check_headers(request: Request, *, check_origin: bool) -> None:
         )
     if check_origin and not _is_loopback(request.headers.get("host", "")):
         raise _RequestError("Invalid Host header.", status=421, code="invalid_host")
-    content_type = request.headers.get("content-type", "").lower()
-    if not content_type.startswith("application/json"):
+    if not request.headers.get("content-type", "").lower().startswith(content_type):
         raise _RequestError(
-            "Content-Type must be application/json.", status=415, code="unsupported_media_type"
+            f"Content-Type must be {content_type}.", status=415, code="unsupported_media_type"
         )
     origin = request.headers.get("origin")
     if check_origin and origin is not None and not _is_loopback(origin):
@@ -261,6 +277,99 @@ def _check_daemon(prompt: str) -> None:
         )
 
 
+def _refuse_if_no_spend() -> None:
+    from gflow_cli.mcp.server import no_spend_active
+
+    if no_spend_active():
+        raise _RequestError(
+            "Image generation is disabled: GFLOW_MCP_NO_SPEND is set.",
+            status=403,
+            code="no_spend",
+            type_="permission_error",
+        )
+
+
+async def _read_form(request: Request) -> FormData:
+    """Parse the multipart body, refusing more than :data:`MAX_EDIT_BODY` bytes in total.
+
+    Starlette caps text fields only, so the byte count is taken on the raw stream; that
+    covers declared and chunked bodies alike.
+    """
+    received = 0
+
+    async def receive() -> Message:
+        nonlocal received
+        message = await request.receive()
+        received += len(message.get("body", b""))
+        if received > MAX_EDIT_BODY:
+            raise _RequestError(
+                f"Request body exceeds {MAX_EDIT_BODY} bytes.", status=413, code="request_too_large"
+            )
+        return message
+
+    try:
+        return await Request(request.scope, receive).form(
+            max_files=MAX_IMAGE_REFERENCES + 1, max_fields=32
+        )
+    except (HTTPException, MultiPartException) as exc:
+        detail = getattr(exc, "detail", None) or getattr(exc, "message", None) or str(exc)
+        raise _RequestError(f"Request body is not a usable multipart form: {detail}") from exc
+
+
+def _form_fields(form: FormData) -> dict[str, Any]:
+    """The text fields, typed as :func:`parse_request` expects; multipart sends only strings."""
+    fields: dict[str, Any] = {k: v for k, v in form.multi_items() if isinstance(v, str)}
+    n = fields.get("n")
+    # A longer digit string stays a string: parse_request refuses it (400); ``int`` would raise.
+    if isinstance(n, str) and n.isascii() and n.isdigit() and len(n) <= 9:
+        fields["n"] = int(n)
+    if fields.get("stream") in ("true", "false", "0"):  # "0": JSON's 0 is accepted as false
+        fields["stream"] = fields["stream"] == "true"
+    return fields
+
+
+async def _read_images(form: FormData) -> list[bytes]:
+    uploads = [v for k, v in form.multi_items() if k in _IMAGE_FIELDS and isinstance(v, UploadFile)]
+    if not uploads:
+        raise _RequestError("image is required: one or more image files.", param="image")
+    images = [await u.read() for u in uploads]
+    if any(extension_from_magic(data[:12]) is None for data in images):
+        raise _RequestError("Each image must be a PNG, JPEG, WebP or GIF file.", param="image")
+    return images
+
+
+async def _parse_edit(request: Request) -> tuple[ImageRequest, list[bytes]]:
+    form = await _read_form(request)
+    try:
+        fields = _form_fields(form)
+        if "mask" in form:
+            raise _RequestError(
+                "mask is not supported: Google Flow redraws the whole image from the prompt "
+                "and has no inpainting.",
+                param="mask",
+            )
+        images = await _read_images(form)
+    finally:
+        await form.close()
+    # OpenAI's "auto" keeps the input's shape; Flow needs an aspect, so take the first image's.
+    if _field(fields, "size", "auto") == "auto" and (dims := image_dimensions(images[0])):
+        fields["size"] = f"{dims[0]}x{dims[1]}"
+    req = parse_request(fields)
+    if len(images) > (cap := reference_cap_for(Model.from_cli(req.model))):
+        raise _RequestError(f"{req.model} takes at most {cap} image(s).", param="image")
+    return req, images
+
+
+def _write_references(folder: Path, images: list[bytes]) -> list[str]:
+    paths: list[str] = []
+    for i, data in enumerate(images):
+        # The suffix matters downstream: the upload's MIME type is read from it.
+        path = folder / f"image{i}{extension_from_magic(data[:12])}"
+        path.write_bytes(data)
+        paths.append(str(path))
+    return paths
+
+
 def _encode(files: list[Path]) -> list[dict[str, str]]:
     return [{"b64_json": base64.b64encode(f.read_bytes()).decode("ascii")} for f in files]
 
@@ -295,41 +404,85 @@ async def _images_response(result: dict[str, Any]) -> JSONResponse:
     )
 
 
+async def _generate(req: ImageRequest, **references: list[str]) -> JSONResponse:
+    from gflow_cli.mcp import tools
+
+    token = tools.telemetry_client.set(TELEMETRY_CLIENT)
+    try:
+        result = await tools.gflow_generate_image(
+            prompt=req.prompt,
+            model=req.model,
+            aspect=req.aspect,
+            count=req.count,
+            wait=True,
+            **references,
+        )
+    finally:
+        tools.telemetry_client.reset(token)
+    if result.get("status") != "completed":
+        log.warning("openai_api.images.failed", status=result.get("status"))
+        return openai_errors.tool_failure(result)
+    return await _images_response(result)
+
+
 def _image_route(*, check_origin: bool) -> Route:
     async def images_generations(request: Request) -> JSONResponse:
-        from gflow_cli.mcp import tools
-        from gflow_cli.mcp.server import no_spend_active
-
         try:
             _check_headers(request, check_origin=check_origin)
-            if no_spend_active():
-                raise _RequestError(
-                    "Image generation is disabled: GFLOW_MCP_NO_SPEND is set.",
-                    status=403,
-                    code="no_spend",
-                    type_="permission_error",
-                )
+            _refuse_if_no_spend()
             req = parse_request(await _read_json(request))
             _check_daemon(req.prompt)
         except _RequestError as exc:
             return exc.response()
-
-        token = tools.telemetry_client.set(TELEMETRY_CLIENT)
-        try:
-            result = await tools.gflow_generate_image(
-                prompt=req.prompt, model=req.model, aspect=req.aspect, count=req.count, wait=True
-            )
-        finally:
-            tools.telemetry_client.reset(token)
-        if result.get("status") != "completed":
-            log.warning("openai_api.images.failed", status=result.get("status"))
-            return openai_errors.tool_failure(result)
-        return await _images_response(result)
+        return await _generate(req)
 
     # Every verb reaches the handler, so a GET gets OpenAI's 405 body, not Starlette's.
     return Route(PATH, images_generations, methods=_ALL_METHODS)
 
 
+def _edits_route(*, check_origin: bool) -> Route:
+    async def images_edits(request: Request) -> JSONResponse:
+        try:
+            _check_headers(request, check_origin=check_origin, content_type="multipart/form-data")
+            _refuse_if_no_spend()
+            req, images = await _parse_edit(request)
+            _check_daemon(req.prompt)
+        except _RequestError as exc:
+            return exc.response()
+        folder = Path(tempfile.mkdtemp(prefix="gflow-openai-edit-"))
+        try:
+            paths = await asyncio.to_thread(_write_references, folder, images)
+            # shortcut: an edit still queued when wait=True gives up (504) finds its files gone
+            # and fails unbilled; keep the folder until the job ends if that shows up in use.
+            return await _generate(req, reference_images=paths)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    return Route(EDITS_PATH, images_edits, methods=_ALL_METHODS)
+
+
+def _models_route() -> Route:
+    # A static list of public names: no Host/Origin check, nothing to leak or spend.
+    async def models(request: Request) -> JSONResponse:
+        if request.method != "GET":
+            return _RequestError(
+                "Only GET is supported.",
+                status=405,
+                code="method_not_allowed",
+                headers={"Allow": "GET"},
+            ).response()
+        data = [
+            {"id": i, "object": "model", "created": 0, "owned_by": "google-flow"} for i in MODEL_IDS
+        ]
+        return JSONResponse({"object": "list", "data": data})
+
+    return Route(MODELS_PATH, models, methods=_ALL_METHODS)
+
+
 def routes(*, token: str | None) -> list[Route]:
     """The OpenAI-compatible routes for ``build_app``; Host/Origin checked when no token."""
-    return [_image_route(check_origin=token is None)]
+    return [
+        _image_route(check_origin=token is None),
+        _edits_route(check_origin=token is None),
+        _models_route(),
+    ]

@@ -41,6 +41,11 @@ pytestmark = pytest.mark.e2e
 _PROJECT_ENV = "GFLOW_CLI_E2E_PROJECT"
 _PROMPT = "a teal origami crane on a wooden table, slow push in"
 _POLL_TIMEOUT_S = 600.0
+# ogiZ0b serves flow-content.google; the Z9cAtf/iFxMud wire serves lh3 /asb/ (#1954).
+_IMAGE_URL_PREFIXES = (
+    "https://flow-content.google/image/",
+    "https://lh3.googleusercontent.com/asb/",
+)
 
 
 def _project_id() -> str:
@@ -591,7 +596,7 @@ async def test_e2e_t2i_runs_on_a_moved_account(
         image = await client.generate_image(project_id=project, req=req)
 
     assert image.media_name and image.workflow_id
-    assert image.fife_url.startswith("https://flow-content.google/image/")
+    assert image.fife_url.startswith(_IMAGE_URL_PREFIXES)
     assert image.dimensions[0] > 0 and image.dimensions[1] > 0
     _assert_image_route(install_log_capture, image.route)
     events = [str(e.get("event")) for e in install_log_capture.entries]
@@ -781,7 +786,7 @@ async def test_e2e_t2i_binds_nano2_lite_on_the_migrated_host(
             pytest.skip("profile is not on the migrated host")
         image = await client.generate_image(project_id=project, req=req)
 
-    assert image.media_name and image.fife_url.startswith("https://flow-content.google/image/")
+    assert image.media_name and image.fife_url.startswith(_IMAGE_URL_PREFIXES)
     picks = _selected(
         install_log_capture,
         "migrated.image_model_selected",
@@ -818,6 +823,68 @@ async def test_e2e_mcp_t2i_accepts_the_nano2_lite_alias(
         "migrated.image_model_already_selected",
     )
     assert picks and picks[-1]["requested"] == "HARBOR_SEAL", picks
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_image
+async def test_e2e_t2i_binds_nano3_on_the_migrated_host(
+    e2e_profile_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#1922: `--model nano3` reaches the UI picker at 16:9 and picks Nano Banana 3."""
+    project = _project_id()
+    _set_flow_host(monkeypatch, None)
+    req = GenerateImageRequest(
+        prompt="a teal origami crane on a wooden table",
+        aspect=ImageAspect.LANDSCAPE,
+        model=ImageModel.BELUGA_THINKING_MED,
+    )
+    async with FlowApiClient(profile_dir=e2e_profile_dir, out_dir=tmp_path) as client:
+        page = client._page  # noqa: SLF001 - the e2e reads the live page
+        assert page is not None
+        if flow_host_kind(page.url) != "migrated":
+            pytest.skip("profile is not on the migrated host")
+        image = await client.generate_image(project_id=project, req=req)
+
+    assert image.media_name and image.fife_url.startswith(_IMAGE_URL_PREFIXES)
+    picks = _selected(
+        install_log_capture,
+        "migrated.image_model_selected",
+        "migrated.image_model_already_selected",
+    )
+    assert picks, "no model-picker event: the picker step never ran"
+    assert picks[-1]["requested"] == "BELUGA_THINKING_MED", picks
+    assert "Nano Banana 3" in str(picks[-1]["model"]), picks
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_image
+async def test_e2e_mcp_t2i_accepts_the_nano3_alias(
+    e2e_profile_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#1922 MCP twin: the `nano3` alias survives the queue payload and the worker."""
+    del e2e_profile_dir
+    project = _project_id()
+    _set_flow_host(monkeypatch, None)
+    result = await mcp_tools.gflow_generate_image(
+        prompt="a teal origami crane on a wooden table",
+        model="nano3",
+        aspect="16:9",
+        profile=os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),
+        project=project,
+        wait=True,
+    )
+    assert result["status"] == "completed", result
+    picks = _selected(
+        install_log_capture,
+        "migrated.image_model_selected",
+        "migrated.image_model_already_selected",
+    )
+    assert picks and picks[-1]["requested"] == "BELUGA_THINKING_MED", picks
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,7 @@ regression net for the whole docs/→website/docs pipeline."""
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
@@ -30,6 +31,12 @@ def _load(name: str) -> object:
 
 _gen = _load("generate_website_docs")
 _pii = _load("check_website_docs_pii")
+
+
+def _ignore_descriptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Synthetic link trees carry no front matter; descriptions are tested on their own."""
+    monkeypatch.setattr(_gen, "DESCRIPTIONS", {})
+    monkeypatch.setattr(_gen, "_description_problems", lambda: iter(()))
 
 
 def test_committed_mirror_is_in_sync() -> None:
@@ -192,6 +199,7 @@ def test_check_reports_unresolved_links_on_bespoke_pages(
     monkeypatch.setattr(_gen, "_REPO", tmp_path)
     monkeypatch.setattr(_gen, "_DOCS", tmp_path / "docs")
     monkeypatch.setattr(_gen, "_WEB", web)
+    _ignore_descriptions(monkeypatch)
     (web.parent / "private.txt").touch()
     (web / "index.md").write_text(
         "```md\n[example](missing.md)\n```\n`[example](missing.md)`\n"
@@ -219,6 +227,7 @@ def test_escaped_backticks_and_link_titles_do_not_hide_or_invent_links(
     monkeypatch.setattr(_gen, "_REPO", tmp_path)
     monkeypatch.setattr(_gen, "_DOCS", docs)
     monkeypatch.setattr(_gen, "_WEB", web)
+    _ignore_descriptions(monkeypatch)
 
     text = (
         r"Escaped \` [Plan](../PLAN.md) \` and "
@@ -615,4 +624,51 @@ def test_check_line_numbers_and_percent_encoded_targets(
     )
     assert list(_gen._unresolved_relative_links()) == [
         "UNRESOLVED-LINK: website/docs/GUIDE.md:5: missing.md"
+    ]
+
+
+def test_every_mirrored_page_has_a_description_within_the_length() -> None:
+    names = {p.relative_to(_gen._WEB).as_posix() for p in _gen._mirrored_targets()}  # noqa: SLF001
+    assert set(_gen.DESCRIPTIONS) == {n for n in names if n.endswith(".md")}
+    assert all(len(d) in _gen.DESCRIPTION_LENGTH for d in _gen.DESCRIPTIONS.values())
+    # json.dumps is valid YAML only for printable text (DEL, C1 and NEL break or change it)
+    assert all(d.isprintable() for d in _gen.DESCRIPTIONS.values())
+    assert len(set(_gen.DESCRIPTIONS.values())) == len(_gen.DESCRIPTIONS)
+
+
+def test_front_matter_is_valid_yaml_for_any_description(monkeypatch: pytest.MonkeyPatch) -> None:
+    tricky = 'Quotes " and back\\slash: café'
+    monkeypatch.setattr(_gen, "DESCRIPTIONS", {"X.md": tricky})
+    out = _gen._front_matter("X.md")  # noqa: SLF001
+    assert out == '---\ndescription: "Quotes \\" and back\\\\slash: café"\n---\n\n'
+    assert json.loads(out.split("description: ", 1)[1].split("\n", 1)[0]) == tricky
+    assert _gen._front_matter("NONE.md") == ""  # noqa: SLF001
+
+
+def test_check_reports_missing_and_out_of_range_descriptions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    web = tmp_path / "website" / "docs"
+    web.mkdir(parents=True)
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_WEB", web)
+    (web / "a.md").write_text("# A\n", encoding="utf-8")
+    (web / "b.md").write_text('---\ndescription: "short"\n---\n# B\n', encoding="utf-8")
+    good = "x" * 140
+    (web / "c.md").write_text(f'---\ntitle: C\ndescription: "{good}"\n---\n', encoding="utf-8")
+    # a description after the closing delimiter is page body, not front matter
+    body = f'---\ntitle: D\n---\n# D\n---\ndescription: "{good}"\n---\n'
+    (web / "d.md").write_text(body, encoding="utf-8")
+    # a value wrapped onto a second line, or with a YAML-only escape, is reported, not raised
+    (web / "e.md").write_text(f'---\ndescription: "{good[:70]}\n  {good[70:]}"\n---\n', "utf-8")
+    (web / "f.md").write_text(f'---\ndescription: "\\x41{good}"\n---\n', encoding="utf-8")
+    (web / "g.md").write_text(f'---\ndescription: "{good}"\n---\n', encoding="utf-8")
+    hint = ' (want one description: "..." line in front matter)'
+    assert list(_gen._description_problems()) == [  # noqa: SLF001
+        f"MISSING-DESCRIPTION: website/docs/a.md{hint}",
+        "DESCRIPTION-LENGTH: website/docs/b.md: 5 chars, want 120-160",
+        f"MISSING-DESCRIPTION: website/docs/d.md{hint}",
+        f"MISSING-DESCRIPTION: website/docs/e.md{hint}",
+        f"MISSING-DESCRIPTION: website/docs/f.md{hint}",
+        "DUPLICATE-DESCRIPTION: website/docs/g.md repeats website/docs/c.md",
     ]

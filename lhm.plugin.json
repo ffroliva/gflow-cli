@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.114.0",
+  "version": "0.117.0",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -21,7 +21,7 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file, if given, must resolve inside the configured output directory (output is deprecated: use out_file). Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. The prompt supports @AssetName mentions to tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. A character attaches there by name (@Name, or reference_entities paired with reference_entity_names); a UUID media reference the local catalog records in that same project is referenced in place (#995), but any other UUID, an entity id without a name, and image4 are not ported to that composer yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Returns local file paths to the generated images; fewer than count adds images_missing to warnings.",
+      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file, if given, must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (Imagen 4, no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. The prompt supports @AssetName mentions to tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. A UUID media reference the local catalog records in that same project is used in place (#995; an uncaptioned one only with nano2, alone); others go by id over direct HTTP: up to 4 with nano2 (if several: captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved under another title adds project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -71,7 +71,7 @@
               }
             ],
             "default": null,
-            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names, or the call fails before submit; gflow_character_list returns both.",
+            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names or a matching @Name in the prompt. gflow_character_list returns ids and names.",
             "title": "Reference Entities"
           },
           "reference_entity_names": {
@@ -87,7 +87,7 @@
               }
             ],
             "default": null,
-            "description": "Display name of each reference_entities id, same order. Required on flow.google.com, where an id without its name fails before submit.",
+            "description": "Display names in reference_entities order. On flow.google.com, a matching @Name in the prompt can supply a missing name.",
             "title": "Reference Entity Names"
           },
           "tools": {
@@ -104,7 +104,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -163,6 +163,18 @@
             "default": null,
             "title": "Ui Mode"
           },
+          "thinking_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thinking Level"
+          },
           "out_file": {
             "anyOf": [
               {
@@ -176,7 +188,13 @@
             "description": "Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
             "title": "Out File"
           },
-          "output": {
+          "wait": {
+            "default": true,
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "title": "Wait",
+            "type": "boolean"
+          },
+          "browser_visibility": {
             "anyOf": [
               {
                 "type": "string"
@@ -186,14 +204,8 @@
               }
             ],
             "default": null,
-            "description": "Deprecated: use out_file (removed in a future release). Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
-            "title": "Output"
-          },
-          "wait": {
-            "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
-            "title": "Wait",
-            "type": "boolean"
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -205,7 +217,7 @@
     },
     {
       "name": "gflow_generate_video",
-      "description": "Generate a video using Google Flow's Veo model. Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). Aspects: 9:16, 16:9. Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), and count select the Veo model, clip length, and batch size (CLI parity). The prompt supports @CharacterName mentions to tag saved project characters by name (resolves to referenceEntities). Reference a SAVED character via @Name; pass one-off ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit and aborts before spending credits if unreachable; 'agentic' is not supported for video. out_file, if given, must resolve inside the configured output directory (output is deprecated: use out_file). Returns the local file path to the generated video; a model Flow is retiring adds model_retiring to warnings.",
+      "description": "Generate a video using Google Flow's Veo model. Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). Aspects: 9:16, 16:9. Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), and count select the Veo model, clip length, and batch size (CLI parity). Tag a saved project character by name with @CharacterName (referenceEntities). On flow.google.com, video mentions require r2v. For r2v, supply reference_images or reference_entities alongside the mention. A matching @Name can supply an explicit id's name on flow.google.com. Use reference_images for one-off ingredients. See docs/REFERENCE_STRATEGIES.md. A video clip is not a reference: to edit a clip with reference images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI path and aborts before spending credits if unreachable (the direct path has no editor); 'agentic' is not supported for video. out_file, if given, must resolve inside the configured output directory. Text-to-video and start-frame image-to-video at measured model keys go over direct HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow did not charge is retried once from a new headless browser, and a second one is final (retryable false, next_action wait). A capped text-to-video of an explicit measured key reads the quote in a headless browser, and an r2v from one local reference image runs headless; other shapes and other capped videos open a visible one; browser_visibility overrides. The result names route, visibility and retried. On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the catalog records in project with a caption; it is bound on the UI path with no upload, while a cross-project UUID (or un-captioned UUID with a local fallback) returns the exit-36 envelope and an uncatalogued/unusable UUID returns 400. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -274,7 +286,7 @@
               }
             ],
             "default": null,
-            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names, or the call fails before submit; gflow_character_list returns both. Character references need mode r2v there.",
+            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names or a matching @Name in the prompt. gflow_character_list returns ids and names. Character references need mode r2v there.",
             "title": "Reference Entities"
           },
           "reference_entity_names": {
@@ -290,7 +302,7 @@
               }
             ],
             "default": null,
-            "description": "Display name of each reference_entities id, same order. Required on flow.google.com, where an id without its name fails before submit.",
+            "description": "Display names in reference_entities order. On flow.google.com, a matching @Name in the prompt can supply a missing name.",
             "title": "Reference Entity Names"
           },
           "model": {
@@ -334,6 +346,19 @@
             "title": "Count",
             "type": "integer"
           },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
+          },
           "tools": {
             "anyOf": [
               {
@@ -348,7 +373,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -405,7 +430,13 @@
             "description": "Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
             "title": "Out File"
           },
-          "output": {
+          "wait": {
+            "default": true,
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "title": "Wait",
+            "type": "boolean"
+          },
+          "browser_visibility": {
             "anyOf": [
               {
                 "type": "string"
@@ -415,14 +446,8 @@
               }
             ],
             "default": null,
-            "description": "Deprecated: use out_file (removed in a future release). Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
-            "title": "Output"
-          },
-          "wait": {
-            "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
-            "title": "Wait",
-            "type": "boolean"
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -434,7 +459,7 @@
     },
     {
       "name": "gflow_extend_video",
-      "description": "Continue an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) by one segment on flow.google.com with a text prompt, optional duration (3-10 seconds), and 0-3 reference_images. max_credits reads Flow's pre-submit quote in the extend settings popover and refuses missing or over-limit quotes before anything is billed. Existing Flow media UUIDs require project (or a catalogued UUID); local video files auto-create a project when project is omitted. Preserves the source clip's aspect (optional aspect '9:16'/'16:9' verifies a match and refuses mismatches pre-submit). out_file, if given, must resolve inside the configured output directory. Spends video credits; returns the local file path to the extended clip.",
+      "description": "Continue an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) by one segment on flow.google.com with a text prompt, optional duration (3-10 seconds), and 0-3 reference_images. max_credits reads Flow's pre-submit quote in the extend settings popover and refuses missing or over-limit quotes before anything is billed. Existing Flow media UUIDs require project (or a catalogued UUID); local video files auto-create a project when project is omitted. Preserves the source clip's aspect (optional aspect '9:16'/'16:9' verifies a match and refuses mismatches pre-submit). out_file, if given, must resolve inside the configured output directory. Drives Flow's Extend control in a headless browser by default; browser_visibility 'headed' shows the window (so does the server's GFLOW_CLI_TRANSPORT=ui_automation). Spends video credits; returns the local file path to the extended clip, with route ('ui'), visibility and retried; warnings may carry project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "source": {
@@ -546,6 +571,19 @@
             "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -558,7 +596,7 @@
     },
     {
       "name": "gflow_edit_video",
-      "description": "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) with a text prompt on flow.google.com, plus 0-5 reference_images for a local file only (single-clip output; Omni models only, default omni-1.2). max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit quotes. Local files support optional aspect ('16:9'/'9:16') and resolution ('360p'/'720p'); existing Flow media UUIDs require project (or a catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11, not ported yet: download the clip with gflow data download and pass the file). out_file, if given, must resolve inside the configured output directory. Returns the local file path; a model Flow is retiring adds model_retiring to warnings.",
+      "description": "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) with a text prompt on flow.google.com, plus 0-5 reference_images for a local file only (single-clip output; Omni models only, default omni-1.2). max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit quotes. Local files support optional aspect ('16:9'/'9:16') and resolution ('360p'/'720p'); existing Flow media UUIDs require project (or a catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11, not ported yet: download the clip with gflow data download and pass the file). out_file, if given, must resolve inside the configured output directory. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "source": {
@@ -640,7 +678,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -702,7 +740,7 @@
     },
     {
       "name": "gflow_list_tools",
-      "description": "List available gflow prompt tools (name, title, description, category).",
+      "description": "List available gflow prompt tools: name, title, description, category, options (option keys), styles (name and the generation category each applies to) and requires_env (the settings the tool names; an LLM endpoint is GFLOW_CLI_LLM_API_KEY or a non-default GFLOW_CLI_LLM_BASE_URL alone, and without one the original prompt is used unchanged).",
       "inputSchema": {
         "properties": {},
         "title": "gflow_list_toolsArguments",
@@ -711,9 +749,27 @@
     },
     {
       "name": "gflow_list_models",
-      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), accepted aliases, reference cap, max duration and retires_on (video; the ISO date Flow retires the model, or null), aspects and tiers. Static catalog, the same as `gflow models --json`; no browser, no spend.",
+      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (video; ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
       "inputSchema": {
-        "properties": {},
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "refresh": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
         "title": "gflow_list_modelsArguments",
         "type": "object"
       }
@@ -745,7 +801,7 @@
     },
     {
       "name": "gflow_character_list",
-      "description": "List the saved Flow CHARACTER entities in a project. Read-only, spends no credits. On flow.google.com, returns each character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id. Pass entity_id in reference_entities paired with display_name in reference_entity_names (image and video r2v). On flow.google.com, an image @Name still attaches the first word after @ by name via the @ picker without reading the character catalog, while video @Name is not supported yet (exit 29, mention index unavailable); video r2v takes reference_entities plus reference_entity_names. Drives a browser.",
+      "description": "List the saved Flow CHARACTER entities in a project. Read-only, spends no credits. On flow.google.com, returns each character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id; characters moved to the project's Trash are omitted. Pass entity_id in reference_entities paired with display_name in reference_entity_names (image and video r2v). Trashed characters are omitted from this catalog and from @Name lookup. If the catalog is unavailable, image mentions can still use the @ picker and video mentions fail with exit 29 (mention index unavailable). Drives a browser.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -776,7 +832,7 @@
     },
     {
       "name": "gflow_character_show",
-      "description": "Show one saved Flow CHARACTER entity by id or by exact display name. Read-only, spends no credits. On flow.google.com, returns the character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id. Exactly one of entity_id or name is required; ambiguous names fail. Drives a browser.",
+      "description": "Show one saved Flow CHARACTER entity by id or by exact display name. Read-only, spends no credits. On flow.google.com, returns the character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id; a character in the project's Trash is not found (character-not-found, exit 11). Exactly one of entity_id or name is required; ambiguous names fail. Drives a browser.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -892,7 +948,7 @@
     },
     {
       "name": "gflow_feedback",
-      "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {title, body, url}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. Reads local files only; sends no incident data and cannot file the issue. The url opens the repository's Bug report form prefilled; give it to the user, who reviews it before submitting.",
+      "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {status, title, body, url}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. Reads local files only; sends no incident data and cannot file the issue. The url opens the repository's Bug report form prefilled; give it to the user, who reviews it before submitting.",
       "inputSchema": {
         "properties": {
           "incident_id": {
@@ -914,7 +970,7 @@
     },
     {
       "name": "gflow_upscale_image",
-      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). Spends no credits: image upscale is free.",
+      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless (GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -965,7 +1021,7 @@
     },
     {
       "name": "gflow_upscale_video",
-      "description": "Upscale or export a platform-generated Flow video to 1080p Full HD (or 270p GIF). media_id is the UUID of the video to upscale. scale is '1080p' (Full HD), '720p' (original), or '270p' (animated GIF). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured videos directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). Measured free (1 observation, 2026-10-07): the 1080p export spent no credits.",
+      "description": "Upscale or export a platform-generated Flow video to 4K Ultra, 1080p Full HD, 720p, or 270p GIF. media_id is the UUID of the video to upscale. scale is '4k' (Ultra 2160p upscale; spends credits), '1080p' (Full HD), '720p' (original, or Flow's upscale of a smaller original), or '270p' (animated GIF). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured videos directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). Flow decides which scales a clip offers (4k needs Flow Ultra); an unlisted scale returns UpscaleUnavailableError (exit 22) naming the listed ones. Scale omitted: 1080p, else 720p, else the 270p GIF (never 4k), planned like 1080p; the result's scale names the one exported. 1080p, 720p and the GIF spend 0 credits; 4k spends credits (50 measured on Omni 1.2 Flash). With GFLOW_CLI_WIRE_READS on, the project listing is read first; its workflow and 16:9/9:16 aspect beat the local catalog (a clip extended since). Such a clip goes direct: 1080p and 720p of a smaller clip mint a token headless; the 720p original, the GIF and an existing export need no browser. Reads off: the catalog decides. 4k goes direct only if the listing confirms the catalog row and GFLOW_CLI_MAX_CREDITS is unset. Other clips use the download menu: 720p, 270p, 4k headless, 1080p headed (browser_visibility overrides). The result names route and visibility (null when no browser ran).",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -973,9 +1029,16 @@
             "type": "string"
           },
           "scale": {
-            "default": "1080p",
-            "title": "Scale",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scale"
           },
           "project": {
             "anyOf": [
@@ -1005,6 +1068,19 @@
             "default": "default",
             "title": "Profile",
             "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -1056,7 +1132,7 @@
     },
     {
       "name": "gflow_auth_status",
-      "description": "Non-interactive, credit-free Flow session probe (#497). Call this BEFORE a generation tool to fail fast on expired auth, before a long blocking generation call. The result has isError true unless `status` is `authenticated`. Never starts an interactive login flow. May boot a short-lived headless browser, which on flow.google.com is the usual path, and may take up to ~2 min on a slow network. Every session result also carries `wire: {status, build}`, the health of the direct (browser-free) credits read, probed first with one GET and one POST to flow.google.com unless the direct read is off. `wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or `http_401` (Flow refused the saved session), `store_unreadable` (the profile's cookies could not be read: Chrome has it open, or it has no saved session), `disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), `proxy_configured`, `throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, `http_error`, `unparseable` or `unexpected`. With `accepted`, credit reads need no browser; any other status means they use the browser instead and does not change `status`, except `throttled`: Flow is rate-limiting the account, so the browser probe is skipped and the result is `status: throttled` with a retryable 429 `error` carrying `retry_after` seconds. `build` is Flow's build label when read, else null.",
+      "description": "Non-interactive, credit-free Flow session probe (#497). Call it before a generation tool to fail fast on expired auth. The result has isError true unless `status` is `authenticated`. Never starts an interactive login. May boot a short-lived headless browser (the usual path on flow.google.com) and take up to ~2 min on a slow network. A profile a failed `gflow auth login --account` marked returns the exit-38 `flow-account-chooser` error naming the account to sign in as, with no probe. Every session result also carries `wire: {status, build}`, the health of the direct (browser-free) credits read, probed first with one GET and one POST to flow.google.com unless the direct read is off. `wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or `http_401` (Flow refused the saved session), `store_unreadable` (Chrome has the profile open, or it has no saved session), `disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), `proxy_configured`, `throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, `http_error`, `unparseable` or `unexpected`. With `accepted`, credit reads need no browser; any other status means they use the browser and does not change `status`, except `throttled`: the probe is skipped and the result is `status: throttled` with a retryable 429 `error` carrying `retry_after` seconds. `build` is Flow's build label when read, else null.",
       "inputSchema": {
         "properties": {
           "profile": {
@@ -1300,7 +1376,7 @@
     },
     {
       "name": "gflow_media_trash",
-      "description": "Move a generated media item (image or video) to Flow's Trash over the wire (RPC pGCYOe). Credit-free (0 credits). Trashed items are hidden from project views but can be recovered using gflow_media_restore. Requires explicit confirm=True to prevent accidental deletion.",
+      "description": "Move a generated media item (image or video) to Flow's Trash over the wire (RPC pGCYOe). Credit-free (0 credits). Trashed items are hidden from project views but can be recovered using gflow_media_restore. Requires explicit confirm=True to prevent accidental deletion. Sent directly with no browser when the direct read is available; otherwise from a flow.google.com page, headless under the default auto visibility. The result reports route (direct|ui) and visibility.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1346,7 +1422,7 @@
     },
     {
       "name": "gflow_media_restore",
-      "description": "Restore a trashed media item back to its Flow project over the wire (RPC pGCYOe). Credit-free (0 credits). Returns the restored item status and ID.",
+      "description": "Restore a trashed media item back to its Flow project over the wire (RPC pGCYOe). Credit-free (0 credits). Returns the restored item status and ID. Sent directly with no browser when the direct read is available; otherwise from a flow.google.com page, headless under the default auto visibility. The result reports route (direct|ui) and visibility.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1408,7 +1484,7 @@
       }
     },
     {
-      "name": "gflow_narrate",
+      "name": "gflow_voice_tts",
       "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
@@ -1456,7 +1532,99 @@
           "text",
           "out_file"
         ],
+        "title": "gflow_voice_ttsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_narrate",
+      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "out_file": {
+            "title": "Out File",
+            "type": "string"
+          },
+          "provider": {
+            "default": "edge",
+            "enum": [
+              "edge",
+              "gemini"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Voice"
+          },
+          "rate": {
+            "default": "+0%",
+            "title": "Rate",
+            "type": "string"
+          },
+          "pitch": {
+            "default": "+0Hz",
+            "title": "Pitch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "out_file"
+        ],
         "title": "gflow_narrateArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_generate_audio",
+      "description": "Generate the sound effects listed in a TOML plan file (twin of `gflow audio generate`). The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs), optional `influence` (0 to 1) and optional `source` (`elevenlabs`). Each sound is sent to ElevenLabs (ELEVENLABS_API_KEY), which bills the provider account in its own credits (about 10 per second); no Flow credits are used. Existing files are kept unless force=true. dry_run=true needs no key, sends nothing and returns the seconds and expected cost. max_credits refuses a request whose estimated cost would bring the summed provider cost over the cap (a dry run applies it to the expected cost); a reply that charges more than its estimate can pass the cap by the difference, and the run then stops. A reply that states no charge leaves that sound's cost null (estimated_cost kept), makes spent a lower bound (spent_is_lower_bound); with max_credits, exit 45 occurs only if a later sound needs a request. If the last request has unknown cost, or all later sounds are kept, the run succeeds with the lower-bound flag. An authentication, quota or validation refusal, or the cap, halts the run: the result has status 'error' with the problem details, message, docs and exit_code under 'error', alongside the run report (sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run before its next request. One run per output folder at a time. manifest.json in the output folder records each sound's status and provenance (source, licence, cost, seconds), rewritten after every sound; a charged sound that could not be saved stays in its 'failed_attempts' (provenance, cost and the .part file holding it) until the sound is made. While the attempt is still listed there, renaming its .part file to the sound's file keeps its provenance on the next run only when exactly one matching attempt has a missing part file. A sound left 'pending' (stopped between payment and rename) resumes without a request and replaces the target even without force=true; copy any existing file to keep first. A dry run reports it as kept and moves nothing. If its digest mismatches and the target is absent, the next run may make another paid request. A failed pending-record write returns the typed error and leaves the paid .part in place; a later manifest write records its charge when possible. The plan path stays inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "max_credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "title": "gflow_generate_audioArguments",
         "type": "object"
       }
     },
@@ -1707,7 +1875,7 @@
     },
     {
       "name": "gflow_character_create",
-      "description": "Create a Flow CHARACTER from local image files: `image` is the portrait, `body_image` an optional body image, both paths on the machine running this MCP server. Nothing is generated: spends no credits and no image quota. Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait upload names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. Generating the face from a prompt is CLI-only (`gflow character create --face-prompt`).",
+      "description": "Create a Flow CHARACTER, from local image files or generated from prompts. Give exactly one portrait source: `image` (a path on the machine running this MCP server; `body_image` optional; nothing generated, no credits, no image quota) or `face_prompt` (`body_prompt` optional, a body and outfit description; Flow generates the images with its selected model, spending image quota, never credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait request names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. For prompts, format_prompt asks Flow to rewrite each prompt before generation and locale selects the editor language. The measured picker did not offer Nano Banana Pro, so the CLI has not ported `nanopro` yet. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, the CLI runs its labs path for a face prompt but this tool refuses (exit 11); under the default host setting a project Flow opens on labs.google is refused too.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -1719,8 +1887,16 @@
             "type": "string"
           },
           "image": {
-            "title": "Image",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image"
           },
           "body_image": {
             "anyOf": [
@@ -1733,6 +1909,30 @@
             ],
             "default": null,
             "title": "Body Image"
+          },
+          "face_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Prompt"
+          },
+          "body_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Body Prompt"
           },
           "voice": {
             "anyOf": [
@@ -1758,6 +1958,23 @@
             "default": null,
             "title": "Personality"
           },
+          "format_prompt": {
+            "default": false,
+            "title": "Format Prompt",
+            "type": "boolean"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Locale"
+          },
           "profile": {
             "default": "default",
             "title": "Profile",
@@ -1766,8 +1983,7 @@
         },
         "required": [
           "project",
-          "name",
-          "image"
+          "name"
         ],
         "title": "gflow_character_createArguments",
         "type": "object"
@@ -1871,11 +2087,192 @@
               }
             ],
             "default": null,
-            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes measured headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
           }
         },
         "title": "gflow_movie_runArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_decompose_image_layers",
+      "description": "Split one flat image (local PNG/JPEG/WebP/GIF path or existing Flow media UUID) into full-canvas layers (inpainted Layer 0 background + transparent RGBA foreground PNGs) in a single flow.google.com request (Nano Banana 3 Image Extract, 0 Veo credits, requires a paid Google AI plan). Optional prompt guides how elements are separated. out_dir, if given, must resolve inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Prompt"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Project"
+          },
+          "out_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Out Dir"
+          },
+          "profile": {
+            "default": "default",
+            "title": "Profile",
+            "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "gflow_decompose_image_layersArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_generate_svg_layers",
+      "description": "Generate a structured layered SVG on flow.google.com from a prompt and optional base image / reference images (up to 14 combined inputs; 0 Veo credits, requires a paid Google AI plan). Outputs semantic <g> layers, editable <text>, and aligned RGBA PNG layers written next to the SVG (or embedded via data: URIs when embed=True). out_dir must resolve inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1:1",
+                  "9:16",
+                  "16:9",
+                  "3:4",
+                  "4:3"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Aspect"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image"
+          },
+          "reference_images": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reference Images"
+          },
+          "embed": {
+            "default": false,
+            "title": "Embed",
+            "type": "boolean"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Project"
+          },
+          "out_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Out Dir"
+          },
+          "profile": {
+            "default": "default",
+            "title": "Profile",
+            "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "gflow_generate_svg_layersArguments",
         "type": "object"
       }
     }

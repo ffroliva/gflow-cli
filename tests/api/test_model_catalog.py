@@ -224,6 +224,27 @@ def test_an_unmapped_key_inside_an_image_family_is_added() -> None:
     ]
 
 
+def test_paper_volcano_maps_nano_banana_3_and_breaks_if_key_dropped() -> None:
+    from gflow_cli.api.image import Model as ImageModel
+    from gflow_cli.api.model_catalog import IMAGE_FAMILY
+
+    assert IMAGE_FAMILY[ImageModel.BELUGA_THINKING_MED] == ("paper_volcano", "BELUGA_THINKING_MED")
+    families = [
+        _family("paper_volcano", usages=("BELUGA_THINKING_HIGH",))
+        if f.key == "paper_volcano"
+        else f
+        for f in _baseline()
+    ]
+    assert _classify(families) == [
+        ("added", "family paper_volcano lists BELUGA_THINKING_HIGH: gflow has no mapping for it"),
+        (
+            "break",
+            "family paper_volcano no longer lists BELUGA_THINKING_MED: "
+            "gflow sends it for BELUGA_THINKING_MED",
+        ),
+    ]
+
+
 def _with_dates(moved: dict[str, date | None]) -> list[Any]:
     return [replace(f, retires_on=moved[f.key]) if f.key in moved else f for f in _baseline()]
 

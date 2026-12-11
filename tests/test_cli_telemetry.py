@@ -49,6 +49,10 @@ ALLOWED = {
     "mcp_clients",
     "crashes",
     "tools",
+    "gen_bucket",
+    "active_days",
+    "surface",
+    "media_mix",
 }
 
 
@@ -520,7 +524,7 @@ def test_no_keys_contain_pipe() -> None:
 def test_mcp_tools_param_reaches_apply_tool() -> None:
     from gflow_cli.mcp.tools import _adapt_tools
 
-    adapted = _adapt_tools([{"name": "creative-director", "options": {}}])
+    adapted = _adapt_tools([{"name": "creative-director", "options": {}}], category="image")
     assert isinstance(adapted, tuple)
     assert len(adapted) == 1
     assert "creative-director" in adapted[0]

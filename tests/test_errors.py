@@ -610,6 +610,26 @@ def test_media_upload_rejected_error_exit_code_27():
     assert next(code for cls, code in EXIT_CODE_MAP.items() if isinstance(err, cls)) == 27
 
 
+def test_upload_consent_required_error_is_exit_46_and_asks_for_consent():
+    """#1496: the consent dialog is not a bad file. The subclass must resolve to 46
+    before its parent's 27 in the isinstance walk, and tell an agent to ask the owner."""
+    from gflow_cli.errors import (
+        MediaUploadRejectedError,
+        UploadConsentRequiredError,
+        is_retryable,
+        legacy_exit_code_for,
+    )
+
+    err = UploadConsentRequiredError(detail="consent dialog")
+    assert isinstance(err, MediaUploadRejectedError)
+    assert legacy_exit_code_for(err) == 46
+    problem = err.to_problem_details()
+    assert problem["next_action"] == "consent"
+    assert is_retryable(err) is False
+    assert problem["charged"] == "no"
+    assert problem["type"].endswith("/upload-consent-required")
+
+
 def test_mention_index_unavailable_error_exit_code_29():
     """Task B1: an @mention was present but its catalog source (character or
     media) failed to load. Distinct exit code 29 lets callers branch on 'the
@@ -810,6 +830,64 @@ def test_nothing_submitted_withholds_the_claim_once_a_submit_left() -> None:
     with pytest.raises(UiSelectorDriftError) as info, nothing_submitted(sent=lambda: True):
         raise UiSelectorDriftError(detail="chip vanished after the key press")
     assert info.value.charged == "maybe"
+
+
+def test_free_read_turns_a_reconcile_into_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import free_read
+    from gflow_cli.json_output import error_payload
+
+    with pytest.raises(WireFormatError) as info, free_read():
+        raise WireFormatError(detail="not an MP4")
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    assert error_payload(info.value)["error"]["retryable"] is True
+    # The class default speaks of payloads and prompts; a free read re-runs.
+    assert "simpler prompt" not in info.value.remediation_hint
+    assert "Re-run" in info.value.remediation_hint
+
+
+def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
+    """``reconcile`` there comes from the flag, not the class: still a charge-free retry."""
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(TransportTimeoutError) as info, free_read():
+        raise TransportTimeoutError(detail="read timed out", retryable=False)
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    # A timeout carries no discovery payload, so the hint must not point at one.
+    assert "discovery payload" not in info.value.remediation_hint
+
+
+def test_free_read_keeps_a_site_specific_hint_1810() -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(WireFormatError) as info, free_read():
+        raise WireFormatError(detail="unreadable", remediation_hint="Re-run once.")
+    assert info.value.remediation_hint == "Re-run once."
+
+
+@pytest.mark.parametrize(
+    ("raised", "action"),
+    [
+        (AuthExpiredError(detail="signed out"), "reauth"),
+        (ConfigurationError(detail="bad id"), "fix_input"),
+        (RateLimitError(detail="429"), "retry_after"),
+    ],
+)
+def test_free_read_keeps_every_action_but_reconcile_1810(raised: GFlowError, action: str) -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(type(raised)) as info, free_read():
+        raise raised
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", action)
+
+
+def test_free_read_leaves_a_non_gflow_error_alone_1810() -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(ValueError, match="plain"), free_read():
+        raise ValueError("plain")
 
 
 def test_batch_partial_error_keeps_free_image_partials_uncharged() -> None:

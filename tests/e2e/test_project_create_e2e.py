@@ -28,11 +28,17 @@ import structlog
 from click.testing import CliRunner
 
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.submit_policy import not_sent
 from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports.direct_http import DirectHttpTransport
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode
 from gflow_cli.cli import main
 from gflow_cli.config import Settings, reset_settings
-from gflow_cli.errors import BrowserSessionClosedError, TransportTimeoutError
+from gflow_cli.errors import (
+    BrowserSessionClosedError,
+    InsufficientCreditsError,
+    TransportTimeoutError,
+)
 from gflow_cli.json_output import error_payload
 from gflow_cli.mcp import tools as mcp_tools
 
@@ -202,11 +208,23 @@ async def test_mcp_image_without_a_project(e2e_profile_dir: Path, auto_host: Non
 
 
 def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -> None:
-    """Every FlowApiClient in this process aborts a video submit before it leaves Chrome."""
-    original = FlowApiClient.__aenter__
+    """Every FlowApiClient in this process aborts a video submit before it leaves Chrome.
 
-    async def enter(self: FlowApiClient) -> FlowApiClient:
-        client = await original(self)
+    The direct route posts from Python, not from Chrome, so a Chrome route cannot stop it:
+    it is ended as not sent, and the retry loop takes the UI path the route aborts (#559,
+    where the direct post billed a clip on each of three nights). The route goes on every
+    context the client launches, because the UI fallback relaunches a headless browser
+    headed, with a new context.
+    """
+    original = FlowApiClient._launch_persistent_context  # noqa: SLF001
+
+    async def no_direct_video(self: DirectHttpTransport, **_kwargs: Any) -> None:
+        raise not_sent("e2e_blocks_the_direct_video_submit")
+
+    monkeypatch.setattr(DirectHttpTransport, "generate_video", no_direct_video)
+
+    async def launch(self: FlowApiClient, kwargs: Any) -> Any:
+        context = await original(self, kwargs)
 
         async def block(route: Any, request: Any) -> None:
             body = getattr(request, "post_data", None) or ""
@@ -219,11 +237,26 @@ def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -
                 return
             await route.continue_()
 
-        assert client._context is not None  # noqa: SLF001
-        await client._context.route("**/batchexecute*", block)  # noqa: SLF001
-        return client
+        await context.route("**/batchexecute*", block)
+        return context
 
-    monkeypatch.setattr(FlowApiClient, "__aenter__", enter)
+    monkeypatch.setattr(FlowApiClient, "_launch_persistent_context", launch)
+
+
+#: Flow replaces the submit control when the balance is short, so no submit can be reached.
+_NO_CREDITS = "the profile's Veo balance is short of the default model (exit 37, not charged)"
+
+
+def _skip_if_short_and_unbilled(
+    error: dict[str, Any], capture: structlog.testing.LogCapture
+) -> None:
+    """Skip on a short balance, but only once the project half (#864) has been checked
+    and only when the refusal reads not charged: a charged exit 37 is a failure."""
+    if error.get("exit_code") != 37:
+        return
+    assert error.get("charged") == "no", error
+    assert _created_a_project(capture), "no project was created before the refusal"
+    pytest.skip(_NO_CREDITS)
 
 
 def _created_a_project(capture: structlog.testing.LogCapture) -> bool:
@@ -238,7 +271,11 @@ async def test_video_without_a_project_reaches_the_submit(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
-    """The client path every CLI video command takes (`FlowApiClient.generate_video`)."""
+    """The client path CLI video commands take (`FlowApiClient.generate_video`).
+
+    Built without a visibility setting, so it launches headed and never relaunches; the
+    MCP twin below covers the headless launch and its headed UI fallback.
+    """
     captured: list[str] = []
     _abort_video_submits(monkeypatch, captured)
     req = GenerateVideoRequest(
@@ -246,8 +283,12 @@ async def test_video_without_a_project_reaches_the_submit(
     )
 
     async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
-        with pytest.raises(TransportTimeoutError):
-            await client.generate_video(req=req, poll_timeout_s=20.0, download=False)
+        try:
+            with pytest.raises(TransportTimeoutError):
+                await client.generate_video(req=req, poll_timeout_s=20.0, download=False)
+        except InsufficientCreditsError as exc:
+            _skip_if_short_and_unbilled(error_payload(exc)["error"], install_log_capture)
+            raise
 
     assert captured, "no video submit was attempted"
     assert _created_a_project(install_log_capture)
@@ -275,5 +316,6 @@ async def test_mcp_video_without_a_project_reaches_the_submit(
     )
 
     assert result["status"] != "completed", result
+    _skip_if_short_and_unbilled(result.get("error") or {}, install_log_capture)
     assert captured, f"no video submit was attempted: {result}"
     assert _created_a_project(install_log_capture)

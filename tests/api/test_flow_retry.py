@@ -230,6 +230,48 @@ async def test_not_sent_falls_back_to_ui_after_headed_relaunch() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_direct_only_request_raises_the_not_sent_cause_instead_of_the_ui() -> None:
+    """#933: a request the UI cannot serve (an image of another project) would exit 36 on
+    the UI path and open a headed browser to do it; the loop raises the cause instead."""
+    from gflow_cli.errors import ConfigurationError
+
+    host = FakeHost(BrowserVisibility.HEADLESS)
+    seen: list[str] = []
+
+    def refuse(reason: str) -> ConfigurationError:
+        seen.append(reason)
+        return ConfigurationError(detail=f"direct only: {reason}")
+
+    with pytest.raises(ConfigurationError, match="proxy_configured"):
+        await run_with_retry(
+            host,
+            direct=Script(NotSent("proxy_configured")).direct,
+            ui=_no_ui,
+            setting=VisibilitySetting.AUTO,
+            no_ui_fallback=refuse,
+        )
+    assert seen == ["proxy_configured"]
+    assert host.relaunches == []
+
+
+@pytest.mark.asyncio
+async def test_a_direct_only_refusal_that_declines_keeps_the_ui_fallback() -> None:
+    """Under GFLOW_CLI_FLOW_HOST=labs.google the labs driver serves any UUID: no refusal."""
+
+    async def ui() -> str:
+        return "ui-image"
+
+    result = await run_with_retry(
+        FakeHost(BrowserVisibility.HEADLESS),
+        direct=Script(NotSent("flow_host_labs")).direct,
+        ui=ui,
+        setting=VisibilitySetting.AUTO,
+        no_ui_fallback=lambda _reason: None,
+    )
+    assert result == "ui-image"
+
+
+@pytest.mark.asyncio
 async def test_not_sent_on_a_headed_page_runs_the_ui_path_without_a_relaunch() -> None:
     """A page already headed needs no new process for the UI path."""
     host = FakeHost(BrowserVisibility.HEADED)

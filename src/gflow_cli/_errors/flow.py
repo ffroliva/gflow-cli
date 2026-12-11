@@ -205,6 +205,23 @@ class InsufficientCreditsError(GFlowError):
     )
 
 
+class ProviderCreditsError(InsufficientCreditsError):
+    """A third-party audio provider refused a request because the account's quota is spent.
+
+    Shares exit 37 with its parent: the caller's branch is the same, top up or wait. Only
+    the title and remediation differ, because no Flow credit is involved (#1797).
+    """
+
+    problem_type = "https://gflow-cli.dev/errors/provider-credits"
+    title = "Insufficient provider credits"
+    charged = "no"
+    next_action = "wait"
+    _default_remediation = (
+        "The provider's account has no quota left for this request. Top up the provider "
+        "account or wait for its allowance to reset; sounds already made are kept."
+    )
+
+
 class FlowAgentUiError(GFlowError):
     """Raised when a Flow composer replaces the classic generation controls with a
     chat interface gflow-cli cannot drive. Exit 25 instead of a timeout or a drift
@@ -360,7 +377,10 @@ class FlowHostMigratedError(GFlowError):
         "gflow drives that frontend for text-to-video, image-to-video from local "
         "start/end frames or catalogued image UUIDs in the same --project, "
         "reference-to-video from local --ref files, text-to-image, and image-to-image "
-        "from local files or a catalogued image in the same --project (no cross-project "
+        "from local files, a catalogued image in the same --project, or, over direct HTTP "
+        "only, image UUIDs from another project (nano2: up to 4, captioned, 9:16 and count 1 "
+        "if several; nano2-lite/nano-pro/nano3: one, 9:16, count 1; no character, @mention, "
+        "thinking level, agentic mode or proxy) (no cross-project "
         "or uncaptioned UUID/@Name video frame; characters go by @Name on images and "
         "id+name on r2v; --project required; GFLOW_CLI_FLOW_HOST=auto or flow.google.com). "
         "You see this error because GFLOW_CLI_FLOW_HOST=labs.google switched the migrated "
@@ -566,6 +586,25 @@ class MediaUploadRejectedError(GFlowError):
         "before spending credits. Try re-encoding the image to strip metadata "
         "(e.g. `ffmpeg -i in.jpg -q:v 2 -map_metadata -1 out.jpg`), or reference "
         "the asset by its media UUID if it already exists in the project."
+    )
+
+
+class UploadConsentRequiredError(MediaUploadRejectedError):
+    """Raised when an upload meets Flow's one-time upload-rights confirmation (#1496).
+
+    Raised only when ``<flow-upload-consent-dialog>`` was positively detected and no
+    upload request left the page. The file is fine: the account owner has to accept
+    the terms, which an agent must never do on the owner's behalf (#719). The raise
+    sites pass the remediation for the media kind (video or image).
+    """
+
+    problem_type = "https://gflow-cli.dev/errors/upload-consent-required"
+    charged = "no"
+    next_action = "consent"
+    title = "Flow asks the account owner to accept its upload terms"
+    _default_remediation = (
+        "Flow showed its one-time upload-rights confirmation, so nothing was uploaded "
+        "and no credits were spent. Ask the account owner to accept it; do not retry."
     )
 
 

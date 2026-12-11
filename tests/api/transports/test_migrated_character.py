@@ -140,6 +140,30 @@ class TestCharacters:
         info[3:] = [None, flag]
         assert bool(parse_project_read(payload, project_id=_PROJECT).characters) is listed
 
+    def test_each_workflow_maps_to_its_own_primary_media_id(self) -> None:
+        """#1811: slot 1 items are ``[workflow id, _, _, [.., primary media id at 4], ..]``."""
+        media = _read().primary_media_ids
+        assert media[_PORTRAIT_WF] == "00000000-0000-4000-8000-000000000006"
+        assert media[_BODY_WF] == "00000000-0000-4000-8000-000000000002"
+
+    def test_a_media_id_that_is_not_a_uuid_is_left_out(self) -> None:
+        """A URL here would be fetched by ``download`` with the session's cookies."""
+        payload = _payload()
+        payload[1][0][3][4] = "https://example.invalid/x"
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
+    def test_an_item_without_a_media_id_is_left_out(self) -> None:
+        payload = _payload()
+        payload[1][0][3][4] = None
+        payload[1].append("not an item")
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
+    def test_the_read_counts_every_slot_1_item(self) -> None:
+        """#1811: a listing at the measured page size may be capped; the count says so."""
+        payload = _payload()
+        payload[1].append("not an item")
+        assert parse_project_read(payload).item_count == len(payload[1])
+
     def test_the_voice_is_canonical_not_wire_case(self) -> None:
         (char,) = _read().characters
         assert char.voice == "Aoede"
@@ -310,3 +334,32 @@ def test_character_doc_matches_zzl0ze_row_and_voice_layout() -> None:
     assert '[[null, "<wire id>"]]' in doc
     assert "voiceRefs[0][0]" not in doc
     assert "[entityId, projectId," not in doc
+
+
+async def test_a_reread_that_drifts_after_the_upload_still_warns_a_character_may_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1810: the project read is a free read only on its own. After the portrait upload
+    left the page with no reply, a drifting re-read must keep the reconcile warning."""
+
+    async def _sent_without_reply(
+        _page: object, _project: str, _portrait: Path, sent: set[str]
+    ) -> tuple[dict[str, Any], set[str]]:
+        sent.add(migrated_character.CREATE_RPC)
+        return {}, sent
+
+    async def _drifting_read(_page: object, _project: str) -> ProjectRead:
+        return parse_project_read(["bad"])
+
+    monkeypatch.setattr(migrated_character, "_create_attempt", _sent_without_reply)
+    monkeypatch.setattr(migrated_character, "read_project", _drifting_read)
+
+    with pytest.raises(WireFormatError) as exc:
+        await migrated_character._attempt_once(  # pyright: ignore[reportPrivateUsage]
+            Mock(url=""), "proj-1", Path("portrait.png"), set()
+        )
+
+    problem = exc.value.to_problem_details()
+    assert problem["charged"] == "maybe"
+    assert problem["next_action"] == "reconcile"
+    assert "may have created a character" in problem.get("remediation_hint", "")

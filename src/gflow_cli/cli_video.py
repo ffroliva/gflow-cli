@@ -195,7 +195,7 @@ def _shared_gen_tail_options(f: Any) -> Any:
             click.option("--profile", default=None, help="Profile name (overrides default)."),
             _max_credits_option,
             no_max_credits_option,
-            tool_option,
+            tool_option("video"),
             _project_option,
             _project_name_option,
             click.option(
@@ -1691,7 +1691,7 @@ def i2v(  # NOSONAR
     help="How many videos to generate (1-4).",
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("video")
 @_project_option
 @_project_name_option
 @_reference_entity_option
@@ -1874,7 +1874,7 @@ def r2v(
     help="Uniform aspect ratio for every link (continuity requirement).",
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("video")
 @out_file_option(
     help="Write link i's clip to FILE's stem plus _i (clip.mp4 -> clip_1.mp4, clip_2.mp4)."
 )
@@ -2525,11 +2525,9 @@ def extend(  # noqa: PLR0913
     )
     if dry_run:
         return
-    if not yes:
-        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
 
     profile_name = _resolve_profile(profile)
-    try:
+    try:  # before the prompt: a refused --project-name must not ask to submit first (#1808)
         project_id = resolve_extend_project(
             project_id=project_id,
             project_name=project_name,
@@ -2539,6 +2537,8 @@ def extend(  # noqa: PLR0913
     except ConfigurationError as exc:
         refuse_unported_extend(exc, is_json=is_json, output_format=output_format)
         return
+    if not yes:
+        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
     provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _run_extend(

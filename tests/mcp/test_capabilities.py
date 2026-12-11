@@ -37,6 +37,8 @@ _VIDEO = "generate.video"
 #: is added here, which forces the question "does the capability document still hold?".
 COMMAND_CAPABILITY: dict[str, str | None] = {
     "audio narrate": None,
+    "voice tts": None,
+    "audio generate": None,  # ElevenLabs sound generation, not a Flow capability
     "image t2i": _IMAGE,
     "image i2i": _IMAGE,
     "image generate": _IMAGE,  # bridge to t2i/i2i (#1193)
@@ -63,6 +65,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "auth list": None,
     "auth login": None,
     "auth logout": None,
+    "auth accept-upload-terms": None,
     "auth renew": None,
     "auth status": None,
     "auth use": None,
@@ -90,6 +93,8 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "doctor": None,
     "feedback": None,  # local issue draft, outside the generation lifecycle (#1803)
     "image upscale": None,
+    "image layers": None,
+    "image svg": None,
     "instructions add": None,
     "instructions apply": None,
     "instructions disable": None,
@@ -519,3 +524,12 @@ def test_every_mapped_key_exists_in_the_document() -> None:
     keys = set(caps.build_capabilities("auto")["capabilities"])
     unknown = {k for k in COMMAND_CAPABILITY.values() if k is not None} - keys
     assert not unknown, f"COMMAND_CAPABILITY names keys the document lacks: {sorted(unknown)}"
+
+
+def test_the_migrated_image_note_names_the_prompt_generated_character() -> None:
+    """docs/CAPABILITIES.md's generate.image row lists ``character create --face-prompt``
+    as driven on flow.google.com (#1587); the served note says the same."""
+    from gflow_cli import cli_capabilities
+
+    note = cli_capabilities._MIGRATED_IMAGE  # pyright: ignore[reportPrivateUsage]
+    assert "character create --face-prompt" in note and "#1587" in note

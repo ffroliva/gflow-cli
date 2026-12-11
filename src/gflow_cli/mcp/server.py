@@ -201,11 +201,14 @@ def _configure_utf8_pipes() -> None:
 # spends credits for 4K Ultra exports. Image upscale enforces its 2K-only policy at call time.
 _SPEND_TOOLS = (
     "gflow_generate_image",
+    "gflow_decompose_image_layers",
+    "gflow_generate_svg_layers",
     "gflow_generate_video",
     "gflow_upscale_video",
     "gflow_extend_video",
     "gflow_edit_video",
     "gflow_movie_run",
+    "gflow_generate_audio",  # bills the ElevenLabs account (#1797)
 )
 
 
@@ -263,8 +266,10 @@ def _apply_no_spend_policy() -> None:
     error. Tools bind via import-time decorators, so the policy runs as a
     post-registration removal rather than an ``if`` around each decorator.
 
-    The one exception is ``gflow_upscale_image``: its 2K scale draws only from the
-    image quota, so the tool stays registered and refuses other scales per call (#1688).
+    Two tools stay registered and refuse per call instead: ``gflow_upscale_image``,
+    whose 2K scale draws only from the image quota, refuses other scales (#1688); and
+    ``gflow_character_create``, whose ``image`` source generates nothing, refuses
+    ``face_prompt`` (#1587).
     """
     _sync_instructions()
     if not no_spend_active():
@@ -295,6 +300,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import character_tools as _character_tools
     from gflow_cli.mcp import doctor_tools as _doctor_tools
     from gflow_cli.mcp import feedback_tools as _feedback_tools
+    from gflow_cli.mcp import image_layer_tools as _image_layer_tools
     from gflow_cli.mcp import media_check_tools as _media_check_tools
     from gflow_cli.mcp import media_trash_tools as _media_trash_tools
     from gflow_cli.mcp import movie_tools as _movie_tools
@@ -311,6 +317,7 @@ def _register_surfaces() -> None:
         _character_tools,
         _doctor_tools,
         _feedback_tools,
+        _image_layer_tools,
         _media_trash_tools,
         _media_check_tools,
         _movie_tools,
@@ -406,8 +413,9 @@ def build_app(
         if transport == "http"
         else server.sse_app(host=host)
     )
-    # OpenAI-compatible /v1/images/generations (#1365). Behind the same auth layer as
-    # the transport below; it checks Host and Origin itself when there is no token.
+    # OpenAI-compatible /v1/images/generations (#1365), /v1/images/edits and /v1/models. Behind
+    # the same auth layer as the transport below; the two image routes check Host and Origin
+    # themselves when there is no token.
     from gflow_cli.mcp import openai_api
 
     app.router.routes.extend(openai_api.routes(token=token))

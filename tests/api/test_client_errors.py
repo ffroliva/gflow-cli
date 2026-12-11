@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from gflow_cli.api.client import _extract_provider_error_message, _raise_for_non_retryable
+from gflow_cli.api.client import (
+    FlowApiClient,
+    _extract_provider_error_message,
+    _raise_for_non_retryable,
+    _unwrap_trpc,
+)
+from gflow_cli.config import Settings
 from gflow_cli.errors import (
     AuthExpiredError,
     ContentPolicyError,
@@ -164,3 +170,89 @@ def test_an_ordinary_4xx_keeps_the_class_default_remediation() -> None:
         _raise_for_non_retryable(resp, body, route="commitWorkflow")
 
     assert "File a bug" in exc_info.value.remediation_hint
+    assert exc_info.value.charged == "maybe"
+    assert exc_info.value.resolved_next_action() == "reconcile"
+
+
+def test_retired_labs_rpc_reports_charged_no_and_next_action_none() -> None:
+    """A retired route did nothing, and nothing a caller does revives it."""
+    from gflow_cli.errors import is_retryable
+    from gflow_cli.json_output import error_payload
+
+    resp = MagicMock(status=404)
+
+    with pytest.raises(WireFormatError) as exc_info:
+        _raise_for_non_retryable(resp, _RETIRED_BODY, route="projectInitialData")
+
+    err = exc_info.value
+    assert not is_retryable(err)
+    problem = err.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "none")
+    assert error_payload(err)["error"]["retryable"] is False
+    # `none` means nothing a caller can do: the hint must not suggest a re-run.
+    assert "re-run" not in err.remediation_hint.lower()
+    assert "retry" not in err.remediation_hint.lower()
+
+
+class _FakeResp:
+    def __init__(self, status: int, body: str) -> None:
+        self.status = status
+        self.url = "https://labs.google/fx/api/trpc/flow.projectInitialData"
+        self.headers: dict[str, str] = {}
+        self._body = body
+
+    async def text(self) -> str:
+        return self._body
+
+
+def _client(status: int, body: str) -> FlowApiClient:
+    req = MagicMock()
+    req.get = AsyncMock(return_value=_FakeResp(status, body))
+    page = MagicMock()
+    page.request = req
+    ctx = MagicMock()
+    ctx.request = req
+    c = FlowApiClient.__new__(FlowApiClient)
+    c.settings = Settings(flow_host="auto")
+    c._page = page  # pyright: ignore[reportPrivateUsage]
+    c._page_queue = None  # pyright: ignore[reportPrivateUsage]
+    c._context = ctx  # pyright: ignore[reportPrivateUsage]
+    c._access_token = "ya29.test"  # pyright: ignore[reportPrivateUsage]
+    c._access_token_exp = 9_999_999_999  # pyright: ignore[reportPrivateUsage]
+    return c
+
+
+def _outcome(exc: WireFormatError) -> tuple[str, str]:
+    problem = exc.to_problem_details()
+    return problem["charged"], problem["next_action"]
+
+
+_PID = "00000000-0000-4000-8000-000000000001"
+
+
+@pytest.mark.asyncio
+async def test_a_scene_read_back_after_a_write_keeps_maybe_and_reconcile() -> None:
+    """#1810: ``getSceneWorkflows`` is the read-back after a scene create or trim write,
+    so a 4xx there must not read as a free read."""
+    with pytest.raises(WireFormatError) as exc:
+        await _client(404, '{"error": {"message": "not found"}}').get_scene_workflows(
+            "scene-1", project_id=_PID
+        )
+    assert _outcome(exc.value) == ("maybe", "reconcile")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", ["not-json", "[]"])
+async def test_a_project_listing_failure_keeps_maybe_and_reconcile(body: str) -> None:
+    """#1810: ``fetch_project_listing`` also runs as the read-back after a character
+    generation that timed out; its own failures keep the class outcome, and only a free
+    caller marks them free."""
+    with pytest.raises(WireFormatError) as listing:
+        await _client(200, body).fetch_project_listing(_PID)
+    assert _outcome(listing.value) == ("maybe", "reconcile")
+
+
+def test_a_malformed_trpc_envelope_keeps_maybe_and_reconcile() -> None:
+    with pytest.raises(WireFormatError) as exc:
+        _unwrap_trpc({"unexpected": 1})
+    assert _outcome(exc.value) == ("maybe", "reconcile")

@@ -113,7 +113,8 @@ def preflight_payload(
 
     ``kind`` is ``no-profile`` (no profile, or no saved session for it),
     ``no-default-profile`` or ``bad-parameter`` (a usage error raised by the command).
-    ``title`` and ``extra`` members follow the MCP envelope for the same failure.
+    ``title`` and ``extra`` members follow the MCP envelope for the same failure, such as
+    the ``errors`` list of ``{field, rule, limit}`` a refused title or name carries (#1808).
     """
     default_title, next_action = _PREFLIGHT_KINDS[kind]
     problem_type = f"https://gflow-cli.dev/errors/{kind}"
@@ -366,11 +367,12 @@ def upscale_result(
     scale: str,
     target: Any,
     route: str,
-    visibility: str,
+    visibility: str | None,
 ) -> dict[str, Any]:
     """The result of ``image upscale`` / ``video upscale``, shared by ``--json`` and MCP.
 
-    ``route`` is the route taken (``direct`` or ``ui``); ``bytes`` is 0 for a cloud target.
+    ``route`` is the route taken (``direct`` or ``ui``); ``visibility`` is the browser's launch
+    mode, ``None`` when no browser ran; ``bytes`` is 0 for a cloud target.
     """
     from pathlib import Path
 

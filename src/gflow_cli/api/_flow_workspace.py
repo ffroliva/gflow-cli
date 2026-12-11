@@ -24,13 +24,17 @@ from gflow_cli.api.dto import (
 )
 from gflow_cli.api.scene import ConcatInput, Scene, SceneWorkflow
 from gflow_cli.api.submit_policy import VisibilitySetting
+from gflow_cli.api.transports._common import flow_host_kind, migrated_route
+from gflow_cli.api.transports.direct_http._session import record_found_project
 from gflow_cli.api.video import (
     VIDEO_FILE_EXTENSIONS,
     is_media_uuid,
 )
+from gflow_cli.display_names import check_name
 from gflow_cli.errors import (
     AuthExpiredError,
     BrowserSessionClosedError,
+    FlowHostMigratedError,
     RpcResponseUnavailableError,
     SceneConcatError,
     TransportTimeoutError,
@@ -72,6 +76,26 @@ MAX_VIDEO_BYTES = 1024 * 1024 * 1024  # 1 GB
 # pathologically long scene; ~350 MB base64 ≈ 260 MB MP4 ≈ a ~4.5-min scene.
 MAX_CONCAT_B64_LEN = 350 * 1024 * 1024
 _MIGRATED_FLOW_HOST = "flow.google.com"
+
+
+def require_labs_instructions(client: Any, *, route: str = "projectInitialData") -> None:
+    """Refuse instruction-card reads/writes with exit 36 when Flow serves flow.google.com."""
+    served = getattr(client, "served_route", None)
+    if callable(served) and served(prefer_migrated=False) in ("migrated", "blocked"):
+        raise FlowHostMigratedError(
+            detail=(
+                "Flow served this account flow.google.com, and gflow cannot drive instruction "
+                "cards on an account served flow.google.com yet (#639, #1812): the card routes "
+                "it knows need a labs.google session, which such an account does not have "
+                "(the projectInitialData read answers 404; the agentInfo write needs its token)."
+            ),
+            remediation_hint=(
+                "Put the guidance in the prompt text instead; in a movie manifest or an "
+                "`instructions apply` file, remove the instruction cards."
+            ),
+            route=route,
+            charged="no",
+        )
 
 
 def _is_supported_image_header(header: bytes) -> bool:
@@ -236,6 +260,23 @@ def _default_project_title() -> str:
 class WorkspaceSurface(FlowSession):
     """Flow workspace surface: projects, agent info, uploads, workflows, scenes, project listing."""
 
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        """``migrated_route`` for the host this client's page was actually served."""
+        url = getattr(self._page, "url", None)
+        synthetic = False
+        if flow_host_kind(url) is None and getattr(self.transport, "parked_after_migrated", False):
+            # Parked on about:blank after a migrated run (image, video or upload): the
+            # URL no longer names the host, and reading it as labs mints reCAPTCHA on
+            # about:blank (#914).
+            url = "https://flow.google.com/"
+            synthetic = True
+        return migrated_route(
+            url,
+            self.settings.flow_host,
+            prefer_migrated=prefer_migrated,
+            profile_dir=None if synthetic else self.profile_dir,
+        )
+
     # --- public API -------------------------------------------------------
 
     async def create_project(self, title: str | None = None) -> ProjectInfo:
@@ -244,14 +285,16 @@ class WorkspaceSurface(FlowSession):
         Maps to `POST .../trpc/project.createProject`, and to flow.google.com's projects
         page when that route refuses (#864, see :meth:`_labs_project_route_refused`).
         """
-        title = title or _default_project_title()
+        title = check_name(title, field="title") if title is not None else _default_project_title()
         if self.settings.flow_host != _MIGRATED_FLOW_HOST:
             body = {"json": {"projectTitle": title, "toolName": "PINHOLE"}}
             try:
                 data = await self._post_json(
                     routes.CREATE_PROJECT, body, content_type=_APPLICATION_JSON
                 )
-                return ProjectInfo.from_create_response(data)
+                info = ProjectInfo.from_create_response(data)
+                record_found_project(self.profile_dir, info.project_id)
+                return info
             except (AuthExpiredError, WireFormatError) as exc:
                 if not self._labs_project_route_refused(exc):
                     raise
@@ -259,8 +302,10 @@ class WorkspaceSurface(FlowSession):
 
         page = await self._checkout_page()
         try:
-            return await migrated_composer.create_project(page, title)
-        except BrowserSessionClosedError as exc:
+            info = await migrated_composer.create_project(page, title)
+            record_found_project(self.profile_dir, info.project_id)
+            return info
+        except (BrowserSessionClosedError, TransportTimeoutError) as exc:
             await self._capture_incident(exc, phase="project.create")
             raise
         finally:
@@ -294,6 +339,7 @@ class WorkspaceSurface(FlowSession):
         so there the requested one is returned; ``title_unconfirmed`` is set when the saved
         title is not the requested one.
         """
+        new_title = check_name(new_title, field="new_title")
         if self.settings.flow_host != _MIGRATED_FLOW_HOST:
             body = {"json": {"projectId": project_id, "projectTitle": new_title}}
             try:
@@ -360,6 +406,7 @@ class WorkspaceSurface(FlowSession):
 
         if not masks:
             return {}
+        require_labs_instructions(self, route="agentInfo")
 
         mask_str = ",".join(masks)
         url = f"https://aisandbox-pa.googleapis.com/v1/projects/{project_id}/agentInfo?updateMask={mask_str}"
@@ -383,6 +430,7 @@ class WorkspaceSurface(FlowSession):
         """
         from gflow_cli.api.image import ProjectBrief
 
+        require_labs_instructions(self, route="projectInitialData")
         trpc_input = json.dumps({"json": {"projectId": project_id}}, separators=(",", ":"))
         url = f"{routes.PROJECT_INITIAL_DATA_URL}?input={quote(trpc_input, safe='')}"
         data = await self._get_json(url, route_name="projectInitialData")
@@ -440,17 +488,24 @@ class WorkspaceSurface(FlowSession):
     async def upload_reference_in_place(self, project_id: str, path: Path) -> ImageRef | None:
         """:meth:`upload_reference` without the REST fallback: ``None`` where the host Flow
         served has no in-place upload (labs), so the caller keeps its own path (#772)."""
+        return await self._upload_reference_in_place(project_id, path)
+
+    async def _upload_reference_in_place(
+        self, project_id: str, path: Path, *, headless_auto: bool = False
+    ) -> ImageRef | None:
         await validate_image_file(path)
         # A class-level lookup: a mock transport answers every instance attribute.
         if hasattr(type(self.transport), "upload_reference_ui"):
-            return await self._upload_through_retry(project_id, path)
+            return await self._upload_through_retry(project_id, path, headless_auto=headless_auto)
         uploader = cast(
             "Callable[..., Awaitable[ImageRef | None]] | None",
             getattr(self.transport, "upload_reference", None),
         )
         return None if uploader is None else await uploader(project_id=project_id, path=path)
 
-    async def _upload_through_retry(self, project_id: str, path: Path) -> ImageRef | None:
+    async def _upload_through_retry(
+        self, project_id: str, path: Path, *, headless_auto: bool = False
+    ) -> ImageRef | None:
         """A direct-capable transport's upload, through the refusal retry loop (Task 13).
 
         An upload bills nothing, so no checkpoint is written around it.
@@ -459,11 +514,17 @@ class WorkspaceSurface(FlowSession):
         def transport() -> DirectUploads:
             return cast("DirectUploads", self.transport)  # re-read: a relaunch replaces it
 
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        retry_setting = (
+            VisibilitySetting.HEADLESS
+            if headless_auto and setting is VisibilitySetting.AUTO
+            else setting
+        )
         return await run_with_retry(
             cast("RetryHost", self),
             direct=lambda _before: transport().upload_reference(project_id=project_id, path=path),
             ui=lambda: transport().upload_reference_ui(project_id=project_id, path=path),
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=retry_setting,
         )
 
     async def archive_workflow(self, workflow_id: str, project_id: str) -> None:

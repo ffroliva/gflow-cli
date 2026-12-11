@@ -49,13 +49,18 @@ UPLOAD = "upload"
 # What gflow cannot drive on flow.google.com yet: migrated_composer._unported_image_form,
 # _unported_form, and ui_automation's image-batch refusal, each exit 36.
 _MIGRATED_IMAGE = (
-    "flow.google.com: gflow drives text-to-image and image-to-image from local files "
-    "(with @Character mentions), and references to images the catalog records in this "
-    "--project (#913/#995). Not driven there yet (exit 36): Agent instructions, the "
-    "image4 (Imagen 4) model, `image batch`, a Flow media UUID the catalog does not "
-    "record in this --project, existing-image references mixed with local files, and a "
-    "character given by id without a name. The agent-only composer (#799) takes "
-    "text-to-image only."
+    "flow.google.com: gflow drives text-to-image and image-to-image from local files (with "
+    "@Character mentions), and references to images the catalog records in this --project "
+    "(#913/#995; an uncaptioned one only with nano2 and one reference, #1906), Flow media UUIDs "
+    "from another project or not catalogued, by id over direct HTTP (#933: up to 4 with nano2, "
+    "captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at 9:16, "
+    "count 1, and no `--thinking-level`, #1906/#1922), and `character create --face-prompt` in the "
+    "character editor with "
+    "Flow's default "
+    "model (#1587). Not driven there yet (exit 36): Agent instructions, the image4 (Imagen 4) "
+    "model, `image batch`, any other request with a Flow media UUID the catalog does not record in "
+    "this --project, existing-image references mixed with local files, and a character given by id "
+    "without a name. The agent-only composer (#799) takes text-to-image only."
 )
 _MIGRATED_VIDEO = (
     "flow.google.com: gflow drives text-to-video, image-to-video from local "
@@ -143,8 +148,10 @@ _FIXED: dict[str, Entry] = {
     ),
     "reconcile": (
         "partial",
-        "`gflow data sync --names` refreshes catalog names and presence from Flow "
-        "(CLI only, #543). No `reconcile <id>` yet (#1199).",
+        "`gflow data sync --names` refreshes catalog names and presence from Flow on "
+        "labs.google (#543), and project titles, names and presence on flow.google.com "
+        "(#1799, #1815); CLI only. "
+        "No `reconcile <id>` yet (#1199).",
     ),
     "credits.balance": (
         "partial",

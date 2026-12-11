@@ -261,20 +261,25 @@ class LocalFilesRepo(RepositoryBase):
         """
         import json as _json
 
-        row = self._store.conn.execute(
+        rows = self._store.conn.execute(
             """
-            SELECT id, flow_operation_id, metadata_json
+            SELECT id, flow_operation_id, metadata_json,
+                   json_extract(metadata_json, '$.name') AS name
             FROM operations
             WHERE flow_project_id = ?
               AND mode = 'character'
               AND status = 'started'
-              AND json_extract(metadata_json, '$.name') = ?
-              AND COALESCE(json_extract(metadata_json, '$.source'), '') != 'files'
+              AND json_extract(metadata_json, '$.source') IS NULL
             ORDER BY started_at DESC
-            LIMIT 1
             """,
-            (flow_project_id, name),
-        ).fetchone()
+            (flow_project_id,),
+        ).fetchall()
+        # A row stored before #1808 kept the name as typed; the saga now strips it with
+        # str.strip(), so compare with the same rule (SQLite's trim knows no Unicode spaces).
+        wanted = name.strip()
+        row = next(
+            (r for r in rows if isinstance(r["name"], str) and r["name"].strip() == wanted), None
+        )
         if row is None:
             return None
         meta: dict[str, object] = {}

@@ -30,6 +30,8 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic or agent-only composer, `video edit`, `video extend`, the labs composer, or the direct transport |
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
+| `errors` | `bad-parameter` from the name rule | Each refused project title or character name as `{"field", "rule", "limit"}`: `rule` is `required` (limit 1), `forbidden_character` (limit `null`) or `max_length` (limit 255). The refused value is never echoed ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)) |
+| `warnings` | CLI `--json`, when Flow kept another title | The result warnings of a command that failed after Flow created or renamed its project: `project_title_unconfirmed` entries of `{"type", "project_id", "saved_title", "message"}`, as on a successful result. The `UnexpectedError` object carries it too ([#1820](https://github.com/ffroliva/gflow-cli/issues/1820)) |
 | `docs` | yes (on RFC 9457 errors) | Offline documentation pointer for the failure's topic (`gflow docs <topic>` on CLI `--json` and worker envelopes; `gflow://docs/<topic>` on MCP) ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)) |
 
 `charged`, `next_action`, `operation_id`, `retry_after` and `completed_media_ids` were added in
@@ -37,7 +39,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 [#1604](https://github.com/ffroliva/gflow-cli/issues/1604). Note that `https://gflow-cli.dev/errors/...`
 `type` URIs are stable RFC 9457 identifiers and do **not** resolve over HTTP; read `docs`
 instead (`gflow docs <topic>` or `gflow://docs/<topic>`). The OpenAI-compatible HTTP error
-responses on `POST /v1/images/generations` keep OpenAI's schema rather than adding `docs`.
+responses the OpenAI-compatible image routes (`/v1/images/generations`, `/v1/images/edits`) return for a handled error keep OpenAI's schema rather than adding `docs`.
 These additions are backwards-compatible: no existing member changed.
 
 `CreditCapExceededError` (exit 45) is gflow's refusal when Flow's pre-submit quote is missing
@@ -84,6 +86,7 @@ flow.google.com extend reads `maybe` / `reconcile`.
 | `wait` | Wait for a condition to clear (credits, another process holding the profile) | `false` |
 | `reauth` | Run `gflow auth login` for the profile | `false` |
 | `fix_input` | Change the command, its inputs or the local setup | `false` |
+| `consent` | Ask the account owner to accept Flow's upload terms; never accept them for the owner, and do not retry (exit 46, Flow's own confirmation) | `false` |
 | `reconcile` | Settle the outcome first: find the result in Flow (`gflow data download <media_id>` for a billed clip, `gflow scene create --out-file` for a scene) before re-running | `false` |
 | `none` | Nothing a caller can do will change the result | `false` |
 
@@ -147,6 +150,39 @@ place today:
   submit is sent once; check the project in Flow for the image before running it again.
 - A video Flow reports failed reads `maybe` / `reconcile`, with its media id as
   `operation_id`, on the worker queue as on the CLI.
+- On flow.google.com, for a frame upload (`video i2v`/`r2v` from a local file) and a video
+  upload (`video edit`, `video extend` of a local file), a `MediaUploadRejectedError` (exit 27)
+  whose upload request left the page without a reply in time, or whose reply carries no media
+  id gflow can bind (no id, the project's id first, or a video reply without
+  `mediaId`/`workflowId`), reads `no` / `reconcile`: Flow may already hold the file, so check
+  the project before uploading it again. A copy found there is not in the local catalog, so
+  re-running is the simple path: it uploads the file again, and the earlier copy can be
+  removed in Flow.
+  A timeout where no upload request left the page and no dialog is shown reads `no` / `retry`
+  with a plain re-run hint (a dialog role Flow keeps hidden does not count). When a dialog was
+  already shown before the file was chosen it reads `no` / `fix_input`, and the hint says to
+  close that dialog by hand; Flow's own consent element already shown is exit 46 / `consent`.
+  A dialog other than Flow's consent element that opens and holds the upload stays exit 27 and
+  reads `no` / `none`, with a hint to read the dialog: `gflow auth accept-upload-terms` cannot
+  clear an error, quota or re-login dialog (on `character create`'s portrait upload too). A
+  `maseQ` error frame reads by its reasons first, across every frame: Flow's bot-check refusal
+  (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) is the `WafRejectionError` a refused submit gets, exit 10,
+  `no` / `wait`, and a content-safety reason is `ContentPolicyError`, exit 5. Then by the gRPC
+  code: `INVALID_ARGUMENT` (3) is Flow refusing the file and keeps the default `fix_input`;
+  `PERMISSION_DENIED` (7) reads `none` and `UNAUTHENTICATED` (16) is `AuthExpiredError`
+  (`reauth`), both refused before any write; an exhausted quota (8) reads `retry_after`; any
+  other code, or none, reads `reconcile`, internal (13) and unavailable (14) included, because
+  the frame answered a request that carried the file and such a code can follow a committed
+  write ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An HTTP error status from
+  the upload endpoint reads `reconcile` for a 5xx, for the same reason, `retry_after` for a
+  429, and is `AuthExpiredError` (`reauth`) for a 401; any other 4xx is Flow refusing the file
+  and keeps `fix_input`, with a video-specific hint for a video. Only those refusals of the file
+  (an image 4xx, and `INVALID_ARGUMENT`) advise changing the file. The other `character create` upload errors are unchanged (a
+  refused portrait reads `reconcile`, since Flow may hold the character). The timeout,
+  HTTP-error, unbound-reply and error-frame messages name the upload as `(upload="<name>")`,
+  JSON-quoted; for a video the name is the stem of the file sent, so an earlier clip with the
+  same name is not this upload
+  ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).
 - A failed write of a generated asset to disk or a bucket (`ConfigurationError`) reads
   `maybe` / `reconcile`: the asset is in the Flow project. A scene render's write reads
   `no` / `fix_input`, because the render spends nothing.
@@ -161,10 +197,12 @@ place today:
   --out-file <path>`.
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
   no generation record) is not billed, and is retried once from a new headless browser process.
-  A second refusal is final: `WafRejectionError`
+  A second refusal is final (one exception follows): `WafRejectionError`
   with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
-  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and `--browser-visibility headed`
-  ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). Any failure after a direct submit was sent,
+  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and, when the retry ran headless,
+  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). The one exception is `video upscale` with no scale given ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)): after two refused direct 1080p attempts it continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start, keeps the exit-10 refusal. A video
+  upscale's hint also asks the person to check that the clip's download options offer the
+  scale ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
   refused the same way on the UI path reads `no` / `wait` too.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
@@ -192,21 +230,51 @@ place today:
   (1080p, 720p and 270p video, 2K image) read `no` / `retry` (re-running spends nothing), and
   4K reads `maybe` / `reconcile` and is never retryable
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
-  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct 1080p route a
-  failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct upscale route a
+  failure after the request was sent stays `maybe` / `reconcile`, like every direct request,
+  except a refusal Flow names before rendering anything (for example
+  `PUBLIC_ERROR_MODEL_ACCESS_DENIED` on a video `p0UkFb` or an image `SPrCad`): that is
+  `UpscaleUnavailableError`, exit 22, `no` / `none`. Flow's throttle on a video `p0UkFb` or an
+  image `SPrCad` (gRPC 8 `RESOURCE_EXHAUSTED`, or HTTP 429) is `RateLimitError`, exit 4,
+  `charged: no`, at every scale; a gRPC 8 naming `INSUFFICIENT_CREDITS` on a video `p0UkFb` is
+  a refusal of the item instead. A transient gRPC 13 (`INTERNAL`) or 14 (`UNAVAILABLE`) on a
+  free scale (1080p or 720p video, 2K image) reads `no` / `retry`: a rerun of a video upscale
+  reads the derived record first and polls one that exists and has not failed; it submits
+  again only when Flow holds no usable record.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path. `BrowserSessionClosedError` reads
   `no` / `retry` where nothing was written: a `gflow project create` whose browser closes
   before Create is clicked, and a standalone `gflow project rename` (renaming again sets the
-  same title).
+  same title). `TransportTimeoutError` (exit 9) also reads `no` / `retry`, not its class
+  default `maybe`, when flow.google.com's projects page does not load in time while creating a
+  project: Create was not clicked, so nothing exists
+  ([#1892](https://github.com/ffroliva/gflow-cli/issues/1892)).
 - When Flow confirms project creation but the title reply is lost, gflow can keep
   the saved title after verifying the project. If it cannot verify the project, or
   a standalone rename's title remains unconfirmed, `RpcResponseUnavailableError`
   reads `no` / `reconcile` and points to the project to check. No generation was
   submitted ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
-  guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
+  guard (`none`), the `/about` landing (`reauth`), the pre-read / pre-submit
+  `flow.google.com` instruction-card refusal (`FlowHostMigratedError`, exit 36,
+  `none` across `gflow instructions`, its MCP twins, and `movie run` when remaining work
+  requires instruction sync, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)), and both
+  balance-read failures.
+- A failed free read reads `no`
+  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)): `gflow data media --check`,
+  `gflow data download`, `gflow instructions list`, `gflow character list`,
+  `gflow character show` and their MCP tools, `gflow scene show`, and the listing read of
+  `gflow data sync --names` on an account Flow serves on labs.google (on flow.google.com that
+  command already reads `no`). Where the class says `reconcile`, these read `retry`, because
+  re-running writes nothing and spends nothing; `reauth`, `fix_input` and `retry_after` are
+  kept. Every other read keeps its class outcome, so a read that runs during or after a write
+  or a billed step is not reported as free: the re-read after a character's portrait upload,
+  the scene read-back after a scene write, and the download of a clip a generation or
+  `movie run` just billed. A labs route Flow has retired (Flow replies that the route no
+  longer exists) is raised as `no` / `none`, because that request ran nothing; a command
+  that had already billed work, such as a chain, an extend or a credit-capped run, reports
+  that earlier work's outcome instead.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
   `charged: no` (#1320): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer
@@ -268,7 +336,8 @@ For `gflow tools run`, an LLM endpoint that has not been configured raises
 `GFLOW_CLI_LLM_BASE_URL`. A configured endpoint's timeout, HTTP or connection failure raises
 `NetworkError` (exit 6). Neither reaches Flow, so both read `charged: no`; the `NetworkError`
 reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx other than 408 and
-429) and `retry` otherwise.
+429) or stopped its reply at the output token limit (`finish_reason: length` or `max_tokens`), and
+`retry` otherwise.
 
 | `type` | Class | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
@@ -326,9 +395,11 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/extend-unavailable` | `ExtendUnavailableError` | 35 | `no` | `none` |
 | `https://gflow-cli.dev/errors/flow-host-migrated` | `FlowHostMigratedError` | 36 | `no` | `none` |
 | `https://gflow-cli.dev/errors/insufficient-credits` | `InsufficientCreditsError` | 37 | `no` | `wait` |
+| `https://gflow-cli.dev/errors/provider-credits` | `ProviderCreditsError` | 37 | `no` | `wait` |
 | `https://gflow-cli.dev/errors/flow-account-chooser` | `FlowAccountChooserError` | 38 | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/upload-consent-required` | `UploadConsentRequiredError` | 46 | `no` | `consent` |
 
 Two video model errors stop a request before submission.
 
@@ -345,6 +416,16 @@ Two video model errors stop a request before submission.
   supported country; a Google AI or qualifying Workspace plan is needed only for some
   features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
   and open https://flow.google.com on this account to confirm.
+
+### Provider credits
+
+`provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,
+such as ElevenLabs for `gflow audio generate`, refused a request because that account's quota is
+spent. No Flow credit is involved, and `gflow credits` does not show the balance: top up the
+provider account or wait for its allowance to reset. Sounds already made are kept, and running
+the plan again generates only the rest. It shares exit 37 with `insufficient-credits` because the
+caller's branch is the same, and `ProviderCreditsError` is a subclass of
+`InsufficientCreditsError`.
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before
@@ -449,6 +530,7 @@ Specific error causes move into the 40–63 range. Codes 10–39 remain unchange
 | `9` | `44` | `TransportTimeoutError` (browser or network timeout) |
 | `10–39` | `10–39` | Specific causes (WAF, config, data store, credits, etc.; unchanged). `22` stays `22` for both `UpscaleUnavailableError` and `ServerCancelUnavailableError` (`gflow cancel` on a submitted job, #1198) |
 | `45` | `45` | `CreditCapExceededError` (Flow's pre-submit quote is unreadable or exceeds `--max-credits`, #1355; same code in both modes) |
+| `46` | `46` | `UploadConsentRequiredError` (Flow's upload-rights confirmation is open and no upload request left the page, #1496; same code in both modes) |
 | `130` | `130` | Interrupted by user (unchanged) |
 
 In the shared `--json` error envelope (and MCP queued failures), `exit_code` reports the

@@ -109,6 +109,15 @@ def _parse_iso_to_epoch(value: object) -> float:
     return time.time() + 3300.0
 
 
+def write_target(settings: Settings, out_path: Path) -> AnyPath:
+    """``out_path``, or its key under the configured cloud ``storage_uri``."""
+    if settings.storage_uri:
+        key = _storage_key_from_path(out_path, settings.output_dir)
+        return storage_path(settings.storage_uri, settings.output_dir, key)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    return out_path
+
+
 def _storage_key_from_path(out_path: Path, output_dir: Path) -> str:
     """Compute a relative storage key from *out_path*.
 
@@ -310,14 +319,19 @@ def _raise_for_non_retryable(resp: Any, body_text: str, *, route: str) -> None:
             )
     if 400 <= resp.status < 500:
         detail = sanitized_msg if sanitized_msg else f"HTTP {resp.status} on 4xx fallthrough"
+        retired_hint = _labs_rpc_retired_hint(body_text, route=route)
+        # A retired route did nothing, and no caller action revives it (#1810). None
+        # keeps the class defaults for every other 4xx (#875).
+        retired = retired_hint is not None
         raise WireFormatError(
             detail=detail,
             status=resp.status,
             instance=instance,
             route=route,
-            # None keeps the class default for every other 4xx (#875).
-            remediation_hint=_labs_rpc_retired_hint(body_text, route=route),
+            remediation_hint=retired_hint,
             discovery=_build_wire_format_discovery(resp, body_text, route),
+            charged="no" if retired else None,
+            next_action="none" if retired else None,
         )
 
 
@@ -1090,9 +1104,4 @@ class FlowSession:
 
     def _write_target(self, out_path: Path) -> AnyPath:
         """``out_path``, or its key under the configured cloud ``storage_uri``."""
-        storage_uri = self.settings.storage_uri
-        if storage_uri:
-            key = _storage_key_from_path(out_path, self.settings.output_dir)
-            return storage_path(storage_uri, self.settings.output_dir, key)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        return out_path
+        return write_target(self.settings, out_path)

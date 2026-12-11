@@ -1038,6 +1038,72 @@ def _report_counters(home: Path, week: str) -> dict[str, Any]:
     return targets
 
 
+_IMAGE_MODES = frozenset({"t2i", "i2i", "edit"})
+_VIDEO_MODES = frozenset({"t2v", "i2v", "r2v", "extend"})
+_GENERATION_MODES = _IMAGE_MODES | _VIDEO_MODES
+
+
+def _gen_bucket(count: int) -> str:
+    if count <= 0:
+        return "0"
+    if count <= 10:
+        return "1-10"
+    if count <= 50:
+        return "11-50"
+    if count <= 250:
+        return "51-250"
+    return "251+"
+
+
+def _active_days_bucket(days: int) -> str:
+    if days <= 0:
+        return "0"
+    if days == 1:
+        return "1"
+    if days <= 3:
+        return "2-3"
+    if days <= 5:
+        return "4-5"
+    return "6-7"
+
+
+def _surface_summary(commands: dict[str, dict[str, int]]) -> str:
+    has_cli = bool(commands.get("cli"))
+    has_mcp = bool(commands.get("mcp"))
+    if has_cli and has_mcp:
+        return "both"
+    if has_cli:
+        return "cli"
+    if has_mcp:
+        return "mcp"
+    return "none"
+
+
+def _media_mix(modes: dict[str, int]) -> str:
+    has_image = any(modes.get(m, 0) > 0 for m in _IMAGE_MODES)
+    has_video = any(modes.get(m, 0) > 0 for m in _VIDEO_MODES)
+    if has_image and has_video:
+        return "both"
+    if has_image:
+        return "image_only"
+    if has_video:
+        return "video_only"
+    return "none"
+
+
+def _parse_utc_started_at(started_at: object) -> datetime | None:
+    """Parse an ISO timestamp string and normalize it to UTC."""
+    if not isinstance(started_at, str) or not started_at:
+        return None
+    try:
+        dt = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
 def _catalog_known_values() -> tuple[set[str], set[str], set[str], set[str]]:
     from gflow_cli.api.image import Aspect as ImageAspect
     from gflow_cli.api.image import Model as ImageModel
@@ -1068,30 +1134,27 @@ def _count_catalog_value(
 
 def _add_catalog_operation(
     operation: Any,
-    week: str,
     known: tuple[set[str], set[str], set[str], set[str]],
     targets: dict[str, dict[str, int]],
 ) -> None:
-    started_at = operation["started_at"]
-    if not started_at:
-        return
-    try:
-        if iso_week(datetime.fromisoformat(started_at.replace("Z", "+00:00"))) != week:
-            return
-    except Exception:
-        return
     _count_catalog_value(targets["modes"], operation["mode"], known[1], include_missing=True)
     _count_catalog_value(targets["outcomes"], operation["status"], known[2], include_missing=True)
     _count_catalog_value(targets["models"], operation["model"], known[0])
     _count_catalog_value(targets["aspects"], operation["aspect_ratio"], known[3])
 
 
-def _catalog_counts(week: str, path: Path) -> dict[str, dict[str, int]]:
+def _catalog_summary(
+    week: str, path: Path
+) -> tuple[dict[str, dict[str, int]], int, int, dict[str, int]]:
+    """Return (counts, succeeded_gen_count, active_days, succeeded_modes) for one ISO week."""
     targets: dict[str, dict[str, int]] = {
         name: {} for name in ("models", "modes", "aspects", "outcomes")
     }
+    gen_count = 0
+    active_dates: set[str] = set()
+    succeeded_modes: dict[str, int] = {}
     if not path.is_file():
-        return targets
+        return targets, gen_count, 0, succeeded_modes
     try:
         from gflow_cli.data.store import DataStore
 
@@ -1103,20 +1166,31 @@ def _catalog_counts(week: str, path: Path) -> dict[str, dict[str, int]]:
             rows = store.conn.execute(
                 "SELECT model, mode, aspect_ratio, status, started_at FROM operations "
                 "WHERE started_at >= ? AND started_at < ?",
-                (week_start.isoformat(), week_end.isoformat()),
+                (
+                    (week_start - timedelta(days=1)).isoformat(),
+                    (week_end + timedelta(days=1)).isoformat(),
+                ),
             ).fetchall()
         for operation in rows:
-            _add_catalog_operation(operation, week, known, targets)
+            dt_utc = _parse_utc_started_at(operation["started_at"])
+            if dt_utc is None or iso_week(dt_utc) != week:
+                continue
+            _add_catalog_operation(operation, known, targets)
+            mode = operation["mode"]
+            if mode in _GENERATION_MODES and operation["status"] == "succeeded":
+                gen_count += 1
+                active_dates.add(dt_utc.date().isoformat())
+                succeeded_modes[mode] = succeeded_modes.get(mode, 0) + 1
     except Exception as exc:  # noqa: BLE001
         _debug("telemetry_report_catalog_failed", error=type(exc).__name__)
-    return targets
+    return targets, gen_count, len(active_dates), succeeded_modes
 
 
 def build_report(week: str) -> dict[str, object]:
     """Assemble the weekly usage report for one ISO week."""
     home = _resolve_home()
     counters = _report_counters(home, week)
-    catalog = _catalog_counts(week, _catalog_db_path())
+    catalog, gen_count, active_days, succeeded_modes = _catalog_summary(week, _catalog_db_path())
     return {
         "schema": SCHEMA,
         "report_id": (
@@ -1142,6 +1216,10 @@ def build_report(week: str) -> dict[str, object]:
         "mcp_clients": counters["mcp_clients"],
         "crashes": counters["crashes"],
         "tools": counters["tools"],
+        "gen_bucket": _gen_bucket(gen_count),
+        "active_days": _active_days_bucket(active_days),
+        "surface": _surface_summary(counters["commands"]),
+        "media_mix": _media_mix(succeeded_modes),
         # Sent only when non-empty: an endpoint older than #1326 rejects the keys.
         **{k: counters[k] for k in ("engines", "hosts", "transports") if counters[k]},
     }

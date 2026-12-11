@@ -63,7 +63,7 @@ def test_a_catalog_that_matches_passes(read: _Read) -> None:
     [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
 
     assert (finding.check, finding.severity) == (_CHECK, "pass")
-    assert finding.summary.startswith("15 families, all mapped")
+    assert finding.summary.startswith("16 families, all mapped")
     assert read.seen == [get_settings().profile_subdir("denon")]
 
 

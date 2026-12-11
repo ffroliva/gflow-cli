@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import sqlite3
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from gflow_cli.data._repo_base import (
     RepositoryBase,
@@ -21,6 +21,9 @@ from gflow_cli.data.models import (
     ProjectRecord,
 )
 from gflow_cli.errors import DataIntegrityError
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 class ProjectsRepo(RepositoryBase):
@@ -82,15 +85,31 @@ class ProjectsRepo(RepositoryBase):
         return cast("ProjectRecord", dataclasses.replace(record, created_at=created_at))  # pyright: ignore[reportUnnecessaryCast]
 
     def update_project_title(self, profile_name: str, flow_project_id: str, title: str) -> None:
+        self.update_project_titles(profile_name, {flow_project_id: title})
+
+    def update_project_titles(self, profile_name: str, titles: Mapping[str, str]) -> None:
+        """Set every ``{flow_project_id: title}`` in one transaction: all land or none do."""
         with self._store.transaction(immediate=True):
-            self._store.conn.execute(
-                """
-                UPDATE projects
-                SET title = ?
-                WHERE profile_name = ? AND flow_project_id = ?
-                """,
-                (title, profile_name, flow_project_id),
-            )
+            for flow_project_id, title in titles.items():
+                self._store.conn.execute(
+                    """
+                    UPDATE projects
+                    SET title = ?
+                    WHERE profile_name = ? AND flow_project_id = ?
+                    """,
+                    (title, profile_name, flow_project_id),
+                )
+
+    def project_titles(self, profile_name: str) -> dict[str, str | None]:
+        """Every ``{flow_project_id: title}`` the catalog holds for one profile, in one read."""
+        rows = self._store.conn.execute(
+            "SELECT flow_project_id, title FROM projects WHERE profile_name = ?",
+            (profile_name,),
+        ).fetchall()
+        return {
+            str(row["flow_project_id"]): str(row["title"]) if row["title"] is not None else None
+            for row in rows
+        }
 
     def get_project(
         self,

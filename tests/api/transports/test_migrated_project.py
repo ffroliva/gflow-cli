@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
 from gflow_cli.errors import (
     FlowAppError,
     RpcResponseUnavailableError,
@@ -86,18 +87,38 @@ class _Loc:
         self.page.clicks.append(self.sel)
         await self.page.fire(self.page.on_click.get(self.sel))
 
-    async def input_value(self) -> str:
+    async def input_value(self, **_: Any) -> str:
+        if self.page.filled is not None and self.page.read_after_fill_times_out:
+            raise mc.PlaywrightTimeoutError("Locator.input_value: Timeout 30000ms exceeded")
         return self.page.current_title
 
     async def fill(self, value: str, **kw: Any) -> None:
         self.page.action_timeouts.append(kw.get("timeout"))
         if self.page.fill_times_out:
             raise mc.PlaywrightTimeoutError("Locator.fill: Timeout 30000ms exceeded")
+        unchanged = value == self.page.current_title
         self.page.filled = value
+        self.page.fills += 1
+        if self.page.discarded_fills or (unchanged and self.page.unchanged_sends_nothing):
+            # #1867: focus left the field before Enter (the promo handler's close click), and
+            # flow-editable-text reverted the edit, so Enter commits the old title: no o8DA4.
+            # A revert can land after the Enter, so the field may still show the typed title.
+            self.page.discarded_fills = max(0, self.page.discarded_fills - 1)
+            self.page.reverted = True
+            if not self.page.late_revert:
+                return
+        self.page.current_title = value
 
     async def press(self, key: str, **kw: Any) -> None:
         self.page.action_timeouts.append(kw.get("timeout"))
         if key == "Enter":
+            if self.page.reverted:
+                self.page.reverted = False
+                return
+            for h in list(self.page.request_handlers):
+                h(SimpleNamespace(url=_batch(mc.RENAME_PROJECT_RPC), post_data=None))
+            if self.page.title_after_enter is not None:  # Flow kept another title (#1804)
+                self.page.current_title = self.page.title_after_enter
             await self.page.fire(self.page.on_enter)
 
     async def is_visible(self) -> bool:
@@ -119,6 +140,13 @@ class FakePage:
         self.clicks: list[str] = []
         self.filled: str | None = None
         self.current_title = ""
+        self.fills = 0
+        self.discarded_fills = 0
+        self.reverted = False
+        self.late_revert = False
+        self.unchanged_sends_nothing = False
+        self.read_after_fill_times_out = False
+        self.title_after_enter: str | None = None
         self.present: dict[str, bool] = {mc.NEW_PROJECT_BUTTON: True, mc.PROJECT_TITLE_INPUT: True}
         self.on_click: dict[str, tuple[str, str] | None] = {}
         self.on_enter: tuple[str, str] | None = None
@@ -371,6 +399,73 @@ async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
 
+# Patchright's TimeoutError is a distinct class of the same name; patchright may not be
+# installed, so a stand-in joins the engine-error tuple the way the real one does.
+_PatchrightTimeout = type("TimeoutError", (Exception,), {"__module__": "patchright._impl._errors"})
+
+
+@pytest.fixture
+def _patchright_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine_errors = mc.retryable_engine_errors
+    monkeypatch.setattr(
+        mc, "retryable_engine_errors", lambda: (*engine_errors(), _PatchrightTimeout)
+    )
+
+
+def _goto_times_out(page: FakePage, error: type[Exception], *, lands_on: str | None = None) -> None:
+    async def slow_goto(*_: Any, **__: Any) -> None:
+        if lands_on is not None:
+            page.url = lands_on
+        raise error("Page.goto: Timeout 45000ms exceeded.")
+
+    page.goto = slow_goto  # type: ignore[method-assign]
+
+
+@pytest.mark.usefixtures("_patchright_engine")
+@pytest.mark.parametrize("error", [mc.PlaywrightTimeoutError, _PatchrightTimeout])
+async def test_create_page_load_timeout_is_a_typed_retryable_timeout_charging_nothing(
+    error: type[Exception],
+) -> None:
+    # #1892: the projects page not loading in time escaped as a bare TimeoutError (exit 1).
+    # Create was never clicked, so nothing exists to reconcile and a re-run is safe.
+    from gflow_cli.json_output import exit_code_for
+
+    page = _page_creating()
+    _goto_times_out(page, error)
+
+    with pytest.raises(TransportTimeoutError, match="projects page") as exc:
+        await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert exit_code_for(exc.value) == 9
+    assert (exc.value.charged, exc.value.next_action) == ("no", "retry")
+    assert is_retryable(exc.value)
+    assert page.clicks == []
+
+
+async def test_create_page_load_timeout_on_a_known_landing_names_the_landing() -> None:
+    # A session sent to Flow's landing page is not a slow page: retrying would loop.
+    page = _page_creating()
+    _goto_times_out(page, mc.PlaywrightTimeoutError, lands_on="https://flow.google.com/about")
+
+    with pytest.raises(FlowAppError) as exc:
+        await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert not isinstance(exc.value, TransportTimeoutError)
+    assert exc.value.next_action == "reauth"
+
+
+@pytest.mark.usefixtures("_patchright_engine")
+async def test_a_patchright_anchor_wait_timeout_is_not_reported_as_a_slow_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Only the navigation is a retryable timeout; a missing new-project button is not.
+    async def anchor_times_out(*_: Any, **__: Any) -> None:
+        raise _PatchrightTimeout("Locator.wait_for: Timeout 20000ms exceeded.")
+
+    monkeypatch.setattr(mc, "_wait_anchor", anchor_times_out)
+
+    with pytest.raises(_PatchrightTimeout):
+        await mc.create_project(_page_creating(), "x", timeout_s=0.1)  # type: ignore[arg-type]
+
+
 async def test_create_click_timeout_is_typed_drift_charging_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -400,7 +495,7 @@ async def test_create_closes_the_bonus_promo_before_clicking_new_project() -> No
     assert info.project_id == PID
     assert page.clicks == [mc.PROMO_DIALOG_CLOSE, mc.NEW_PROJECT_BUTTON]
     # #1641: the guard stays for the page's life; the promo returns on every load.
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
 
 
 async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
@@ -417,7 +512,7 @@ async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
     with pytest.raises(UiSelectorDriftError, match="cdk-overlay-backdrop"):
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
     assert any(e["event"] == "migrated.promo_not_dismissed" for e in install_log_capture.entries)
 
 
@@ -743,6 +838,44 @@ async def test_a_read_rpc_with_a_lost_body_still_times_out() -> None:
         await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
 
 
+async def test_a_timeout_says_the_rpc_request_never_left_the_page() -> None:
+    # #1867: "no readable reply" alone cannot tell an unsent rename from an unanswered one.
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+
+    async def action() -> None:
+        for h in list(page.request_handlers):
+            h(SimpleNamespace(url=_batch("other"), post_data=None))
+
+    with pytest.raises(TransportTimeoutError, match="o8DA4 request sent: no, 0 answered"):
+        await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
+
+
+async def test_a_timeout_says_the_rpc_was_sent_and_answered_without_its_frame() -> None:
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    url = _batch(mc.RENAME_PROJECT_RPC)
+
+    async def action() -> None:
+        for h in list(page.request_handlers):
+            h(SimpleNamespace(url=url, post_data=None))
+        await page.fire((url, _frame("other", ["x"])))
+
+    with pytest.raises(TransportTimeoutError, match="o8DA4 request sent: yes, 1 answered"):
+        await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
+
+
+async def test_a_timeout_sees_the_rpc_batched_second() -> None:
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    url = _batch(f"Zzl0ze,{mc.RENAME_PROJECT_RPC}")
+
+    async def action() -> None:
+        for h in list(page.request_handlers):
+            h(SimpleNamespace(url=url, post_data=None))
+        await page.fire((url, _frame("Zzl0ze", ["x"])))
+
+    with pytest.raises(TransportTimeoutError, match="o8DA4 request sent: yes, 1 answered"):
+        await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
+
+
 async def test_rpc_reply_surfaces_refusal_frame_at_once() -> None:
     page = FakePage(url=f"https://flow.google.com/project/{PID}")
     err_frame = json.dumps(
@@ -1046,6 +1179,134 @@ async def test_rename_fill_and_press_carry_explicit_timeouts() -> None:
     page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["t"]))
     await mc.rename_project(page, PID, "t")  # type: ignore[arg-type]
     assert len(page.action_timeouts) == 2 and all(page.action_timeouts)
+
+
+@pytest.fixture
+def short_send_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mc, "RENAME_SEND_WINDOW_S", 0.05)
+
+
+def _discarding_page(current: str = "dez. 08 - 01:24") -> FakePage:
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    page.current_title = current
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["wanted"]))
+    return page
+
+
+async def _settled(coro: Any, within_s: float = 3.0) -> object:
+    """The value, the error, or ``"hung"`` when the coroutine is still waiting."""
+    try:
+        return await asyncio.wait_for(coro, within_s)
+    except TimeoutError:
+        return "hung"
+    except Exception as exc:  # noqa: BLE001 - the outcome is what the test compares
+        return exc
+
+
+async def test_rename_retypes_a_title_flow_discarded_before_the_enter(
+    short_send_window: None,
+) -> None:
+    """#1867: an edit reverted on blur sends no o8DA4; it is typed again, not waited on."""
+    page = _discarding_page()
+    page.discarded_fills = 1
+
+    saved = await mc.rename_project(page, PID, "wanted", timeout_s=0.5)  # type: ignore[arg-type]
+
+    assert (saved, page.fills) == ("wanted", 2)
+
+
+async def test_rename_retypes_when_the_revert_lands_after_the_enter(
+    short_send_window: None,
+) -> None:
+    """Review 1: the field can still show the title while the Enter sent nothing."""
+    page = _discarding_page()
+    page.discarded_fills, page.late_revert = 1, True
+
+    saved = await _settled(mc.rename_project(page, PID, "wanted", timeout_s=0.5))  # type: ignore[arg-type]
+
+    assert (saved, page.fills) == ("wanted", 2)
+
+
+async def test_create_renames_although_the_first_edit_was_discarded(
+    monkeypatch: pytest.MonkeyPatch, short_send_window: None
+) -> None:
+    """#1867 as the canary met it: create's own rename, the promo blurring the first edit."""
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=("dez. 08 - 01:24", [])))
+    page = _page_creating(title="dez. 08 - 01:24")
+    page.current_title = "dez. 08 - 01:24"
+    page.discarded_fills = 1
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["my film"]))
+
+    info = await mc.create_project(page, "my film", timeout_s=0.5)  # type: ignore[arg-type]
+
+    assert (info.title, info.title_unconfirmed) == ("my film", False)
+
+
+async def test_rename_never_retypes_after_the_request_left(
+    monkeypatch: pytest.MonkeyPatch, short_send_window: None
+) -> None:
+    """Review 2: Flow kept another title (#1804); one write, never three."""
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=("kept", [])))
+    page = _discarding_page()
+    page.title_after_enter = "kept"
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["kept"]))
+
+    saved = await mc.rename_project(page, PID, "wanted", timeout_s=0.5)  # type: ignore[arg-type]
+
+    assert (saved, page.fills) == ("kept", 1)
+
+
+async def test_rename_does_not_read_the_field_after_a_sent_enter(
+    short_send_window: None,
+) -> None:
+    """Review 3: a re-render after a sent rename must not turn into selector drift."""
+    page = _discarding_page()
+    page.read_after_fill_times_out = True
+
+    saved = await _settled(mc.rename_project(page, PID, "wanted", timeout_s=0.5))  # type: ignore[arg-type]
+
+    assert saved == "wanted"
+
+
+async def test_rename_with_nothing_sent_settles_without_the_reply_wait(
+    monkeypatch: pytest.MonkeyPatch, short_send_window: None
+) -> None:
+    """Review 4: every edit discarded: bounded attempts, then the readback, not 120 s."""
+    readback = AsyncMock(return_value=("old", []))
+    monkeypatch.setattr(mc, "_project_snapshot", readback)
+    page = _discarding_page(current="old")
+    page.discarded_fills = 99
+
+    outcome = await _settled(mc.rename_project(page, PID, "wanted", timeout_s=60))  # type: ignore[arg-type]
+
+    assert isinstance(outcome, RpcResponseUnavailableError), outcome
+    assert "request sent: no" in outcome.detail and outcome.charged == "no"
+    assert page.fills == mc.RENAME_ATTEMPTS
+    readback.assert_awaited()
+
+
+async def test_rename_closes_the_promo_before_typing_again(short_send_window: None) -> None:
+    """Review 5: the promo that took focus is closed before the next attempt."""
+    page = _discarding_page()
+    page.discarded_fills = 1
+    page.present[mc.PROMO_DIALOG_CLOSE] = True
+
+    await mc.rename_project(page, PID, "wanted", timeout_s=0.5)  # type: ignore[arg-type]
+
+    assert mc.PROMO_DIALOG_CLOSE in page.clicks
+
+
+async def test_rename_of_a_field_already_showing_the_title_does_not_wait_the_reply(
+    monkeypatch: pytest.MonkeyPatch, short_send_window: None
+) -> None:
+    """Review 7: the field shows the title, Flow saved another; Enter sends nothing."""
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=("old", [])))
+    page = _discarding_page(current="wanted")
+    page.unchanged_sends_nothing = True
+
+    outcome = await _settled(mc.rename_project(page, PID, "wanted", timeout_s=60))  # type: ignore[arg-type]
+
+    assert isinstance(outcome, RpcResponseUnavailableError), outcome
 
 
 async def test_rename_fill_timeout_is_typed_drift_not_a_raw_playwright_error() -> None:

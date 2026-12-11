@@ -1,3 +1,7 @@
+---
+description: "From install to your first AI-generated Google Flow image in about five minutes with gflow-cli, or hand the whole setup to your AI assistant."
+---
+
 # Onboarding
 
 From install to your first AI-generated image in about 5 minutes — or hand the whole thing to your AI assistant.

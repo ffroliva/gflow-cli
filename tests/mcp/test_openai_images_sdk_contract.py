@@ -114,3 +114,24 @@ def test_5xx_is_not_retried_by_the_sdk(sdk: openai.OpenAI, set_image_tool: SetTo
         sdk.images.generate(prompt="x")
 
     assert len(fake.calls) == 1
+
+
+def test_sdk_lists_the_flow_image_models(sdk: openai.OpenAI) -> None:
+    ids = [m.id for m in sdk.models.list()]
+
+    assert ids == ["nano2", "nano-pro", "nano2-lite", "nano3", "image4"]
+
+
+def test_sdk_edit_sends_the_image_as_a_reference(
+    sdk: openai.OpenAI, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    fake = set_image_tool({"status": "completed", "files": png_files[:1]})
+    source = Path(png_files[1])
+
+    with source.open("rb") as image:
+        result = sdk.images.edit(image=image, prompt="make it blue", n=1)
+
+    assert result.data is not None
+    assert base64.b64decode(result.data[0].b64_json or "") == Path(png_files[0]).read_bytes()
+    assert fake.calls[0]["prompt"] == "make it blue"
+    assert len(fake.calls[0]["reference_images"]) == 1

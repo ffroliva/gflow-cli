@@ -2,9 +2,10 @@
 
 Runs the CLI as a subprocess on a live profile: a 2K image upscale and a 1080p video export
 of items already in the profile's catalog, with ``--project`` given (the subprocess gets an
-empty catalog, so the download-menu route runs). Asserts that stdout is exactly one JSON
-object with the fields the MCP tool returns and that the file it names exists. An item Flow
-offers no such scale for must print the JSON error with exit 22, and the next one is tried.
+empty catalog; the route, direct or the download menu, is the product's choice). Asserts
+that stdout is exactly one JSON object with the fields the MCP tool returns and that the
+file it names exists. An item Flow offers no such scale for must print the JSON error with
+exit 22, and the next one is tried.
 
 **Cost.** 0 credits: a 2K image upscale and a 1080p export measured 0 credits (2026-10-07,
 menu path). Each run can leave one 1080p export of a clip in its project.
@@ -28,6 +29,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from gflow_cli.config import get_settings, reset_settings
+from tests.e2e.conftest import skip_if_1080p_refused_on_plan
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
@@ -61,7 +63,10 @@ def _catalogued(
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
         rows = conn.execute(
             "SELECT flow_media_id, flow_project_id FROM assets WHERE kind = ? "
-            f"AND profile_name = ? AND flow_project_id IS NOT NULL {where or _CASES[kind][1]} "
+            "AND profile_name = ? AND flow_project_id IS NOT NULL "
+            # A failed generation has no media for Flow's editor to load (#1868).
+            "AND status IN ('ready', 'MEDIA_GENERATION_STATUS_SUCCESSFUL') "
+            f"{where or _CASES[kind][1]} "
             "ORDER BY created_at DESC LIMIT ?",
             (kind, profile, _TRIES),
         ).fetchall()
@@ -95,13 +100,19 @@ def test_upscale_json_prints_the_saved_result(
         # Flow does not offer this scale for the item: the failure is the JSON error, exit 22.
         assert payload["status"] == "fail"
         assert payload["error"]["exit_code"] == 22
+        skip_if_1080p_refused_on_plan(payload["error"])  # the account, not this item
     else:
         pytest.skip(f"Flow offered {scale} for none of {_TRIES} catalogued {kind} items")
     assert proc.returncode == 0, f"exit {proc.returncode}: {proc.stdout[-2000:]}"
     assert payload["status"] == "ok"
     assert (payload["media_id"], payload["project_id"]) == (media_id, project_id)
-    assert (payload["scale"], payload["route"]) == (scale, "ui")
-    assert payload["visibility"] in {"headed", "headless"}
+    assert payload["scale"] == scale
+    # The route is not this test's subject (test_direct_upscale_scales_e2e pins it): a 2K image
+    # goes direct since #1888, and a clip goes direct when Flow's listing confirms it (#1890).
+    assert payload["route"] in {"direct", "ui"}
+    # A direct read of an export Flow already holds launches no browser (visibility null).
+    no_browser = {None} if payload["route"] == "direct" else set()
+    assert payload["visibility"] in {"headed", "headless"} | no_browser
     saved = Path(payload["path"])
     assert saved.is_file()
     assert payload["bytes"] == saved.stat().st_size > 0

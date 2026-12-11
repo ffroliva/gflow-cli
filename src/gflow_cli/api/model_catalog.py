@@ -76,6 +76,7 @@ IMAGE_FAMILY: Mapping[ImageModel, tuple[str, str]] = MappingProxyType(
         ImageModel.NARWHAL: ("beluga_display", "BELUGA"),
         ImageModel.GEM_PIX_2: ("nano_banana_pro", "GEM_PIX_2"),
         ImageModel.HARBOR_SEAL: ("harbor_seal", "HARBOR_SEAL"),
+        ImageModel.BELUGA_THINKING_MED: ("paper_volcano", "BELUGA_THINKING_MED"),
     }
 )
 
@@ -95,7 +96,7 @@ IGNORED_FAMILIES: Mapping[str, str] = MappingProxyType(
         "omni_upsampler_360p": "video upscale: chosen in Flow's download menu, not by key",
         "upsample_2k": "image upscale: chosen in Flow's download menu, not by key",
         "upsample_4k": "image upscale: chosen in Flow's download menu, not by key",
-        "gemini_tts": "Flow's speech model: gflow audio narrate calls a TTS service directly",
+        "gemini_tts": "Flow's speech model: gflow voice tts calls a TTS service directly",
     }
 )
 

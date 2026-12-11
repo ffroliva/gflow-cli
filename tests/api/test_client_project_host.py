@@ -282,6 +282,26 @@ async def test_migrated_create_closed_while_waiting_for_button_is_safe_to_retry(
     rpc.assert_not_awaited()
 
 
+async def test_migrated_create_page_load_timeout_captures_an_incident(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #1892: the failure arrived with no evidence; the timeout now writes a bundle.
+    from gflow_cli.api.transports import migrated_composer
+    from gflow_cli.errors import TransportTimeoutError
+
+    client = _client(tmp_path, "flow.google.com", LABS_OK)
+    client._page = AsyncMock()
+    capture = AsyncMock()
+    monkeypatch.setattr(client, "_capture_incident", capture)
+    timeout = TransportTimeoutError("projects page did not load", charged="no", retryable=True)
+    monkeypatch.setattr(migrated_composer, "_open_projects_page", AsyncMock(side_effect=timeout))
+
+    with pytest.raises(TransportTimeoutError) as caught:
+        await client.create_project(title="t")
+
+    capture.assert_awaited_once_with(caught.value, phase="project.create")
+
+
 @pytest.mark.parametrize("phase", ["create", "rename"])
 async def test_migrated_create_closed_after_write_is_not_a_safe_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, browser_close_error: Exception
@@ -369,3 +389,23 @@ async def test_video_with_a_project_creates_nothing(tmp_path: Path, migrated: An
     assert t.project_ids == ["p1"]
     c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
     migrated[0].assert_not_awaited()
+
+
+@pytest.mark.parametrize("flow_host", ["labs.google", "flow.google.com"])
+async def test_create_and_rename_refuse_a_title_the_name_rule_refuses(
+    tmp_path: Path, migrated: Any, flow_host: str
+) -> None:
+    # The choke points check again (#1808): manifests and queued work reach them directly.
+    from gflow_cli.display_names import NameRuleError
+
+    create, rename = migrated
+    c = _client(tmp_path, flow_host, LABS_OK)
+
+    with pytest.raises(NameRuleError):
+        await c.create_project(title="a\u202eb")
+    with pytest.raises(NameRuleError):
+        await c.rename_project(PID, "a\u202eb")
+
+    c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
+    create.assert_not_awaited()
+    rename.assert_not_awaited()

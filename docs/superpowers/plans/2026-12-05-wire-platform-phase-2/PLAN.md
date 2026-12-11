@@ -88,25 +88,25 @@ that file does, so it spends nothing.
 
 **Depends on:** Task 1, Task 3
 
-- [ ] Red, domain: strip; refuse empty; refuse the characters in the Decision log; keep a ZWJ
+- [x] Red, domain: strip; refuse empty; refuse the characters in the Decision log; keep a ZWJ
       emoji title and a Persian title with U+200C; cap at Task 1's limit in Task 1's unit, with
       an astral emoji at the boundary.
-- [ ] Red, surfaces: `project create`, `project rename NEW_TITLE`, every `--project-name`,
+- [x] Red, surfaces: `project create`, `project rename NEW_TITLE`, every `--project-name`,
       `GFLOW_CLI_PROJECT_NAME` when it names a project to create, `character create --name`, a
       movie manifest character, and each MCP tool parameter that creates or renames, sent
       through the server: exit 2 and `bad-parameter` (plain and `--json`), the MCP envelope,
       nothing sent to Flow. A seeded marker string in the input is absent from stdout, stderr,
       `--json` and the logs.
-- [ ] Red, lookups: `character show/rm --name` and a `GFLOW_CLI_PROJECT_NAME` pin that names an
+- [x] Red, lookups: `character show/rm --name` and a `GFLOW_CLI_PROJECT_NAME` pin that names an
       existing project accept a name the rule would refuse.
-- [ ] Domain rule (stdlib only) raising `ValueError` with a message that never quotes the
+- [x] Domain rule (stdlib only) raising `ValueError` with a message that never quotes the
       input, called at the create and rename choke points and from each command and tool body.
-- [ ] Error contract as recorded on #1808: `bad-parameter`, exit 2, `charged: no`,
+- [x] Error contract as recorded on #1808: `bad-parameter`, exit 2, `charged: no`,
       `next_action: fix_input`. `preflight_payload` and `bad_param` gain an `errors` member of
       `{field, rule, limit}`.
-- [ ] Parity gate: every CLI option, argument and MCP parameter that creates or renames a
+- [x] Parity gate: every CLI option, argument and MCP parameter that creates or renames a
       project or character calls the rule.
-- [ ] Docs: `docs/ERRORS.md` (`errors` member), `docs/USAGE.md`, `docs/MCP.md`, CHANGELOG.
+- [x] Docs: `docs/ERRORS.md` (`errors` member), `docs/USAGE.md`, `docs/MCP.md`, CHANGELOG.
 
 ## Task 3: Report a title Flow did not keep (#1804)
 

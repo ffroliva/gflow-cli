@@ -14,7 +14,9 @@ if TYPE_CHECKING:
 #: Whether Flow may have billed the failed operation (#1201).
 Charged = Literal["no", "maybe", "yes"]
 #: What a caller should do next (#1201). See docs/ERRORS.md for each value's meaning.
-NextAction = Literal["retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "none"]
+NextAction = Literal[
+    "retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "consent", "none"
+]
 CHARGED_VALUES: frozenset[str] = frozenset(get_args(Charged))
 NEXT_ACTION_VALUES: frozenset[str] = frozenset(get_args(NextAction))
 #: The actions that mean "run it again": ``retryable`` is true exactly for these.
@@ -51,6 +53,7 @@ class ProblemDetails(TypedDict, total=False):
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
     max_credits: int  # gflow extension — caller's credit ceiling
     docs: str  # gflow extension (#1604) — CLI/MCP documentation pointer
+    sync_report: dict[str, Any]  # gflow extension (#1815) — what a failed data sync wrote
 
 
 class GFlowError(Exception):
@@ -178,6 +181,9 @@ class GFlowError(Exception):
         ids: object = getattr(self, "completed_media_ids", None)
         if isinstance(ids, (list, tuple)) and ids:
             out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
+        report: object = getattr(self, "sync_report", None)
+        if isinstance(report, dict) and report:  # set by `data sync` on a failed sweep
+            out["sync_report"] = cast("dict[str, Any]", report)
         out["docs"] = cli_docs_pointer(self.problem_type)
         return out
 
@@ -201,3 +207,38 @@ class nothing_submitted:  # noqa: N801 - used as a lowercase `with` statement
     def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
         if isinstance(exc, GFlowError) and not (self._sent is not None and self._sent()):
             exc.charged = "no"
+
+
+class free_read:  # noqa: N801 - used as a lowercase `with` statement
+    """Mark every gflow error raised inside as a failed free read: ``charged="no"``, and
+    ``retry`` where the class would say ``reconcile`` (#1810).
+
+    Wrap only a read that writes nothing, bills nothing and runs before any write or
+    billed step of its command. The read helpers themselves keep the class outcome,
+    because the same helpers also read back after writes and billed steps, where
+    ``maybe`` / ``reconcile`` is the truth. Other actions (``reauth``, ``fix_input``,
+    ``retry_after``) are kept. The exception always propagates."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
+        if not isinstance(exc, GFlowError):
+            return
+        # Resolve first: with charged "no", a site's retryable=False would resolve to "none".
+        reconcile = exc.resolved_next_action() == "reconcile"
+        exc.charged = "no"
+        if reconcile:
+            exc.next_action = "retry"
+            exc.retryable = True
+            default = exc._default_remediation  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            if exc.remediation_hint == default:
+                exc.remediation_hint = _FREE_READ_RETRY_HINT
+
+
+#: The class defaults speak of payloads, prompts and reconciling a charge; a failed free
+#: read has none of them.
+_FREE_READ_RETRY_HINT = (
+    "This read writes nothing and spends no credits. Re-run the command; if it keeps "
+    "failing, file a bug at https://github.com/ffroliva/gflow-cli/issues."
+)

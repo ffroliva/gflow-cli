@@ -32,6 +32,8 @@ from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ASPECT_LIGATURE,
     COMPOSER,
+    COMPOSER_CHIP_SELECTORS,
+    IMAGE_STATUS_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     INGREDIENTS_LIGATURE,
     MENTION_CHIP,
@@ -43,6 +45,11 @@ from gflow_cli.api.transports._mc_common import (
     VIDEO_MODEL_MENU_MATCHERS,
     SubmitWatch,
     _select_resolution,
+)
+from gflow_cli.api.transports._mc_page_guards import (
+    insert_prompt_text,
+    normalize_prompt,
+    read_prompt_text,
 )
 from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
 from gflow_cli.api.transports._mc_upload_video import upload_video_for_mention
@@ -104,7 +111,11 @@ log = structlog.get_logger(__name__)
 
 EDIT_SUBMIT_RPC = "jIps6"
 #: A billed submit that is not the edit: the source was not bound, or the wrong surface.
-_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {EXTEND_SUBMIT_RPC, IMAGE_SUBMIT_RPC}
+_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {
+    EXTEND_SUBMIT_RPC,
+    IMAGE_SUBMIT_RPC,
+    IMAGE_STATUS_SUBMIT_RPC,
+}
 _EDIT_SUBMIT_WATCH_RPCS = SubmitWatch._RPCS | {EDIT_SUBMIT_RPC}
 #: Every RPC that bills: none may leave the page while the edit is being prepared.
 _EDIT_HELD_RPCS = _EDIT_SUBMIT_WATCH_RPCS | _WRONG_SUBMIT_RPCS
@@ -641,20 +652,10 @@ async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
         )
 
 
-#: The prompt box's own text: everything but the attached chips.
-_PROMPT_TEXT_JS = r"""([sel, chips]) => {
-  const box = document.querySelector(sel);
-  if (!box) return null;
-  const copy = box.cloneNode(true);
-  copy.querySelectorAll(chips).forEach(n => n.remove());
-  return copy.textContent;
-}"""
-_CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
-
-
 async def _prompt_text(page: Page, selector: str) -> str:
-    text = await page.evaluate(_PROMPT_TEXT_JS, [selector, _CHIP_SELECTORS])
-    return " ".join(str(text or "").split())
+    return normalize_prompt(
+        await read_prompt_text(page, selector, chip_selectors=COMPOSER_CHIP_SELECTORS)
+    )
 
 
 async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
@@ -667,7 +668,7 @@ async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
 async def _require_prompt(page: Page, selector: str, prompt: str) -> None:
     """Refuse before the click unless the prompt box holds exactly *prompt* (chips aside)."""
     held = await _prompt_text(page, selector)
-    if held != " ".join(prompt.split()):
+    if held != normalize_prompt(prompt):
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the prompt box holds {held[:80]!r}, not the edit prompt "
@@ -735,7 +736,7 @@ async def _prepare_local_edit(
             what="reference image",
         )
     await _caret_to_end(page, MAIN_COMPOSER_SELECTOR)
-    await composer.send_prompt(page, request.prompt, append=True)
+    await composer.send_prompt(page, request.prompt, append=True, selector=MAIN_COMPOSER_SELECTOR)
     await _require_prompt(page, MAIN_COMPOSER_SELECTOR, request.prompt)
     # Flow locks the duration to the attached clip: price the request as it will be sent.
     quoted = await _apply_main_edit_settings(
@@ -765,7 +766,13 @@ async def _prepare_clip_editor_edit(
     await _select_clip_editor_model(page, model)
     await _clear_editor_prompt(page, CLIP_EDITOR_PROMPT)
     await _caret_to_end(page, CLIP_EDITOR_PROMPT)
-    await page.keyboard.insert_text(request.prompt)
+    await insert_prompt_text(
+        page,
+        request.prompt,
+        selector=CLIP_EDITOR_PROMPT,
+        chip_selectors=COMPOSER_CHIP_SELECTORS,
+        replace=True,
+    )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)
     # After the model is confirmed and the prompt typed, with every menu closed: the quote
     # prices the request as it will be sent.
