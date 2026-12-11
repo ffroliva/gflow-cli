@@ -66,3 +66,8 @@ def test_malformed_path_raises_value_error() -> None:
 def test_points_list() -> None:
     assert points_path("0,0 10,0 10,10", closed=True)[-1] == ("Z", ())
     assert points_path("5,5", closed=False) == []
+
+
+def test_arc_flags_glued_to_the_next_number_parse_like_spaced_ones() -> None:
+    assert parse_path("M0 0 a5 5 0 0110 0") == parse_path("M0 0 a5 5 0 0 1 10 0")
+    assert parse_path("M0 0A5 5 0 1 1.5 9") == parse_path("M0 0 A5 5 0 1 1 .5 9")

@@ -120,6 +120,17 @@ class _PathParser:
             self.i += 1
         return vals
 
+    def flag(self) -> bool:
+        """An arc flag is one character, so minified data glues it to what follows (``0110``)."""
+        if self.i >= len(self.tokens) or self.tokens[self.i][:1] not in ("0", "1"):
+            raise ValueError("bad arc flag")
+        token = self.tokens[self.i]
+        if len(token) > 1:
+            self.tokens[self.i] = token[1:]
+        else:
+            self.i += 1
+        return token[0] == "1"
+
     def point(self, rel: bool) -> tuple[float, float]:
         px, py = self.nums(2)
         return (px + self.x, py + self.y) if rel else (px, py)
@@ -201,11 +212,10 @@ class _PathParser:
         self._emit_quad(q, self.point(rel))
 
     def _arc(self, rel: bool) -> None:
-        rx, ry, rotation, large, sweep = self.nums(5)
+        rx, ry, rotation = self.nums(3)
+        flags = (self.flag(), self.flag())
         end = self.point(rel)
-        for cubic in arc_to_cubics(
-            (self.x, self.y), (rx, ry), rotation, (bool(large), bool(sweep)), end
-        ):
+        for cubic in arc_to_cubics((self.x, self.y), (rx, ry), rotation, flags, end):
             self.out.append(("C", cubic))
         self.x, self.y = end
         self.ctrl = None
