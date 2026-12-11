@@ -376,6 +376,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/video-model-selection` | `VideoModelSelectionError` | 18 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/scene-concat` | `SceneConcatError` | 19 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-assembly` | `VideoAssemblyError` | 1 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/svg-conversion` | `SvgConversionError` | 1 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/frame-extraction` | `FrameExtractionError` | 20 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-processing` | `VideoProcessingError` | 20 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/chain-partial` | `ChainPartialError` | 21 | `maybe` | `reconcile` |

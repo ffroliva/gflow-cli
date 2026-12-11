@@ -55,6 +55,7 @@ _OUT_FILE_ONLY = {
     "video edit",
     "video transcribe",
     "video captions",
+    "image pptx",
 }
 
 

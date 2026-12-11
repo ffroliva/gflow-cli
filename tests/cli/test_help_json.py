@@ -94,6 +94,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "image upscale": False,
     "image layers": True,
     "image svg": True,
+    "image pptx": False,
     "image t2i": True,
     "image batch": True,
     "image i2i": True,

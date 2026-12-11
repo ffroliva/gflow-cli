@@ -1,0 +1,74 @@
+"""Direct MCP behavior for local SVG to PowerPoint conversion."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("pptx")
+
+from gflow_cli.mcp import svg_pptx_tool, tools  # noqa: E402
+
+_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90">'
+    '<text x="8" y="20" font-size="12">Hello</text></svg>'
+)
+
+
+@pytest.mark.asyncio
+async def test_tool_writes_confined_deck(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "in.svg"
+    src.write_text(_SVG, encoding="utf-8")
+    out_dir = tmp_path / "out"
+    monkeypatch.setattr(
+        tools, "get_settings", lambda: SimpleNamespace(output_dir=out_dir, storage_uri=None)
+    )
+
+    result = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[str(src)], out_file="decks/a.pptx")
+
+    assert result["status"] == "ok"
+    assert result["text_boxes"] == 1
+    assert Path(result["output_file"]).is_file()
+    assert Path(result["output_file"]).parent == (out_dir / "decks").resolve()
+
+
+@pytest.mark.asyncio
+async def test_tool_rejects_escape_missing_input_and_existing_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "in.svg"
+    src.write_text(_SVG, encoding="utf-8")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "taken.pptx").write_bytes(b"x")
+    monkeypatch.setattr(
+        tools, "get_settings", lambda: SimpleNamespace(output_dir=out_dir, storage_uri=None)
+    )
+
+    escape = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[str(src)], out_file="../escape.pptx")
+    missing = await svg_pptx_tool.gflow_svg_to_pptx(
+        svgs=[str(tmp_path / "no.svg")], out_file="b.pptx"
+    )
+    empty = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[], out_file="c.pptx")
+    taken = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[str(src)], out_file="taken.pptx")
+
+    assert escape["status"] == "error"
+    assert missing["status"] == "error"
+    assert empty["status"] == "error"
+    assert taken["error"]["type"] == "https://gflow-cli.dev/errors/svg-conversion"
+    assert taken["error"]["charged"] == "no"
+    assert not (tmp_path / "escape.pptx").exists()
+
+
+def test_svg_pptx_adapter_imports_first_in_fresh_interpreter() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", "import gflow_cli.mcp.svg_pptx_tool"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

@@ -93,6 +93,7 @@ CLI_TO_MCP: dict[str, str] = {
     "image upscale": "gflow_upscale_image",
     "image layers": "gflow_decompose_image_layers",
     "image svg": "gflow_generate_svg_layers",
+    "image pptx": "gflow_svg_to_pptx",  # local, credit-free SVG to deck
     "video upscale": "gflow_upscale_video",
     "project list": "gflow_list_projects",
     "instructions list": "gflow_instructions_list",

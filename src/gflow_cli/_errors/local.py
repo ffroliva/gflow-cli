@@ -153,6 +153,19 @@ class VideoAssemblyError(GFlowError):
     )
 
 
+class SvgConversionError(GFlowError):
+    """Raised when local SVG files cannot be converted into a PowerPoint deck."""
+
+    problem_type = "https://gflow-cli.dev/errors/svg-conversion"
+    charged = "no"
+    next_action = "fix_input"
+    title = "SVG to PowerPoint conversion failed"
+    _default_remediation = (
+        "Check that each input is a readable SVG without a DTD, that the output path ends in "
+        ".pptx and does not exist yet, and that the [pptx] extra is installed."
+    )
+
+
 class VideoProcessingError(FrameExtractionError):
     """Raised when local video decoding or caption rendering fails."""
 

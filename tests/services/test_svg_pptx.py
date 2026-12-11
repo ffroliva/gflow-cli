@@ -1,0 +1,740 @@
+"""Local SVG to editable PowerPoint conversion (`gflow image pptx`)."""
+
+from __future__ import annotations
+
+import base64
+import io
+import tracemalloc
+from pathlib import Path
+
+import pytest
+
+pptx = pytest.importorskip("pptx")
+from PIL import Image  # noqa: E402
+from pptx import Presentation  # noqa: E402
+from pptx.util import Emu  # noqa: E402
+
+from gflow_cli.errors import SvgConversionError  # noqa: E402
+from gflow_cli.services.svg_pptx import (  # noqa: E402
+    convert_svgs_to_pptx,
+    svg_pptx_result_payload,
+)
+
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def _png(path: Path, size: tuple[int, int] = (40, 20), color: str = "red") -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="PNG")
+    path.write_bytes(buffer.getvalue())
+    return buffer.getvalue()
+
+
+def _svg(path: Path, body: str, *, view_box: str = "0 0 1600 900") -> Path:
+    path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        f'xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="{view_box}">{body}</svg>',
+        encoding="utf-8",
+    )
+    return path
+
+
+def _all_shapes(shapes: object) -> list[object]:
+    out: list[object] = []
+    for shape in shapes:  # type: ignore[attr-defined]
+        out.append(shape)
+        if shape.shape_type == 6:  # MSO_SHAPE_TYPE.GROUP
+            out.extend(_all_shapes(shape.shapes))
+    return out
+
+
+def _texts(deck_path: Path) -> list[str]:
+    deck = Presentation(str(deck_path))
+    return [
+        shape.text_frame.text  # type: ignore[attr-defined]
+        for slide in deck.slides
+        for shape in _all_shapes(slide.shapes)
+        if getattr(shape, "has_text_frame", False) and shape.text_frame.text  # type: ignore[attr-defined]
+    ]
+
+
+def test_text_becomes_editable_text_box_with_east_asian_font(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<g id="title-block">'
+        '<text x="800" y="100" text-anchor="middle" font-size="48" font-weight="700" '
+        'fill="#1A2B3C" font-family="\'Noto Sans SC\', Inter, sans-serif">'
+        "2026 智能座舱</text>"
+        '<text x="100" y="300" font-size="24" fill="#333">'
+        '<tspan x="100" y="300">First line</tspan>'
+        '<tspan x="100" dy="36">Second <tspan baseline-shift="super">2</tspan></tspan>'
+        "</text></g>",
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.slides == 1
+    assert result.text_boxes == 2
+    assert result.text_elements_in == 2
+    assert result.groups == 1
+    assert _texts(out) == ["2026 智能座舱", "First line\nSecond 2"]
+    deck = Presentation(str(out))
+    group = deck.slides[0].shapes[0]
+    assert group.name == "title-block"
+    title = group.shapes[0]
+    run = title.text_frame.paragraphs[0].runs[0]
+    assert run.font.bold is True
+    assert str(run.font.color.rgb) == "1A2B3C"
+    assert title.text_frame.paragraphs[0].alignment == 2  # PP_ALIGN.CENTER
+    r_pr = run._r.rPr
+    assert r_pr.find(f"{_A}ea").get("typeface") == "Noto Sans SC"
+    assert r_pr.find(f"{_A}latin").get("typeface") == "Inter"
+    body = group.shapes[1]
+    assert len(body.text_frame.paragraphs) == 2
+    sup = body.text_frame.paragraphs[1].runs[-1]
+    assert sup._r.rPr.get("baseline") == "20000"
+    # Slide geometry follows the viewBox at PowerPoint's 16:9 width.
+    assert deck.slide_width == Emu(12_192_000)
+    assert deck.slide_height == Emu(6_858_000)
+
+
+def test_vector_shapes_map_to_native_geometry_fills_and_shadow(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<linearGradient id="g" x1="0" y1="0" x2="1" y2="0">'
+        '<stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff" '
+        'stop-opacity="0.5"/></linearGradient>'
+        '<filter id="sh"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000" '
+        'flood-opacity="0.2"/></filter>'
+        '<filter id="blur"><feGaussianBlur stdDeviation="3"/></filter>'
+        "</defs>"
+        '<rect id="card" x="100" y="100" width="400" height="200" rx="20" fill="url(#g)" '
+        'filter="url(#sh)"/>'
+        '<circle cx="800" cy="450" r="50" fill="#00ff00" stroke="#000" stroke-width="2" '
+        'transform="rotate(30 800 450)"/>'
+        '<path d="M 10 10 L 100 10 A 45 45 0 0 1 100 100 Q 50 150 10 100 Z" fill="#123456" '
+        'filter="url(#blur)"/>'
+        '<line x1="0" y1="800" x2="1600" y2="800" stroke="#ccc" stroke-dasharray="4 4"/>'
+        '<rect x="0" y="0" width="10" height="10" mask="url(#m)" fill="#fff"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.shapes == 5
+    assert result.degraded == {"filter": 1, "mask": 1}
+    shapes = list(Presentation(str(out)).slides[0].shapes)
+    card = shapes[0]
+    assert card.name == "card"
+    sp_pr = card._element.spPr
+    assert sp_pr.find(f"{_A}prstGeom").get("prst") == "roundRect"
+    stops = sp_pr.findall(f"{_A}gradFill/{_A}gsLst/{_A}gs")
+    assert [s.find(f"{_A}srgbClr").get("val") for s in stops] == ["FF0000", "0000FF"]
+    assert stops[1].find(f"{_A}srgbClr/{_A}alpha").get("val") == "50000"
+    assert sp_pr.find(f"{_A}effectLst/{_A}outerShdw") is not None
+    circle = shapes[1]
+    assert circle._element.spPr.find(f"{_A}prstGeom").get("prst") == "ellipse"
+    assert round(circle.rotation) == 30
+    path_geom = shapes[2]._element.spPr.find(f"{_A}custGeom")
+    assert path_geom is not None
+    assert path_geom.findall(f".//{_A}cubicBezTo")  # arc and quadratic became cubics
+    line = shapes[3]._element.spPr.find(f"{_A}ln")
+    assert line.find(f"{_A}prstDash").get("val") == "dash"
+
+
+def test_images_load_only_from_svg_folder_or_data_uri(tmp_path: Path) -> None:
+    folder = tmp_path / "svgdir"
+    folder.mkdir()
+    _png(folder / "layer.png", (80, 40))
+    secret = _png(tmp_path / "outside.png")
+    inline = base64.b64encode(secret).decode()
+    svg = _svg(
+        folder / "s.svg",
+        '<defs><clipPath id="c"><rect x="0" y="0" width="400" height="400" rx="24"/></clipPath>'
+        "</defs>"
+        '<image href="layer.png" x="0" y="0" width="400" height="400" '
+        'preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/>'
+        f'<image xlink:href="data:image/png;base64,{inline}" x="500" y="0" width="40" '
+        'height="20"/>'
+        '<image href="../outside.png" x="0" y="500" width="40" height="20"/>'
+        '<image href="https://example.com/x.png" x="0" y="600" width="40" height="20"/>'
+        '<image href="file:///etc/hosts" x="0" y="700" width="40" height="20"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.pictures == 2
+    assert result.skipped_images == [
+        "../outside.png",
+        "https://example.com/x.png",
+        "file:///etc/hosts",
+    ]
+    pictures = list(Presentation(str(out)).slides[0].shapes)
+    sliced = pictures[0]
+    assert sliced.crop_left == pytest.approx(0.25)
+    assert sliced.crop_right == pytest.approx(0.25)
+    assert sliced._element.spPr.find(f"{_A}prstGeom").get("prst") == "roundRect"
+
+
+def test_dtd_and_entities_are_refused(tmp_path: Path) -> None:
+    bomb = tmp_path / "bomb.svg"
+    bomb.write_text(
+        '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa">'
+        '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text>&b;</text></svg>',
+        encoding="utf-8",
+    )
+    out = tmp_path / "deck.pptx"
+
+    with pytest.raises(SvgConversionError, match="DTD or entities"):
+        convert_svgs_to_pptx([bomb], out)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("not xml at all", "not well-formed"),
+        ('<html xmlns="http://www.w3.org/1999/xhtml"/>', "not an SVG"),
+        ('<svg xmlns="http://www.w3.org/2000/svg"/>', "viewBox"),
+    ],
+)
+def test_bad_inputs_raise_typed_error(tmp_path: Path, content: str, message: str) -> None:
+    src = tmp_path / "bad.svg"
+    src.write_text(content, encoding="utf-8")
+
+    with pytest.raises(SvgConversionError, match=message) as exc_info:
+        convert_svgs_to_pptx([src], tmp_path / "deck.pptx")
+    assert exc_info.value.charged == "no"
+
+
+def test_existing_output_and_wrong_suffix_are_refused(tmp_path: Path) -> None:
+    svg = _svg(tmp_path / "s.svg", '<rect width="10" height="10"/>')
+    existing = tmp_path / "deck.pptx"
+    existing.write_bytes(b"keep me")
+
+    with pytest.raises(SvgConversionError, match="already exists"):
+        convert_svgs_to_pptx([svg], existing)
+    assert existing.read_bytes() == b"keep me"
+    with pytest.raises(SvgConversionError, match=r"\.pptx"):
+        convert_svgs_to_pptx([svg], tmp_path / "deck.key")
+
+
+def test_multiple_svgs_make_one_slide_each_and_warn_on_aspect(tmp_path: Path) -> None:
+    first = _svg(tmp_path / "a.svg", '<text x="10" y="40" font-size="30">A</text>')
+    second = _svg(tmp_path / "b.svg", '<text x="10" y="40" font-size="30">B</text>')
+    square = _svg(
+        tmp_path / "c.svg", '<text x="10" y="40" font-size="30">C</text>', view_box="0 0 800 800"
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([first, second, square], out)
+
+    assert result.slides == 3
+    assert _texts(out) == ["A", "B", "C"]
+    assert result.warnings == ["c.svg: aspect differs from the first slide; letterboxed."]
+    payload = svg_pptx_result_payload(result)
+    assert payload["charged"] == "no"
+    assert payload["slides"] == 3
+    assert payload["bytes"] == out.stat().st_size
+
+
+def test_missing_extra_names_the_install_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args: object, **kwargs: object) -> object:
+        if name == "pptx" or name.startswith("pptx."):
+            raise ImportError("No module named 'pptx'")
+        return real_import(name, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    svg = _svg(tmp_path / "s.svg", '<rect width="10" height="10"/>')
+
+    with pytest.raises(SvgConversionError) as exc_info:
+        convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+    assert "gflow-cli[pptx]" in (exc_info.value.remediation_hint or "")
+
+
+def test_bounding_box_gradient_on_a_flat_line_paints_nothing_like_a_browser(
+    tmp_path: Path,
+) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><linearGradient id="d"><stop offset="0" stop-color="#3B82F6"/>'
+        '<stop offset="1" stop-color="#152C4E"/></linearGradient></defs>'
+        '<line x1="0" y1="186" x2="1500" y2="186" stroke="url(#d)" stroke-width="2"/>'
+        '<line x1="0" y1="300" x2="1500" y2="300" stroke="#3B82F6" stroke-width="2"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    flat, solid = list(Presentation(str(out)).slides[0].shapes)
+    assert flat._element.spPr.find(f"{_A}ln/{_A}noFill") is not None
+    assert solid._element.spPr.find(f"{_A}ln/{_A}solidFill") is not None
+
+
+def test_type_and_class_css_rules_apply_with_class_winning(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700');"
+        "text { font-family: 'Noto Sans SC', 'Noto Sans', sans-serif; fill: #111111; }"
+        ".hot { fill: #FF5500; } g > text { fill: #00FF00; }</style>"
+        '<text x="10" y="40" font-size="30">普通</text>'
+        '<text class="hot" x="10" y="90" font-size="30">强调</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded == {"css-selector": 1}  # only the descendant selector
+    plain, hot = list(Presentation(str(out)).slides[0].shapes)
+    plain_run = plain.text_frame.paragraphs[0].runs[0]
+    assert str(plain_run.font.color.rgb) == "111111"
+    assert plain_run._r.rPr.find(f"{_A}ea").get("typeface") == "Noto Sans SC"
+    assert plain_run._r.rPr.find(f"{_A}latin").get("typeface") == "Noto Sans"
+    assert str(hot.text_frame.paragraphs[0].runs[0].font.color.rgb) == "FF5500"
+
+
+def test_use_expands_referenced_defs_and_stops_cycles(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><text id="title" x="10" y="40" font-size="30">全新标题</text>'
+        '<g id="loop"><use href="#loop"/></g>'
+        '<symbol id="dot"><circle cx="5" cy="5" r="5"/></symbol></defs>'
+        '<use href="#title" fill="#0d0e10" y="100"/>'
+        '<use href="#dot" x="200" y="200" fill="#FF0000"/>'
+        '<use href="#loop"/>'
+        '<use href="#missing"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.text_boxes == 1
+    assert result.shapes == 1
+    assert result.degraded == {"use": 2}  # the self-reference and the missing id
+    shapes = list(Presentation(str(out)).slides[0].shapes)
+    title = shapes[0]
+    assert title.name == "title"
+    assert title.text_frame.text == "全新标题"
+    assert str(title.text_frame.paragraphs[0].runs[0].font.color.rgb) == "0D0E10"
+    assert title.top > Emu(0)
+    dot = shapes[1]
+    fill = dot._element.spPr.find(f"{_A}solidFill/{_A}srgbClr")
+    assert fill.get("val") == "FF0000"
+
+
+def test_dy_moves_inside_a_line_become_superscript_and_subscript(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<text x="10" y="100" font-size="32">'
+        '<tspan dy="-11" font-size="22">60</tspan><tspan dy="11">Co + ν</tspan>'
+        '<tspan dy="6" font-size="22">e</tspan><tspan dy="-6"> ok</tspan>'
+        '<tspan x="10" y="160">next line</tspan></text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    (box,) = list(Presentation(str(out)).slides[0].shapes)
+    first, second = box.text_frame.paragraphs
+    baselines = [(r.text, r._r.rPr.get("baseline")) for r in first.runs]
+    # PowerPoint draws a shifted run at 2/3 size, so size and offset are compensated.
+    assert baselines == [("60", "33333"), ("Co + ν", None), ("e", "-18182"), (" ok", None)]
+    assert first.runs[0].font.size.pt == pytest.approx(first.runs[1].font.size.pt * 22 / 32 * 1.5)
+    assert second.runs[0].text == "next line"
+    assert second.runs[0]._r.rPr.get("baseline") is None
+
+
+def test_stylesheet_rules_beat_presentation_attributes_and_inline_style_beats_both(
+    tmp_path: Path,
+) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>text { font-family: 'Noto Sans SC'; fill: #222222; }</style>"
+        '<text font-family="Arial" fill="#999999" x="10" y="40" font-size="30">表</text>'
+        '<text style="fill:#FF0000" x="10" y="90" font-size="30">内联</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    sheet, inline = list(Presentation(str(out)).slides[0].shapes)
+    run = sheet.text_frame.paragraphs[0].runs[0]
+    assert run._r.rPr.find(f"{_A}ea").get("typeface") == "Noto Sans SC"
+    assert str(run.font.color.rgb) == "222222"
+    assert str(inline.text_frame.paragraphs[0].runs[0].font.color.rgb) == "FF0000"
+
+
+def test_effects_the_deck_cannot_keep_are_counted_and_empty_groups_pruned(
+    tmp_path: Path,
+) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="sh"><feDropShadow dx="0" dy="2" stdDeviation="2"/></filter></defs>'
+        '<g id="card" filter="url(#sh)"><rect width="10" height="10"/></g>'
+        '<rect x="50" width="10" height="10" transform="skewX(20)"/>'
+        '<text x="10" y="200" transform="scale(-1 1)">mirror</text>'
+        '<g id="ghost"><image href="missing.png" width="10" height="10"/></g>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded == {"filter": 1, "skew": 1, "mirror": 1}
+    assert result.skipped_images == ["missing.png"]
+    names = [shape.name for shape in Presentation(str(out)).slides[0].shapes]
+    assert "card" in names
+    assert "ghost" not in names
+    assert result.groups == 1
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        (
+            '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE svg [<!ENTITY a "aaaa">]>'
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text>&a;</text></svg>'
+        ).encode("utf-16"),
+        b"<!-- " + b"x" * 5000 + b' --><!DOCTYPE svg SYSTEM "http://example.com/x.dtd">'
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>',
+        b'<?xml version="1.0" encoding="UTF-7"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+        b'\xef\xbb\xbf<?xml version="1.0" encoding="ISO-8859-1"?>'
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text>caf\xe9</text></svg>',
+    ],
+    ids=["utf16-entity-bomb", "late-doctype", "utf7", "bom-then-latin1"],
+)
+def test_non_utf8_and_late_doctype_are_refused(tmp_path: Path, payload: bytes) -> None:
+    src = tmp_path / "bad.svg"
+    src.write_bytes(payload)
+
+    with pytest.raises(SvgConversionError, match="UTF-8|DTD"):
+        convert_svgs_to_pptx([src], tmp_path / "deck.pptx")
+    assert not (tmp_path / "deck.pptx").exists()
+
+
+def test_vertical_writing_mode_becomes_a_vertical_text_box(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.col { writing-mode: vertical-rl; font-size: 34px; letter-spacing: 6px; }</style>"
+        '<text class="col" x="300" y="100">春江潮水连海平</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    (box,) = list(Presentation(str(out)).slides[0].shapes)
+    assert box.text_frame._txBody.bodyPr.get("vert") == "eaVert"
+    assert box.height > box.width * 4  # a tall column, not a wide line
+    assert box.text_frame.text == "春江潮水连海平"
+
+
+def test_marker_end_becomes_a_line_end_arrowhead(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><marker id="head" markerWidth="12" markerHeight="12" orient="auto">'
+        '<path d="M0 0 L10 5 L0 10 z" fill="#333"/></marker>'
+        '<marker id="open" markerWidth="4" orient="auto">'
+        '<path d="M0 0 L5 5 L0 10" style="fill:none;stroke:#333"/></marker>'
+        '<marker id="empty" markerWidth="0"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>'
+        '<line x1="10" y1="50" x2="200" y2="50" stroke="#333" stroke-width="3"'
+        ' marker-end="url(#head)"/>'
+        '<path d="M10 90 L200 90" stroke="#333" marker-start="url(#open)"/>'
+        '<line x1="10" y1="120" x2="200" y2="120" stroke="#333" marker-end="url(#empty)"/>'
+        '<line x1="10" y1="150" x2="200" y2="150" stroke="none" marker-end="url(#head)"/>'
+        '<g marker-end="url(#head)"><rect x="300" width="10" height="10"/></g>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    first, second, empty, _unstroked, box = list(Presentation(str(out)).slides[0].shapes)
+    assert box._element.spPr.find(f"{_A}ln/{_A}tailEnd") is None
+    tail = first._element.spPr.find(f"{_A}ln/{_A}tailEnd")
+    assert (tail.get("type"), tail.get("w")) == ("triangle", "lg")
+    head = second._element.spPr.find(f"{_A}ln/{_A}headEnd")
+    assert (head.get("type"), head.get("w")) == ("arrow", "med")
+    assert empty._element.spPr.find(f"{_A}ln/{_A}tailEnd") is None
+    assert result.degraded == {"marker": 1}
+
+
+def _fill_alpha(shape: object) -> str | None:
+    alpha = shape._element.spPr.find(f"{_A}solidFill/{_A}srgbClr/{_A}alpha")  # type: ignore[attr-defined]
+    return None if alpha is None else alpha.get("val")
+
+
+def test_cascaded_opacity_root_style_and_single_stop_gradients(tmp_path: Path) -> None:
+    src = tmp_path / "s.svg"
+    src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" fill="#ff0000"'
+        ' opacity=".5"><style>.faint { opacity: .5 }</style>'
+        '<defs><linearGradient id="one"><stop offset="0" stop-color="#00ff00"'
+        ' stop-opacity=".5"/></linearGradient><linearGradient id="none"/></defs>'
+        '<rect width="10" height="10"/>'
+        '<rect class="faint" x="20" width="10" height="10"/>'
+        '<rect x="40" width="10" height="10" fill="url(#one)"/>'
+        '<rect x="60" width="10" height="10" fill="url(#none)"/></svg>',
+        encoding="utf-8",
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([src], out)
+
+    root_paint, faint, one_stop, no_stop = list(Presentation(str(out)).slides[0].shapes)
+    color = root_paint._element.spPr.find(f"{_A}solidFill/{_A}srgbClr")
+    assert (color.get("val"), _fill_alpha(root_paint)) == ("FF0000", "50000")
+    assert _fill_alpha(faint) == "25000"
+    solid = one_stop._element.spPr.find(f"{_A}solidFill/{_A}srgbClr")
+    assert (solid.get("val"), _fill_alpha(one_stop)) == ("00FF00", "25000")
+    assert no_stop._element.spPr.find(f"{_A}noFill") is not None
+
+
+def test_slice_alignment_hidden_groups_nested_viewports_and_styled_clips(
+    tmp_path: Path,
+) -> None:
+    _png(tmp_path / "wide.png", (80, 40))
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><clipPath id="c"><circle r="5"/></clipPath></defs>'
+        '<image href="wide.png" width="100" height="100" preserveAspectRatio="xMinYMid slice"/>'
+        '<g visibility="hidden"><rect id="shown" visibility="visible" x="200" width="10"'
+        ' height="10"/><rect id="hidden" x="220" width="10" height="10"/></g>'
+        '<svg x="300" width="10" height="10" viewBox="0 0 100 100">'
+        '<rect id="scaled" width="100" height="100"/></svg>'
+        '<rect id="clipped" x="400" width="10" height="10" style="clip-path:url(#c)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    shapes = list(Presentation(str(out)).slides[0].shapes)
+    assert (shapes[0].crop_left, shapes[0].crop_right) == (0, pytest.approx(0.5))
+    assert [s.name for s in shapes[1:]] == ["shown", "scaled", "clipped"]
+    assert shapes[2].width == shapes[1].width
+    assert result.degraded == {"clip-path": 1}
+
+
+def test_path_stroke_scales_with_its_transform(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<path d="M0 0 L10 0" stroke="#000" stroke-width="4" transform="scale(2)"/>'
+        '<path d="M0 50 L10 50" stroke="#000" stroke-width="4"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    scaled, plain = list(Presentation(str(out)).slides[0].shapes)
+    width = int(plain._element.spPr.find(f"{_A}ln").get("w"))
+    assert int(scaled._element.spPr.find(f"{_A}ln").get("w")) == 2 * width
+
+
+def test_text_links_first_span_position_paint_alpha_and_text_paths(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<text x="10" y="20" font-size="20"><tspan x="100" y="200">Title</tspan></text>'
+        '<text x="10" y="400" font-size="20">See <a href="https://example.org">Hello</a></text>'
+        '<text x="10" y="500" font-size="20" fill="#ff000000">Ghost</text>'
+        '<g writing-mode="vertical-rl"><text x="900" y="100" font-size="20">竖排</text></g>'
+        '<text x="10" y="600"><textPath href="#p">On a curve</textPath></text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    title, link, ghost, vertical = list(Presentation(str(out)).slides[0].shapes)
+    scale = 12_192_000 / 1600
+    assert title.left == pytest.approx(100 * scale, abs=2)
+    assert title.top < 200 * scale < title.top + title.height
+    assert link.text_frame.text == "See Hello"
+    rpr = ghost.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert rpr.find(f"{_A}solidFill/{_A}srgbClr/{_A}alpha").get("val") == "0"
+    assert vertical.text_frame._txBody.bodyPr.get("vert") == "eaVert"
+    assert result.degraded == {"text:textPath": 1}
+
+
+def test_tall_viewbox_fits_powerpoint_slide_limits(tmp_path: Path) -> None:
+    svg = _svg(tmp_path / "s.svg", '<rect width="10" height="10"/>', view_box="0 0 100 500")
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    deck = Presentation(str(out))
+    assert deck.slide_height == 51_206_400
+    assert deck.slide_width == pytest.approx(51_206_400 / 5, abs=1)
+
+
+def test_publish_without_hard_links_never_replaces_and_cleanup_only_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_pptx
+
+    real_link = svg_pptx.os.link
+
+    def no_links(src: object, dst: object) -> None:
+        raise PermissionError("hard links not supported")
+
+    monkeypatch.setattr(svg_pptx.os, "link", no_links)
+    out = tmp_path / "deck.pptx"
+    assert svg_pptx._publish(b"deck", out) == []
+    assert out.read_bytes() == b"deck"
+    with pytest.raises(SvgConversionError, match="already exists"):
+        svg_pptx._publish(b"other", out)
+    assert out.read_bytes() == b"deck"
+    assert [p.name for p in tmp_path.iterdir()] == ["deck.pptx"]
+
+    monkeypatch.setattr(svg_pptx.os, "link", real_link)
+    real_unlink = Path.unlink
+
+    def stuck_temp(self: Path, missing_ok: bool = False) -> None:
+        if self.name.endswith(".tmp"):
+            raise PermissionError("busy")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", stuck_temp)
+    warnings = svg_pptx._publish(b"deck", tmp_path / "second.pptx")
+    assert (tmp_path / "second.pptx").read_bytes() == b"deck"
+    assert len(warnings) == 1 and "could not be removed" in warnings[0]
+
+
+def test_size_limit_is_enforced_while_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_pptx
+
+    monkeypatch.setattr(svg_pptx, "_MAX_SVG_BYTES", 200)
+    at_limit = _svg(tmp_path / "ok.svg", "")
+    at_limit.write_bytes(at_limit.read_bytes().ljust(200))
+    over = tmp_path / "big.svg"
+    over.write_bytes(at_limit.read_bytes() + b" ")
+
+    huge = tmp_path / "huge.svg"
+    with huge.open("wb") as handle:  # sparse: 64 MiB on paper, nothing on disk
+        handle.truncate(64 * 1024 * 1024)
+
+    convert_svgs_to_pptx([at_limit], tmp_path / "ok.pptx")
+    with pytest.raises(SvgConversionError, match="larger than"):
+        convert_svgs_to_pptx([over], tmp_path / "big.pptx")
+    tracemalloc.start()
+    try:
+        with pytest.raises(SvgConversionError, match="larger than"):
+            convert_svgs_to_pptx([huge], tmp_path / "huge.pptx")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024  # read stopped at the limit, not at the end of the file
+
+
+def test_failed_temp_write_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_pptx
+
+    def partial_write(self: Path, data: bytes) -> int:
+        with self.open("wb") as handle:
+            handle.write(data[:2])
+        raise OSError(27, "File too large")
+
+    monkeypatch.setattr(Path, "write_bytes", partial_write)
+    with pytest.raises(SvgConversionError, match="Cannot write"):
+        svg_pptx._publish(b"deck", tmp_path / "deck.pptx")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_image_clip_path_in_style_rounds_the_picture(tmp_path: Path) -> None:
+    _png(tmp_path / "p.png", (40, 40))
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><clipPath id="c"><rect width="100" height="100" rx="12"/></clipPath></defs>'
+        '<image href="p.png" width="100" height="100" style="clip-path:url(#c)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    picture = next(iter(Presentation(str(out)).slides[0].shapes))
+    assert picture._element.spPr.find(f"{_A}prstGeom").get("prst") == "roundRect"
+
+
+def test_utf8_with_a_bom_still_converts(tmp_path: Path) -> None:
+    src = tmp_path / "bom.svg"
+    src.write_bytes(
+        b'\xef\xbb\xbf<?xml version="1.0" encoding="UTF-8"?>'
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90">'
+        + '<text x="10" y="40" font-size="20">café 中文</text></svg>'.encode()
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([src], out)
+
+    box = next(iter(Presentation(str(out)).slides[0].shapes))
+    assert box.text_frame.text == "café 中文"
+
+
+def test_root_effects_are_counted_and_a_hidden_root_leaves_a_blank_slide(tmp_path: Path) -> None:
+    blurred = tmp_path / "blur.svg"
+    blurred.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" filter="url(#b)">'
+        '<defs><filter id="b"><feGaussianBlur stdDeviation="4"/></filter></defs>'
+        '<rect width="10" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    hidden = tmp_path / "hidden.svg"
+    hidden.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" display="none">'
+        '<rect width="10" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([blurred, hidden], out)
+
+    first, second = Presentation(str(out)).slides
+    assert result.degraded == {"filter": 1}
+    assert len(first.shapes) == 1
+    assert len(second.shapes) == 0
+
+
+def test_marker_none_zero_size_viewports_hidden_links_and_unpainted_text(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<line x1="0" y1="10" x2="100" y2="10" stroke="none" marker-end="none"'
+        ' marker-mid="none"/>'
+        '<svg width="0" height="50" viewBox="0 0 10 10"><rect id="gone" width="10" height="10"/>'
+        "</svg>"
+        '<text x="10" y="200" font-size="20">Shown<a display="none">Hidden</a> tail</text>'
+        '<text x="10" y="300" font-size="20" fill="none">Ghost</text>'
+        '<text x="10" y="400" font-size="20" fill="currentColor">Seen</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    shapes = list(Presentation(str(out)).slides[0].shapes)
+    assert "gone" not in [s.name for s in shapes]
+    shown, ghost, seen = [s for s in shapes if s.has_text_frame and s.text_frame.text]
+    assert shown.text_frame.text == "Shown tail"
+    rpr = ghost.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert rpr.find(f"{_A}noFill") is not None
+    unread = seen.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert unread is None or unread.find(f"{_A}noFill") is None  # unreadable paint stays visible
+    assert result.degraded == {}
+
+
+def test_transparent_text_fill_is_an_explicit_no_fill(tmp_path: Path) -> None:
+    svg = _svg(tmp_path / "s.svg", '<text x="10" y="40" fill="transparent">Ghost</text>')
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    box = next(iter(Presentation(str(out)).slides[0].shapes))
+    rpr = box.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert rpr.find(f"{_A}noFill") is not None

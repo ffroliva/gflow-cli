@@ -94,6 +94,7 @@ gflow image generate "<prompt>" [--ref ...] [...]               # bridge: no --r
 gflow image upscale <mediaId> --scale {2k|4k} [--project ID] [--out DIR] [--json]  # 4K is Ultra-only
 gflow image layers <path|media-UUID> [--prompt "..."] [--project ID] [--out-dir DIR] [--json]  # Nano Banana 3 Image Extract (b7qELb): background + transparent RGBA PNG layers, flow.google.com paid plan, 0 Veo credits
 gflow image svg "<prompt>" [--aspect ...] [--image <path|UUID>] [--ref <path|UUID> ...] [--embed] [--project ID] [--out-dir DIR] [--json]  # Nano Banana 3 SVG Editor (NY6MHc): layered SVG (<g> + <text> + RGBA PNGs, <=14 inputs), 0 Veo credits
+gflow image pptx <svg>... --out-file <deck.pptx> [--json]  # local, credit-free: layered SVGs -> editable PowerPoint (text boxes, native shapes, pictures; one slide per SVG; needs the [pptx] extra; MCP twin gflow_svg_to_pptx)
 gflow image batch <manifest.tsv|manifest.json> [-n 1..4] [--aspect ...] [--out DIR]  # shared project, up to 5 prompts; refuses any row ref (exit 11, like any manifest error)
 gflow run --config <batch.json> [--project ID]            # JSON image batch; a row's "ref" may be "batch:N" (an earlier
                                                           # row's image, in place, no upload) or a local file (uploaded once);

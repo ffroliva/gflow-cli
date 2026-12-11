@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
+  locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
+  into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface
+  set, shapes and paths become native and custom geometry with gradients, strokes and drop
+  shadows, raster layers become cropped pictures, and named `<g>` become groups. Known effects a
+  deck cannot express are counted under `degraded` (text on a `textPath` among them: its words are
+  not carried); dash patterns and marker shapes are approximated. Inputs are untrusted: only
+  UTF-8 is read, DTDs and entities are refused and images load only from the SVG's folder or `data:` URIs. Needs
+  the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
+  `charged: no`).
+
 ## [0.117.0] — 2026-12-10
 
 ### Added

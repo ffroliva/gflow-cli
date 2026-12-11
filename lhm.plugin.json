@@ -1629,6 +1629,31 @@
       }
     },
     {
+      "name": "gflow_svg_to_pptx",
+      "description": "Convert local SVG files (for example from gflow_generate_svg_layers) into an editable PowerPoint deck, one slide per SVG: text boxes, native shapes and pictures. This is local, credit-free processing; out_file must end in .pptx, be inside the configured output directory and not exist yet. Unsupported effects are listed under `degraded`.",
+      "inputSchema": {
+        "properties": {
+          "svgs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Svgs",
+            "type": "array"
+          },
+          "out_file": {
+            "title": "Out File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "svgs",
+          "out_file"
+        ],
+        "title": "gflow_svg_to_pptxArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "gflow_video_assemble",
       "description": "Join local video files or locally available catalog video IDs with optional music and voiceover. Ducking lowers music and clip audio under voiceover by default. This is local, credit-free processing; out_file must be inside the configured output directory. Geometry and frame rate follow the first clip.",
       "inputSchema": {
