@@ -61,3 +61,17 @@ def test_cli_pptx_requires_existing_inputs_and_out_file(tmp_path: Path) -> None:
     src.write_text(_SVG, encoding="utf-8")
     no_out = runner.invoke(main, ["image", "pptx", str(src)])
     assert no_out.exit_code == 2
+
+
+def test_cli_pptx_prints_a_path_with_markup_brackets(tmp_path: Path) -> None:
+    src = tmp_path / "slide.svg"
+    src.write_text(_SVG, encoding="utf-8")
+    folder = tmp_path / "["
+    folder.mkdir()
+    out = folder / "red].pptx"
+
+    res = CliRunner().invoke(main, ["image", "pptx", str(src), "--out-file", str(out)])
+
+    assert res.exit_code == 0, res.output
+    assert "[/red].pptx" in res.output.replace("\n", "")
+    assert out.is_file()

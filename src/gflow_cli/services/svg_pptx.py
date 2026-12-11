@@ -11,8 +11,10 @@ native PowerPoint objects, one slide per SVG, so the deck stays editable in Powe
 * ``<image>`` (sibling file or ``data:`` URI only) -> pictures, cropped like ``slice``;
 * every named ``<g>`` -> a PowerPoint group with the same name; ``<use>`` is expanded in place.
 
-Anything the deck cannot express (masks, patterns, other filters) is converted
-without the effect and counted in ``degraded``, never dropped silently. Input is untrusted:
+The effects the converter knows a deck cannot express (masks, patterns, other filters) are
+converted without the effect and counted in ``degraded``; a few are approximated instead (every
+dash pattern becomes one dashed preset, marker shapes become a triangle or an open arrow).
+Input is untrusted:
 DTDs/entities are refused before parsing and images are read only from the SVG's own folder.
 """
 

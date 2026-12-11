@@ -463,8 +463,10 @@ What becomes what:
   or a single class apply.
 - Anything else (masks, patterns, other filters or a filter on a group or text, a skew or mirror
   on a box, text or picture, compound CSS selectors) is converted without the effect and counted
-  under `degraded`; nothing is dropped silently. Text on a path (`textPath`) is one of them: its
-  words are not carried and it is counted under `degraded` as `text:textPath`.
+  under `degraded`. Text on a path (`textPath`) is one of them: its words are not carried and it
+  is counted as `text:textPath`. A few features are approximated rather than counted: every
+  `stroke-dasharray` becomes PowerPoint's dashed preset, and a marker becomes a triangle or open
+  arrow line end sized from `markerWidth`.
 
 The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`, kept within
 PowerPoint's 1–56 inch limits); a later SVG whose width-to-height ratio differs from the first

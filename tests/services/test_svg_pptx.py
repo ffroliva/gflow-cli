@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -602,3 +603,62 @@ def test_publish_without_hard_links_never_replaces_and_cleanup_only_warns(
     warnings = svg_pptx._publish(b"deck", tmp_path / "second.pptx")
     assert (tmp_path / "second.pptx").read_bytes() == b"deck"
     assert len(warnings) == 1 and "could not be removed" in warnings[0]
+
+
+def test_size_limit_is_enforced_while_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_pptx
+
+    monkeypatch.setattr(svg_pptx, "_MAX_SVG_BYTES", 200)
+    at_limit = _svg(tmp_path / "ok.svg", "")
+    at_limit.write_bytes(at_limit.read_bytes().ljust(200))
+    over = tmp_path / "big.svg"
+    over.write_bytes(at_limit.read_bytes() + b" ")
+
+    huge = tmp_path / "huge.svg"
+    with huge.open("wb") as handle:  # sparse: 64 MiB on paper, nothing on disk
+        handle.truncate(64 * 1024 * 1024)
+
+    convert_svgs_to_pptx([at_limit], tmp_path / "ok.pptx")
+    with pytest.raises(SvgConversionError, match="larger than"):
+        convert_svgs_to_pptx([over], tmp_path / "big.pptx")
+    tracemalloc.start()
+    try:
+        with pytest.raises(SvgConversionError, match="larger than"):
+            convert_svgs_to_pptx([huge], tmp_path / "huge.pptx")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024  # read stopped at the limit, not at the end of the file
+
+
+def test_failed_temp_write_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_pptx
+
+    def partial_write(self: Path, data: bytes) -> int:
+        with self.open("wb") as handle:
+            handle.write(data[:2])
+        raise OSError(27, "File too large")
+
+    monkeypatch.setattr(Path, "write_bytes", partial_write)
+    with pytest.raises(SvgConversionError, match="Cannot write"):
+        svg_pptx._publish(b"deck", tmp_path / "deck.pptx")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_image_clip_path_in_style_rounds_the_picture(tmp_path: Path) -> None:
+    _png(tmp_path / "p.png", (40, 40))
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><clipPath id="c"><rect width="100" height="100" rx="12"/></clipPath></defs>'
+        '<image href="p.png" width="100" height="100" style="clip-path:url(#c)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    picture = next(iter(Presentation(str(out)).slides[0].shapes))
+    assert picture._element.spPr.find(f"{_A}prstGeom").get("prst") == "roundRect"
