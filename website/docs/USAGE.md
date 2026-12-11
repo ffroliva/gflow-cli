@@ -467,10 +467,12 @@ What becomes what:
   or a single class apply.
 - Anything else (masks, patterns, other filters or a filter on a group or text, a skew or mirror
   on a box, text or picture, compound CSS selectors) is converted without the effect and counted
-  under `degraded`; nothing is dropped silently.
+  under `degraded`; nothing is dropped silently. Text on a path (`textPath`) is one of them: its
+  words are not carried and it is counted under `degraded` as `text:textPath`.
 
-The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`); a later
-SVG with another aspect ratio is centered and reported under `warnings`. Only UTF-8 SVG is
+The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`, kept within
+PowerPoint's 1–56 inch limits); a later SVG whose width-to-height ratio differs from the first
+slide's by more than 0.01 is centered and reported under `warnings`. Only UTF-8 SVG is
 accepted, and an SVG that declares a DTD or entities is refused. An existing `--out-file` is refused; the deck is written to a temporary
 file and published without replacing anything.
 

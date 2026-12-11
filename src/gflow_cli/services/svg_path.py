@@ -18,6 +18,23 @@ _NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 _TOKEN = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
+_SEPARATORS = re.compile(r"[\s,]*")
+
+
+def _tokens(d: str) -> list[str]:
+    """Tokens of path data; any character that is not a command, number or separator is an error."""
+    tokens: list[str] = []
+    pos = 0
+    for match in _TOKEN.finditer(d):
+        if not _SEPARATORS.fullmatch(d, pos, match.start()):
+            raise ValueError(f"unexpected path data {d[pos : match.start()]!r}")
+        tokens.append(match.group())
+        pos = match.end()
+    if not _SEPARATORS.fullmatch(d, pos):
+        raise ValueError(f"unexpected path data {d[pos:]!r}")
+    return tokens
+
+
 def _vector_angle(ux: float, uy: float, vx: float, vy: float) -> float:
     dot = ux * vx + uy * vy
     mag = math.hypot(ux, uy) * math.hypot(vx, vy)
@@ -93,7 +110,7 @@ class _PathParser:
     """Walks the token stream once; each command letter has one small handler."""
 
     def __init__(self, d: str) -> None:
-        self.tokens = _TOKEN.findall(d)
+        self.tokens = _tokens(d)
         self.i = 0
         self.out: list[Seg] = []
         self.x = self.y = self.sx = self.sy = 0.0
@@ -137,6 +154,8 @@ class _PathParser:
 
     def parse(self) -> list[Seg]:
         cmd = ""
+        if self.tokens and self.tokens[0] not in ("M", "m"):
+            raise ValueError("path data must start with a moveto")
         while self.i < len(self.tokens):
             token = self.tokens[self.i]
             if token.isalpha():
@@ -146,9 +165,10 @@ class _PathParser:
                     self.out.append(("Z", ()))
                     self.x, self.y = self.sx, self.sy
                     self.ctrl, self.last = None, "Z"
+                    cmd = ""  # closepath takes no coordinates: a number after it is an error
                     continue
             elif not cmd:
-                raise ValueError("path data does not start with a command")
+                raise ValueError("coordinates without a command")
             upper = cmd.upper()
             self.handlers[upper](cmd.islower())
             if upper == "M":  # further coordinate pairs after a moveto are implicit linetos
@@ -215,7 +235,11 @@ class _PathParser:
         rx, ry, rotation = self.nums(3)
         flags = (self.flag(), self.flag())
         end = self.point(rel)
-        for cubic in arc_to_cubics((self.x, self.y), (rx, ry), rotation, flags, end):
+        try:
+            cubics = arc_to_cubics((self.x, self.y), (rx, ry), rotation, flags, end)
+        except (ZeroDivisionError, OverflowError) as exc:  # radii too small/large for floats
+            raise ValueError("arc radii are not representable") from exc
+        for cubic in cubics:
             self.out.append(("C", cubic))
         self.x, self.y = end
         self.ctrl = None

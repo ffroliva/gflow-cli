@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import math
 import os
 import re
@@ -63,6 +64,7 @@ _INHERITED = (
     "marker-start",
     "marker-end",
     "marker-mid",
+    "writing-mode",
 )
 _GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"}
 _CJK_FONT_HINTS = re.compile(
@@ -158,7 +160,8 @@ def svg_pptx_result_payload(result: SvgPptxResult) -> dict[str, Any]:
 
 def _parse_svg(path: Path) -> ET.Element:
     try:
-        data = path.read_bytes()
+        with path.open("rb") as handle:  # never read past the limit
+            data = handle.read(_MAX_SVG_BYTES + 1)
     except OSError as exc:
         raise SvgConversionError(detail=f"Cannot read SVG {path}: {exc}", route=_ROUTE) from exc
     if len(data) > _MAX_SVG_BYTES:
@@ -184,13 +187,14 @@ _XML_ENCODING = re.compile(rb"^\s*<\?xml[^>]*encoding\s*=\s*[\"']([A-Za-z0-9._-]
 
 def _refuse_unsafe_xml(path: Path, data: bytes) -> None:
     """Only UTF-8 (or ASCII) without any DTD or entity declaration reaches the parser."""
-    declared = _XML_ENCODING.match(data[:200])
+    declared = _XML_ENCODING.match(data.removeprefix(b"\xef\xbb\xbf")[:1024])
     encoding = declared.group(1).decode().lower() if declared else "utf-8"
-    if (
-        data.startswith((b"\xff\xfe", b"\xfe\xff"))
-        or b"\x00" in data[:4096]
-        or encoding not in ("utf-8", "utf8", "us-ascii", "ascii")
-    ):
+    try:
+        data.decode("utf-8")
+        utf8 = encoding in ("utf-8", "utf8", "us-ascii", "ascii") and b"\x00" not in data
+    except UnicodeDecodeError:
+        utf8 = False
+    if not utf8:
         raise SvgConversionError(
             detail=f"SVG {path} is not UTF-8; only UTF-8 SVG files are converted.", route=_ROUTE
         )
@@ -514,10 +518,7 @@ def _style(element: ET.Element, parent: dict[str, str], ctx: _Ctx) -> dict[str, 
         style.update(ctx.defs.classes.get(f".{cls}", {}))
     style.update(_style_map(element))
     # opacity does not inherit in SVG, but a group's opacity applies to its children.
-    style["_opacity"] = str(
-        _opacity(parent.get("_opacity"))
-        * _opacity(element.get("opacity", _style_map(element).get("opacity")))
-    )
+    style["_opacity"] = str(_opacity(parent.get("_opacity")) * _opacity(style.get("opacity")))
     return style
 
 
@@ -534,6 +535,12 @@ def _fill_xml(
         if grad is None:
             ctx.report.degraded["paint-server"] += 1
             return "<a:noFill/>"
+        if not grad.stops:  # SVG: a gradient without stops paints nothing
+            return "<a:noFill/>"
+        if len(grad.stops) == 1:  # SVG: a single stop paints solid in that stop's color
+            _off, color, stop_alpha = grad.stops[0]
+            alpha_xml = _alpha_xml(alpha * stop_alpha)
+            return f'<a:solidFill><a:srgbClr val="{color}">{alpha_xml}</a:srgbClr></a:solidFill>'
         return _gradient_xml(grad, alpha, shape_bbox)
     color = _color(paint) if paint is not None else "000000"
     if color is None:
@@ -729,6 +736,26 @@ def _image_size(data: bytes) -> tuple[int, int] | None:
         return None
 
 
+def _viewport_matrix(el: ET.Element) -> Matrix:
+    """A nested ``<svg>``'s x/y offset and viewBox scaling (``meet`` alignment honoured)."""
+    x, y = _float(el.get("x")), _float(el.get("y"))
+    box = [_float(v) for v in re.split(r"[\s,]+", (el.get("viewBox") or "").strip()) if v]
+    w, h = _float(el.get("width"), 0.0), _float(el.get("height"), 0.0)
+    if len(box) != 4 or box[2] <= 0 or box[3] <= 0 or w <= 0 or h <= 0:
+        return (1.0, 0.0, 0.0, 1.0, x, y)
+    vx, vy, vw, vh = box
+    sx, sy = w / vw, h / vh
+    par = (el.get("preserveAspectRatio") or "xMidYMid meet").split()
+    if par[0] != "none":
+        s = max(sx, sy) if len(par) > 1 and par[1] == "slice" else min(sx, sy)
+        ax = 0.0 if "xMin" in par[0] else 1.0 if "xMax" in par[0] else 0.5
+        ay = 0.0 if "YMin" in par[0] else 1.0 if "YMax" in par[0] else 0.5
+        x += (w - vw * s) * ax
+        y += (h - vh * s) * ay
+        sx = sy = s
+    return (sx, 0.0, 0.0, sy, x - vx * sx, y - vy * sy)
+
+
 def _place_image(
     el: ET.Element, size: tuple[int, int]
 ) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
@@ -743,17 +770,21 @@ def _place_image(
     no_crop = (0.0, 0.0, 0.0, 0.0)
     if par[0] == "none" or abs(box_ratio - img_ratio) <= 1e-3:
         return (x, y, w, h), no_crop
+    align = par[0]
+    # Share of the slack that goes before the image: Min 0, Mid 1/2, Max 1.
+    ax = 0.0 if "xMin" in align else 1.0 if "xMax" in align else 0.5
+    ay = 0.0 if "YMin" in align else 1.0 if "YMax" in align else 0.5
     if len(par) > 1 and par[1] == "slice":
         if img_ratio > box_ratio:
-            f = (1 - box_ratio / img_ratio) / 2
-            return (x, y, w, h), (f, 0.0, f, 0.0)
-        f = (1 - img_ratio / box_ratio) / 2
-        return (x, y, w, h), (0.0, f, 0.0, f)
-    if img_ratio > box_ratio:  # meet: shrink the box to the image, centered
+            f = 1 - box_ratio / img_ratio
+            return (x, y, w, h), (f * ax, 0.0, f * (1 - ax), 0.0)
+        f = 1 - img_ratio / box_ratio
+        return (x, y, w, h), (0.0, f * ay, 0.0, f * (1 - ay))
+    if img_ratio > box_ratio:  # meet: shrink the box to the image
         nh = w / img_ratio
-        return (x, y + (h - nh) / 2, w, nh), no_crop
+        return (x, y + (h - nh) * ay, w, nh), no_crop
     nw = h * img_ratio
-    return (x + (w - nw) / 2, y, nw, h), no_crop
+    return (x + (w - nw) * ax, y, nw, h), no_crop
 
 
 class _Writer:
@@ -779,20 +810,17 @@ class _Writer:
         if tag in _SKIP_TAGS:
             return
         style = _style(el, parent, self.ctx)
-        if style.get("display") == "none" or style.get("visibility") == "hidden":
+        if style.get("display") == "none":
             return
+        if style.get("visibility") in ("hidden", "collapse") and tag not in ("g", "a", "svg"):
+            return  # a hidden group's children may still set visibility="visible"
         local = _mul(m, _parse_transform(el.get("transform")))
         self._count_lost_effects(el, tag, style, local)
         if tag in ("g", "a"):
             self._group(el, shapes, local, style)
             return
-        if tag == "svg":  # nested viewport: treated as a group without clipping
-            self.walk(
-                el,
-                shapes,
-                _mul(local, (1.0, 0.0, 0.0, 1.0, _float(el.get("x")), _float(el.get("y")))),
-                style,
-            )
+        if tag == "svg":  # nested viewport: positioned and scaled, not clipped
+            self.walk(el, shapes, _mul(local, _viewport_matrix(el)), style)
             return
         if tag in _UNSUPPORTED_TAGS:
             self.ctx.report.degraded[tag] += 1
@@ -836,7 +864,7 @@ class _Writer:
         lost = self.ctx.report.degraded
         if el.get("mask") or style.get("mask"):
             lost["mask"] += 1
-        if el.get("clip-path") and tag != "image":
+        if style.get("clip-path") and tag != "image":
             lost["clip-path"] += 1
         if style.get("filter") and tag not in _SHADOWED_TAGS:
             lost["filter"] += 1
@@ -964,7 +992,8 @@ class _Writer:
         if xs and (max(xs) - min(xs) == 0 or max(ys) - min(ys) == 0):
             style = self._drop_bbox_gradients(style)
         bbox = (width / self.ctx.scale, height / self.ctx.scale)
-        self._paint(shape, style, geom, _IDENTITY, bbox)
+        # The geometry is already transformed; m still scales the stroke width.
+        self._paint(shape, style, geom, m, bbox)
 
     def _drop_bbox_gradients(self, style: dict[str, str]) -> dict[str, str]:
         """A zero-width or zero-height shape cannot use a bounding-box gradient: the SVG
@@ -1049,10 +1078,10 @@ class _Writer:
     # Text ---------------------------------------------------------------------
     def text(self, el: ET.Element, shapes: Any, m: Matrix, style: dict[str, str]) -> None:
         self.ctx.report.text_elements_in += 1
-        lines = _text_lines(el, style, self.ctx)
+        lines, start = _text_lines(el, style, self.ctx)
         if not any(run.text.strip() for line in lines for run in line.runs):
             return
-        _emit_text(el, shapes, m, style, lines, self.ctx)
+        _emit_text(el, shapes, m, style, lines, start, self.ctx)
 
 
 @dataclass
@@ -1065,7 +1094,6 @@ class _Run:
 class _Line:
     runs: list[_Run]
     dy: float = 0.0  # advance from the previous line's baseline (user units)
-    x: float | None = None
 
 
 class _LineBuilder:
@@ -1079,18 +1107,24 @@ class _LineBuilder:
     def __init__(self, el: ET.Element, ctx: _Ctx) -> None:
         self.ctx = ctx
         self.lines: list[_Line] = [_Line(runs=[])]
+        self.x = _float(el.get("x"))
         self.y = _float(el.get("y"))
         self.shift = 0.0  # offset of the pen from the current line's baseline
+        self.start: tuple[float, float] | None = None  # pen where the first visible text sits
 
     def add(self, text: str | None, style: dict[str, str]) -> None:
         if not text:
             return
         collapsed = re.sub(r"\s+", " ", text)
+        if self.start is None and collapsed.strip():
+            self.start = (self.x, self.y)
         if collapsed:
             run_style = {**style, "_shift": str(self.shift)} if self.shift else style
             self.lines[-1].runs.append(_Run(collapsed, run_style))
 
     def move(self, span: ET.Element) -> None:
+        if span.get("x") is not None:
+            self.x = _float(span.get("x"))
         dy = _float(span.get("dy"))
         new_line = span.get("y") is not None or (span.get("x") is not None and dy != 0)
         if not new_line:
@@ -1106,25 +1140,32 @@ class _LineBuilder:
         self.move(child)
         child_style = _style(child, parent, self.ctx)
         self.add(child.text, child_style)
-        for grand in child:  # nested tspans: flatten, keeping their baseline moves
-            if _local(grand.tag) == "tspan":
-                self.span(grand, child_style)
-            self.add(grand.tail, child_style)
+        self.children(child, child_style)
+
+    def children(self, el: ET.Element, style: dict[str, str]) -> None:
+        for child in el:  # nested tspans and links: flatten, keeping their baseline moves
+            tag = _local(child.tag)
+            if tag in ("tspan", "a"):
+                self.span(child, style)
+            elif tag not in ("title", "desc"):  # textPath and the like: text not carried
+                self.ctx.report.degraded[f"text:{tag}"] += 1
+            self.add(child.tail, style)
 
 
-def _text_lines(el: ET.Element, style: dict[str, str], ctx: _Ctx) -> list[_Line]:
+def _text_lines(
+    el: ET.Element, style: dict[str, str], ctx: _Ctx
+) -> tuple[list[_Line], tuple[float, float]]:
+    """Lines of runs, and the position (x, baseline y) of the first visible text."""
     builder = _LineBuilder(el, ctx)
     builder.add(el.text, style)
-    for child in el:
-        if _local(child.tag) == "tspan":
-            builder.span(child, style)
-        builder.add(child.tail, style)
+    builder.children(el, style)
     lines = builder.lines
     for line in lines:
         if line.runs:
             line.runs[0].text = line.runs[0].text.lstrip()
             line.runs[-1].text = line.runs[-1].text.rstrip()
-    return [line for line in lines if any(r.text for r in line.runs)]
+    start = builder.start or (_float(el.get("x")), _float(el.get("y")))
+    return [line for line in lines if any(r.text for r in line.runs)], start
 
 
 def _font_px(style: dict[str, str], default: float = 16.0) -> float:
@@ -1200,9 +1241,15 @@ def _vertical_box(
     return left, top, width, length
 
 
-def _emit_text(
-    el: ET.Element, shapes: Any, m: Matrix, style: dict[str, str], lines: list[_Line], ctx: _Ctx
-) -> None:  # noqa: PLR0915
+def _emit_text(  # noqa: PLR0913, PLR0915
+    el: ET.Element,
+    shapes: Any,
+    m: Matrix,
+    style: dict[str, str],
+    lines: list[_Line],
+    start: tuple[float, float],
+    ctx: _Ctx,
+) -> None:
     from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
     from pptx.util import Emu, Pt
 
@@ -1210,13 +1257,7 @@ def _emit_text(
     advances = [ln.dy for ln in lines[1:] if ln.dy > 0]
     line_pitch = sorted(advances)[len(advances) // 2] if advances else first_size * 1.2
     anchor = style.get("text-anchor", "start")
-    x = _float(el.get("x"))
-    y = _float(el.get("y"))
-    if el.get("x") is None or el.get("y") is None:  # position carried by the first tspan
-        first = next((c for c in el if _local(c.tag) == "tspan"), None)
-        if first is not None:
-            x = _float(first.get("x"), x)
-            y = _float(first.get("y"), y)
+    x, y = start
     vert = _VERTICAL_MODES.get((style.get("writing-mode") or "").strip())
     if vert:
         local_box = _vertical_box(x, y, anchor, lines, first_size, line_pitch, vert)
@@ -1265,6 +1306,8 @@ def _run_color(run: Any, style: dict[str, str], ctx: _Ctx) -> None:
         return
     run.font.color.rgb = RGBColor(int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16))
     alpha = _opacity(style.get("fill-opacity")) * _opacity(style.get("_opacity"))
+    if gid is None and paint is not None:
+        alpha *= _rgba_alpha(paint)
     clr = run._r.get_or_add_rPr().find(f"{{{_A}}}solidFill/{{{_A}}}srgbClr")  # pyright: ignore[reportPrivateUsage]
     if alpha < 0.999 and clr is not None:
         clr.append(parse_xml(f'<a:alpha xmlns:a="{_A}" val="{round(alpha * 100000)}"/>'))
@@ -1335,25 +1378,57 @@ def _iter_svgs(paths: list[Path]) -> Iterator[tuple[Path, ET.Element]]:
         yield path, _parse_svg(path)
 
 
-def _publish(data: bytes, output: Path) -> None:
-    """Write without replacing an existing file, even under a race."""
+_MIN_SLIDE_EMU, _MAX_SLIDE_EMU = 914_400, 51_206_400  # PowerPoint: 1 to 56 inches
+
+
+def _slide_size(vw: float, vh: float) -> tuple[int, int]:
+    """16:9-default width, height from the viewBox, both kept inside PowerPoint's limits."""
+    width, height = float(_SLIDE_WIDTH_EMU), _SLIDE_WIDTH_EMU * vh / vw
+    if height > _MAX_SLIDE_EMU:
+        width, height = width * _MAX_SLIDE_EMU / height, float(_MAX_SLIDE_EMU)
+    if height < _MIN_SLIDE_EMU:
+        width, height = width * _MIN_SLIDE_EMU / height, float(_MIN_SLIDE_EMU)
+    width = min(max(width, _MIN_SLIDE_EMU), _MAX_SLIDE_EMU)
+    height = min(max(height, _MIN_SLIDE_EMU), _MAX_SLIDE_EMU)
+    return round(width), round(height)
+
+
+def _publish(data: bytes, output: Path) -> list[str]:
+    """Write without replacing an existing file, even under a race; returns warnings."""
     output.parent.mkdir(parents=True, exist_ok=True)
     temp = output.with_name(f".{output.name}.{secrets.token_hex(4)}.tmp")
-    temp.write_bytes(data)
+    try:
+        temp.write_bytes(data)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
+        raise SvgConversionError(detail=f"Cannot write {temp}: {exc}", route=_ROUTE) from exc
     try:
         os.link(temp, output)
     except FileExistsError as exc:
-        temp.unlink(missing_ok=True)
-        raise SvgConversionError(detail=f"Output already exists: {output}", route=_ROUTE) from exc
-    except OSError:
-        if output.exists():
+        with contextlib.suppress(OSError):
             temp.unlink(missing_ok=True)
+        raise SvgConversionError(detail=f"Output already exists: {output}", route=_ROUTE) from exc
+    except OSError:  # no hard links here: claim the name exclusively, then write it
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
+        try:
+            with output.open("xb") as handle:
+                handle.write(data)
+        except FileExistsError as exc:
             raise SvgConversionError(
                 detail=f"Output already exists: {output}", route=_ROUTE
-            ) from None
-        os.replace(temp, output)
-        return
-    temp.unlink(missing_ok=True)
+            ) from exc
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                output.unlink(missing_ok=True)
+            raise SvgConversionError(detail=f"Cannot write {output}: {exc}", route=_ROUTE) from exc
+        return []
+    try:  # the deck is published; a leftover temporary name is only a warning
+        temp.unlink(missing_ok=True)
+    except OSError as exc:
+        return [f"Deck written, but the temporary file {temp} could not be removed: {exc}"]
+    return []
 
 
 def convert_svgs_to_pptx(svgs: list[Path], output: Path) -> SvgPptxResult:
@@ -1382,7 +1457,7 @@ def convert_svgs_to_pptx(svgs: list[Path], output: Path) -> SvgPptxResult:
     for path, root in _iter_svgs(svgs):
         vx, vy, vw, vh = _view_box(root)
         if slide_h is None:
-            slide_h = round(slide_w * vh / vw)
+            slide_w, slide_h = _slide_size(vw, vh)
             deck.slide_width, deck.slide_height = Emu(slide_w), Emu(slide_h)
         scale = min(slide_w / vw, slide_h / vh)
         off_x = (slide_w - vw * scale) / 2 - vx * scale
@@ -1400,11 +1475,11 @@ def convert_svgs_to_pptx(svgs: list[Path], output: Path) -> SvgPptxResult:
             ids={el.get("id", ""): el for el in root.iter() if el.get("id")},
         )
         slide = deck.slides.add_slide(blank)
-        _Writer(ctx).walk(root, slide.shapes, _IDENTITY, {"_opacity": "1"})
+        _Writer(ctx).walk(root, slide.shapes, _IDENTITY, _style(root, {"_opacity": "1"}, ctx))
         report.slides += 1
     buffer = BytesIO()
     deck.save(buffer)
     data = buffer.getvalue()
-    _publish(data, output)
+    report.warnings.extend(_publish(data, output))
     report.bytes = len(data)
     return report

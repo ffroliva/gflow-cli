@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
@@ -67,7 +68,7 @@ def pptx(
             json_output.emit(svg_pptx_result_payload(result))
             return
         console.print(
-            f"[bold green]Deck:[/bold green] {safe_path_text(result.output_file)}  "
+            f"[bold green]Deck:[/bold green] {escape(safe_path_text(result.output_file))}  "
             f"[dim]Slides:[/dim] {result.slides}  [dim]Text boxes:[/dim] {result.text_boxes}  "
             f"[dim]Shapes:[/dim] {result.shapes}  [dim]Pictures:[/dim] {result.pictures}"
         )
@@ -77,7 +78,7 @@ def pptx(
         if result.skipped_images:
             console.print(f"[yellow]Skipped images:[/yellow] {len(result.skipped_images)}")
         for warning in result.warnings:
-            console.print(f"[yellow]Warning:[/yellow] {warning}")
+            console.print(f"[yellow]Warning:[/yellow] {escape(warning)}")
 
     run_with_handlers(
         _run,

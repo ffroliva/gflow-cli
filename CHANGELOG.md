@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface
   set, shapes and paths become native and custom geometry with gradients, strokes and drop
   shadows, raster layers become cropped pictures, and named `<g>` become groups. Effects a deck
-  cannot express are counted under `degraded` rather than dropped. Inputs are untrusted: only
+  cannot express are counted under `degraded` rather than dropped (text on a `textPath` among
+  them: its words are not carried). Inputs are untrusted: only
   UTF-8 is read, DTDs and entities are refused and images load only from the SVG's folder or `data:` URIs. Needs
   the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
   `charged: no`).

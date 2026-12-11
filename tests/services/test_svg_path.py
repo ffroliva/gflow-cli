@@ -59,8 +59,18 @@ def test_half_arc_splits_into_two_segments_and_degenerate_arc_is_a_line() -> Non
 def test_malformed_path_raises_value_error() -> None:
     with pytest.raises(ValueError, match="truncated"):
         parse_path("M0 0 L10")
-    with pytest.raises(ValueError, match="start with a command"):
+    with pytest.raises(ValueError, match="start with a moveto"):
         parse_path("10 10")
+    with pytest.raises(ValueError, match="start with a moveto"):
+        parse_path("L10 10")
+    with pytest.raises(ValueError, match="unexpected path data"):
+        parse_path("M0 0 L10x 10")
+    with pytest.raises(ValueError, match="without a command"):
+        parse_path("M0 0 L1 1 Z 5 5")
+    with pytest.raises(ValueError, match="not representable"):
+        parse_path("M0 0 A1e-200 1 0 0 1 10 0")
+    assert parse_path("") == []
+    assert parse_path("M0 0 L1 1 Z M5 5 L6 6")[-1] == ("L", (6.0, 6.0))
 
 
 def test_points_list() -> None:
