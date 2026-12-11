@@ -711,7 +711,8 @@ def test_marker_none_zero_size_viewports_hidden_links_and_unpainted_text(tmp_pat
         '<svg width="0" height="50" viewBox="0 0 10 10"><rect id="gone" width="10" height="10"/>'
         "</svg>"
         '<text x="10" y="200" font-size="20">Shown<a display="none">Hidden</a> tail</text>'
-        '<text x="10" y="300" font-size="20" fill="none">Ghost</text>',
+        '<text x="10" y="300" font-size="20" fill="none">Ghost</text>'
+        '<text x="10" y="400" font-size="20" fill="currentColor">Seen</text>',
     )
     out = tmp_path / "deck.pptx"
 
@@ -719,8 +720,21 @@ def test_marker_none_zero_size_viewports_hidden_links_and_unpainted_text(tmp_pat
 
     shapes = list(Presentation(str(out)).slides[0].shapes)
     assert "gone" not in [s.name for s in shapes]
-    shown, ghost = [s for s in shapes if s.has_text_frame and s.text_frame.text]
+    shown, ghost, seen = [s for s in shapes if s.has_text_frame and s.text_frame.text]
     assert shown.text_frame.text == "Shown tail"
     rpr = ghost.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
     assert rpr.find(f"{_A}noFill") is not None
+    unread = seen.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert unread is None or unread.find(f"{_A}noFill") is None  # unreadable paint stays visible
     assert result.degraded == {}
+
+
+def test_transparent_text_fill_is_an_explicit_no_fill(tmp_path: Path) -> None:
+    svg = _svg(tmp_path / "s.svg", '<text x="10" y="40" fill="transparent">Ghost</text>')
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    box = next(iter(Presentation(str(out)).slides[0].shapes))
+    rpr = box.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert rpr.find(f"{_A}noFill") is not None

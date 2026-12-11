@@ -1316,8 +1316,10 @@ def _run_color(run: Any, style: dict[str, str], ctx: _Ctx) -> None:
         grad = ctx.defs.gradients.get(gid)
         color = grad.stops[0][1] if grad else "000000"
         ctx.report.degraded["text-gradient"] += 1
-    if not color:  # fill="none" / transparent: an explicit no-fill, or the theme color shows
+    if (paint or "").strip() in ("none", "transparent"):  # explicit no-fill, not theme color
         run.font.fill.background()
+        return
+    if not color:  # a paint this converter cannot read: leave the run visible (theme color)
         return
     run.font.color.rgb = RGBColor(int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16))
     alpha = _opacity(style.get("fill-opacity")) * _opacity(style.get("_opacity"))
