@@ -587,11 +587,14 @@ def _marker_end_xml(ctx: _Ctx, style: dict[str, str], prop: str, tag: str) -> st
     marker = ctx.ids.get(ref) if ref else None
     if marker is None or _local(marker.tag) != "marker":
         return ""
-    drawn = [
-        el for el in marker.iter() if _local(el.tag) in ("path", "polygon", "polyline", "line")
-    ]
+    if _float(marker.get("markerWidth"), 3.0) <= 0 or _float(marker.get("markerHeight"), 3.0) <= 0:
+        return ""  # SVG: a zero-sized marker viewport renders nothing
+    # Marker content inherits from the marker, not from the line that references it.
+    marker_style = _style(marker, {"_opacity": "1"}, ctx)
     filled = any(
-        (el.get("fill") or "").strip() not in ("none",) and _local(el.tag) != "line" for el in drawn
+        (_style(el, marker_style, ctx).get("fill") or "").strip() != "none"
+        for el in marker.iter()
+        if _local(el.tag) in ("path", "polygon", "polyline", "circle", "ellipse", "rect")
     )
     size = _float(marker.get("markerWidth"), 3.0)
     width = "sm" if size <= 3 else "med" if size <= 6 else "lg"
@@ -602,6 +605,8 @@ def _marker_end_xml(ctx: _Ctx, style: dict[str, str], prop: str, tag: str) -> st
 def _line_xml(ctx: _Ctx, style: dict[str, str], scale: float) -> str:
     stroke = style.get("stroke")
     if stroke is None or stroke.strip() == "none":
+        if any(style.get(f"marker-{prop}") for prop in ("start", "mid", "end")):
+            ctx.report.degraded["marker"] += 1  # a line end needs a visible line
         return "<a:ln><a:noFill/></a:ln>"
     width_emu = max(1, round(_float(style.get("stroke-width"), 1.0) * scale * ctx.scale))
     alpha = _opacity(style.get("stroke-opacity")) * _opacity(style.get("_opacity"))

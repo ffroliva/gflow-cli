@@ -442,21 +442,25 @@ def test_marker_end_becomes_a_line_end_arrowhead(tmp_path: Path) -> None:
         '<defs><marker id="head" markerWidth="12" markerHeight="12" orient="auto">'
         '<path d="M0 0 L10 5 L0 10 z" fill="#333"/></marker>'
         '<marker id="open" markerWidth="4" orient="auto">'
-        '<path d="M0 0 L5 5 L0 10" fill="none" stroke="#333"/></marker></defs>'
+        '<path d="M0 0 L5 5 L0 10" style="fill:none;stroke:#333"/></marker>'
+        '<marker id="empty" markerWidth="0"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>'
         '<line x1="10" y1="50" x2="200" y2="50" stroke="#333" stroke-width="3"'
         ' marker-end="url(#head)"/>'
-        '<path d="M10 90 L200 90" stroke="#333" marker-start="url(#open)"/>',
+        '<path d="M10 90 L200 90" stroke="#333" marker-start="url(#open)"/>'
+        '<line x1="10" y1="120" x2="200" y2="120" stroke="#333" marker-end="url(#empty)"/>'
+        '<line x1="10" y1="150" x2="200" y2="150" stroke="none" marker-end="url(#head)"/>',
     )
     out = tmp_path / "deck.pptx"
 
     result = convert_svgs_to_pptx([svg], out)
 
-    first, second = list(Presentation(str(out)).slides[0].shapes)
+    first, second, empty, _unstroked = list(Presentation(str(out)).slides[0].shapes)
     tail = first._element.spPr.find(f"{_A}ln/{_A}tailEnd")
     assert (tail.get("type"), tail.get("w")) == ("triangle", "lg")
     head = second._element.spPr.find(f"{_A}ln/{_A}headEnd")
     assert (head.get("type"), head.get("w")) == ("arrow", "med")
-    assert result.degraded == {}
+    assert empty._element.spPr.find(f"{_A}ln/{_A}tailEnd") is None
+    assert result.degraded == {"marker": 1}
 
 
 def _fill_alpha(shape: object) -> str | None:
