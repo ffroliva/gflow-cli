@@ -4463,6 +4463,86 @@ async def test_a_drift_after_the_submit_click_still_reports_maybe_charged() -> N
     assert info.value.charged == "maybe"
 
 
+@pytest.mark.parametrize("stray_submit", [False, True], ids=["no_submit", "stray_submit"])
+async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stray_submit: bool,
+) -> None:
+    """#1968 repro: Playwright TimeoutError inside SubmitWatch + nothing_submitted(sent=watch)."""
+    import json as json_mod
+
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+    from gflow_cli.api.transports.migrated_composer import run_images
+    from gflow_cli.errors import is_marked_uncharged
+    from gflow_cli.mcp import openai_errors, tools
+    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+
+    page = _image_page()
+
+    async def _timeout_select_model(self: Any, target_page: Any, _pane: Any, _model: Any) -> None:
+        if stray_submit:
+            target_page._fire_request(_batch_url("ogiZ0b"))
+            await asyncio.sleep(0)
+        raise PlaywrightTimeoutError("Locator.click: Timeout 4000ms exceeded")
+
+    monkeypatch.setattr(SettingsPaneMixin, "_select_image_model", _timeout_select_model)
+
+    with pytest.raises(PlaywrightTimeoutError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    exc = info.value
+    expected_charged = "maybe" if stray_submit else "no"
+    assert is_marked_uncharged(exc) is (not stray_submit)
+
+    # CLI --json boundary (run in a worker thread so asyncio.run inside run_with_handlers
+    # does not collide with pytest-asyncio's active loop).
+    import structlog.testing
+
+    def _run_cli_boundary() -> int | str | None:
+        async def _reraise() -> None:
+            raise exc
+
+        try:
+            run_with_handlers(_reraise, cli_command="image t2i", as_json=True)
+        except SystemExit as exit_exc:
+            return exit_exc.code
+        return None
+
+    capsys.readouterr()
+    with structlog.testing.capture_logs():
+        exit_code = await asyncio.to_thread(_run_cli_boundary)
+    assert exit_code == 1
+    cli_err = json_mod.loads(capsys.readouterr().out)["error"]
+    assert cli_err["class"] == "UnexpectedError"
+    assert cli_err["charged"] == expected_charged
+    assert cli_err["next_action"] == "none"
+    assert cli_err["retryable"] is False
+
+    # MCP boundary
+    mcp_err = tools._masked_unexpected_dict(exc)  # pyright: ignore[reportPrivateUsage]
+    assert mcp_err["charged"] == expected_charged
+    assert mcp_err["next_action"] == "none"
+    assert mcp_err["retryable"] is False
+
+    # Worker boundary
+    worker_err = _error_payload_for(exc)
+    assert worker_err["charged"] == expected_charged
+    assert worker_err["next_action"] == "none"
+    assert worker_err["retryable"] is False
+
+    # OpenAI HTTP boundary
+    resp = openai_errors.tool_failure({"status": "error", "task_id": "t-1968", "error": mcp_err})
+    http_err = json_mod.loads(bytes(resp.body))["error"]
+    assert http_err["charged"] == expected_charged
+    assert http_err["next_action"] == "none"
+    assert http_err["retryable"] is False
+
+
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(
     tmp_path: Path,
 ) -> None:

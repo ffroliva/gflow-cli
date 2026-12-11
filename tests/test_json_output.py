@@ -312,3 +312,16 @@ class TestErrorPayload:
         # Non-debug fields stay identical to the default shape.
         assert payload["error"]["class"] == "UnexpectedError"
         assert payload["error"]["exit_code"] == 1
+
+    def test_unexpected_payload_respects_charged_override_1968(self) -> None:
+        default_err = json_output.unexpected_payload()["error"]
+        assert default_err["charged"] == "maybe"
+        assert default_err["next_action"] == "none"
+        assert default_err["retryable"] is False
+        assert default_err["exit_code"] == 1
+
+        uncharged_err = json_output.unexpected_payload(charged="no")["error"]
+        assert uncharged_err["charged"] == "no"
+        assert uncharged_err["next_action"] == "none"
+        assert uncharged_err["retryable"] is False
+        assert uncharged_err["exit_code"] == 1

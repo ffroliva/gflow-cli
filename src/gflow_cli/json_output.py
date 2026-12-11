@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult
-    from gflow_cli.errors import NextAction
+    from gflow_cli.errors import Charged, NextAction
     from gflow_cli.services.doctor import DoctorReport
 
 
@@ -139,6 +139,7 @@ def unexpected_payload(
     *,
     incident_ref: Any = None,
     warnings: list[dict[str, str]] | None = None,
+    charged: Charged = "maybe",
 ) -> dict[str, Any]:
     """Privacy-safe payload for a non-:class:`GFlowError`, by default.
 
@@ -149,18 +150,19 @@ def unexpected_payload(
     code 1. ``incident_ref`` (an ``IncidentRef``, when capture staged a bundle
     for the unexpected exception) surfaces the local bundle path — without it
     the evidence would be written and never found. ``warnings`` (#1820) are the
-    command's result warnings, e.g. a project title Flow did not keep.
+    command's result warnings, e.g. a project title Flow did not keep. ``charged``
+    defaults to ``"maybe"`` and is ``"no"`` when a pre-submit or free-read region
+    proved nothing was submitted (#1968); ``next_action`` stays ``"none"`` and
+    ``retryable`` stays ``False``.
     """
     error: dict[str, Any] = {
         "class": "UnexpectedError",
         "title": "Unexpected error",
         "exit_code": 1,
         "exit_code_legacy": 1,
-        "retryable": False,
-        # #1201: an unclassified failure proves nothing about billing.
-        "charged": "maybe",
-        "next_action": "none",
         "docs": cli_docs_pointer("https://gflow-cli.dev/errors/unknown"),
+        # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
+        **outcome_members(charged, "none"),
     }
     if debug is not None:
         error["detail"] = str(debug)

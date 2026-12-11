@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -888,6 +889,151 @@ def test_free_read_leaves_a_non_gflow_error_alone_1810() -> None:
 
     with pytest.raises(ValueError, match="plain"), free_read():
         raise ValueError("plain")
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: ValueError("bad value"),
+        lambda: RuntimeError("boom"),
+        lambda: __import__("playwright.async_api", fromlist=["TimeoutError"]).TimeoutError(
+            "Locator.click: Timeout 4000ms exceeded"
+        ),
+    ],
+    ids=["value_error", "runtime_error", "playwright_timeout"],
+)
+def test_nothing_submitted_marks_untyped_exception_uncharged_1968(
+    exc_factory: Callable[[], Exception],
+) -> None:
+    from gflow_cli.errors import is_marked_uncharged, nothing_submitted
+
+    for sent in (None, lambda: False):
+        exc = exc_factory()
+        with pytest.raises(type(exc)) as info, nothing_submitted(sent=sent):
+            raise exc
+        assert info.value is exc
+        assert is_marked_uncharged(info.value) is True
+
+
+def test_nothing_submitted_withholds_untyped_mark_when_sent_1968() -> None:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import is_marked_uncharged, nothing_submitted
+
+    exc = PlaywrightTimeoutError("Timeout after stray submit")
+    with pytest.raises(PlaywrightTimeoutError) as info, nothing_submitted(sent=lambda: True):
+        raise exc
+    assert is_marked_uncharged(info.value) is False
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: ValueError("plain"),
+        lambda: RuntimeError("boom"),
+        lambda: __import__("playwright.async_api", fromlist=["TimeoutError"]).TimeoutError(
+            "read timed out"
+        ),
+    ],
+    ids=["value_error", "runtime_error", "playwright_timeout"],
+)
+def test_free_read_marks_untyped_exception_uncharged_1968(
+    exc_factory: Callable[[], Exception],
+) -> None:
+    from gflow_cli.errors import free_read, is_marked_uncharged
+
+    exc = exc_factory()
+    with pytest.raises(type(exc)) as info, free_read():
+        raise exc
+    assert info.value is exc
+    assert is_marked_uncharged(info.value) is True
+
+
+def test_mark_uncharged_ignores_base_exceptions_slotted_types_and_mocks_1968() -> None:
+    import asyncio
+    from unittest.mock import MagicMock
+
+    from gflow_cli.errors import (
+        clear_uncharged,
+        free_read,
+        is_marked_uncharged,
+        mark_uncharged,
+        nothing_submitted,
+    )
+
+    class _ImmutableError(Exception):
+        def __setattr__(self, name: str, value: object) -> None:
+            raise AttributeError(f"cannot set {name}")
+
+        def __delattr__(self, name: str) -> None:
+            raise AttributeError(f"cannot delete {name}")
+
+    for base_exc in (KeyboardInterrupt(), SystemExit(1), asyncio.CancelledError()):
+        with pytest.raises(type(base_exc)) as info, nothing_submitted():
+            raise base_exc
+        assert is_marked_uncharged(info.value) is False
+
+        with pytest.raises(type(base_exc)) as info, free_read():
+            raise base_exc
+        assert is_marked_uncharged(info.value) is False
+
+        clear_uncharged(base_exc)
+
+    for guard in (nothing_submitted, free_read):
+        immutable = _ImmutableError("immutable")
+        with pytest.raises(_ImmutableError) as info, guard():
+            raise immutable
+        assert info.value is immutable
+        assert is_marked_uncharged(info.value) is False
+
+    # Guard against MagicMock's truthy getattr.
+    assert is_marked_uncharged(MagicMock()) is False
+    # Calling mark_uncharged / clear_uncharged on a GFlowError leaves it untouched.
+    typed = WireFormatError(detail="x")
+    mark_uncharged(typed)
+    clear_uncharged(typed)
+    assert is_marked_uncharged(typed) is False
+
+    # clear_uncharged also tolerates immutable exceptions that appear marked.
+    class _ReadOnlyMarkedError(Exception):
+        _gflow_uncharged = True
+
+        def __delattr__(self, name: str) -> None:
+            raise AttributeError(f"cannot delete {name}")
+
+    clear_uncharged(_ReadOnlyMarkedError("ro"))
+
+
+def test_mark_prior_work_billed_clears_uncharged_on_untyped_exception_1968() -> None:
+    from gflow_cli.api.credit_cap import mark_prior_work_billed
+    from gflow_cli.errors import is_marked_uncharged, nothing_submitted
+
+    with pytest.raises(RuntimeError) as info, nothing_submitted():
+        raise RuntimeError("scene 2 pre-submit boom")
+    assert is_marked_uncharged(info.value) is True
+
+    mark_prior_work_billed(info.value, False)
+    assert is_marked_uncharged(info.value) is True
+
+    mark_prior_work_billed(info.value, True)
+    assert is_marked_uncharged(info.value) is False
+
+
+def test_movie_run_is_partial_clears_uncharged_when_earlier_media_billed_1968() -> None:
+    from types import SimpleNamespace
+
+    from gflow_cli.errors import is_marked_uncharged, nothing_submitted
+    from gflow_cli.services.movie_run import _is_partial  # pyright: ignore[reportPrivateUsage]
+
+    with pytest.raises(RuntimeError) as info, nothing_submitted():
+        raise RuntimeError("scene 1 pre-submit boom")
+    assert is_marked_uncharged(info.value) is True
+
+    manifest = SimpleNamespace(scenes=[object(), object()])
+    with pytest.raises(RuntimeError) as reraised:
+        _is_partial([], manifest, [info.value], ["billed-media-1"])  # type: ignore[arg-type]
+    assert reraised.value is info.value
+    assert is_marked_uncharged(reraised.value) is False
 
 
 def test_batch_partial_error_keeps_free_image_partials_uncharged() -> None:

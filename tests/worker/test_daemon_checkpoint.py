@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -79,3 +80,79 @@ def test_submit_refused_checkpoint_resets_to_claimed(store: DataStore, tmp_path:
         assert cp_after_refusal["may_have_spent"] is False
     finally:
         worker.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scenario", "expected_status", "expected_charged", "expected_action"),
+    [
+        ("presubmit", "failed", "no", "none"),
+        ("sent_true", "failed", "maybe", "none"),
+        ("after_submit_checkpoint", "indeterminate", "maybe", "reconcile"),
+    ],
+)
+async def test_worker_untyped_exception_charged_and_checkpoint_precedence_1968(
+    store: DataStore,
+    tmp_path: Path,
+    scenario: str,
+    expected_status: str,
+    expected_charged: str,
+    expected_action: str,
+) -> None:
+    """#1968: worker records charged='no' for pre-submit untyped errors, fail-closed post-submit."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import nothing_submitted
+    from gflow_cli.mcp.tools import task_payload
+
+    db_path = tmp_path / "gflow_test.db"
+    repo = QueueRepository(store)
+    task = repo.enqueue_task(
+        f"task-1968-{scenario}",
+        "profile",
+        "t2i",
+        {"prompt": "test prompt", "project_id": "proj-1"},
+    )
+    claimed = repo.claim_task(task.task_id, claimant="worker:profile:123")
+    assert claimed is not None
+
+    async def _generate_image(*_args: Any, on_checkpoint: Any = None, **_kwargs: Any) -> Any:
+        if scenario == "presubmit":
+            with nothing_submitted():
+                raise PlaywrightTimeoutError("pre-submit click timeout")
+        if scenario == "sent_true":
+            with nothing_submitted(sent=lambda: True):
+                raise PlaywrightTimeoutError("stray submit timeout")
+        if on_checkpoint is not None:
+            on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+        with nothing_submitted():
+            raise PlaywrightTimeoutError("later pre-submit boom after prior spend")
+
+    fake_client = MagicMock()
+    fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+    fake_client.__aexit__ = AsyncMock(return_value=False)
+    fake_client.generate_image = AsyncMock(side_effect=_generate_image)
+
+    worker = FlowWorker("profile", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
+            await worker.process_task(claimed)
+    finally:
+        worker.close()
+
+    updated = repo.get_task(task.task_id)
+    assert updated is not None
+    assert updated.status == expected_status
+    assert updated.error is not None
+    assert updated.error["charged"] == expected_charged
+    assert updated.error["next_action"] == expected_action
+    assert updated.error["retryable"] is False
+
+    # MCP task_payload surfaces the exact same outcome.
+    mcp_res = task_payload("profile", task.task_id, db_path)
+    assert mcp_res["status"] == "failed"
+    assert mcp_res["error"]["charged"] == expected_charged
+    assert mcp_res["error"]["next_action"] == expected_action
+    assert mcp_res["error"]["retryable"] is False

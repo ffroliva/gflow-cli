@@ -940,9 +940,11 @@ def _is_partial(
         return False
     if not delivered and errors:
         error = errors[0]
-        if run_media_ids and isinstance(error, GFlowError):
-            error.completed_media_ids = list(run_media_ids)
-            mark_prior_work_billed(error, True)
+        if run_media_ids:
+            if isinstance(error, GFlowError):
+                error.completed_media_ids = list(run_media_ids)
+            if isinstance(error, Exception):
+                mark_prior_work_billed(error, True)
         raise error
     return True
 

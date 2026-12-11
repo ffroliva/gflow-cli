@@ -38,6 +38,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
     classify_content_safety,
+    is_marked_uncharged,
 )
 from gflow_cli.profile_lease import ProfileLease
 from gflow_cli.redaction import redact_sensitive_text
@@ -697,7 +698,9 @@ class FlowSession:
             or (getattr(e, "retryable", None) is False and getattr(e, "charged", "no") != "no")
         )
         if _is_target_closed(e) and not has_submit_evidence:
-            wrapped = BrowserSessionClosedError()
+            wrapped = BrowserSessionClosedError(
+                charged="no" if is_marked_uncharged(e) else None,
+            )
             await self._capture_incident(wrapped, phase=phase)
             raise wrapped from e
         await self._capture_incident(e, phase=phase)

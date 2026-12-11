@@ -42,6 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Untyped exceptions raised inside `nothing_submitted` or `free_read` regions now report
+  `charged: "no"` across CLI `--json`, MCP, worker, and OpenAI-compatible HTTP envelopes
+  ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)).** Raw non-`GFlowError`
+  exceptions (such as a Playwright `TimeoutError` or `TargetClosedError`) escaping a pre-submit
+  or free-read guard previously dropped the region's uncharged proof and reported
+  `charged: "maybe"`. They now stamp the exception instance (withheld whenever a submit request
+  was observed or prior work in the command already billed), report `charged: "no"` while
+  keeping `next_action: "none"`, `retryable: false`, and exit 1, and preserve `charged: "no"`
+  when a pre-submit closed target is wrapped as `BrowserSessionClosedError`.
+
 - **Images read from a flow.google.com status reply keep their real dimensions** ([#1973](https://github.com/ffroliva/gflow-cli/issues/1973), [#1974](https://github.com/ffroliva/gflow-cli/pull/1974)). A record that carries several signed URLs for one image no longer reports 0x0 or logs `migrated.image_status_url_without_ids`, and a reply that lists several records keeps each image's own ids and size.
 
 ## [0.117.0] — 2026-12-10

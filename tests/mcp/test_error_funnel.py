@@ -79,3 +79,103 @@ async def test_list_projects_gflow_error_reaches_the_funnel(mcp_server: Any, tmp
     assert result["status"] == "error"
     assert result["error"]["title"] == DataStoreError.title
     assert "retryable" in result["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("region", ["nothing_submitted", "free_read", "sent_true", "unmarked"])
+async def test_guarded_untyped_exception_charged_propagation_1968(
+    mcp_server: Any, region: str
+) -> None:
+    """#1968: @_guarded reports charged='no' when marked by nothing_submitted / free_read."""
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import free_read, nothing_submitted
+
+    def _boom() -> Any:
+        if region == "nothing_submitted":
+            with nothing_submitted():
+                raise PlaywrightTimeoutError(CANARY)
+        if region == "free_read":
+            with free_read():
+                raise PlaywrightTimeoutError(CANARY)
+        if region == "sent_true":
+            with nothing_submitted(sent=lambda: True):
+                raise PlaywrightTimeoutError(CANARY)
+        raise PlaywrightTimeoutError(CANARY)
+
+    tool = mcp_server._tool_manager._tools["gflow_list_tools"]
+    with patch("gflow_cli.tools.registry.iter_tools", side_effect=_boom):
+        result = await tool.fn()
+    expected_charged = "no" if region in ("nothing_submitted", "free_read") else "maybe"
+    assert result["status"] == "error"
+    assert CANARY not in json.dumps(result)
+    assert result["error"]["charged"] == expected_charged
+    assert result["error"]["next_action"] == "none"
+    assert result["error"]["retryable"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marked", [True, False], ids=["presubmit", "unmarked"])
+async def test_run_generation_task_untyped_exception_charged_1968(
+    tmp_path: Any, marked: bool
+) -> None:
+    """#1968: _run_generation_task catch-all carries charged='no' for pre-submit untyped errors."""
+    from gflow_cli.errors import nothing_submitted
+    from gflow_cli.mcp import tools
+
+    async def _fail_exec(*_args: Any, **_kwargs: Any) -> None:
+        if marked:
+            with nothing_submitted():
+                raise RuntimeError("pre-submit boom")
+        raise RuntimeError("unmarked boom")
+
+    fake_settings = MagicMock(
+        resolved_db_path=lambda: tmp_path / "gflow.db",
+        profile_subdir=lambda name: tmp_path / f"profile_{name}",
+    )
+    with (
+        patch.object(tools, "get_settings", return_value=fake_settings),
+        patch.object(tools, "_execute_claimed", side_effect=_fail_exec),
+    ):
+        result = await tools._run_generation_task(  # pyright: ignore[reportPrivateUsage]
+            profile="default",
+            task_type="t2i",
+            payload={"prompt": "a blue cup"},
+            wait=True,
+        )
+    assert result["status"] == "error"
+    assert result["error"]["charged"] == ("no" if marked else "maybe")
+    assert result["error"]["next_action"] == "none"
+    assert result["error"]["retryable"] is False
+
+
+@pytest.mark.parametrize("marked", [True, False], ids=["presubmit", "unmarked"])
+def test_openai_tool_failure_forwards_uncharged_from_mcp_and_worker_1968(marked: bool) -> None:
+    """#1968: OpenAI HTTP error translator forwards charged='no' from MCP & worker envelopes."""
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import nothing_submitted
+    from gflow_cli.mcp import openai_errors, tools
+    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        if marked:
+            with nothing_submitted():
+                raise PlaywrightTimeoutError("timeout")
+        raise PlaywrightTimeoutError("timeout")
+    except PlaywrightTimeoutError as exc:
+        caught = exc
+
+    expected_charged = "no" if marked else "maybe"
+    for envelope in (
+        {"status": "error", "task_id": "t-1", "error": tools._masked_unexpected_dict(caught)},  # pyright: ignore[reportPrivateUsage]
+        {"status": "failed", "task_id": "t-2", "error": _error_payload_for(caught)},
+    ):
+        resp = openai_errors.tool_failure(envelope)
+        assert resp.status_code == 500
+        assert resp.headers.get("x-should-retry") == "false"
+        body = json.loads(bytes(resp.body))["error"]
+        assert body["charged"] == expected_charged
+        assert body["next_action"] == "none"
+        assert body["retryable"] is False
+        assert body["gflow_type"] == "https://gflow-cli.dev/errors/unknown"
