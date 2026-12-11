@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import structlog
 
-from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT
+from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, mark_possibly_billed
 from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
     BATCHEXECUTE_GLOB,
@@ -127,6 +127,8 @@ class _MultiStatusWatch:
     def _sync_settled_event(self) -> None:
         if self.all_settled:
             self.all_settled_event.set()
+        else:
+            self.all_settled_event.clear()
 
     def register(
         self, records: Sequence[GenerationRecord], *, from_listing: bool = False
@@ -342,13 +344,14 @@ async def _finish_multi_submitted(
 class _MultiObserver:
     """Network listener & route guard state for multi-clip submit observation."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         *,
         expected_count: int,
         project_id: str | None,
         submit_rpcs: tuple[str, ...],
         request_check: Callable[[str, str], GFlowError | None] | None,
+        entry_counter: Callable[[str, str], int] | None,
         adopt_ids: tuple[str, ...],
         on_started: VideoStartedCallback | None,
     ) -> None:
@@ -357,6 +360,7 @@ class _MultiObserver:
         self.project_id = project_id
         self.submit_rpcs = submit_rpcs
         self.request_check = request_check
+        self.entry_counter = entry_counter
         self.adopt_ids = adopt_ids
         self.on_started = on_started
         self.submitted: asyncio.Future[list[GenerationRecord]] = self.loop.create_future()
@@ -369,6 +373,7 @@ class _MultiObserver:
         self.seen_submit_rpcs: set[str] = set()
         self.watch = _MultiStatusWatch(self.loop)
         self.lost: dict[str, str] = {}
+        self._forwarded_entries = 0
 
     def on_request(self, request: Any) -> None:
         url = str(getattr(request, "url", ""))
@@ -449,6 +454,13 @@ class _MultiObserver:
         self.watch.note_unreadable(rpcid)
         if sub is None or self.submitted.done():
             return
+        if self.watch.ordered:
+            log.warning(
+                "migrated.video_submit_sibling_reply_lost",
+                rpc=sub,
+                acknowledged=len(self.watch.ordered),
+            )
+            return
         if self.adopt_ids:
             self.lost["rpc"] = sub
             log.warning(
@@ -478,16 +490,31 @@ class _MultiObserver:
                         self.submitted.set_exception(exc)
                     return
                 await self._accept_records(rid, recs)
-            elif (
-                rid in STATUS_RPCS
-                and self.lost
-                and not self.watch.ordered
-                and not self.submitted.done()
-            ):
-                if adopted := self._adopt(rid, payload):
-                    await self._accept_records(rid, adopted)
-            elif rid in STATUS_RPCS and self.watch.by_wf:
-                self.watch.note_frame(rid, payload)
+            elif rid in STATUS_RPCS:
+                if (
+                    self.lost
+                    and not self.submitted.done()
+                    and len(self.watch.ordered) < self.expected_count
+                ):
+                    if adopted := self._adopt(rid, payload):
+                        await self._accept_records(rid, adopted)
+                if self.watch.by_wf:
+                    self.watch.note_frame(rid, payload)
+
+    def _check_entry_budget(
+        self, rpcid: str | None, body: str, submits: Sequence[str]
+    ) -> str | None:
+        if not submits or self.entry_counter is None:
+            return None
+        sub_rpc = rpcid or submits[0]
+        n = self.entry_counter(sub_rpc, body)
+        if self._forwarded_entries + n > self.expected_count:
+            return (
+                f"migrated host: {sub_rpc} submit would send {self._forwarded_entries + n} "
+                f"entries across POSTs for --count {self.expected_count} — refused"
+            )
+        self._forwarded_entries += n
+        return None
 
     async def guard(self, route: Any, request: Any) -> None:
         url = str(getattr(request, "url", ""))
@@ -502,10 +529,11 @@ class _MultiObserver:
         try:
             body = request_body(request)
             submits = _submits_in(url, body, self.submit_rpcs)
+            req_rpc = url_rpcid(url) or body_rpcid(body)
             if await _aborted_by_check(
                 route,
                 self.request_check,
-                url_rpcid(url) or body_rpcid(body),
+                req_rpc,
                 body,
                 self.route_error,
                 on_aborted=refused_here,
@@ -522,6 +550,8 @@ class _MultiObserver:
                 ),
                 default=rpcid,
             )
+            if problem is None:
+                problem = self._check_entry_budget(req_rpc, body, submits)
         except Exception as exc:  # noqa: BLE001
             problem = (
                 f"migrated host: the {rpcid} submit could not be checked ({type(exc).__name__})"
@@ -538,6 +568,52 @@ class _MultiObserver:
         await _abort_refused(route, self.route_error, _aborted_before_send(problem, str(rpcid)))
         log.warning("migrated.submit_refused_before_send", rpc=rpcid)
 
+    async def _await_partial_grace(self, *, closed: asyncio.Future[None], deadline: float) -> None:
+        if not self.partial_seen.done() or self.submitted.done():
+            return
+        grace = min(_PARTIAL_SUBMIT_GRACE_S, max(0.0, deadline - time.monotonic()))
+        if grace > 0:
+            await _wait_for_outcome(
+                {self.submitted, closed},
+                self.route_error,
+                self.submit_left,
+                grace,
+                self.submit_refused,
+            )
+        if self.watch.ordered and not self.submitted.done():
+            self.submitted.set_result([e.initial for e in self.watch.ordered])
+
+    async def _recover_lost_submit(
+        self,
+        composer: SubmitObserveMixin,
+        page: Page,
+        *,
+        closed: asyncio.Future[None],
+        deadline: float,
+    ) -> None:
+        if not self.lost or self.submitted.done() or _refused(self.route_error, self.submit_left):
+            return
+        if self.project_id:
+            read_budget = max(0.0, min(LISTING_READ_BUDGET_S, deadline - time.monotonic()))
+            if read_budget > 0:
+                listing = await composer._read_listing(page, self.project_id, budget_s=read_budget)
+                if listing is not None and not self.submitted.done():
+                    if adopted := self._adopt(LISTING_RPC, listing):
+                        await self._accept_records(LISTING_RPC, adopted, from_listing=True)
+                        if not self.submitted.done():
+                            self.submitted.set_result([e.initial for e in self.watch.ordered])
+        if not self.submitted.done() and not _refused(self.route_error, self.submit_left):
+            remaining = max(0.0, deadline - time.monotonic())
+            if remaining > 0:
+                await _wait_for_outcome(
+                    {self.submitted, self.partial_seen, closed},
+                    self.route_error,
+                    self.submit_left,
+                    remaining,
+                    self.submit_refused,
+                )
+                await self._await_partial_grace(closed=closed, deadline=deadline)
+
     async def await_submit(
         self,
         composer: SubmitObserveMixin,
@@ -545,8 +621,9 @@ class _MultiObserver:
         *,
         closed: asyncio.Future[None],
         poll_timeout_s: float,
+        deadline: float,
     ) -> list[GenerationRecord]:
-        budget = min(SUBMIT_REPLY_BUDGET_S, poll_timeout_s)
+        budget = min(SUBMIT_REPLY_BUDGET_S, max(0.0, deadline - time.monotonic()))
         await _wait_for_outcome(
             {self.submitted, self.partial_seen, closed},
             self.route_error,
@@ -554,30 +631,8 @@ class _MultiObserver:
             budget,
             self.submit_refused,
         )
-        if self.partial_seen.done() and not self.submitted.done():
-            await _wait_for_outcome(
-                {self.submitted, closed},
-                self.route_error,
-                self.submit_left,
-                min(_PARTIAL_SUBMIT_GRACE_S, budget),
-                self.submit_refused,
-            )
-            if self.watch.ordered and not self.submitted.done():
-                self.submitted.set_result([e.initial for e in self.watch.ordered])
-        if (
-            self.lost
-            and not self.submitted.done()
-            and not _refused(self.route_error, self.submit_left)
-            and self.project_id
-        ):
-            listing = await composer._read_listing(
-                page, self.project_id, budget_s=min(LISTING_READ_BUDGET_S, poll_timeout_s)
-            )
-            if listing is not None and not self.submitted.done():
-                if adopted := self._adopt(LISTING_RPC, listing):
-                    await self._accept_records(LISTING_RPC, adopted, from_listing=True)
-                    if not self.submitted.done():
-                        self.submitted.set_result([e.initial for e in self.watch.ordered])
+        await self._await_partial_grace(closed=closed, deadline=deadline)
+        await self._recover_lost_submit(composer, page, closed=closed, deadline=deadline)
         await _raise_if_ended(
             self.route_error, self.verdicts, self.submit_left, closed, (self.submitted,)
         )
@@ -612,6 +667,7 @@ async def submit_and_observe_many(  # noqa: PLR0913
     submit_rpcs: tuple[str, ...],
     submit_selector: str | None = None,
     request_check: Callable[[str, str], GFlowError | None] | None = None,
+    entry_counter: Callable[[str, str], int] | None = None,
     adopt_ids: tuple[str, ...] = (),
 ) -> list[GenerationRecord]:
     """Submit once and observe 1..``expected_count`` concurrent generation records."""
@@ -620,6 +676,7 @@ async def submit_and_observe_many(  # noqa: PLR0913
         project_id=project_id,
         submit_rpcs=submit_rpcs,
         request_check=request_check,
+        entry_counter=entry_counter,
         adopt_ids=adopt_ids,
         on_started=on_started,
     )
@@ -650,7 +707,7 @@ async def submit_and_observe_many(  # noqa: PLR0913
             await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
             log.info("migrated.submit_clicked", expected_count=expected_count)
             records = await obs.await_submit(
-                composer, page, closed=closed, poll_timeout_s=poll_timeout_s
+                composer, page, closed=closed, poll_timeout_s=poll_timeout_s, deadline=deadline
             )
         try:
             finals = await _finish_multi_submitted(
@@ -738,14 +795,15 @@ async def _finish_variant(  # noqa: PLR0913
                 VideoResult(
                     status=VideoStatus(
                         media_id=record.media_id,
-                        status="MEDIA_GENERATION_STATUS_FAILED",
-                        error_message=str(exc),
+                        status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                        error_message=None,
                     ),
                     local_path=None,
                     project_id=project_id,
                     flow_operation_id=record.workflow_id,
                     workflow_id=record.workflow_id,
                     quoted_credits=quoted_credits,
+                    download_error=str(exc),
                 ),
                 exc,
             )
@@ -792,13 +850,18 @@ async def finish_video_results(  # noqa: PLR0913
         results.append(item)
         if dl_exc is not None:
             download_errors.append(dl_exc)
-    if download_errors and not any(r.status.succeeded for r in results):
+    delivered = any(r.status.succeeded and r.download_error is None for r in results)
+    if download_errors and not delivered:
         exc = download_errors[0]
+        completed = [r.media_id for r in records if r.is_done]
         if quoted_credits is not None:
             setattr(exc, "quoted_credits", quoted_credits)  # noqa: B010
-        setattr(  # noqa: B010
-            exc, "completed_media_ids", [r.media_id for r in records if r.is_done]
-        )
+        setattr(exc, "completed_media_ids", completed)  # noqa: B010
+        if completed and isinstance(exc, GFlowError):
+            mark_possibly_billed(exc)
         raise exc
-    primary = next((r for r in results if r.status.succeeded), results[0])
+    primary = next(
+        (r for r in results if r.status.succeeded and r.download_error is None),
+        results[0],
+    )
     return replace(primary, variants=tuple(results))

@@ -293,6 +293,16 @@ def _check_aspect(
     )
 
 
+def edit_request_entry_count(rpcid: str, body: str) -> int:
+    """Count submission entries carried by one ``batchexecute`` POST for *rpcid*."""
+    frames = _decode_rpc_frames(rpcid, body)
+    return sum(
+        len(cast("list[Any]", entries))
+        for frame in frames
+        if isinstance(entries := _at(frame, 0), list)
+    )
+
+
 def _edit_entries(
     body: str, *, route: str, rpc: str, expected_count: int
 ) -> tuple[list[Any], GFlowError | None]:
@@ -885,15 +895,22 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
 ) -> VideoResult:
     workflow_id, reference_ids, quoted_credits = prepared
     started_ids: list[str] = []
+    started_workflow_ids: list[str] = []
 
     def note_started(started: VideoStarted) -> Awaitable[None] | None:
-        started_ids.append(started.media_id)
+        if started.media_id and started.media_id not in started_ids:
+            started_ids.append(started.media_id)
+        if started.workflow_id and started.workflow_id not in started_workflow_ids:
+            started_workflow_ids.append(started.workflow_id)
         if on_checkpoint is not None:
             on_checkpoint(
                 GenerationCheckpoint(
                     phase="remote_started",
-                    operation_id=started.flow_operation_id,
-                    media_ids=(started.media_id,),
+                    operation_id=started_workflow_ids[0]
+                    if started_workflow_ids
+                    else started.flow_operation_id,
+                    media_ids=tuple(started_ids),
+                    workflow_ids=tuple(started_workflow_ids),
                 )
             )
         return on_started(started) if on_started is not None else None
@@ -914,6 +931,8 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     if on_checkpoint is not None:
         # Everything before this point is pre-submit (charged "no"); only the click is next.
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+    records: list[Any] = []
+    record: Any = None
     try:
         if request.count > 1:
             records = await submit_and_observe_many(
@@ -926,33 +945,36 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
                 submit_rpcs=(EDIT_SUBMIT_RPC,),
                 submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
                 request_check=check,
+                entry_counter=edit_request_entry_count,
                 adopt_ids=reference_ids,
             )
-            return await finish_video_results(
-                composer,
+        else:
+            record = await composer.submit_and_observe(
                 page,
-                records,
+                poll_timeout_s=poll_timeout_s,
+                on_started=note_started,
                 project_id=project_id,
-                quoted_credits=quoted_credits,
-                save=save,
-                download=download,
+                submit_rpcs=(EDIT_SUBMIT_RPC,),
+                submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
+                request_check=check,
+                # Not the clip uploaded in this run: its own record names it, so a lost reply
+                # would adopt the source as the edit. The reference ids are run-unique uploads.
+                adopt_ids=reference_ids,
             )
-        record = await composer.submit_and_observe(
-            page,
-            poll_timeout_s=poll_timeout_s,
-            on_started=note_started,
-            project_id=project_id,
-            submit_rpcs=(EDIT_SUBMIT_RPC,),
-            submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
-            request_check=check,
-            # Not the clip uploaded in this run: its own record names it, so a lost reply
-            # would adopt the source as the edit. The reference ids are run-unique uploads.
-            adopt_ids=reference_ids,
-        )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
         raise
 
+    if record is None:
+        return await finish_video_results(
+            composer,
+            page,
+            records,
+            project_id=project_id,
+            quoted_credits=quoted_credits,
+            save=save,
+            download=download,
+        )
     return await finish_video_result(
         composer,
         page,

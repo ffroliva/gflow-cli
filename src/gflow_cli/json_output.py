@@ -336,16 +336,19 @@ def video_result(
 
 def _edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
     st = item.status
-    return {
+    entry: dict[str, Any] = {
         "index": index,
         "media_id": st.media_id,
         "workflow_id": item.workflow_id,
         "generation_status": st.status,
-        "succeeded": st.succeeded,
+        "succeeded": st.succeeded and item.download_error is None,
         "local_path": str(item.local_path) if item.local_path is not None else None,
         "failure_reasons": list(st.failure_reasons),
         "error_message": st.error_message,
     }
+    if item.download_error is not None:
+        entry["download_error"] = item.download_error
+    return entry
 
 
 def edit_video_result(
@@ -375,7 +378,14 @@ def edit_video_result(
     )
     if result.variants:
         items = [_edit_variant_item(i, v) for i, v in enumerate(result.variants, 1)]
-        succ = [v for v in result.variants if v.status.succeeded]
+        succ = [v for v in result.variants if v.status.succeeded and v.download_error is None]
+        if not succ:
+            payload["status"] = "fail"
+            payload["succeeded"] = False
+            payload.update(
+                charged="yes" if any(v.status.succeeded for v in result.variants) else "maybe",
+                next_action="reconcile",
+            )
         payload.update(
             {
                 "requested_count": request.count,

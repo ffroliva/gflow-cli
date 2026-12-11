@@ -584,10 +584,10 @@ class EditVideoRequest:
     model: VideoModel = EDIT_DEFAULT_MODEL
     aspect: Aspect | None = None
     resolution: str | None = None
-    count: int = 1
     max_credits: int | None = None
     original_prompt: str | None = None
     tool: AppliedTool | None = None
+    count: int = 1
 
     def __post_init__(self) -> None:
         if not self.prompt.strip():
@@ -599,7 +599,7 @@ class EditVideoRequest:
         if self.source_media_id is not None and not is_media_uuid(self.source_media_id):
             msg = f"source_media_id {self.source_media_id!r} is not a valid Flow media UUID"
             raise ValueError(msg)
-        if isinstance(self.count, bool) or not (1 <= self.count <= 4):
+        if type(self.count) is not int or not (1 <= self.count <= 4):
             msg = f"count must be 1-4, got {self.count}"
             raise ValueError(msg)
         if self.max_credits is not None and (
@@ -691,6 +691,8 @@ class VideoResult:
     sent_request: GenerateVideoRequest | None = None
     #: Individual outcomes in submission order when ``count > 1`` (empty for single-clip runs).
     variants: tuple[VideoResult, ...] = ()
+    #: Download or relocation error when Flow completed the clip but delivery failed locally.
+    download_error: str | None = None
 
     @property
     def route(self) -> str:

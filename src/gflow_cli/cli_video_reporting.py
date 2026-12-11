@@ -80,13 +80,14 @@ def _relocate_and_record_completed_video(
     output_file: Path | None,
     on_error: Callable[[DataStoreError, VideoResult], None],
     cloud_info_fn: Callable[[Path], Any] | None = None,
+    output_root: Path | None = None,
 ) -> VideoResult:
     """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
     from gflow_cli.paths import relocate_video_variants
     from gflow_cli.storage import cloud_info_from_path
 
     resolve_cloud = cloud_info_fn or cloud_info_from_path
-    relocated: VideoResult = relocate_video_variants(result, output_file)
+    relocated: VideoResult = relocate_video_variants(result, output_file, output_root=output_root)
     for item in relocated.variants or (relocated,):
         _record_one_video(
             recorder,
@@ -100,7 +101,13 @@ def _relocate_and_record_completed_video(
     return relocated
 
 
+def _is_variant_delivered(item: VideoResult) -> bool:
+    return item.status.succeeded and item.download_error is None
+
+
 def _variant_reason(item: VideoResult) -> str:
+    if item.download_error is not None:
+        return f"download failed: {item.download_error}"
     st = item.status
     return ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
 
@@ -121,7 +128,7 @@ def _emit_multi_table(
         raise SystemExit(1)
     console.print(f"[bold green]Saved {len(succeeded)}/{len(variants)} clip(s):[/bold green]")
     for idx, item in enumerate(variants, 1):
-        if item.status.succeeded:
+        if _is_variant_delivered(item):
             saved = (
                 safe_path_text(item.local_path)
                 if isinstance(item.local_path, Path)
@@ -146,7 +153,7 @@ def _emit_multi_video_result(  # noqa: PLR0913
     warnings: list[dict[str, str]] | None = None,
 ) -> None:
     variants = result.variants
-    succeeded = [item for item in variants if item.status.succeeded]
+    succeeded = [item for item in variants if _is_variant_delivered(item)]
     if output_format == OutputFormat.ID.value:
         print_result_warnings(Console(stderr=True), warnings or [])
         if not succeeded:
