@@ -689,6 +689,7 @@ class FlowWorker:
                         built_requests=built_requests,
                         pre_submit_warnings=pre_submit_warnings,
                         save_pre_submit_warnings=_save_pre_submit_warnings,
+                        save_checkpoint=save_checkpoint,
                         use_created_project=_use_created_project,
                     ),
                     "movie": self._run_movie_task,
@@ -1058,6 +1059,7 @@ class FlowWorker:
         built_requests: list[Any],
         pre_submit_warnings: list[dict[str, str]],
         save_pre_submit_warnings: Callable[[], None],
+        save_checkpoint: Callable[..., None],
         use_created_project: Callable[[ProjectInfo], str],
     ) -> str:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
@@ -1136,9 +1138,10 @@ class FlowWorker:
             request=req,
             result=result,
             output_file_val=task.payload.get("output_file"),
+            save_checkpoint=save_checkpoint,
         )
 
-    def _finish_edit_task(
+    def _finish_edit_task(  # noqa: PLR0913
         self,
         *,
         recorder: OperationRecorder,
@@ -1146,6 +1149,7 @@ class FlowWorker:
         request: EditVideoRequest,
         result: VideoResult,
         output_file_val: str | None,
+        save_checkpoint: Callable[..., None],
     ) -> str:
         from gflow_cli.cli_video_reporting import (  # noqa: PLC0415
             _relocate_and_record_completed_video,
@@ -1166,4 +1170,18 @@ class FlowWorker:
         )
         flow_media_id = relocated.status.media_id
         raise_if_video_failed(relocated, flow_media_id)
+        if relocated.variants:
+            save_checkpoint(
+                "completed",
+                may_have_spent=True,
+                media_ids=tuple(v.status.media_id for v in relocated.variants if v.status.media_id),
+                workflow_ids=tuple(
+                    dict.fromkeys(v.workflow_id for v in relocated.variants if v.workflow_id)
+                ),
+                missing_media_ids=tuple(
+                    v.status.media_id
+                    for v in relocated.variants
+                    if v.status.media_id and (not v.status.succeeded or v.local_path is None)
+                ),
+            )
         return flow_media_id

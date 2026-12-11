@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 import click
 import structlog
@@ -253,6 +253,32 @@ def adapt_tools(
             msg = f"Item {index} in 'tools' is invalid: {reason}"
             return _invalid_tools(msg, rule="schema")
     return tuple(specs)
+
+
+def _checkpoint_media_ids(cp: dict[str, Any]) -> list[str]:
+    if cp.get("catalog_operation_id") is not None:
+        return []
+    raw_ids = cp.get("media_ids")
+    if not isinstance(raw_ids, list):
+        return []
+    str_ids = [mid for mid in cast("list[object]", raw_ids) if isinstance(mid, str)]
+    return str_ids if len(str_ids) > 1 else []
+
+
+def task_output_assets(
+    repo: Any, profile: str, flow_media_id: str, task_type: str, cp: dict[str, Any]
+) -> list[AssetLookup]:
+    """Resolve completed task assets in submission order, honoring multi-id checkpoints."""
+    catalog_op_id = cp.get("catalog_operation_id")
+    return list(
+        repo.get_task_output_assets(
+            profile,
+            flow_media_id,
+            operation_id=catalog_op_id if isinstance(catalog_op_id, str) else None,
+            media_ids=_checkpoint_media_ids(cp) or None,
+            mode=task_type,
+        )
+    )
 
 
 def _invalid_tools(detail: str, *, rule: str) -> dict[str, Any]:
