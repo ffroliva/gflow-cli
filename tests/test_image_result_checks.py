@@ -309,6 +309,10 @@ def test_mcp_generate_image_reports_the_checks(
     ("aspect", "size", "warned"),
     [
         (Aspect.LANDSCAPE, (1376, 768), False),  # 0.8 % off 16:9: known Flow size
+        (Aspect.SQUARE, (1050, 1000), False),  # exact +5 % boundary: within tolerance
+        (Aspect.SQUARE, (950, 1000), False),  # exact -5 % boundary: within tolerance
+        (Aspect.SQUARE, (1051, 1000), True),  # 5.1 % off 1:1: just over tolerance
+        (Aspect.SQUARE, (949, 1000), True),  # -5.1 % off 1:1: just over tolerance
         (Aspect.PORTRAIT_FOUR_FIVE, (896, 1152), False),  # 2.8 % off 4:5: within 5 %
         (Aspect.PORTRAIT_FOUR_FIVE, (896, 1200), True),  # 3:4 for a 4:5 request (~6.7 % off)
         (Aspect.PORTRAIT_THREE_FOUR, (1080, 1350), True),  # 4:5 for a 3:4 request (~6.7 % off)

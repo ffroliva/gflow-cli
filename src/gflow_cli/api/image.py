@@ -140,7 +140,7 @@ def exit_if_partial(images: Sequence[GeneratedImage], saved_paths: Sequence[Path
 TINY_IMAGE_BYTES = 8 * 1024
 #: #1534: Flow's sizes are near, not exact, ratios (1376x768 for 16:9 is 0.8 % off); the
 #: closest supported ratios (4:5 vs 3:4, 5:4 vs 4:3) are 6.25 % apart, so 5 % catches one.
-_ASPECT_TOLERANCE = 0.05
+_ASPECT_TOLERANCE_PCT = 5
 
 
 def saved_images_warnings(
@@ -217,7 +217,7 @@ def _image_warnings(data: bytes, want: str | None, refs: set[str]) -> list[dict[
     if want is not None and (size := image_dimensions(data)) is not None:
         w, h = size if jpeg_exif_orientation(data) < 5 else size[::-1]  # displayed size
         a, b = (int(x) for x in want.split(":"))
-        if abs(w * b / (h * a) - 1) > _ASPECT_TOLERANCE:
+        if abs(w * b - h * a) * 100 > h * a * _ASPECT_TOLERANCE_PCT:
             found.append({"type": "aspect_mismatch", "requested": want, "width": w, "height": h})
     if refs and hashlib.sha256(data).hexdigest() in refs:
         found.append({"type": "echoed_reference"})
