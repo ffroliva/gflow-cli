@@ -677,3 +677,50 @@ def test_utf8_with_a_bom_still_converts(tmp_path: Path) -> None:
 
     box = next(iter(Presentation(str(out)).slides[0].shapes))
     assert box.text_frame.text == "café 中文"
+
+
+def test_root_effects_are_counted_and_a_hidden_root_leaves_a_blank_slide(tmp_path: Path) -> None:
+    blurred = tmp_path / "blur.svg"
+    blurred.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" filter="url(#b)">'
+        '<defs><filter id="b"><feGaussianBlur stdDeviation="4"/></filter></defs>'
+        '<rect width="10" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    hidden = tmp_path / "hidden.svg"
+    hidden.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" display="none">'
+        '<rect width="10" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([blurred, hidden], out)
+
+    first, second = Presentation(str(out)).slides
+    assert result.degraded == {"filter": 1}
+    assert len(first.shapes) == 1
+    assert len(second.shapes) == 0
+
+
+def test_marker_none_zero_size_viewports_hidden_links_and_unpainted_text(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<line x1="0" y1="10" x2="100" y2="10" stroke="none" marker-end="none"'
+        ' marker-mid="none"/>'
+        '<svg width="0" height="50" viewBox="0 0 10 10"><rect id="gone" width="10" height="10"/>'
+        "</svg>"
+        '<text x="10" y="200" font-size="20">Shown<a display="none">Hidden</a> tail</text>'
+        '<text x="10" y="300" font-size="20" fill="none">Ghost</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    shapes = list(Presentation(str(out)).slides[0].shapes)
+    assert "gone" not in [s.name for s in shapes]
+    shown, ghost = [s for s in shapes if s.has_text_frame and s.text_frame.text]
+    assert shown.text_frame.text == "Shown tail"
+    rpr = ghost.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
+    assert rpr.find(f"{_A}noFill") is not None
+    assert result.degraded == {}

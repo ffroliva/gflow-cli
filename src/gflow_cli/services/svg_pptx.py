@@ -607,7 +607,7 @@ def _marker_end_xml(ctx: _Ctx, style: dict[str, str], prop: str, tag: str) -> st
 def _line_xml(ctx: _Ctx, style: dict[str, str], scale: float) -> str:
     stroke = style.get("stroke")
     if stroke is None or stroke.strip() == "none":
-        if any(style.get(f"marker-{prop}") for prop in ("start", "mid", "end")):
+        if any(_url_id(style.get(f"marker-{prop}")) for prop in ("start", "mid", "end")):
             ctx.report.degraded["marker"] += 1  # a line end needs a visible line
         return "<a:ln><a:noFill/></a:ln>"
     width_emu = max(1, round(_float(style.get("stroke-width"), 1.0) * scale * ctx.scale))
@@ -618,7 +618,7 @@ def _line_xml(ctx: _Ctx, style: dict[str, str], scale: float) -> str:
         dash = '<a:prstDash val="dash"/>'
     cap = {"round": "rnd", "square": "sq"}.get(style.get("stroke-linecap", ""), "flat")
     join = "<a:round/>" if style.get("stroke-linejoin") == "round" else ""
-    if style.get("marker-mid"):
+    if _url_id(style.get("marker-mid")):  # "none" is no marker, not a lost one
         ctx.report.degraded["marker-mid"] += 1
     ends = _marker_end_xml(ctx, style, "start", "headEnd") + _marker_end_xml(
         ctx, style, "end", "tailEnd"
@@ -822,11 +822,14 @@ class _Writer:
         if style.get("visibility") in ("hidden", "collapse") and tag not in ("g", "a", "svg"):
             return  # a hidden group's children may still set visibility="visible"
         local = _mul(m, _parse_transform(el.get("transform")))
-        self._count_lost_effects(el, tag, style, local)
+        self.count_lost_effects(el, tag, style, local)
         if tag in ("g", "a"):
             self._group(el, shapes, local, style)
             return
         if tag == "svg":  # nested viewport: positioned and scaled, not clipped
+            sized = [el.get(k) for k in ("width", "height") if el.get(k) is not None]
+            if any(_float(v) <= 0 for v in sized):  # SVG: an explicit zero size renders nothing
+                return
             self.walk(el, shapes, _mul(local, _viewport_matrix(el)), style)
             return
         if tag in _UNSUPPORTED_TAGS:
@@ -864,7 +867,7 @@ class _Writer:
             return
         self.ctx.report.groups += 1
 
-    def _count_lost_effects(
+    def count_lost_effects(
         self, el: ET.Element, tag: str, style: dict[str, str], m: Matrix
     ) -> None:
         """Effects this element carries that the deck will not show, counted, never silent."""
@@ -1154,7 +1157,9 @@ class _LineBuilder:
     def children(self, el: ET.Element, style: dict[str, str]) -> None:
         for child in el:  # nested tspans and links: flatten, keeping their baseline moves
             tag = _local(child.tag)
-            if tag in ("tspan", "a"):
+            if tag in ("tspan", "a") and _style(child, style, self.ctx).get("display") == "none":
+                pass  # the hidden span and its children are skipped; its tail still follows
+            elif tag in ("tspan", "a"):
                 self.span(child, style)
             elif tag not in ("title", "desc"):  # textPath and the like: text not carried
                 self.ctx.report.degraded[f"text:{tag}"] += 1
@@ -1311,7 +1316,8 @@ def _run_color(run: Any, style: dict[str, str], ctx: _Ctx) -> None:
         grad = ctx.defs.gradients.get(gid)
         color = grad.stops[0][1] if grad else "000000"
         ctx.report.degraded["text-gradient"] += 1
-    if color is None:
+    if not color:  # fill="none" / transparent: an explicit no-fill, or the theme color shows
+        run.font.fill.background()
         return
     run.font.color.rgb = RGBColor(int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16))
     alpha = _opacity(style.get("fill-opacity")) * _opacity(style.get("_opacity"))
@@ -1484,7 +1490,11 @@ def convert_svgs_to_pptx(svgs: list[Path], output: Path) -> SvgPptxResult:
             ids={el.get("id", ""): el for el in root.iter() if el.get("id")},
         )
         slide = deck.slides.add_slide(blank)
-        _Writer(ctx).walk(root, slide.shapes, _IDENTITY, _style(root, {"_opacity": "1"}, ctx))
+        root_style = _style(root, {"_opacity": "1"}, ctx)
+        writer = _Writer(ctx)
+        writer.count_lost_effects(root, "svg", root_style, _IDENTITY)
+        if root_style.get("display") != "none":  # a hidden root leaves a blank slide
+            writer.walk(root, slide.shapes, _IDENTITY, root_style)
         report.slides += 1
     buffer = BytesIO()
     deck.save(buffer)
