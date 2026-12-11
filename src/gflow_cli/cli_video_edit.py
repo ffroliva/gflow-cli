@@ -29,7 +29,10 @@ from gflow_cli._cli_helpers import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports._common import migrated_route
 from gflow_cli.api.transports.migrated_extend import require_migrated_host
-from gflow_cli.api.transports.migrated_video_edit import validate_edit_inputs
+from gflow_cli.api.transports.migrated_video_edit import (
+    refuse_count_on_existing_clip,
+    validate_edit_inputs,
+)
 from gflow_cli.api.video import (
     EDIT_DEFAULT_MODEL,
     MAX_EDIT_REFERENCE_IMAGES,
@@ -47,7 +50,8 @@ from gflow_cli.cli_video_reporting import (
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
-from gflow_cli.errors import ConfigurationError, DataStoreError
+from gflow_cli.errors import ConfigurationError, DataStoreError, FlowHostMigratedError
+from gflow_cli.paths import validate_numbered_output_files
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
 console = Console()
@@ -83,13 +87,16 @@ async def _edit_and_report(
     quiet_output = is_json or output_format == OutputFormat.ID.value
     if output_file is not None:
         refuse_cloud_storage_for_local_file(settings.storage_uri, "--out-file")
+        if request.count > 1:
+            validate_numbered_output_files(output_file, request.count)
     # Before any project: a refused host or input leaves no empty project behind.
     require_migrated_host(
         migrated_route(None, settings.flow_host, prefer_migrated=True), feature="video edit"
     )
     await validate_edit_inputs(request)
     if not quiet_output:
-        console.print("[dim]Editing video — this takes ~2 minutes…[/dim]")
+        count_note = f" (x{request.count})" if request.count > 1 else ""
+        console.print(f"[dim]Editing video{count_note} — this takes ~2 minutes…[/dim]")
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
     title_warnings: list[dict[str, str]] = []  # #1804
@@ -191,6 +198,14 @@ async def _edit_and_report(
     type=click.Choice(["360p", "720p"], case_sensitive=False),
     help="Output resolution ('360p' or '720p'; 360p requires a local video file).",
 )
+@click.option(
+    "--count",
+    "-n",
+    default=1,
+    show_default=True,
+    type=click.IntRange(1, 4),
+    help="Number of edited clip variants to generate in one submit (1-4; local video files only).",
+)
 @click.option("--profile", default=None, help="Profile name (overrides default).")
 @click.option(
     "--max-credits",
@@ -225,13 +240,14 @@ async def _edit_and_report(
 )
 @out_file_option(help="Explicit output file path for the edited video.")
 @output_format_option(has_out_file=True)
-def edit(
+def edit(  # noqa: PLR0913
     source: str,
     prompt: str,
     refs: tuple[Path, ...],
     model: str,
     aspect: str | None,
     resolution: str | None,
+    count: int,
     profile: str | None,
     max_credits: int | None,
     tool_specs: tuple[str, ...],
@@ -251,8 +267,13 @@ def edit(
     if not prompt.strip():
         raise click.BadParameter("PROMPT must not be empty.", param_hint="PROMPT")
     source_video, source_media_id = _classify_source(source)
-    profile_name = _resolve_profile(profile)
     is_json = as_json or output_format == OutputFormat.JSON.value
+    try:
+        refuse_count_on_existing_clip(source_media_id, count)
+    except FlowHostMigratedError as exc:
+        refuse_unported_extend(exc, is_json, output_format, cli_command="video edit")
+        return
+    profile_name = _resolve_profile(profile)
     try:
         # The MCP twin's resolution: --project, the catalog, then GFLOW_CLI_PROJECT.
         project_id = resolve_extend_project(
@@ -279,6 +300,7 @@ def edit(
         model=VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL,
         aspect=Aspect.from_cli(aspect) if aspect is not None else None,
         resolution=resolution.lower() if resolution is not None else None,
+        count=count,
         max_credits=effective_max,
         original_prompt=original_prompt,
         tool=applied_tool,

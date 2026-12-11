@@ -22,13 +22,13 @@ _MP4_BYTES = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
 _PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
 
-def test_video_edit_help_lists_options_and_no_count() -> None:
+def test_video_edit_help_lists_options_including_count() -> None:
     res = CliRunner().invoke(main, ["video", "edit", "--help"])
     assert res.exit_code == 0, res.output
     assert "--ref" in res.output
     assert "--max-credits" in res.output
     assert "--resolution" in res.output
-    assert "--count" not in res.output
+    assert "--count" in res.output
 
 
 def test_video_edit_rejects_more_than_five_refs(tmp_path: Path) -> None:
@@ -284,3 +284,181 @@ def test_a_video_clip_in_r2v_ref_is_a_usage_error_naming_video_edit(
     assert res.exit_code == 2, res.output
     assert 'gflow video edit <clip> "<prompt>" --ref <image>' in res.output
     assert client.created == []
+
+
+@pytest.mark.parametrize("bad_count", ["0", "5"])
+def test_video_edit_rejects_count_outside_one_to_four(tmp_path: Path, bad_count: str) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    res = CliRunner().invoke(main, ["video", "edit", str(clip), "glow", "--count", bad_count])
+    assert res.exit_code == 2, res.output
+
+
+def _make_partial_result(
+    tmp_path: Path, project_id: str, *, all_failed: bool = False
+) -> VideoResult:
+    variants: list[VideoResult] = []
+    for idx in range(1, 5):
+        mid = f"{idx}" * 8 + "-2222-2222-2222-222222222222"
+        wf = f"{idx}" * 8 + "-3333-3333-3333-333333333333"
+        succeeded = not all_failed and idx in (2, 4)
+        local_p: Path | None = None
+        if succeeded:
+            local_p = tmp_path / f"dl_{idx}.mp4"
+            local_p.write_bytes(_MP4_BYTES)
+        variants.append(
+            VideoResult(
+                status=VideoStatus(
+                    media_id=mid,
+                    status=(
+                        "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+                        if succeeded
+                        else "MEDIA_GENERATION_STATUS_FAILED"
+                    ),
+                    error_message=None if succeeded else f"variant {idx} failed",
+                ),
+                local_path=local_p,
+                project_id=project_id,
+                workflow_id=wf,
+                quoted_credits=20,
+            )
+        )
+    primary = next((v for v in variants if v.status.succeeded), variants[0])
+    return VideoResult(
+        status=primary.status,
+        local_path=primary.local_path,
+        project_id=primary.project_id,
+        workflow_id=primary.workflow_id,
+        quoted_credits=20,
+        variants=tuple(variants),
+    )
+
+
+def _invoke_multi_edit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    extra_args: list[str],
+    all_failed: bool = False,
+) -> tuple[Any, dict[str, Any]]:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    captured: dict[str, Any] = {}
+
+    class _FakeClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _FakeClient:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **kwargs: Any) -> VideoResult:
+            captured.update(kwargs)
+            return _make_partial_result(tmp_path, kwargs["project_id"], all_failed=all_failed)
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "gflow.db"))
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+    try:
+        with (
+            patch("gflow_cli.cli_video_edit._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_video_edit._make_provider_dir", return_value=tmp_path),
+            patch("gflow_cli.cli_video_edit.resolve_extend_project", return_value=_PID),
+            patch("gflow_cli.cli_video_edit.FlowApiClient", _FakeClient),
+        ):
+            res = CliRunner().invoke(
+                main,
+                ["video", "edit", str(clip), "glow", "--count", "4", *extra_args],
+            )
+        return res, captured
+    finally:
+        reset_settings()
+
+
+def test_video_edit_count_partial_failure_succeeds_and_numbers_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dest = tmp_path / "dest.mp4"
+    res, captured = _invoke_multi_edit(
+        tmp_path, monkeypatch, extra_args=["--out-file", str(dest), "--json"]
+    )
+    assert res.exit_code == 0, res.output
+    assert captured["req"].count == 4
+    payload = json.loads(res.stdout)
+    assert payload["request"]["count"] == 4
+    assert payload["requested_count"] == 4
+    assert payload["succeeded_count"] == 2
+    assert payload["failed_count"] == 2
+    dest_2 = tmp_path / "dest_2.mp4"
+    dest_4 = tmp_path / "dest_4.mp4"
+    assert dest_2.is_file()
+    assert dest_4.is_file()
+    assert not (tmp_path / "dest_1.mp4").exists()
+    assert not (tmp_path / "dest_3.mp4").exists()
+    assert payload["local_paths"] == [str(dest_2), str(dest_4)]
+    assert len(payload["media_ids"]) == 2
+    assert len(payload["results"]) == 4
+    assert [r["index"] for r in payload["results"]] == [1, 2, 3, 4]
+    assert [r["succeeded"] for r in payload["results"]] == [False, True, False, True]
+
+
+def test_video_edit_count_all_failed_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    res, _ = _invoke_multi_edit(tmp_path, monkeypatch, extra_args=["--json"], all_failed=True)
+    assert res.exit_code == 1, res.output
+    payload = json.loads(res.stdout)
+    assert payload["status"] == "fail"
+    assert payload["succeeded_count"] == 0
+    assert payload["failed_count"] == 4
+
+
+def test_video_edit_count_format_id_emits_succeeded_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    res, _ = _invoke_multi_edit(tmp_path, monkeypatch, extra_args=["--output", "id"])
+    assert res.exit_code == 0, res.output
+    lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    assert lines == [
+        "22222222-2222-2222-2222-222222222222",
+        "44444444-2222-2222-2222-222222222222",
+    ]
+
+
+def test_video_edit_count_on_uncatalogued_uuid_refuses_before_project_lookup(
+    tmp_path: Path, client: type[_RecordingClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "gflow.db"))
+    monkeypatch.delenv("GFLOW_CLI_PROJECT", raising=False)
+    reset_settings()
+    try:
+        res = CliRunner().invoke(
+            main,
+            ["video", "edit", _MID, "glow", "-n", "2", "--json"],
+        )
+        assert res.exit_code == 36, res.output
+        payload = json.loads(res.stdout)
+        assert payload["error"]["charged"] == "no"
+        assert client.created == []
+    finally:
+        reset_settings()
+
+
+def test_video_edit_count_refuses_directory_at_numbered_destination_pre_submit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "dest_2.mp4").mkdir()
+    res, captured = _invoke_multi_edit(
+        tmp_path, monkeypatch, extra_args=["--out-file", str(tmp_path / "dest.mp4"), "--json"]
+    )
+    assert res.exit_code == 11, res.output
+    assert captured == {}
+    payload = json.loads(res.stdout)
+    assert payload["error"]["charged"] == "no"
+    assert "directory" in payload["error"]["detail"]

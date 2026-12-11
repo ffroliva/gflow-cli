@@ -52,7 +52,7 @@ from gflow_cli.api.video import Tier as VideoTier
 from gflow_cli.api.video_extend import MigratedExtendRequest
 from gflow_cli.config import UiMode
 from gflow_cli.data.redaction import redact_error_detail
-from gflow_cli.errors import QueueSchemaError
+from gflow_cli.errors import QueueSchemaError, outcome_members
 from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
@@ -353,8 +353,31 @@ def task_warnings(task: QueueTask) -> dict[str, Any]:
     return {"warnings": warnings} if warnings else {}
 
 
+def _video_edit_task_partial(task: QueueTask) -> dict[str, Any]:
+    """Partial-result members for a completed multi-variant ``video edit`` task."""
+    checkpoint: object = task.checkpoint
+    requested: object = task.payload.get("count", 1)
+    if not isinstance(checkpoint, dict) or type(requested) is not int:
+        return {}
+    cp = cast("dict[str, object]", checkpoint)
+    media_ids, raw_missing = cp.get("media_ids"), cp.get("missing_media_ids", [])
+    if not isinstance(media_ids, list) or not media_ids or not isinstance(raw_missing, list):
+        return {}
+    missing_ids = [str(m) for m in cast("list[object]", raw_missing)]
+    returned = max(0, len(cast("list[object]", media_ids)) - len(missing_ids))
+    if not missing_ids and returned >= requested:
+        return {}
+    return {
+        "partial": True,
+        "requested": requested,
+        "returned": returned,
+        "missing_media_ids": missing_ids,
+        **outcome_members("yes", "reconcile"),
+    }
+
+
 def task_partial(task: QueueTask) -> dict[str, Any]:
-    """#1477: the partial-result members of a completed image task, else ``{}``.
+    """#1477: the partial-result members of a completed multi-output task, else ``{}``.
 
     Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
     ``tasks/get`` say the same thing. A movie task's members are its run's result (#1459).
@@ -365,6 +388,8 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
         return {"status": "completed"} | movie_task_reply(
             task.payload, finished=True, task_id=task.task_id
         )
+    if task.task_type in _VIDEO_EDIT_TASK_TYPES:
+        return _video_edit_task_partial(task)
     checkpoint: object = task.checkpoint
     requested: object = task.payload.get("count", 1)
     # isinstance: a hand-edited row; the reply must still go out
@@ -610,6 +635,7 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
     raw_max_credits = _optional_int(payload, "max_credits")
     if raw_max_credits is not None and raw_max_credits < 0:
         raise ValueError(_BAD_MAX_CREDITS)
+    raw_count = _optional_int(payload, "count")
     raw_refs = payload.get("reference_images", [])
     if not isinstance(raw_refs, list) or not all(
         isinstance(p, str) for p in cast("list[Any]", raw_refs)
@@ -624,5 +650,6 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
         model=VideoModel.from_cli(model_val) or EDIT_DEFAULT_MODEL,
         aspect=VideoAspect.from_cli(aspect_val) if aspect_val else None,
         resolution=_optional_str(payload, "resolution"),
+        count=raw_count if raw_count is not None else 1,
         max_credits=raw_max_credits,
     )

@@ -54,6 +54,7 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.display_names import NameRuleError
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
+    ConfigurationError,
     DataIntegrityError,
     DataStoreError,
     FlowApiError,
@@ -63,7 +64,12 @@ from gflow_cli.errors import (
 )
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
-from gflow_cli.paths import extend_output_path, image_output_path, numbered_path
+from gflow_cli.paths import (
+    extend_output_path,
+    image_output_path,
+    numbered_path,
+    validate_numbered_output_files,
+)
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import cloud_info_from_path
 from gflow_cli.worker import codec
@@ -184,6 +190,94 @@ def _relocate_video_output_file(result: VideoResult, output_file_val: str | None
             shutil.move(result.local_path, output_file)
             return replace(result, local_path=output_file)
     return result
+
+
+def _finalize_multi_edit_checkpoint(
+    relocated: VideoResult,
+    flow_media_id: str | None,
+    record_failed_ids: set[str],
+    save_checkpoint: Callable[..., None],
+) -> None:
+    delivered = [v for v in relocated.variants if v.status.succeeded and v.download_error is None]
+    if not delivered:
+        dl_err = next((v.download_error for v in relocated.variants if v.download_error), None)
+        if dl_err is not None:
+            exc = ConfigurationError(
+                detail=f"Video edit delivery failed after Flow completed generation: {dl_err}",
+                charged="yes",
+                next_action="reconcile",
+            )
+            exc.completed_media_ids = [
+                v.status.media_id
+                for v in relocated.variants
+                if v.status.succeeded and v.status.media_id
+            ]
+            raise exc
+        raise_if_video_failed(relocated, flow_media_id)
+        return
+    save_checkpoint(
+        "completed",
+        may_have_spent=True,
+        media_ids=tuple(v.status.media_id for v in relocated.variants if v.status.media_id),
+        workflow_ids=tuple(
+            dict.fromkeys(v.workflow_id for v in relocated.variants if v.workflow_id)
+        ),
+        missing_media_ids=tuple(
+            v.status.media_id
+            for v in relocated.variants
+            if v.status.media_id
+            and (
+                not v.status.succeeded
+                or v.download_error is not None
+                or v.local_path is None
+                or v.status.media_id in record_failed_ids
+            )
+        ),
+    )
+
+
+def _finish_edit_result(  # noqa: PLR0913
+    *,
+    profile_name: str,
+    recorder: OperationRecorder,
+    profile_dir: Path,
+    request: EditVideoRequest,
+    result: VideoResult,
+    output_file_val: str | None,
+    save_checkpoint: Callable[..., None],
+    output_root: Path | None = None,
+) -> str:
+    from gflow_cli.cli_video_reporting import (  # noqa: PLC0415
+        _relocate_and_record_completed_video,
+    )
+
+    record_failed_ids: set[str] = set()
+
+    def on_record_error(exc: DataStoreError, item: VideoResult) -> None:
+        logger.warning("Failed to record completed video edit", exc_info=exc)
+        if item.status.media_id:
+            record_failed_ids.add(item.status.media_id)
+
+    output_file = Path(output_file_val) if output_file_val else None
+    relocated = _relocate_and_record_completed_video(
+        recorder,
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        request=request,
+        result=result,
+        output_file=output_file,
+        on_error=on_record_error,
+        cloud_info_fn=cloud_info_from_path,
+        output_root=output_root,
+    )
+    flow_media_id = relocated.status.media_id
+    if relocated.variants:
+        _finalize_multi_edit_checkpoint(
+            relocated, flow_media_id, record_failed_ids, save_checkpoint
+        )
+        return flow_media_id
+    raise_if_video_failed(relocated, flow_media_id)
+    return flow_media_id
 
 
 async def run_counted(job: Awaitable[None]) -> None:
@@ -689,6 +783,7 @@ class FlowWorker:
                         built_requests=built_requests,
                         pre_submit_warnings=pre_submit_warnings,
                         save_pre_submit_warnings=_save_pre_submit_warnings,
+                        save_checkpoint=save_checkpoint,
                         use_created_project=_use_created_project,
                     ),
                     "movie": self._run_movie_task,
@@ -1058,6 +1153,7 @@ class FlowWorker:
         built_requests: list[Any],
         pre_submit_warnings: list[dict[str, str]],
         save_pre_submit_warnings: Callable[[], None],
+        save_checkpoint: Callable[..., None],
         use_created_project: Callable[[ProjectInfo], str],
     ) -> str:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
@@ -1082,6 +1178,9 @@ class FlowWorker:
             feature="video edit",
         )
         await validate_edit_inputs(req)
+        output_file_val = task.payload.get("output_file")
+        if output_file_val and req.count > 1:
+            validate_numbered_output_files(Path(output_file_val), req.count, output_root=out_dir)
         tool_specs = tuple(task.payload.get("tool_specs", ()))
         if tool_specs:
             prompt_to_send, orig, applied = await asyncio.to_thread(
@@ -1130,21 +1229,13 @@ class FlowWorker:
                 on_started=on_started,
                 on_checkpoint=observe_checkpoint,
             )
-        flow_media_id = result.status.media_id
-        result = _relocate_video_output_file(result, task.payload.get("output_file"))
-        try:
-            recorder.record_completed_video(
-                profile_name=self.profile_name,
-                _profile_dir=profile_dir,
-                request=req,
-                result=result,
-                cloud_storage_info=(
-                    cloud_info_from_path(result.local_path)
-                    if result.local_path is not None
-                    else None
-                ),
-            )
-        except DataStoreError as exc:  # the catalog never fails a paid run
-            logger.warning("Failed to record completed video edit", exc_info=exc)
-        raise_if_video_failed(result, flow_media_id)
-        return flow_media_id
+        return _finish_edit_result(
+            profile_name=self.profile_name,
+            recorder=recorder,
+            profile_dir=profile_dir,
+            request=req,
+            result=result,
+            output_file_val=output_file_val,
+            save_checkpoint=save_checkpoint,
+            output_root=out_dir if req.count > 1 else None,
+        )

@@ -122,8 +122,9 @@ Continue an existing video (local video file or Flow clip UUID) by one segment o
 
 ### gflow_edit_video
 Edit a local video file or existing Flow clip media UUID using a text prompt on
-`flow.google.com` (Omni models only, single-clip output). Up to 5 `reference_images` with a
-local file; with a media UUID they are refused (exit 11, not ported yet).
+`flow.google.com` (Omni models only). For a local file, accepts 0-5 `reference_images`
+and `count` (1-4 variants in one submit); with an existing media UUID, `reference_images`
+(exit 11) and `count > 1` (exit 36) are refused pre-submit.
 
 ### gflow_movie_run
 Run a multi-scene movie manifest (`gflow://docs/movie`): one billed generation per scene.

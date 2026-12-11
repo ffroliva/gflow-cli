@@ -414,19 +414,42 @@ class AssetsRepo(RepositoryBase):
             return []
         return self.get_operation_output_assets(profile_name, str(op_row["id"]))
 
+    def _get_assets_by_flow_media_ids(
+        self, profile_name: str, flow_media_ids: Sequence[str]
+    ) -> list[AssetLookup]:
+        ordered_ids = list(dict.fromkeys(mid for mid in flow_media_ids if mid))
+        if not ordered_ids:
+            return []
+        placeholders = ", ".join("?" * len(ordered_ids))
+        rows = self._store.conn.execute(
+            f"""
+            SELECT {_ASSET_LOOKUP_COLUMNS}
+            FROM assets
+            WHERE profile_name = ? AND flow_media_id IN ({placeholders})
+            """,  # noqa: S608 - constants and ? placeholders only, values stay bound
+            (profile_name, *ordered_ids),
+        ).fetchall()
+        by_id = {asset.flow_media_id: asset for asset in self._hydrate_asset_lookups(rows)}
+        return [by_id[mid] for mid in ordered_ids if mid in by_id]
+
     def get_task_output_assets(
         self,
         profile_name: str,
         flow_media_id: str,
         *,
         operation_id: str | None = None,
+        media_ids: Sequence[str] | None = None,
         mode: str | None = None,
     ) -> list[AssetLookup]:
-        """Resolve task outputs by its catalog *operation_id*, falling back to *flow_media_id*."""
+        """Resolve task outputs by *operation_id*, explicit *media_ids*, or *flow_media_id*."""
         if operation_id:
             by_op = self.get_operation_output_assets(profile_name, operation_id)
             if by_op:
                 return by_op
+        if media_ids:
+            by_ids = self._get_assets_by_flow_media_ids(profile_name, media_ids)
+            if by_ids:
+                return by_ids
         return self.get_operation_output_assets_for_media(
             profile_name,
             flow_media_id,
