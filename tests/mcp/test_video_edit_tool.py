@@ -743,7 +743,137 @@ async def test_worker_completes_partial_multi_variant_edit_and_relocates_numbere
                 ("3" * 8 + "-2222-2222-2222-222222222222", "MEDIA_GENERATION_STATUS_FAILED"),
                 ("4" * 8 + "-2222-2222-2222-222222222222", "MEDIA_GENERATION_STATUS_SUCCESSFUL"),
             ]
+            reply = common.task_payload("p1", "edit-multi", db_path)
+            assert reply["status"] == "completed"
+            assert reply["files"] == [
+                str(tmp_path / "edited_2.mp4"),
+                str(tmp_path / "edited_4.mp4"),
+            ]
+            assert reply["partial"] is True
+            assert reply["requested"] == 4
+            assert reply["returned"] == 2
+            assert reply["missing_media_ids"] == [
+                "1" * 8 + "-2222-2222-2222-222222222222",
+                "3" * 8 + "-2222-2222-2222-222222222222",
+            ]
+            assert reply["charged"] == "yes"
+            assert reply["next_action"] == "reconcile"
         finally:
             worker.close()
     finally:
         reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_worker_full_multi_variant_edit_returns_all_files_without_partial_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_target = tmp_path / "edited.mp4"
+    dl1 = tmp_path / "tmp_1.mp4"
+    dl2 = tmp_path / "tmp_2.mp4"
+    dl1.write_bytes(_MP4_BYTES)
+    dl2.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    reset_settings()
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **kwargs: Any) -> VideoResult:
+            assert kwargs["req"].count == 2
+            v1 = VideoResult(
+                status=VideoStatus(
+                    media_id="1" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                ),
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v2 = VideoResult(
+                status=VideoStatus(
+                    media_id="2" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                ),
+                local_path=dl2,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            return VideoResult(
+                status=v1.status,
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+                quoted_credits=10,
+                variants=(v1, v2),
+            )
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-full-2",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "count": 2,
+                    "output_file": str(out_target),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-full-2", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
+                await worker.process_task(task)
+            reply = common.task_payload("p1", "edit-full-2", db_path)
+            assert reply["status"] == "completed"
+            assert reply["files"] == [
+                str(tmp_path / "edited_1.mp4"),
+                str(tmp_path / "edited_2.mp4"),
+            ]
+            assert "partial" not in reply
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+def test_codec_task_partial_flags_short_edit_batch_without_missing_ids() -> None:
+    task = QueueTask(
+        task_id="edit-short",
+        profile_name="p1",
+        task_type="edit",
+        status="completed",
+        payload={"count": 4},
+        checkpoint={
+            "phase": "completed",
+            "media_ids": ["m1", "m2"],
+            "missing_media_ids": [],
+        },
+        created_at="2026-12-10T00:00:00Z",
+    )
+    assert codec.task_partial(task) == {
+        "partial": True,
+        "requested": 4,
+        "returned": 2,
+        "missing_media_ids": [],
+        "charged": "yes",
+        "next_action": "reconcile",
+        "retryable": False,
+    }
