@@ -770,3 +770,53 @@ def test_json_output_edit_video_result_multi_variant_partial(tmp_path: Path) -> 
     assert payload["local_paths"] == [str(out2), str(out4)]
     assert payload["media_ids"] == [_REF1, _REF2]
     assert [item["succeeded"] for item in payload["results"]] == [False, True, False, True]
+
+
+def test_edit_video_request_positional_compat_and_int_count(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    # Historical 8-positional-argument signature: 8th arg binds to max_credits, not count.
+    req = EditVideoRequest("glow", clip, None, (), VideoModel.OMNI_1_2_FLASH, None, None, 15)
+    assert req.max_credits == 15
+    assert req.count == 1
+    with pytest.raises(ValueError, match="count must be 1-4"):
+        EditVideoRequest(prompt="glow", source_video=clip, count=2.5)  # type: ignore[arg-type]
+
+
+def test_json_output_edit_video_result_separates_flow_status_from_download_error(
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out2 = tmp_path / "out_2.mp4"
+    out2.write_bytes(_MP4_BYTES)
+    req = EditVideoRequest(prompt="glow", source_video=clip, count=2)
+    v1 = VideoResult(
+        status=VideoStatus(media_id=_REF1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+        download_error="network timeout",
+    )
+    v2 = VideoResult(
+        status=VideoStatus(media_id=_REF2, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=out2,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    payload = json_output.edit_video_result(
+        command="video edit",
+        request=req,
+        result=VideoResult(
+            status=v2.status,
+            local_path=out2,
+            project_id=_PID,
+            workflow_id=_WF,
+            variants=(v1, v2),
+        ),
+    )
+    assert payload["succeeded_count"] == 1
+    assert payload["failed_count"] == 1
+    assert payload["results"][0]["generation_status"] == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+    assert payload["results"][0]["succeeded"] is False
+    assert payload["results"][0]["download_error"] == "network timeout"

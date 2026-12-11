@@ -427,3 +427,38 @@ def test_video_edit_count_format_id_emits_succeeded_ids(
         "22222222-2222-2222-2222-222222222222",
         "44444444-2222-2222-2222-222222222222",
     ]
+
+
+def test_video_edit_count_on_uncatalogued_uuid_refuses_before_project_lookup(
+    tmp_path: Path, client: type[_RecordingClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "gflow.db"))
+    monkeypatch.delenv("GFLOW_CLI_PROJECT", raising=False)
+    reset_settings()
+    try:
+        res = CliRunner().invoke(
+            main,
+            ["video", "edit", _MID, "glow", "-n", "2", "--json"],
+        )
+        assert res.exit_code == 36, res.output
+        payload = json.loads(res.stdout)
+        assert payload["error"]["charged"] == "no"
+        assert client.created == []
+    finally:
+        reset_settings()
+
+
+def test_video_edit_count_refuses_directory_at_numbered_destination_pre_submit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "dest_2.mp4").mkdir()
+    res, captured = _invoke_multi_edit(
+        tmp_path, monkeypatch, extra_args=["--out-file", str(tmp_path / "dest.mp4"), "--json"]
+    )
+    assert res.exit_code == 11, res.output
+    assert captured == {}
+    payload = json.loads(res.stdout)
+    assert payload["error"]["charged"] == "no"
+    assert "directory" in payload["error"]["detail"]
