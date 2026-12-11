@@ -432,3 +432,26 @@ def test_vertical_writing_mode_becomes_a_vertical_text_box(tmp_path: Path) -> No
     assert box.text_frame._txBody.bodyPr.get("vert") == "eaVert"
     assert box.height > box.width * 4  # a tall column, not a wide line
     assert box.text_frame.text == "春江潮水连海平"
+
+
+def test_marker_end_becomes_a_line_end_arrowhead(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><marker id="head" markerWidth="12" markerHeight="12" orient="auto">'
+        '<path d="M0 0 L10 5 L0 10 z" fill="#333"/></marker>'
+        '<marker id="open" markerWidth="4" orient="auto">'
+        '<path d="M0 0 L5 5 L0 10" fill="none" stroke="#333"/></marker></defs>'
+        '<line x1="10" y1="50" x2="200" y2="50" stroke="#333" stroke-width="3"'
+        ' marker-end="url(#head)"/>'
+        '<path d="M10 90 L200 90" stroke="#333" marker-start="url(#open)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    first, second = list(Presentation(str(out)).slides[0].shapes)
+    tail = first._element.spPr.find(f"{_A}ln/{_A}tailEnd")
+    assert (tail.get("type"), tail.get("w")) == ("triangle", "lg")
+    head = second._element.spPr.find(f"{_A}ln/{_A}headEnd")
+    assert (head.get("type"), head.get("w")) == ("arrow", "med")
+    assert result.degraded == {}

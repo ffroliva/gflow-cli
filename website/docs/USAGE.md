@@ -450,12 +450,14 @@ What becomes what:
 
 - `<text>` and its `<tspan>` lines become text boxes with one paragraph per line, keeping size,
   weight, italics, fill color, opacity, letter spacing, `text-anchor` alignment and
-  superscript/subscript. The font family is written as both the Latin and the East Asian
+  superscript/subscript; `writing-mode: vertical-rl` text becomes a vertical text box. The font
+  family is written as both the Latin and the East Asian
   typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
 - `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
   `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
   cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
-  a single `feDropShadow` filter becomes an outer shadow.
+  a single `feDropShadow` filter becomes an outer shadow, and `marker-start` / `marker-end`
+  arrowheads become line-end arrows.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes and paths outside the folder are skipped and

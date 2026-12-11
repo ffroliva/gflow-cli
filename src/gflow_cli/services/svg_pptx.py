@@ -60,6 +60,9 @@ _INHERITED = (
     "text-anchor",
     "letter-spacing",
     "visibility",
+    "marker-start",
+    "marker-end",
+    "marker-mid",
 )
 _GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"}
 _CJK_FONT_HINTS = re.compile(
@@ -84,7 +87,6 @@ _UNSUPPORTED_TAGS = {
     "foreignObject",
     "textPath",
     "switch",
-    "marker",
 }
 _MAX_USE_DEPTH = 8
 _SKIP_TAGS = frozenset(
@@ -102,6 +104,7 @@ _SKIP_TAGS = frozenset(
         "filter",
         "stop",
         "symbol",  # rendered only through <use>
+        "marker",  # rendered only through marker-start / marker-end
     }
 )
 # Elements whose filter becomes an outer shadow; elsewhere a filter is lost and counted.
@@ -571,6 +574,24 @@ def _gradient_xml(grad: _Gradient, alpha: float, bbox: tuple[float, float]) -> s
     )
 
 
+def _marker_end_xml(ctx: _Ctx, style: dict[str, str], prop: str, tag: str) -> str:
+    """``marker-start`` / ``marker-end`` as a DrawingML line end (triangle, or open arrow)."""
+    ref = _url_id(style.get(f"marker-{prop}"))
+    marker = ctx.ids.get(ref) if ref else None
+    if marker is None or _local(marker.tag) != "marker":
+        return ""
+    drawn = [
+        el for el in marker.iter() if _local(el.tag) in ("path", "polygon", "polyline", "line")
+    ]
+    filled = any(
+        (el.get("fill") or "").strip() not in ("none",) and _local(el.tag) != "line" for el in drawn
+    )
+    size = _float(marker.get("markerWidth"), 3.0)
+    width = "sm" if size <= 3 else "med" if size <= 6 else "lg"
+    kind = "triangle" if filled else "arrow"
+    return f'<a:{tag} type="{kind}" w="{width}" len="{width}"/>'
+
+
 def _line_xml(ctx: _Ctx, style: dict[str, str], scale: float) -> str:
     stroke = style.get("stroke")
     if stroke is None or stroke.strip() == "none":
@@ -583,7 +604,12 @@ def _line_xml(ctx: _Ctx, style: dict[str, str], scale: float) -> str:
         dash = '<a:prstDash val="dash"/>'
     cap = {"round": "rnd", "square": "sq"}.get(style.get("stroke-linecap", ""), "flat")
     join = "<a:round/>" if style.get("stroke-linejoin") == "round" else ""
-    return f'<a:ln w="{width_emu}" cap="{cap}">{paint}{dash}{join}</a:ln>'
+    if style.get("marker-mid"):
+        ctx.report.degraded["marker-mid"] += 1
+    ends = _marker_end_xml(ctx, style, "start", "headEnd") + _marker_end_xml(
+        ctx, style, "end", "tailEnd"
+    )
+    return f'<a:ln w="{width_emu}" cap="{cap}">{paint}{dash}{join}{ends}</a:ln>'
 
 
 def _effect_xml(ctx: _Ctx, style: dict[str, str]) -> str:
