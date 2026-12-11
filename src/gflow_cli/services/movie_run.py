@@ -65,6 +65,7 @@ from gflow_cli.config import Settings, get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import (
+    RETRY_ACTIONS,
     ConfigurationError,
     ContentPolicyError,
     CreditCapExceededError,
@@ -75,6 +76,8 @@ from gflow_cli.errors import (
     MediaDownloadError,
     TaskCancelledError,
     WireFormatError,
+    clear_uncharged,
+    is_marked_uncharged,
 )
 from gflow_cli.movie_manifest import (
     CharacterState,
@@ -926,6 +929,30 @@ async def _run_movie(
     )
 
 
+def _may_have_billed(exc: BaseException) -> bool:
+    """True when *exc* does not prove Flow was never billed."""
+    if isinstance(exc, GFlowError):
+        return exc.charged != "no"
+    return not is_marked_uncharged(exc)
+
+
+def _mark_possibly_billed_run(exc: BaseException) -> None:
+    """Withdraw a ``charged="no"`` claim when another scene in the run may have billed."""
+    if isinstance(exc, GFlowError):
+        if exc.charged == "no":
+            was_retryable = exc.resolved_next_action() in RETRY_ACTIONS
+            exc.charged = "maybe"
+            if was_retryable:
+                exc.next_action = "reconcile"
+                exc.retryable = False
+                exc.remediation_hint = (
+                    "Another scene in this run may have been billed by Flow; "
+                    "check Flow before re-running."
+                )
+    else:
+        clear_uncharged(exc)
+
+
 def _is_partial(
     delivered: list[SceneState],
     manifest: MovieManifest,
@@ -934,7 +961,8 @@ def _is_partial(
 ) -> bool:
     """#1717: False when every scene is on disk, True when some are; none raises the first error.
 
-    The raised error carries every media id this run billed, like the fail-fast path.
+    The raised error carries every media id this run billed, like the fail-fast path, and never
+    reports ``charged="no"`` when another scene in the same run may have billed.
     """
     if len(delivered) == len(manifest.scenes):
         return False
@@ -945,6 +973,8 @@ def _is_partial(
                 error.completed_media_ids = list(run_media_ids)
             if isinstance(error, Exception):
                 mark_prior_work_billed(error, True)
+        elif any(_may_have_billed(err) for err in errors):
+            _mark_possibly_billed_run(error)
         raise error
     return True
 
