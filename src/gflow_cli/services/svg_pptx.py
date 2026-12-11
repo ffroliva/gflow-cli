@@ -909,6 +909,8 @@ class _Writer:
         bbox: tuple[float, float],
     ) -> None:
         sx, sy, _ = _decompose(m)
+        if geom is None:  # rect / circle / ellipse: SVG draws markers only on lines and paths
+            style = {k: v for k, v in style.items() if not k.startswith("marker-")}
         alpha = _opacity(style.get("fill-opacity")) * _opacity(style.get("_opacity"))
         fill = _fill_xml(self.ctx, style.get("fill"), alpha, shape_bbox=bbox)
         if _url_id(style.get("fill")) is None and style.get("fill", "").startswith("url"):
@@ -1032,7 +1034,7 @@ class _Writer:
         pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = crop
         pic.rotation = rot
         _name(pic, el)
-        self._clip_picture(pic, el, min(box[2], box[3]))
+        self._clip_picture(pic, style, min(box[2], box[3]))
         alpha = _opacity(style.get("_opacity"))
         if alpha < 0.999:
             from pptx.oxml import parse_xml
@@ -1041,12 +1043,12 @@ class _Writer:
             blip.append(parse_xml(f'<a:alphaModFix xmlns:a="{_A}" amt="{round(alpha * 100000)}"/>'))
         self.ctx.report.pictures += 1
 
-    def _clip_picture(self, pic: Any, el: ET.Element, short_side: float) -> None:
+    def _clip_picture(self, pic: Any, style: dict[str, str], short_side: float) -> None:
         """A single-rect clip path becomes the picture's rounded-rectangle geometry."""
         from pptx.enum.shapes import MSO_SHAPE
         from pptx.oxml import parse_xml
 
-        clip = _url_id(el.get("clip-path"))
+        clip = _url_id(style.get("clip-path"))
         if clip is None:
             return
         radius = self.ctx.defs.clip_radius.get(clip)

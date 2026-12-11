@@ -448,13 +448,15 @@ def test_marker_end_becomes_a_line_end_arrowhead(tmp_path: Path) -> None:
         ' marker-end="url(#head)"/>'
         '<path d="M10 90 L200 90" stroke="#333" marker-start="url(#open)"/>'
         '<line x1="10" y1="120" x2="200" y2="120" stroke="#333" marker-end="url(#empty)"/>'
-        '<line x1="10" y1="150" x2="200" y2="150" stroke="none" marker-end="url(#head)"/>',
+        '<line x1="10" y1="150" x2="200" y2="150" stroke="none" marker-end="url(#head)"/>'
+        '<g marker-end="url(#head)"><rect x="300" width="10" height="10"/></g>',
     )
     out = tmp_path / "deck.pptx"
 
     result = convert_svgs_to_pptx([svg], out)
 
-    first, second, empty, _unstroked = list(Presentation(str(out)).slides[0].shapes)
+    first, second, empty, _unstroked, box = list(Presentation(str(out)).slides[0].shapes)
+    assert box._element.spPr.find(f"{_A}ln/{_A}tailEnd") is None
     tail = first._element.spPr.find(f"{_A}ln/{_A}tailEnd")
     assert (tail.get("type"), tail.get("w")) == ("triangle", "lg")
     head = second._element.spPr.find(f"{_A}ln/{_A}headEnd")
