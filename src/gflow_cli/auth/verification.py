@@ -134,9 +134,12 @@ class FlowSessionStatus:
 
 def _validate_profile_in_home(profile_dir: Path) -> None:
     """Raise SecurityError when a profile escapes GFLOW_CLI_HOME."""
+    from gflow_cli.config import active_cdp_url
+
     home = get_settings().home.resolve()
+    strict = active_cdp_url() is None
     try:
-        profile_dir.resolve(strict=True).relative_to(home)
+        profile_dir.resolve(strict=strict).relative_to(home)
     except (ValueError, OSError):
         msg = f"Profile directory {profile_dir} is outside of GFLOW_CLI_HOME ({home})."
         raise SecurityError(
@@ -555,8 +558,46 @@ async def _verify_migrated_host_fallback(
         ensure_profile_engine_compatible,
         profile_in_use_error,
     )
+    from gflow_cli.config import active_cdp_url
 
     from .strategies import async_playwright
+
+    if (cdp_url := active_cdp_url()) is not None:
+        try:
+            async with async_playwright() as pw:
+                browser = await pw.chromium.connect_over_cdp(cdp_url)
+                if not browser.contexts:
+                    return None
+                ctx = browser.contexts[0]
+                if not has_migrated_app_session(await ctx.cookies()):
+                    return None
+                resp = await ctx.request.get(_MYACCOUNT_URL, timeout=_MIGRATED_PROBE_TIMEOUT_MS)
+                page_body = await resp.text()
+                final_url = str(resp.url)
+        except PlaywrightError as exc:
+            logger.warning(
+                "auth_migrated_fallback_probe_error", source=source, error=type(exc).__name__
+            )
+            return FlowSessionStatus(
+                outcome=FlowSessionOutcome.PROFILE_UNAVAILABLE,
+                user_email=None,
+                source=source,
+                cause=type(exc).__name__,
+            )
+        except Exception as exc:
+            logger.warning(
+                "auth_migrated_fallback_probe_error", source=source, error=type(exc).__name__
+            )
+            return None
+        if not final_url.startswith(_MYACCOUNT_ORIGIN):
+            return None
+        found = find_emails(page_body)
+        email = Counter(found).most_common(1)[0][0] if found else None
+        return FlowSessionStatus(
+            outcome=FlowSessionOutcome.AUTHENTICATED,
+            user_email=email,
+            source=source,
+        )
 
     try:
         async with ProfileLease(profile_dir):

@@ -80,6 +80,14 @@ A profile maps to a directory `$GFLOW_CLI_HOME/profile_<name>/`. Profiles are is
 4. Auto: if exactly one `profile_*` dir exists, it's the de-facto default
 5. Fail with the list of available profiles (lowest)
 
+### `GFLOW_CLI_CDP_URL`
+
+**What:** Loopback Chrome DevTools Protocol endpoint (`http`/`https`/`ws`/`wss` on `localhost`, `127.0.0.1`, or `::1`) used to attach to an already-running Chrome instance via Playwright `connect_over_cdp` instead of launching a new Chrome process.
+**Default:** unset (gflow launches and manages its own persistent browser context under `$GFLOW_CLI_HOME/profile_<name>/`).
+**CLI override:** `--cdp-url <url>`
+
+Process-environment or `--cdp-url` only — values in `.env` files are ignored so an untrusted project directory cannot redirect `gflow` to a local debugging port, and non-loopback hosts or embedded URL credentials fail fast with `ConfigurationError`. While attached, `gflow` opens dedicated tabs via `context.new_page()`, skips on-disk `ProfileLease` acquisition and profile mutations, and closes only the tabs it created when finished (leaving the external Chrome process and sibling tabs running).
+
 ### `GFLOW_CLI_PROJECT`
 
 **What:** Default Flow project id for generation runs that name no project

@@ -69,6 +69,7 @@ def test_environment_only_set_is_exactly_the_documented_one() -> None:
         "GFLOW_CLI_PROJECT_NAME",
         "GFLOW_CLI_AUTH_BROWSER",
         "GFLOW_CLI_LOG_REQUEST_HEADERS",
+        "GFLOW_CLI_CDP_URL",
     }
 
 
@@ -110,6 +111,7 @@ def test_every_key_that_can_hold_a_url_hides_its_credentials() -> None:
     assert {s.name for s in REGISTRY.values() if s.url} == {
         "GFLOW_CLI_LLM_BASE_URL",
         "GFLOW_CLI_STORAGE_URI",
+        "GFLOW_CLI_CDP_URL",
     }
 
 
@@ -120,6 +122,7 @@ def test_keys_outside_settings_and_their_flags() -> None:
         "GFLOW_CLI_AUTH_BROWSER",
         "GFLOW_CLI_LOG_REQUEST_HEADERS",
         "GFLOW_CLI_EXPERIMENTAL_TRANSPORTS",
+        "GFLOW_CLI_CDP_URL",
         "GFLOW_CLI_TELEMETRY",
     }
     assert lookup("GFLOW_CLI_EXPERIMENTAL_TRANSPORTS").file_effective is False  # type: ignore[union-attr]

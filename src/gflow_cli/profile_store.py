@@ -256,6 +256,10 @@ def resolve_profile(cli_flag: str | None) -> str:
         return default
     profiles = list_profiles()
     if not profiles:
+        from gflow_cli.config import active_cdp_url
+
+        if active_cdp_url() is not None:
+            return "cdp"
         msg = "No profiles found. Run `gflow auth login` to create one."
         raise NoProfilesError(msg)
     raise NoDefaultProfileError([p.name for p in profiles])
