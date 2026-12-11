@@ -26,14 +26,14 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from gflow_cli.api.image import Aspect, Model
 from gflow_cli.api.transports._mc_settings_pane import SETTINGS_PANE
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
-from gflow_cli.errors import EXIT_CODE_MAP, UiSelectorDriftError
+from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError, UiSelectorDriftError
 
 scenarios("../features/image_aspect_dropdown_e2e.feature")
 
 ALL_RATIOS = ["8:1", "4:1", "21:9", "16:9", "3:2", "4:3", "5:4", "1:8", "1:4", "9:16"]
 ALL_RATIOS += ["2:3", "3:4", "4:5", "1:1"]
 MODELS = ["Nano Banana Pro", "Nano Banana 2 Lite", "Nano Banana 2.1"]
-ASPECTS = {"1:1": Aspect.SQUARE, "9:16": Aspect.PORTRAIT}
+ASPECTS = {ratio: Aspect.from_cli(ratio) for ratio in ALL_RATIOS}
 IMAGE_MODELS = {"Nano Banana Pro": Model.GEM_PIX_2}
 
 #: Two `mat-mdc-menu-trigger` buttons with the same icon, the aspect dropdown first, as
@@ -79,6 +79,29 @@ def _page(shown: str, ratios: list[str]) -> str:
       <script>{script}</script></body></html>"""
 
 
+def _legacy_radio_page(selected_ligature: str) -> str:
+    radios = [
+        ("crop_16_9", "16:9"),
+        ("crop_landscape", "4:3"),
+        ("crop_square", "1:1"),
+        ("crop_portrait", "3:4"),
+        ("crop_9_16", "9:16"),
+    ]
+    buttons = "".join(
+        f"<button role='radio' aria-checked='{'true' if lig == selected_ligature else 'false'}' "
+        f"onclick='window.__clicks = (window.__clicks || 0) + 1'>"
+        f"<mat-icon>{lig}</mat-icon><span>{label}</span></button>"
+        for lig, label in radios
+    )
+    return (
+        "<!doctype html><html><body>"
+        "<div class='cdk-overlay-pane'><flow-prompt-box-settings>"
+        f"<div role='radiogroup'>{buttons}</div>"
+        "</flow-prompt-box-settings></div>"
+        "<script>window.__clicks = 0;</script></body></html>"
+    )
+
+
 async def _drive(world: dict[str, Any]) -> None:
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True)
@@ -99,8 +122,10 @@ async def _drive(world: dict[str, Any]) -> None:
                 world["error"] = exc
             finally:
                 labels = pane.locator(".label")
-                world["aspect_shown"] = (await labels.nth(0).text_content() or "").strip()
-                world["model_shown"] = (await labels.nth(1).text_content() or "").strip()
+                if await labels.count() >= 2:
+                    world["aspect_shown"] = (await labels.nth(0).text_content() or "").strip()
+                    world["model_shown"] = (await labels.nth(1).text_content() or "").strip()
+                world["radio_clicks"] = await page.evaluate("() => window.__clicks || 0")
         finally:
             await browser.close()
 
@@ -120,6 +145,18 @@ def _pane(world: dict[str, Any], shown: str) -> None:
 )
 def _short_pane(world: dict[str, Any], a: str, b: str) -> None:
     world["html"] = _page(a, [a, b])
+
+
+@given(parsers.parse('the legacy 5-radio image settings pane with "{shown}" selected'))
+def _legacy_pane(world: dict[str, Any], shown: str) -> None:
+    ligatures = {
+        "16:9": "crop_16_9",
+        "4:3": "crop_landscape",
+        "1:1": "crop_square",
+        "3:4": "crop_portrait",
+        "9:16": "crop_9_16",
+    }
+    world["html"] = _legacy_radio_page(ligatures[shown])
 
 
 @when(parsers.parse('the driver binds the image model "{name}"'))
@@ -157,3 +194,19 @@ def _refused(world: dict[str, Any]) -> None:
     assert isinstance(error, UiSelectorDriftError), f"expected exit 23, got {error!r}"
     assert EXIT_CODE_MAP[type(error)] == 23
     assert "16:9 Rasio" in error.detail and "21:9 Rasio" in error.detail, error.detail
+
+
+@then("it fails with exit 11 naming the requested ratio and the five legacy ratios")
+def _refused_legacy(world: dict[str, Any]) -> None:
+    error = world["error"]
+    assert isinstance(error, ConfigurationError), f"expected exit 11, got {error!r}"
+    assert EXIT_CODE_MAP[type(error)] == 11
+    assert error.charged == "no"
+    assert error.retryable is False
+    assert world["aspect"] in error.detail
+    assert "16:9, 9:16, 1:1, 4:3, 3:4" in error.detail, error.detail
+
+
+@then("no legacy radio was clicked")
+def _no_legacy_click(world: dict[str, Any]) -> None:
+    assert world["radio_clicks"] == 0, world["radio_clicks"]

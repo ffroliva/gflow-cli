@@ -778,8 +778,8 @@ Generate 1–4 images from one text prompt, or run a shell-friendly batch of 1�
 prompts through one Flow session/project.
 
 > **Migrated `flow.google.com` accounts (#639):** T2I is supported with Nano Banana 2.1
-> (`nano2`, #958), Nano Banana 2 Lite (`nano2-lite`), Nano Banana Pro (`nano-pro`) and Nano Banana 3 (`nano3`, #1922), all five aspects (`16:9`,
-> `4:3`, `1:1`, `3:4`, `9:16`), and count 1–4. Without `--project` (and without `GFLOW_CLI_PROJECT`), gflow creates a fresh project
+> (`nano2`, #958), Nano Banana 2 Lite (`nano2-lite`), Nano Banana Pro (`nano-pro`) and Nano Banana 3 (`nano3`, #1922), all five classic aspects (`16:9`,
+> `4:3`, `1:1`, `3:4`, `9:16`) plus the nine additional aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`, #1967; UI-routed on accounts served Flow's aspect dropdown), and count 1–4. Without `--project` (and without `GFLOW_CLI_PROJECT`), gflow creates a fresh project
 > there first ([#864](https://github.com/ffroliva/gflow-cli/issues/864)). The
 > migrated page owns its reCAPTCHA + `ogiZ0b` submit. A character id without its name,
 > Imagen 4, Agent instructions and `image batch` remain unavailable on that host and
@@ -811,8 +811,10 @@ Options:
                             overrides the default]
   --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
                             Image model alias.                [default: nano2]
-  --aspect [9:16|16:9|1:1|4:3|3:4]
-                            Aspect ratio.                     [default: 9:16]
+  --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
+                            Aspect ratio (the 9 ratios beyond 9:16/16:9/1:1/4:3/3:4
+                            route through flow.google.com's aspect dropdown).
+                                                              [default: 9:16]
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (see "Output paths" below).
   --project ID              Generate in this EXISTING Flow project instead of a
@@ -964,8 +966,10 @@ Options:
   --ref PATH_OR_UUID        Reference image. Repeat for multiple. [required]
   --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
                             Image model alias.                [default: nano2]
-  --aspect [9:16|16:9|1:1|4:3|3:4]
-                            Aspect ratio.                     [default: 9:16]
+  --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
+                            Aspect ratio (the 9 ratios beyond 9:16/16:9/1:1/4:3/3:4
+                            route through flow.google.com's aspect dropdown).
+                                                              [default: 9:16]
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (same semantics as t2i).
   --out-file PATH           Explicit destination file path (same semantics as t2i).
@@ -3258,7 +3262,7 @@ use. When set:
   full. Runs that read the images off the page instead of
   Flow's reply (Agent mode, an agent-only composer, a lost reply) fail when some
   are missing. Every saved image is also checked against the request, at no cost
-  (one read of the file just written): a decoded size more than 10 % off the requested
+  (one read of the file just written): a decoded size more than 5 % off the requested
   aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
   a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
   and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each
@@ -3371,7 +3375,7 @@ catalog has not seen yet is recorded without one, as with `t2i --project`).
 |---|---|---|---|
 | `prompts` | **yes** | — | 1–50 entries. |
 | `prompts[].text` | **yes** | — | 1–2000 chars. |
-| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`. |
+| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`). |
 | `prompts[].model` | no | `nano2` | Any image `--model` value: `nano2`, `nano21`, `nano2.1`, `nano-2.1`, `nano-pro`, `nano2-lite`, `nano3`, `nano-3`, `image4`, `imagen4`. |
 | `prompts[].count` | no | `1` | 1–4. |
 | `prompts[].output_filename` | no | `prompt_<index>` | Filename stem; saved as `<stem>_<image-index>.png`. |

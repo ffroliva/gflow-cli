@@ -9,7 +9,7 @@ middleware; failures are translated by :mod:`gflow_cli.mcp.openai_errors`.
 Deliberate deviations from OpenAI's schema: ``model`` takes Flow's image models only (the
 endpoint is a facade over Google Flow), ``b64_json`` is the default and the only
 ``response_format`` (gflow produces local files, and serving them is out of scope),
-``size`` picks the nearest of Flow's five aspects, and ``stream`` is refused.
+``size`` picks the nearest of Flow's 14 image aspects, and ``stream`` is refused.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Message
 
-from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, reference_cap_for
+from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, aspect_choices, reference_cap_for
 from gflow_cli.mcp import openai_errors
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
@@ -55,11 +55,7 @@ MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {
-    "1:1": 1.0,
-    "9:16": 9 / 16,
-    "16:9": 16 / 9,
-    "4:3": 4 / 3,
-    "3:4": 3 / 4,
+    ratio: int(w) / int(h) for ratio in aspect_choices() for w, h in (ratio.split(":"),)
 }
 _SIZE_RE = re.compile(r"^([1-9]\d*)x([1-9]\d*)$")
 _LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})

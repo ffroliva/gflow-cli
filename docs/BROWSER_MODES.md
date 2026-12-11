@@ -15,7 +15,7 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 | Command | Browser mode in v0.117.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes |
+| `image t2i` | headless | Text-to-image with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes (the 9 aspect-dropdown ratios route via Flow's headed UI) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
 | `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |

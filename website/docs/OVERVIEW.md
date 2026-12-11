@@ -42,7 +42,7 @@ Use `gflow generations list images` or `videos` to find a media ID, `generations
 
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
-- **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
+- **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`, plus Flow's 9 aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`; UI-routed on `flow.google.com`). **Count:** `1–4` per call.
 - **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; save missing images from the Flow project (`gflow download` / `gflow_download_media` currently recover videos only). `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
 - **Image upscale & layers:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; over direct HTTP with a reCAPTCHA token minted in a headless browser, #1592), `image layers` / `gflow_decompose_image_layers` (single-request RGBA PNG layer split via `b7qELb`), and `image svg` / `gflow_generate_svg_layers` (structured layered SVG with `<g>` groups, `<text>`, and RGBA PNG layers via `NY6MHc`, paid Google AI plan on `flow.google.com`, 0 Veo credits).
 

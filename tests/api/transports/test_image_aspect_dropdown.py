@@ -18,7 +18,7 @@ import pytest
 from gflow_cli.api.image import Aspect, Model
 from gflow_cli.api.transports import _mc_common, _mc_settings_pane
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
-from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError, UiSelectorDriftError
 
 _RATIOS = ["8:1", "4:1", "21:9", "16:9", "3:2", "4:3", "5:4", "1:8", "1:4", "9:16"]
 _RATIOS += ["2:3", "3:4", "4:5", "1:1"]
@@ -59,7 +59,22 @@ def _dropdown_pane(shown: str) -> tuple[Any, Any, Any]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("aspect", "token"), [(Aspect.PORTRAIT, "9:16"), (Aspect.SQUARE, "1:1")])
+@pytest.mark.parametrize(
+    ("aspect", "token"),
+    [
+        (Aspect.PORTRAIT, "9:16"),
+        (Aspect.SQUARE, "1:1"),
+        (Aspect.PORTRAIT_FOUR_FIVE, "4:5"),
+        (Aspect.LANDSCAPE_TWENTY_ONE_NINE, "21:9"),
+        (Aspect.LANDSCAPE_EIGHT_ONE, "8:1"),
+        (Aspect.PORTRAIT_ONE_EIGHT, "1:8"),
+        (Aspect.LANDSCAPE_THREE_TWO, "3:2"),
+        (Aspect.PORTRAIT_TWO_THREE, "2:3"),
+        (Aspect.LANDSCAPE_FIVE_FOUR, "5:4"),
+        (Aspect.LANDSCAPE_FOUR_ONE, "4:1"),
+        (Aspect.PORTRAIT_ONE_FOUR, "1:4"),
+    ],
+)
 async def test_dropdown_variant_binds_the_ratio_token(aspect: Aspect, token: str) -> None:
     pane, trigger, page = _dropdown_pane("16:9")
     composer = MigratedComposer()
@@ -163,6 +178,22 @@ async def test_radio_variant_keeps_the_ligature_radio() -> None:
     await composer._select_image_aspect(MagicMock(), pane, Aspect.PORTRAIT)  # noqa: SLF001
     composer._select.assert_awaited_once()  # noqa: SLF001
     assert composer._select.await_args.kwargs == {"axis": "aspect", "lig": "crop_9_16"}  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("aspect", [Aspect.PORTRAIT_FOUR_FIVE, Aspect.LANDSCAPE_TWENTY_ONE_NINE])
+async def test_radio_variant_refuses_dropdown_only_aspect_before_click(aspect: Aspect) -> None:
+    pane = MagicMock()
+    pane.locator.return_value.first.count = AsyncMock(return_value=0)
+    composer = MigratedComposer()
+    composer._select = AsyncMock()  # type: ignore[method-assign]  # noqa: SLF001
+    with pytest.raises(ConfigurationError) as ei:
+        await composer._select_image_aspect(MagicMock(), pane, aspect)  # noqa: SLF001
+    assert EXIT_CODE_MAP[type(ei.value)] == 11
+    assert ei.value.charged == "no"
+    assert ei.value.retryable is False
+    assert "16:9, 9:16, 1:1, 4:3, 3:4" in ei.value.detail
+    composer._select.assert_not_awaited()  # noqa: SLF001
 
 
 @pytest.mark.asyncio

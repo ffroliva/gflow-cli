@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Flow's 9 additional image aspect ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`,
+  `2:3`, `4:5`) across CLI, batch/run, MCP, model catalog, and OpenAI HTTP endpoints
+  ([#1967](https://github.com/ffroliva/gflow-cli/issues/1967)).** Expands `Aspect` and
+  `ALLOWED_ASPECT_RATIOS` to all 14 ratios offered by Flow's `flow.google.com` aspect dropdown
+  (`button.aspect-ratio-menu-trigger`) while keeping direct HTTP (`ogiZ0b`) and `image svg`
+  (`NY6MHc`) strictly on the 5 measured wire ratios (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`).
+  The 9 additional ratios route through Flow's UI dropdown using locale-invariant `W:H` token
+  matching, and fail cleanly pre-submit (`ConfigurationError`, exit 11, `charged: no`,
+  `retryable: false`) on non-dropdown surfaces (legacy 5-radio settings pane, agent-only
+  composer, and `labs.google` classic/agentic drivers). Tightens the saved-image
+  `aspect_mismatch` check tolerance from 10 % to 5 % so adjacent ratios (`4:5` vs `3:4`, `5:4`
+  vs `4:3`) are detected, and expands OpenAI `/v1/images/generations` and `/v1/images/edits`
+  `size` mapping to all 14 ratios. **Verification:** offline unit/integration suites and
+  hermetic real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`); live
+  end-to-end confirmation requires an account served Flow's 14-ratio dropdown.
+
 ## [0.117.0] — 2026-12-10
 
 ### Added

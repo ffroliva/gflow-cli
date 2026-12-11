@@ -130,18 +130,32 @@ def test_stream_false_is_accepted(client: TestClient, fake_tool: FakeTool, strea
         ("1024x1024", "1:1"),
         ("1024x1792", "9:16"),
         ("1792x1024", "16:9"),
-        ("1536x1024", "4:3"),
-        ("1024x1536", "3:4"),
+        ("1536x1024", "3:2"),
+        ("1024x1536", "2:3"),
+        ("1080x1350", "4:5"),
+        ("1350x1080", "5:4"),
+        ("2560x1080", "21:9"),
         ("768x1024", "3:4"),
         ("1920x1080", "16:9"),
         ("16:9", "16:9"),
         ("3:4", "3:4"),
+        ("4:5", "4:5"),
+        ("21:9", "21:9"),
         # A ratio too large for a float division still has a nearest aspect.
-        ("1" + "0" * 400 + "x1", "16:9"),
+        ("1" + "0" * 400 + "x1", "8:1"),
     ],
 )
 def test_size_maps_to_nearest_flow_aspect(size: str | None, aspect: str) -> None:
     assert openai_api.aspect_for_size(size) == aspect
+
+
+def test_openai_generations_passes_additional_aspect_and_pixel_size(
+    client: TestClient, fake_tool: FakeTool
+) -> None:
+    for size in ("4:5", "1080x1350"):
+        resp = client.post(PATH, json={"prompt": "ad creative", "size": size})
+        assert resp.status_code == 200, resp.text
+    assert [c["aspect"] for c in fake_tool.calls] == ["4:5", "4:5"]
 
 
 @pytest.mark.parametrize(

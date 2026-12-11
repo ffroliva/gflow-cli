@@ -1015,13 +1015,12 @@ def _build_video_media_inputs(
     name="gflow_generate_image",
     description=(
         "Generate an image using Google Flow's image models. "
-        "Produces 1-4 images from a text prompt. "
-        "out_file, if given, must resolve inside the configured output directory. "
-        "Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite "
-        "(Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), "
-        "image4 (Imagen 4, no longer in Flow's menu). "
-        "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. "
-        "The prompt supports @AssetName mentions to tag saved project characters/assets by name "
+        "Produces 1-4 images from a text prompt. out_file must resolve inside the configured "
+        "output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, "
+        "nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). "
+        "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios "
+        "(8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). "
+        "Prompt @AssetName mentions tag saved project characters/assets by name "
         "(resolves to referenceEntities/referenceImages). Reference a SAVED named asset via "
         "@Name; reference an arbitrary one-off image via reference_images. See "
         "docs/REFERENCE_STRATEGIES.md. "
@@ -1075,9 +1074,9 @@ async def gflow_generate_image(
             referenceEntities / referenceImages, deduped against reference_images). Use
             ``@Name`` for a saved named asset; use ``reference_images`` for an arbitrary
             one-off image. See ``docs/REFERENCE_STRATEGIES.md``.
-        model: Model to use — 'nano2' (Nano Banana 2.1; 'nano2.1' also accepted), 'nano2-lite',
-            'nano-pro', 'nano3' (Nano Banana 3), or 'image4'.
-        aspect: Aspect ratio — '1:1', '9:16', '16:9', '4:3', '3:4'.
+        model: 'nano2' (Nano Banana 2.1; 'nano2.1'), 'nano2-lite', 'nano-pro', 'nano3', 'image4'.
+        aspect: '1:1', '9:16', '16:9', '4:3', '3:4', or flow.google.com dropdown ratios
+            ('8:1', '4:1', '21:9', '3:2', '5:4', '1:8', '1:4', '2:3', '4:5'; UI-routed).
         count: Number of images to generate (1-4).
         reference_images: Optional list of reference images for image-to-image generation.
             Can be local file paths or UUIDs of previously uploaded assets.

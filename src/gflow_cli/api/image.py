@@ -138,9 +138,9 @@ def exit_if_partial(images: Sequence[GeneratedImage], saved_paths: Sequence[Path
 
 #: #1534: a saved image smaller than this is probably a placeholder or an error image.
 TINY_IMAGE_BYTES = 8 * 1024
-#: #1534: Flow's sizes are near, not exact, ratios (1376x768 for 16:9 is 0.8 % off) and
-#: some are unmeasured; the closest supported ratios are 25 % apart, so 10 % still catches one.
-_ASPECT_TOLERANCE = 0.10
+#: #1534: Flow's sizes are near, not exact, ratios (1376x768 for 16:9 is 0.8 % off); the
+#: closest supported ratios (4:5 vs 3:4, 5:4 vs 4:3) are 6.25 % apart, so 5 % catches one.
+_ASPECT_TOLERANCE = 0.05
 
 
 def saved_images_warnings(
@@ -151,7 +151,7 @@ def saved_images_warnings(
 ) -> list[dict[str, Any]]:
     """#1534: check each saved image against its request; warnings only, the file is kept.
 
-    ``aspect_mismatch`` (decoded size off the requested ratio by more than 10 %),
+    ``aspect_mismatch`` (decoded size off the requested ratio by more than 5 %),
     ``echoed_reference`` (byte-identical to a local reference: ``reference_files``, the
     request's ``ref_paths``, or a ref's ``local_path``/``local_sha256``) and ``tiny_file``
     (under 8 KB). Zero cost: one read of a file just written, no network. Advisory: an
@@ -243,9 +243,9 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
 class Aspect(StrEnum):
     """Image aspect ratio — wire format `IMAGE_ASPECT_RATIO_*`.
 
-    PORTRAIT (9:16) and LANDSCAPE_FOUR_THREE (4:3) and SQUARE (1:1) confirmed
-    by samples. LANDSCAPE (16:9) and PORTRAIT_THREE_FOUR (3:4) inferred from
-    naming pattern; verify on first capture.
+    The five classic ratios (9:16, 16:9, 1:1, 4:3, 3:4) have measured direct-HTTP
+    wire codes. The nine additional ratios (#1967) are selected through Flow's
+    `flow.google.com` aspect dropdown.
     """
 
     PORTRAIT = "IMAGE_ASPECT_RATIO_PORTRAIT"
@@ -255,6 +255,16 @@ class Aspect(StrEnum):
     LANDSCAPE_FOUR_THREE = "IMAGE_ASPECT_RATIO_LANDSCAPE_FOUR_THREE"
     # inferred by naming pattern; verify on first capture
     PORTRAIT_THREE_FOUR = "IMAGE_ASPECT_RATIO_PORTRAIT_THREE_FOUR"
+    # Additional Flow aspect-dropdown ratios (#1967; UI-routed, direct wire unmeasured)
+    LANDSCAPE_EIGHT_ONE = "IMAGE_ASPECT_RATIO_LANDSCAPE_EIGHT_ONE"
+    LANDSCAPE_FOUR_ONE = "IMAGE_ASPECT_RATIO_LANDSCAPE_FOUR_ONE"
+    LANDSCAPE_TWENTY_ONE_NINE = "IMAGE_ASPECT_RATIO_LANDSCAPE_TWENTY_ONE_NINE"
+    LANDSCAPE_THREE_TWO = "IMAGE_ASPECT_RATIO_LANDSCAPE_THREE_TWO"
+    LANDSCAPE_FIVE_FOUR = "IMAGE_ASPECT_RATIO_LANDSCAPE_FIVE_FOUR"
+    PORTRAIT_ONE_EIGHT = "IMAGE_ASPECT_RATIO_PORTRAIT_ONE_EIGHT"
+    PORTRAIT_ONE_FOUR = "IMAGE_ASPECT_RATIO_PORTRAIT_ONE_FOUR"
+    PORTRAIT_TWO_THREE = "IMAGE_ASPECT_RATIO_PORTRAIT_TWO_THREE"
+    PORTRAIT_FOUR_FIVE = "IMAGE_ASPECT_RATIO_PORTRAIT_FOUR_FIVE"
 
     @classmethod
     def from_cli(cls, cli: str | None) -> Aspect:
@@ -361,6 +371,15 @@ _ASPECT_FROM_CLI: Mapping[str, Aspect] = MappingProxyType(
         "1:1": Aspect.SQUARE,
         "4:3": Aspect.LANDSCAPE_FOUR_THREE,
         "3:4": Aspect.PORTRAIT_THREE_FOUR,
+        "8:1": Aspect.LANDSCAPE_EIGHT_ONE,
+        "4:1": Aspect.LANDSCAPE_FOUR_ONE,
+        "21:9": Aspect.LANDSCAPE_TWENTY_ONE_NINE,
+        "3:2": Aspect.LANDSCAPE_THREE_TWO,
+        "5:4": Aspect.LANDSCAPE_FIVE_FOUR,
+        "1:8": Aspect.PORTRAIT_ONE_EIGHT,
+        "1:4": Aspect.PORTRAIT_ONE_FOUR,
+        "2:3": Aspect.PORTRAIT_TWO_THREE,
+        "4:5": Aspect.PORTRAIT_FOUR_FIVE,
     },
 )
 ASPECT_TO_CLI: Mapping[Aspect, str] = MappingProxyType({v: k for k, v in _ASPECT_FROM_CLI.items()})
