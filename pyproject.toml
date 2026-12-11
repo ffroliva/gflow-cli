@@ -135,6 +135,9 @@ dev = [
     # env actually runs tests/test_media.py instead of importorskip-skipping it.
     "av>=12",
     "numpy>=1.24",
+    # image-pptx: `gflow image pptx` imports python-pptx lazily; declared here so the
+    # dev/CI env runs tests/test_svg_pptx.py instead of skipping it.
+    "python-pptx>=1.0.2",
 ]
 # Cloud storage extras — install only one at a time.
 # aiobotocore and boto3 pin conflicting botocore versions; avoid mixing [s3]
@@ -158,6 +161,9 @@ chain = [
     "pillow>=13.0.0",
 ]
 tts = ["edge-tts>=7.3.1"]
+# Image-pptx extra — `gflow image pptx` converts the layered SVG written by
+# `gflow image svg` into an editable PowerPoint deck, locally and offline.
+pptx = ["python-pptx>=1.0.2"]
 # Patchright engine extra — opt-in, drop-in patched Playwright (Chromium) that
 # avoids the Runtime.enable CDP leak. Selected via
 # GFLOW_CLI_BROWSER_ENGINE=patchright. Ships a PATCHED Chromium driver that

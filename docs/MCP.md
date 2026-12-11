@@ -90,7 +90,7 @@ the protocol's argument validation with `isError: true` and a plain validation m
 than a problem-details envelope; nothing is rendered or spent. Both tools are direct,
 credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-transcribe-and-gflow-video-captions)); output files stay inside `GFLOW_CLI_OUTPUT_DIR`. The Google Gemini default
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
-`gflow_video_assemble` needs the `chain` extra too.
+`gflow_video_assemble` needs the `chain` extra too, and `gflow_svg_to_pptx` the `pptx` extra.
 
 `gflow_voice_tts(text, out_file, provider, voice, rate, pitch)` is the direct,
 credit-free twin of `gflow voice tts`; the Edge provider needs the `tts` extra
@@ -140,6 +140,7 @@ The server registers three protocol surfaces:
 * `gflow_extend_video(source, prompt, duration, reference_images, aspect, max_credits, profile, project, project_name, out_file, wait, browser_visibility)`: Worker-queued single-segment video extend on `flow.google.com`. `source` accepts either a local video path (`.mp4`/`.m4v`/`.mov`/`.3gp`/`.avi`, auto-creating a project if `project` is omitted) or an existing Flow clip UUID (requires `project` or a catalogued clip). Supports optional `duration` (`3-10` seconds; omitted, Flow's current setting is kept and the result reports the length sent), `0-3` `reference_images` (local image paths or catalogued UUIDs in caller order), optional `aspect` (`9:16`/`16:9` verification), and `max_credits` pre-submit quote cap. Gated by `--no-spend`; `out_file` must resolve inside the configured output directory.
 * `gflow_video_assemble(clips, out_file, music, voiceover, clip_volume, music_volume, voiceover_volume, duck, profile)`: Direct, credit-free local processing; joins local files or catalog video IDs with verified local copies, optionally mixes local music and voiceover audio files, and returns the same result fields as `gflow video assemble --json`. Ducking lowers music and clip audio while voiceover is present by default. `out_file` must be inside the configured output directory, uses the first clip's size and frame rate, and refuses existing files (an empty file left by an interrupted run is cleared once older than 60 s). It runs in-process on a background thread, not through the worker queue.
   Example: `{"clips":["clip-a.mp4","clip-b.mp4"],"out_file":"assembled.mp4","music":"score.wav","voiceover":"narration.wav","duck":true}`. `out_file` is relative to the configured output directory; music and voiceover are local audio paths.
+* `gflow_svg_to_pptx(svgs, out_file)`: Direct, credit-free twin of `gflow image pptx`: local SVG files to one editable `.pptx`, one slide each, same result fields as `--json`. `out_file` ends in `.pptx`, stays inside the output directory and must not exist.
 
 `gflow_generate_video` and `gflow_edit_video` add `max_credits: int | null = null` as a per-command cap. The worker checks
 Flow's own pre-submit quote and returns `CreditCapExceededError` (exit 45, `charged: no`) if

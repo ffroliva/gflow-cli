@@ -94,6 +94,7 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}provider-credits": "errors",
     f"{_PREFIX}media-download": "errors",
     f"{_PREFIX}scene-concat": "errors",
+    f"{_PREFIX}svg-conversion": "errors",
     f"{_PREFIX}task-cancelled": "errors",
     f"{_PREFIX}task-not-found": "errors",
     f"{_PREFIX}video-assembly": "errors",

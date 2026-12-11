@@ -422,6 +422,52 @@ Notes:
 - By default, companion PNG/JPEG layers are saved beside `<id>_layered.svg`; pass `--embed`
   to inline them as base64 `data:` URIs inside a single self-contained SVG file.
 
+## `gflow image pptx`
+
+Convert one or more SVG files, typically the `<id>_layered.svg` from `gflow image svg`, into an
+editable PowerPoint deck: one slide per SVG, in argument order. This runs locally and never
+contacts Flow, so it needs no account and spends nothing.
+
+```text
+gflow image pptx SVG [SVG ...] --out-file DECK.pptx [--json]
+```
+
+Examples:
+
+```bash
+gflow image svg "Quarterly review slide" --image ./slide.png --out-dir ./svg
+gflow image pptx ./svg/*_layered.svg --out-file review.pptx
+```
+
+Install with `pip install 'gflow-cli[pptx]'` (adds `python-pptx`); without it the command exits
+`1` with `SvgConversionError` and the install hint.
+
+What becomes what:
+
+- `<text>` and its `<tspan>` lines become text boxes with one paragraph per line, keeping size,
+  weight, italics, fill color, opacity, letter spacing, `text-anchor` alignment and
+  superscript/subscript. The font family is written as both the Latin and the East Asian
+  typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
+- `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
+  `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
+  a single `feDropShadow` filter becomes an outer shadow.
+- `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
+  rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
+  from `data:` URIs; remote URLs, other schemes and paths outside the folder are skipped and
+  listed under `skipped_images`.
+- Every `<g>` with an `id` becomes a PowerPoint group with that name; `<use>` references are
+  expanded in place, and `<style>` rules for an element type (such as `text { font-family: … }`)
+  or a single class apply.
+- Anything else (masks, patterns, other filters or a filter on a group or text, a skew or mirror
+  on a box, text or picture, compound CSS selectors) is converted without the effect and counted
+  under `degraded`; nothing is dropped silently.
+
+The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`); a later
+SVG with another aspect ratio is centered and reported under `warnings`. Only UTF-8 SVG is
+accepted, and an SVG that declares a DTD or entities is refused. An existing `--out-file` is refused; the deck is written to a temporary
+file and published without replacing anything.
+
 ## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The

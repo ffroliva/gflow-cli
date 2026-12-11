@@ -78,6 +78,7 @@ from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.cli_image_layers import layers, svg
 from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
+from gflow_cli.cli_image_pptx import pptx
 from gflow_cli.cli_image_upload import upload
 from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
@@ -416,6 +417,7 @@ def image() -> None:
 image.add_command(upload)
 image.add_command(layers)
 image.add_command(svg)
+image.add_command(pptx)
 
 
 # ---------------------------------------------------------------------------

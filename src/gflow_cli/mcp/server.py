@@ -306,6 +306,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import movie_tools as _movie_tools
     from gflow_cli.mcp import prompts as _prompts
     from gflow_cli.mcp import resources as _resources
+    from gflow_cli.mcp import svg_pptx_tool as _svg_pptx_tool
     from gflow_cli.mcp import tools as _tools
     from gflow_cli.mcp import video_captions_tools as _video_captions_tools
     from gflow_cli.mcp import video_edit_tools as _video_edit_tools
@@ -323,6 +324,7 @@ def _register_surfaces() -> None:
         _movie_tools,
         _prompts,
         _resources,
+        _svg_pptx_tool,
         _tools,
         _video_captions_tools,
         _video_extend_tools,
