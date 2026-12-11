@@ -416,3 +416,19 @@ def test_non_utf8_and_late_doctype_are_refused(tmp_path: Path, payload: bytes) -
     with pytest.raises(SvgConversionError, match="UTF-8|DTD"):
         convert_svgs_to_pptx([src], tmp_path / "deck.pptx")
     assert not (tmp_path / "deck.pptx").exists()
+
+
+def test_vertical_writing_mode_becomes_a_vertical_text_box(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.col { writing-mode: vertical-rl; font-size: 34px; letter-spacing: 6px; }</style>"
+        '<text class="col" x="300" y="100">春江潮水连海平</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    (box,) = list(Presentation(str(out)).slides[0].shapes)
+    assert box.text_frame._txBody.bodyPr.get("vert") == "eaVert"
+    assert box.height > box.width * 4  # a tall column, not a wide line
+    assert box.text_frame.text == "春江潮水连海平"

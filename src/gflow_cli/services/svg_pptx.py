@@ -1140,6 +1140,40 @@ def _line_width(line: _Line) -> float:
     return total
 
 
+# SVG writing-mode -> DrawingML bodyPr@vert (columns right-to-left / left-to-right).
+_VERTICAL_MODES = {
+    "vertical-rl": "eaVert",
+    "tb-rl": "eaVert",
+    "tb": "eaVert",
+    "vertical-lr": "mongolianVert",
+}
+
+
+def _vertical_box(
+    x: float,
+    y: float,
+    anchor: str,
+    lines: list[_Line],
+    first_size: float,
+    pitch: float,
+    vert: str,
+) -> tuple[float, float, float, float]:
+    """Box for a vertical ``<text>``: ``x`` is the first column's centre, ``y`` where it starts."""
+
+    def column(line: _Line) -> float:
+        return sum(
+            (_font_px(r.style) + _float(r.style.get("letter-spacing"), 0.0)) * len(r.text)
+            for r in line.runs
+        )
+
+    length = max(column(ln) for ln in lines)
+    length += first_size * 0.3
+    width = first_size * 1.1 + pitch * (len(lines) - 1)
+    left = x - first_size * 0.55 - (pitch * (len(lines) - 1) if vert == "eaVert" else 0.0)
+    top = {"middle": y - length / 2, "end": y - length}.get(anchor, y)
+    return left, top, width, length
+
+
 def _emit_text(
     el: ET.Element, shapes: Any, m: Matrix, style: dict[str, str], lines: list[_Line], ctx: _Ctx
 ) -> None:  # noqa: PLR0915
@@ -1157,11 +1191,16 @@ def _emit_text(
         if first is not None:
             x = _float(first.get("x"), x)
             y = _float(first.get("y"), y)
-    width = max(_line_width(ln) for ln in lines) * 1.08 + first_size * 0.6
-    ascent = first_size * 0.9
-    height = ascent + first_size * 0.32 + line_pitch * (len(lines) - 1)
-    left_local = {"middle": x - width / 2, "end": x - width}.get(anchor, x)
-    left, top, we, he, rot = _box_from_local(m, ctx, left_local, y - ascent, width, height)
+    vert = _VERTICAL_MODES.get((style.get("writing-mode") or "").strip())
+    if vert:
+        local_box = _vertical_box(x, y, anchor, lines, first_size, line_pitch, vert)
+    else:
+        width = max(_line_width(ln) for ln in lines) * 1.08 + first_size * 0.6
+        ascent = first_size * 0.9
+        height = ascent + first_size * 0.32 + line_pitch * (len(lines) - 1)
+        left_local = {"middle": x - width / 2, "end": x - width}.get(anchor, x)
+        local_box = (left_local, y - ascent, width, height)
+    left, top, we, he, rot = _box_from_local(m, ctx, *local_box)
     box = shapes.add_textbox(left, top, we, he)
     box.rotation = rot
     _name(box, el)
@@ -1170,6 +1209,8 @@ def _emit_text(
     frame.auto_size = MSO_AUTO_SIZE.NONE
     frame.vertical_anchor = MSO_ANCHOR.TOP
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = Emu(0)
+    if vert:
+        frame._txBody.bodyPr.set("vert", vert)  # pyright: ignore[reportPrivateUsage]
     sx, _sy, _ = _decompose(m)
     align = {"middle": PP_ALIGN.CENTER, "end": PP_ALIGN.RIGHT}.get(anchor, PP_ALIGN.LEFT)
     for index, line in enumerate(lines):
