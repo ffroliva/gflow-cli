@@ -98,6 +98,19 @@ def _build_edit_payload(
     return payload, None
 
 
+def _confine_numbered_outputs(resolved: str | None, count: int) -> dict[str, Any] | None:
+    if resolved is None or count <= 1:
+        return None
+    from gflow_cli.paths import numbered_path
+
+    base = Path(resolved)
+    for idx in range(1, count + 1):
+        derived = common._confined_output_file(str(numbered_path(base, idx)))  # pyright: ignore[reportPrivateUsage]
+        if isinstance(derived, dict):
+            return derived
+    return None
+
+
 def _preflight_edit_inputs(  # noqa: PLR0913
     *,
     source: str,
@@ -115,6 +128,8 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         return None, proj_err
     if isinstance(resolved := common._resolve_out_file(out_file, local_only=True), dict):  # pyright: ignore[reportPrivateUsage]
         return None, resolved
+    if (derived_err := _confine_numbered_outputs(resolved, count)) is not None:
+        return None, derived_err
     source_frag, src_err = _validate_extend_source(source)
     if src_err is not None:
         return None, src_err

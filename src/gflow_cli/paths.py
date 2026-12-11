@@ -502,8 +502,37 @@ def numbered_path(path: Path, number: int) -> Path:
     return path.parent / f"{path.stem}_{number}{path.suffix}"
 
 
-def relocate_video(item: Any, target: Path) -> Any:
+def _check_output_target(target: Path, *, output_root: Path | None = None) -> None:
+    if output_root is not None:
+        base = output_root.resolve()
+        resolved = target.resolve()
+        if not resolved.is_relative_to(base) or resolved == base:
+            from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
+            raise ConfigurationError(
+                detail=f"Output '{target}' resolves outside the configured output directory.",
+                next_action="fix_input",
+            )
+    if target.is_dir():
+        from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
+        raise ConfigurationError(
+            detail=f"Output '{target}' is a directory, not a file.",
+            next_action="fix_input",
+        )
+
+
+def validate_numbered_output_files(
+    output_file: Path, count: int, *, output_root: Path | None = None
+) -> None:
+    """Reject directory targets (and optional root escapes) for every numbered ``--out-file``."""
+    for i in range(1, count + 1):
+        _check_output_target(numbered_path(output_file, i), output_root=output_root)
+
+
+def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) -> Any:
     """Move ``item.local_path`` to ``target``; ``item`` unchanged when there is no file."""
+    _check_output_target(target, output_root=output_root)
     local_p = cast("Path | None", getattr(item, "local_path", None))
     if local_p is None or not local_p.exists():
         return item
@@ -531,7 +560,29 @@ def relocate_video_output(result: Any, output_file: Path | None) -> Any:
     return relocate_video(result, output_file)
 
 
-def relocate_video_variants(result: Any, output_file: Path | None) -> Any:
+def _relocate_one_variant(
+    item: Any, index: int, output_file: Path, *, output_root: Path | None
+) -> Any:
+    from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
+    if not item.status.succeeded or getattr(item, "download_error", None) is not None:
+        return item
+    local_p = cast("Path | None", getattr(item, "local_path", None))
+    if local_p is None:
+        return item
+    target = numbered_path(output_file, index)
+    try:
+        return relocate_video(item, target, output_root=output_root)
+    except (OSError, ConfigurationError) as exc:
+        return replace(
+            item,
+            download_error=f"failed to move clip to {target} (file kept at {local_p}): {exc}",
+        )
+
+
+def relocate_video_variants(
+    result: Any, output_file: Path | None, *, output_root: Path | None = None
+) -> Any:
     """Apply ``--out-file`` across single- or multi-variant ``VideoResult``s (numbered)."""
     variants = cast("tuple[Any, ...]", getattr(result, "variants", ()))
     if not variants:
@@ -539,12 +590,19 @@ def relocate_video_variants(result: Any, output_file: Path | None) -> Any:
     if output_file is not None:
         output_file.parent.mkdir(parents=True, exist_ok=True)
         relocated = tuple(
-            relocate_video(item, numbered_path(output_file, i))
+            _relocate_one_variant(item, i, output_file, output_root=output_root)
             for i, item in enumerate(variants, start=1)
         )
     else:
         relocated = variants
-    primary = next((item for item in relocated if item.status.succeeded), relocated[0])
+    primary = next(
+        (
+            item
+            for item in relocated
+            if item.status.succeeded and getattr(item, "download_error", None) is None
+        ),
+        relocated[0],
+    )
     return replace(primary, variants=relocated)
 
 
