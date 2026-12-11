@@ -662,3 +662,18 @@ def test_image_clip_path_in_style_rounds_the_picture(tmp_path: Path) -> None:
 
     picture = next(iter(Presentation(str(out)).slides[0].shapes))
     assert picture._element.spPr.find(f"{_A}prstGeom").get("prst") == "roundRect"
+
+
+def test_utf8_with_a_bom_still_converts(tmp_path: Path) -> None:
+    src = tmp_path / "bom.svg"
+    src.write_bytes(
+        b'\xef\xbb\xbf<?xml version="1.0" encoding="UTF-8"?>'
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90">'
+        + '<text x="10" y="40" font-size="20">café 中文</text></svg>'.encode()
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([src], out)
+
+    box = next(iter(Presentation(str(out)).slides[0].shapes))
+    assert box.text_frame.text == "café 中文"
