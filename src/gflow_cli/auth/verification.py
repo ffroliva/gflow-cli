@@ -133,10 +133,11 @@ class FlowSessionStatus:
 
 
 def _validate_profile_in_home(profile_dir: Path) -> None:
-    """Raise SecurityError when profile_dir escapes GFLOW_CLI_HOME / explicit profile_dir."""
-    settings = get_settings()
-    home = settings.home.resolve()
-    if not settings.is_allowed_profile_dir(profile_dir, strict=True):
+    """Raise SecurityError when a profile escapes GFLOW_CLI_HOME."""
+    home = get_settings().home.resolve()
+    try:
+        profile_dir.resolve(strict=True).relative_to(home)
+    except (ValueError, OSError):
         msg = f"Profile directory {profile_dir} is outside of GFLOW_CLI_HOME ({home})."
         raise SecurityError(
             msg,

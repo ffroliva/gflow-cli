@@ -432,7 +432,9 @@ class InternalChromiumStrategy(AuthStrategy):
     async def login(self, profile_dir: Path, headless: bool) -> None:
         """Execute the login flow using internal Chromium."""
         settings = get_settings()
-        if not settings.is_allowed_profile_dir(profile_dir, strict=False):
+        try:
+            profile_dir.resolve(strict=False).relative_to(settings.home.resolve())
+        except ValueError:
             msg = (
                 f"Profile directory {profile_dir} is outside of GFLOW_CLI_HOME "
                 f"({settings.home}) boundaries."

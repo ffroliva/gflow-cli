@@ -394,7 +394,7 @@ class Settings(BaseSettings):
         description="Root for profiles, config.toml, etc.",
     )
 
-    @field_validator("home", "output_dir", "db_path", "har_path", "profile_dir", mode="before")
+    @field_validator("home", "output_dir", "db_path", "har_path", mode="before")
     @classmethod
     def _empty_path_means_unset(cls, value: object, info: ValidationInfo) -> object:
         """An empty or blank path setting (e.g. ``GFLOW_CLI_DB_PATH=``, common
@@ -480,19 +480,6 @@ class Settings(BaseSettings):
             "auto-pick the only profile present."
         ),
     )
-    profile_dir: Path | None = Field(
-        default=None,
-        description=(
-            "Explicit Chromium user-data-dir path overriding <GFLOW_CLI_HOME>/profile_<name>. "
-            "When set via GFLOW_CLI_PROFILE_DIR or --profile-dir, gflow uses this directory "
-            "directly instead of resolving a profile_<name> subdirectory under GFLOW_CLI_HOME."
-        ),
-    )
-
-    @field_validator("profile_dir", mode="after")
-    @classmethod
-    def _expand_profile_dir(cls, v: Path | None) -> Path | None:
-        return v.expanduser() if v is not None else None
 
     # --- provider ---------------------------------------------------------
     provider: Provider = Provider.FLOW
@@ -915,24 +902,7 @@ class Settings(BaseSettings):
         return self.db_path or paths.database_path(self.home)
 
     def profile_subdir(self, name: str) -> Path:
-        if self.profile_dir is not None:
-            return self.profile_dir.expanduser()
         return paths.profile_subdir(self.home, name)
-
-    def is_allowed_profile_dir(self, candidate: Path, *, strict: bool = False) -> bool:
-        """True when ``candidate`` resolves inside ``home`` OR equals explicit ``profile_dir``."""
-        try:
-            resolved = candidate.resolve(strict=strict)
-        except (OSError, ValueError):
-            return False
-        if resolved.is_relative_to(self.home.resolve()):
-            return True
-        if self.profile_dir is not None:
-            try:
-                return resolved == self.profile_dir.expanduser().resolve(strict=False)
-            except (OSError, ValueError):
-                return False
-        return False
 
     def config_file(self) -> Path:
         return paths.config_file(self.home)

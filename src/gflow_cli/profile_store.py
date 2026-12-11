@@ -248,12 +248,6 @@ def resolve_profile(cli_flag: str | None) -> str:
     env = os.environ.get("GFLOW_CLI_PROFILE")
     if env:
         return env
-    from gflow_cli.config import get_settings
-
-    explicit_dir = get_settings().profile_dir
-    if explicit_dir is not None:
-        slug = re.sub(r"[^\w\-]", "_", explicit_dir.name).strip("_")[:128]
-        return slug or "external"
     default = get_default_profile()
     if default:
         return default
