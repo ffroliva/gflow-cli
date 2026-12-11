@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`DataStore.open()` caches packaged SQL migrations and reads `schema_migrations` once.**
+  Packaged `.sql` migration files are read and hashed once per process instead of on every
+  catalog open or schema inspection, and `DataStore.apply_migrations()` reads `version` and
+  `checksum` from `schema_migrations` in a single query.
+
 ## [0.117.0] — 2026-12-10
 
 ### Added

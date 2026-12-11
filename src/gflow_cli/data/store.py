@@ -10,6 +10,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from importlib import resources
 from typing import TYPE_CHECKING, Self
 
@@ -153,6 +154,11 @@ class Migration:
 
 
 def _load_migrations() -> list[Migration]:
+    return list(_load_packaged_migrations())
+
+
+@lru_cache(maxsize=1)
+def _load_packaged_migrations() -> tuple[Migration, ...]:
     files: list[Traversable] = []
     for item in resources.files(MIGRATION_PACKAGE).iterdir():
         if item.name.endswith(".sql"):
@@ -176,7 +182,7 @@ def _load_migrations() -> list[Migration]:
                 checksum=_checksum_sql(sql),
             ),
         )
-    return migrations
+    return tuple(migrations)
 
 
 def _sql_update_quote_state(
@@ -413,8 +419,9 @@ class DataStore:
             "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
         ).fetchone()
         latest_known = migrations[-1].version_number
+        applied: dict[str, str] = {}
         if table_exists is not None:
-            rows = self.conn.execute("SELECT version FROM schema_migrations").fetchall()
+            rows = self.conn.execute("SELECT version, checksum FROM schema_migrations").fetchall()
             current = max((int(str(row["version"])) for row in rows), default=0)
             if current > latest_known:
                 raise DataMigrationError(
@@ -423,17 +430,7 @@ class DataStore:
                     ),
                     route=_ROUTE_MIGRATE,
                 )
-
-        applied = (
-            {
-                str(row["version"]): str(row["checksum"])
-                for row in self.conn.execute(
-                    "SELECT version, checksum FROM schema_migrations",
-                ).fetchall()
-            }
-            if table_exists is not None
-            else {}
-        )
+            applied = {str(row["version"]): str(row["checksum"]) for row in rows}
 
         for migration in migrations:
             existing = applied.get(migration.version)
