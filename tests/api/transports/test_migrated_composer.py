@@ -5321,11 +5321,15 @@ async def test_a_lost_terminal_status_poll_recovers_the_finished_clip_from_the_l
 
     page.context = SimpleNamespace(new_page=new_page)  # type: ignore[attr-defined]
     started: list[Any] = []
-    rec = await MigratedComposer().submit_and_observe(
-        page,
-        poll_timeout_s=5.0,
-        on_started=started.append,
-        project_id=PROJ,
+    # Bounded: an unnoticed lost poll is rescued only by the end-of-budget listing read.
+    rec = await asyncio.wait_for(
+        MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=5.0,
+            on_started=started.append,
+            project_id=PROJ,
+        ),
+        timeout=3.0,
     )
     assert rec.workflow_id == WF_OURS and rec.is_done
     assert [(s.media_id, s.workflow_id) for s in started] == [(MEDIA_OURS, WF_OURS)]
