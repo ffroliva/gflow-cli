@@ -88,13 +88,17 @@ async def _menu_balance(profile_dir: Path) -> int:
             await guard_promo(page)
             await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=60_000)
             await page.locator(_AVATAR).first.click(timeout=30_000)
-            text = await page.locator(_MENU_BALANCE).first.inner_text(timeout=15_000)
+            await page.locator(_MENU_BALANCE).first.wait_for(timeout=15_000)
+            # The menu lists each balance apart (daily Flow credits, then AI credits);
+            # gflow reports their sum, which is what the account can spend.
+            counts = await page.locator(_MENU_BALANCE).all_inner_texts()
             await page.keyboard.press("Escape")
         finally:
             client._checkin_page(page)  # noqa: SLF001
-    digits = re.sub(r"\D", "", text)  # locale-free: the number, never the words around it
-    assert digits, "the account menu's balance element held no number"
-    return int(digits)
+    # locale-free: the leading number of each line, never the words around it
+    numbers = [re.search(r"\d[\d.,\s]*", text) for text in counts]
+    assert counts and all(numbers), "a balance element in the account menu held no number"
+    return sum(int(re.sub(r"\D", "", m.group())) for m in numbers if m)
 
 
 @then("the balance equals the number Flow's account menu shows")
