@@ -364,7 +364,7 @@ class ImageResolution(StrEnum):
     TWO_K = "2k"
 
     @classmethod
-    def from_cli(cls, cli: str | None) -> ImageResolution | None:
+    def from_cli(cls, cli: object) -> ImageResolution | None:
         if cli is None:
             return None
         if not isinstance(cli, str):
