@@ -35,10 +35,10 @@
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
 | `image i2i` | headless | 計測済みの参照形式（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：`nano2` では、参照画像 1 枚（プロジェクト内のものはキャプションの有無を問わず、または別のプロジェクトのもの。枚数 1-4）、もしくはキャプション付きの異なる参照画像 2～4 枚（9:16、枚数 1。プロジェクト内の画像はローカルファイルが保持されていないもの）。`nano2-lite` / `nano-pro` / `nano3` では、別のプロジェクトの画像 1 枚（9:16、枚数 1）。または、`--reference-entity` と対応する `--reference-entity-name` で渡す保存済みキャラクター 1 体（枚数 1-4）。いずれも `--thinking-level` は指定できず、計測済みの 5 つのアスペクト比に限ります |
 | `run` | per row | 画像の各行はそれぞれの形式に応じて経路が決まります。`"ref"` やキャラクターを持つ行は UI 経路を使い、UI 経路の行が 1 つでもある実行は全体がヘッド付きで起動します |
-| `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`、9:16 または 16:9、本数 1：計測済みのテキストから動画の生成キーです。`--model` を指定しない場合、キーはアカウントの Flow 設定で選択されているモデルから構成され、その選択が計測済みのキーになるときはコマンドが直接経路を使います |
-| `video i2v` | headless | **ローカル**の開始フレーム、9:16、既定のモデル（Veo 3.1 Lite）または `--model veo-lite`、`--duration` / `--resolution` の指定なし：計測済みの画像から動画の生成キーです。EXIF の向きが 4 分の 1 回転の JPEG（縦向きで撮影したスマートフォンの写真）は UI 経路を使います |
+| `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`、9:16 または 16:9、本数 1：テキストからの動画生成で計測済みのキーです。`--model` を指定しない場合、キーはアカウントの Flow 設定で選択されているモデルから構成され、その選択が計測済みのキーになるときはコマンドが直接経路を使います |
+| `video i2v` | headless | **ローカル**の開始フレーム、9:16、既定のモデル（Veo 3.1 Lite）または `--model veo-lite`、`--duration` / `--resolution` の指定なし：画像からの動画生成で計測済みのキーです。EXIF の向きが 4 分の 1 回転の JPEG（縦向きで撮影したスマートフォンの写真）は UI 経路を使います |
 | `video generate` | headless | `t2v` / `i2v` / `r2v` に解決され、解決後のコマンドのルールが適用されます |
-| `video upscale` | headless | workflow id を持ち、アスペクト比が 16:9 または 9:16 のカタログ登録済みクリップ（モデルは問いません）：1080p と 720p は Flow の書き出しリクエスト経由（トークンはブラウザーで発行）、720p のオリジナルと 270p GIF はトークンなしで読み取ります。4K は方針上同じ経路を使いますが未計測です（Ultra アカウントがないため。クレジットを消費します）。`GFLOW_CLI_MAX_CREDITS` が設定されている場合はメニュー経由のままです（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video upscale` | headless | workflow id を持ち、アスペクト比が 16:9 または 9:16 のカタログ登録済みクリップ（モデルは問いません）：1080p と 720p は Flow の書き出しリクエスト経由（トークンはブラウザーで発行）、720p のオリジナルと 270p GIF はトークンなしで読み取ります。4K は方針上同じ経路を使いますが未計測です（Ultra アカウントがないため。クレジットを消費します）。`GFLOW_CLI_MAX_CREDITS` が設定されている場合、4K はメニュー経由のままです（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `image upscale` | headless | 2K は、ブラウザーで発行したトークンを使う Flow のアップスケールリクエスト経由です。2 つのアカウントで計測し、0 クレジットでした（[#1592](https://github.com/ffroliva/gflow-cli/issues/1592)）。ヘッドレスのトークンを拒否するアカウントでは、ヘッド付きで 1 回だけ再試行します。4K は方針上同じ経路を使います（未計測） |
 | `image layers` | headless | `flow.google.com` でヘッドレスのトークン発行を使い、直接 HTTP の単一リクエストで複数レイヤーに分割します（`b7qELb`）。Veo クレジットは 0（プロキシ使用時はページ内のヘッドレス処理にフォールバック。プロジェクトを自動作成する場合はヘッド付きのまま） |
 | `image svg` | headless | `flow.google.com` でヘッドレスのトークン発行を使い、直接 HTTP の単一リクエストでレイヤー付き SVG を生成します（`NY6MHc`）。Veo クレジットは 0（プロキシ使用時はページ内のヘッドレス処理にフォールバック。プロジェクトを自動作成する場合はヘッド付きのまま） |
@@ -52,12 +52,12 @@
 |---|---|---|
 | `video extend` | `flow.google.com` では headless、labs.google では headed | Flow の Extend コントロールを操作します。課金されるヘッドレスの延長を計測済みです（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` を指定するとヘッド付きのままになります |
 | `media trash` | none または headless | 直接読み取りが利用できる場合はブラウザーなしで送信し、それ以外は flow.google.com のページから送信します（ヘッドレスで計測済み、[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` も同様です。`GFLOW_CLI_TRANSPORT=ui_automation` を指定するとページ経由のフォールバックはヘッド付きのままになります |
-| `image i2i --ref` | ローカルファイル 1 つなら headless | 既存のプロジェクトで、ローカル参照ファイルが 1 つあり、ファイルのアップロード後に直接経路になるリクエストの場合：新しいファイルはアップロードして直接生成し、プロジェクトに既にあるファイルは Flow の UI で添付します。どちらもヘッドレスブラウザーから行います（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。ファイルの追加、別の参照、キャラクター、未計測のモデルがある場合はヘッド付きのままです |
+| `image i2i --ref` | ローカルファイル 1 つなら headless | 既存のプロジェクトで、ローカル参照ファイルが 1 つあり、ファイルのアップロード後に直接経路になるリクエストの場合：新しいファイルはアップロードして直接生成し、プロジェクトに既にあるファイルは Flow の UI で添付します。どちらもヘッドレスブラウザーから行います（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。ファイルが 2 つ以上ある場合や、別の参照、キャラクター、未計測のモデルがある場合はヘッド付きのままです |
 | `image upload --project` | 既存のプロジェクトへは headless | ローカルファイルを `image i2i --ref` で指定した場合と同じアップロードで、方針上その行に従います（[#1200](https://github.com/ffroliva/gflow-cli/issues/1200)）。`--project` を指定しない場合、新しいプロジェクトは Flow の UI でヘッド付きで作成します |
-| `video upscale --scale 720p` (menu) | `flow.google.com` では headless | 直接経路の行が対象外のクリップはダウンロードメニューを操作します。720p と 270p GIF はヘッドレスで計測済みで、0 クレジットです（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
-| `video upscale --scale 4k` (menu) | `flow.google.com` では headless（未計測） | 直接経路の行が対象外のクリップ、または上限付きの 4K。Ultra のみで、クリック時にクレジットを消費します。方針上、計測済みのメニュー経路に従います（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video upscale --scale 720p` (menu) | `flow.google.com` では headless | 直接経路の行の対象外となるクリップはダウンロードメニューを操作します。720p と 270p GIF はヘッドレスで計測済みで、0 クレジットです（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video upscale --scale 4k` (menu) | `flow.google.com` では headless（未計測） | 直接経路の行の対象外となるクリップ、または上限付きの 4K。Ultra のみで、クリック時にクレジットを消費します。方針上、計測済みのメニュー経路に従います（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video t2v --max-credits` | 上限指定だけが UI を必要とする場合は headless | 計測済みキーを明示し、上限を指定した場合（例：`--model omni-1.2-flash --duration 4 --resolution 360p`）は、Flow の見積もりをヘッドレスで読み取ります（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
-| `video r2v --ref` | ローカル画像 1 枚なら headless | ローカル画像ちょうど 1 枚（保存済みアセット、キャラクター、`@` メンションなし、出力 1 本）からの参照から動画の生成は、Flow のコンポーザーをヘッドレスで実行します。ヘッド付きの対照と比較してヘッドレスを計測し、課金されるヘッドレス実行も完了しています（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video r2v --ref` | ローカル画像 1 枚なら headless | ローカル画像ちょうど 1 枚（保存済みアセット、キャラクター、`@` メンションなし、出力 1 本）を参照とする動画生成は、Flow のコンポーザーをヘッドレスで実行します。ヘッド付きの対照と比較してヘッドレスを計測し、課金されるヘッドレス実行も完了しています（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `movie run` | 単純なムービーは headless | キャラクターも指示カードもないマニフェストは、各シーンを Flow のコンポーザーでヘッドレス実行します。課金されるヘッドレス実行と e2e が完了しています（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 **ヘッド付き**（Flow の UI）
@@ -74,7 +74,7 @@
 | `video r2v` (other shapes) | headed | 参照 2 つ以上、保存済みアセット、キャラクター、`@` メンションは、ヘッドレスでは未計測です |
 | `video edit` | headed | flow.google.com が提供されるアカウントでは、編集ドライバーは送信を中止した状態で、検証済みの `jIps6` リクエストまで到達します。メディア ID で指定した既存クリップは $0 の e2e でヘッド付き、$0 の spike でヘッドレス、ローカルクリップは $0 の e2e でヘッド付きのみです（2026-12-08、[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）。課金されるヘッドレス編集は未計測です |
 | `video i2v --end-frame` | headed | 計測済みの形式ではありません。課金されるヘッドレス実行は拒否され、ヘッド付きは完了しました（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
-| `video upscale --scale 1080p` (menu) | headed | 直接経路の行が対象外のクリップの 1080p は、ダウンロードメニューを操作します。ヘッドレスでは未計測です |
+| `video upscale --scale 1080p` (menu) | headed | 直接経路の行の対象外となるクリップの 1080p は、ダウンロードメニューを操作します。ヘッドレスでは未計測です |
 | `scene create` | headed | シーンは UI で構築します。flow.google.com が提供されるアカウントでは、ヘッドレスでもヘッド付きでも拒否されます |
 | `scene show` | headed | UI でシーンを読み取ります。`scene create` と同様、flow.google.com では拒否されます |
 | `character create` | headed | キャラクターの作成は UI 上の操作です |
@@ -82,7 +82,7 @@
 | `instructions add` | headed | エージェントモードの指示カードは UI 上の機能です（すべての `instructions` サブコマンド）。flow.google.com が提供されるアカウントでは、ヘッドレスでもヘッド付きでも拒否されます |
 | `project create` | headed | UI でプロジェクトを作成します（`project rename` も同様）。`GFLOW_CLI_WIRE_WRITES=1`（既定ではオフ）の場合、単独の作成はブラウザーなしで Flow の作成リクエストを送信します（[BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/)） |
 | `doctor --composer` | headed | プロジェクトを 1 つ開き、どのコンポーザーが表示されたかを読み取ります。プロジェクトページ上では何もクリックしません。通常の `doctor` はブラウザーを開きません |
-| `video t2v --max-credits` (other shapes) | headed | 未計測の形式でクレジット上限を指定した動画は、UI で Flow の見積もりを読み取ります。直接経路の動画には通信上の見積もりがありません |
+| `video t2v --max-credits` (other shapes) | headed | 未計測の形式でクレジット上限を指定した動画は、UI で Flow の見積もりを読み取ります。直接経路の動画にはAPI 応答に見積もりが含まれません |
 
 **ブラウザーなし**
 
@@ -123,12 +123,12 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | **画像モデル** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
 | **対応環境** | Claude Code（プラグイン）、Claude Desktop、Cursor、VS Code、Codex、任意の MCP クライアント、シェルスクリプト、CI |
 | **費用** | 無料、MIT ライセンス。動画はご自身の Flow クレジットを消費します。画像はクレジットを消費しません（1 日あたりの画像の利用枠に計上されます） |
-| **成熟度** | リリースは[変更履歴](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md)に記載。v0.54.0 以降のすべてのリリースは、出荷前に実際の Google Flow で実機検証しています |
+| **成熟度** | リリースは[変更履歴](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md)に記載。v0.54.0 以降のすべてのリリースは、出荷前に実際の Google Flow で動作検証しています |
 
 ## gflow-cli で何ができますか？
 
 - **動画生成**：Veo 3.1 と Omni で、テキストから動画、開始フレームと終了フレームを使った画像から動画、参照から動画を生成します（`gflow video t2v | i2v | r2v`、または `gflow video generate` でモードを自動選択）。
-- **長尺動画の作成**：`gflow video extend --segments N` は Flow の 8 秒の上限を超えてクリップを途切れなく延長し、`gflow video chain` はショットをフレーム単位でつなぎ、`gflow scene create` はサーバー側で無料でクリップを結合します。
+- **長尺動画の作成**：`gflow video extend --segments N` は Flow の 8 秒の上限を超えてクリップを途切れなく延長し、`gflow video chain` は前のショットの最終フレームから次のショットをつなぎ、`gflow scene create` はサーバー側で無料でクリップを結合します。
 - **画像生成**：テキストから画像、画像から画像を、1 回の呼び出しで 1～4 枚、14 種類のアスペクト比で生成します（`gflow image t2i | i2i`）。Flow のドロップダウンがないアカウントでは、ドロップダウンの 9 つの比率は終了コード 11 になります。有料の Google AI プランでは、画像をレイヤーに分割したり（`gflow image layers`）、レイヤー付き SVG を生成したりできます（`gflow image svg`）。
 - **キャラクターの一貫性を維持**：`gflow character create` は再利用できる Flow キャラクター（顔、体、声）を作成します。プロンプトでは `@Name` で参照できます。
 - **アップスケール**：動画は Flow がその項目に提供している場合は 4K へ、または 1080p や GIF へ。画像は 2K へ、Ultra プランでは 4K へアップスケールします。
@@ -214,7 +214,7 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 
 > **`--browser chrome` を指定する理由** これは、プロファイルを実際の Chrome のプロファイルとして記録する唯一の方式で、以降の生成実行はそのプロファイルを Chrome で開きます。既定の `auto` は、Chrome がインストールされていれば常にこの方式を選びます。[docs/AUTHENTICATION.md](https://ffroliva.github.io/gflow-cli/docs/AUTHENTICATION/) を参照してください。
 
-> **ローカルのチェックアウトからインストールする場合** `uv tool install <path>` は **`uv.lock` を無視し**、`pyproject.toml` のバージョン範囲から依存関係を解決するため、本プロジェクトで一度もテストしていない Playwright のビルドが入る可能性があります。Playwright はブラウザードライバーを同梱しているため、テストしていないマイナーバージョンでは、生成が何の通知もなく停止することがあります。ロックされたバージョンを明示的に指定してください。
+> **ローカルのチェックアウトからインストールする場合** `uv tool install <path>` は **`uv.lock` を無視し**、`pyproject.toml` のバージョン範囲から依存関係を解決するため、本プロジェクトで一度もテストしていない Playwright のビルドが入る可能性があります。Playwright はブラウザードライバーを同梱しているため、テストしていないマイナーバージョンでは、生成がエラーを出さずに止まったままになることがあります。ロックされたバージョンを明示的に指定してください。
 >
 > ```bash
 > uv tool install --force --with playwright==1.65.3 .
@@ -228,7 +228,7 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 
 `gflow models list` は、インストール済みバージョンの全モデル一覧を表示します（低優先度の Veo 3.1 Lite である `veo-lite-lp` を含みます）。`retires on` 列は、保存済みセッションがある場合は Flow の最新のモデルカタログから提供終了日を読み取り（ページ読み込みなし、プロファイルごとに 24 時間キャッシュ。再読み取りは `--refresh`）、ない場合は組み込みの静的な日付にフォールバックします。ブラウザーは使わず、クレジットも消費しません。
 
-| 種類 | モデル | 別名 | 最長の長さ / 参照画像 |
+| 種類 | モデル | 別名 | 最大長 / 参照画像数 |
 |---|---|---|---|
 | 動画 | Omni 1.2 Flash | `omni-1.2` | 15 秒、参照画像 7 枚 |
 | 動画 | Omni Flash (1.1) | `omni-flash` | 10 秒、参照画像 7 枚。Flow は 2026-12-07 に提供を終了します |
@@ -283,7 +283,7 @@ Flow が 2026-12-07 に提供を終了する 3 つのモデルの代わりには
 | エージェントモードの画像一括生成 | 予定（[#1361](https://github.com/ffroliva/gflow-cli/issues/1361)） | あり | — | — | — | — |
 | Web コントロールパネル | 予定（[#1364](https://github.com/ffroliva/gflow-cli/issues/1364)） | あり | — | — | — | あり |
 | 機械可読の自己記述 | `capabilities`、`--help --json`、`models`、`llms.txt`、エージェントスキル | — | — | — | — | エージェントスキル |
-| 毎リリースを実際の Flow で実機検証 | あり（v0.54.0 以降） | — | — | — | — | — |
+| 毎リリースを実際の Flow で動作検証 | あり（v0.54.0 以降） | — | — | — | — | — |
 
 予定している項目の全一覧は [#1367](https://github.com/ffroliva/gflow-cli/issues/1367) にあります。表の内容の訂正は、Issue またはプルリクエストで受け付けています。
 
@@ -311,11 +311,11 @@ Flow が 2026-12-07 に提供を終了する 3 つのモデルの代わりには
 
 ### ヘッドレスやサーバー上で動作しますか？
 
-ほとんどは動作します。サインインには一度だけディスプレイが必要です。その後、計測済みの画像と動画の形式は、ヘッドレスの Chrome で reCAPTCHA トークンを発行し、ウィンドウを表示せずに直接 HTTP で Flow に送信します。引き続き Flow の画面を操作するコマンド（例：`video edit`、`character create`、参照が 2 つ以上の `video r2v`）はヘッド付きのウィンドウを開くため、ディスプレイが必要です（`video extend`、`media trash`/`restore`、ローカル参照 1 つの `image i2i`、720p と 270p の動画書き出し、計測済みキーを明示した上限付きのテキストから動画の生成、ローカル画像 1 枚からの参照から動画の生成、単純な `movie run` も画面を操作しますが、ヘッドレスです）。Linux サーバーでは Xvfb が必要になります。コマンドごとの一覧は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあります。macOS、Linux、および Flow が labs.google で提供するアカウントは未計測です（[アーキテクチャ](#アーキテクチャと現在の制限)を参照）。
+ほとんどは動作します。サインインには一度だけディスプレイが必要です。その後、計測済みの画像と動画の形式は、ヘッドレスの Chrome で reCAPTCHA トークンを発行し、ウィンドウを表示せずに直接 HTTP で Flow に送信します。引き続き Flow の画面を操作するコマンド（例：`video edit`、`character create`、参照が 2 つ以上の `video r2v`）はヘッド付きのウィンドウを開くため、ディスプレイが必要です（`video extend`、`media trash`/`restore`、ローカル参照 1 つの `image i2i`、720p と 270p の動画書き出し、計測済みキーを明示した上限を指定したテキストからの動画生成、ローカル画像 1 枚を参照とする動画生成、単純な `movie run` も画面を操作しますが、ヘッドレスです）。これらのヘッド付きコマンドを Linux サーバーで実行するには Xvfb が必要です。コマンドごとの一覧は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあります。macOS、Linux、および labs.google の Flow が提供されるアカウントは未計測です（[アーキテクチャ](#アーキテクチャと現在の制限)を参照）。
 
 ### labs.google だけでなく flow.google.com にも対応していますか？
 
-はい。両方の Flow フロントエンドを操作でき、Flow がアカウントに提供するホストに応じてドライバーを選択します。flow.google.com では、テキストから動画、ローカルファイルからの画像から動画と参照から動画に対応しています。また、Nano Banana の画像生成、1 セグメントの延長、画像と動画のアップスケール、`@Name` によるキャラクター指定にも対応しています。まだ移植していない機能は、引き続き labs ドライバーを使います（[アーキテクチャ](#アーキテクチャと現在の制限)）。
+はい。両方の Flow フロントエンドを操作でき、Flow がアカウントに提供するホストに応じてドライバーを選択します。flow.google.com では、テキストからの動画生成と、ローカルファイルを使った画像からの動画生成および参照からの動画生成に対応しています。また、Nano Banana の画像生成、1 セグメントの延長、画像と動画のアップスケール、`@Name` によるキャラクター指定にも対応しています。まだ移植していない機能は、引き続き labs ドライバーを使います（[アーキテクチャ](#アーキテクチャと現在の制限)）。
 
 ### どの Python バージョンが必要ですか？
 
@@ -338,7 +338,7 @@ Google は、対応する国と地域を [Where you can use Google Flow](https:/
 
 [![gflow-cli で制作した Google Flow のアバター Avalyn：YouTube で視聴](https://img.youtube.com/vi/4In3FZYw5S4/maxresdefault.jpg)](https://youtu.be/4In3FZYw5S4)
 
-Avalyn は一貫した 1 人のキャラクターで、3 つのカメラアングルから 3 つのセリフを話します。すべてのショットは、Flow の UI を一切クリックせず、gflow-cli を使って Google Flow で生成しました（ポートレートは Nano Banana 2、各テイクは Veo Omni 1.2 Flash）。声を持つキャラクター、参照から動画の 3 テイク、テイクごとのリップシンク確認、そしてそれらを結合する `gflow video assemble` で構成されています。テレビ風のグラフィックは [Remotion のコンポジション](https://github.com/ffroliva/gflow-cli-remotion)です。
+Avalyn は一貫した 1 人のキャラクターで、3 つのカメラアングルから 3 つのセリフを話します。すべてのショットは、Flow の UI を一切クリックせず、gflow-cli を使って Google Flow で生成しました（ポートレートは Nano Banana 2、各テイクは Veo Omni 1.2 Flash）。声を持つキャラクター、参照からの動画生成による 3 テイク、テイクごとのリップシンク確認、そしてそれらを結合する `gflow video assemble` で構成されています。テレビ風のグラフィックは [Remotion のコンポジション](https://github.com/ffroliva/gflow-cli-remotion)です。
 
 **ご自身でも作れます：** [アバター動画のレシピ](https://ffroliva.github.io/gflow-cli/docs/AVATAR_VIDEO_RECIPE/)に要件、エンジン、すべてのコマンドを掲載しています。[`examples/avatar-video/`](examples/avatar-video/) には、プロンプトと、全工程を通して実行するスクリプトがあります（Flow クレジットは最大 48）。このスクリプトは `SKIP_QA` を設定しない限りリップシンクを確認しますが、セリフの内容は確認しません。完成版を公開する前に、各テイクを視聴してください。
 
@@ -352,7 +352,7 @@ Avalyn は一貫した 1 人のキャラクターで、3 つのカメラアン�
 
 ![gflow image t2i が 9:16 のプロンプトを 1 件実行し、structlog の出力をストリーミングして、PNG をディスクに書き込む様子](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/assets/example-run.gif)
 
-ログイン済みの Flow プロファイルに対する、`gflow image t2i "..." --aspect 9:16 --model nano2` の 1 回の呼び出しです。ターミナルには実行中の `structlog` の JSON が流れ、続いて書き込まれた PNG が表示されます。Chrome は reCAPTCHA トークンを発行するためだけにヘッドレスで起動します。リクエスト自体は直接 HTTP で Flow に送られるため、ブラウザーウィンドウは開きません。
+ログイン済みの Flow プロファイルに対する、`gflow image t2i "..." --aspect 9:16 --model nano2` の 1 回の呼び出しです。ターミナルには実行中の `structlog` の JSON が流れ、続いて書き込まれた PNG のパスが表示されます。Chrome は reCAPTCHA トークンを発行するためだけにヘッドレスで起動します。リクエスト自体は直接 HTTP で Flow に送られるため、ブラウザーウィンドウは開きません。
 
 この録画は [`scripts/record_demo.ps1`](scripts/record_demo.ps1)（Windows、OBS、ffmpeg、gifski）で再現できます。左右分割表示を含むその他の形式：**[docs/DEMOS.md](docs/DEMOS.md)**。
 
@@ -401,11 +401,11 @@ gflow CLI / MCP server
    └─ other surfaces  ─→ headed Chrome drives Flow's interface (ui_automation)    ─→ Flow
 ```
 
-**現在の通信方式。** 計測済みのリクエスト形式では、gflow-cli は reCAPTCHA トークンを発行するためだけに Chrome をヘッドレスで起動し、直接 HTTP でリクエストを Flow に送信します。対象は、テキストから画像、計測済みの画像参照形式または保存済みキャラクター 1 体を使う画像から画像、参照を持たない `gflow run` の画像の行、計測済みの設定でのテキストから動画、ローカルの開始フレームからの画像から動画、1080p の動画アップスケール、2K の画像アップスケールです。`gflow serve` と `gflow mcp run` も同じルールに従います。Flow は一部の送信を、課金せずに異常なアクティビティとして拒否します。このような拒否は、新しいヘッドレスブラウザープロセスから 1 回だけ再試行します（`auto` の画像アップスケールではヘッド付き）。`GFLOW_CLI_BROWSER_VISIBILITY`（`auto`、`headless`、`headed`。既定は `auto`）または `--browser-visibility headed` でウィンドウを表示できます。コマンドごとの一覧は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあり、根拠は[直接動画生成とヘッドレスでのトークン発行の調査](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)（[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)）です。v0.108.0 より前の動作方式は、[ARCHITECTURE § Before v0.108.0](https://ffroliva.github.io/gflow-cli/docs/ARCHITECTURE/#before-v01080-a-headed-browser-for-generation) に一度だけ記録しています。
+**現在の通信方式。** 計測済みのリクエスト形式では、gflow-cli は reCAPTCHA トークンを発行するためだけに Chrome をヘッドレスで起動し、直接 HTTP でリクエストを Flow に送信します。対象は、テキストから画像、計測済みの画像参照形式または保存済みキャラクター 1 体を使う画像から画像、参照を持たない `gflow run` の画像の行、計測済みの設定でのテキストから動画、ローカルの開始フレームからの画像から動画、1080p の動画アップスケール、2K の画像アップスケールです。`gflow serve` と `gflow mcp run` も同じルールに従います。Flow は一部の送信を、課金せずに異常なアクティビティとして拒否します。このような拒否は、新しいヘッドレスブラウザープロセスから 1 回だけ再試行します（`auto` の画像アップスケールではヘッド付き）。`GFLOW_CLI_BROWSER_VISIBILITY`（`auto`、`headless`、`headed`。既定は `auto`）または `--browser-visibility headed` でウィンドウを表示できます。コマンドごとの一覧は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあり、根拠は[直接動画生成とヘッドレスでのトークン発行の調査](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)（[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)）です。v0.108.0 より前の動作方式は、[ARCHITECTURE § Before v0.108.0](https://ffroliva.github.io/gflow-cli/docs/ARCHITECTURE/#before-v01080-a-headed-browser-for-generation) にのみ記録しています。
 
 **2 つの Flow フロントエンド：** Google は、アカウントを `labs.google` から `flow.google.com` へ移行しています（[#639](https://github.com/ffroliva/gflow-cli/issues/639)）。製品は同じですが、ウィジェットツールキットと通信プロトコルが異なります（`aisandbox-pa` ではなく `batchexecute`）。移行先向けドライバーの対応範囲は次のとおりです。
 
-- テキストから動画、ローカルの開始/終了フレームまたは同じ `--project` のカタログに登録されたキャプション付き画像 UUID からの画像から動画、ローカルファイルからの参照から動画。
+- テキストから動画、ローカルの開始/終了フレームまたは同じ `--project` のカタログに登録されたキャプション付き画像 UUID を使った画像からの動画生成、ローカルファイルを参照とする動画生成。
 - テキストから画像、ローカルファイルからの画像から画像。
 - 1 セグメントの `video extend`。
 
@@ -416,9 +416,9 @@ gflow CLI / MCP server
 **残っている制限事項。**
 
 - 初回の `auth login` は対話形式で、ディスプレイが必要です。
-- ローカル画像 1 枚を超える参照から動画、`video edit`、終了フレーム付きの画像から動画、直接経路が対象外のクリップの 1080p アップスケール、`scene create`、`character create`、`instructions`、キャラクターまたは指示カードを含む `movie run`、および計測済みキーを明示したテキストから動画を除く、クレジット上限（`--max-credits`、MCP の `max_credits`）を指定したその他の動画実行は、引き続きヘッド付きブラウザーで Flow の画面を操作します。flow.google.com の `video extend` はヘッドレスで操作し、`media trash`/`restore` はブラウザーなしまたはヘッドレスで実行し、既存のプロジェクトでローカルの `--ref` ファイル 1 つから行う画像から画像は、リクエストが本来直接経路になる場合はヘッドレスで実行し、ローカル画像 1 枚からの参照から動画と単純な `movie run` はヘッドレスで実行し、720p、GIF、（未計測の）4K の動画アップスケールはヘッドレスで実行します。各 UI 操作は [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) でヘッドレスでの動作を計測しました。ヘッド付きのままの操作の根拠は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあります。
+- ローカル画像 2 枚以上を参照とする動画生成、`video edit`、終了フレーム付きの画像から動画、直接経路の対象外となるクリップの 1080p アップスケール、`scene create`、`character create`、`instructions`、キャラクターまたは指示カードを含む `movie run`、および計測済みキーを明示したテキストから動画を除く、クレジット上限（`--max-credits`、MCP の `max_credits`）を指定したその他の動画実行は、引き続きヘッド付きブラウザーで Flow の画面を操作します。flow.google.com の `video extend` はヘッドレスで操作し、`media trash`/`restore` はブラウザーなしまたはヘッドレスで実行し、既存のプロジェクトでローカルの `--ref` ファイル 1 つから行う画像から画像は、リクエストが本来直接経路になる場合はヘッドレスで実行し、ローカル画像 1 枚を参照とする動画生成と単純な `movie run` はヘッドレスで実行し、720p、GIF、（未計測の）4K の動画アップスケールはヘッドレスで実行します。各 UI 操作は [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) でヘッドレスでの動作を計測しました。ヘッド付きのままの操作の根拠は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあります。
 - 計測していないリクエスト形式は、画面操作の経路にフォールバックします。
-- ヘッドレスでのトークン発行は、Windows 上で、flow.google.com が提供されるアカウントでのみ計測しました。macOS、Linux、および Flow が labs.google で提供するアカウントは未計測です。
+- ヘッドレスでのトークン発行は、Windows 上で、flow.google.com が提供されるアカウントでのみ計測しました。macOS、Linux、および labs.google の Flow が提供されるアカウントは未計測です。
 - ヘッドレスブラウザーは自身を `HeadlessChrome` と名乗ります。これはステルス技術ではなく、今後 Google が異なる扱いをする可能性があります。
 
 ## プロジェクトの状況
@@ -428,7 +428,7 @@ gflow CLI / MCP server
 - 画像：t2i、i2i、upload、upscale、batch。
 - 動画：t2v、i2v、r2v、chain、extend、upscale。
 - 入力に応じてモードを選択する `image generate` と `video generate`。
-- 6 モデルの動画モデル選択（Veo 3.1 と Omni）と、`--duration`、`--count`。
+- 6 種類の動画モデルからの選択（Veo 3.1 と Omni）と、`--duration`、`--count`。
 
 単発の生成以外の機能：
 
@@ -438,7 +438,7 @@ gflow CLI / MCP server
 - `gflow scene` はクレジット不要のサーバー側結合を行います。
 - `--tool` はプロンプト書き換えツールを適用します。
 
-MCP サーバー（stdio は `gflow mcp run`、Streamable HTTP は `gflow serve`）は、主要な機能を AI エージェントに提供します。CI で強制する CLI と MCP の整合性の取り決めにより、両者の機能は一致が保たれます。
+MCP サーバー（stdio は `gflow mcp run`、Streamable HTTP は `gflow serve`）は、主要な機能を AI エージェントに提供します。CI で強制する CLI と MCP の整合性の取り決めにより、両者の機能の一致が保たれます。
 
 マイルストーンの全履歴は [CHANGELOG.md](CHANGELOG.md)、プロジェクトの今後の方向性は [ROADMAP.md](ROADMAP.md) を参照してください。
 
