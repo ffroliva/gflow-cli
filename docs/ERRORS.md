@@ -285,9 +285,9 @@ place today:
   (such as a raw browser-driver timeout) raised inside a pre-submit or free-read region also
   reads `charged: no` across CLI `--json`, MCP, worker, and OpenAI-compatible HTTP envelopes
   while keeping `next_action: none`, `retryable: false`, and exit 1 (withheld if a submit
-  request was observed leaving the page; on the worker queue, an unreadable task checkpoint
-  still fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile`
-  even when no submit was sent). A raw closed browser page raised in that region keeps
+  request was observed leaving the page; on the worker queue, a `submit_attempted` checkpoint
+  or an unreadable task checkpoint still fails closed to `indeterminate` with `charged: maybe`
+  and `next_action: reconcile` even when no submit was sent). A raw closed browser page raised in that region keeps
   `charged: no` when wrapped as `BrowserSessionClosedError` (exit 15). A submit the route
   guard aborts in the browser reads `no` / `retry`, unless a submit of the same run
   had already left the browser: that aborted stray never reached Flow, so it does not end
@@ -444,7 +444,7 @@ members. They have no exit code of their own.
 
 | `type` | Built by | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
-| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; after the submit, or when the worker cannot read its task checkpoint, the worker fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
+| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
 | `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
