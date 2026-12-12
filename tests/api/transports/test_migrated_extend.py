@@ -2297,7 +2297,7 @@ async def test_every_expectation_field_reaches_both_submit_checks(
     )
 
 
-@pytest.mark.parametrize("stray", [None, "composing", "at_gate", "after_click"])
+@pytest.mark.parametrize("stray", [None, "composing", "arming", "at_gate", "after_click"])
 async def test_a_stray_generation_submit_overrules_extends_no_1968(
     driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, stray: str | None
 ) -> None:
@@ -2308,9 +2308,12 @@ async def test_a_stray_generation_submit_overrules_extends_no_1968(
         for fn in list(page.listeners.get("request", [])):
             fn(_Request("ogiZ0b", ""))
 
+    prepared: list[bool] = []
+
     async def prepare(_composer: Any, page: Any, **_kw: Any) -> tuple[Any, ...]:
         if stray == "composing":
             leave(page)
+        prepared.append(True)
         return UPLOADED_MEDIA, UPLOADED_WF, (), None
 
     async def observe(_composer: Any, page: Any, *, before_click: Any = None, **_kw: Any) -> Any:
@@ -2325,9 +2328,20 @@ async def test_a_stray_generation_submit_overrules_extends_no_1968(
     monkeypatch.setattr(mx, "_prepare_clip_extend", prepare)
     monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
 
+    page = _Page(_zzl0ze())
+    install = page.route
+
+    async def route(match: Any, handler: Any) -> None:
+        # Arming the submit guard: after the early-submit hold is gone, before the click.
+        if stray == "arming" and prepared:
+            leave(page)
+        await install(match, handler)
+
+    page.route = route  # type: ignore[method-assign]
+
     with pytest.raises(FlowAppError) as info:
         await mx.run_extend(
-            _Page(_zzl0ze()),  # type: ignore[arg-type]
+            page,  # type: ignore[arg-type]
             project_id=PID,
             media_id=MEDIA,
             prompt="keep going",
@@ -2335,7 +2349,8 @@ async def test_a_stray_generation_submit_overrules_extends_no_1968(
             poll_timeout_s=30.0,
         )
 
-    assert info.value.charged == ("maybe" if stray in ("composing", "at_gate") else "no")
+    stray_left = stray in ("composing", "arming", "at_gate")
+    assert info.value.charged == ("maybe" if stray_left else "no")
 
 
 def test_extend_expectation_is_frozen() -> None:

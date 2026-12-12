@@ -705,3 +705,57 @@ async def test_a_missed_query_left_as_text_is_removed(clock: _Clock) -> None:
     page.evaluate = AsyncMock(return_value={"found": True, "text": "nothing typed"})
     await edit_mod._remove_typed_query(page, "box", "@ref-d56d9d65.png")
     page.keyboard.press.assert_not_called()
+
+
+class _ListeningPage(_Page):
+    def __init__(self) -> None:
+        super().__init__()
+        self.listeners: list[Any] = []
+
+    def on(self, event: str, fn: Any) -> None:
+        if event == "request":
+            self.listeners.append(fn)
+
+    def remove_listener(self, event: str, fn: Any) -> None:
+        if event == "request":
+            self.listeners.remove(fn)
+
+    def leave(self) -> None:
+        request = MagicMock(
+            url="https://flow.google.com/data/batchexecute?rpcids=jIps6", post_data=""
+        )
+        for fn in list(self.listeners):
+            fn(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stray", [None, "composing", "at_gate", "after_click"])
+async def test_a_stray_submit_overrules_a_video_edit_no_1968(
+    composer: MagicMock, monkeypatch: pytest.MonkeyPatch, stray: str | None
+) -> None:
+    """The early-submit hold ends with preparation; a later stray is only watched."""
+    from gflow_cli.errors import FlowAppError
+
+    page = _ListeningPage()
+
+    async def require_prompt(*_args: Any, **_kwargs: Any) -> None:  # the prompt is typed
+        if stray == "composing":
+            page.leave()
+
+    async def observe(_page: Any, *, before_click: Any = None, **_kwargs: Any) -> Any:
+        if stray == "at_gate":
+            page.leave()
+        if before_click is not None:
+            before_click()
+        if stray == "after_click":  # gflow's own submit
+            page.leave()
+        raise FlowAppError("the submit button went away", charged="no")
+
+    monkeypatch.setattr(edit_mod, "_require_prompt", require_prompt)
+    composer.submit_and_observe = observe
+
+    with pytest.raises(FlowAppError) as info:
+        await _run(EditVideoRequest(prompt="g", source_media_id=_MID), page)
+
+    assert info.value.charged == ("maybe" if stray in ("composing", "at_gate") else "no")
+    assert page.listeners == []
