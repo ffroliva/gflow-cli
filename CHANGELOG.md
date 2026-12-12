@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`video i2v` warns on stderr when `--initial-frame` overrides a different positional image** (#2025).
+
 ### Added
 
 - **Documentation for new readers.** A page on image to video with Google Flow, a Chinese

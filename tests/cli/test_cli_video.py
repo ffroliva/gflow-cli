@@ -831,6 +831,7 @@ def test_i2v_initial_frame_flag(tmp_path: Path) -> None:
             ["i2v", "--initial-frame", str(start), "slow push-in"],
         )
     assert result.exit_code == 0, result.output
+    assert result.stderr == ""
     assert captured["request"].start_image == start  # type: ignore[attr-defined]
     assert captured["request"].prompt == "slow push-in"  # type: ignore[attr-defined]
 
@@ -858,8 +859,71 @@ def test_i2v_initial_frame_takes_precedence_over_positional(tmp_path: Path) -> N
             ["i2v", str(positional_img), "--initial-frame", str(flag_img), "motion prompt"],
         )
     assert result.exit_code == 0, result.output
+    assert "initial-frame" in result.stderr
+    assert str(flag_img) in result.stderr
+    assert str(positional_img) in result.stderr
     assert captured["request"].start_image == flag_img  # type: ignore[attr-defined]
     assert captured["request"].prompt == "motion prompt"  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("same_value", [False, True])
+def test_i2v_no_ignored_image_warning_without_distinct_conflicting_values(
+    tmp_path: Path, same_value: bool
+) -> None:
+    image = tmp_path / "frame.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    async def _capture(request: object, **_kwargs: object) -> None:
+        return None
+
+    args = ["i2v", str(image), "motion prompt"]
+    if same_value:
+        args[2:2] = ["--initial-frame", str(image)]
+    runner = CliRunner()
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = runner.invoke(video, args)
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+
+
+def test_i2v_initial_frame_warning_keeps_json_stdout_clean(tmp_path: Path) -> None:
+    import json
+
+    import click
+
+    flag_img = tmp_path / "start.png"
+    positional_img = tmp_path / "hero.png"
+    flag_img.write_bytes(b"\x89PNG\r\n\x1a\n")
+    positional_img.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    async def _capture(_request: object, **_kwargs: object) -> None:
+        click.echo('{"ok": true}')
+
+    runner = CliRunner()
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = runner.invoke(
+            video,
+            [
+                "i2v",
+                str(positional_img),
+                "--initial-frame",
+                str(flag_img),
+                "motion prompt",
+                "--json",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"ok": True}
+    assert str(flag_img) in result.stderr
+    assert str(positional_img) in result.stderr
 
 
 def test_i2v_project_name_flag_reaches_the_request(tmp_path: Path) -> None:
