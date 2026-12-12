@@ -155,6 +155,35 @@ def validate_image_ui_and_thinking(
     return norm_ui, norm_think, None
 
 
+def validate_image_resolution(
+    resolution: str | None, model: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Normalise ``resolution`` ('1k' or '2k') and refuse it for a model without the control."""
+    if resolution is None:
+        return None, None
+    from gflow_cli.api.image import (
+        RESOLUTION_MODEL_REFUSAL,
+        RESOLUTION_MODELS,
+        ImageResolution,
+        Model,
+    )
+
+    try:
+        resolved = ImageResolution.from_cli(resolution)
+    except ValueError:
+        allowed = [r.value for r in ImageResolution]
+        return None, bad_param(
+            "Invalid resolution", f"Expected one of {allowed}, got {resolution!r}."
+        )
+    try:
+        known = Model.from_cli(model)
+    except ValueError:
+        return resolved.value if resolved else None, None  # the model error comes first, later
+    if known not in RESOLUTION_MODELS:
+        return None, bad_param("Resolution Needs Nano Banana 3", RESOLUTION_MODEL_REFUSAL)
+    return resolved.value if resolved else None, None
+
+
 @dataclass(frozen=True)
 class VideoPayloadInputs:
     """A ``gflow_generate_video`` call's options, as the queued payload carries them."""

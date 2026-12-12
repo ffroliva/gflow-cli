@@ -32,6 +32,7 @@ from gflow_cli.api.image import (
     AgentInstruction,
     GenerateImageRequest,
     ImageRef,
+    ImageResolution,
     ThinkingLevel,
     images_missing_warning,
     partial_result_fields,
@@ -332,6 +333,7 @@ def build_image_request(payload: dict[str, Any]) -> GenerateImageRequest:
             if payload.get("thinking_level")
             else None
         ),
+        resolution=ImageResolution.from_cli(payload.get("resolution")),
     )
 
 

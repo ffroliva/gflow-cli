@@ -74,6 +74,9 @@ from gflow_cli.mcp.generation_params import path_fields as _path_fields
 from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import (
+    validate_image_resolution as _validate_image_resolution,
+)
+from gflow_cli.mcp.generation_params import (
     validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
 )
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
@@ -1060,6 +1063,7 @@ async def gflow_generate_image(
     instructions: list[str] | None = None,
     ui_mode: str | None = None,
     thinking_level: str | None = None,
+    resolution: str | None = None,
     out_file: OutFileParam = None,
     wait: _WaitParam = True,
     browser_visibility: BrowserVisibilityParam = None,
@@ -1118,6 +1122,11 @@ async def gflow_generate_image(
         thinking_level: Optional image thinking level in Flow's settings pane —
             'low', 'medium', or 'high' (mirrors CLI ``--thinking-level``; omit
             to leave Flow's current setting untouched).
+        resolution: Optional native image resolution, '1k' or '2k' (case-insensitive), for
+            model 'nano3' only (mirrors CLI ``--resolution``; any other model is refused
+            before a browser opens). Omit to leave Flow's pane as it is; the pane default was
+            2K on the measured account, and 2K and 1K draw different daily quotas. An explicit
+            value always takes the UI route (the direct request is unmeasured with it).
         out_file: Optional file to write, inside the configured output dir: a relative path
             is taken relative to it; an escape or a directory is refused (400 Invalid Output).
         wait: Block until the generation finishes (default) or run it in the background;
@@ -1152,6 +1161,9 @@ async def gflow_generate_image(
     ui_mode, thinking_level, ui_err = _validate_image_ui_and_thinking(ui_mode, thinking_level)
     if ui_err is not None:
         return ui_err
+    resolution, res_err = _validate_image_resolution(resolution, model)
+    if res_err is not None:
+        return res_err
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
     adapted = _adapt_tools(tools, category="image")
@@ -1196,6 +1208,8 @@ async def gflow_generate_image(
         payload["ui_mode"] = ui_mode
     if thinking_level is not None:
         payload["thinking_level"] = thinking_level
+    if resolution is not None:
+        payload["resolution"] = resolution
     if project is not None:
         payload["project_id"] = project
     if project_name is not None:

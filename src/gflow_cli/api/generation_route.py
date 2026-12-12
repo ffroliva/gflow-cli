@@ -157,6 +157,9 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
         and not request.ref_paths
         and not request.instructions
         and request.thinking_level is None
+        # The pane's resolution radio rode the wire as Z9cAtf entry[17] on a UI run (#1985);
+        # whether a direct body accepts it is NOT MEASURED, so an explicit one goes via the UI.
+        and request.resolution is None
         and "@" not in request.prompt
         and request.ui_mode is not UiMode.AGENTIC
     )
