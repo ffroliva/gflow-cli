@@ -46,7 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** Flow's 2K menu click sends
   `LcEY2c` where it sent `SPrCad`, and only `SPrCad` replies were read, so a refusal of the new
   request ended as a 90 s timeout with `next_action: "retry"`. It now exits 10
-  (`WafRejectionError`) at once. CLI and MCP share the route.
+  (`WafRejectionError`) at once. CLI and MCP share the route. A refused upscale that is not a bot
+  check now reports the scale's own outcome: a free 2K reads `charged: "no"` and
+  `next_action: "retry"`.
 
 - **A dropdown aspect ratio is refused before submit on the experimental transports, and an
   exit 36 for a reference that only direct HTTP can send names the ratio** (#1967).
