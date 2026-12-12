@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from gflow_cli.data import store as store_module
 from gflow_cli.data.store import (
     DataStore,
     _checksum_sql,
@@ -234,5 +235,69 @@ def test_newer_schema_precedes_checksum_drift_on_migrated_db(tmp_path: Path) -> 
         conn.commit()
     finally:
         conn.close()
+    with pytest.raises(DataMigrationError, match="newer"):
+        DataStore.open(db)
+
+
+def test_open_skips_a_migration_applied_while_waiting_for_the_write_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second process that loses the migration race opens instead of failing (#1981)."""
+    db = tmp_path / "gflow.db"
+    migrations = store_module._load_migrations()
+
+    # A catalog one migration behind: open it while the newest migration is not packaged yet.
+    with monkeypatch.context() as hidden:
+        hidden.setattr(store_module, "_load_migrations", lambda: migrations[:-1])
+        DataStore.open(db).close()
+
+    real_transaction = DataStore.transaction
+    won = False
+
+    def transaction_after_the_other_process(self, *, immediate: bool = False):
+        nonlocal won
+        if immediate and not won:
+            won = True
+            # The other process grabs the write lock first and applies the pending migration.
+            DataStore.open(db).close()
+        return real_transaction(self, immediate=immediate)
+
+    monkeypatch.setattr(DataStore, "transaction", transaction_after_the_other_process)
+    with DataStore.open(db) as store:
+        versions = [
+            row["version"] for row in store.conn.execute("SELECT version FROM schema_migrations")
+        ]
+
+    assert versions == [migration.version for migration in migrations]
+
+
+def test_open_refuses_a_ledger_a_newer_installation_advanced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The skip path keeps the newer-schema guard: the winner may be a newer binary (#1981)."""
+    db = tmp_path / "gflow.db"
+    migrations = store_module._load_migrations()
+
+    with monkeypatch.context() as hidden:
+        hidden.setattr(store_module, "_load_migrations", lambda: migrations[:-1])
+        DataStore.open(db).close()
+
+    real_transaction = DataStore.transaction
+    upgraded = False
+
+    def transaction_after_a_newer_installation(self, *, immediate: bool = False):
+        nonlocal upgraded
+        if immediate and not upgraded:
+            upgraded = True
+            # A newer installation applies the pending migration and one this build does not know.
+            DataStore.open(db).close()
+            with sqlite3.connect(db) as conn:
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, filename, checksum, applied_at) "
+                    "VALUES ('9999', '9999_future.sql', 'abc', '2026-12-12T00:00:00Z')"
+                )
+        return real_transaction(self, immediate=immediate)
+
+    monkeypatch.setattr(DataStore, "transaction", transaction_after_a_newer_installation)
     with pytest.raises(DataMigrationError, match="newer"):
         DataStore.open(db)

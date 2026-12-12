@@ -442,6 +442,16 @@ class DataStore:
                     )
                 continue
             with self.transaction(immediate=True):
+                applied_here = self._ledger_checksum(migration.version, latest_known)
+                if applied_here is not None:
+                    # The ledger read above is stale by the time the write lock is held: a
+                    # process that lost the race sees the winner's migration here (#1981).
+                    if applied_here != migration.checksum:
+                        raise DataMigrationError(
+                            detail=f"migration {migration.version} checksum drift",
+                            route=_ROUTE_MIGRATE,
+                        )
+                    continue
                 for statement in _iter_sql_statements(migration.sql):
                     self.conn.execute(statement)
                 self.conn.execute(
@@ -450,3 +460,31 @@ class DataStore:
                     (migration.version, migration.filename, migration.checksum, _utc_now()),
                 )
                 self.conn.execute(f"PRAGMA user_version = {migration.version_number}")
+
+    def _ledger_checksum(self, version: str, latest_known: int) -> str | None:
+        """Read version's checksum from the ledger as it is under the write lock.
+
+        Refuses a ledger newer than this installation, which a newer binary may have
+        produced while this process waited for the lock. None also covers the first
+        migration's database: until it commits, there is no ledger table to read.
+        """
+        ledger = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+        ).fetchone()
+        if ledger is None:
+            return None
+        newest = self.conn.execute(
+            "SELECT MAX(CAST(version AS INTEGER)) FROM schema_migrations",
+        ).fetchone()[0]
+        if newest is not None and int(newest) > latest_known:
+            raise DataMigrationError(
+                detail=(
+                    f"database schema {int(newest)} is newer than installed schema {latest_known}"
+                ),
+                route=_ROUTE_MIGRATE,
+            )
+        row = self.conn.execute(
+            "SELECT checksum FROM schema_migrations WHERE version = ?",
+            (version,),
+        ).fetchone()
+        return None if row is None else str(row["checksum"])
