@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A dropdown aspect ratio is refused before submit on the experimental transports, and an
   exit 36 for a reference that only direct HTTP can send names the ratio** (#1967).
+- **Images generated through the Flow UI on the `iFxMud` wire are recorded under their media id**
+  ([#1988](https://github.com/ffroliva/gflow-cli/issues/1988)). The media id and the workflow id were
+  swapped, so `gflow image upscale <media_id>` reported the image tile as not found. Catalog rows
+  already written keep the swapped ids; upscale those by the workflow id they record,
+  with `--project`.
 - **Two processes can open the data catalog while migrations are pending
   ([#1981](https://github.com/ffroliva/gflow-cli/issues/1981)).** When a second
   process (an MCP server next to a CLI run, or parallel runs after an upgrade) migrated the
