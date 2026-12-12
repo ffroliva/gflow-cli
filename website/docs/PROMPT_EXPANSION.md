@@ -238,7 +238,7 @@ functionally with `creative-director`, but they are **different surfaces**:
 | API call | None (no Gemini call; the client model does the work). | Calls Gemini via `PromptExpander`. |
 | Input | 5 structured slots (`subject`, `action`, `setting`, `camera`, `lighting`). | A single free-text prompt + optional `style`. |
 | Banned-keyword stripping | No. | Yes (13 terms). |
-| Domain styles | No. | Yes (15). |
+| Domain styles | No. | Yes (19). |
 | Provenance | No. | Yes (`expanded_prompt` + `metadata_json.tool`). |
 | Formula | Treats lighting as a 5th separate component. | Folds lighting into the Style component. |
 
