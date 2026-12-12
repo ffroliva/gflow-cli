@@ -336,3 +336,12 @@ def test_a_multi_url_record_keeps_its_dimensions_without_spurious_warnings(
     assert images[0].fife_url == ASB + "1=s0"
     assert images[0].dimensions == (1530, 2720)
     assert "migrated.image_status_url_without_ids" not in warnings
+
+
+def test_a_record_without_a_size_does_not_take_an_idless_neighbors_size() -> None:
+    """An ID-less neighboring record's dimensions must not be attributed to the previous record."""
+    body = [[[[WORKFLOW, PROJECT, MEDIA], 3, [[ASB + "1"]]], [3, [[ASB + "2", [768, 768]]]]]]
+
+    images = status_reply_images(_frame("iFxMud", body), _request(count=2))
+
+    assert [(i.fife_url, i.dimensions) for i in images] == [(ASB + "1=s0", (0, 0))]
