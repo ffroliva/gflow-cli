@@ -24,7 +24,9 @@ def _groups(text: str) -> list[list[str]]:
     return [g for g in groups if g]
 
 
-@pytest.mark.parametrize("readme", ["README.md", "README.zh-CN.md", "README.pt-BR.md"])
+@pytest.mark.parametrize(
+    "readme", ["README.md", "README.zh-CN.md", "README.pt-BR.md", "README.tr.md"]
+)
 def test_browser_modes_command_column_matches_in_doc_and_readmes(readme: str) -> None:
     doc = _groups((_REPO / "docs" / "BROWSER_MODES.md").read_text(encoding="utf-8"))
     text = (_REPO / readme).read_text(encoding="utf-8")

@@ -411,7 +411,8 @@ class DataStore:
             if current > latest_known:
                 raise DataMigrationError(
                     detail=(
-                        f"database schema {current} is newer than installed schema {latest_known}"
+                        f"database schema {current} is newer than installed schema "
+                        f"{latest_known}; if gflow was just upgraded, restart this process"
                     ),
                     route=_ROUTE_MIGRATE,
                 )

@@ -419,6 +419,12 @@ jobs:
       # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
       # test_untyped_presubmit_charged_bdd.py raises real driver errors from a locally served page
       # and checks the billing claim every error envelope makes about them (#1968).
+      # test_auth_open_e2e.py opens a real headed browser on a throwaway signed-out profile, with
+      # flow.google.com served by route interception (#1788): no account; xvfb provides the display.
+      - name: E2E (auth open, headed, $0, no profile)
+        if: matrix.shard == 'e2e'
+        run: xvfb-run -a uv run python -m pytest -q -m e2e tests/e2e/test_auth_open_e2e.py
+
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -440,6 +446,7 @@ jobs:
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
           tests/e2e/test_promo_dialog_new_project_bdd.py
+          tests/e2e/test_engine_timeout_typing_bdd.py
           tests/e2e/test_untyped_presubmit_charged_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
@@ -751,7 +758,7 @@ jobs:
       # --with adds sharpit to this run only; uv.lock and the wheel never depend on it.
       - name: Test suite under pytest --sharpit
         run: >-
-          uv run --no-sync --with "sharpit==0.4.0" python -m pytest -q -n auto
+          uv run --no-sync --with "sharpit==0.11.0" python -m pytest -q -n auto
           --sharpit --sharpit-no-advisors
           --sharpit-report=sharpit-report.json --sharpit-junit=sharpit-junit.xml
 

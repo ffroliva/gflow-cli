@@ -153,6 +153,7 @@ def test_opted_out_records_nothing(tmp_home: Path) -> None:
     assert not telemetry.opted_out()
 
 
+@pytest.mark.sharpit(allow_swallowed=True, reason="telemetry never affects a command")
 def test_corrupt_db_is_silent(tmp_home: Path) -> None:
     (tmp_home / "telemetry.db").write_bytes(b"not a database" * 100)
     assert telemetry.record("cli", "x", [], "0", 1.0) is None

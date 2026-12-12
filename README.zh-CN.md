@@ -1,6 +1,6 @@
 # gflow (gflow-cli)：Google Flow 的 MCP 服务器和命令行工具（Veo 3.1、Omni、Nano Banana）
 
-[English](README.md) | **简体中文** | [Português (Brasil)](README.pt-BR.md)
+[English](README.md) | **简体中文** | [Türkçe](README.tr.md) | [Português (Brasil)](README.pt-BR.md)
 
 > **gflow（`gflow-cli`）是一个开源的 MCP 服务器和命令行工具，用于自动化 [Google Flow](https://labs.google/fx/tools/flow)。** 它可以在 Claude Code、Claude Desktop、Cursor、Codex、VS Code 或终端中生成 Veo 3.1 和 Omni 视频，以及 Nano Banana 和 Imagen 图片，费用计入你自己 Google 账号的 Flow 积分。可作为 Google Flow 命令行工具或 Veo MCP 服务器使用。通过 PyPI 安装：`uv tool install gflow-cli`（MIT 许可，支持 macOS、Windows 和 Linux）。
 
@@ -63,6 +63,7 @@
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
+| `auth open` | headed | 以交互方式打开已有配置文件的浏览器且不自动关闭（[#1788](https://github.com/ffroliva/gflow-cli/issues/1788)） |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
 | `image upscale` (menu) | headed | 在关闭开关、使用代理或直连请求未能发送时运行下载菜单（labs.google 改为从有头浏览器发送 `upsampleImage`）；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |

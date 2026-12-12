@@ -1,6 +1,6 @@
 # gflow (gflow-cli): servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **Português (Brasil)**
+[English](README.md) | [简体中文](README.zh-CN.md) | [Türkçe](README.tr.md) | **Português (Brasil)**
 
 > **O gflow (`gflow-cli`) é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana e Imagen, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use o `gflow` como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
 
@@ -66,6 +66,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
+| `auth open` | headed | Sessão interativa do navegador num perfil existente sem fechar automaticamente ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788)) |
 | `image batch` | headed | O lote pela interface, que mantém a página montada, aciona o compositor; numa conta atendida pelo flow.google.com, o gflow ainda não consegue acioná-lo (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `image upscale` (menu) | headed | O menu de download roda com o kill switch, com proxy ou quando a requisição direta não pôde ser enviada (o labs.google envia `upsampleImage` a partir de um navegador com janela); o modo headless foi recusado em uma de duas contas, enquanto o modo com janela passou ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `movie run` (with characters or instruction cards) | headed | Personagens e cartões de instrução são configurados na interface do Flow, que não foi medida em modo headless |

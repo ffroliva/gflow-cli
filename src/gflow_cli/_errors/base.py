@@ -107,6 +107,10 @@ class GFlowError(Exception):
     next_action: NextAction = "none"
     operation_id: str = ""
 
+    #: Set on a failed page navigation before any submit, so a video chain can still
+    #: report the links it already billed (#1928).
+    pre_submit_navigation: bool = False
+
     def __init__(
         self,
         detail: str = "",

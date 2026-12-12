@@ -132,6 +132,23 @@ async def test_fallback_reads_the_slot_it_generated(
 
 
 @pytest.mark.asyncio
+async def test_a_slot_the_entity_does_not_hold_reads_as_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The slot reader holds its own bound: too few workflows is None, not IndexError."""
+    client = _client(monkeypatch, transport_exc=None)
+    client._read_character_slot_entity = AsyncMock(  # noqa: SLF001
+        return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0)
+    )
+
+    slot = await client._character_slot_from_entity(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, image_reference_index=1
+    )
+
+    assert slot is None
+
+
+@pytest.mark.asyncio
 async def test_a_failing_readback_does_not_mask_the_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

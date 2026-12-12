@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generation. CLI, MCP and the OpenAI-compatible route (429 `insufficient_quota`) read the refusal from the direct `ogiZ0b` reply and from the replies
   the UI route observes. A refusal that Flow shows only as a card in the project grid, with no
   reply gflow can read, still ends as a timeout (exit 9).
+- **The "database schema is newer" error says what to do.** A process that keeps running across a
+  gflow upgrade can hit it; the message now says to restart the process.
 
 - **A Flow submit sent behind another RPC in one batch is now read
   ([#1990](https://github.com/ffroliva/gflow-cli/issues/1990)).** The video and `ogiZ0b` image
@@ -30,6 +32,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #1990 is not confirmed.
 
 ### Added
+
+- **`gflow auth open`: open an existing profile's browser for one-time manual steps
+  ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs
+  [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).** Opens a headed browser on
+  an existing profile with its saved browser strategy, proxy, and Linux/macOS keychain flags
+  and keeps it open until the browser window closes or `Ctrl-C` is pressed, holding the
+  profile lock for the whole session so other commands (including `gflow serve` and
+  `gflow mcp run`) cannot contend for it. Accepts `--profile`, `--browser auto|chrome|internal`
+  (refusing a silent Chrome-to-bundled downgrade, and saving the Chrome strategy once Chrome
+  opens an internal profile), and `--url` (`https://` only). CLI-only, with no MCP twin.
+  Updates the video upload-consent manual fallback, the credits `/about` landing hint, and
+  the `gflow doctor --composer` unknown-composer hint to point to `gflow auth open` ahead of
+  launching Chrome manually with `--user-data-dir`.
+
+- **A Turkish README, [`README.tr.md`](README.tr.md)
+  ([#1541](https://github.com/ffroliva/gflow-cli/pull/1541)).** Contributed by
+  [@Burakceliks](https://github.com/Burakceliks). The README count and browser-mode tests cover it.
 
 - **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
   Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
@@ -70,6 +89,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `checksum` from `schema_migrations` in a single query when nothing is pending.
 
 ### Fixed
+
+- **Type remaining browser-engine timeouts and pre-write navigation errors
+  ([#1928](https://github.com/ffroliva/gflow-cli/issues/1928)).** `migrated_composer.rename_project`,
+  `ensure_editor`, and non-timeout navigation failures before Create (such as
+  `net::ERR_INTERNET_DISCONNECTED`) now check for known landings first and raise typed retryable
+  errors (`TransportTimeoutError` exit 9, `NetworkError` exit 6, or `BrowserSessionClosedError`,
+  all with `charged="no"`). In a video chain, such a failure on a later link is still reported as
+  `ChainPartialError` (exit 21) with the clips already billed. **Exit code change:** after a
+  confirmed project Create, a rename that times out, loses the browser or the network, or hits
+  selector drift or a landing page now exits 7 (`RpcResponseUnavailableError`, non-retryable,
+  `next_action="reconcile"`) naming `--project <id>`; drift and landing pages previously exited
+  23, 3, 11, 31, 38 or 39. All remaining `PlaywrightTimeoutError` catches across
+  `src/gflow_cli/api/` now use `engine_timeout_errors()` so Patchright's `TimeoutError` receives the same handling.
 
 - **A refused image upscale on the download-menu route is reported as a refusal
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** Flow's 2K menu click sends

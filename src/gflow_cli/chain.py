@@ -366,9 +366,12 @@ async def _generate_link(
     except Exception as exc:
         _notify_link_failed(on_link_failed, req, exc)
         accepted = _accepted_raw_wrapper(exc) if completed_paths else None
+        # A typed navigation failure says "nothing was charged" about this link only; the
+        # wrapper replaces that hint and keeps the billed links (#1928).
+        unsubmitted = not isinstance(exc, GFlowError) or exc.pre_submit_navigation
         if accepted is None and not (
             isinstance(exc, WireFormatError | WafRejectionError)
-            or (completed_paths and not isinstance(exc, GFlowError))
+            or (completed_paths and unsubmitted)
         ):
             _annotate_chain_error(exc, completed_paths, completed_media_ids)
             raise
@@ -392,6 +395,8 @@ async def _generate_link(
         )
         if accepted is not None:
             _carry_accepted_evidence(partial, accepted)
+        elif isinstance(exc, GFlowError):
+            partial.incident_ref = exc.incident_ref
         raise partial from exc
 
 
