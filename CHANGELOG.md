@@ -93,6 +93,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Two or more processes creating a new database at the same instant can still report
   `database is locked`, from the switch to WAL journal mode.
 - **Images read from a flow.google.com status reply keep their real dimensions** ([#1973](https://github.com/ffroliva/gflow-cli/issues/1973), [#1974](https://github.com/ffroliva/gflow-cli/pull/1974)). A record that carries several signed URLs for one image no longer reports 0x0 or logs `migrated.image_status_url_without_ids`, and a reply that lists several records keeps each image's own ids and size.
+- **Retry character entity read-back and slot downloads after creation on `flow.google.com`
+  ([#1938](https://github.com/ffroliva/gflow-cli/issues/1938)).**
+  `_character_slot_from_entity` now polls `get_character` within a 15 s settle window before
+  giving up on a missing slot; `_download_character_slot_image` retries a transient `Zzl0ze`
+  download error once with a freshly read URL; `character_create_from_files` and
+  `character_create_from_prompts` repair missing slot media IDs via the entity thumbnail /
+  `Zzl0ze` listing; CLI and MCP `gflow_character_create` report unresolved media IDs
+  (`character_media_unread`) under `warnings`, and the saga (`movie run`, and `character create` on
+  labs) also reports a slot with no local copy (`character_image_download_failed`).
 
 ## [0.117.0] — 2026-12-10
 

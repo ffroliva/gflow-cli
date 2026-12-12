@@ -2261,7 +2261,16 @@ refuses (#1811). When gflow cannot read a generated slot's media id, the slot sh
 `(not saved)` and the command prints a yellow warning (on stderr with `-o id`); `--json` carries
 it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id", "message"}`, and
 `movie run` prints it under the character. The image is still bound to the character in Flow;
-only gflow's copy of its media id and the local file are missing.
+only gflow's copy of its media id and the local file are missing. When the media id is known
+but no local copy is available (Flow returned no download URL, the download failed, or a saved
+file is gone or unreadable when an interrupted create resumes), the entry is
+`{"type": "character_image_download_failed", "slot", "media_id", "message"}`; open the
+character in Flow to view or save the image.
+
+The flow.google.com editor paths (`--image`, `--face-prompt`) download no file. A media id
+Flow did not report is read back from the character and the project; one that stays unread
+is returned in `warnings` as `character_media_unread`, in `--json` and in the
+`gflow_character_create` reply.
 
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends

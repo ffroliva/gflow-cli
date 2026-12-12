@@ -159,7 +159,8 @@ async def gflow_character_create(
 
     Returns:
         ``{"status": "ok", "project": ..., "character": {entity_id, name, voice,
-        workflow_ids, primary_media_ids}}``.
+        workflow_ids, primary_media_ids}}``, plus a top-level ``warnings`` list
+        (``character_media_unread``) when a slot's media id could not be read.
     """
     try:
         locale = validate_character_locale(locale)
@@ -239,6 +240,7 @@ async def gflow_character_create(
             "workflow_ids": list(result.workflow_ids),
             "primary_media_ids": list(result.primary_media_ids),
         },
+        **({"warnings": list(result.warnings)} if result.warnings else {}),
     }
 
 
