@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from gflow_cli.api.character import Character, CharacterCreateResult, CharacterImageRequest
+from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import describe_result_warning
 from gflow_cli.api.transports.migrated_character import CreatedCharacter
 from gflow_cli.data.recorder import OperationRecorder
@@ -488,3 +490,16 @@ async def test_saga_resume_warns_and_completes_when_saved_slot_image_is_gone_or_
         assert "no local copy is available" in warning["message"]
     finally:
         store.close()
+
+
+@pytest.mark.asyncio
+async def test_slot_from_entity_without_that_workflow_is_none() -> None:
+    client = FlowApiClient.__new__(FlowApiClient)
+    entity = SimpleNamespace(workflow_ids=("wf-face",), thumbnail_media_id="media-face")
+    client._read_character_slot_entity = AsyncMock(return_value=entity)  # type: ignore[method-assign]
+
+    slot = await client._character_slot_from_entity(  # noqa: SLF001
+        project_id=_PROJECT, entity_id=_ENTITY, image_reference_index=1
+    )
+
+    assert slot is None
