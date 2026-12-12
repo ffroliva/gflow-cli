@@ -95,7 +95,7 @@ def test_upscale_json_prints_the_saved_result(
             f"exit {proc.returncode}: {proc.stderr[-2000:]}"
         )
         payload = json.loads(proc.stdout)  # success or failure, stdout is one JSON object
-        if proc.returncode == 10:
+        if proc.returncode == 10 and kind == "video":
             skip_if_refused_and_scale_disabled(
                 payload["error"], e2e_env, project_id, media_id, scale
             )
