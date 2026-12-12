@@ -796,3 +796,116 @@ async def test_create_character_prints_each_result_warning(tmp_path: Path) -> No
     finally:
         movie_run._PROGRESS.reset(token)  # noqa: SLF001
     assert any(unread["message"] in line for line in said), said
+
+
+@pytest.mark.parametrize(
+    "scene2_err",
+    [
+        pytest.param("typed_maybe", id="typed_maybe"),
+        pytest.param("untyped_unmarked", id="untyped_unmarked"),
+    ],
+)
+async def test_continue_on_error_presubmit_untyped_then_unresolved_submit_clears_uncharged_1968(
+    tmp_path: Path, scene2_err: str
+) -> None:
+    """#1968 review: scene 1 pre-submit untyped + scene 2 unresolved submit -> charged='maybe'."""
+    from gflow_cli.errors import (
+        TransportTimeoutError,
+        is_marked_uncharged,
+        nothing_submitted,
+    )
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 1 pre-submit boom")
+    except RuntimeError as exc:
+        scene1_exc = exc
+    assert is_marked_uncharged(scene1_exc) is True
+
+    second: Exception = (
+        TransportTimeoutError("scene 2 unanswered", charged="maybe")
+        if scene2_err == "typed_maybe"
+        else RuntimeError("scene 2 post-submit crash")
+    )
+    client = _Client([scene1_exc, ("unanswered", second)])
+
+    with pytest.raises(RuntimeError) as info:
+        await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
+
+    assert info.value is scene1_exc
+    assert is_marked_uncharged(info.value) is False
+
+
+@pytest.mark.parametrize(
+    ("scene1_kind", "expected_action", "expected_retryable"),
+    [
+        ("retryable_no", "reconcile", False),
+        ("non_retryable_no", "none", False),
+    ],
+)
+async def test_continue_on_error_presubmit_typed_then_unresolved_submit_becomes_maybe_1968(
+    tmp_path: Path,
+    scene1_kind: str,
+    expected_action: str,
+    expected_retryable: bool,
+) -> None:
+    """#1968 review: scene 1 typed charged='no' + scene 2 unresolved submit -> charged='maybe'."""
+    from gflow_cli.errors import FlowAppError, GFlowError, is_retryable
+
+    scene1_exc: GFlowError = (
+        FlowAppError("scene 1 pre-submit blip", charged="no")
+        if scene1_kind == "retryable_no"
+        else UiSelectorDriftError("scene 1 missing button", charged="no")
+    )
+    client = _Client([scene1_exc, ("unanswered", RuntimeError("scene 2 unanswered"))])
+
+    with pytest.raises(GFlowError) as info:
+        await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
+
+    assert info.value is scene1_exc
+    assert info.value.charged == "maybe"
+    assert info.value.resolved_next_action() == expected_action
+    assert is_retryable(info.value) is expected_retryable
+
+
+async def test_continue_on_error_all_presubmit_uncharged_keeps_charged_no_1968(
+    tmp_path: Path,
+) -> None:
+    """#1968 review: when every failed scene is proven uncharged, charged='no' stays intact."""
+    from gflow_cli.errors import FlowAppError, is_marked_uncharged, is_retryable, nothing_submitted
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 1 pre-submit boom")
+    except RuntimeError as exc:
+        untyped_1 = exc
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 2 pre-submit boom")
+    except RuntimeError as exc:
+        untyped_2 = exc
+
+    client_untyped = _Client([untyped_1, UiSelectorDriftError("scene 2 pre-submit", charged="no")])
+    with pytest.raises(RuntimeError) as info_untyped:
+        await _run(
+            tmp_path / "case_a",
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client_untyped,
+        )
+    assert info_untyped.value is untyped_1
+    assert is_marked_uncharged(info_untyped.value) is True
+
+    typed_1 = FlowAppError("scene 1 pre-submit blip", charged="no")
+    client_typed = _Client([typed_1, untyped_2])
+    with pytest.raises(FlowAppError) as info_typed:
+        await _run(
+            tmp_path / "case_b",
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client_typed,
+        )
+    assert info_typed.value is typed_1
+    assert info_typed.value.charged == "no"
+    assert info_typed.value.resolved_next_action() == "retry"
+    assert is_retryable(info_typed.value) is True

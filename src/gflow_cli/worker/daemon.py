@@ -59,6 +59,7 @@ from gflow_cli.errors import (
     FlowApiError,
     GFlowError,
     TaskCancelledError,
+    is_marked_uncharged,
     outcome_members,
 )
 from gflow_cli.movie_manifest import MovieManifest
@@ -167,8 +168,8 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
         "exit_code": 1,
         "exit_code_legacy": 1,
         "docs": cli_docs_pointer(unknown_type),
-        # #1201: same members as a typed failure; nothing is proven.
-        **outcome_members("maybe", "none"),
+        # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
+        **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
 
 

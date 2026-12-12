@@ -188,12 +188,54 @@ class GFlowError(Exception):
         return out
 
 
+_UNCHARGED_ATTR = "_gflow_uncharged"
+
+
+def mark_uncharged(exc: BaseException) -> None:
+    """Stamp a non-:class:`GFlowError` ``Exception`` as raised before any submit (#1968).
+
+    Attached directly to the exception instance (never a contextvar) so it cannot leak across
+    async tasks or survive into a different exception raised later. Non-``Exception`` base
+    exceptions (``KeyboardInterrupt``, ``SystemExit``, ``asyncio.CancelledError``) and slotted /
+    immutable exception types are left untouched.
+    """
+    if not isinstance(exc, Exception) or isinstance(exc, GFlowError):
+        return
+    try:
+        setattr(exc, _UNCHARGED_ATTR, True)
+    except (AttributeError, TypeError):  # __slots__ / immutable exceptions
+        pass
+
+
+def clear_uncharged(exc: BaseException) -> None:
+    """Remove an uncharged stamp when earlier work in the same command already billed (#1968)."""
+    if not isinstance(exc, Exception) or isinstance(exc, GFlowError):
+        return
+    if getattr(exc, _UNCHARGED_ATTR, None) is True:
+        try:
+            delattr(exc, _UNCHARGED_ATTR)
+        except (AttributeError, TypeError):  # __slots__ / immutable exceptions
+            pass
+
+
+def is_marked_uncharged(exc: BaseException) -> bool:
+    """True when a non-:class:`GFlowError` escaped a pre-submit or free-read region (#1968).
+
+    Uses ``is True`` rather than truthiness so a ``MagicMock``'s child mock never tests True.
+    """
+    return getattr(exc, _UNCHARGED_ATTR, None) is True
+
+
 class nothing_submitted:  # noqa: N801 - used as a lowercase `with` statement
-    """Mark every gflow error raised inside as ``charged="no"``: no request has left yet.
+    """Mark every error raised inside as ``charged="no"``: no request has left yet.
 
     Wrap only code that runs before the generation submit. A class default of ``maybe``
     would otherwise answer for every pre-submit raise site, telling the caller to
-    reconcile a charge that cannot exist (#1320). The exception always propagates.
+    reconcile a charge that cannot exist (#1320). Non-:class:`GFlowError` exceptions
+    (such as a raw Playwright timeout) are stamped via :func:`mark_uncharged` so CLI,
+    MCP, worker, and OpenAI HTTP boundaries report ``charged="no"`` while keeping
+    ``next_action="none"`` and ``retryable=False`` (#1968). The exception always
+    propagates.
 
     ``sent``, when given, reports whether a submit request was seen inside the region
     (a stray keystroke can submit); the override is then withheld."""
@@ -205,25 +247,34 @@ class nothing_submitted:  # noqa: N801 - used as a lowercase `with` statement
         return None
 
     def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
-        if isinstance(exc, GFlowError) and not (self._sent is not None and self._sent()):
+        if exc is None or (self._sent is not None and self._sent()):
+            return
+        if isinstance(exc, GFlowError):
             exc.charged = "no"
+        elif isinstance(exc, Exception):
+            mark_uncharged(exc)
 
 
 class free_read:  # noqa: N801 - used as a lowercase `with` statement
-    """Mark every gflow error raised inside as a failed free read: ``charged="no"``, and
-    ``retry`` where the class would say ``reconcile`` (#1810).
+    """Mark every error raised inside as a failed free read: ``charged="no"``, and
+    ``retry`` where a gflow class would say ``reconcile`` (#1810).
 
     Wrap only a read that writes nothing, bills nothing and runs before any write or
     billed step of its command. The read helpers themselves keep the class outcome,
     because the same helpers also read back after writes and billed steps, where
     ``maybe`` / ``reconcile`` is the truth. Other actions (``reauth``, ``fix_input``,
-    ``retry_after``) are kept. The exception always propagates."""
+    ``retry_after``) are kept. Non-:class:`GFlowError` exceptions are stamped via
+    :func:`mark_uncharged` so boundaries report ``charged="no"`` while keeping
+    ``next_action="none"`` and ``retryable=False`` (#1968). The exception always
+    propagates."""
 
     def __enter__(self) -> None:
         return None
 
     def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
         if not isinstance(exc, GFlowError):
+            if isinstance(exc, Exception):
+                mark_uncharged(exc)
             return
         # Resolve first: with charged "no", a site's retryable=False would resolve to "none".
         reconcile = exc.resolved_next_action() == "reconcile"

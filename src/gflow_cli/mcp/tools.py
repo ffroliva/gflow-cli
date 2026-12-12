@@ -60,6 +60,7 @@ from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
     free_read,
+    is_marked_uncharged,
     is_retryable,
     outcome_members,
 )
@@ -210,11 +211,8 @@ _UNKNOWN_ERROR_TYPE = "https://gflow-cli.dev/errors/unknown"
 
 
 def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
-    """RFC-9457 envelope for a non-GFlowError (issue #473).
-
-    The exception CLASS name is safe to share; the message is NOT — it can
-    embed filesystem paths, profile names, or token text — so it goes to the
-    server-side log only, never to the MCP client."""
+    """RFC-9457 envelope for a non-GFlowError (#473); class name only, message stays in logs
+    (it can carry paths, profile names, or tokens)."""
     detail = f"Unexpected {type(exc).__name__}; details were logged server-side."
     return {
         "type": _UNKNOWN_ERROR_TYPE,
@@ -224,8 +222,8 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
         "docs": mcp_docs_pointer(_UNKNOWN_ERROR_TYPE),
-        # #1201: an unclassified failure proves nothing about billing.
-        **outcome_members("maybe", "none"),
+        # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
+        **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
 
 

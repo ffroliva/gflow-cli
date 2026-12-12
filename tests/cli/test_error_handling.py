@@ -661,3 +661,87 @@ class TestAuthLoginErrors:
         assert "Unexpected error during login" in plain
         assert "gflow-cli[chain]" in plain
         assert "Session saved" not in plain
+
+
+def test_cli_json_unhandled_inside_nothing_submitted_reports_charged_no_1968(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#1968: an untyped exception inside nothing_submitted() reports charged='no' in --json."""
+    import json as json_mod
+
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import nothing_submitted
+
+    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image")
+
+    async def _fail_presubmit(*_args: Any, **_kwargs: Any) -> None:
+        with nothing_submitted():
+            raise PlaywrightTimeoutError("Locator.click: Timeout 4000ms exceeded")
+
+    monkeypatch.setattr("gflow_cli.cli_image._run_t2i", _fail_presubmit)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["image", "t2i", "test prompt", "--json"])
+    assert result.exit_code == 1
+    payload = json_mod.loads(result.output)
+    assert payload["status"] == "fail"
+    assert payload["error"]["class"] == "UnexpectedError"
+    assert payload["error"]["charged"] == "no"
+    assert payload["error"]["next_action"] == "none"
+    assert payload["error"]["retryable"] is False
+    assert payload["error"]["exit_code"] == 1
+
+
+def test_cli_json_unhandled_inside_free_read_reports_charged_no_1968(
+    capsys: pytest.CaptureFixture[str],
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#1968: an untyped exception inside free_read() reports charged='no' in --json."""
+    import json as json_mod
+
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.errors import free_read
+
+    async def _fail_read() -> None:
+        with free_read():
+            raise RuntimeError("untyped read boom")
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_with_handlers(_fail_read, cli_command="character list", as_json=True)
+    assert exit_info.value.code == 1
+    payload = json_mod.loads(capsys.readouterr().out)
+    assert payload["error"]["class"] == "UnexpectedError"
+    assert payload["error"]["charged"] == "no"
+    assert payload["error"]["next_action"] == "none"
+    assert payload["error"]["retryable"] is False
+
+
+@pytest.mark.parametrize("sent", [None, True], ids=["unmarked", "sent_true"])
+def test_cli_json_unhandled_when_sent_or_unmarked_reports_charged_maybe_1968(
+    capsys: pytest.CaptureFixture[str],
+    install_log_capture: structlog.testing.LogCapture,
+    sent: bool | None,
+) -> None:
+    """#1968: unmarked or sent=True untyped exceptions stay charged='maybe'."""
+    import json as json_mod
+
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.errors import nothing_submitted
+
+    async def _fail() -> None:
+        if sent is None:
+            raise RuntimeError("unmarked boom")
+        with nothing_submitted(sent=lambda: True):
+            raise RuntimeError("post-stray-submit boom")
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_with_handlers(_fail, cli_command="video t2v", as_json=True)
+    assert exit_info.value.code == 1
+    payload = json_mod.loads(capsys.readouterr().out)
+    assert payload["error"]["class"] == "UnexpectedError"
+    assert payload["error"]["charged"] == "maybe"
+    assert payload["error"]["next_action"] == "none"
+    assert payload["error"]["retryable"] is False
