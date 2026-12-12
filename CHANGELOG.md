@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A dropdown aspect ratio is refused before submit on the experimental transports, and an
+  exit 36 for a reference that only direct HTTP can send names the ratio** (#1967).
+
 - **Images read from a flow.google.com status reply keep their real dimensions** ([#1973](https://github.com/ffroliva/gflow-cli/issues/1973), [#1974](https://github.com/ffroliva/gflow-cli/pull/1974)). A record that carries several signed URLs for one image no longer reports 0x0 or logs `migrated.image_status_url_without_ids`, and a reply that lists several records keeps each image's own ids and size.
 
 ## [0.117.0] — 2026-12-10

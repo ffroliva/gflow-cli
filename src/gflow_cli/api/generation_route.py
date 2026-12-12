@@ -84,7 +84,7 @@ IMAGE_WIRE_MODELS: dict[ImageModel, str] = {
     ImageModel.BELUGA_THINKING_MED: "BELUGA_THINKING_MED",
 }
 #: Image aspects with measured ``ogiZ0b`` wire codes on flow.google.com (#1967).
-_MEASURED_DIRECT_ASPECTS: frozenset[ImageAspect] = frozenset(
+MEASURED_DIRECT_ASPECTS: frozenset[ImageAspect] = frozenset(
     {
         ImageAspect.PORTRAIT,
         ImageAspect.LANDSCAPE,
@@ -150,7 +150,7 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     """
     return (
         request.model in IMAGE_WIRE_MODELS
-        and request.aspect in _MEASURED_DIRECT_ASPECTS
+        and request.aspect in MEASURED_DIRECT_ASPECTS
         and _model_shape_measured(request)
         and _references_measured(request)
         and _characters_measured(request)

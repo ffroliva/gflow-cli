@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 import structlog
 
+from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS
 from gflow_cli.api.image import GenerateImageRequest, _build_batch_generate_images_body
 from gflow_cli.api.transports._common import (
     BEARER_DEFAULT_TTL_S,
@@ -34,6 +35,7 @@ from gflow_cli.api.transports._common import (
     REFRESH_SAFETY_MARGIN_S,
     interpret_response,
     mint_batch_id,
+    unsupported_image_aspect_error,
 )
 from gflow_cli.api.transports._fingerprint import BrowserFingerprint, capture_fingerprint
 from gflow_cli.errors import (
@@ -293,6 +295,10 @@ class BearerTransport:
         Proactive refresh if token is near expiry; single-retry on 401.
         Raises ``TransportTimeoutError`` if the call hangs > PER_CALL_TIMEOUT_S.
         """
+        if request.aspect not in MEASURED_DIRECT_ASPECTS:
+            raise unsupported_image_aspect_error(
+                request.aspect, surface="the experimental bearer transport"
+            )
         if project_id is None:
             msg = "BearerTransport requires an explicit project_id"
             raise ValueError(msg)
