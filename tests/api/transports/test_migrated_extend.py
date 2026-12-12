@@ -1722,7 +1722,8 @@ def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_billed_clic
     from gflow_cli.api.transports._mc_multi_submit import VideoSubmitSession
 
     source = inspect.getsource(VideoSubmitSession.run)
-    assert source.index("clicked_at = time.time()") < source.index("named=SUBMIT_BUTTON")
+    # Before the multi/single branch, so both clicks are bounded.
+    assert source.index("clicked_at = time.time()") < source.index("if cfg.multi:")
 
 
 class _UploadPage:

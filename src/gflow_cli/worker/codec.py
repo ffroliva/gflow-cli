@@ -393,30 +393,46 @@ def partition_output_files(
 
 
 def _video_edit_task_partial(task: QueueTask) -> dict[str, Any]:
-    """Partial-result members for a completed multi-variant ``video edit`` task."""
-    checkpoint: object = task.checkpoint
+    """Batch members of a completed ``video edit`` task with ``count > 1`` (#1948)."""
     requested: object = task.payload.get("count", 1)
-    if not isinstance(checkpoint, dict) or type(requested) is not int:
+    if type(requested) is not int or requested <= 1:
         return {}
-    cp = cast("dict[str, object]", checkpoint)
+    checkpoint: object = task.checkpoint
+    cp = cast("dict[str, object]", checkpoint) if isinstance(checkpoint, dict) else {}
+    if cp.get("phase") != "completed":
+        # The final checkpoint write failed: what was delivered is unknown.
+        return {"partial": True, "requested": requested, **outcome_members("yes", "reconcile")}
+    out: dict[str, Any] = {}
     media_ids, raw_missing = cp.get("media_ids"), cp.get("missing_media_ids", [])
-    if not isinstance(media_ids, list) or not media_ids or not isinstance(raw_missing, list):
-        return {}
-    missing_ids = [str(m) for m in cast("list[object]", raw_missing)]
-    returned = max(0, len(cast("list[object]", media_ids)) - len(missing_ids))
-    if not missing_ids and returned >= requested:
-        return {}
-    return {
-        "partial": True,
-        "requested": requested,
-        "returned": returned,
-        "missing_media_ids": missing_ids,
-        **outcome_members("yes", "reconcile"),
-    }
+    if isinstance(media_ids, list) and media_ids and isinstance(raw_missing, list):
+        missing_ids = [str(m) for m in cast("list[object]", raw_missing)]
+        returned = max(0, len(cast("list[object]", media_ids)) - len(missing_ids))
+        if missing_ids or returned < requested:
+            out = {
+                "partial": True,
+                "requested": requested,
+                "returned": returned,
+                "missing_media_ids": missing_ids,
+                **outcome_members("yes", "reconcile"),
+            }
+    variants: object = cp.get("variants")
+    if isinstance(variants, list):
+        results = cast("list[dict[str, Any]]", variants)
+        succeeded = sum(1 for r in results if r.get("succeeded"))
+        pending = sum(1 for r in results if r.get("outcome") == "unknown")
+        out |= {
+            "requested_count": max(requested, len(results)),
+            "succeeded_count": succeeded,
+            "failed_count": len(results) - succeeded - pending,
+            "results": results,
+        }
+        if pending:
+            out["pending_count"] = pending
+    return out
 
 
 def task_partial(task: QueueTask) -> dict[str, Any]:
-    """#1477: the partial-result members of a completed multi-output task, else ``{}``.
+    """#1477: the partial-result and batch members of a completed multi-output task, else ``{}``.
 
     Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
     ``tasks/get`` say the same thing. A movie task's members are its run's result (#1459).

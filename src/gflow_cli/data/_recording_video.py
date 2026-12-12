@@ -784,13 +784,16 @@ class VideoRecordingMixin(RecorderCore):
                 # an earlier edit of the same clip, so this run's failure is still written.
                 recorded = True
         if isinstance(exc, MediaDownloadError) and exc.media_id:
+            # #1948: a multi-clip edit whose downloads all fail names every finished clip.
+            finished = dict.fromkeys([exc.media_id, *getattr(exc, "completed_media_ids", ())])
             # #896: Flow said DONE and billed; only the transfer failed. Without this the
             # asset reads "pending" forever and nothing distinguishes it from a failed
             # generation. Same vocabulary record_completed_video writes. Runs after the
             # operation write, which matters more if a busy store fails one of the two.
-            repo.update_asset_status(
-                profile_name, exc.media_id, "MEDIA_GENERATION_STATUS_SUCCESSFUL"
-            )
+            for media_id in finished:
+                repo.update_asset_status(
+                    profile_name, media_id, "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+                )
         if recorded:
             return
 

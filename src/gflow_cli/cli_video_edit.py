@@ -45,13 +45,13 @@ from gflow_cli.api.video import (
 from gflow_cli.cli_video_extend import refuse_unported_extend, resolve_extend_project
 from gflow_cli.cli_video_reporting import (
     _emit_video_result,
-    _relocate_and_record_completed_video,
 )
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import ConfigurationError, DataStoreError, FlowHostMigratedError
 from gflow_cli.paths import validate_output_target
+from gflow_cli.services.video_delivery import relocate_and_record_completed_video
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
 console = Console()
@@ -125,7 +125,7 @@ async def _edit_and_report(
                 on_started=on_started,
             )
 
-        result = _relocate_and_record_completed_video(
+        result = relocate_and_record_completed_video(
             recorder,
             profile_name=profile_name,
             profile_dir=profile_dir,

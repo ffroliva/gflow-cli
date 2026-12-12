@@ -336,7 +336,7 @@ def video_result(
     )
 
 
-def _edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
+def edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
     st = item.status
     entry: dict[str, Any] = {
         "index": index,
@@ -373,7 +373,7 @@ def edit_video_result(
             "mode": "edit",
             "aspect": request.aspect.value if request.aspect is not None else None,
             "resolution": request.resolution,
-            "count": request.count,
+            **({"count": request.count} if request.count > 1 else {}),
             "reference_count": len(request.reference_images),
         },
         warnings,
@@ -381,7 +381,7 @@ def edit_video_result(
         workflow_id=result.workflow_id,
     )
     if result.variants:
-        items = [_edit_variant_item(i, v) for i, v in enumerate(result.variants, 1)]
+        items = [edit_variant_item(i, v) for i, v in enumerate(result.variants, 1)]
         requested = max(request.count, len(result.variants))
         succ = [v for v in result.variants if v.status.succeeded and v.download_error is None]
         pending = [

@@ -613,13 +613,15 @@ async def test_mcp_edit_video_forwards_count_and_refuses_existing_clip(tmp_path:
         res = await edit_tools.gflow_edit_video(
             source=str(clip), prompt="glow", count=4, project=_PID
         )
-    assert res["status"] == "completed", res
-    assert res["params"]["count"] == 4
-    assert run_mock.await_args is not None
-    assert run_mock.await_args.kwargs["payload"]["count"] == 4
+        assert res["status"] == "completed", res
+        assert res["params"]["count"] == 4
+        assert run_mock.await_args is not None
+        assert run_mock.await_args.kwargs["payload"]["count"] == 4
 
-    run_mock.reset_mock()
-    refused = await edit_tools.gflow_edit_video(source=_MID, prompt="glow", count=2, project=_PID)
+        run_mock.reset_mock()
+        refused = await edit_tools.gflow_edit_video(
+            source=_MID, prompt="glow", count=2, project=_PID
+        )
     assert refused["status"] == "error"
     assert refused["error"]["type"] == "https://gflow-cli.dev/errors/flow-host-migrated"
     assert refused["error"]["charged"] == "no"
@@ -762,6 +764,15 @@ async def test_worker_completes_partial_multi_variant_edit_and_relocates_numbere
             ]
             assert reply["charged"] == "yes"
             assert reply["next_action"] == "reconcile"
+            assert [r["succeeded"] for r in reply["results"]] == [False, True, False, True]
+            assert [r["generation_status"].rsplit("_", 1)[-1] for r in reply["results"]] == [
+                "FAILED",
+                "SUCCESSFUL",
+                "FAILED",
+                "SUCCESSFUL",
+            ]
+            assert reply["requested_count"] == 4
+            assert (reply["succeeded_count"], reply["failed_count"]) == (2, 2)
         finally:
             worker.close()
     finally:
@@ -853,10 +864,34 @@ async def test_worker_full_multi_variant_edit_returns_all_files_without_partial_
                 str(tmp_path / "edited_2.mp4"),
             ]
             assert "partial" not in reply
+            assert [r["media_id"][0] for r in reply["results"]] == ["1", "2"]
+            assert [r["succeeded"] for r in reply["results"]] == [True, True]
+            assert [r["local_path"] for r in reply["results"]] == reply["files"]
+            assert reply["requested_count"] == reply["succeeded_count"] == 2
+            assert reply["failed_count"] == 0
         finally:
             worker.close()
     finally:
         reset_settings()
+
+
+def test_codec_task_partial_flags_a_batch_whose_final_checkpoint_was_not_written() -> None:
+    task = QueueTask(
+        task_id="edit-stale",
+        profile_name="p1",
+        task_type="edit",
+        status="completed",
+        payload={"count": 2},
+        checkpoint={"phase": "remote_started", "media_ids": ["m1", "m2"]},
+        created_at="2026-12-10T00:00:00Z",
+    )
+    assert codec.task_partial(task) == {
+        "partial": True,
+        "requested": 2,
+        "charged": "yes",
+        "next_action": "reconcile",
+        "retryable": False,
+    }
 
 
 def test_codec_task_partial_flags_short_edit_batch_without_missing_ids() -> None:

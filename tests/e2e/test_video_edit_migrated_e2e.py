@@ -259,36 +259,41 @@ def test_e2e_one_paid_edit_of_a_project_clip(e2e_env: dict[str, str]) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
-async def test_e2e_local_edit_count_two_zero_cap_reads_quote_and_submits_nothing(
+async def test_e2e_local_edit_quote_at_count_two_is_twice_count_one(
     e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """$0: bind ``x2`` in Main Composer settings and enforce live quote before submit."""
+    """$0: bind ``x1`` then ``x2`` in Main Composer settings; a zero cap refuses both before
+    submit. ``--max-credits`` relies on the quote being the total for the batch."""
     from gflow_cli.errors import CreditCapExceededError
 
     project, _media = _ids()
     monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
     reset_settings()
     clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
-    captured: list[Any] = []
-    attempted: list[str] = []
-    transport, page = await _live_page(e2e_profile_dir, captured, attempted)
-    try:
-        with pytest.raises(CreditCapExceededError) as raised:
-            await ve.run_video_edit(
-                page,
-                EditVideoRequest(prompt=_PROMPT, source_video=clip, count=2, max_credits=0),
-                project_id=project,
-                save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
-                poll_timeout_s=_SUBMIT_WAIT_S,
-                download=False,
-                on_started=None,
-            )
-    finally:
-        await transport.teardown()
+    quotes: list[int] = []
+    for count in (1, 2):
+        captured: list[Any] = []
+        attempted: list[str] = []
+        transport, page = await _live_page(e2e_profile_dir, captured, attempted)
+        try:
+            with pytest.raises(CreditCapExceededError) as raised:
+                await ve.run_video_edit(
+                    page,
+                    EditVideoRequest(prompt=_PROMPT, source_video=clip, count=count, max_credits=0),
+                    project_id=project,
+                    save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
+                    poll_timeout_s=_SUBMIT_WAIT_S,
+                    download=False,
+                    on_started=None,
+                )
+        finally:
+            await transport.teardown()
+        assert raised.value.charged == "no"
+        assert raised.value.quoted is not None and raised.value.quoted > 0
+        assert attempted == []
+        quotes.append(raised.value.quoted)
 
-    assert raised.value.charged == "no"
-    assert raised.value.quoted_credits is not None and raised.value.quoted_credits > 0
-    assert attempted == []
+    assert quotes[1] == 2 * quotes[0], quotes
 
 
 @pytest.mark.e2e_auth

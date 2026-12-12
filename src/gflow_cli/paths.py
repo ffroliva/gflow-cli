@@ -504,7 +504,8 @@ def numbered_path(path: Path, number: int) -> Path:
 
 def _check_output_ancestors(parent: Path) -> None:
     for ancestor in (parent, *parent.parents):
-        if ancestor.exists():
+        # is_symlink too: a dangling link does not "exist", yet mkdir fails through it.
+        if ancestor.exists() or ancestor.is_symlink():
             if not ancestor.is_dir():
                 from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
@@ -628,6 +629,8 @@ def _relocate_one_variant(
     local_p = cast("Path | None", getattr(item, "local_path", None))
     if local_p is None:
         return item
+    if not local_p.exists():
+        return replace(item, local_path=None, download_error=f"downloaded clip gone: {local_p}")
     target = numbered_path(output_file, index)
     try:
         return relocate_video(item, target, output_root=output_root)

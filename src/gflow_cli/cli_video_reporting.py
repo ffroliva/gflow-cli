@@ -38,68 +38,12 @@ __all__ = [
     "_print_chain_plan",
     "_print_extend_plan",
     "_record_migrated_extend",
-    "_relocate_and_record_completed_video",
     "_report_migrated_extend",
 ]
 
 _EXTEND_COMMAND = "video extend"
 _EXTEND_SEGMENT_SECONDS = 8
 _EXTEND_CONTENT_SECONDS = 7
-
-
-def _record_one_video(
-    recorder: OperationRecorder,
-    *,
-    profile_name: str,
-    profile_dir: Path,
-    request: Any,
-    item: VideoResult,
-    resolve_cloud: Callable[[Path], Any],
-    on_error: Callable[[DataStoreError, VideoResult], None],
-) -> None:
-    try:
-        recorder.record_completed_video(
-            profile_name=profile_name,
-            _profile_dir=profile_dir,
-            request=request,
-            result=item,
-            cloud_storage_info=(
-                resolve_cloud(item.local_path) if item.local_path is not None else None
-            ),
-        )
-    except DataStoreError as exc:
-        on_error(exc, item)
-
-
-def _relocate_and_record_completed_video(
-    recorder: OperationRecorder,
-    *,
-    profile_name: str,
-    profile_dir: Path,
-    request: Any,
-    result: VideoResult,
-    output_file: Path | None,
-    on_error: Callable[[DataStoreError, VideoResult], None],
-    cloud_info_fn: Callable[[Path], Any] | None = None,
-    output_root: Path | None = None,
-) -> VideoResult:
-    """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
-    from gflow_cli.paths import relocate_video_variants
-    from gflow_cli.storage import cloud_info_from_path
-
-    resolve_cloud = cloud_info_fn or cloud_info_from_path
-    relocated: VideoResult = relocate_video_variants(result, output_file, output_root=output_root)
-    for item in relocated.variants or (relocated,):
-        _record_one_video(
-            recorder,
-            profile_name=profile_name,
-            profile_dir=profile_dir,
-            request=request,
-            item=item,
-            resolve_cloud=resolve_cloud,
-            on_error=on_error,
-        )
-    return relocated
 
 
 def _is_variant_delivered(item: VideoResult) -> bool:
@@ -181,7 +125,10 @@ def _emit_multi_video_result(  # noqa: PLR0913
         stderr = Console(stderr=True)
         print_result_warnings(stderr, warnings or [])
         if not succeeded:
-            stderr.print(f"[red]{noun} failed:[/red] {escape(_variant_reason(result))}")
+            # Every clip: one still rendering may be billed, and only its id recovers it.
+            stderr.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
+            for idx, item in enumerate(variants, 1):
+                stderr.print(f"  [{idx}] {escape(_variant_reason(item))}", soft_wrap=True)
             raise SystemExit(1)
         for item in succeeded:
             if item.status.media_id:

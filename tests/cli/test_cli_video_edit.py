@@ -136,6 +136,7 @@ def test_video_edit_json_and_out_file_and_no_max_credits(tmp_path: Path, monkeyp
         assert payload["media_id"] == _MID
         assert payload["quoted_credits"] == 9
         assert payload["local_path"] == str(dest)
+        assert "count" not in payload["request"]  # #1948: the count-1 shape is unchanged
         assert dest.is_file()
         assert captured["req"].max_credits is None
         assert len(captured["req"].reference_images) == 1
@@ -584,3 +585,63 @@ def test_video_edit_refuses_regular_file_parent_out_file_pre_submit(
         client_cls.assert_not_called()
     finally:
         reset_settings()
+
+
+def test_video_edit_count_format_id_names_failed_and_pending_clips_when_none_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing saved, one clip still rendering: stderr names it, or it is billed unseen."""
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    failed = VideoResult(
+        status=VideoStatus(media_id="mid-failed", status="MEDIA_GENERATION_STATUS_FAILED"),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    pending = VideoResult(
+        status=VideoStatus(media_id="mid-pending", status="MEDIA_GENERATION_STATUS_ACTIVE"),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            return VideoResult(
+                status=failed.status,
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+                variants=(failed, pending),
+            )
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "gflow.db"))
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+    try:
+        with (
+            patch("gflow_cli.cli_video_edit._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_video_edit._make_provider_dir", return_value=tmp_path),
+            patch("gflow_cli.cli_video_edit.resolve_extend_project", return_value=_PID),
+            patch("gflow_cli.cli_video_edit.FlowApiClient", _Client),
+        ):
+            res = CliRunner().invoke(
+                main, ["video", "edit", str(clip), "glow", "--count", "2", "--output", "id"]
+            )
+    finally:
+        reset_settings()
+    assert res.exit_code == 1, res.output
+    assert res.stdout == ""
+    assert "mid-pending" in res.stderr
+    assert "0/2" in res.stderr

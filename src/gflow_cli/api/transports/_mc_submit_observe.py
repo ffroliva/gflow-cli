@@ -702,8 +702,6 @@ class SubmitObserveMixin(MentionMixin):
 
         cfg = SubmitConfig(
             composer=self,
-            status_watch_cls=_StatusWatch,
-            finish_single_fn=_finish_submitted,
             **kwargs,
         )
         return await VideoSubmitSession(cfg).run()
@@ -1238,7 +1236,7 @@ class _ListingRecovery:
             self.status_watch.settle_from_listing(rec)
 
 
-async def _finish_submitted(
+async def _finish_submitted(  # pyright: ignore[reportUnusedFunction] - _mc_multi_submit
     composer: SubmitObserveMixin,
     page: Page,
     *,

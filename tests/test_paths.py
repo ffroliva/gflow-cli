@@ -472,6 +472,37 @@ class TestMultiVariantRelocationAndValidation:
         with pytest.raises(ConfigurationError, match="not a directory"):
             paths.validate_output_target(blocker / "nested" / "clip.mp4", count)
 
+    def test_validate_output_target_rejects_dangling_symlink_parent(self, tmp_path: Path) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        link = tmp_path / "link"
+        try:
+            link.symlink_to(tmp_path / "gone", target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks need a privilege this machine does not grant")
+        with pytest.raises(ConfigurationError, match="not a directory"):
+            paths.validate_output_target(link / "clip.mp4", 2)
+
+    def test_relocate_video_variants_marks_a_missing_staged_file_undelivered(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        dl2 = tmp_path / "dl2.mp4"
+        dl2.write_bytes(b"mp4-2")
+        v1, v2 = (
+            VideoResult(
+                status=VideoStatus(media_id=mid, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=path,
+            )
+            for mid, path in (("m1", tmp_path / "vanished.mp4"), ("m2", dl2))
+        )
+        res = VideoResult(status=v1.status, local_path=v1.local_path, variants=(v1, v2))
+        relocated = paths.relocate_video_variants(res, tmp_path / "out.mp4")
+        assert relocated.variants[0].download_error is not None
+        assert relocated.variants[0].local_path is None
+        assert relocated.local_path == tmp_path / "out_2.mp4"
+
     def test_relocate_video_and_output_post_submit_errors_carry_reconcile_metadata(
         self, tmp_path: Path
     ) -> None:

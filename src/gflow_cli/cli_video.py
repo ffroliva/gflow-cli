@@ -75,7 +75,6 @@ from gflow_cli.cli_video_reporting import (
     _print_chain_plan,
     _print_extend_plan,
     _record_migrated_extend,
-    _relocate_and_record_completed_video,
     _report_migrated_extend,
 )
 from gflow_cli.cli_video_upscale import upscale
@@ -100,6 +99,7 @@ from gflow_cli.services.video_assembly import (
     assembly_result_payload,
     resolve_assembly_input,
 )
+from gflow_cli.services.video_delivery import relocate_and_record_completed_video
 from gflow_cli.storage import cloud_info_from_path, refuse_cloud_storage_for_local_file
 
 if TYPE_CHECKING:
@@ -385,7 +385,7 @@ async def _generate_and_report(
                 **resolver_kw,
             )
 
-        result = _relocate_and_record_completed_video(
+        result = relocate_and_record_completed_video(
             recorder,
             profile_name=profile_name,
             profile_dir=profile_dir,

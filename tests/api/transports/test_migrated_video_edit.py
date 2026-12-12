@@ -1886,7 +1886,7 @@ async def test_read_project_listing_single_deadline_bounds_new_page_and_goto() -
 
     async def slow_goto(_url: str, *, wait_until: str, timeout: float) -> None:
         observed_timeouts.append(timeout)
-        await asyncio.sleep(0.15)
+        await asyncio.wait_for(asyncio.sleep(0.5), timeout / 1000)  # Playwright's own limit
 
     tab.goto = AsyncMock(side_effect=slow_goto)
 
@@ -1947,3 +1947,113 @@ async def test_stray_submit_overruled_around_click_for_single_and_multi_edit(
 
     assert info.value.charged == ("maybe" if stray == "at_gate" else "no")
     assert page.listeners == []
+
+
+@pytest.mark.asyncio
+async def test_multi_submit_polls_a_variant_the_final_listing_read_adopts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sibling adopted still rendering goes back to the status poll, not out as unknown."""
+    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.02)
+    monkeypatch.setattr(obs_mod, "LISTING_READ_BUDGET_S", 0.05)
+
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    done_a = _wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_REF1)
+    running_b = _wire_record(2, status=2, carry_ref=_REF1)
+    done_b = _wire_record(2, status=3, url="https://x/2.mp4", carry_ref=_REF1)
+    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+    reads: list[int] = []
+    tasks: list[asyncio.Task[None]] = []
+
+    async def finish_b() -> None:
+        await asyncio.sleep(0.02)
+        await page.emit_response(_FakeResp("jwpduf", _reply("jwpduf", [done_b])))
+
+    async def listing(*_a: Any, **_kw: Any) -> list[Any]:
+        reads.append(1)
+        if len(reads) == 1:
+            return [done_a]
+        tasks.append(asyncio.create_task(finish_b()))
+        return [done_a, running_b]
+
+    composer_mock._read_listing = AsyncMock(side_effect=listing)
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            first = _FakeReq("jIps6", body)
+            await page.emit_request(first)
+            reply = _reply("jIps6", [done_a])
+            await page.emit_response(_FakeResp("jIps6", reply, req=first))
+            second = _FakeReq("jIps6", body)
+            await page.emit_request(second)
+            await page.emit_response(_FakeResp("jIps6", None, req=second))
+
+        tasks.append(asyncio.create_task(drive()))
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    recs = await _observe_many(
+        composer_mock,
+        page,  # type: ignore[arg-type]
+        expected_count=2,
+        poll_timeout_s=1.0,
+        on_started=None,
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+        adopt_ids=(_REF1,),
+    )
+    assert [r.is_done for r in recs] == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_multi_submit_surfaces_an_on_started_failure_that_ended_early() -> None:
+    """A callback that failed before the drain still fails the run."""
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+    started: list[Any] = []
+
+    async def on_started(info: Any) -> None:
+        started.append(info)
+        if len(started) == 1:
+            raise RuntimeError("callback failed")
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            for idx in (1, 2):
+                req = _FakeReq("jIps6", body)
+                await page.emit_request(req)
+                record = _wire_record(idx, status=3, url=f"https://x/{idx}.mp4")
+                await page.emit_response(_FakeResp("jIps6", _reply("jIps6", [record]), req=req))
+                await asyncio.sleep(0.05)
+
+        composer_mock.driver = asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    with pytest.raises(RuntimeError, match="callback failed"):
+        await _observe_many(
+            composer_mock,
+            page,  # type: ignore[arg-type]
+            expected_count=2,
+            poll_timeout_s=2.0,
+            on_started=on_started,
+            project_id=_PID,
+            submit_rpcs=("jIps6",),
+        )
+
+
+@pytest.mark.asyncio
+async def test_read_project_listing_skips_goto_when_the_tab_spends_the_whole_budget() -> None:
+    tab = MagicMock()
+
+    async def never_in_time() -> Any:
+        await asyncio.sleep(0.5)
+        return tab
+
+    context = MagicMock()
+    context.new_page = never_in_time
+    page = MagicMock(context=context)
+    assert await obs_mod.read_project_listing(page, _PID, budget_s=0.02) is None
+    tab.goto.assert_not_called()

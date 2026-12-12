@@ -406,12 +406,20 @@ async def _finish_multi_submitted(  # noqa: PLR0913
         adopt_listing=adopt_listing,
         needs_more=needs_more,
     )
-    while not watch.all_settled and time.monotonic() < deadline:
-        await watch.wait_until(watch.status_lost, deadline)
-        if watch.status_lost.is_set() and await watch.went_quiet(_obs.RESULT_URL_GRACE_S, deadline):
-            await listing.read_if_due(deadline)
-    if not watch.all_settled or (needs_more is not None and needs_more()):
+    while True:
+        while not watch.all_settled and time.monotonic() < deadline:
+            await watch.wait_until(watch.status_lost, deadline)
+            if watch.status_lost.is_set() and await watch.went_quiet(
+                _obs.RESULT_URL_GRACE_S, deadline
+            ):
+                await listing.read_if_due(deadline)
+        if watch.all_settled and not (needs_more is not None and needs_more()):
+            break
+        known = len(watch.ordered)
         await listing.read(_obs.LISTING_READ_BUDGET_S)
+        # Poll again only for a clip this read added: the loop ends at expected_count.
+        if len(watch.ordered) == known or time.monotonic() >= deadline:
+            break
     while pending_started:
         await asyncio.gather(*list(pending_started))
 
@@ -459,9 +467,8 @@ class SubmitConfig:
     multi: bool = False
     enable_budget_s: float = SUBMIT_ENABLE_BUDGET_S
     reply_budget_s: float = SUBMIT_REPLY_BUDGET_S
+    # Passed in so ``submit_and_observe`` still reads its own module global, which tests patch.
     body_problem_fn: Callable[..., str | None] = _submit_body_problem
-    status_watch_cls: type[Any] | None = None
-    finish_single_fn: Callable[..., Awaitable[GenerationRecord]] | None = None
 
 
 async def _await_started(coro: Awaitable[Any]) -> None:
@@ -499,8 +506,7 @@ class VideoSubmitSession:
         self.terminal: asyncio.Future[GenerationRecord] = self.loop.create_future()
         self.done_no_url: asyncio.Future[GenerationRecord] = self.loop.create_future()
         self.workflow: dict[str, str] = {}
-        watch_cls = cfg.status_watch_cls or _obs._StatusWatch
-        self.status_watch = watch_cls(self.terminal, self.done_no_url, self.workflow)
+        self.status_watch = _obs._StatusWatch(self.terminal, self.done_no_url, self.workflow)
         self.by_prompt: _ClipByPrompt | None = None
         self.candidate_seen: asyncio.Future[None] = self.loop.create_future()
         self.multi_watch = _MultiStatusWatch(self.loop)
@@ -739,7 +745,7 @@ class VideoSubmitSession:
                 if asyncio.iscoroutine(maybe):
                     task = asyncio.create_task(_await_started(maybe))
                     self.started_tasks.add(task)
-                    task.add_done_callback(self.started_tasks.discard)
+                    task.add_done_callback(self._drop_started)
         if not self.partial_seen.done() and self.multi_watch.ordered:
             self.partial_seen.set_result(None)
         if (
@@ -747,6 +753,11 @@ class VideoSubmitSession:
             and not self.all_registered.done()
         ):
             self.all_registered.set_result([e.initial for e in self.multi_watch.ordered])
+
+    def _drop_started(self, task: asyncio.Task[None]) -> None:
+        """Keep a failed callback in the set until the drain has raised it."""
+        if task.cancelled() or task.exception() is None:
+            self.started_tasks.discard(task)
 
     def _adopt_from_listing(self, listing: Any) -> None:
         if adopted := self._adopt_many(LISTING_RPC, listing):
@@ -992,9 +1003,8 @@ class VideoSubmitSession:
     async def _finish_single(
         self, *, first: GenerationRecord, deadline: float
     ) -> list[GenerationRecord]:
-        finish_fn = self.cfg.finish_single_fn or _obs._finish_submitted
         try:
-            final = await finish_fn(
+            final = await _obs._finish_submitted(
                 self.cfg.composer,
                 self.cfg.page,
                 first=first,

@@ -51,6 +51,7 @@ def make_checkpoint_document(
     catalog_operation_id: str | None = None,
     missing_media_ids: Sequence[str] = (),
     result_warnings: Sequence[dict[str, Any]] = (),
+    variants: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Build a versioned, redacted checkpoint document for a queue task.
 
@@ -75,6 +76,8 @@ def make_checkpoint_document(
         doc["missing_media_ids"] = list(missing_media_ids)
     if result_warnings:  # e.g. saved-file checks or prompt-tool fallback; redacted facts only
         doc["result_warnings"] = list(result_warnings)
+    if variants:  # #1948: per-clip outcome of a multi-clip edit; no free text
+        doc["variants"] = list(variants)
     return doc
 
 
@@ -270,6 +273,7 @@ class QueueRepository:
         catalog_operation_id: str | None = None,
         missing_media_ids: Sequence[str] = (),
         result_warnings: Sequence[dict[str, Any]] = (),
+        variants: Sequence[dict[str, Any]] = (),
     ) -> None:
         """Build (via :func:`make_checkpoint_document` — the redaction allow-list)
         and persist a checkpoint. This is the writer callers SHOULD use: routing
@@ -289,6 +293,7 @@ class QueueRepository:
                 catalog_operation_id=catalog_operation_id,
                 missing_media_ids=missing_media_ids,
                 result_warnings=result_warnings,
+                variants=variants,
             ),
         )
 

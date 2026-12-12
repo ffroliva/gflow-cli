@@ -63,6 +63,7 @@ from gflow_cli.errors import (
     is_marked_uncharged,
     outcome_members,
 )
+from gflow_cli.json_output import edit_variant_item
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
 from gflow_cli.paths import (
@@ -72,6 +73,7 @@ from gflow_cli.paths import (
     validate_output_target,
 )
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
+from gflow_cli.services.video_delivery import relocate_and_record_completed_video
 from gflow_cli.storage import cloud_info_from_path
 from gflow_cli.worker import codec
 from gflow_cli.worker.queue import (
@@ -193,6 +195,16 @@ def _relocate_video_output_file(result: VideoResult, output_file_val: str | None
     return result
 
 
+def _checkpoint_variant(index: int, item: VideoResult, missing: set[str]) -> dict[str, Any]:
+    """One clip's outcome for the checkpoint, without its free text: an error message can
+    carry the prompt and a download error a signed URL."""
+    entry = edit_variant_item(index, item)
+    del entry["error_message"]
+    entry.pop("download_error", None)
+    entry["succeeded"] = entry["succeeded"] and item.status.media_id not in missing
+    return entry
+
+
 def _finalize_multi_edit_checkpoint(
     relocated: VideoResult,
     flow_media_id: str | None,
@@ -231,6 +243,17 @@ def _finalize_multi_edit_checkpoint(
             raise err
         raise_if_video_failed(relocated, flow_media_id)
         return
+    missing = tuple(
+        v.status.media_id
+        for v in relocated.variants
+        if v.status.media_id
+        and (
+            not v.status.succeeded
+            or v.download_error is not None
+            or v.local_path is None
+            or v.status.media_id in record_failed_ids
+        )
+    )
     save_checkpoint(
         "completed",
         may_have_spent=True,
@@ -238,16 +261,9 @@ def _finalize_multi_edit_checkpoint(
         workflow_ids=tuple(
             dict.fromkeys(v.workflow_id for v in relocated.variants if v.workflow_id)
         ),
-        missing_media_ids=tuple(
-            v.status.media_id
-            for v in relocated.variants
-            if v.status.media_id
-            and (
-                not v.status.succeeded
-                or v.download_error is not None
-                or v.local_path is None
-                or v.status.media_id in record_failed_ids
-            )
+        missing_media_ids=missing,
+        variants=tuple(
+            _checkpoint_variant(i, v, set(missing)) for i, v in enumerate(relocated.variants, 1)
         ),
     )
 
@@ -263,10 +279,6 @@ def _finish_edit_result(  # noqa: PLR0913
     save_checkpoint: Callable[..., None],
     output_root: Path | None = None,
 ) -> str:
-    from gflow_cli.cli_video_reporting import (  # noqa: PLC0415
-        _relocate_and_record_completed_video,
-    )
-
     record_failed_ids: set[str] = set()
 
     def on_record_error(exc: DataStoreError, item: VideoResult) -> None:
@@ -275,7 +287,7 @@ def _finish_edit_result(  # noqa: PLR0913
             record_failed_ids.add(item.status.media_id)
 
     output_file = Path(output_file_val) if output_file_val else None
-    relocated = _relocate_and_record_completed_video(
+    relocated = relocate_and_record_completed_video(
         recorder,
         profile_name=profile_name,
         profile_dir=profile_dir,
@@ -426,6 +438,7 @@ class FlowWorker:
             catalog_operation_id: str | None = None,
             missing_media_ids: tuple[str, ...] = (),
             result_warnings: list[dict[str, Any]] | None = None,
+            variants: tuple[dict[str, Any], ...] = (),
         ) -> None:
             # Observer-exception policy (C1 deferred decision): a checkpoint-persist
             # failure MUST NOT abort a generation already in flight — that would
@@ -444,6 +457,7 @@ class FlowWorker:
                     catalog_operation_id=catalog_operation_id,
                     missing_media_ids=missing_media_ids,
                     result_warnings=[*(result_warnings or ()), *pre_submit_warnings],
+                    variants=variants,
                 )
             except Exception as exc:
                 logger.warning(
