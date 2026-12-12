@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast
 
 from gflow_cli.api.image import (
     ASPECT_TO_CLI,
+    CLASSIC_IMAGE_ASPECTS,
     GenerateImageRequest,
 )
 from gflow_cli.api.image import (
@@ -84,15 +85,7 @@ IMAGE_WIRE_MODELS: dict[ImageModel, str] = {
     ImageModel.BELUGA_THINKING_MED: "BELUGA_THINKING_MED",
 }
 #: Image aspects with measured ``ogiZ0b`` wire codes on flow.google.com (#1967).
-_MEASURED_DIRECT_ASPECTS: frozenset[ImageAspect] = frozenset(
-    {
-        ImageAspect.PORTRAIT,
-        ImageAspect.LANDSCAPE,
-        ImageAspect.SQUARE,
-        ImageAspect.LANDSCAPE_FOUR_THREE,
-        ImageAspect.PORTRAIT_THREE_FOUR,
-    }
-)
+_MEASURED_DIRECT_ASPECTS: frozenset[ImageAspect] = frozenset(CLASSIC_IMAGE_ASPECTS)
 
 #: Exact (model, mode, duration, resolution, aspect) tuples measured on flow.google.com.
 MEASURED_VIDEO_KEYS: dict[
