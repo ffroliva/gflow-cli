@@ -79,7 +79,6 @@ from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
     FlowHostMigratedError,
     GFlowError,
-    ModelQuotaReachedError,
     TransportTimeoutError,
     UiSelectorDriftError,
     WireFormatError,
@@ -693,8 +692,8 @@ class _StatusWire:
                 self.images.setdefault(record.image.media_name, record.image)
 
     def _mark_refusal_if_accepted(self, error: GFlowError) -> None:
-        """A later quota refusal cannot claim uncharged after this watcher saw acceptance."""
-        if isinstance(error, ModelQuotaReachedError) and (self.submit_reply_read or self.images):
+        """No later refusal can claim uncharged after this watcher saw acceptance."""
+        if self.submit_reply_read or self.images:
             mark_possibly_billed(error)
 
     async def on_response(self, response: Any) -> None:

@@ -391,6 +391,21 @@ async def test_quota_refusal_record_scope_and_billing_table(
     assert outcome == expected
 
 
+async def test_any_later_status_refusal_after_acceptance_is_possibly_billed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 0.2)
+    refused = (_batch_url("Z9cAtf"), _reply("Z9cAtf", "PUBLIC_ERROR_UNUSUAL_ACTIVITY"))
+
+    with pytest.raises(WafRejectionError) as raised:
+        await MigratedComposer().submit_images_and_observe(
+            _page(_status("z9_submitted", "Z9cAtf"), refused),
+            GenerateImageRequest(prompt="a blue cup"),
+        )
+
+    assert raised.value.charged == "maybe"
+
+
 @pytest.mark.parametrize(
     ("record", "count"),
     [(FIXTURE["ifx_done"], 1), (FIXTURE["ifx_done"], 3), (_foreign_done(), 1)],
