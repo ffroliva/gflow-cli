@@ -203,7 +203,10 @@ async def _edit_and_report(
     default=1,
     show_default=True,
     type=click.IntRange(1, 4),
-    help="Number of edited clip variants to generate in one submit (1-4; local video files only).",
+    help=(
+        "Number of edited clips to generate in one submit (1-4; local video files only). "
+        ">1 multiplies credit cost."
+    ),
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
 @click.option(
@@ -237,7 +240,7 @@ async def _edit_and_report(
     type=click.Path(file_okay=False, path_type=Path),
     help="Directory to save the edited mp4. Defaults to tmp/.",
 )
-@out_file_option(help="Explicit output file path for the edited video.")
+@out_file_option(help="Output file for the edited video; --count N writes name_1..name_N.")
 @output_format_option(has_out_file=True)
 def edit(  # noqa: PLR0913
     source: str,

@@ -29,6 +29,7 @@ from gflow_cli.api.video import (
 )
 from gflow_cli.errors import (
     ConfigurationError,
+    ContentPolicyError,
     CreditCapExceededError,
     FlowApiError,
     FlowHostMigratedError,
@@ -2280,3 +2281,65 @@ def test_record_failed_operation_non_download_error_does_not_promote_assets(
         )
         m3_asset = repo.get_asset_by_flow_media_id("p1", m3)
         assert m3_asset is not None and m3_asset.status == "pending"
+
+
+async def _observe_two(
+    page: _SubmitPage, replies: list[str], *, on_started: Any = None
+) -> list[GenerationRecord]:
+    """One two-clip POST answered by ``replies`` in order."""
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    composer_mock._read_listing = AsyncMock(return_value=None)
+    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            req = _FakeReq("jIps6", body)
+            await page.emit_request(req)
+            for reply in replies:
+                await page.emit_response(_FakeResp("jIps6", reply, req=req))
+
+        asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    return await _observe_many(
+        composer_mock,
+        page,  # type: ignore[arg-type]
+        expected_count=2,
+        poll_timeout_s=0.2,
+        on_started=on_started,
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_in_a_later_reply_does_not_drop_its_status_frames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        multi_mod,
+        "_submit_refusal",
+        lambda text, _rpcids: ContentPolicyError(detail="no") if "REFUSED" in text else None,
+    )
+    submit = _reply("jIps6", [_wire_record(1, status=6), _wire_record(2, status=6)])
+    done = _reply(
+        "jwpduf",
+        [_wire_record(i, status=3, url=f"https://x/REFUSED-{i}.mp4") for i in (1, 2)],
+    )
+    recs = await _observe_two(_SubmitPage(), [submit, done])
+    assert [r.status for r in recs] == [3, 3]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_started_callback_still_reports_every_clip_and_is_raised() -> None:
+    seen: list[str] = []
+
+    def on_started(started: Any) -> None:
+        seen.append(started.media_id)
+        raise RuntimeError("recorder down")
+
+    submit = _reply("jIps6", [_wire_record(i, status=3, url=f"https://x/{i}.mp4") for i in (1, 2)])
+    with pytest.raises(RuntimeError, match="recorder down"):
+        await _observe_two(_SubmitPage(), [submit], on_started=on_started)
+    assert len(seen) == 2

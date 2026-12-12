@@ -507,6 +507,10 @@ async def _await_started(coro: Awaitable[Any]) -> None:
     await coro
 
 
+async def _fail_started(exc: Exception) -> None:
+    raise exc
+
+
 class VideoSubmitSession:
     """Unified request/response/route observer for single- and multi-clip video submits."""
 
@@ -622,6 +626,9 @@ class VideoSubmitSession:
             )
         return None, None, n
 
+    # The guard judges a submit BEFORE it leaves the browser (#1178): on_request only sees one
+    # already on its way to Flow, which bills it. On a guarded run on_request therefore only
+    # records: ending the wait there would unroute the guard before it aborts (#1320, #1518).
     async def guard(self, route: Any, request: Any) -> None:
         url = str(getattr(request, "url", ""))
         submits = _submits_in(url, "", self.cfg.submit_rpcs)
@@ -782,7 +789,10 @@ class VideoSubmitSession:
                     flow_operation_id=rec.workflow_id,
                     workflow_id=rec.workflow_id,
                 )
-                maybe = self.cfg.on_started(started)
+                try:
+                    maybe = self.cfg.on_started(started)
+                except Exception as exc:  # noqa: BLE001 - raised at the drain, as an async one is
+                    maybe = _fail_started(exc)
                 if asyncio.iscoroutine(maybe):
                     self.started_tasks.add(asyncio.create_task(_await_started(maybe)))
         if not self.partial_seen.done() and self.multi_watch.ordered:
@@ -841,6 +851,10 @@ class VideoSubmitSession:
         self._handle_response_text(text, sent=sent)
         self._mark_request_finished(sent)
 
+    # #1009/#1010: Chrome can drop a reply body. On the submit reply that loses the workflow id,
+    # so no status reply can settle the run either. The run then follows the clip by the media
+    # ids it uploaded (adopt_ids, #1112: each upload is a run-unique copy) or, when nothing was
+    # uploaded, by its prompt (adopt_prompt, #1141: t2v, one clip). Never a second submit.
     def _note_unreadable(self, rpcids: Sequence[str], tracked_sub: str | None) -> None:
         sub = next((r for r in rpcids if r in self.cfg.submit_rpcs), tracked_sub)
         status_rpc = next((r for r in rpcids if r in STATUS_RPCS), None)
@@ -901,10 +915,10 @@ class VideoSubmitSession:
             if not self.cfg.multi:
                 if not self.submitted.done():
                     self.submitted.set_exception(refusal)
-                return
-            if self.first_reply_error is None:
+                    return
+            elif self.first_reply_error is None:
                 self.first_reply_error = refusal
-            return
+            # A refusal envelope has no payload: the frames below are other rpcs' answers.
         for frame_idx, (rid, payload) in enumerate(parse_frames(text)):
             self.rpc_log.seen.add(rid)
             if not self.cfg.multi:
