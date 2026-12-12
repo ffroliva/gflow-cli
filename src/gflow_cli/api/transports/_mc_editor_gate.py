@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports._common import (
     raise_if_known_landing,
@@ -273,12 +272,14 @@ class EditorGateMixin(AgentModeMixin):
         is also the rule :func:`_common.raise_if_known_landing` already states: a guard
         placed ahead of the probe deletes the evidence that would correct it.
 
-        Only a Playwright timeout is reinterpreted. A closed page or a detached frame is a
-        different failure and travels unchanged.
+        Only an engine timeout (Playwright's or Patchright's class) is reinterpreted. A
+        closed page or a detached frame is a different failure and travels unchanged.
         """
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415 - cycle
+
         try:
             await locator.click(timeout=timeout)
-        except PlaywrightTimeoutError as e:
+        except engine_timeout_errors() as e:
             raise UiSelectorDriftError(
                 detail=await self._why_the_click_missed(page, locator, named, timeout)
             ) from e

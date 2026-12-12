@@ -407,3 +407,107 @@ def test_mcp_option_validator_leaves_an_unknown_model_to_its_own_error() -> None
     assert err is None
     assert opts == {"resolution": "1k"}
     assert validate_image_options(None, None, None, "nano2") == ({}, None)
+
+
+_REORDER_JS = (
+    "() => { const g = document.querySelector('mat-button-toggle-group');"
+    " g.append(g.firstElementChild); }"
+)
+
+
+@pytest.mark.asyncio
+async def test_radios_reordered_before_the_first_read_still_select_the_requested_token(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The group is read as [1k, 2k]; the DOM then flips to [2k, 1k] before any click."""
+    original = SettingsPaneMixin._find_resolution_group  # pyright: ignore[reportPrivateUsage]
+
+    async def find_then_reorder(self: SettingsPaneMixin, pane: Any) -> Any:
+        found = await original(self, pane)
+        await pane.page.evaluate(_REORDER_JS)
+        return found
+
+    monkeypatch.setattr(SettingsPaneMixin, "_find_resolution_group", find_then_reorder)
+    await page.set_content(_pane_html(_group(["1k", "2k"], checked=1)))
+    pane = page.locator(".cdk-overlay-pane").first
+    await SettingsPaneMixin()._select_image_resolution(page, pane, ImageResolution.ONE_K)  # pyright: ignore[reportPrivateUsage]
+    checked = await page.evaluate(
+        "() => [...document.querySelectorAll('button[role=radio]')]"
+        ".filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.textContent)"
+    )
+    assert checked == ["1k"]
+
+
+@pytest.mark.asyncio
+async def test_radios_reordered_by_the_click_do_not_read_as_drift(page: Page) -> None:
+    html = _pane_html(_group(["1k", "2k"], checked=1)).replace(
+        "</body>",
+        "<script>document.querySelectorAll('button[role=radio]').forEach(b =>"
+        " b.addEventListener('click', () => { const g = b.closest('mat-button-toggle-group');"
+        " g.append(g.firstElementChild); }));</script></body>",
+    )
+    await page.set_content(html)
+    pane = page.locator(".cdk-overlay-pane").first
+    await SettingsPaneMixin()._select_image_resolution(page, pane, ImageResolution.ONE_K)  # pyright: ignore[reportPrivateUsage]
+    assert await page.evaluate("() => window.__clicks") == 1
+
+
+class _PatchrightTimeoutError(Exception):
+    """Stands in for ``patchright.async_api.TimeoutError`` (a class of its own)."""
+
+
+class _PatchrightError(Exception):
+    """Stands in for ``patchright.async_api.Error``."""
+
+
+@pytest.fixture
+def fake_patchright(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    mod = types.ModuleType("patchright.async_api")
+    mod.TimeoutError = _PatchrightTimeoutError  # type: ignore[attr-defined]
+    mod.Error = _PatchrightError  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "patchright", types.ModuleType("patchright"))
+    monkeypatch.setitem(sys.modules, "patchright.async_api", mod)
+
+
+@pytest.mark.asyncio
+async def test_a_patchright_click_timeout_is_a_typed_pre_submit_error(
+    fake_patchright: None,
+) -> None:
+    locator = MagicMock()
+    locator.click = AsyncMock(side_effect=_PatchrightTimeoutError("Timeout 300ms exceeded"))
+    locator.evaluate = AsyncMock(side_effect=_PatchrightError("detached"))
+    with pytest.raises(UiSelectorDriftError, match="image resolution option"):
+        await SettingsPaneMixin()._click(  # pyright: ignore[reportPrivateUsage]
+            MagicMock(), locator, named="image resolution option", timeout=300
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_patchright_closed_page_error_still_propagates_from_the_click(
+    fake_patchright: None,
+) -> None:
+    locator = MagicMock()
+    locator.click = AsyncMock(side_effect=_PatchrightError("Target page has been closed"))
+    with pytest.raises(_PatchrightError):
+        await SettingsPaneMixin()._click(  # pyright: ignore[reportPrivateUsage]
+            MagicMock(), locator, named="image resolution option", timeout=300
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_patchright_readback_timeout_reads_as_not_checked(fake_patchright: None) -> None:
+    radio = MagicMock()
+    radio.get_attribute = AsyncMock(side_effect=_PatchrightTimeoutError("Timeout 500ms exceeded"))
+    radios = MagicMock()
+    radios.all_text_contents = AsyncMock(return_value=["1k", "2k"])
+    radios.nth = MagicMock(return_value=radio)
+    group = MagicMock()
+    group.locator = MagicMock(return_value=radios)
+    assert await SettingsPaneMixin()._resolution_checked(group, "1k") is False  # pyright: ignore[reportPrivateUsage]
+
+    radio.get_attribute = AsyncMock(side_effect=_PatchrightError("Target page has been closed"))
+    with pytest.raises(_PatchrightError):
+        await SettingsPaneMixin()._resolution_checked(group, "1k")  # pyright: ignore[reportPrivateUsage]

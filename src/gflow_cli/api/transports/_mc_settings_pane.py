@@ -336,36 +336,59 @@ class SettingsPaneMixin(EditorGateMixin):
                 charged="no",
                 retryable=False,
             )
-        radios = group.locator(RADIO)
-        idx = wanted[0]
-        if await self._resolution_checked(radios.nth(idx)):
-            log.info("migrated.image_resolution_already_selected", resolution=resolution.value)
+        token = resolution.value
+        if await self._resolution_checked(group, token):
+            log.info("migrated.image_resolution_already_selected", resolution=token)
             return
-        await self._click(
-            page, radios.nth(idx), named="image resolution option", timeout=RESOLUTION_CLICK_MS
-        )
+        radio = await self._resolution_radio(group, token)
+        await self._click(page, radio, named="image resolution option", timeout=RESOLUTION_CLICK_MS)
         deadline = time.monotonic() + RESOLUTION_READBACK_S
-        while not await self._resolution_checked(radios.nth(idx)):
+        while not await self._resolution_checked(group, token):
             if time.monotonic() >= deadline:
                 raise UiSelectorDriftError(
                     detail=(
-                        f"migrated host: image resolution radio {resolution.value!r} did not "
+                        f"migrated host: image resolution radio {token!r} did not "
                         "become aria-checked after the click (host=migrated)"
                     ),
                 )
             await asyncio.sleep(0.1)
-        log.info("migrated.image_resolution_selected", resolution=resolution.value)
+        log.info("migrated.image_resolution_selected", resolution=token)
 
     @staticmethod
-    async def _resolution_checked(radio: Any) -> bool:
-        """``aria-checked`` of one radio; a radio that went away reads as not checked.
+    async def _resolution_radio(group: Any, token: str) -> Any:
+        """The one radio in ``group`` whose label is ``token``, found by reading the labels now.
 
-        Bounded by 500 ms, not Playwright's 30 s default, so a detached radio still ends
-        at the caller's read-back deadline.
+        Re-located on every call, so a reorder between the click and the read-back cannot
+        point either at the other token's radio. ``None`` is never returned: no match or
+        several raise, and a read-back treats that as "not checked".
         """
+        radios = group.locator(RADIO)
+        labels = [" ".join(t.split()).lower() for t in await radios.all_text_contents()]
+        hits = [i for i, lbl in enumerate(labels) if lbl == token]
+        if len(hits) != 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {len(hits)} image resolution radios match {token!r} "
+                    "after re-reading the group (host=migrated)"
+                ),
+            )
+        return radios.nth(hits[0])
+
+    async def _resolution_checked(self, group: Any, token: str) -> bool:
+        """``aria-checked`` of the radio labelled ``token``; a radio that went away reads False.
+
+        Bounded by 500 ms, not the engine's 30 s default, so a detached radio still ends
+        at the caller's read-back deadline. Both engines' timeout classes count; a closed
+        page is a different failure and travels unchanged.
+        """
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415 - cycle
+
         try:
+            radio = await self._resolution_radio(group, token)
             return await radio.get_attribute("aria-checked", timeout=500) == "true"
-        except PlaywrightTimeoutError:
+        except engine_timeout_errors():
+            return False
+        except UiSelectorDriftError:
             return False
 
     async def _find_thinking_level_group(self, pane: Any) -> Any:
