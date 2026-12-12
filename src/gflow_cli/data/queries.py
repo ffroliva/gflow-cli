@@ -138,13 +138,13 @@ _LIST_IMAGES_SQL = """
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
         a.aspect_ratio    AS aspect,
-        a.model           AS model,
+        COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
         COALESCE(lfa.copy_count, 0) AS copy_count,
         lfa.latest_path   AS local_path
     FROM assets a
     LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt
+        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt, MAX(o2.model) AS model
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.role = 'output'
@@ -180,13 +180,13 @@ _LIST_IMAGES_ALL_COPIES_SQL = """
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
         a.aspect_ratio    AS aspect,
-        a.model           AS model,
+        COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
         1                 AS copy_count,
         lf.path           AS local_path
     FROM assets a
     LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt
+        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt, MAX(o2.model) AS model
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.role = 'output'

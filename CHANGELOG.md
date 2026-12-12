@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The "database schema is newer" error says what to do.** A process that keeps running across a
   gflow upgrade can hit it; the message now says to restart the process.
+- **`gflow data list images` shows the model again
+  ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).** Flow's reply on flow.google.com
+  names no model, so the catalog's asset row holds none and every image listed as `"model": null`.
+  The listing now falls back to the model the generating operation requested. Images uploaded or
+  synced, which gflow did not generate, still show none.
 
 - **A Flow submit sent behind another RPC in one batch is now read
   ([#1990](https://github.com/ffroliva/gflow-cli/issues/1990)).** The video and `ogiZ0b` image
