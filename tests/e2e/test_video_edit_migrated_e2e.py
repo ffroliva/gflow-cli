@@ -296,6 +296,42 @@ async def test_e2e_local_edit_quote_at_count_two_is_twice_count_one(
     assert quotes[1] == 2 * quotes[0], quotes
 
 
+@pytest.mark.asyncio
+@pytest.mark.e2e_auth
+@pytest.mark.parametrize("count", [2, 4])
+async def test_e2e_local_edit_submit_carries_one_entry_per_clip_at_zero_cost(
+    count: int, e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """$0: every ``jIps6`` is aborted in the browser. Records how Flow splits ``--count`` N
+    (one POST or several) and asserts the production check lets all N entries through."""
+    project, _media = _ids()
+    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    reset_settings()
+    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
+    captured: list[Any] = []
+    attempted: list[str] = []
+    transport, page = await _live_page(e2e_profile_dir, captured, attempted)
+    try:
+        with pytest.raises(GFlowError) as raised:  # the aborted submit never gets a reply
+            await ve.run_video_edit(
+                page,
+                EditVideoRequest(prompt=_PROMPT, source_video=clip, count=count),
+                project_id=project,
+                save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
+                poll_timeout_s=_SUBMIT_WAIT_S,
+                download=False,
+                on_started=None,
+            )
+    finally:
+        await transport.teardown()
+
+    entries = [entry for frame in captured for entry in ve._at(frame, 0)]  # noqa: SLF001
+    outcome = (type(raised.value).__name__, raised.value.detail, len(attempted), len(entries))
+    print(f"count={count} posts={len(attempted)} frames={len(captured)} entries={len(entries)}")
+    assert len(entries) == count, outcome
+    assert all("_edit" in str(ve._at(entry, 2)) for entry in entries), outcome  # noqa: SLF001
+
+
 @pytest.mark.e2e_auth
 def test_e2e_cli_count_on_existing_clip_is_exit_36_before_any_browser(
     e2e_env: dict[str, str],
