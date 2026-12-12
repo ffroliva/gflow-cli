@@ -845,3 +845,32 @@ def test_json_output_edit_video_result_default_count_omits_request_count(
     )
     assert "count" not in payload["request"]
     assert payload["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("model", "own_key", "other_key"),
+    [
+        (VideoModel.OMNI_1_2_FLASH, "macaron_cookie_edit", "abra_edit"),
+        (VideoModel.OMNI_FLASH, "abra_edit", "macaron_cookie_edit"),
+    ],
+)
+def test_the_edit_request_model_family_is_checked_in_both_directions(
+    model: VideoModel, own_key: str, other_key: str
+) -> None:
+    """The wire check is the guard once the post-attach UI model re-check can be skipped."""
+    refs_wire = [[None, _REF1]]
+
+    def problem(key: str) -> Any:
+        inner = [[[[None, _WF], None, key, 2, None, None, None, None, refs_wire]]]
+        return edit_mod.edit_request_problem(
+            "jIps6",
+            _make_freq("jIps6", inner),
+            workflow_id=_WF,
+            expected_model=model,
+            expected_reference_ids=(_REF1,),
+        )
+
+    assert problem(own_key) is None
+    refused = problem(other_key)
+    assert isinstance(refused, WireFormatError)
+    assert own_key in refused.detail

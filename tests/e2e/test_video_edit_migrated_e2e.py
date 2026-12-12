@@ -85,6 +85,11 @@ async def _live_page(
     return transport, page
 
 
+def _paid_cap() -> int:
+    """The most a paid test may spend; Flow's higher quote is refused before submit."""
+    return int(os.environ.get("GFLOW_CLI_E2E_MAX_CREDITS", "60"))
+
+
 def _isolate(e2e_env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     """The real authenticated home, with this test's own catalog and output directory."""
     for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR"):
@@ -427,6 +432,8 @@ async def test_e2e_paid_local_edit_count_two_writes_numbered_clips(
             "2",
             "--out-file",
             str(out_file),
+            "--max-credits",
+            str(_paid_cap()),
             "--json",
         ],
         e2e_env,
@@ -470,6 +477,7 @@ async def test_e2e_paid_mcp_local_edit_count_two_returns_results_and_numbered_fi
         prompt=_PROMPT,
         project=project,
         count=2,
+        max_credits=_paid_cap(),
         out_file="mcp_edited.mp4",
         profile=e2e_env["GFLOW_CLI_PROFILE"],
         wait=True,
