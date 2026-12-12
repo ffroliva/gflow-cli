@@ -291,3 +291,12 @@ async def test_mcp_generate_image_validates_and_queues_resolution() -> None:
         ).resolution
         is ImageResolution.TWO_K
     )
+
+
+def test_mcp_option_validator_leaves_an_unknown_model_to_its_own_error() -> None:
+    from gflow_cli.mcp.generation_params import validate_image_options
+
+    opts, err = validate_image_options(None, None, "1K", "not-a-model")
+    assert err is None
+    assert opts == {"resolution": "1k"}
+    assert validate_image_options(None, None, None, "nano2") == ({}, None)
