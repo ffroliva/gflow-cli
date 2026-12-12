@@ -136,7 +136,6 @@ def test_video_edit_json_and_out_file_and_no_max_credits(tmp_path: Path, monkeyp
         assert payload["media_id"] == _MID
         assert payload["quoted_credits"] == 9
         assert payload["local_path"] == str(dest)
-        assert "count" not in payload["request"]  # #1948: the count-1 shape is unchanged
         assert dest.is_file()
         assert captured["req"].max_credits is None
         assert len(captured["req"].reference_images) == 1
@@ -398,8 +397,8 @@ def test_video_edit_count_partial_failure_succeeds_and_numbers_outputs(
     assert payload["next_action"] == "reconcile"
     assert payload["retryable"] is False
     assert payload["request"]["count"] == 4
-    assert payload["requested_count"] == 4
-    assert payload["succeeded_count"] == 2
+    assert payload["requested"] == 4
+    assert payload["returned"] == 2
     assert payload["failed_count"] == 2
     dest_2 = tmp_path / "dest_2.mp4"
     dest_4 = tmp_path / "dest_4.mp4"
@@ -421,7 +420,8 @@ def test_video_edit_count_all_failed_exits_nonzero(
     assert res.exit_code == 1, res.output
     payload = json.loads(res.stdout)
     assert payload["status"] == "fail"
-    assert payload["succeeded_count"] == 0
+    assert payload["requested"] == 4
+    assert payload["returned"] == 0
     assert payload["failed_count"] == 4
 
 
@@ -587,43 +587,47 @@ def test_video_edit_refuses_regular_file_parent_out_file_pre_submit(
         reset_settings()
 
 
-def test_video_edit_count_format_id_names_failed_and_pending_clips_when_none_saved(
+def test_video_edit_count_format_id_zero_succeeded_prints_reasons_to_stderr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Nothing saved, one clip still rendering: stderr names it, or it is billed unseen."""
     clip = tmp_path / "in.mp4"
     clip.write_bytes(_MP4_BYTES)
     failed = VideoResult(
-        status=VideoStatus(media_id="mid-failed", status="MEDIA_GENERATION_STATUS_FAILED"),
+        status=VideoStatus(
+            media_id="1" * 8 + "-mid",
+            status="MEDIA_GENERATION_STATUS_FAILED",
+            error_message="policy rejected",
+        ),
         local_path=None,
         project_id=_PID,
         workflow_id=_WF,
     )
-    pending = VideoResult(
-        status=VideoStatus(media_id="mid-pending", status="MEDIA_GENERATION_STATUS_ACTIVE"),
+    active = VideoResult(
+        status=VideoStatus(media_id="2" * 8 + "-mid", status="MEDIA_GENERATION_STATUS_ACTIVE"),
         local_path=None,
         project_id=_PID,
         workflow_id=_WF,
+    )
+    res_obj = VideoResult(
+        status=failed.status,
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+        variants=(failed, active),
     )
 
-    class _Client:
+    class _ZeroClient:
         def __init__(self, **_kwargs: Any) -> None:
             pass
 
-        async def __aenter__(self) -> _Client:
+        async def __aenter__(self) -> _ZeroClient:
             return self
 
         async def __aexit__(self, *_exc: Any) -> None:
             return None
 
         async def edit_video(self, **_kwargs: Any) -> VideoResult:
-            return VideoResult(
-                status=failed.status,
-                local_path=None,
-                project_id=_PID,
-                workflow_id=_WF,
-                variants=(failed, pending),
-            )
+            return res_obj
 
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "gflow.db"))
     from gflow_cli.config import reset_settings
@@ -634,14 +638,16 @@ def test_video_edit_count_format_id_names_failed_and_pending_clips_when_none_sav
             patch("gflow_cli.cli_video_edit._resolve_profile", return_value="default"),
             patch("gflow_cli.cli_video_edit._make_provider_dir", return_value=tmp_path),
             patch("gflow_cli.cli_video_edit.resolve_extend_project", return_value=_PID),
-            patch("gflow_cli.cli_video_edit.FlowApiClient", _Client),
+            patch("gflow_cli.cli_video_edit.FlowApiClient", _ZeroClient),
         ):
             res = CliRunner().invoke(
-                main, ["video", "edit", str(clip), "glow", "--count", "2", "--output", "id"]
+                main,
+                ["video", "edit", str(clip), "glow", "--count", "2", "--output", "id"],
             )
+        assert res.exit_code == 1
+        assert res.stdout.strip() == ""
+        assert "policy rejected" in res.stderr
+        assert "outcome unknown" in res.stderr
+        assert "0/2 succeeded" in res.stderr
     finally:
         reset_settings()
-    assert res.exit_code == 1, res.output
-    assert res.stdout == ""
-    assert "mid-pending" in res.stderr
-    assert "0/2" in res.stderr

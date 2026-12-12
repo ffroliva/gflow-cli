@@ -168,12 +168,10 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         "catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11) "
         "or count > 1 (exit 36): download the clip with gflow data download and pass the file. "
         "out_file, if given, must resolve inside the configured output directory. "
-        "Returns local file path(s) in files; with count above 1 also results (one per clip: "
-        "succeeded, generation_status, local_path, failure_reasons, and outcome 'unknown' for "
-        "a clip still rendering that may be billed) and, when a batch partially succeeds, "
-        "partial, requested, returned, missing_media_ids and fallback_files (a clip that "
-        "stayed at its download path). warnings may carry model_retiring or "
-        "project_title_unconfirmed."
+        "Returns local file path(s) in files plus ordered results[] (and partial, requested, "
+        "returned, failed_count, pending_count, missing_media_ids, and fallback_files if a "
+        "relocated clip stayed at its download path on a multi-clip batch); warnings may carry "
+        "model_retiring or project_title_unconfirmed."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

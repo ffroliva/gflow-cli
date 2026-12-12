@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -70,24 +71,41 @@ _ADOPT_ORDER_BASE = 1_000_000_000
 ABORTED_NOTE = "aborted before it left the browser, so Flow billed nothing"
 
 
-async def _abort_refused(route: Any, route_error: asyncio.Future[Any], refusal: GFlowError) -> None:
-    """Record ``refusal`` BEFORE awaiting ``route.abort()`` (#1529): if the abort
-    fails, mark the refusal unconfirmed so it stops saying unbilled."""
+async def _abort_refused(
+    route: Any,
+    route_error: asyncio.Future[Any],
+    refusal: GFlowError,
+    pending_aborts: list[GFlowError],
+    aborts_settled: asyncio.Event,
+) -> None:
+    """Record ``refusal`` BEFORE awaiting ``route.abort()`` (#1529): a reply budget
+    running out during that round trip reads the refusal, not 'outcome unknown'. If the
+    abort fails (or is still unconfirmed when a post-submit run exits), mark it
+    unconfirmed so it stops saying 'unbilled'."""
     if not route_error.done():
         route_error.set_result(refusal)
+    pending_aborts.append(refusal)
+    aborts_settled.clear()
     try:
         await route.abort()
     except Exception:
         _obs._unconfirmed(route_error)
         raise
+    finally:
+        if refusal in pending_aborts:
+            pending_aborts.remove(refusal)
+        if not pending_aborts:
+            aborts_settled.set()
 
 
-async def _aborted_by_check(
+async def _aborted_by_check(  # noqa: PLR0913
     route: Any,
     request_check: Callable[[str, str], GFlowError | None] | None,
     rpcid: str | None,
     body: str,
     route_error: asyncio.Future[GFlowError],
+    pending_aborts: list[GFlowError],
+    aborts_settled: asyncio.Event,
     *,
     on_aborted: Callable[[], None] | None = None,
 ) -> bool:
@@ -100,8 +118,9 @@ async def _aborted_by_check(
     verdict.charged = "no"
     if not isinstance(verdict, FlowHostMigratedError):
         verdict.next_action, verdict.retryable = "retry", True
-    await _abort_refused(route, route_error, verdict)
-    _add_detail(verdict, ABORTED_NOTE)
+    await _abort_refused(route, route_error, verdict, pending_aborts, aborts_settled)
+    if verdict.charged == "no":
+        _add_detail(verdict, ABORTED_NOTE)
     log.warning("migrated.request_refused_before_send", rpc=rpcid)
     return True
 
@@ -386,6 +405,13 @@ async def _resolve_entry_record(entry: _WatchEntry, *, deadline: float) -> Gener
     return None
 
 
+async def _drain_started_tasks(tasks: set[asyncio.Task[None]]) -> None:
+    while tasks:
+        batch = list(tasks)
+        tasks.clear()
+        await asyncio.gather(*batch)
+
+
 async def _finish_multi_submitted(  # noqa: PLR0913
     composer: SubmitObserveMixin,
     page: Page,
@@ -415,13 +441,18 @@ async def _finish_multi_submitted(  # noqa: PLR0913
                 await listing.read_if_due(deadline)
         if watch.all_settled and not (needs_more is not None and needs_more()):
             break
-        known = len(watch.ordered)
+        before_count = len(watch.ordered)
         await listing.read(_obs.LISTING_READ_BUDGET_S)
-        # Poll again only for a clip this read added: the loop ends at expected_count.
-        if len(watch.ordered) == known or time.monotonic() >= deadline:
-            break
-    while pending_started:
-        await asyncio.gather(*list(pending_started))
+        # Resume polling if listing recovery discovered new running variant(s) within budget.
+        if (
+            len(watch.ordered) > before_count
+            and not watch.all_settled
+            and time.monotonic() < deadline
+        ):
+            continue
+        break
+    if pending_started is not None:
+        await _drain_started_tasks(pending_started)
 
     resolved = [await _resolve_entry_record(entry, deadline=deadline) for entry in watch.ordered]
     if not any(rec is not None for rec in resolved):
@@ -467,7 +498,8 @@ class SubmitConfig:
     multi: bool = False
     enable_budget_s: float = SUBMIT_ENABLE_BUDGET_S
     reply_budget_s: float = SUBMIT_REPLY_BUDGET_S
-    # Passed in so ``submit_and_observe`` still reads its own module global, which tests patch.
+    # Parameterized so submit_and_observe keeps reading _mc_submit_observe._submit_body_problem
+    # for tests patched against _mc_submit_observe (test_migrated_composer_contract.py).
     body_problem_fn: Callable[..., str | None] = _submit_body_problem
 
 
@@ -482,6 +514,9 @@ class VideoSubmitSession:
         self.cfg = cfg
         self.loop = asyncio.get_running_loop()
         self.route_error: asyncio.Future[GFlowError] = self.loop.create_future()
+        self.pending_aborts: list[GFlowError] = []
+        self._aborts_settled = asyncio.Event()
+        self._aborts_settled.set()
         self.verdicts = _obs._VerdictTracker(guarded=True)
         self.submit_left = asyncio.Event()
         self.submit_refused = asyncio.Event()
@@ -608,6 +643,8 @@ class VideoSubmitSession:
                     candidate,
                     body,
                     self.route_error,
+                    self.pending_aborts,
+                    self._aborts_settled,
                     on_aborted=refused_here,
                 ):
                     return
@@ -659,7 +696,11 @@ class VideoSubmitSession:
             return
         refused_here()
         await _abort_refused(
-            route, self.route_error, _obs._aborted_before_send(problem, str(rpcid))
+            route,
+            self.route_error,
+            _obs._aborted_before_send(problem, str(rpcid)),
+            self.pending_aborts,
+            self._aborts_settled,
         )
         log.warning("migrated.submit_refused_before_send", rpc=rpcid)
 
@@ -743,9 +784,7 @@ class VideoSubmitSession:
                 )
                 maybe = self.cfg.on_started(started)
                 if asyncio.iscoroutine(maybe):
-                    task = asyncio.create_task(_await_started(maybe))
-                    self.started_tasks.add(task)
-                    task.add_done_callback(self._drop_started)
+                    self.started_tasks.add(asyncio.create_task(_await_started(maybe)))
         if not self.partial_seen.done() and self.multi_watch.ordered:
             self.partial_seen.set_result(None)
         if (
@@ -753,11 +792,6 @@ class VideoSubmitSession:
             and not self.all_registered.done()
         ):
             self.all_registered.set_result([e.initial for e in self.multi_watch.ordered])
-
-    def _drop_started(self, task: asyncio.Task[None]) -> None:
-        """Keep a failed callback in the set until the drain has raised it."""
-        if task.cancelled() or task.exception() is None:
-            self.started_tasks.discard(task)
 
     def _adopt_from_listing(self, listing: Any) -> None:
         if adopted := self._adopt_many(LISTING_RPC, listing):
@@ -935,6 +969,14 @@ class VideoSubmitSession:
             if self.multi_watch.by_wf:
                 self.multi_watch.note_frame(rid, payload)
 
+    async def _finalize_pending_aborts(self) -> None:
+        if not self.pending_aborts or not self.submit_left.is_set():
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._aborts_settled.wait(), _obs.GUARD_JUDGE_WAIT_S)
+        if self.pending_aborts:
+            _obs._unconfirmed(self.route_error)
+
     async def _await_single(
         self, *, closed: asyncio.Future[None], deadline: float
     ) -> GenerationRecord:
@@ -975,6 +1017,7 @@ class VideoSubmitSession:
                 deadline - time.monotonic(),
                 self.submit_refused,
             )
+        await self._finalize_pending_aborts()
         await _obs._raise_if_ended(
             self.route_error, self.verdicts, self.submit_left, closed, (self.submitted,)
         )
@@ -1015,6 +1058,7 @@ class VideoSubmitSession:
             )
         except Exception as exc:
             accepted = [first.media_id]
+            await self._finalize_pending_aborts()
             await _obs._raise_if_refused(
                 self.route_error,
                 self.verdicts,
@@ -1025,6 +1069,7 @@ class VideoSubmitSession:
             if isinstance(exc, GFlowError):
                 _note_finished(exc, accepted, CLIP_RECOVER_HINT)
             raise
+        await self._finalize_pending_aborts()
         await _obs._raise_if_refused(
             self.route_error,
             self.verdicts,
@@ -1098,6 +1143,7 @@ class VideoSubmitSession:
         )
         await self._await_partial_grace(closed=closed, deadline=deadline)
         await self._recover_lost_multi(closed=closed, deadline=deadline)
+        await self._finalize_pending_aborts()
         await _obs._raise_if_ended(
             self.route_error,
             self.verdicts,
@@ -1106,8 +1152,7 @@ class VideoSubmitSession:
             (self.all_registered, self.partial_seen, self.multi_refusal),
         )
         self._raise_if_multi_unsubmitted(budget)
-        while self.started_tasks:
-            await asyncio.gather(*list(self.started_tasks))
+        await _drain_started_tasks(self.started_tasks)
         return [e.initial for e in self.multi_watch.ordered]
 
     async def _recover_lost_multi(self, *, closed: asyncio.Future[None], deadline: float) -> None:
@@ -1184,6 +1229,7 @@ class VideoSubmitSession:
             )
         except Exception as exc:
             accepted = [e.media_id for e in self.multi_watch.ordered]
+            await self._finalize_pending_aborts()
             await _obs._raise_if_refused(
                 self.route_error,
                 self.verdicts,
@@ -1194,6 +1240,7 @@ class VideoSubmitSession:
             if isinstance(exc, GFlowError):
                 _note_finished(exc, accepted, CLIP_RECOVER_HINT)
             raise
+        await self._finalize_pending_aborts()
         await _obs._raise_if_refused(
             self.route_error,
             self.verdicts,
@@ -1217,6 +1264,12 @@ class VideoSubmitSession:
         for fut in (self.submitted, self.all_registered, self.multi_refusal):
             if fut.done() and not fut.cancelled():
                 fut.exception()
+        for task in list(self.started_tasks):
+            if not task.done():
+                task.cancel()
+            elif not task.cancelled():
+                task.exception()
+        self.started_tasks.clear()
 
     async def run(self) -> list[GenerationRecord]:
         cfg = self.cfg

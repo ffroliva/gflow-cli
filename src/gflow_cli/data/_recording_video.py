@@ -88,6 +88,23 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
     return isinstance(request, EditVideoRequest) and request.source_media_id == flow_media_id
 
 
+def _mark_completed_download_assets(
+    repo: DataRepository, profile_name: str, exc: BaseException
+) -> None:
+    if not isinstance(exc, MediaDownloadError):
+        return
+    completed_ids: list[str] = [
+        str(mid) for mid in (getattr(exc, "completed_media_ids", None) or ()) if mid
+    ]
+    if exc.media_id and exc.media_id not in completed_ids:
+        completed_ids.append(exc.media_id)
+    for media_id in completed_ids:
+        # #896 / #1948: Flow said DONE and billed; only the transfer failed. Without this the asset
+        # reads "pending" forever and nothing distinguishes it from a failed generation. Same
+        # vocabulary record_completed_video writes. Runs after the operation write.
+        repo.update_asset_status(profile_name, media_id, "MEDIA_GENERATION_STATUS_SUCCESSFUL")
+
+
 class VideoRecordingMixin(RecorderCore):
     """Records scenes, extends, videos and failures."""
 
@@ -783,17 +800,7 @@ class VideoRecordingMixin(RecorderCore):
                 # Already terminal — do not duplicate. An in-place edit's FAILED row may be
                 # an earlier edit of the same clip, so this run's failure is still written.
                 recorded = True
-        if isinstance(exc, MediaDownloadError) and exc.media_id:
-            # #1948: a multi-clip edit whose downloads all fail names every finished clip.
-            finished = dict.fromkeys([exc.media_id, *getattr(exc, "completed_media_ids", ())])
-            # #896: Flow said DONE and billed; only the transfer failed. Without this the
-            # asset reads "pending" forever and nothing distinguishes it from a failed
-            # generation. Same vocabulary record_completed_video writes. Runs after the
-            # operation write, which matters more if a busy store fails one of the two.
-            for media_id in finished:
-                repo.update_asset_status(
-                    profile_name, media_id, "MEDIA_GENERATION_STATUS_SUCCESSFUL"
-                )
+        _mark_completed_download_assets(repo, profile_name, exc)
         if recorded:
             return
 

@@ -504,8 +504,14 @@ def numbered_path(path: Path, number: int) -> Path:
 
 def _check_output_ancestors(parent: Path) -> None:
     for ancestor in (parent, *parent.parents):
-        # is_symlink too: a dangling link does not "exist", yet mkdir fails through it.
-        if ancestor.exists() or ancestor.is_symlink():
+        if ancestor.is_symlink() and not ancestor.exists():
+            from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
+            raise ConfigurationError(
+                detail=f"Output parent '{ancestor}' is a broken symlink.",
+                next_action="fix_input",
+            )
+        if ancestor.exists():
             if not ancestor.is_dir():
                 from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
@@ -619,24 +625,39 @@ def relocate_video_output(
     return relocate_video(result, output_file, output_root=output_root)
 
 
+def _verify_staged_variant(item: Any) -> Any:
+    if not item.status.succeeded or getattr(item, "download_error", None) is not None:
+        return item
+    local_p = cast("Path | None", getattr(item, "local_path", None))
+    if local_p is not None and not local_p.exists():
+        return replace(
+            item,
+            local_path=None,
+            download_error=f"downloaded clip missing before relocation (expected {local_p})",
+        )
+    return item
+
+
 def _relocate_one_variant(
     item: Any, index: int, output_file: Path, *, output_root: Path | None
 ) -> Any:
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
-    if not item.status.succeeded or getattr(item, "download_error", None) is not None:
-        return item
-    local_p = cast("Path | None", getattr(item, "local_path", None))
+    checked = _verify_staged_variant(item)
+    if not checked.status.succeeded or getattr(checked, "download_error", None) is not None:
+        return checked
+    local_p = cast("Path | None", getattr(checked, "local_path", None))
     if local_p is None:
-        return item
-    if not local_p.exists():
-        return replace(item, local_path=None, download_error=f"downloaded clip gone: {local_p}")
+        return replace(
+            checked,
+            download_error="downloaded clip missing before relocation",
+        )
     target = numbered_path(output_file, index)
     try:
-        return relocate_video(item, target, output_root=output_root)
+        return relocate_video(checked, target, output_root=output_root)
     except (OSError, ConfigurationError) as exc:
         return replace(
-            item,
+            checked,
             download_error=f"failed to move clip to {target} (file kept at {local_p}): {exc}",
         )
 
@@ -648,6 +669,7 @@ def relocate_video_variants(
     variants = cast("tuple[Any, ...]", getattr(result, "variants", ()))
     if not variants:
         return relocate_video_output(result, output_file, output_root=output_root)
+    verified = tuple(_verify_staged_variant(item) for item in variants)
     if output_file is not None:
         try:
             output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -662,15 +684,15 @@ def relocate_video_variants(
                 )
                 if item.status.succeeded and getattr(item, "download_error", None) is None
                 else item
-                for item in variants
+                for item in verified
             )
         else:
             relocated = tuple(
                 _relocate_one_variant(item, i, output_file, output_root=output_root)
-                for i, item in enumerate(variants, start=1)
+                for i, item in enumerate(verified, start=1)
             )
     else:
-        relocated = variants
+        relocated = verified
     primary = next(
         (
             item

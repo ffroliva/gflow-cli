@@ -481,7 +481,7 @@ def test_t2v_failing_to_save_its_file_still_reports_the_title(tmp_path: Path, fm
         patch("gflow_cli.api.client.FlowApiClient.__aenter__", new_callable=AsyncMock) as enter,
         patch("gflow_cli.api.client.FlowApiClient.__aexit__", AsyncMock(return_value=False)),
         patch(
-            "gflow_cli.cli_video.relocate_and_record_completed_video",
+            "gflow_cli.cli_video._relocate_and_record_completed_video",
             side_effect=FileExistsError(f"blocker {_PRIVATE}"),
         ),
     ):

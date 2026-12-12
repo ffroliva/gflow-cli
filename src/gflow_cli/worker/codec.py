@@ -357,14 +357,21 @@ def task_warnings(task: QueueTask) -> dict[str, Any]:
 
 
 def partition_output_files(
-    output_assets: Sequence[Any], checkpoint: Any
+    output_assets: Sequence[Any], checkpoint: Any, *, requested: int = 1
 ) -> tuple[list[str], list[str]]:
     """Split local asset paths into delivered ``files`` and ``fallback_files`` from checkpoint."""
-    raw_missing: object = (
-        cast("dict[str, object]", checkpoint).get("missing_media_ids", [])
-        if isinstance(checkpoint, dict)
-        else []
-    )
+    cp = cast("dict[str, object]", checkpoint) if isinstance(checkpoint, dict) else {}
+    if requested > 1 and cp.get("phase") != "completed":
+        unverified = list(
+            dict.fromkeys(
+                str(lf.path)
+                for out in output_assets
+                for lf in out.local_files
+                if lf.path is not None
+            )
+        )
+        return [], unverified
+    raw_missing: object = cp.get("missing_media_ids", []) if cp else []
     missing_ids = (
         {str(m) for m in cast("list[object]", raw_missing)}
         if isinstance(raw_missing, list)
@@ -392,47 +399,85 @@ def partition_output_files(
     return delivered, fallback
 
 
-def _video_edit_task_partial(task: QueueTask) -> dict[str, Any]:
-    """Batch members of a completed ``video edit`` task with ``count > 1`` (#1948)."""
-    requested: object = task.payload.get("count", 1)
-    if type(requested) is not int or requested <= 1:
+def _str_id_list(raw: object) -> list[str]:
+    return [str(m) for m in cast("list[object]", raw)] if isinstance(raw, list) else []
+
+
+def _unverified_edit_partial(requested: int, cp: dict[str, object] | None) -> dict[str, Any]:
+    if requested <= 1:
         return {}
+    started_ids = _str_id_list(cp.get("media_ids")) if cp is not None else []
+    return {
+        "partial": True,
+        "requested": requested,
+        "returned": 0,
+        "missing_media_ids": started_ids,
+        **outcome_members("maybe", "reconcile"),
+    }
+
+
+def _edit_variant_fields(
+    variant_results: list[dict[str, Any]], requested: int, returned: int
+) -> dict[str, Any]:
+    if not variant_results:
+        return {}
+    pending_count = sum(1 for item in variant_results if item.get("outcome") == "unknown")
+    failed_count = sum(1 for item in variant_results if item.get("outcome") == "failed")
+    fields: dict[str, Any] = {
+        "requested": requested,
+        "returned": returned,
+        "failed_count": failed_count,
+        "results": variant_results,
+    }
+    if pending_count:
+        fields["pending_count"] = pending_count
+    return fields
+
+
+def _video_edit_task_partial(task: QueueTask) -> dict[str, Any]:
+    """Partial/per-variant members for a completed ``video edit`` task."""
     checkpoint: object = task.checkpoint
-    cp = cast("dict[str, object]", checkpoint) if isinstance(checkpoint, dict) else {}
-    if cp.get("phase") != "completed":
-        # The final checkpoint write failed: what was delivered is unknown.
-        return {"partial": True, "requested": requested, **outcome_members("yes", "reconcile")}
-    out: dict[str, Any] = {}
-    media_ids, raw_missing = cp.get("media_ids"), cp.get("missing_media_ids", [])
-    if isinstance(media_ids, list) and media_ids and isinstance(raw_missing, list):
-        missing_ids = [str(m) for m in cast("list[object]", raw_missing)]
-        returned = max(0, len(cast("list[object]", media_ids)) - len(missing_ids))
-        if missing_ids or returned < requested:
-            out = {
+    raw_req: object = task.payload.get("count", 1)
+    requested = raw_req if type(raw_req) is int else 1
+    cp = cast("dict[str, object]", checkpoint) if isinstance(checkpoint, dict) else None
+    if cp is None or (requested > 1 and cp.get("phase") != "completed"):
+        return _unverified_edit_partial(requested, cp)
+    raw_variants = cp.get("variant_results")
+    variant_results = (
+        [
+            dict(cast("dict[str, Any]", item))
+            for item in cast("list[object]", raw_variants)
+            if isinstance(item, dict)
+        ]
+        if isinstance(raw_variants, list)
+        else []
+    )
+    media_ids = _str_id_list(cp.get("media_ids"))
+    missing_ids = _str_id_list(cp.get("missing_media_ids", []))
+    if media_ids:
+        returned = max(0, len(media_ids) - len(missing_ids))
+    elif variant_results:
+        returned = sum(1 for item in variant_results if item.get("succeeded") is True)
+    else:
+        return {}
+    if not variant_results and not missing_ids and returned >= requested:
+        return {}
+    fields = _edit_variant_fields(variant_results, requested, returned)
+    if missing_ids or returned < requested:
+        fields.update(
+            {
                 "partial": True,
                 "requested": requested,
                 "returned": returned,
                 "missing_media_ids": missing_ids,
                 **outcome_members("yes", "reconcile"),
             }
-    variants: object = cp.get("variants")
-    if isinstance(variants, list):
-        results = cast("list[dict[str, Any]]", variants)
-        succeeded = sum(1 for r in results if r.get("succeeded"))
-        pending = sum(1 for r in results if r.get("outcome") == "unknown")
-        out |= {
-            "requested_count": max(requested, len(results)),
-            "succeeded_count": succeeded,
-            "failed_count": len(results) - succeeded - pending,
-            "results": results,
-        }
-        if pending:
-            out["pending_count"] = pending
-    return out
+        )
+    return fields
 
 
 def task_partial(task: QueueTask) -> dict[str, Any]:
-    """#1477: the partial-result and batch members of a completed multi-output task, else ``{}``.
+    """#1477: the partial-result members of a completed multi-output task, else ``{}``.
 
     Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
     ``tasks/get`` say the same thing. A movie task's members are its run's result (#1459).

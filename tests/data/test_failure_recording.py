@@ -213,17 +213,13 @@ def test_record_failed_operation_without_request(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _started_video(
-    recorder: OperationRecorder, tmp_path: Path, media_id: str = "media-1"
-) -> GenerateVideoRequest:
+def _started_video(recorder: OperationRecorder, tmp_path: Path) -> GenerateVideoRequest:
     req = GenerateVideoRequest(prompt="a slow pan", mode=Mode.T2V)
     recorder.record_started_video(
         profile_name="default",
         profile_dir=tmp_path / "p",
         request=req,
-        started=VideoStarted(
-            media_id=media_id, project_id="proj-1", flow_operation_id=f"op-{media_id}"
-        ),
+        started=VideoStarted(media_id="media-1", project_id="proj-1", flow_operation_id="op-1"),
     )
     return req
 
@@ -520,24 +516,3 @@ def test_failed_generation_leaves_the_clip_pending(tmp_path: Path) -> None:
             flow_media_ids=["media-1"],
         )
         assert _asset_status(store, "media-1") == "pending"
-
-
-def test_total_download_failure_records_every_finished_clip_as_generated(tmp_path: Path) -> None:
-    """A multi-clip edit whose downloads all fail still marks each finished clip (#1948)."""
-    with DataStore.open(tmp_path / "gflow.db") as store:
-        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
-        req = _started_video(recorder, tmp_path)
-        _started_video(recorder, tmp_path, media_id="media-2")
-        exc = MediaDownloadError(detail="reset", media_id="media-1")
-        exc.completed_media_ids = ["media-1", "media-2"]
-        recorder.record_failed_operation(
-            profile_name="default",
-            profile_dir=tmp_path / "p",
-            command="video t2v",
-            mode=OperationKind.T2V,
-            exc=exc,
-            request=req,
-            flow_media_ids=["media-1", "media-2"],
-        )
-        assert _asset_status(store, "media-1") == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
-        assert _asset_status(store, "media-2") == "MEDIA_GENERATION_STATUS_SUCCESSFUL"

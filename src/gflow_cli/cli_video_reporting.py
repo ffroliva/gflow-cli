@@ -18,6 +18,9 @@ from gflow_cli import json_output
 from gflow_cli._cli_helpers import OutputFormat, print_result_warnings, safe_path_text
 from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE
 from gflow_cli.api.transports import migrated_extend
+from gflow_cli.data.recorder import (
+    relocate_and_record_completed_video as _relocate_and_record_completed_video,
+)
 from gflow_cli.errors import DataStoreError, FlowApiError, GFlowError
 
 if TYPE_CHECKING:
@@ -38,6 +41,7 @@ __all__ = [
     "_print_chain_plan",
     "_print_extend_plan",
     "_record_migrated_extend",
+    "_relocate_and_record_completed_video",
     "_report_migrated_extend",
 ]
 
@@ -105,22 +109,25 @@ def _emit_multi_table(  # noqa: PLR0913
     print_result_warnings(console, warnings or [])
 
 
-def _emit_multi_ids(
+def _emit_multi_id_result(
     variants: Sequence[VideoResult],
     succeeded: Sequence[VideoResult],
     requested: int,
     noun: str,
-    *,
-    warnings: list[dict[str, str]] | None = None,
+    warnings: list[dict[str, str]] | None,
 ) -> None:
-    """``--format id``: delivered ids on stdout, everything else on stderr."""
     stderr = Console(stderr=True)
     print_result_warnings(stderr, warnings or [])
     if not succeeded:
-        # Every clip: one still rendering may be billed, and only its id recovers it.
         stderr.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
         for idx, item in enumerate(variants, 1):
-            stderr.print(f"  [{idx}] {escape(_variant_reason(item))}", soft_wrap=True)
+            stderr.print(f"  [dim][{idx}][/dim] {escape(_variant_reason(item))}")
+        if len(variants) < requested:
+            short = requested - len(variants)
+            stderr.print(
+                f"  [yellow]{short} requested clip(s) were not observed before timeout "
+                "(check Flow before re-running).[/yellow]"
+            )
         raise SystemExit(1)
     for item in succeeded:
         if item.status.media_id:
@@ -131,10 +138,9 @@ def _emit_multi_ids(
             for item in variants
             if not _is_variant_delivered(item) and item.status.media_id
         ]
+        suffix = f"; missing: {', '.join(missing_ids)}" if missing_ids else ""
         stderr.print(
-            f"[yellow]{noun} partial ({len(succeeded)}/{requested} saved"
-            + (f"; missing: {', '.join(missing_ids)}" if missing_ids else "")
-            + ")[/yellow]"
+            f"[yellow]{noun} partial ({len(succeeded)}/{requested} saved{suffix})[/yellow]"
         )
         raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
@@ -156,7 +162,7 @@ def _emit_multi_video_result(  # noqa: PLR0913
     succeeded = [item for item in variants if _is_variant_delivered(item)]
     is_partial = 0 < len(succeeded) < requested
     if output_format == OutputFormat.ID.value:
-        _emit_multi_ids(variants, succeeded, requested, noun, warnings=warnings)
+        _emit_multi_id_result(variants, succeeded, requested, noun, warnings)
         return
     if is_json or output_format == OutputFormat.JSON.value:
         extra = {"warnings": warnings} if warnings else {}

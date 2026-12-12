@@ -700,10 +700,7 @@ class SubmitObserveMixin(MentionMixin):
             VideoSubmitSession,
         )
 
-        cfg = SubmitConfig(
-            composer=self,
-            **kwargs,
-        )
+        cfg = SubmitConfig(composer=self, **kwargs)
         return await VideoSubmitSession(cfg).run()
 
     async def submit_and_observe(  # noqa: PLR0913
@@ -1236,7 +1233,7 @@ class _ListingRecovery:
             self.status_watch.settle_from_listing(rec)
 
 
-async def _finish_submitted(  # pyright: ignore[reportUnusedFunction] - _mc_multi_submit
+async def _finish_submitted(  # pyright: ignore[reportUnusedFunction]
     composer: SubmitObserveMixin,
     page: Page,
     *,

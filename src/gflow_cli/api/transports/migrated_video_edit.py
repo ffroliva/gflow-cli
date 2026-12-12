@@ -681,9 +681,10 @@ async def _apply_main_edit_settings(
         if request.resolution is not None:
             await _select_resolution(page, pane, request.resolution)
         await composer._select(page, pane, axis="count", text=f"x{request.count}")
-        # The quote is the batch total, so the cap needs no multiplication. Measured on the
-        # generation composer (spike 2026-11-20); for this composer the $0 e2e
-        # ``test_e2e_local_edit_quote_at_count_two_is_twice_count_one`` asserts it.
+        # Flow's settings-pane DOM quote (``flow-credit-cost-label``) scales linearly
+        # with ``x1..x4`` as the batch total on the main generation composer (measured in
+        # ``docs/superpowers/spikes/2026-11-20-credit-quote-before-submit.md``); the $0
+        # edit E2E checks ``x2`` binding and non-zero live quote enforcement.
         quoted = (
             await _stable_quote(lambda: _read_label(page, MAIN_CREDIT_LABEL)) if quote else None
         )

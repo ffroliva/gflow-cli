@@ -764,8 +764,8 @@ def test_json_output_edit_video_result_multi_variant_partial(tmp_path: Path) -> 
     )
     assert payload["request"]["count"] == 4
     assert payload["status"] == "ok"
-    assert payload["requested_count"] == 4
-    assert payload["succeeded_count"] == 2
+    assert payload["requested"] == 4
+    assert payload["returned"] == 2
     assert payload["failed_count"] == 2
     assert payload["local_paths"] == [str(out2), str(out4)]
     assert payload["media_ids"] == [_REF1, _REF2]
@@ -815,8 +815,33 @@ def test_json_output_edit_video_result_separates_flow_status_from_download_error
             variants=(v1, v2),
         ),
     )
-    assert payload["succeeded_count"] == 1
+    assert payload["requested"] == 2
+    assert payload["returned"] == 1
     assert payload["failed_count"] == 1
     assert payload["results"][0]["generation_status"] == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
     assert payload["results"][0]["succeeded"] is False
+    assert payload["results"][0]["outcome"] == "failed"
+    assert payload["results"][1]["outcome"] == "succeeded"
     assert payload["results"][0]["download_error"] == "network timeout"
+
+
+def test_json_output_edit_video_result_default_count_omits_request_count(
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out = tmp_path / "out.mp4"
+    out.write_bytes(_MP4_BYTES)
+    req = EditVideoRequest(prompt="glow", source_video=clip)
+    payload = json_output.edit_video_result(
+        command="video edit",
+        request=req,
+        result=VideoResult(
+            status=VideoStatus(media_id=_REF1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=out,
+            project_id=_PID,
+            workflow_id=_WF,
+        ),
+    )
+    assert "count" not in payload["request"]
+    assert payload["status"] == "ok"

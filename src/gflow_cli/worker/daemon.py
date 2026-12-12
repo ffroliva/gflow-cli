@@ -47,8 +47,9 @@ from gflow_cli.data.recorder import (
     escalate_asset_collision,
     record_failed_operation_safe,
     record_undownloaded_images_safe,
+    relocate_and_record_completed_video,
 )
-from gflow_cli.data.redaction import redact_error_detail
+from gflow_cli.data.redaction import PromptMode, redact_error_detail
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.display_names import NameRuleError
@@ -63,7 +64,6 @@ from gflow_cli.errors import (
     is_marked_uncharged,
     outcome_members,
 )
-from gflow_cli.json_output import edit_variant_item
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
 from gflow_cli.paths import (
@@ -73,13 +73,13 @@ from gflow_cli.paths import (
     validate_output_target,
 )
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
-from gflow_cli.services.video_delivery import relocate_and_record_completed_video
 from gflow_cli.storage import cloud_info_from_path
 from gflow_cli.worker import codec
 from gflow_cli.worker.queue import (
     QueueRepository,
     QueueTask,
     classify_interrupted,
+    make_checkpoint_document,
     mark_interrupted,
 )
 
@@ -195,22 +195,49 @@ def _relocate_video_output_file(result: VideoResult, output_file_val: str | None
     return result
 
 
-def _checkpoint_variant(index: int, item: VideoResult, missing: set[str]) -> dict[str, Any]:
-    """One clip's outcome for the checkpoint, without its free text: an error message can
-    carry the prompt and a download error a signed URL."""
-    entry = edit_variant_item(index, item)
-    del entry["error_message"]
-    entry.pop("download_error", None)
-    entry["succeeded"] = entry["succeeded"] and item.status.media_id not in missing
-    return entry
+def _edit_variant_checkpoints(
+    relocated: VideoResult, prompt_mode: PromptMode
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for idx, item in enumerate(relocated.variants, 1):
+        st = item.status
+        delivered = st.succeeded and item.download_error is None
+        outcome = (
+            "succeeded"
+            if delivered
+            else ("unknown" if not st.is_terminal and item.download_error is None else "failed")
+        )
+        entry: dict[str, Any] = {
+            "index": idx,
+            "media_id": st.media_id,
+            "workflow_id": item.workflow_id,
+            "generation_status": st.status,
+            "succeeded": delivered,
+            "local_path": str(item.local_path) if item.local_path is not None else None,
+            "outcome": outcome,
+            "failure_reasons": list(st.failure_reasons),
+            "error_message": (
+                redact_error_detail(st.error_message, mode=prompt_mode)
+                if st.error_message
+                else None
+            ),
+        }
+        if item.download_error is not None:
+            entry["download_error"] = redact_error_detail(item.download_error, mode=prompt_mode)
+        entries.append(entry)
+    return entries
 
 
-def _finalize_multi_edit_checkpoint(
+def _finalize_multi_edit_checkpoint(  # noqa: PLR0913
     relocated: VideoResult,
     flow_media_id: str | None,
     record_failed_ids: set[str],
-    save_checkpoint: Callable[..., None],
-) -> None:
+    *,
+    claimant: str,
+    project_id: str | None,
+    result_warnings: Sequence[dict[str, Any]] = (),
+    prompt_mode: PromptMode = "store",
+) -> dict[str, Any]:
     delivered = [v for v in relocated.variants if v.status.succeeded and v.download_error is None]
     if not delivered:
         dl_err = next((v.download_error for v in relocated.variants if v.download_error), None)
@@ -242,30 +269,42 @@ def _finalize_multi_edit_checkpoint(
             ]
             raise err
         raise_if_video_failed(relocated, flow_media_id)
-        return
-    missing = tuple(
-        v.status.media_id
-        for v in relocated.variants
-        if v.status.media_id
-        and (
-            not v.status.succeeded
-            or v.download_error is not None
-            or v.local_path is None
-            or v.status.media_id in record_failed_ids
+        return make_checkpoint_document(
+            claimant=claimant,
+            phase="completed",
+            may_have_spent=True,
+            project_id=project_id,
+            result_warnings=result_warnings,
         )
-    )
-    save_checkpoint(
-        "completed",
+    return make_checkpoint_document(
+        claimant=claimant,
+        phase="completed",
         may_have_spent=True,
+        project_id=project_id,
         media_ids=tuple(v.status.media_id for v in relocated.variants if v.status.media_id),
         workflow_ids=tuple(
             dict.fromkeys(v.workflow_id for v in relocated.variants if v.workflow_id)
         ),
-        missing_media_ids=missing,
-        variants=tuple(
-            _checkpoint_variant(i, v, set(missing)) for i, v in enumerate(relocated.variants, 1)
+        missing_media_ids=tuple(
+            v.status.media_id
+            for v in relocated.variants
+            if v.status.media_id
+            and (
+                not v.status.succeeded
+                or v.download_error is not None
+                or v.local_path is None
+                or v.status.media_id in record_failed_ids
+            )
         ),
+        variant_results=_edit_variant_checkpoints(relocated, prompt_mode),
+        result_warnings=result_warnings,
     )
+
+
+def _unpack_clip_outcome(
+    outcome: str | None | tuple[str, dict[str, Any] | None],
+) -> tuple[str | None, dict[str, Any] | None]:
+    return outcome if isinstance(outcome, tuple) else (outcome, None)
 
 
 def _finish_edit_result(  # noqa: PLR0913
@@ -276,9 +315,12 @@ def _finish_edit_result(  # noqa: PLR0913
     request: EditVideoRequest,
     result: VideoResult,
     output_file_val: str | None,
-    save_checkpoint: Callable[..., None],
+    claimant: str,
+    project_id: str | None,
+    result_warnings: Sequence[dict[str, Any]] = (),
+    prompt_mode: PromptMode = "store",
     output_root: Path | None = None,
-) -> str:
+) -> tuple[str, dict[str, Any] | None]:
     record_failed_ids: set[str] = set()
 
     def on_record_error(exc: DataStoreError, item: VideoResult) -> None:
@@ -300,12 +342,18 @@ def _finish_edit_result(  # noqa: PLR0913
     )
     flow_media_id = relocated.status.media_id
     if relocated.variants:
-        _finalize_multi_edit_checkpoint(
-            relocated, flow_media_id, record_failed_ids, save_checkpoint
+        doc = _finalize_multi_edit_checkpoint(
+            relocated,
+            flow_media_id,
+            record_failed_ids,
+            claimant=claimant,
+            project_id=project_id,
+            result_warnings=result_warnings,
+            prompt_mode=prompt_mode,
         )
-        return flow_media_id
+        return flow_media_id, doc
     raise_if_video_failed(relocated, flow_media_id)
-    return flow_media_id
+    return flow_media_id, None
 
 
 async def run_counted(job: Awaitable[None]) -> None:
@@ -438,7 +486,6 @@ class FlowWorker:
             catalog_operation_id: str | None = None,
             missing_media_ids: tuple[str, ...] = (),
             result_warnings: list[dict[str, Any]] | None = None,
-            variants: tuple[dict[str, Any], ...] = (),
         ) -> None:
             # Observer-exception policy (C1 deferred decision): a checkpoint-persist
             # failure MUST NOT abort a generation already in flight — that would
@@ -457,7 +504,6 @@ class FlowWorker:
                     catalog_operation_id=catalog_operation_id,
                     missing_media_ids=missing_media_ids,
                     result_warnings=[*(result_warnings or ()), *pre_submit_warnings],
-                    variants=variants,
                 )
             except Exception as exc:
                 logger.warning(
@@ -821,21 +867,24 @@ class FlowWorker:
                 recorder = OperationRecorder(
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
-                flow_media_id = await run_clip_task(
-                    task=task,
-                    recorder=recorder,
-                    profile_dir=profile_dir,
-                    transport=transport,
-                    out_dir=out_dir,
-                    settings=settings,
-                    checkpoint_project_id=checkpoint_project_id,
-                    started_media_ids=started_media_ids,
-                    observe_checkpoint=observe_checkpoint,
+                flow_media_id, final_checkpoint = _unpack_clip_outcome(
+                    await run_clip_task(
+                        task=task,
+                        recorder=recorder,
+                        profile_dir=profile_dir,
+                        transport=transport,
+                        out_dir=out_dir,
+                        settings=settings,
+                        checkpoint_project_id=checkpoint_project_id,
+                        started_media_ids=started_media_ids,
+                        observe_checkpoint=observe_checkpoint,
+                    )
                 )
                 self.repo.update_task_status(
                     task.task_id,
                     status="completed",
                     flow_media_id=flow_media_id,
+                    checkpoint=final_checkpoint,
                 )
                 logger.info(
                     "Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id
@@ -1186,7 +1235,7 @@ class FlowWorker:
         save_pre_submit_warnings: Callable[[], None],
         save_checkpoint: Callable[..., None],
         use_created_project: Callable[[ProjectInfo], str],
-    ) -> str:
+    ) -> tuple[str, dict[str, Any] | None]:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
         from gflow_cli.api.transports.migrated_video_edit import (  # noqa: PLC0415
             validate_edit_inputs,
@@ -1267,6 +1316,9 @@ class FlowWorker:
             request=req,
             result=result,
             output_file_val=output_file_val,
-            save_checkpoint=save_checkpoint,
+            claimant=task.claimant or f"worker:{self.profile_name}:{os.getpid()}",
+            project_id=checkpoint_project_id[0],
+            result_warnings=pre_submit_warnings,
+            prompt_mode=settings.history_prompts,
             output_root=out_dir if req.count > 1 else None,
         )

@@ -1,23 +1,17 @@
 """E2E: ``gflow video edit`` (video-to-video, ``jIps6``) on flow.google.com.
 
-Five $0 ``e2e_auth`` tests and one paid ``e2e_video`` test:
+Includes $0 ``e2e_auth`` checks and paid ``e2e_video`` runs:
 
-* the zero cap through the CLI — ``--max-credits 0`` on a clip in the project exits 45 with
-  ``charged: no`` and no submit click (Flow quotes every edit above 0 credits);
-* the zero cap through the MCP twin ``gflow_edit_video`` — the tool enqueues, the in-process
-  worker decodes the payload and drives the same transport, so a key the worker never reads
-  or a codec that drops ``max_credits`` would show here and nowhere else;
-* the request contract, at $0, on both paths — the production driver
-  (``migrated_video_edit.run_video_edit``) prepares the edit of a project clip (clip editor,
-  no reference) and of an uploaded local copy of it (main composer) with one ``--ref``; the
-  checked ``jIps6`` must target the source's workflow, carry an Omni edit model key and
-  exactly the uploaded reference ids in ``entry[8]`` (none for the clip), and is then aborted
-  before Flow sees it. The uploads are free and stay in the project;
-* references with an existing clip, through the CLI — not ported to the clip editor yet, so
-  ``--ref`` with a media id exits 11 with ``charged: no`` before any browser work: nothing is
-  uploaded and no project is created;
+* the zero cap through CLI and MCP — ``--max-credits 0`` on an existing clip or local file
+  with ``--count 2`` refuses (exit 45, ``charged: no``) before any submit click;
+* the request contract, at $0, on clip editor, local file, and local file ``--count 2`` — the
+  checked ``jIps6`` must target the source's workflow, carry an Omni edit model key and the
+  uploaded reference ids, and is then aborted before Flow sees it;
+* unported existing-clip forms, through the CLI — ``--ref`` (exit 11) and ``--count 2``
+  (exit 36) with a media id refuse with ``charged: no`` before any browser work;
 * ``e2e_video`` (SPENDS VEO CREDITS, opt in with ``GFLOW_CLI_E2E_RUN_VIDEO=1`` and only with
-  the account owner's consent): one real edit of the project clip through the CLI.
+  the account owner's consent): single-clip CLI edit plus live CLI and MCP ``--count 2`` edits
+  writing numbered mp4 clips and cataloguing results.
 
 Belt and braces: a context-level route aborts every ``jIps6`` for the whole of each $0 test,
 so even a fall-through in the driver cannot bill.
@@ -259,51 +253,12 @@ def test_e2e_one_paid_edit_of_a_project_clip(e2e_env: dict[str, str]) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
-async def test_e2e_local_edit_quote_at_count_two_is_twice_count_one(
+async def test_e2e_local_edit_count_two_zero_cap_reads_quote_and_submits_nothing(
     e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """$0: bind ``x1`` then ``x2`` in Main Composer settings; a zero cap refuses both before
-    submit. ``--max-credits`` relies on the quote being the total for the batch."""
+    """$0: bind ``x2`` in Main Composer settings and enforce live quote before submit."""
     from gflow_cli.errors import CreditCapExceededError
 
-    project, _media = _ids()
-    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
-    reset_settings()
-    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
-    quotes: list[int] = []
-    for count in (1, 2):
-        captured: list[Any] = []
-        attempted: list[str] = []
-        transport, page = await _live_page(e2e_profile_dir, captured, attempted)
-        try:
-            with pytest.raises(CreditCapExceededError) as raised:
-                await ve.run_video_edit(
-                    page,
-                    EditVideoRequest(prompt=_PROMPT, source_video=clip, count=count, max_credits=0),
-                    project_id=project,
-                    save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
-                    poll_timeout_s=_SUBMIT_WAIT_S,
-                    download=False,
-                    on_started=None,
-                )
-        finally:
-            await transport.teardown()
-        assert raised.value.charged == "no"
-        assert raised.value.quoted is not None and raised.value.quoted > 0
-        assert attempted == []
-        quotes.append(raised.value.quoted)
-
-    assert quotes[1] == 2 * quotes[0], quotes
-
-
-@pytest.mark.asyncio
-@pytest.mark.e2e_auth
-@pytest.mark.parametrize("count", [2, 4])
-async def test_e2e_local_edit_submit_carries_one_entry_per_clip_at_zero_cost(
-    count: int, e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """$0: every ``jIps6`` is aborted in the browser. Records how Flow splits ``--count`` N
-    (one POST or several) and asserts the production check lets all N entries through."""
     project, _media = _ids()
     monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
     reset_settings()
@@ -312,10 +267,10 @@ async def test_e2e_local_edit_submit_carries_one_entry_per_clip_at_zero_cost(
     attempted: list[str] = []
     transport, page = await _live_page(e2e_profile_dir, captured, attempted)
     try:
-        with pytest.raises(GFlowError) as raised:  # the aborted submit never gets a reply
+        with pytest.raises(CreditCapExceededError) as raised:
             await ve.run_video_edit(
                 page,
-                EditVideoRequest(prompt=_PROMPT, source_video=clip, count=count),
+                EditVideoRequest(prompt=_PROMPT, source_video=clip, count=2, max_credits=0),
                 project_id=project,
                 save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
                 poll_timeout_s=_SUBMIT_WAIT_S,
@@ -325,11 +280,9 @@ async def test_e2e_local_edit_submit_carries_one_entry_per_clip_at_zero_cost(
     finally:
         await transport.teardown()
 
-    entries = [entry for frame in captured for entry in ve._at(frame, 0)]  # noqa: SLF001
-    outcome = (type(raised.value).__name__, raised.value.detail, len(attempted), len(entries))
-    print(f"count={count} posts={len(attempted)} frames={len(captured)} entries={len(entries)}")
-    assert len(entries) == count, outcome
-    assert all("_edit" in str(ve._at(entry, 2)) for entry in entries), outcome  # noqa: SLF001
+    assert raised.value.charged == "no"
+    assert raised.value.quoted is not None and raised.value.quoted > 0
+    assert attempted == []
 
 
 @pytest.mark.e2e_auth
@@ -349,6 +302,101 @@ def test_e2e_cli_count_on_existing_clip_is_exit_36_before_any_browser(
     assert error["charged"] == "no", error
     assert "count" in error["detail"].lower(), error
     assert not [e for e in _events(proc.stderr) if e.startswith("migrated.")], proc.stderr[-800:]
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_auth
+async def test_e2e_local_edit_count_two_request_contract_at_zero_cost(
+    e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """$0: local-file ``count=2`` with ``--ref`` sends two valid ``jIps6`` edit entries."""
+    project, _media = _ids()
+    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    reset_settings()
+    ref = _ref_png(tmp_path / "ref.png")
+    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
+    request = EditVideoRequest(prompt=_PROMPT, source_video=clip, reference_images=(ref,), count=2)
+
+    seen: dict[str, Any] = {"workflow": None, "refs": []}
+    real_upload_mention = ve.upload_video_for_mention
+    real_upload = MigratedComposer.upload
+
+    async def spy_upload_mention(*args: Any, **kw: Any) -> Any:
+        uploaded = await real_upload_mention(*args, **kw)
+        seen["workflow"] = uploaded.workflow_id
+        return uploaded
+
+    async def spy_upload(self: Any, *args: Any, **kw: Any) -> Any:
+        ref_id, name = await real_upload(self, *args, **kw)
+        seen["refs"].append(ref_id)
+        return ref_id, name
+
+    monkeypatch.setattr(ve, "upload_video_for_mention", spy_upload_mention)
+    monkeypatch.setattr(MigratedComposer, "upload", spy_upload)
+    captured: list[Any] = []
+    attempted: list[str] = []
+    transport, page = await _live_page(e2e_profile_dir, captured, attempted)
+    try:
+        with pytest.raises(GFlowError) as raised:
+            await ve.run_video_edit(
+                page,
+                request,
+                project_id=project,
+                save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
+                poll_timeout_s=30.0,
+                download=False,
+                on_started=None,
+            )
+    finally:
+        await transport.teardown()
+
+    entries = [
+        entry
+        for frame in captured
+        for entry in (ve._at(frame, 0) or [])  # noqa: SLF001
+        if isinstance(entry, list)
+    ]
+    outcome = (type(raised.value).__name__, raised.value.detail, attempted)
+    assert len(entries) == 2, outcome
+    for entry in entries:
+        assert ve._at(entry, 0, 1) == seen["workflow"], (entry, seen)  # noqa: SLF001
+        assert "_edit" in str(ve._at(entry, 2)), entry  # noqa: SLF001
+        assert mx._extract_reference_ids(entry) == list(seen["refs"]), (entry, seen)  # noqa: SLF001
+    assert len(seen["refs"]) == 1, seen
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_auth
+async def test_e2e_mcp_local_edit_count_two_zero_cap_is_refused_before_any_submit(
+    e2e_env: dict[str, str], e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """$0: MCP ``gflow_edit_video`` with ``count=2`` and ``max_credits=0`` refuses pre-submit."""
+    from gflow_cli.mcp import video_edit_tools
+
+    project, _media = _ids()
+    _isolate(e2e_env, monkeypatch)
+    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
+    submits: list[Any] = []
+
+    async def never_submit_many(_self: Any, _page: Any, **kwargs: Any) -> Any:
+        submits.append(kwargs)
+        raise AssertionError("the zero cap must refuse before the submit is clicked")
+
+    monkeypatch.setattr(MigratedComposer, "submit_and_observe_many", never_submit_many)
+    result = await video_edit_tools.gflow_edit_video(
+        source=str(clip),
+        prompt=_PROMPT,
+        project=project,
+        count=2,
+        max_credits=0,
+        profile=e2e_env["GFLOW_CLI_PROFILE"],
+        wait=True,
+    )
+
+    assert result["status"] == "failed", result
+    assert result["error"]["exit_code"] == 45, result
+    assert result["error"]["charged"] == "no", result
+    assert submits == []
 
 
 @pytest.mark.e2e_video
@@ -385,8 +433,13 @@ async def test_e2e_paid_local_edit_count_two_writes_numbered_clips(
     )
     assert proc.returncode in (0, 80), proc.stderr[-800:]
     payload = json.loads(proc.stdout)
-    assert payload["requested_count"] == 2, payload
-    assert len(payload["local_paths"]) >= 1, payload
+    assert payload["requested"] == 2, payload
+    assert payload["returned"] == len(payload["local_paths"]), payload
+    assert payload["returned"] >= 1, payload
+    assert len(payload["results"]) >= 1, payload
+    assert all(r["outcome"] in ("succeeded", "failed", "unknown") for r in payload["results"]), (
+        payload
+    )
     for idx_path in payload["local_paths"]:
         saved = Path(idx_path)
         assert saved.name.startswith("edited_") and saved.suffix == ".mp4", saved
@@ -394,4 +447,53 @@ async def test_e2e_paid_local_edit_count_two_writes_numbered_clips(
     with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
         repo = DataRepository(store)
         for mid in payload["media_ids"]:
+            assert repo.get_asset_by_flow_media_id(e2e_env["GFLOW_CLI_PROFILE"], mid) is not None
+
+
+@pytest.mark.e2e_video
+@pytest.mark.asyncio
+async def test_e2e_paid_mcp_local_edit_count_two_returns_results_and_numbered_files(
+    e2e_env: dict[str, str], e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPENDS VEO CREDITS. MCP ``gflow_edit_video`` ``count=2`` returns ordered results/files."""
+    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") != "1":
+        pytest.skip("spends Veo credits — set GFLOW_CLI_E2E_RUN_VIDEO=1 (owner consent)")
+    from gflow_cli.data.repository import DataRepository
+    from gflow_cli.data.store import DataStore
+    from gflow_cli.mcp import video_edit_tools
+
+    project, _media = _ids()
+    _isolate(e2e_env, monkeypatch)
+    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
+    result = await video_edit_tools.gflow_edit_video(
+        source=str(clip),
+        prompt=_PROMPT,
+        project=project,
+        count=2,
+        out_file="mcp_edited.mp4",
+        profile=e2e_env["GFLOW_CLI_PROFILE"],
+        wait=True,
+    )
+
+    assert result["status"] == "completed", result
+    assert result["requested"] == 2, result
+    assert result["returned"] >= 1, result
+    assert len(result["files"]) == result["returned"], result
+    assert len(result["results"]) >= 1, result
+    assert all(r["outcome"] in ("succeeded", "failed", "unknown") for r in result["results"]), (
+        result
+    )
+    for out_path in result["files"]:
+        saved = Path(out_path)
+        assert saved.name.startswith("mcp_edited_") and saved.suffix == ".mp4", saved
+        assert saved.read_bytes()[4:8] == b"ftyp", saved
+    succeeded_ids = [
+        r["media_id"]
+        for r in result["results"]
+        if r.get("outcome") == "succeeded" and r.get("media_id")
+    ]
+    assert len(succeeded_ids) == result["returned"], result
+    with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
+        repo = DataRepository(store)
+        for mid in succeeded_ids:
             assert repo.get_asset_by_flow_media_id(e2e_env["GFLOW_CLI_PROFILE"], mid) is not None

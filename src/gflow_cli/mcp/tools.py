@@ -503,7 +503,10 @@ def _completed_outputs(
     ) or repo.get_asset_by_flow_media_id(profile, task.flow_media_id)
     if not output_assets and asset is not None:
         output_assets = [asset]
-    files, fallback = codec.partition_output_files(output_assets, cp)
+    raw_req = task.payload.get("count", 1) if task.task_type == "edit" else 1
+    files, fallback = codec.partition_output_files(
+        output_assets, cp, requested=raw_req if type(raw_req) is int else 1
+    )
     extra = _path_fields(asset)
     if fallback:
         extra["fallback_files"] = fallback
