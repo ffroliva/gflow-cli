@@ -366,11 +366,7 @@ class ReferenceAttachMixin(PickerProjectMixin):
         now a typed, self-documenting error that names the term searched and
         lists what the picker actually offered.
         """
-        # playwright is a TYPE_CHECKING-only import at module level; the
-        # timeout class is needed at runtime to type the picker miss.
-        from playwright.async_api import (  # noqa: PLC0415
-            TimeoutError as PlaywrightTimeoutError,
-        )
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415
 
         for name in ref_names:
             add = page.locator(ADD_MEDIA_BUTTON).first
@@ -387,7 +383,7 @@ class ReferenceAttachMixin(PickerProjectMixin):
                     out_dir=out_dir,
                     dialog_timeout_s=REMOTE_PICKER_CLOSE_TIMEOUT_S,
                 )
-            except PlaywrightTimeoutError as exc:
+            except engine_timeout_errors() as exc:
                 offered = await VideoGenerationMixin._picker_option_names(page)
                 shot = await _capture_debug_screenshot(
                     page, out_dir, "debug_remote_reference_not_found.png"

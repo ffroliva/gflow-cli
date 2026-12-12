@@ -35,6 +35,7 @@ from gflow_cli.errors import (
     AuthExpiredError,
     BrowserSessionClosedError,
     FlowHostMigratedError,
+    NetworkError,
     RpcResponseUnavailableError,
     SceneConcatError,
     TransportTimeoutError,
@@ -305,7 +306,7 @@ class WorkspaceSurface(FlowSession):
             info = await migrated_composer.create_project(page, title)
             record_found_project(self.profile_dir, info.project_id)
             return info
-        except (BrowserSessionClosedError, TransportTimeoutError) as exc:
+        except (BrowserSessionClosedError, TransportTimeoutError, NetworkError) as exc:
             await self._capture_incident(exc, phase="project.create")
             raise
         finally:
@@ -353,6 +354,9 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             saved = await migrated_composer.rename_project(page, project_id, new_title)
+        except (BrowserSessionClosedError, TransportTimeoutError, NetworkError) as exc:
+            await self._capture_incident(exc, phase="project.rename")
+            raise
         except (RpcResponseUnavailableError, *retryable_engine_errors()) as exc:
             # An unconfirmed rename whose title readback hit the closed page is the same close.
             closing = exc.__context__ if isinstance(exc, RpcResponseUnavailableError) else exc

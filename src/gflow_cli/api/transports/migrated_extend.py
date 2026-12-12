@@ -36,8 +36,8 @@ from urllib.parse import urlsplit
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api._flow_workspace import validate_image_file, validate_video_file
 from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.dto import GenerationCheckpoint
@@ -547,7 +547,7 @@ async def _anchor(page: Page, selector: str, *, named: str) -> Any:
     locator = page.locator(selector).first
     try:
         await locator.wait_for(state="visible", timeout=int(ANCHOR_TIMEOUT_S * 1000))
-    except PlaywrightTimeoutError as exc:
+    except engine_timeout_errors() as exc:
         await raise_if_known_landing(page, requested="the clip editor", at="migrated_extend")
         raise UiSelectorDriftError(
             detail=(

@@ -13,8 +13,8 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.refusal import upscale_cost_note, upscale_failure_outcome, upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
@@ -83,7 +83,7 @@ async def _settled_menu_item(
     items = page.locator('[role="menuitem"]')
     try:
         await items.first.wait_for(state="visible", timeout=_MENU_TIMEOUT_MS)
-    except PlaywrightTimeoutError as exc:
+    except engine_timeout_errors() as exc:
         raise UiSelectorDriftError(
             detail=f"migrated upscale: the download menu did not open on {page.url}",
             route=route,
@@ -93,7 +93,7 @@ async def _settled_menu_item(
         # A grace period before "not offered" (exit 22, do not retry) is concluded.
         await match.first.wait_for(state="visible", timeout=_ITEM_SETTLE_MS)
         return items, match.first
-    except PlaywrightTimeoutError:
+    except engine_timeout_errors():
         return items, None
 
 
@@ -199,7 +199,7 @@ async def wait_for_or_none(page: Page, selector: str, timeout_ms: int) -> Locato
     target = page.locator(selector).first
     try:
         await target.wait_for(timeout=timeout_ms)
-    except PlaywrightTimeoutError:
+    except engine_timeout_errors():
         return None
     return target
 
@@ -219,7 +219,7 @@ async def click_or_drift(target: Locator, *, what: str, page: Page, route: str) 
     Pre-submit clicks only: the remediation says nothing was submitted."""
     try:
         await target.click(timeout=CLICK_TIMEOUT_MS)
-    except PlaywrightTimeoutError as exc:
+    except engine_timeout_errors() as exc:
         raise UiSelectorDriftError(
             detail=f"{what} did not respond to a click within {CLICK_TIMEOUT_MS // 1000} s "
             f"on {page.url}",

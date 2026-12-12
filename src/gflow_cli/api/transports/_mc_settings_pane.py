@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
 from gflow_cli.api.image import Aspect as ImageAspect
@@ -659,7 +659,7 @@ class SettingsPaneMixin(EditorGateMixin):
         items = page.locator(MENU_ITEM_RADIO)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
-        except PlaywrightTimeoutError as e:
+        except engine_timeout_errors() as e:
             raise UiSelectorDriftError(
                 detail=f"migrated host: image aspect menu ({MENU_ITEM_RADIO}) did not open "
                 "(host=migrated)",
@@ -713,7 +713,7 @@ class SettingsPaneMixin(EditorGateMixin):
         items = page.locator(MENU_ITEM)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
-        except PlaywrightTimeoutError as e:
+        except engine_timeout_errors() as e:
             # #1773: a raw TimeoutError here exited 1 with `charged: maybe`; nothing
             # has been submitted yet, so it is drift (exit 23), as in `_select_model`.
             raise UiSelectorDriftError(

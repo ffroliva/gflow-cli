@@ -16,8 +16,8 @@ from urllib.parse import parse_qs, unquote_plus, urlsplit
 from uuid import uuid4
 
 import structlog
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.generation_route import multi_ref_limit
 from gflow_cli.api.image import Aspect as ImageAspect
@@ -1657,7 +1657,7 @@ async def _wait_anchor(
     locator = page.locator(selector).first
     try:
         await locator.wait_for(state="visible", timeout=int(timeout_s * 1000))
-    except PlaywrightTimeoutError as e:
+    except engine_timeout_errors() as e:
         await raise_if_known_landing(page, requested=requested, at=at)
         raise UiSelectorDriftError(
             detail=(

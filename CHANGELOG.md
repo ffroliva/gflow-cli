@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Type remaining browser-engine timeouts and pre-write navigation errors
+  ([#1928](https://github.com/ffroliva/gflow-cli/issues/1928)).** `migrated_composer.rename_project`,
+  `ensure_editor`, and non-timeout navigation failures before Create (such as
+  `net::ERR_INTERNET_DISCONNECTED`) now check for known landings first and raise typed retryable
+  errors (`TransportTimeoutError` exit 9, `NetworkError` exit 6, or `BrowserSessionClosedError`,
+  all with `charged="no"`), while a post-create rename navigation failure inside `create_project`
+  stays non-retryable (`RpcResponseUnavailableError`, `next_action="reconcile"`) naming
+  `--project <id>`. All remaining `PlaywrightTimeoutError` catches across `src/gflow_cli/api/` now
+  use `engine_timeout_errors()` so Patchright's `TimeoutError` receives the same handling.
+
 ## [0.117.0] — 2026-12-10
 
 ### Added

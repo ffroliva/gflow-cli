@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import structlog
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli._errors.flow_api import CONTENT_SAFETY_REASONS
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.refusal import unusual_activity_refusal
 from gflow_cli.api.transports._common import safe_page_url, upload_marker
 from gflow_cli.api.transports._mc_common import (
@@ -406,7 +406,7 @@ class UploadFrameMixin(SettingsPaneMixin):
             await _picker_pane(page).wait_for(
                 state="hidden", timeout=int(FRAME_COMMIT_GRACE_S * 1000)
             )
-        except PlaywrightTimeoutError:
+        except engine_timeout_errors():
             # Cohort split (#792): on some accounts the option click no longer commits and
             # the picker waits for its own confirm. Only a TIMEOUT lands here — a closed
             # page or a detached frame is a different failure and travels unchanged, or the

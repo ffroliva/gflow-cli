@@ -226,6 +226,15 @@ def retryable_engine_errors() -> tuple[type[BaseException], ...]:
     return tuple(errs)
 
 
+def engine_timeout_errors() -> tuple[type[BaseException], ...]:
+    """Timeout error classes across installed engines (Playwright and optional Patchright).
+
+    Both engines define a distinct ``TimeoutError`` class; catching only
+    ``playwright.async_api.TimeoutError`` lets Patchright timeouts escape untyped (#1928).
+    """
+    return tuple(cls for cls in retryable_engine_errors() if cls.__name__ == "TimeoutError")
+
+
 def log_engine_selected(engine: BrowserEngine | str) -> None:
     """Emit the one-shot engine-selection event (carries the name only — no secrets).
 
