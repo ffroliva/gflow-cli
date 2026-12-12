@@ -300,7 +300,9 @@ async def test_e2e_i2v_omni_submit_reaches_the_observer_at_zero_cost_1990(
     print(f"\naborted: {[(u.rsplit('/', 1)[-1], ids) for u, ids in aborted]}\n{ei.value.detail}")
     submits = {i for _, ids in aborted for i in ids if i in SUBMIT_RPCS}
     assert submits, (aborted, str(ei.value))
-    assert all(i in ei.value.detail for i in submits), ei.value.detail
+    # The message opens by listing every submit rpc, so read only what it saw.
+    _, marker, seen = ei.value.detail.partition("rpcs seen: ")
+    assert marker and all(i in seen for i in submits), ei.value.detail
 
 
 def _submit_rpcid(url: str, body: str) -> str | None:
