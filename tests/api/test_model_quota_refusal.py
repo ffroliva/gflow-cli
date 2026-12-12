@@ -36,7 +36,7 @@ from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
     stub_mint_and_body,
 )
 from tests.api.transports.test_migrated_composer import _batch_url
-from tests.api.transports.test_migrated_image_status_reply import ASB, FIXTURE, _page, _status
+from tests.api.transports.test_migrated_image_status_reply import FIXTURE, _page, _status
 from tests.api.transports.test_migrated_images import MEDIA, image_payload
 
 UPGRADEABLE = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
@@ -190,15 +190,18 @@ def test_the_ui_image_reader_returns_the_image_sent_beside_the_quota_frame() -> 
 
 
 @pytest.mark.parametrize("rpcid", ["Z9cAtf", "iFxMud"])
-def test_a_status_reply_keeps_the_finished_image_beside_the_quota_frame(rpcid: str) -> None:
+def test_a_status_reply_with_an_image_beside_the_quota_frame_is_possibly_billed(
+    rpcid: str,
+) -> None:
     refused = json.loads(_reply(rpcid, UPGRADEABLE).split("\n", 1)[1])[0]
     done = ["wrb.fr", rpcid, json.dumps(FIXTURE["ifx_done"]), None, None, None, "generic"]
 
-    images = status_reply_images(
-        f")]}}'\n{json.dumps([refused, done])}\n", GenerateImageRequest(prompt="a blue cup")
-    )
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        status_reply_images(
+            f")]}}'\n{json.dumps([refused, done])}\n", GenerateImageRequest(prompt="a blue cup")
+        )
 
-    assert [image.fife_url for image in images] == [ASB + "=s0"]
+    assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
 
 
 def _quota_beside(payload: object, reason: str = UPGRADEABLE) -> tuple[str, str]:
@@ -222,20 +225,18 @@ async def _submit(reply: tuple[str, str], monkeypatch: pytest.MonkeyPatch, count
     return await MigratedComposer().submit_images_and_observe(page, request)
 
 
-async def test_quota_beside_another_runs_image_still_refuses(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("record", "count"),
+    [(FIXTURE["ifx_done"], 1), (FIXTURE["ifx_done"], 3), (_foreign_done(), 1)],
+    ids=["this-run", "one-of-three", "another-run"],
+)
+async def test_a_status_quota_refusal_ends_the_run_as_possibly_billed(
+    record: object, count: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(ModelQuotaReachedError):
-        await _submit(_quota_beside(_foreign_done()), monkeypatch)
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        await _submit(_quota_beside(record), monkeypatch, count)
 
-
-@pytest.mark.parametrize("count", [1, 3])
-async def test_quota_beside_this_runs_image_returns_what_was_made(
-    monkeypatch: pytest.MonkeyPatch, count: int
-) -> None:
-    images = await _submit(_quota_beside(FIXTURE["ifx_done"]), monkeypatch, count)
-
-    assert [image.fife_url for image in images] == [ASB + "=s0"]
+    assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
 
 
 async def test_another_refusal_beside_an_image_still_raises(
