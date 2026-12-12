@@ -31,7 +31,7 @@
     "_read_listing": "function (self, page: 'Page', project_id: 'str', *, budget_s: 'float') -> 'Any | None' sha=ca391547c0210a45",
     "_require_chips_kept": "function (self, page: 'Page', before: 'int', name: 'str', *, chip: 'str' = '.mention-chip') -> 'list[dict[str, str]]' sha=18be561e181e6d10",
     "_resolution_checked": "function (self, group: 'Any', token: 'str') -> 'bool' sha=f69646e500944f74",
-    "_resolution_radio": "staticmethod (group: 'Any', token: 'str') -> 'Any' sha=5b3b5d557a457560",
+    "_resolution_radio": "staticmethod (group: 'Any', token: 'str') -> 'Any' sha=13bf78bf7533b95b",
     "_select": "function (self, page: 'Page', pane: 'Any', *, axis: 'str', lig: 'str | None' = None, text: 'str | None' = None) -> 'None' sha=95d9ffbc598b1403",
     "_select_image_aspect": "function (self, page: 'Page', pane: 'Any', aspect: 'ImageAspect') -> 'None' sha=d333bceea3feed57",
     "_select_image_model": "function (self, page: 'Page', pane: 'Any', model: 'ImageModel') -> 'None' sha=12710009c80cb780",

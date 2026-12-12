@@ -356,23 +356,26 @@ class SettingsPaneMixin(EditorGateMixin):
 
     @staticmethod
     async def _resolution_radio(group: Any, token: str) -> Any:
-        """The one radio in ``group`` whose label is ``token``, found by reading the labels now.
+        """The one radio in ``group`` labelled ``token``, as a locator filtered by the token.
 
-        Re-located on every call, so a reorder between the click and the read-back cannot
-        point either at the other token's radio. ``None`` is never returned: no match or
-        several raise, and a read-back treats that as "not checked".
+        Playwright re-resolves a locator on every action, so an index (``nth``) read from the
+        labels would follow a reorder to the other token's radio for the click or the
+        read-back. A filter on the token keeps its identity from the label match through
+        both. ``None`` is never returned: no match or several raise, and a read-back treats
+        that as "not checked".
         """
-        radios = group.locator(RADIO)
-        labels = [" ".join(t.split()).lower() for t in await radios.all_text_contents()]
-        hits = [i for i, lbl in enumerate(labels) if lbl == token]
-        if len(hits) != 1:
+        radio = group.locator(RADIO).filter(
+            has_text=re.compile(rf"^\s*{re.escape(token)}\s*$", re.IGNORECASE)
+        )
+        hits = await radio.count()
+        if hits != 1:
             raise UiSelectorDriftError(
                 detail=(
-                    f"migrated host: {len(hits)} image resolution radios match {token!r} "
+                    f"migrated host: {hits} image resolution radios match {token!r} "
                     "after re-reading the group (host=migrated)"
                 ),
             )
-        return radios.nth(hits[0])
+        return radio
 
     async def _resolution_checked(self, group: Any, token: str) -> bool:
         """``aria-checked`` of the radio labelled ``token``; a radio that went away reads False.

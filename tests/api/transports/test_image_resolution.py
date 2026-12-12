@@ -439,6 +439,34 @@ async def test_radios_reordered_before_the_first_read_still_select_the_requested
 
 
 @pytest.mark.asyncio
+async def test_radios_reordered_after_each_label_match_keep_the_token_through_click_and_readback(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every lookup reads [1k, 2k] and the DOM flips right after it, before the locator acts.
+
+    An index taken from the label read would then point at the other token's radio for the
+    click and for the ``aria-checked`` read-back.
+    """
+    original = SettingsPaneMixin._resolution_radio  # pyright: ignore[reportPrivateUsage]
+
+    async def lookup_then_reorder(group: Any, token: str) -> Any:
+        radio = await original(group, token)
+        await group.page.evaluate(_REORDER_JS)
+        return radio
+
+    monkeypatch.setattr(SettingsPaneMixin, "_resolution_radio", staticmethod(lookup_then_reorder))
+    await page.set_content(_pane_html(_group(["1k", "2k"], checked=1)))
+    pane = page.locator(".cdk-overlay-pane").first
+    await SettingsPaneMixin()._select_image_resolution(page, pane, ImageResolution.ONE_K)  # pyright: ignore[reportPrivateUsage]
+    checked = await page.evaluate(
+        "() => [...document.querySelectorAll('button[role=radio]')]"
+        ".filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.textContent)"
+    )
+    assert checked == ["1k"]
+    assert await page.evaluate("() => window.__clicks") == 1
+
+
+@pytest.mark.asyncio
 async def test_radios_reordered_by_the_click_do_not_read_as_drift(page: Page) -> None:
     html = _pane_html(_group(["1k", "2k"], checked=1)).replace(
         "</body>",
@@ -501,9 +529,9 @@ async def test_a_patchright_closed_page_error_still_propagates_from_the_click(
 async def test_a_patchright_readback_timeout_reads_as_not_checked(fake_patchright: None) -> None:
     radio = MagicMock()
     radio.get_attribute = AsyncMock(side_effect=_PatchrightTimeoutError("Timeout 500ms exceeded"))
+    radio.count = AsyncMock(return_value=1)
     radios = MagicMock()
-    radios.all_text_contents = AsyncMock(return_value=["1k", "2k"])
-    radios.nth = MagicMock(return_value=radio)
+    radios.filter = MagicMock(return_value=radio)
     group = MagicMock()
     group.locator = MagicMock(return_value=radios)
     assert await SettingsPaneMixin()._resolution_checked(group, "1k") is False  # pyright: ignore[reportPrivateUsage]
