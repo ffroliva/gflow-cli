@@ -302,11 +302,12 @@ In order:
      or feature-lane step 8 was skipped by its Runs-when column (the reason in the PR).
    - The PR targets `develop` and is not a release PR (release PRs follow
      [release](../release/SKILL.md) and are never squashed).
+   - The latest push CI run on `develop` has finished and its SonarCloud scan passed (it can fail a
+     branch-wide gate that every PR passed; a pending or skipped scan is not a pass). Only the PR that
+     repairs that run may merge without this line.
    - The request explicitly asks for the merge ("merge it", "get it merged").
 4. **Decide.** Every line holds → `gh pr merge <N> --squash --match-head-commit
-   <REVIEWED_SHA>` (never `--admin`), then pull `develop` and wait for `develop`'s own push CI
-   run to finish: it can fail a branch-wide Sonar gate that every PR passed, and a skipped
-   Sonar scan is not a pass. No next merge until that run's scan has passed. A merge that fails on the SHA
+   <REVIEWED_SHA>` (never `--admin`), then pull `develop`; a merge that fails on the SHA
    pin means the PR moved: review again, do not retry. Only the request line fails → the
    run ends at a ready PR and a human merges. Any other line fails → the run ends
    **blocked**, naming the failing line and what would clear it.
