@@ -243,13 +243,8 @@ def classify_reply(
     raw_body = body or ""
     matching_errors = [err for err in rpc_errors(raw_body) if err.rpcid == rpcid]
     _raise_content_refusal(rpcid, matching_errors)
-    if matching_errors and has_generation_record(raw_body):
-        return Indeterminate(
-            rpcid=rpcid,
-            cause="refusal error frame accompanied by generation record",
-            status=status,
-        )
-    _raise_quota_refusal(rpcid, matching_errors)
+    if matching_errors and not has_generation_record(raw_body):  # made media outranks it
+        _raise_quota_refusal(rpcid, matching_errors)
 
     if status != 200:
         return Indeterminate(rpcid=rpcid, cause=f"HTTP {status}", status=status)

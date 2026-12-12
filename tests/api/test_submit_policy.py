@@ -295,7 +295,16 @@ def test_quota_frame_with_generation_record_is_indeterminate() -> None:
     outcome = classify_reply("ogiZ0b", 200, body)
 
     assert isinstance(outcome, Indeterminate)
-    assert "record" in outcome.cause
+    assert outcome.reasons == ("PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE",)
+
+
+def test_another_error_beside_a_record_keeps_its_reasons_and_code() -> None:
+    body = _envelope_with_error_and_record("ogiZ0b", "PUBLIC_ERROR_INSUFFICIENT_CREDITS")
+
+    outcome = classify_reply("ogiZ0b", 200, body)
+
+    assert isinstance(outcome, Indeterminate)
+    assert (outcome.reasons, outcome.code) == (("PUBLIC_ERROR_INSUFFICIENT_CREDITS",), 7)
 
 
 def test_unparseable_body_is_indeterminate() -> None:

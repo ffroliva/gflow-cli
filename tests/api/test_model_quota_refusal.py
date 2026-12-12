@@ -13,8 +13,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from gflow_cli.api.submit_policy import DirectAttemptEnded, classify_reply
+from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, classify_reply
 from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
 from gflow_cli.errors import exit_code_for, is_retryable
 from gflow_cli.mcp.tools import _gflow_error_dict
@@ -26,6 +28,7 @@ from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
     _clean_flow_wire,
     stub_mint_and_body,
 )
+from tests.api.transports.test_migrated_images import MEDIA, image_payload
 
 UPGRADEABLE = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
 
@@ -115,7 +118,7 @@ def test_quota_skill_distinguishes_the_model_pool_from_monthly_credits() -> None
 def test_a_frame_for_another_rpc_is_not_a_quota_refusal() -> None:
     outcome = classify_reply("ogiZ0b", 200, _reply("Z9cAtf", UPGRADEABLE))
 
-    assert type(outcome).__name__ != "ModelQuotaReachedError"
+    assert isinstance(outcome, Indeterminate)
 
 
 @pytest.mark.asyncio
@@ -164,6 +167,17 @@ def test_the_ui_reader_does_not_drop_a_record_sent_beside_the_quota_frame() -> N
     body = _envelope_with_error_and_record("ogiZ0b", UPGRADEABLE)
 
     assert _submit_refusal(body, ("ogiZ0b",)) is None
+
+
+def test_the_ui_image_reader_returns_the_image_sent_beside_the_quota_frame() -> None:
+    refused = json.loads(_reply("ogiZ0b", UPGRADEABLE).split("\n", 1)[1])[0]
+    made = ["wrb.fr", "ogiZ0b", json.dumps(image_payload()), None, None, None, "generic"]
+
+    images = ogiz0b_reply_images(
+        f")]}}'\n{json.dumps([refused, made])}\n", GenerateImageRequest(prompt="a blue cup")
+    )
+
+    assert [image.media_name for image in images] == [MEDIA]
 
 
 def test_the_mcp_envelope_carries_the_same_outcome() -> None:
