@@ -28,8 +28,11 @@ def _request(aspect: str, **kw: object) -> GenerateImageRequest:
 )
 async def test_experimental_transports_refuse_a_dropdown_aspect(transport: type) -> None:
     # No setup(): the refusal comes before any credential or page is read.
-    with pytest.raises(ConfigurationError, match="'4:5' is not offered"):
+    with pytest.raises(ConfigurationError, match="'4:5' is not offered") as refused:
         await transport.__new__(transport).generate_images(project_id="p1", request=_request("4:5"))
+    assert refused.value.charged == "no"
+    hint = refused.value.remediation_hint or ""
+    assert "default transport" in hint and "account" not in hint
 
 
 @pytest.mark.parametrize(

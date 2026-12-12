@@ -234,7 +234,9 @@ class EvaluateFetchTransport:
         """
         if request.aspect not in MEASURED_DIRECT_ASPECTS:
             raise unsupported_image_aspect_error(
-                request.aspect, surface="the experimental evaluate_fetch transport"
+                request.aspect,
+                surface="the experimental evaluate_fetch transport",
+                remedy="drop --transport / GFLOW_CLI_TRANSPORT to use the default transport",
             )
         if project_id is None:
             msg = "EvaluateFetchTransport requires an explicit project_id"
