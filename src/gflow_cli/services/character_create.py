@@ -38,6 +38,7 @@ import structlog
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
+from gflow_cli.storage import is_cloud_path
 
 if TYPE_CHECKING:
     from gflow_cli.api.client import FlowApiClient
@@ -101,6 +102,10 @@ def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
     }
 
 
+def _persisted_slot_ref(raw: str) -> str:
+    return raw if is_cloud_path(raw) else str(Path(raw).resolve())
+
+
 def _prior_slot_warnings(
     prior: dict[str, object] | None,
     *,
@@ -118,7 +123,8 @@ def _prior_slot_warnings(
             warnings.append(_media_unread(slot, wf))
             continue
         saved = prior_paths.get(slot)
-        if slot in prior_missing or (saved is not None and not Path(saved).is_file()):
+        missing_local = saved is not None and not is_cloud_path(saved) and not Path(saved).is_file()
+        if slot in prior_missing or missing_local:
             warnings.append(_image_download_failed(slot, media))
     return warnings
 
@@ -130,16 +136,20 @@ def _record_partial_with_download_status(
     workflow_ids: list[str],
     primary_media_ids: list[str],
     image_paths: list[str | None],
+    prior: dict[str, object] | None = None,
 ) -> None:
-    failed: list[str] = []
-    slot_paths: dict[str, str] = {}
+    prior_count = len(cast("list[object]", prior.get("workflow_ids") or [])) if prior else 0
+    failed = list(cast("list[str]", prior.get("download_failed_slots") or [])) if prior else []
+    slot_paths = dict(cast("dict[str, str]", prior.get("slot_paths") or {})) if prior else {}
     for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False)):
-        if idx >= len(_SLOTS) or not media:
+        if idx < prior_count or idx >= len(_SLOTS) or not media:
             continue
+        slot = _SLOTS[idx]
         if path is None:
-            failed.append(_SLOTS[idx])
+            if slot not in failed:
+                failed.append(slot)
         else:
-            slot_paths[_SLOTS[idx]] = str(path)
+            slot_paths[slot] = _persisted_slot_ref(str(path))
     if failed or slot_paths:
         recorder.record_character_partial(
             row_id=row_id,
@@ -379,6 +389,7 @@ async def character_create(
                 workflow_ids=list(workflow_ids),
                 primary_media_ids=list(media_ids),
                 image_paths=image_paths,
+                prior=prior,
             )
             log.info(
                 "character_create.face_done",
@@ -433,10 +444,13 @@ async def character_create(
                 media_ids.append(m1)
                 image_paths.append(str(p1) if p1 is not None else None)
                 # Persist again with both slots
-                recorder.record_character_partial(
+                _record_partial_with_download_status(
+                    recorder,
                     row_id=row_id,
                     workflow_ids=list(workflow_ids),
                     primary_media_ids=list(media_ids),
+                    image_paths=image_paths,
+                    prior=prior,
                 )
                 log.info(
                     "character_create.body_done",

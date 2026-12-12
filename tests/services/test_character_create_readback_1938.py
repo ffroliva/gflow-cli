@@ -387,3 +387,55 @@ async def test_saga_resume_checks_persisted_slot_path_across_dates_and_extension
         assert resumed.warnings == ()
     finally:
         store.close()
+
+
+@pytest.mark.asyncio
+async def test_saga_resume_preserves_body_download_failure_and_skips_cloud_uri_stat(
+    tmp_path: Path,
+) -> None:
+    """Body failure survives patch crash; cloud URI slot path is not checked via Path.is_file."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        client1 = MagicMock()
+        client1.create_entity = AsyncMock(return_value=_ENTITY)
+        client1.generate_character_image = AsyncMock(
+            side_effect=[
+                ("wf-face", "media-face", "gs://bucket/prefix/face.png"),
+                ("wf-body", "media-body", None),
+            ]
+        )
+        client1.commit_workflow = AsyncMock(return_value=None)
+        client1.patch_entity = AsyncMock(side_effect=RuntimeError("patch 503"))
+
+        with pytest.raises(RuntimeError, match="patch 503"):
+            await character_create(
+                client1,
+                recorder,
+                profile_name="default",
+                profile_dir=tmp_path,
+                project_id=_PROJECT,
+                name="Aria",
+                face=CharacterImageRequest(prompt="face"),
+                body=CharacterImageRequest(prompt="body"),
+            )
+
+        client2 = MagicMock()
+        client2.patch_entity = AsyncMock(return_value=None)
+
+        resumed = await character_create(
+            client2,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            face=CharacterImageRequest(prompt="face"),
+            body=CharacterImageRequest(prompt="body"),
+        )
+
+        assert len(resumed.warnings) == 1
+        assert resumed.warnings[0]["type"] == "character_image_download_failed"
+        assert resumed.warnings[0]["slot"] == "body"
+        assert resumed.warnings[0]["media_id"] == "media-body"
+    finally:
+        store.close()
