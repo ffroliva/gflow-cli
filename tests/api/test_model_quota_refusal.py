@@ -1,0 +1,159 @@
+"""Flow's per-model daily image quota refusal is a definite, uncharged answer (#1999).
+
+The reply is an HTTP 200 error frame whose ErrorInfo reason starts with
+``PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED``. It used to fall through to the generic rpc
+error path and surface as a maybe-charged network error (exit 6, ``reconcile``).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from gflow_cli.api.submit_policy import DirectAttemptEnded, classify_reply
+from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
+from gflow_cli.errors import exit_code_for, is_retryable
+from gflow_cli.mcp.tools import _gflow_error_dict
+from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
+    _SPEC,
+    _TOKENS,
+    FakeTokenSource,
+    _clean_flow_wire,
+    stub_mint_and_body,
+)
+
+UPGRADEABLE = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
+
+
+def _reply(rpcid: str, reason: str, code: int = 8) -> str:
+    """Flow's reply as recorded in #1999: a null payload and an ErrorInfo status."""
+    status = [code, None, [["type.googleapis.com/google.rpc.ErrorInfo", [reason]]]]
+    frame = [["wrb.fr", rpcid, None, None, None, status, "generic"]]
+    return f")]}}'\n{json.dumps(frame)}\n"
+
+
+def _quota_error(reason: str = UPGRADEABLE):
+    from gflow_cli.errors import ModelQuotaReachedError
+
+    with pytest.raises(ModelQuotaReachedError) as caught:
+        classify_reply("ogiZ0b", 200, _reply("ogiZ0b", reason))
+    return caught.value
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [UPGRADEABLE, "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED"],
+)
+def test_the_direct_reply_raises_the_typed_quota_error(reason: str) -> None:
+    err = _quota_error(reason)
+
+    assert exit_code_for(err) == 47
+    assert (err.charged, err.next_action, is_retryable(err)) == ("no", "wait", False)
+    assert err.route == "batchexecute:ogiZ0b"
+    assert reason in err.detail
+
+
+def test_the_hint_names_the_model_and_the_24_hour_reset() -> None:
+    err = _quota_error().with_model("Nano Banana 3")
+
+    assert "Nano Banana 3" in err.remediation_hint
+    assert "24 hours after the first generation" in err.remediation_hint
+    assert "nothing was charged" in err.remediation_hint
+    assert "reconcile" not in err.remediation_hint
+
+
+def test_a_frame_for_another_rpc_is_not_a_quota_refusal() -> None:
+    outcome = classify_reply("ogiZ0b", 200, _reply("Z9cAtf", UPGRADEABLE))
+
+    assert type(outcome).__name__ != "ModelQuotaReachedError"
+
+
+@pytest.mark.asyncio
+async def test_the_attempt_passes_the_quota_error_through_uncharged(tmp_path: Path) -> None:
+    """Not wrapped as ``Indeterminate``: the retry loop would mark it maybe-charged."""
+    from gflow_cli.errors import ModelQuotaReachedError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=_reply("ogiZ0b", UPGRADEABLE))
+
+    request = _post_request("ogiZ0b", "/project/p", _TOKENS, {"cookie": "SID=x"}, "f.req=x")
+    attempt = SubmitAttempt(_SPEC, tmp_path, FakeTokenSource())
+    async with _client(httpx.MockTransport(handler)) as client:
+        with pytest.raises(ModelQuotaReachedError) as caught:
+            async with attempt:
+                await attempt.send(client, request)
+    assert not isinstance(caught.value, DirectAttemptEnded)
+    assert (caught.value.charged, caught.value.next_action) == ("no", "wait")
+
+
+@pytest.mark.parametrize("rpcid", ["ogiZ0b", "Z9cAtf"])
+def test_the_ui_observed_submit_refusal_is_the_typed_quota_error(rpcid: str) -> None:
+    from gflow_cli.errors import ModelQuotaReachedError
+
+    err = _submit_refusal(_reply(rpcid, UPGRADEABLE), (rpcid,))
+
+    assert isinstance(err, ModelQuotaReachedError)
+    assert (err.charged, err.next_action, exit_code_for(err)) == ("no", "wait", 47)
+    assert err.route == f"batchexecute:{rpcid}"
+
+
+def test_the_mcp_envelope_carries_the_same_outcome() -> None:
+    got = _gflow_error_dict(_quota_error().with_model("Nano Banana 3"))
+
+    assert got["type"].endswith("/model-quota-reached")
+    assert (got["charged"], got["next_action"], got["retryable"]) == ("no", "wait", False)
+    assert "Nano Banana 3" in got["remediation_hint"]
+
+
+@pytest.mark.asyncio
+async def test_a_direct_submit_ends_as_the_typed_error_and_never_falls_back_to_the_ui(
+    tmp_path: Path,
+    stub_mint_and_body: list[str],  # noqa: F811 - the imported fixture, requested by name
+) -> None:
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.errors import ModelQuotaReachedError
+    from tests.api.transports.test_direct_http_gateway import _SHELL_HTML, _transport, _watch_ui
+
+    posts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal posts
+        if request.method == "GET":
+            return httpx.Response(200, text=_SHELL_HTML)
+        posts += 1
+        return httpx.Response(200, text=_reply("ogiZ0b", UPGRADEABLE))
+
+    transport = _transport(tmp_path, handler)
+    ui = _watch_ui(transport)
+    with pytest.raises(ModelQuotaReachedError) as caught:
+        await transport.generate_images(
+            project_id="proj-123", request=GenerateImageRequest(prompt="x")
+        )
+    assert (caught.value.charged, caught.value.next_action) == ("no", "wait")
+    assert (posts, ui) == (1, [])  # sent once, not resent, no UI fallback
+
+
+@pytest.mark.asyncio
+async def test_the_client_names_the_requested_model_on_every_transport() -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from gflow_cli.api._flow_generation import GenerationSurface
+    from gflow_cli.api.image import MODEL_LABELS, GenerateImageRequest, Model
+    from gflow_cli.errors import ModelQuotaReachedError
+
+    client = MagicMock()
+    client.transport.uses_page_owned_image_recaptcha.return_value = True
+    client.transport.generate_images = AsyncMock(side_effect=_quota_error())
+    with pytest.raises(ModelQuotaReachedError) as caught:
+        await GenerationSurface._drive_images_generation(  # pyright: ignore[reportPrivateUsage]
+            client,
+            project_id="p",
+            req=GenerateImageRequest(prompt="x", model=Model.BELUGA_THINKING_MED),
+            recaptcha_action="imageGeneration",
+        )
+    assert MODEL_LABELS[Model.BELUGA_THINKING_MED] == "Nano Banana 3"
+    assert "Nano Banana 3" in caught.value.remediation_hint

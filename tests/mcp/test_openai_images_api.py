@@ -333,6 +333,12 @@ MAPPING_ROWS = [
         "insufficient_quota",
     ),
     (
+        {"type": ERRORS + "model-quota-reached", "detail": "spent"},
+        429,
+        "rate_limit_error",
+        "insufficient_quota",
+    ),
+    (
         {"type": ERRORS + "auth-expired", "status": 401, "detail": "expired"},
         502,
         "server_error",

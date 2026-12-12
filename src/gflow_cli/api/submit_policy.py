@@ -22,8 +22,10 @@ from gflow_cli.api.transports.batchexecute import (
 )
 from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
+    MODEL_QUOTA_REASON_PREFIX,
     ContentPolicyError,
     GFlowError,
+    ModelQuotaReachedError,
     WireFormatError,
     clear_uncharged,
 )
@@ -241,6 +243,7 @@ def classify_reply(
     raw_body = body or ""
     matching_errors = [err for err in rpc_errors(raw_body) if err.rpcid == rpcid]
     _raise_content_refusal(rpcid, matching_errors)
+    _raise_quota_refusal(rpcid, matching_errors)
 
     if status != 200:
         return Indeterminate(rpcid=rpcid, cause=f"HTTP {status}", status=status)
@@ -270,6 +273,18 @@ def _raise_content_refusal(rpcid: str, errors: list[RpcError]) -> None:
         if safety is not None:
             raise ContentPolicyError(
                 detail=f"Flow refused the submit: {safety} (gRPC {err.code})",
+                route=f"batchexecute:{rpcid}",
+            )
+
+
+def _raise_quota_refusal(rpcid: str, errors: list[RpcError]) -> None:
+    """Raise ``ModelQuotaReachedError`` for a spent per-model daily limit (#1999): a
+    definite refusal Flow does not bill, not an ambiguous reply."""
+    for err in errors:
+        reason = next((r for r in err.reasons if r.startswith(MODEL_QUOTA_REASON_PREFIX)), None)
+        if reason is not None:
+            raise ModelQuotaReachedError(
+                detail=f"Flow refused the submit: {reason} (gRPC {err.code})",
                 route=f"batchexecute:{rpcid}",
             )
 

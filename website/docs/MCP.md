@@ -736,7 +736,7 @@ know. The mapping (`src/gflow_cli/mcp/openai_errors.py`):
 | `content-policy` | 400 | `invalid_request_error` | `content_policy_violation` |
 | `bad-parameter`, `reference-not-found` | 400 | `invalid_request_error` | `invalid_value` |
 | `rate-limit`, a 429, `status: rate_limited` | 429 | `rate_limit_error` | `rate_limit_exceeded` |
-| `insufficient-credits` | 429 | `rate_limit_error` | `insufficient_quota` |
+| `insufficient-credits`, `model-quota-reached` | 429 | `rate_limit_error` | `insufficient_quota` |
 | `auth-expired`, `auth-missing`, `aisandbox-auth`, `auth-browser-rejected`, any other 401/403 from Flow | 502 | `server_error` | `upstream_auth_failed` |
 | `flow-account-chooser` (the daemon's profile stops at Google's account chooser, or a failed `gflow auth login --account` marked it, #773) | 409 | `invalid_request_error` | `account_mismatch` |
 | `waf-rejection`, `recaptcha-mint` | 502 | `server_error` | `upstream_rejected` |

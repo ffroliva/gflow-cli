@@ -416,6 +416,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/upload-consent-required` | `UploadConsentRequiredError` | 46 | `no` | `consent` |
+| `https://gflow-cli.dev/errors/model-quota-reached` | `ModelQuotaReachedError` | 47 | `no` | `wait` |
 
 Two video model errors stop a request before submission.
 
@@ -434,6 +435,18 @@ Two video model errors stop a request before submission.
   and open https://flow.google.com on this account to confirm.
 
 ### Provider credits
+
+`model-quota-reached` (exit 47) means Flow refused an image because that model's daily limit is
+used up (Flow's `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*` reply, e.g. `--model nano3` after
+its limit is spent, [#1999](https://github.com/ffroliva/gflow-cli/issues/1999)). It is a
+definite answer: no image was made, nothing was charged (`charged: "no"`, `next_action:
+"wait"`, `retryable: false`), and there is nothing to look for in the project. Flow resets each
+model's limit 24 hours after the first generation with that model, and a refused request does
+not count against it ([Flow help](https://support.google.com/flow/answer/16729550)), so wait for
+the reset or pick another `--model`. It is a different limit from credits (`insufficient-credits`,
+exit 37). gflow reads it from the submit reply (direct `ogiZ0b` and the UI-observed `ogiZ0b` and
+`Z9cAtf` replies) on `flow.google.com`; a refusal Flow shows only as a card in the project grid,
+with no reply gflow can read, still ends as a timeout (exit 9, `charged: "maybe"`).
 
 `provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,
 such as ElevenLabs for `gflow audio generate`, refused a request because that account's quota is
@@ -547,6 +560,7 @@ Specific error causes move into the 40–63 range. Codes 10–39 remain unchange
 | `10–39` | `10–39` | Specific causes (WAF, config, data store, credits, etc.; unchanged). `22` stays `22` for both `UpscaleUnavailableError` and `ServerCancelUnavailableError` (`gflow cancel` on a submitted job, #1198) |
 | `45` | `45` | `CreditCapExceededError` (Flow's pre-submit quote is unreadable or exceeds `--max-credits`, #1355; same code in both modes) |
 | `46` | `46` | `UploadConsentRequiredError` (Flow's upload-rights confirmation is open and no upload request left the page, #1496; same code in both modes) |
+| `47` | `47` | `ModelQuotaReachedError` (Flow's per-model daily image limit is used up, #1999; same code in both modes) |
 | `130` | `130` | Interrupted by user (unchanged) |
 
 In the shared `--json` error envelope (and MCP queued failures), `exit_code` reports the

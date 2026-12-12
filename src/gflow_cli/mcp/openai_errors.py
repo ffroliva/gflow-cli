@@ -56,6 +56,7 @@ BY_GFLOW_TYPE: dict[str, OpenAIError] = {
     _ERRORS + "reference-not-found": _INVALID_VALUE,
     _ERRORS + "rate-limit": _RATE_LIMITED,
     _ERRORS + "insufficient-credits": OpenAIError(429, "rate_limit_error", "insufficient_quota"),
+    _ERRORS + "model-quota-reached": OpenAIError(429, "rate_limit_error", "insufficient_quota"),
     _ERRORS + "auth-expired": _UPSTREAM_AUTH,
     _ERRORS + "auth-missing": _UPSTREAM_AUTH,
     _ERRORS + "aisandbox-auth": _UPSTREAM_AUTH,

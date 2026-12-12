@@ -36,7 +36,7 @@ from gflow_cli.api.submit_policy import (
     starts_exceed,
 )
 from gflow_cli.api.transports._mc_common import _submit_refusal
-from gflow_cli.errors import ContentPolicyError, GFlowError, NetworkError
+from gflow_cli.errors import ContentPolicyError, GFlowError, ModelQuotaReachedError, NetworkError
 from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
@@ -100,8 +100,8 @@ class SubmitAttempt:
     ) -> None:
         if not self.sent or not isinstance(exc, Exception):
             return  # pre-send failures, cancellation and success pass through unchanged
-        if isinstance(exc, ContentPolicyError):
-            return  # Flow named a content refusal; it is final and is not resent either
+        if isinstance(exc, ContentPolicyError | ModelQuotaReachedError):
+            return  # Flow named a refusal (content, spent model limit); it is final and not resent
         if isinstance(exc, DirectAttemptEnded) and not isinstance(exc.outcome, NotSent):
             self._name_accepted(exc.error)
             return

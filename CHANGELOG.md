@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Flow's per-model daily image limit is now its own error, `model-quota-reached` (exit 47)
+  ([#1999](https://github.com/ffroliva/gflow-cli/issues/1999)).** When Flow refused an image
+  because the model's daily limit was used up (`PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*`,
+  seen with `--model nano3`), gflow reported a network failure that might have been charged
+  (exit 6, `next_action: "reconcile"`) and sent the user to look for an image that does not
+  exist. It now reports `charged: "no"`, `next_action: "wait"` and `retryable: false`, and the
+  hint names the model and says Flow resets each model's limit 24 hours after its first
+  generation. CLI, MCP and the OpenAI-compatible route (429 `insufficient_quota`) read the refusal from the direct `ogiZ0b` reply and from the replies
+  the UI route observes. A refusal that Flow shows only as a card in the project grid, with no
+  reply gflow can read, still ends as a timeout (exit 9).
+
 - **A Flow submit sent behind another RPC in one batch is now read
   ([#1990](https://github.com/ffroliva/gflow-cli/issues/1990)).** The video and `ogiZ0b` image
   observers read the first id of a batched `batchexecute` request only, so the reply to a submit

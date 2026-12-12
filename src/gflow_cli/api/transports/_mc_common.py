@@ -60,9 +60,11 @@ from gflow_cli.api.transports.batchexecute import (
 from gflow_cli.api.video import Aspect, Mode, VideoModel
 from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
+    MODEL_QUOTA_REASON_PREFIX,
     ConfigurationError,
     ContentPolicyError,
     InsufficientCreditsError,
+    ModelQuotaReachedError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
@@ -937,7 +939,7 @@ def _unusual_activity_submit(
 
 def _submit_refusal(
     text: str, rpcids: tuple[str, ...]
-) -> WafRejectionError | ContentPolicyError | None:
+) -> WafRejectionError | ContentPolicyError | ModelQuotaReachedError | None:
     """The typed refusal a submit reply states on the wire, or ``None``.
 
     flow.google.com refuses a submit with HTTP 200 and an error envelope whose payload
@@ -955,6 +957,11 @@ def _submit_refusal(
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             return _unusual_activity_submit(text, err.rpcid, err.code, route)
+        quota = next((r for r in err.reasons if r.startswith(MODEL_QUOTA_REASON_PREFIX)), None)
+        if quota is not None:  # #1999: a definite refusal; the image was never made
+            return ModelQuotaReachedError(
+                detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route
+            )
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)

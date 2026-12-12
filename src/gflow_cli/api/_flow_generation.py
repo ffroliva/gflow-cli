@@ -27,7 +27,7 @@ from gflow_cli.api.dto import (
     GenerationCheckpoint,
     GenerationCheckpointObserver,
 )
-from gflow_cli.api.image import IMAGES_MISSING_HINT
+from gflow_cli.api.image import IMAGES_MISSING_HINT, MODEL_LABELS
 from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.recaptcha import TokenMinter
 from gflow_cli.api.transports._common import (
@@ -47,6 +47,7 @@ from gflow_cli.errors import (
     ContentPolicyError,
     FlowApiError,
     FlowHostMigratedError,
+    ModelQuotaReachedError,
     NetworkError,
     TransportTimeoutError,
     WireFormatError,
@@ -135,7 +136,30 @@ async def _submit_images(
     on_checkpoint: GenerationCheckpointObserver | None,
     name_resolver: Callable[[str], str | None] | None,
 ) -> list[GeneratedImage]:
-    """Send the image request: through the refusal retry loop when the transport can."""
+    """Send the image request: through the refusal retry loop when the transport can.
+
+    A spent per-model daily limit (#1999) is re-raised naming the requested model."""
+    try:
+        return await _send_images(
+            surface,
+            project_id=project_id,
+            request=request,
+            on_checkpoint=on_checkpoint,
+            name_resolver=name_resolver,
+        )
+    except ModelQuotaReachedError as exc:
+        exc.with_model(MODEL_LABELS.get(request.model, request.model.value))
+        raise
+
+
+async def _send_images(
+    surface: GenerationSurface,
+    *,
+    project_id: str,
+    request: GenerateImageRequest,
+    on_checkpoint: GenerationCheckpointObserver | None,
+    name_resolver: Callable[[str], str | None] | None,
+) -> list[GeneratedImage]:
     # A class-level lookup: a mock transport answers every instance attribute.
     if hasattr(type(surface.transport), "generate_images_ui"):
         return await surface._images_through_retry(  # pyright: ignore[reportPrivateUsage]

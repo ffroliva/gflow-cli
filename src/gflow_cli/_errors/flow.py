@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from gflow_cli._errors.base import Charged, GFlowError, NextAction, ProblemDetails
 
 
@@ -203,6 +205,52 @@ class InsufficientCreditsError(GFlowError):
         "Image generation (`gflow image`) draws on a separate daily quota and may still "
         "work. This is not a gflow-cli bug and does not need a report."
     )
+
+
+#: Prefix of Flow's ErrorInfo reasons for a spent per-model daily limit, e.g.
+#: ``PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`` (#1999).
+MODEL_QUOTA_REASON_PREFIX = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED"
+
+
+class ModelQuotaReachedError(GFlowError):
+    """Flow refused a generation because the model's daily limit is used up (#1999).
+
+    A definite answer, not a lost reply: no image is made and Flow does not count a failed
+    generation against the limit (https://support.google.com/flow/answer/16729550), so
+    nothing was charged and a re-run before the reset only meets the same refusal. It used
+    to surface as a maybe-charged network error (exit 6, ``reconcile``), which sent users
+    to look in the project for an image that does not exist.
+
+    Raised bare, like :class:`ContentPolicyError`: wrapped as an ambiguous send outcome, the
+    retry loop would mark it maybe-charged.
+    """
+
+    problem_type = "https://gflow-cli.dev/errors/model-quota-reached"
+    charged = "no"
+    next_action = "wait"
+    title = "Flow's daily limit for this model is reached"
+    model: str | None = None
+
+    def __init__(self, detail: str = "", **kwargs: Any) -> None:
+        super().__init__(detail, **kwargs)
+        if "remediation_hint" not in kwargs:
+            self.remediation_hint = self._hint(None)
+
+    @staticmethod
+    def _hint(model: str | None) -> str:
+        which = f"the {model} model" if model else "this model"
+        return (
+            f"Flow's daily limit for {which} is used up, so nothing was generated and "
+            "nothing was charged. Flow resets each model's limit 24 hours after the first "
+            "generation with that model, and a refused request does not count against it. "
+            "Wait for the reset, or choose another `--model`."
+        )
+
+    def with_model(self, model: str) -> ModelQuotaReachedError:
+        """Name the refused model in the hint, once the caller that knows it catches this."""
+        self.model = model
+        self.remediation_hint = self._hint(model)
+        return self
 
 
 class ProviderCreditsError(InsufficientCreditsError):
