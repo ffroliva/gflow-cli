@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Two processes can open the data catalog while migrations are pending.** When a second
+- **Two processes can open the data catalog while migrations are pending
+  ([#1981](https://github.com/ffroliva/gflow-cli/issues/1981)).** When a second
   process (an MCP server next to a CLI run, or parallel runs after an upgrade) migrated the
   database first, the other failed with `duplicate column name` or `table ... already exists`.
   `DataStore.apply_migrations()` now reads the applied versions again under the write lock.
