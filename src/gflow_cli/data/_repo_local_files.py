@@ -291,12 +291,20 @@ class LocalFilesRepo(RepositoryBase):
         workflow_ids: list[str] = list(meta.get("workflow_ids") or [])  # type: ignore[arg-type]
         primary_media_ids: list[str] = list(meta.get("primary_media_ids") or [])  # type: ignore[arg-type]
         failed_slots: list[str] = list(meta.get("download_failed_slots") or [])  # type: ignore[arg-type]
+        raw_paths = meta.get("slot_paths")
+        slot_paths: dict[str, str] = {}
+        if isinstance(raw_paths, dict):
+            raw_map: dict[object, object] = raw_paths  # type: ignore[assignment]
+            slot_paths = {
+                k: v for k, v in raw_map.items() if isinstance(k, str) and isinstance(v, str)
+            }
         return {
             "row_id": str(row["id"]),
             "entity_id": str(row["flow_operation_id"]),
             "workflow_ids": workflow_ids,
             "primary_media_ids": primary_media_ids,
             "download_failed_slots": failed_slots,
+            "slot_paths": slot_paths,
         }
 
     def _row_to_seed_image(self, row: Any) -> SeedImage | None:

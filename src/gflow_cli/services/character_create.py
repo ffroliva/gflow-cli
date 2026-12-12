@@ -38,7 +38,6 @@ import structlog
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
-from gflow_cli.paths import character_output_path
 
 if TYPE_CHECKING:
     from gflow_cli.api.client import FlowApiClient
@@ -103,28 +102,23 @@ def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
 
 
 def _prior_slot_warnings(
-    client: FlowApiClient,
+    prior: dict[str, object] | None,
     *,
-    entity_id: str,
     prior_wf_ids: list[str],
     prior_media_ids: list[str],
-    prior_missing: list[str],
 ) -> list[dict[str, str]]:
     """Rebuild unread-media or missing-download warnings for resumed slots (#1811, #1938)."""
-    out_dir: object = getattr(getattr(client, "settings", None), "output_dir", None)
-    output_dir = out_dir if isinstance(out_dir, Path) else None
+    if prior is None:
+        return []
+    prior_missing = cast("list[str]", prior.get("download_failed_slots") or [])
+    prior_paths = cast("dict[str, str]", prior.get("slot_paths") or {})
     warnings: list[dict[str, str]] = []
-    for idx, (slot, wf, media) in enumerate(
-        zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False)
-    ):
+    for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False):
         if not media:
             warnings.append(_media_unread(slot, wf))
             continue
-        missing_local = slot in prior_missing or (
-            output_dir is not None
-            and not character_output_path(output_dir, entity_id=entity_id, slot=idx).is_file()
-        )
-        if missing_local:
+        saved = prior_paths.get(slot)
+        if slot in prior_missing or (saved is not None and not Path(saved).is_file()):
             warnings.append(_image_download_failed(slot, media))
     return warnings
 
@@ -137,17 +131,22 @@ def _record_partial_with_download_status(
     primary_media_ids: list[str],
     image_paths: list[str | None],
 ) -> None:
-    failed = [
-        _SLOTS[idx]
-        for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False))
-        if idx < len(_SLOTS) and media and path is None
-    ]
-    if failed:
+    failed: list[str] = []
+    slot_paths: dict[str, str] = {}
+    for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False)):
+        if idx >= len(_SLOTS) or not media:
+            continue
+        if path is None:
+            failed.append(_SLOTS[idx])
+        else:
+            slot_paths[_SLOTS[idx]] = str(path)
+    if failed or slot_paths:
         recorder.record_character_partial(
             row_id=row_id,
             workflow_ids=workflow_ids,
             primary_media_ids=primary_media_ids,
-            download_failed_slots=failed,
+            download_failed_slots=failed or None,
+            slot_paths=slot_paths or None,
         )
         return
     recorder.record_character_partial(
@@ -284,7 +283,6 @@ async def character_create(
         row_id: str = cast(str, prior["row_id"])
         prior_wf_ids: list[str] = cast(list[str], prior["workflow_ids"])
         prior_media_ids: list[str] = cast(list[str], prior["primary_media_ids"])
-        prior_missing: list[str] = cast("list[str]", prior.get("download_failed_slots") or [])
         log.info(
             "character_create.resuming",
             project_id=project_id,
@@ -315,7 +313,6 @@ async def character_create(
         )
         prior_wf_ids = []
         prior_media_ids = []
-        prior_missing = []
         log.info(
             "character_create.started_recorded",
             row_id=row_id,
@@ -336,11 +333,9 @@ async def character_create(
     image_paths: list[str | None] = [None for _ in prior_wf_ids]
     generated_new = False
     warnings = _prior_slot_warnings(
-        client,
-        entity_id=entity_id,
+        prior,
         prior_wf_ids=prior_wf_ids,
         prior_media_ids=prior_media_ids,
-        prior_missing=prior_missing,
     )
 
     try:

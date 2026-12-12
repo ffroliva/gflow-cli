@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from gflow_cli.api.character import Character, CharacterCreateResult, CharacterImageRequest
+from gflow_cli.api.image import describe_result_warning
 from gflow_cli.api.transports.migrated_character import CreatedCharacter
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
@@ -64,6 +65,9 @@ async def test_character_create_emits_download_failed_warning(
         assert result.warnings[0]["type"] == "character_image_download_failed"
         assert result.warnings[0]["media_id"] == "media-face-1"
         assert "gflow download" not in result.warnings[0]["message"]
+        rendered = describe_result_warning(result.warnings[0])
+        assert rendered == f"Warning: {result.warnings[0]['message']}"
+        assert "None bytes" not in rendered
     finally:
         store.close()
 
@@ -323,5 +327,63 @@ async def test_saga_resume_preserves_face_download_failed_warning(
         assert resumed.warnings[0]["type"] == "character_image_download_failed"
         assert resumed.warnings[0]["slot"] == "face"
         assert resumed.warnings[0]["media_id"] == "media-face"
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_saga_resume_checks_persisted_slot_path_across_dates_and_extensions(
+    tmp_path: Path,
+) -> None:
+    """Saved slot path from another dir/extension produces zero warning on resume (#1938)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        saved_face = tmp_path / "yesterday_2026-12-11" / "char_slot0.jpg"
+        saved_face.parent.mkdir(parents=True)
+        saved_face.write_bytes(b"jpg-bytes")
+
+        client1 = MagicMock()
+        client1.create_entity = AsyncMock(return_value=_ENTITY)
+        client1.generate_character_image = AsyncMock(
+            side_effect=[
+                ("wf-face", "media-face", saved_face),
+                RuntimeError("transient body crash"),
+            ]
+        )
+        client1.commit_workflow = AsyncMock(return_value=None)
+
+        with pytest.raises(RuntimeError, match="transient body crash"):
+            await character_create(
+                client1,
+                recorder,
+                profile_name="default",
+                profile_dir=tmp_path,
+                project_id=_PROJECT,
+                name="Aria",
+                face=CharacterImageRequest(prompt="face"),
+                body=CharacterImageRequest(prompt="body"),
+            )
+
+        body_path = tmp_path / "body.png"
+        body_path.write_bytes(b"png")
+        client2 = MagicMock()
+        client2.generate_character_image = AsyncMock(
+            return_value=("wf-body", "media-body", body_path)
+        )
+        client2.commit_workflow = AsyncMock(return_value=None)
+        client2.patch_entity = AsyncMock(return_value=None)
+
+        resumed = await character_create(
+            client2,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            face=CharacterImageRequest(prompt="face"),
+            body=CharacterImageRequest(prompt="body"),
+        )
+
+        assert resumed.warnings == ()
     finally:
         store.close()

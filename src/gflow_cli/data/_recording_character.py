@@ -113,6 +113,7 @@ class CharacterRecordingMixin(RecorderCore):
         workflow_ids: list[str],
         primary_media_ids: list[str],
         download_failed_slots: list[str] | None = None,
+        slot_paths: dict[str, str] | None = None,
     ) -> None:
         """Merge newly-recorded workflow/media ids into a STARTED row.
 
@@ -140,6 +141,8 @@ class CharacterRecordingMixin(RecorderCore):
         meta["primary_media_ids"] = primary_media_ids
         if download_failed_slots is not None:
             meta["download_failed_slots"] = download_failed_slots
+        if slot_paths is not None:
+            meta["slot_paths"] = slot_paths
         repo.set_operation_metadata(row_id, meta)
 
     def record_character_completed(
