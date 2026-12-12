@@ -293,19 +293,7 @@ def inspect_schema(path: Path) -> SchemaInspection:
     expected = {m.version: m.checksum for m in migrations}
     with DataStore.open_readonly(path) as store:
         user_version = int(store.conn.execute("PRAGMA user_version").fetchone()[0])
-        table_exists = store.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
-        ).fetchone()
-        applied = (
-            {
-                str(row["version"]): str(row["checksum"])
-                for row in store.conn.execute(
-                    "SELECT version, checksum FROM schema_migrations",
-                ).fetchall()
-            }
-            if table_exists is not None
-            else {}
-        )
+        applied = store.read_applied()
     latest_known = migrations[-1].version_number
     max_applied = max((int(version) for version in applied), default=0)
     return SchemaInspection(
@@ -415,38 +403,43 @@ class DataStore:
         if not migrations:
             raise DataMigrationError(detail="no SQL migrations packaged", route=_ROUTE_MIGRATE)
 
+        latest_known = migrations[-1].version_number
+        applied = self.read_applied()
+        current = max((int(version) for version in applied), default=0)
+        if current > latest_known:
+            raise DataMigrationError(
+                detail=f"database schema {current} is newer than installed schema {latest_known}",
+                route=_ROUTE_MIGRATE,
+            )
+
+        for migration in migrations:
+            if migration.version not in applied:
+                with self.transaction(immediate=True):
+                    # Another process may have applied it while we waited for the write lock.
+                    applied = self.read_applied()
+                    if migration.version not in applied:
+                        for statement in _iter_sql_statements(migration.sql):
+                            self.conn.execute(statement)
+                        self.conn.execute(
+                            "INSERT INTO schema_migrations"
+                            "(version, filename, checksum, applied_at) "
+                            "VALUES (?, ?, ?, ?)",
+                            (migration.version, migration.filename, migration.checksum, _utc_now()),
+                        )
+                        self.conn.execute(f"PRAGMA user_version = {migration.version_number}")
+                        continue
+            if applied[migration.version] != migration.checksum:
+                raise DataMigrationError(
+                    detail=f"migration {migration.version} checksum drift",
+                    route=_ROUTE_MIGRATE,
+                )
+
+    def read_applied(self) -> dict[str, str]:
+        """``{version: checksum}`` of the applied migrations; empty before the first one."""
         table_exists = self.conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
         ).fetchone()
-        latest_known = migrations[-1].version_number
-        applied: dict[str, str] = {}
-        if table_exists is not None:
-            rows = self.conn.execute("SELECT version, checksum FROM schema_migrations").fetchall()
-            current = max((int(str(row["version"])) for row in rows), default=0)
-            if current > latest_known:
-                raise DataMigrationError(
-                    detail=(
-                        f"database schema {current} is newer than installed schema {latest_known}"
-                    ),
-                    route=_ROUTE_MIGRATE,
-                )
-            applied = {str(row["version"]): str(row["checksum"]) for row in rows}
-
-        for migration in migrations:
-            existing = applied.get(migration.version)
-            if existing is not None:
-                if existing != migration.checksum:
-                    raise DataMigrationError(
-                        detail=f"migration {migration.version} checksum drift",
-                        route=_ROUTE_MIGRATE,
-                    )
-                continue
-            with self.transaction(immediate=True):
-                for statement in _iter_sql_statements(migration.sql):
-                    self.conn.execute(statement)
-                self.conn.execute(
-                    "INSERT INTO schema_migrations(version, filename, checksum, applied_at) "
-                    "VALUES (?, ?, ?, ?)",
-                    (migration.version, migration.filename, migration.checksum, _utc_now()),
-                )
-                self.conn.execute(f"PRAGMA user_version = {migration.version_number}")
+        if table_exists is None:
+            return {}
+        rows = self.conn.execute("SELECT version, checksum FROM schema_migrations").fetchall()
+        return {str(row["version"]): str(row["checksum"]) for row in rows}

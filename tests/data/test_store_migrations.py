@@ -236,3 +236,40 @@ def test_newer_schema_precedes_checksum_drift_on_migrated_db(tmp_path: Path) -> 
         conn.close()
     with pytest.raises(DataMigrationError, match="newer"):
         DataStore.open(db)
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["fresh", "upgrade"])
+def test_open_survives_another_opener_migrating_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool
+) -> None:
+    """A second process may migrate between the applied-versions read and the write lock."""
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+    from gflow_cli.data import store as store_module
+
+    db = tmp_path / "raced.db"
+    every = store_module._load_migrations()
+    if existing:
+        with monkeypatch.context() as patched:
+            patched.setattr(store_module, "_load_migrations", lambda: every[:-1])
+            DataStore.open(db).close()
+
+    real_transaction = DataStore.transaction
+    rival_ran = False
+
+    @contextmanager
+    def rival_first(self: DataStore, *, immediate: bool = False) -> Iterator[None]:
+        nonlocal rival_ran
+        if not rival_ran:
+            rival_ran = True
+            DataStore.open(db).close()
+        with real_transaction(self, immediate=immediate):
+            yield
+
+    monkeypatch.setattr(DataStore, "transaction", rival_first)
+    with DataStore.open(db) as store:
+        applied = store.conn.execute("SELECT version FROM schema_migrations").fetchall()
+
+    assert rival_ran
+    assert sorted(row["version"] for row in applied) == [m.version for m in every]
