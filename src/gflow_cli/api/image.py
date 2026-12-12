@@ -367,6 +367,11 @@ class ImageResolution(StrEnum):
     def from_cli(cls, cli: str | None) -> ImageResolution | None:
         if cli is None:
             return None
+        if not isinstance(cli, str):
+            # A queued payload is JSON: `2` or `["2k"]` must be a schema error, not an
+            # AttributeError that rolls the claim back and blocks the queue.
+            msg = f"image resolution must be a string, got {type(cli).__name__}"
+            raise TypeError(msg)
         key = cli.strip().lower()
         try:
             return cls(key)
@@ -375,12 +380,13 @@ class ImageResolution(StrEnum):
             raise ValueError(msg) from None
 
 
-#: The only image model whose settings pane offers the resolution radio (measured 2026-12-12:
-#: nano2 and nano2-lite render none; nano-pro was not inventoried and is refused with them).
+#: The only image model gflow supports the resolution flag for: Nano Banana 3's pane renders the
+#: radio (measured 2026-12-12); nano2 and nano2-lite panes showed none; nano-pro was not inspected.
 RESOLUTION_MODELS = frozenset({Model.BELUGA_THINKING_MED})
 RESOLUTION_MODEL_REFUSAL = (
-    "--resolution (1k or 2k) is offered by Nano Banana 3 only (--model nano3); "
-    "other models' settings panes render no resolution control"
+    "--resolution (1k or 2k) is supported with Nano Banana 3 only (--model nano3): its "
+    "settings pane showed the control, and the nano2 and nano2-lite panes did not (nano-pro "
+    "was not inspected)"
 )
 
 

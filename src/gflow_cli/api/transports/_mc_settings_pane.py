@@ -76,6 +76,7 @@ MENU_ITEM_RADIO = "[role='menuitemradio']"
 RESOLUTION_TOKEN = re.compile(r"\d+k", re.IGNORECASE)
 #: Seconds the clicked resolution radio gets to report ``aria-checked``.
 RESOLUTION_READBACK_S = 3.0
+RESOLUTION_CLICK_MS = 4000
 
 
 def aspect_token_pattern(token: str) -> re.Pattern[str]:
@@ -293,7 +294,7 @@ class SettingsPaneMixin(EditorGateMixin):
         if not found:
             raise ConfigurationError(
                 detail=(
-                    "the migrated Flow host renders no image resolution control for this "
+                    "the migrated Flow host showed no image resolution control for this "
                     f"account and model ({await groups.count()} option groups shown)"
                 ),
                 remediation_hint=(
@@ -318,6 +319,13 @@ class SettingsPaneMixin(EditorGateMixin):
         """Click the ``1k``/``2k`` radio by its token, then read ``aria-checked`` back."""
         group, labels = await self._find_resolution_group(pane)
         wanted = [i for i, lbl in enumerate(labels) if lbl.lower() == resolution.value]
+        if len(wanted) > 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {len(wanted)} ambiguous radios match image resolution "
+                    f"{resolution.value!r} (offered: {', '.join(labels)}) (host=migrated)"
+                ),
+            )
         if not wanted:
             raise ConfigurationError(
                 detail=(
@@ -330,12 +338,14 @@ class SettingsPaneMixin(EditorGateMixin):
             )
         radios = group.locator(RADIO)
         idx = wanted[0]
-        if await radios.nth(idx).get_attribute("aria-checked") == "true":
+        if await self._resolution_checked(radios.nth(idx)):
             log.info("migrated.image_resolution_already_selected", resolution=resolution.value)
             return
-        await radios.nth(idx).click(timeout=4000)
+        await self._click(
+            page, radios.nth(idx), named="image resolution option", timeout=RESOLUTION_CLICK_MS
+        )
         deadline = time.monotonic() + RESOLUTION_READBACK_S
-        while await radios.nth(idx).get_attribute("aria-checked") != "true":
+        while not await self._resolution_checked(radios.nth(idx)):
             if time.monotonic() >= deadline:
                 raise UiSelectorDriftError(
                     detail=(
@@ -345,6 +355,18 @@ class SettingsPaneMixin(EditorGateMixin):
                 )
             await asyncio.sleep(0.1)
         log.info("migrated.image_resolution_selected", resolution=resolution.value)
+
+    @staticmethod
+    async def _resolution_checked(radio: Any) -> bool:
+        """``aria-checked`` of one radio; a radio that went away reads as not checked.
+
+        Bounded by 500 ms, not Playwright's 30 s default, so a detached radio still ends
+        at the caller's read-back deadline.
+        """
+        try:
+            return await radio.get_attribute("aria-checked", timeout=500) == "true"
+        except PlaywrightTimeoutError:
+            return False
 
     async def _find_thinking_level_group(self, pane: Any) -> Any:
         """Locate the unique locale-invariant thinking-level radiogroup in the image pane."""

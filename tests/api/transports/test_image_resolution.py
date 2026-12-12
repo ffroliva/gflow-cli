@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -74,8 +77,10 @@ def test_request_refuses_resolution_for_models_without_the_control() -> None:
     )
     assert ok.resolution is ImageResolution.ONE_K
     for model in (Model.NARWHAL, Model.HARBOR_SEAL, Model.GEM_PIX_2):
-        with pytest.raises(ValueError, match="Nano Banana 3"):
+        with pytest.raises(ValueError, match="Nano Banana 3") as exc:
             GenerateImageRequest(prompt="x", model=model, resolution=ImageResolution.TWO_K)
+        # says what was observed, not that other models "have no control"
+        assert "nano-pro was not inspected" in str(exc.value)
 
 
 def test_direct_http_declines_an_explicit_resolution() -> None:
@@ -99,7 +104,41 @@ def test_labs_arm_and_agent_only_composer_refuse_a_resolution() -> None:
     with pytest.raises(ConfigurationError, match="--resolution") as exc:
         _resolve_labs_ui_mode(req)
     assert exc.value.charged == "no"
+    assert "no resolution control" not in str(exc.value.detail)
     assert aoc.unported_image(req) == "an explicit image resolution"
+
+
+@pytest.mark.parametrize("bad", [2, True, ["2k"], {"v": "2k"}])
+def test_worker_codec_rejects_a_non_string_resolution_as_a_schema_error(bad: Any) -> None:
+    from gflow_cli.errors import QueueSchemaError
+    from gflow_cli.worker.codec import decode_payload
+
+    with pytest.raises(QueueSchemaError):
+        decode_payload(
+            "t2i", {"schema_version": 1, "prompt": "x", "model": "nano3", "resolution": bad}
+        )
+
+
+def test_a_malformed_resolution_row_is_failed_and_the_next_row_is_claimed(tmp_path: Path) -> None:
+    from gflow_cli.data.store import DataStore
+    from gflow_cli.worker.queue import QueueRepository
+
+    with DataStore.open(tmp_path / "q.db") as store:
+        store.conn.execute(
+            "INSERT INTO profiles(name, profile_dir, first_seen_at) "
+            "VALUES ('p', '/p', '2026-12-12T00:00:00Z')"
+        )
+        repo = QueueRepository(store)
+        base = {"schema_version": 1, "prompt": "x", "model": "nano3"}
+        repo.enqueue_task("bad", "p", "t2i", {**base, "resolution": 2})
+        repo.enqueue_task("good", "p", "t2i", {**base, "resolution": "1k"})
+        assert repo.claim_next_pending("p", claimant="w") is None
+        failed = repo.get_task("bad")
+        assert failed is not None
+        assert failed.status == "failed"
+        claimed = repo.claim_next_pending("p", claimant="w")
+        assert claimed is not None
+        assert claimed.task_id == "good"
 
 
 def test_worker_codec_decodes_resolution() -> None:
@@ -176,6 +215,60 @@ async def test_icon_groups_and_duplicates_are_not_a_unique_anchor(page: Page) ->
 
 
 @pytest.mark.asyncio
+async def test_two_radios_matching_the_token_are_ambiguous_and_never_clicked(page: Page) -> None:
+    await page.set_content(_pane_html(_group(["1k", "1K"], checked=1)))
+    pane = page.locator(".cdk-overlay-pane").first
+    with pytest.raises(UiSelectorDriftError, match="ambiguous"):
+        await SettingsPaneMixin()._select_image_resolution(page, pane, ImageResolution.ONE_K)  # pyright: ignore[reportPrivateUsage]
+    assert not await page.evaluate("() => window.__clicks || 0")
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_radio_is_a_typed_pre_submit_error_not_a_raw_timeout(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.transports import _mc_settings_pane as pane_mod
+
+    monkeypatch.setattr(pane_mod, "RESOLUTION_CLICK_MS", 300)
+    html = _pane_html(_group(["1k", "2k"], checked=1)).replace(
+        "</body>",
+        '<div style="position:fixed;inset:0;z-index:9"></div></body>',
+    )
+    await page.set_content(html)
+    pane = page.locator(".cdk-overlay-pane").first
+    with pytest.raises(UiSelectorDriftError, match="image resolution option"):
+        await SettingsPaneMixin()._select_image_resolution(page, pane, ImageResolution.ONE_K)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+async def test_a_radio_that_detaches_after_the_click_fails_inside_the_deadline(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.transports import _mc_settings_pane as pane_mod
+
+    monkeypatch.setattr(pane_mod, "RESOLUTION_READBACK_S", 0.5)
+    html = (
+        _pane_html(_group(["1k", "2k"], checked=1))
+        .replace(
+            "</body>",
+            "<script>document.querySelectorAll('mat-button-toggle-group').forEach(g =>"
+            " g.querySelectorAll('button').forEach(b => b.addEventListener('click', () =>"
+            " setTimeout(() => g.remove(), 0))));</script></body>",
+        )
+        .replace(
+            '<mat-button-toggle-group role="radiogroup">',
+            '<mat-button-toggle-group role="radiogroup" data-dead>',
+        )
+    )
+    await page.set_content(html)
+    pane = page.locator(".cdk-overlay-pane").first
+    started = time.monotonic()
+    with pytest.raises(UiSelectorDriftError, match="did not become aria-checked"):
+        await SettingsPaneMixin()._select_image_resolution(page, pane, ImageResolution.ONE_K)  # pyright: ignore[reportPrivateUsage]
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.asyncio
 async def test_a_click_that_does_not_register_is_exit_23(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,48 +342,62 @@ def test_cli_i2i_refuses_a_resolution_with_another_model(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
-async def test_mcp_generate_image_validates_and_queues_resolution() -> None:
+@pytest.mark.parametrize("wait", [True, False])
+async def test_mcp_resolution_survives_the_queue_in_both_wait_modes(
+    wait: bool, tmp_path: Path
+) -> None:
+    """The payload the explicit call really queued decodes to the request; omission is separate."""
+    from gflow_cli.data.store import DataStore
+    from gflow_cli.mcp import tools as mcp_tools
+    from gflow_cli.worker import codec
+
+    settings = SimpleNamespace(
+        resolved_db_path=lambda: tmp_path / "q.db",
+        profile_subdir=lambda name: tmp_path / name,
+    )
+
+    async def call(**kw: Any) -> dict[str, Any]:
+        with (
+            patch.object(mcp_tools._rate_limiter, "acquire", AsyncMock(return_value=True)),
+            patch.object(mcp_tools, "_resolve_and_validate_profile", return_value="default"),
+            patch.object(mcp_tools, "default_project", return_value=None),
+            patch.object(mcp_tools, "get_settings", return_value=settings),
+            patch.object(mcp_tools, "_execute_claimed", AsyncMock()),
+            patch.object(mcp_tools, "task_payload", return_value={"status": "completed"}),
+            patch.object(mcp_tools, "detach"),
+            patch.object(mcp_tools, "_run_detached", MagicMock()),
+        ):
+            return await mcp_tools.gflow_generate_image(prompt="x", model="nano3", wait=wait, **kw)
+
+    def queued() -> list[tuple[str, dict[str, Any]]]:
+        with DataStore.open(tmp_path / "q.db") as store:
+            rows = store.conn.execute(
+                "SELECT task_type, payload_json FROM generation_queue ORDER BY created_at"
+            ).fetchall()
+        return [(r["task_type"], json.loads(r["payload_json"])) for r in rows]
+
+    await call(resolution="2K")
+    await call()
+    explicit, omitted = queued()
+    assert explicit[1]["resolution"] == "2k"
+    assert codec.decode_payload(*explicit).request.resolution is ImageResolution.TWO_K  # type: ignore[union-attr]
+    assert "resolution" not in omitted[1]
+    assert codec.decode_payload(*omitted).request.resolution is None  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
+async def test_mcp_generate_image_rejects_a_bad_resolution_before_queueing() -> None:
     from gflow_cli.mcp import tools as mcp_tools
     from gflow_cli.mcp.server import server as mcp_server
 
     schema = mcp_server._tool_manager._tools["gflow_generate_image"].parameters  # noqa: SLF001
     assert "resolution" in schema["properties"]
-
     bad = await mcp_tools.gflow_generate_image(prompt="x", model="nano3", resolution="4k")
     assert bad["status"] == "error"
     assert bad["error"]["title"] == "Invalid resolution"
     wrong = await mcp_tools.gflow_generate_image(prompt="x", model="nano2", resolution="1k")
     assert wrong["status"] == "error"
     assert "Nano Banana 3" in json.dumps(wrong)
-
-    captured: dict[str, object] = {}
-
-    async def fake_run(
-        *, profile: str, task_type: str, payload: dict[str, object], wait: bool
-    ) -> dict[str, object]:
-        captured["payload"] = dict(payload)
-        return {"status": "completed", "files": []}
-
-    with (
-        patch.object(mcp_tools._rate_limiter, "acquire", AsyncMock(return_value=True)),
-        patch.object(mcp_tools, "_resolve_and_validate_profile", return_value="default"),
-        patch.object(mcp_tools, "default_project", return_value=None),
-        patch.object(mcp_tools, "_run_generation_task", side_effect=fake_run),
-    ):
-        ok = await mcp_tools.gflow_generate_image(prompt="x", model="nano3", resolution="2K")
-        await mcp_tools.gflow_generate_image(prompt="x", model="nano3")
-    assert ok["status"] == "completed"
-    assert captured["payload"] == {  # the omitted call carries no key at all
-        k: v
-        for k, v in captured["payload"].items()
-        if k != "resolution"  # type: ignore[union-attr]
-    }
-    assert (
-        build_image_request(
-            {"prompt": "x", "model": "nano3", "aspect": "1:1", "resolution": "2k"}
-        ).resolution
-        is ImageResolution.TWO_K
-    )
 
 
 def test_mcp_option_validator_leaves_an_unknown_model_to_its_own_error() -> None:
