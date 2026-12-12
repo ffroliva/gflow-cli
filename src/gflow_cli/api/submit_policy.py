@@ -208,11 +208,14 @@ def launch_visibility(setting: VisibilitySetting) -> BrowserVisibility:
     return BrowserVisibility.HEADLESS
 
 
-def has_generation_record(body: str) -> bool:
-    """Determine whether the response envelope contains any generation record."""
+def has_generation_record(body: str, rpcid: str | None = None) -> bool:
+    """Determine whether the response envelope contains any generation record.
+
+    When ``rpcid`` is given, only frames matching that rpcid are inspected.
+    """
     frames = parse_frames(body)
     for frame_rpcid, payload in frames:
-        if payload is None:
+        if payload is None or (rpcid is not None and frame_rpcid != rpcid):
             continue
         if find_record(payload) is not None:
             return True

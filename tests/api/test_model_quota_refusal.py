@@ -27,7 +27,10 @@ from gflow_cli.errors import (
     is_retryable,
 )
 from gflow_cli.mcp.tools import _gflow_error_dict
-from tests.api.test_submit_policy import _envelope_with_error_and_record  # pyright: ignore[reportPrivateUsage]
+from tests.api.test_submit_policy import (  # pyright: ignore[reportPrivateUsage]
+    _envelope_with_error_and_record,
+    _video_record,
+)
 from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
     _SPEC,
     _TOKENS,
@@ -178,6 +181,28 @@ def test_the_ui_reader_does_not_drop_a_record_sent_beside_the_quota_frame() -> N
     assert _submit_refusal(body, ("ogiZ0b",)) is None
 
 
+def test_a_record_for_another_rpc_does_not_suppress_the_submit_quota_refusal() -> None:
+    refused = json.loads(_reply("ogiZ0b", UPGRADEABLE).split("\n", 1)[1])[0]
+    other_record = [
+        "wrb.fr",
+        "jwpduf",
+        json.dumps([None, 881, [[_video_record()]]]),
+        None,
+        None,
+        None,
+        "generic",
+    ]
+    body = f")]}}'\n{json.dumps([refused, other_record])}\n"
+
+    err = _submit_refusal(body, ("ogiZ0b",))
+
+    assert isinstance(err, ModelQuotaReachedError)
+    assert (err.charged, err.next_action, err.route) == ("no", "wait", "batchexecute:ogiZ0b")
+    assert (
+        _submit_refusal(_envelope_with_error_and_record("ogiZ0b", UPGRADEABLE), ("ogiZ0b",)) is None
+    )
+
+
 def test_the_ui_image_reader_returns_the_image_sent_beside_the_quota_frame() -> None:
     refused = json.loads(_reply("ogiZ0b", UPGRADEABLE).split("\n", 1)[1])[0]
     made = ["wrb.fr", "ogiZ0b", json.dumps(image_payload()), None, None, None, "generic"]
@@ -202,6 +227,34 @@ def test_a_status_reply_with_an_image_beside_the_quota_frame_is_possibly_billed(
         )
 
     assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
+
+
+@pytest.mark.parametrize(
+    ("payload_rpcid", "payload"),
+    [("Z9cAtf", FIXTURE["z9_submitted"]), ("iFxMud", FIXTURE["ifx_running"])],
+    ids=["accepted-z9", "running-ifx"],
+)
+def test_a_status_reply_with_an_unfinished_payload_beside_quota_is_possibly_billed(
+    payload_rpcid: str, payload: object
+) -> None:
+    refused = json.loads(_reply("Z9cAtf", UPGRADEABLE).split("\n", 1)[1])[0]
+    accepted = ["wrb.fr", payload_rpcid, json.dumps(payload), None, None, None, "generic"]
+
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        status_reply_images(
+            f")]}}'\n{json.dumps([refused, accepted])}\n", GenerateImageRequest(prompt="a blue cup")
+        )
+
+    assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
+
+
+def test_a_quota_refusal_alone_on_z9catf_stays_uncharged() -> None:
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        status_reply_images(
+            _reply("Z9cAtf", UPGRADEABLE), GenerateImageRequest(prompt="a blue cup")
+        )
+
+    assert (raised.value.charged, raised.value.resolved_next_action()) == ("no", "wait")
 
 
 @pytest.mark.parametrize("rpcid", ["Z9cAtf", "iFxMud"])

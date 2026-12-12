@@ -976,7 +976,7 @@ def _submit_refusal(
         quota = model_quota_reason(err.reasons)
         # #1999: only a submit record can suppress quota; status refusals always apply.
         if quota is not None and (
-            not generation_record_exempts_quota or not has_generation_record(text)
+            not generation_record_exempts_quota or not has_generation_record(text, err.rpcid)
         ):
             return ModelQuotaReachedError(
                 detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route

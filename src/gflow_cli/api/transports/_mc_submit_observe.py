@@ -563,24 +563,28 @@ def _status_frame_images(
 def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
-    A refusal stands even beside a finished image (the reply does not say whose it is until the
+    A refusal stands even beside a status payload (the reply does not say whose it is until the
     run is settled): the error then reads as possibly billed, so the user checks the project.
 
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
     """
+    frames = [
+        (rpcid, payload)
+        for rpcid, payload in parse_frames(text)
+        if rpcid in _STATUS_IMAGE_RPCS and payload is not None
+    ]
     records = [
         _StatusRecord(rpcid, image, project)
-        for rpcid, payload in parse_frames(text)
-        if rpcid in _STATUS_IMAGE_RPCS
+        for rpcid, payload in frames
         for image, project in _status_frame_images(payload, request)
     ]
     for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
         refusal = _submit_refusal(text, (rpcid,), generation_record_exempts_quota=False)
         if refusal is None:
             continue
-        # An iFxMud refusal follows an accepted Z9cAtf submit; a finished image was made.
-        if rpcid == IMAGE_STATUS_RPC or records:
+        # An iFxMud refusal follows an accepted Z9cAtf submit; any status payload counts.
+        if rpcid == IMAGE_STATUS_RPC or frames:
             mark_possibly_billed(refusal)
         raise refusal
     return records
