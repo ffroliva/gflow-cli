@@ -2799,7 +2799,8 @@ to schedule or re-run after a partial failure.
 ## `gflow data usage`
 
 Count the images gflow generated against Flow's daily image limits, with the estimated reset
-(#2000). Read-only, from the local catalog: no browser, no network, no credits.
+(#2000). Read-only, from the local catalog: no browser, no request to Flow, no credits. The CLI's usual
+update check and telemetry upload still apply, as for every command.
 
 ```bash
 gflow data usage [--profile NAME] [--json]
