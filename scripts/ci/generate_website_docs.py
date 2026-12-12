@@ -120,6 +120,16 @@ DESCRIPTIONS: dict[str, str] = {
         "How gflow-cli signs in to Google Flow: one browser login, a reusable profile, headless "
         "renewal, several accounts, and how to revoke a saved session."
     ),
+    "IMAGE_TO_VIDEO.md": (
+        "Turn an image into a video with Google Flow from the command line or an AI assistant: "
+        "gflow video i2v, start and end frames, models and credits."
+    ),
+    "QUICKSTART_ZH.md": (
+        "gflow-cli 中文快速上手：安装并登录后，用命令行或 AI 助手（MCP）"
+        "调用 Google Flow 生成 Veo 视频和 Nano Banana 图片。包含安装步骤、"
+        "文生图与图生视频示例、Claude Desktop 和 Cursor 的接入方法，"
+        "以及账号与地区要求。"
+    ),
     "BROWSER_MODES.md": (
         "When gflow-cli opens a browser: headless to mint reCAPTCHA tokens or drive measured Flow "
         "surfaces, a visible window for the rest, and the mode of each command."

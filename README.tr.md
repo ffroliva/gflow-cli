@@ -2,7 +2,7 @@
 
 # gflow (gflow-cli): Google Flow (Veo 3.1, Omni, Nano Banana) için MCP sunucusu ve CLI
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **Türkçe** | [Português (Brasil)](README.pt-BR.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | **Türkçe** | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md)
 
 > **gflow (`gflow-cli`), [Google Flow](https://labs.google/fx/tools/flow) platformunu otomatikleştiren açık kaynaklı bir MCP sunucusu ve komut satırı aracıdır.** Claude Code, Claude Desktop, Cursor, Codex, VS Code veya terminalinizden kendi Google hesabınızın Flow kredilerini kullanarak Veo 3.1 ve Omni videoları ile Nano Banana ve Imagen görselleri üretir. `gflow`'u Google Flow CLI veya Veo MCP sunucusu olarak kullanabilirsiniz. PyPI üzerinden `uv tool install gflow-cli` ile kurun (MIT, macOS, Windows ve Linux).
 
