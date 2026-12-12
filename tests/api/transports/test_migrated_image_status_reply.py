@@ -175,6 +175,27 @@ def test_a_running_record_listed_first_does_not_lend_its_ids_to_a_finished_one()
     assert [(i.media_name, i.workflow_id) for i in images] == [(MEDIA, WORKFLOW)]
 
 
+def test_flat_records_in_a_status_head_keep_their_own_ids_and_dimensions() -> None:
+    flat1 = [WORKFLOW, PROJECT, MEDIA, None, ASB + "1", [1024, 1024]]
+    flat2 = [OTHER, PROJECT, SECOND, None, ASB + "2", [768, 768]]
+
+    images = status_reply_images(_frame("iFxMud", [[flat1, flat2], 874]), _request(count=2))
+
+    assert [(i.workflow_id, i.media_name, i.fife_url, i.dimensions) for i in images] == [
+        (WORKFLOW, MEDIA, ASB + "1=s0", (1024, 1024)),
+        (OTHER, SECOND, ASB + "2=s0", (768, 768)),
+    ]
+
+
+def test_flat_running_record_does_not_lend_its_ids_to_a_finished_record() -> None:
+    flat1 = [OTHER, PROJECT, SECOND, None, None, [1024, 1024]]
+    flat2 = [WORKFLOW, PROJECT, MEDIA, None, ASB + "2", [768, 768]]
+
+    images = status_reply_images(_frame("iFxMud", [[flat1, flat2], 874]), _request(count=2))
+
+    assert [(i.workflow_id, i.media_name) for i in images] == [(WORKFLOW, MEDIA)]
+
+
 def test_a_url_without_its_ids_is_not_an_image_and_its_token_is_never_an_id() -> None:
     """The /asb/ token is the capability to fetch the image: it must not become an id."""
     assert status_reply_images(_frame("iFxMud", [[ASB, [1024, 1024]]]), _request()) == []

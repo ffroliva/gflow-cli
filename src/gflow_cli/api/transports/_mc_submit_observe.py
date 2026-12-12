@@ -417,23 +417,14 @@ _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 _UUID_RE = re.compile(_UUID)
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
-_TRIPLE_LEN = 3
 
 
 def _uuid_triple(items: Sequence[object]) -> tuple[str, str, str] | None:
-    if len(items) < _TRIPLE_LEN:
-        return None
-    first, second, third = items[0], items[1], items[2]
-    if (
-        isinstance(first, str)
-        and isinstance(second, str)
-        and isinstance(third, str)
-        and _UUID_RE.fullmatch(first)
-        and _UUID_RE.fullmatch(second)
-        and _UUID_RE.fullmatch(third)
+    if len(items) < 3 or not all(
+        isinstance(item, str) and _UUID_RE.fullmatch(item) for item in items[:3]
     ):
-        return (first, second, third)
-    return None
+        return None
+    return (cast(str, items[0]), cast(str, items[1]), cast(str, items[2]))
 
 
 def _record_triple(node: Sequence[object]) -> tuple[str, str, str] | None:
@@ -441,7 +432,7 @@ def _record_triple(node: Sequence[object]) -> tuple[str, str, str] | None:
     if not node:
         return None
     head = node[0]
-    if isinstance(head, list):
+    if isinstance(head, list) and len(cast("list[object]", head)) == 3:
         return _uuid_triple(cast("list[object]", head))
     return _uuid_triple(node)
 
