@@ -467,6 +467,7 @@ async def _download_menu(
 ) -> list[tuple[str, bool]]:
     """``(label, disabled)`` for every item of a clip's download menu. Opens and reads only."""
     from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.transports import migrated_upscale
     from gflow_cli.api.transports.migrated_video_upscale import (
         _MENU_ITEM,  # pyright: ignore[reportPrivateUsage]
@@ -475,7 +476,10 @@ async def _download_menu(
 
     home = Path(env["GFLOW_CLI_HOME"]) if env.get("GFLOW_CLI_HOME") else paths.default_home()
     profile_dir = paths.profile_subdir(home, env["GFLOW_CLI_PROFILE"])
-    async with FlowApiClient(profile_dir=profile_dir) as client:
+    # Headless needs no display, and the product drives this menu headless (#1554).
+    async with FlowApiClient(
+        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
+    ) as client:
         page = await client._checkout_page()  # noqa: SLF001 - e2e reads the live page
         try:
             await _open_download_menu(page, project_id=project_id, media_id=media_id)
