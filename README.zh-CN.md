@@ -14,8 +14,8 @@
 [![Status: beta](https://img.shields.io/badge/status-beta-blue.svg)](docs/PROJECT_STATUS.md)
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a>
+  <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva/gflow-cli on Trendshift" width="250" height="55"/></a>
+  <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva/gflow-cli daily Trendshift rank, Python" width="250" height="55"/></a>
 </p>
 
 **存在的目的：自动化。** gflow-cli 让 Agent、自动化框架和脚本在用户自己的 Google Flow 账号上生成图片和视频，结果可预期，并沿着正确、可追溯的路径花费用户付费购买的积分。对这些用户而言，Flow 的网页界面只是干扰。浏览器只在绝对必要时使用，即生成每个请求所需的 reCAPTCHA 令牌，并且默认以无头（headless）模式运行；已测量的请求形态随后通过直接 HTTP 发送给 Flow。哪些命令使用浏览器、以何种方式使用，按命令列在 [BROWSER_MODES](docs/BROWSER_MODES.md) 中。其余限制见[架构与当前限制](#架构与当前限制)。
