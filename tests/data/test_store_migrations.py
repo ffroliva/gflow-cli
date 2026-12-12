@@ -337,3 +337,32 @@ def test_applied_versions_are_reread_while_holding_the_write_lock(
     DataStore.open(db).close()
 
     assert rival_blocked and all(rival_blocked)
+
+
+def test_open_compares_the_checksum_of_a_migration_a_rival_applied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.data import store as store_module
+
+    db = tmp_path / "drifted_rival.db"
+    newest = store_module._load_migrations()[-1].version
+
+    def drifting_rival() -> None:
+        DataStore.open(db).close()
+        conn = sqlite3.connect(db)
+        try:
+            conn.execute("UPDATE schema_migrations SET checksum='bad' WHERE version=?", (newest,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    with monkeypatch.context() as patched:
+        every = store_module._load_migrations()
+        patched.setattr(store_module, "_load_migrations", lambda: every[:-1])
+        DataStore.open(db).close()
+
+    rival_ran = _run_before_first_write_lock(monkeypatch, drifting_rival)
+    with pytest.raises(DataMigrationError, match="checksum drift"):
+        DataStore.open(db)
+
+    assert rival_ran

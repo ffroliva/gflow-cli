@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process (an MCP server next to a CLI run, or parallel runs after an upgrade) migrated the
   database first, the other failed with `duplicate column name` or `table ... already exists`.
   `DataStore.apply_migrations()` now reads the applied versions again under the write lock.
-  Several processes creating a new database at the same instant can still report
+  Two or more processes creating a new database at the same instant can still report
   `database is locked`, from the switch to WAL journal mode.
 
 ### Added
