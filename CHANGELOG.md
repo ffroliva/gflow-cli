@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   billed.** The raised error reads `charged: "maybe"`, and where it would have said to retry it
   says `next_action: "reconcile"`
   ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)).
+- **A `movie run` scene that failed with an untyped error before anything was sent is recorded as
+  failed, not `submitting`** (#1968), so a resume generates it.
 
 - **The README, documentation site and package description name the project `gflow (gflow-cli)`,
   and the READMEs show the Trendshift repository badge.** The package, command and import names

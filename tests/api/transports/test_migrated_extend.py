@@ -2297,6 +2297,47 @@ async def test_every_expectation_field_reaches_both_submit_checks(
     )
 
 
+@pytest.mark.parametrize("stray", [None, "composing", "at_gate", "after_click"])
+async def test_a_stray_generation_submit_overrules_extends_no_1968(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, stray: str | None
+) -> None:
+    """Extend aborts an early extend submit; another generation submit is only watched."""
+    from gflow_cli.errors import FlowAppError
+
+    def leave(page: Any) -> None:
+        for fn in list(page.listeners.get("request", [])):
+            fn(_Request("ogiZ0b", ""))
+
+    async def prepare(_composer: Any, page: Any, **_kw: Any) -> tuple[Any, ...]:
+        if stray == "composing":
+            leave(page)
+        return UPLOADED_MEDIA, UPLOADED_WF, (), None
+
+    async def observe(_composer: Any, page: Any, *, before_click: Any = None, **_kw: Any) -> Any:
+        if stray == "at_gate":
+            leave(page)
+        if before_click is not None:
+            before_click()
+        if stray == "after_click":  # gflow's own submit: the watch has stopped listening
+            leave(page)
+        raise FlowAppError("the submit button went away", charged="no")
+
+    monkeypatch.setattr(mx, "_prepare_clip_extend", prepare)
+    monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
+
+    with pytest.raises(FlowAppError) as info:
+        await mx.run_extend(
+            _Page(_zzl0ze()),  # type: ignore[arg-type]
+            project_id=PID,
+            media_id=MEDIA,
+            prompt="keep going",
+            aspect="16:9",
+            poll_timeout_s=30.0,
+        )
+
+    assert info.value.charged == ("maybe" if stray in ("composing", "at_gate") else "no")
+
+
 def test_extend_expectation_is_frozen() -> None:
     from dataclasses import FrozenInstanceError
 

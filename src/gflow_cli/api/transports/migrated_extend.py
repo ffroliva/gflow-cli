@@ -41,6 +41,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api._flow_workspace import validate_image_file, validate_video_file
 from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.dto import GenerationCheckpoint
+from gflow_cli.api.submit_policy import overruled_by_stray_submit
 from gflow_cli.api.transports._common import raise_if_known_landing
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,  # pyright: ignore[reportPrivateUsage]
@@ -1297,15 +1298,18 @@ async def run_extend(  # noqa: PLR0913
     await page.route(_is_batchexecute, guard)
     try:
         try:
-            record = await composer.submit_and_observe(
-                page,
-                poll_timeout_s=poll_timeout_s,
-                on_started=started,
-                project_id=project_id,
-                submit_rpcs=(EXTEND_SUBMIT_RPC,),
-                submit_selector=EXTEND_SUBMIT,
-                request_check=check,
-            )
+            # Only an extend submit was held above; another stray still overrules a `no`.
+            with watch, overruled_by_stray_submit(watch.seen):
+                record = await composer.submit_and_observe(
+                    page,
+                    poll_timeout_s=poll_timeout_s,
+                    on_started=started,
+                    project_id=project_id,
+                    submit_rpcs=(EXTEND_SUBMIT_RPC,),
+                    submit_selector=EXTEND_SUBMIT,
+                    request_check=check,
+                    before_click=watch.close,
+                )
         finally:
             try:
                 await page.unroute(_is_batchexecute, guard)

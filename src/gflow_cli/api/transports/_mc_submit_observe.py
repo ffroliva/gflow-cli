@@ -218,10 +218,16 @@ def _is_image_submit(url: str) -> bool:
 
 
 @contextlib.contextmanager
-def _closed_after_click(page: Page) -> Generator[asyncio.Future[None]]:
+def _closed_after_click(
+    page: Page, before_click: Callable[[], None] | None = None
+) -> Generator[asyncio.Future[None]]:
     """Report a closed page inside as :func:`_page_closed`; any other failure travels
     unchanged. Yields a future set by the page's ``close`` event: a click that lands
-    before the page closes raises nothing, and the reply wait would sit out its budget."""
+    before the page closes raises nothing, and the reply wait would sit out its budget.
+
+    ``before_click`` runs on entry, the last step before gflow's own submit click."""
+    if before_click is not None:
+        before_click()
     closed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
     def on_close(*_: Any) -> None:
@@ -781,6 +787,7 @@ class SubmitObserveMixin(MentionMixin):
         adopt_ids: tuple[str, ...] = (),
         adopt_prompt: str | None = None,
         expect_prompt: str | None = None,
+        before_click: Callable[[], None] | None = None,
     ) -> GenerationRecord:
         """Click submit, then read the page's own submit / ``jwpduf`` / ``as29s``
         replies until the record is terminal. Fires ``on_started`` as soon as the
@@ -1121,7 +1128,7 @@ class SubmitObserveMixin(MentionMixin):
             # The credit-spending click: a bare timeout here leaves "did it submit?"
             # unanswerable, which is the worst place in this driver to lose attribution.
             # #1761: from here on, Flow may have accepted the submit.
-            with _closed_after_click(page) as closed:
+            with _closed_after_click(page, before_click) as closed:
                 await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 log.info("migrated.submit_clicked")
                 budget = min(SUBMIT_REPLY_BUDGET_S, poll_timeout_s)
@@ -1381,6 +1388,7 @@ class SubmitObserveMixin(MentionMixin):
         *,
         reference_ids: tuple[str, ...] = (),
         entity_ids: tuple[str, ...] = (),
+        before_click: Callable[[], None] | None = None,
     ) -> list[GeneratedImage]:
         """Submit Image mode and decode the completed ``ogiZ0b`` reply.
 
@@ -1493,7 +1501,7 @@ class SubmitObserveMixin(MentionMixin):
                 page, submit, disabled="migrated host: image submit stayed disabled (host=migrated)"
             )
             # #1761: from here on, Flow may have accepted the submit.
-            with _closed_after_click(page) as closed:
+            with _closed_after_click(page, before_click) as closed:
                 await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 await _wait_for_outcome(
                     {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S

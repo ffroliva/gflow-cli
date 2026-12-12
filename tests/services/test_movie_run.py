@@ -957,3 +957,22 @@ async def test_a_billed_scene_then_an_untyped_presubmit_error_is_not_uncharged_1
 
     assert info.value is second
     assert is_marked_uncharged(info.value) is False
+
+
+async def test_an_untyped_presubmit_error_after_the_checkpoint_frees_the_scene_1968(
+    tmp_path: Path,
+) -> None:
+    """A proven-unsent scene must not stay ``submitting``: a resume would never send it."""
+    from gflow_cli.errors import nothing_submitted
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("the gate timed out")
+    except RuntimeError as exc:
+        unsent = exc
+    state = MovieState(title="T", project="p")
+
+    with pytest.raises(RuntimeError, match="the gate timed out"):
+        await _run(tmp_path, _manifest("s1"), state, _Client([("unanswered", unsent)]))
+
+    assert state.scenes["s1"].status == "failed"

@@ -632,7 +632,7 @@ def _handle_scene_failure(
     scene_media_ids = getattr(exc, "completed_media_ids", [])
     billed_quote = getattr(exc, "quoted_credits", None)
     # This submit's own outcome, read before the run-wide marking below rewrites it.
-    scene_charged = getattr(exc, "charged", "maybe")
+    scene_charged = "no" if is_marked_uncharged(exc) else getattr(exc, "charged", "maybe")
     prior_work_billed = bool(set(run_media_ids or []) - set(scene_media_ids)) or (
         bool(scene_media_ids) and not isinstance(exc, CreditCapExceededError)
     )

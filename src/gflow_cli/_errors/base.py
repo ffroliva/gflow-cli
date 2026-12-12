@@ -194,8 +194,9 @@ _UNCHARGED_ATTR = "_gflow_uncharged"
 def mark_uncharged(exc: BaseException) -> None:
     """Stamp a non-:class:`GFlowError` ``Exception`` as raised before any submit (#1968).
 
-    Attached directly to the exception instance (never a contextvar) so it cannot leak across
-    async tasks or survive into a different exception raised later. Non-``Exception`` base
+    Attached to the exception instance (never a contextvar), so it does not leak across async
+    tasks. A library may raise one instance again (Playwright does for a closed connection),
+    and the mark goes with it. Non-``Exception`` base
     exceptions (``KeyboardInterrupt``, ``SystemExit``, ``asyncio.CancelledError``) and types
     that refuse attribute writes are left untouched.
     """
@@ -228,8 +229,9 @@ class nothing_submitted:  # noqa: N801 - used as a lowercase `with` statement
     reconcile a charge that cannot exist (#1320). Non-:class:`GFlowError` exceptions
     (such as a raw Playwright timeout) are stamped via :func:`mark_uncharged` so CLI,
     MCP, worker, and OpenAI HTTP boundaries report ``charged="no"`` while keeping
-    ``next_action="none"`` and ``retryable=False`` (#1968). The exception always
-    propagates.
+    ``next_action="none"`` and ``retryable=False`` (#1968). The worker's
+    ``submit_attempted`` checkpoint still overrides it for a generation driven through
+    Flow's UI. The exception always propagates.
 
     ``sent``, when given, reports whether a submit request was seen inside the region
     (a stray keystroke can submit); the override is then withheld."""
