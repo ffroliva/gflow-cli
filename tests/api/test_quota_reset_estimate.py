@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -12,6 +13,7 @@ from gflow_cli.api.image import GenerateImageRequest, Model
 from gflow_cli.data.models import OperationKind
 from gflow_cli.errors import ModelQuotaReachedError
 from gflow_cli.json_output import error_payload
+from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp.tools import _gflow_error_dict  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.services.image_usage import collect_image_usage
 from gflow_cli.worker.queue import _abort_record  # pyright: ignore[reportPrivateUsage]
@@ -52,6 +54,8 @@ async def test_every_envelope_carries_the_estimated_reset(db: Path, tmp_path: Pa
     for problem in (error_payload(err)["error"], _gflow_error_dict(err), _abort_record(err)):
         assert problem["resets_at"] == window["resets_at"]
     assert f"Estimated reset: {window['resets_at']}" in err.remediation_hint
+    response = openai_errors.tool_failure({"status": "error", "error": _gflow_error_dict(err)})
+    assert json.loads(bytes(response.body))["error"]["resets_at"] == window["resets_at"]
 
 
 @pytest.mark.asyncio
