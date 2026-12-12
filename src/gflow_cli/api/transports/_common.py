@@ -905,7 +905,8 @@ def unsupported_image_aspect_error(aspect: Aspect, *, surface: str) -> Configura
     return ConfigurationError(
         detail=f"image aspect {token!r} is not offered on {surface}; offered: {offered}",
         remediation_hint=(
-            f"Choose one of {offered}, or run on an account served Flow's aspect dropdown."
+            f"Choose one of {offered}, or use an account served Flow's aspect dropdown; "
+            "GFLOW_CLI_FLOW_HOST must be auto or flow.google.com, not labs.google."
         ),
         charged="no",
         retryable=False,

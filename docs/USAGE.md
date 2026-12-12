@@ -1290,9 +1290,10 @@ Options:
 > only when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; the full list
 > is in [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)); otherwise it is refused before submit. Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
-> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
-> `nano2` model (captioned, 9:16 and count 1 when there are several), or one with `nano2-lite`, `nano-pro`, or `nano3` at 9:16
-> and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
+> `nano2` model at any of the five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
+> to 4 captioned references at `9:16` and count 1; one with `nano2-lite`, `nano-pro`, or `nano3`
+> only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
 > `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
 > instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
@@ -3375,7 +3376,7 @@ catalog has not seen yet is recorded without one, as with `t2i --project`).
 |---|---|---|---|
 | `prompts` | **yes** | — | 1–50 entries. |
 | `prompts[].text` | **yes** | — | 1–2000 chars. |
-| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`). |
+| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`; exit 11 on accounts without the dropdown). |
 | `prompts[].model` | no | `nano2` | Any image `--model` value: `nano2`, `nano21`, `nano2.1`, `nano-2.1`, `nano-pro`, `nano2-lite`, `nano3`, `nano-3`, `image4`, `imagen4`. |
 | `prompts[].count` | no | `1` | 1–4. |
 | `prompts[].output_filename` | no | `prompt_<index>` | Filename stem; saved as `<stem>_<image-index>.png`. |
@@ -3433,8 +3434,10 @@ that row's position in `prompts` (0-based).
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
   picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
-  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); direct is then its only
-  route, so when direct HTTP cannot start (for example a configured proxy) the row stops with
+  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)), at one of the five measured
+  aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`); a dropdown ratio such as `4:5` routes to the UI
+  and is refused on accounts without the dropdown. Direct is then its only route, so when direct
+  HTTP cannot start (for example a configured proxy) the row stops with
   exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
   image reference").
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different

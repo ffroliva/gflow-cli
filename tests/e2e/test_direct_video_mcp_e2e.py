@@ -18,6 +18,8 @@ run needs only the profile; the video runs spend Veo credits:
         tests/e2e/test_direct_video_mcp_e2e.py
     GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_RUN_VIDEO=1 \\
         uv run pytest -m e2e_video -v tests/e2e/test_direct_video_mcp_e2e.py
+    GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_RUN_DROPDOWN=1 \\
+        uv run pytest -m e2e_image -v tests/e2e/test_direct_video_mcp_e2e.py -k dropdown
 """
 
 from __future__ import annotations
@@ -96,6 +98,10 @@ def test_mcp_image_auto_goes_direct_headless(mcp_env: str) -> None:
 
 
 @pytest.mark.e2e_image
+@pytest.mark.skipif(
+    os.environ.get("GFLOW_CLI_E2E_RUN_DROPDOWN") != "1",
+    reason="set GFLOW_CLI_E2E_RUN_DROPDOWN=1 for an account served the aspect dropdown",
+)
 def test_mcp_image_dropdown_aspect_returns_that_shape(mcp_env: str) -> None:
     """#1967: a dropdown-only ratio over MCP reaches Flow. Needs an account served the dropdown."""
     from PIL import Image
