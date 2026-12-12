@@ -437,9 +437,13 @@ async def _poll_until_settled(
         before_count = len(watch.ordered)
         await listing.read(_obs.LISTING_READ_BUDGET_S)
         # Resume polling if listing recovery discovered new running variant(s) within budget.
-        found_running = len(watch.ordered) > before_count and not watch.all_settled
-        if not (found_running and time.monotonic() < deadline):
-            return
+        if (
+            len(watch.ordered) > before_count
+            and not watch.all_settled
+            and time.monotonic() < deadline
+        ):
+            continue
+        return
 
 
 async def _final_records(watch: _MultiStatusWatch, *, deadline: float) -> list[GenerationRecord]:
