@@ -95,6 +95,25 @@ def test_mcp_image_auto_goes_direct_headless(mcp_env: str) -> None:
     _written(result["files"][0])
 
 
+@pytest.mark.e2e_image
+def test_mcp_image_dropdown_aspect_returns_that_shape(mcp_env: str) -> None:
+    """#1967: a dropdown-only ratio over MCP reaches Flow. Needs an account served the dropdown."""
+    from PIL import Image
+
+    result = asyncio.run(
+        mcp_tools.gflow_generate_image(
+            prompt="a paper boat on a pond",
+            aspect="4:5",
+            profile=mcp_env,
+            wait=True,
+        )
+    )
+    assert result["status"] in ("completed", "ok"), result
+    with Image.open(_written(result["files"][0])) as image:
+        width, height = image.size
+    assert abs(width / height - 4 / 5) / (4 / 5) <= 0.05, (width, height)
+
+
 async def _queued_until_done(profile: str, task_id: str) -> dict[str, Any]:
     """Read a ``wait=false`` job back the way ``tasks/get`` does, until it settles."""
     db_path = get_settings().resolved_db_path()

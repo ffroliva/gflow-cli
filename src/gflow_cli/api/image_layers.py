@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from gflow_cli.api.image import CLASSIC_IMAGE_ASPECTS, Aspect
+from gflow_cli.api.image import Aspect
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.paths import image_dimensions, jpeg_exif_orientation
 
@@ -24,17 +24,12 @@ MAX_SVG_IMAGE_INPUTS = 14
 
 _UNSAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _HREF_RE = re.compile(r"""(?P<attr>\b(?:xlink:)?href\s*=\s*)(?P<q>["'])(?P<val>[^"']+)(?P=q)""")
-_ASPECT_RATIO_VALUES = {
-    Aspect.SQUARE: 1.0,
-    Aspect.PORTRAIT: 9.0 / 16.0,
-    Aspect.LANDSCAPE: 16.0 / 9.0,
-    Aspect.PORTRAIT_THREE_FOUR: 3.0 / 4.0,
-    Aspect.LANDSCAPE_FOUR_THREE: 4.0 / 3.0,
-}
-# Keep SVG's original tie-break order while sourcing membership from the shared set.
-_ASPECT_RATIOS: tuple[tuple[Aspect, float], ...] = tuple(
-    (CLASSIC_IMAGE_ASPECTS[index], _ASPECT_RATIO_VALUES[CLASSIC_IMAGE_ASPECTS[index]])
-    for index in (0, 1, 2, 4, 3)
+_ASPECT_RATIOS: tuple[tuple[Aspect, float], ...] = (
+    (Aspect.SQUARE, 1.0),
+    (Aspect.PORTRAIT, 9.0 / 16.0),
+    (Aspect.LANDSCAPE, 16.0 / 9.0),
+    (Aspect.PORTRAIT_THREE_FOUR, 3.0 / 4.0),
+    (Aspect.LANDSCAPE_FOUR_THREE, 4.0 / 3.0),
 )
 #: Measured ``NY6MHc`` SVG aspect ratios (unmeasured ratios must not reach the wire).
 SVG_MEASURED_ASPECTS: frozenset[Aspect] = frozenset(aspect for aspect, _ in _ASPECT_RATIOS)

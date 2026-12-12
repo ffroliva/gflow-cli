@@ -21,7 +21,7 @@ import structlog
 
 from gflow_cli.api import routes
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.image import ASPECT_TO_CLI, CLASSIC_IMAGE_ASPECTS, Aspect
+from gflow_cli.api.image import ASPECT_TO_CLI, Aspect
 from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.errors import (
     AuthExpiredError,
@@ -895,10 +895,7 @@ async def count_visible(page: Any, selector: str) -> tuple[int, Any]:
     return matches, first
 
 
-# Preserve the refusal's established order while deriving its values from the shared set.
-_LEGACY_IMAGE_ASPECTS = ", ".join(
-    ASPECT_TO_CLI[CLASSIC_IMAGE_ASPECTS[index]] for index in (2, 1, 0, 3, 4)
-)
+_LEGACY_IMAGE_ASPECTS = "16:9, 9:16, 1:1, 4:3, 3:4"
 
 
 def unsupported_image_aspect_error(aspect: Aspect, *, surface: str) -> ConfigurationError:

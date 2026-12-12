@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Aspect",
-    "CLASSIC_IMAGE_ASPECTS",
     "GenerateImageRequest",
     "ImageRef",
     "AgentInstruction",
@@ -282,15 +281,6 @@ class Aspect(StrEnum):
                 msg,
             )
         return _ASPECT_FROM_CLI[cli]
-
-
-CLASSIC_IMAGE_ASPECTS: tuple[Aspect, ...] = (
-    Aspect.SQUARE,
-    Aspect.PORTRAIT,
-    Aspect.LANDSCAPE,
-    Aspect.LANDSCAPE_FOUR_THREE,
-    Aspect.PORTRAIT_THREE_FOUR,
-)
 
 
 class Model(StrEnum):

@@ -23,9 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vs `4:3`) are detected. OpenAI `/v1/images/generations` and `/v1/images/edits` accept all 14
   as explicit ratio strings in `size`; a `WIDTHxHEIGHT` size still maps to the nearest of the
   five classic ratios. **Verification:** offline unit/integration suites and hermetic
-  real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`). `21:9`, `4:5` and `8:1`
-  were confirmed live by a contributor on an account served the dropdown; the other six new
-  ratios and image-to-image are not live-verified.
+  real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`). All nine new ratios, one
+  image-to-image run and one MCP run were confirmed live on an account served the dropdown.
 
 ## [0.117.0] — 2026-12-10
 

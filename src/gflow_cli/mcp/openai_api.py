@@ -38,14 +38,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Message
 
-from gflow_cli.api.image import (
-    ASPECT_TO_CLI,
-    CLASSIC_IMAGE_ASPECTS,
-    MAX_IMAGE_REFERENCES,
-    Model,
-    aspect_choices,
-    reference_cap_for,
-)
+from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, aspect_choices, reference_cap_for
 from gflow_cli.mcp import openai_errors
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
@@ -65,7 +58,7 @@ MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
 _ASPECTS: dict[str, float] = {
     ratio: int(w) / int(h) for ratio in aspect_choices() for w, h in (ratio.split(":"),)
 }
-_CLASSIC_ASPECTS = tuple(ASPECT_TO_CLI[aspect] for aspect in CLASSIC_IMAGE_ASPECTS)
+_CLASSIC_ASPECTS = ("1:1", "9:16", "16:9", "4:3", "3:4")
 _SIZE_RE = re.compile(r"^([1-9]\d*)x([1-9]\d*)$")
 _LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 _MAX_COUNT = 4
