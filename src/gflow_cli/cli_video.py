@@ -1373,7 +1373,7 @@ def _resolve_i2v_args(
         return initial_frame, image
 
     if prompt is not None:
-        if initial_frame is not None and image is not None and initial_frame != image:
+        if initial_frame and image and Path(initial_frame).resolve() != Path(image).resolve():
             click.echo(
                 f"Warning: ignoring {image}; using --initial-frame {initial_frame}.", err=True
             )

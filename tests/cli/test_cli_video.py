@@ -866,10 +866,11 @@ def test_i2v_initial_frame_takes_precedence_over_positional(tmp_path: Path) -> N
     assert captured["request"].prompt == "motion prompt"  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("same_value", [False, True])
+@pytest.mark.parametrize("flag", [None, "absolute", "./frame.png"])
 def test_i2v_no_ignored_image_warning_without_distinct_conflicting_values(
-    tmp_path: Path, same_value: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str | None
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     image = tmp_path / "frame.png"
     image.write_bytes(b"\x89PNG\r\n\x1a\n")
 
@@ -877,8 +878,8 @@ def test_i2v_no_ignored_image_warning_without_distinct_conflicting_values(
         return None
 
     args = ["i2v", str(image), "motion prompt"]
-    if same_value:
-        args[2:2] = ["--initial-frame", str(image)]
+    if flag:
+        args[2:2] = ["--initial-frame", str(image) if flag == "absolute" else flag]
     runner = CliRunner()
     with (
         patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
