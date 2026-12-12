@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A process that loses the migration race opens the catalog instead of failing** ([#1981](https://github.com/ffroliva/gflow-cli/issues/1981)). `DataStore.apply_migrations()` re-reads the pending version's checksum inside the `BEGIN IMMEDIATE` transaction that applies it, so a version committed by another process while this one waited for the write lock is skipped rather than applied a second time (`duplicate column name`, `table … already exists`, `UNIQUE constraint failed: schema_migrations.version`), and refuses a ledger that a newer installation advanced past the installed schema. A brand-new database still races on `PRAGMA journal_mode = WAL`; that source is unchanged.
+
 - **Images read from a flow.google.com status reply keep their real dimensions** ([#1973](https://github.com/ffroliva/gflow-cli/issues/1973), [#1974](https://github.com/ffroliva/gflow-cli/pull/1974)). A record that carries several signed URLs for one image no longer reports 0x0 or logs `migrated.image_status_url_without_ids`, and a reply that lists several records keeps each image's own ids and size.
 
 ## [0.117.0] — 2026-12-10
