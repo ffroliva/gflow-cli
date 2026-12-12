@@ -1118,8 +1118,8 @@ async def gflow_generate_image(
         thinking_level: Optional image thinking level in Flow's settings pane: 'low',
             'medium' or 'high' (mirrors CLI ``--thinking-level``; omit to leave it untouched).
         resolution: Optional '1k' or '2k' for model 'nano3' only (mirrors CLI ``--resolution``;
-            another model is refused before a browser opens; the pane default was 2K, and 2K and
-            1K draw different daily quotas); always takes the UI route.
+            another model is refused before a browser opens; the pane default was 2K on the measured
+            account, and 2K and 1K draw different daily quotas); always takes the UI route.
         out_file: Optional file to write, inside the configured output dir: a relative path
             is taken relative to it; an escape or a directory is refused (400 Invalid Output).
         wait: Block until the generation finishes (default) or run it in the background;

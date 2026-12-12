@@ -875,17 +875,20 @@ Options:
 **Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
 radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
 selects one by its token and reads the choice back before submitting. Omitted, gflow leaves the pane as
-Flow had it: on the measured account that was **2K**, so a Nano Banana 3 run that does not say
-otherwise asks for 2K. 2K and 1K draw different daily quotas (Google AI Plus/Pro: 75 a day at native 2K,
+Flow had it: on the one account and pane measured (2026-12-12) that was **2K**, so there a Nano Banana 3
+run that does not say otherwise asked for 2K; other accounts were not measured. 2K and 1K draw different daily quotas (Google AI Plus/Pro: 75 a day at native 2K,
 150 at native 1K, per [Flow's help](https://support.google.com/flow/answer/16729550)), so an explicit `1k`
-is as useful as `2k`. Only `nano3` has the control: another model is refused before a browser opens
-(exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
+is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana 3 pane showed the control, the `nano2` and
+`nano2-lite` panes did not, and `nano-pro` was not inspected. Any other model is refused before a browser
+opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
 the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
 field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
 carrying it needs an account with Nano Banana 3 quota to test). Not measured either: the size of a 2K
 result (the measured account's Nano Banana 3 quota was exhausted). `--resolution` is single-prompt
-only, and the legacy `labs.google` arm and the agent-only composer refuse it.
+only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+resolution control there), and because the request always takes the UI, a Flow media UUID from outside the
+`--project` (which only direct HTTP can send) exits 36 with it.
 
 **Multi-prompt shortcut.**
 

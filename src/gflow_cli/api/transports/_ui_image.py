@@ -70,7 +70,7 @@ def _resolve_labs_ui_mode(request: GenerateImageRequest) -> UiMode:
         raise ConfigurationError(
             detail=(
                 "--resolution is only supported on migrated flow.google.com image "
-                "generation (the legacy labs.google UI has no resolution control)"
+                "generation (gflow does not drive a resolution control on labs.google)"
             ),
             remediation_hint="Omit --resolution on labs.google or use flow.google.com.",
             charged="no",

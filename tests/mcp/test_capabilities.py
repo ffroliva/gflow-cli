@@ -533,3 +533,13 @@ def test_the_migrated_image_note_names_the_prompt_generated_character() -> None:
 
     note = cli_capabilities._MIGRATED_IMAGE  # pyright: ignore[reportPrivateUsage]
     assert "character create --face-prompt" in note and "#1587" in note
+
+
+def test_the_migrated_image_note_names_the_resolution_restriction() -> None:
+    """``--resolution`` always drives the composer (#1985), so a direct-only UUID ref exits 36."""
+    from gflow_cli import cli_capabilities
+
+    note = cli_capabilities._MIGRATED_IMAGE  # pyright: ignore[reportPrivateUsage]
+    assert "--resolution" in note and "#1985" in note and "exits 36" in note
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "CAPABILITIES.md").read_text("utf-8")
+    assert "--resolution" in doc
