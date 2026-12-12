@@ -79,7 +79,9 @@ sessions, does that loop without writing a driver first. Run `ego-browser skill`
 the guide for the installed version.
 
 1. **Start capture** over CDP before the operation, or its requests are never recorded.
-2. **Act.** Perform one UI operation, by script or by hand (`task.handOff()`).
+2. **Act.** Perform one UI operation from the script. For a step a person must do, call
+   `task.handOff()` and then `task.waitForControl()` in the same script: captured events are
+   lost when the script ends. That manual path is untried here.
 3. **Read** the request, and its reply once loading has finished:
 
    ```js
@@ -87,17 +89,22 @@ the guide for the installed version.
    await page.events();                  // drop what is already queued
    // ... one operation ...
    const events = [];
+   const id = "Zzl0ze";                  // the call being mapped
    let sent, done;
    for (let i = 0; i < 60 && !done; i++) {
      await page.waitForTimeout(500);
      events.push(...(await page.events()));   // each event is returned once
      sent ??= events.find((e) => e.method === "Network.requestWillBeSent" &&
-       e.params.request.url.includes("rpcids=Zzl0ze"));   // the call being mapped
+       (e.params.request.url + e.params.request.postData).includes(id));  // some name it in the body only
      done = sent && events.find((e) => e.params.requestId === sent.params.requestId &&
        /loading(Finished|Failed)/.test(e.method));
    }
+   const fs = await import("node:fs/promises");
+   const out = "<repository root>/scripts/dev/_spike_out";   // absolute path
+   await fs.mkdir(out, { recursive: true });
+   await fs.writeFile(`${out}/events.json`, JSON.stringify(events));   // before anything can throw
    const reply = done && (await page.cdp("Network.getResponseBody",
-     { requestId: sent.params.requestId }));
+     { requestId: sent.params.requestId }).catch((e) => ({ unavailable: e.message })));
    // sent.params.request.postData is the payload, reply.body the answer.
    ```
 
