@@ -645,7 +645,17 @@ class VideoRecordingMixin(RecorderCore):
         asset_id: str,
     ) -> None:
         """Update the STARTED operation to terminal SUCCEEDED/FAILED, or insert fallback."""
-        terminal = self._resolve_video_terminal_outcome(result.status)
+        if result.download_error is None and not result.status.is_terminal:
+            return
+        terminal = (
+            (
+                OperationStatus.FAILED,
+                "media-download",
+                redact_error_detail(result.download_error, mode=self.prompt_mode),
+            )
+            if result.download_error is not None
+            else self._resolve_video_terminal_outcome(result.status)
+        )
         completed_at = _now_utc_iso()
         mode_value, _, _, _ = _video_req_fields(request)
         op = repo.get_operation_for_output_asset(
