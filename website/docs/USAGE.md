@@ -884,10 +884,13 @@ opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
 the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
 field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
-carrying it needs an account with Nano Banana 3 quota to test). Not measured either: the size of a 2K
-result (the measured account's Nano Banana 3 quota was exhausted). `--resolution` is single-prompt
+carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
+size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
+the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
+which limit or entitlement produced it). `--resolution` is single-prompt
 only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
-resolution control there), and because the request always takes the UI, a Flow media UUID from outside the
+resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
+refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
 `--project` (which only direct HTTP can send) exits 36 with it.
 
 **Multi-prompt shortcut.**
