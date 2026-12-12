@@ -17,7 +17,7 @@ from gflow_cli.services.image_usage import collect_image_usage
         "window, with the first use and the estimated reset. Read from the local catalog "
         "only: it is not Flow's quota, states no limit or remaining count, and misses "
         "generations made in the web app or on another machine, and character images, image "
-        "upscales, image layers and image svg."
+        "upscales, image layers and image svg. Weekly command totals are gflow_usage_stats."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
