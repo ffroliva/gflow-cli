@@ -24,7 +24,7 @@ from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
-from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
+from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply, has_generation_record
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -974,7 +974,8 @@ def _submit_refusal(
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             return _unusual_activity_submit(text, err.rpcid, err.code, route)
         quota = model_quota_reason(err.reasons)
-        if quota is not None:  # #1999: a definite refusal; the image was never made
+        # #1999: definite only with no generation record beside it; made media is kept.
+        if quota is not None and not has_generation_record(text):
             return ModelQuotaReachedError(
                 detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route
             )

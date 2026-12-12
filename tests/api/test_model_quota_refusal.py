@@ -18,6 +18,7 @@ from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: igno
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
 from gflow_cli.errors import exit_code_for, is_retryable
 from gflow_cli.mcp.tools import _gflow_error_dict
+from tests.api.test_submit_policy import _envelope_with_error_and_record  # pyright: ignore[reportPrivateUsage]
 from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
     _SPEC,
     _TOKENS,
@@ -157,6 +158,12 @@ def test_quota_and_unusual_activity_together_do_not_raise_in_refusal_handler() -
     from gflow_cli.errors import ModelQuotaReachedError
 
     assert isinstance(err, ModelQuotaReachedError)
+
+
+def test_the_ui_reader_does_not_drop_a_record_sent_beside_the_quota_frame() -> None:
+    body = _envelope_with_error_and_record("ogiZ0b", UPGRADEABLE)
+
+    assert _submit_refusal(body, ("ogiZ0b",)) is None
 
 
 def test_the_mcp_envelope_carries_the_same_outcome() -> None:
