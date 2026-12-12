@@ -112,6 +112,10 @@ the guide for the installed version.
    }), { mode: 0o600 });                 // one file per run; it holds cookies and tokens
    ```
 
+   Windows ignores `mode`: a capture inherits the folder's permissions. Restrict the folder once,
+   from the repository root, in PowerShell:
+   `icacls scripts\dev\_spike_out /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`
+
 4. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
    the reply. Vary one input at a time to learn which field carries it.
 5. **Confirm.** Send the same call from gflow on a gflow profile (rung 2). That is the step
