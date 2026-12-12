@@ -7116,6 +7116,29 @@ async def test_a_timeout_names_the_unwatched_rpc_that_carried_this_run_1990() ->
     assert "unwatched rpcs carrying this run: Xnew1 (model key + upload)" in str(ei.value)
 
 
+async def test_a_timeout_names_a_carrier_batched_beside_a_known_submit_1990() -> None:
+    """The submit got no reply: the frame beside it holding only the end frame is named."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    ids = f'[\\"veo_3_1_i2v_lite\\",\\"{MEDIA_UP}\\",\\"{END_UP}\\",\\"{PROJ}\\"]'
+    frames = f'["eb1hJf","{ids}",null,"generic"],["Xnew1","[\\"{END_UP}\\"]",null,"generic"]'
+    page = RoutingPage()
+    page.dom.prompt = "a crane"
+    page.scripted_request = ("eb1hJf,Xnew1", f"f.req=[[{frames}]]")
+    page.scripted_responses = []
+    with pytest.raises(TransportTimeoutError) as ei:
+        await MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=0.3,
+            on_started=None,
+            project_id=PROJ,
+            expect_media_id=MEDIA_UP,
+            expect_end_media_id=END_UP,
+        )
+    assert "unwatched rpcs carrying this run: Xnew1 (upload)" in str(ei.value)
+    assert "eb1hJf (" not in str(ei.value)  # the known submit is not an unwatched carrier
+
+
 async def test_an_image_submit_batched_behind_another_rpc_is_observed_1990(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

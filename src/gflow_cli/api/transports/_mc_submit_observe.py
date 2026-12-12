@@ -86,7 +86,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Collection, Generator, Sequence
 
     from playwright.async_api import Locator, Page
 
@@ -369,20 +369,20 @@ def _sent_rpcids(url: str, body: str) -> list[str]:
 class _RpcLog:
     """What a video submit wait saw, for the message of a timeout (#639, #1990)."""
 
-    needles: tuple[str, ...]  # this run's media ids
+    needles: tuple[str | None, ...]  # this run's media ids
     prompt: str | None
-    seen: set[str] = field(default_factory=lambda: set[str]())
+    seen: set[str] = field(default_factory=set[str])
     #: Unwatched rpcs whose frame holds a video model key or one of ``needles``, with
     #: which of the two. Never adopted: a third submit rpc is measured, then added by name.
-    carriers: dict[str, set[str]] = field(default_factory=lambda: dict[str, set[str]]())
+    carriers: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
 
-    def note_unwatched(self, body: str) -> None:
+    def note_unwatched(self, body: str, submit_rpcs: Collection[str]) -> None:
         for frame in _frames(body):
             rpcid, inner = str(_at(frame, 0)), str(_at(frame, 1))
-            held = {"upload"} if any(n in inner for n in self.needles) else set[str]()
+            held = {"upload"} if any(n and n in inner for n in self.needles) else set[str]()
             if MODEL_KEY.search(body_without_prompt(inner, self.prompt)):
                 held.add("model key")
-            if held and rpcid not in STATUS_RPCS:
+            if held and rpcid not in STATUS_RPCS and rpcid not in submit_rpcs:
                 self.carriers.setdefault(rpcid, set()).update(held)
 
     def describe(self) -> str:
@@ -854,10 +854,8 @@ class SubmitObserveMixin(MentionMixin):
         # (measured 2026-11-05, answered in 3 s without it, twice).
         candidate_seen: asyncio.Future[None] = loop.create_future()
 
-        rpc_log = _RpcLog(
-            tuple(i for i in (expect_media_id, *expect_reference_ids, *adopt_ids) if i),
-            adopt_prompt or expect_prompt,
-        )
+        ids = (expect_media_id, expect_end_media_id, *expect_reference_ids, *adopt_ids)
+        rpc_log = _RpcLog(ids, adopt_prompt or expect_prompt)
 
         def on_request(request: Any) -> None:
             url = str(getattr(request, "url", ""))
@@ -883,6 +881,7 @@ class SubmitObserveMixin(MentionMixin):
                     # no guard saw, raised once the run settles.
                     verdicts.record(request, verdict)
                     return
+            rpc_log.note_unwatched(body, submit_rpcs)
             rpcid = next((r for r in rpcids if r in submit_rpcs), None)
             if rpcid is not None:
                 submit_requests.append((request, rpcid))
@@ -907,7 +906,6 @@ class SubmitObserveMixin(MentionMixin):
                     err = WireFormatError(detail=problem, route=f"batchexecute:{rpcid}")
                     verdicts.record(request, err)
                 return
-            rpc_log.note_unwatched(body)
             # An unwatched rpcid is RECORDED (`rpc_log`, above) but never
             # adopted as our submit. Adopting by body content was tried and removed:
             # the predicate available here (`_i2v_body_problem`) requires `_i2v_` in
