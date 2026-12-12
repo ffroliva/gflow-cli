@@ -200,30 +200,11 @@ def _edit_variant_checkpoints(
 ) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for idx, item in enumerate(relocated.variants, 1):
-        st = item.status
-        delivered = st.succeeded and item.download_error is None
-        outcome = (
-            "succeeded"
-            if delivered
-            else ("unknown" if not st.is_terminal and item.download_error is None else "failed")
-        )
-        entry: dict[str, Any] = {
-            "index": idx,
-            "media_id": st.media_id,
-            "workflow_id": item.workflow_id,
-            "generation_status": st.status,
-            "succeeded": delivered,
-            "local_path": str(item.local_path) if item.local_path is not None else None,
-            "outcome": outcome,
-            "failure_reasons": list(st.failure_reasons),
-            "error_message": (
-                redact_error_detail(st.error_message, mode=prompt_mode)
-                if st.error_message
-                else None
-            ),
-        }
-        if item.download_error is not None:
-            entry["download_error"] = redact_error_detail(item.download_error, mode=prompt_mode)
+        entry = json_output.edit_variant_item(idx, item)
+        # A checkpoint is stored, so the free-text errors follow the prompt history mode.
+        for key in ("error_message", "download_error"):
+            if entry.get(key):
+                entry[key] = redact_error_detail(entry[key], mode=prompt_mode)
         entries.append(entry)
     return entries
 
@@ -859,7 +840,6 @@ class FlowWorker:
                         built_requests=built_requests,
                         pre_submit_warnings=pre_submit_warnings,
                         save_pre_submit_warnings=_save_pre_submit_warnings,
-                        save_checkpoint=save_checkpoint,
                         use_created_project=_use_created_project,
                     ),
                     "movie": self._run_movie_task,
@@ -1233,7 +1213,6 @@ class FlowWorker:
         built_requests: list[Any],
         pre_submit_warnings: list[dict[str, str]],
         save_pre_submit_warnings: Callable[[], None],
-        save_checkpoint: Callable[..., None],
         use_created_project: Callable[[ProjectInfo], str],
     ) -> tuple[str, dict[str, Any] | None]:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
@@ -1257,7 +1236,7 @@ class FlowWorker:
             migrated_route(None, getattr(settings, "flow_host", "auto"), prefer_migrated=True),
             feature="video edit",
         )
-        await validate_edit_inputs(req)
+        await validate_edit_inputs(req)  # NOSONAR(S5655) - replace() keeps the type
         output_file_val = task.payload.get("output_file")
         if output_file_val:
             validate_output_target(Path(output_file_val), req.count, output_root=out_dir)
@@ -1313,7 +1292,7 @@ class FlowWorker:
             profile_name=self.profile_name,
             recorder=recorder,
             profile_dir=profile_dir,
-            request=req,
+            request=req,  # NOSONAR(S5655) - replace() keeps the type
             result=result,
             output_file_val=output_file_val,
             claimant=task.claimant or f"worker:{self.profile_name}:{os.getpid()}",

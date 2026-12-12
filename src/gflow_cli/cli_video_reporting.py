@@ -66,6 +66,14 @@ def _variant_reason(item: VideoResult) -> str:
     return ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
 
 
+def _print_unobserved(console: Console, short: int) -> None:
+    if short > 0:
+        console.print(
+            f"  [yellow]{short} requested clip(s) were not observed before timeout "
+            "(check Flow before re-running).[/yellow]"
+        )
+
+
 def _emit_multi_table(  # noqa: PLR0913
     variants: Sequence[VideoResult],
     succeeded: Sequence[VideoResult],
@@ -79,12 +87,7 @@ def _emit_multi_table(  # noqa: PLR0913
         console.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
         for idx, item in enumerate(variants, 1):
             console.print(f"  [dim][{idx}][/dim] {escape(_variant_reason(item))}")
-        if len(variants) < requested:
-            short = requested - len(variants)
-            console.print(
-                f"  [yellow]{short} requested clip(s) were not observed before timeout "
-                "(check Flow before re-running).[/yellow]"
-            )
+        _print_unobserved(console, requested - len(variants))
         print_result_warnings(console, warnings or [])
         raise SystemExit(1)
     console.print(f"[bold green]Saved {len(succeeded)}/{requested} clip(s):[/bold green]")
@@ -100,12 +103,7 @@ def _emit_multi_table(  # noqa: PLR0913
             console.print(f"  [yellow][{idx}] unknown:[/yellow] {escape(_variant_reason(item))}")
         else:
             console.print(f"  [yellow][{idx}] failed:[/yellow] {escape(_variant_reason(item))}")
-    if len(variants) < requested:
-        short = requested - len(variants)
-        console.print(
-            f"  [yellow]{short} requested clip(s) were not observed before timeout "
-            "(check Flow before re-running).[/yellow]"
-        )
+    _print_unobserved(console, requested - len(variants))
     print_result_warnings(console, warnings or [])
 
 

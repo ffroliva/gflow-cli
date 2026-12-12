@@ -173,7 +173,7 @@ def _first_problem(
 
 def _strip_listing_url(rec: GenerationRecord) -> GenerationRecord:
     """The listing URL is unsigned (302); drop it so download fetches the signed route."""
-    return replace(rec, video_url=None)
+    return replace(rec, video_url=None)  # NOSONAR(S5886) - replace() keeps the type
 
 
 @dataclass
@@ -412,6 +412,58 @@ async def _drain_started_tasks(tasks: set[asyncio.Task[None]]) -> None:
         await asyncio.gather(*batch)
 
 
+async def _follow_status_frames(
+    watch: _MultiStatusWatch, listing: _MultiListingRecovery, deadline: float
+) -> None:
+    """Wait on status frames, reading the listing when they go quiet after being lost."""
+    while not watch.all_settled and time.monotonic() < deadline:
+        await watch.wait_until(watch.status_lost, deadline)
+        if watch.status_lost.is_set() and await watch.went_quiet(_obs.RESULT_URL_GRACE_S, deadline):
+            await listing.read_if_due(deadline)
+
+
+async def _poll_until_settled(
+    watch: _MultiStatusWatch,
+    listing: _MultiListingRecovery,
+    *,
+    deadline: float,
+    needs_more: Callable[[], bool] | None,
+) -> None:
+    """Poll status frames, then the project listing, until every clip settles or time runs out."""
+    while True:
+        await _follow_status_frames(watch, listing, deadline)
+        if watch.all_settled and not (needs_more is not None and needs_more()):
+            return
+        before_count = len(watch.ordered)
+        await listing.read(_obs.LISTING_READ_BUDGET_S)
+        # Resume polling if listing recovery discovered new running variant(s) within budget.
+        found_running = len(watch.ordered) > before_count and not watch.all_settled
+        if not (found_running and time.monotonic() < deadline):
+            return
+
+
+async def _final_records(watch: _MultiStatusWatch, *, deadline: float) -> list[GenerationRecord]:
+    """One record per clip, in submit order; a clip still running keeps its latest status."""
+    resolved = [await _resolve_entry_record(entry, deadline=deadline) for entry in watch.ordered]
+    if not any(rec is not None for rec in resolved):
+        wfs = ", ".join(entry.workflow_id for entry in watch.ordered)
+        raise _outcome_unknown(
+            f"migrated host: none of generations [{wfs}] reached terminal status "
+            "within poll timeout"
+        )
+    finals: list[GenerationRecord] = []
+    for entry, rec in zip(watch.ordered, resolved, strict=True):
+        if rec is None:
+            log.info(
+                "migrated.variant_timeout_non_terminal",
+                workflow_id=entry.workflow_id,
+                media_id=entry.media_id,
+                status=entry.latest.status,
+            )
+        finals.append(rec if rec is not None else entry.latest)
+    return finals
+
+
 async def _finish_multi_submitted(  # noqa: PLR0913
     composer: SubmitObserveMixin,
     page: Page,
@@ -432,48 +484,10 @@ async def _finish_multi_submitted(  # noqa: PLR0913
         adopt_listing=adopt_listing,
         needs_more=needs_more,
     )
-    while True:
-        while not watch.all_settled and time.monotonic() < deadline:
-            await watch.wait_until(watch.status_lost, deadline)
-            if watch.status_lost.is_set() and await watch.went_quiet(
-                _obs.RESULT_URL_GRACE_S, deadline
-            ):
-                await listing.read_if_due(deadline)
-        if watch.all_settled and not (needs_more is not None and needs_more()):
-            break
-        before_count = len(watch.ordered)
-        await listing.read(_obs.LISTING_READ_BUDGET_S)
-        # Resume polling if listing recovery discovered new running variant(s) within budget.
-        if (
-            len(watch.ordered) > before_count
-            and not watch.all_settled
-            and time.monotonic() < deadline
-        ):
-            continue
-        break
+    await _poll_until_settled(watch, listing, deadline=deadline, needs_more=needs_more)
     if pending_started is not None:
         await _drain_started_tasks(pending_started)
-
-    resolved = [await _resolve_entry_record(entry, deadline=deadline) for entry in watch.ordered]
-    if not any(rec is not None for rec in resolved):
-        wfs = ", ".join(entry.workflow_id for entry in watch.ordered)
-        raise _outcome_unknown(
-            f"migrated host: none of generations [{wfs}] reached terminal status "
-            "within poll timeout"
-        )
-    finals: list[GenerationRecord] = []
-    for entry, rec in zip(watch.ordered, resolved, strict=True):
-        if rec is not None:
-            finals.append(rec)
-        else:
-            log.info(
-                "migrated.variant_timeout_non_terminal",
-                workflow_id=entry.workflow_id,
-                media_id=entry.media_id,
-                status=entry.latest.status,
-            )
-            finals.append(entry.latest)
-    return finals
+    return await _final_records(watch, deadline=deadline)
 
 
 @dataclass(frozen=True)
@@ -791,7 +805,8 @@ class VideoSubmitSession:
                 )
                 try:
                     maybe = self.cfg.on_started(started)
-                except Exception as exc:  # noqa: BLE001 - raised at the drain, as an async one is
+                # Raised at the drain, as an async callback's error is.
+                except Exception as exc:  # noqa: BLE001
                     maybe = _fail_started(exc)
                 if asyncio.iscoroutine(maybe):
                     self.started_tasks.add(asyncio.create_task(_await_started(maybe)))
@@ -953,33 +968,34 @@ class VideoSubmitSession:
             self.status_watch.note_frame(rid, payload)
         return True
 
+    def _can_adopt_more(self) -> bool:
+        """A lost reply can still be recovered by id: fewer clips are known than were asked for."""
+        return bool(self.lost and self.cfg.adopt_ids) and (
+            len(self.multi_watch.ordered) < self.cfg.expected_count
+        )
+
+    def _accept_submit_reply(self, rid: str, payload: Any, *, sent: Any, frame_idx: int) -> None:
+        try:
+            recs = generation_records(rid, payload)
+        except WireFormatError as exc:
+            if self.first_reply_error is None:
+                self.first_reply_error = exc
+            return
+        post_seq = self._assign_order(sent) if sent is not None else self._next_post_seq
+        self._accept_multi_records(rid, recs, order_base=(post_seq, frame_idx), from_listing=False)
+
     def _handle_multi_frame(self, rid: str, payload: Any, *, sent: Any, frame_idx: int) -> None:
         if rid in self.cfg.submit_rpcs and len(self.multi_watch.ordered) < self.cfg.expected_count:
-            try:
-                recs = generation_records(rid, payload)
-            except WireFormatError as exc:
-                if self.first_reply_error is None:
-                    self.first_reply_error = exc
-                return
-            post_seq = self._assign_order(sent) if sent is not None else self._next_post_seq
-            self._accept_multi_records(
-                rid, recs, order_base=(post_seq, frame_idx), from_listing=False
-            )
-            return
-        if rid in STATUS_RPCS:
-            if (
-                self.lost
-                and self.cfg.adopt_ids
-                and len(self.multi_watch.ordered) < self.cfg.expected_count
-            ):
-                if adopted := self._adopt_many(rid, payload):
-                    self.adopt_seq += 1
-                    self._accept_multi_records(
-                        rid,
-                        adopted,
-                        order_base=(_ADOPT_ORDER_BASE + self.adopt_seq, frame_idx),
-                        from_listing=False,
-                    )
+            self._accept_submit_reply(rid, payload, sent=sent, frame_idx=frame_idx)
+        elif rid in STATUS_RPCS:
+            if self._can_adopt_more() and (adopted := self._adopt_many(rid, payload)):
+                self.adopt_seq += 1
+                self._accept_multi_records(
+                    rid,
+                    adopted,
+                    order_base=(_ADOPT_ORDER_BASE + self.adopt_seq, frame_idx),
+                    from_listing=False,
+                )
             if self.multi_watch.by_wf:
                 self.multi_watch.note_frame(rid, payload)
 
@@ -1221,9 +1237,7 @@ class VideoSubmitSession:
             f"{budget:.0f}s of clicking submit (rpcs seen: {self.rpc_log.describe()})"
         )
 
-    async def _finish_multi(
-        self, *, initial: list[GenerationRecord], deadline: float
-    ) -> list[GenerationRecord]:
+    async def _finish_multi(self, *, deadline: float) -> list[GenerationRecord]:
         try:
             finals = await _finish_multi_submitted(
                 self.cfg.composer,
@@ -1234,11 +1248,7 @@ class VideoSubmitSession:
                 adopt_listing=self._adopt_from_listing
                 if (self.lost and self.cfg.adopt_ids)
                 else None,
-                needs_more=lambda: bool(
-                    self.lost
-                    and self.cfg.adopt_ids
-                    and len(self.multi_watch.ordered) < self.cfg.expected_count
-                ),
+                needs_more=self._can_adopt_more,
                 pending_started=self.started_tasks,
             )
         except Exception as exc:
@@ -1278,7 +1288,7 @@ class VideoSubmitSession:
         for fut in (self.submitted, self.all_registered, self.multi_refusal):
             if fut.done() and not fut.cancelled():
                 fut.exception()
-        for task in list(self.started_tasks):
+        for task in self.started_tasks:
             if not task.done():
                 task.cancel()
             elif not task.cancelled():
@@ -1318,8 +1328,8 @@ class VideoSubmitSession:
                 with _obs._closed_after_click(page, cfg.before_click) as closed:
                     await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                     log.info("migrated.submit_clicked", expected_count=cfg.expected_count)
-                    initial = await self._await_multi(closed=closed, deadline=deadline)
-                return await self._finish_multi(initial=initial, deadline=deadline)
+                    await self._await_multi(closed=closed, deadline=deadline)
+                return await self._finish_multi(deadline=deadline)
             with _obs._closed_after_click(page, cfg.before_click) as closed:
                 await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 log.info("migrated.submit_clicked")
@@ -1457,4 +1467,4 @@ async def finish_video_results(  # noqa: PLR0913
         (r for r in results if r.status.succeeded and r.download_error is None),
         results[0],
     )
-    return replace(primary, variants=tuple(results))
+    return replace(primary, variants=tuple(results))  # NOSONAR(S5886) - replace() keeps the type

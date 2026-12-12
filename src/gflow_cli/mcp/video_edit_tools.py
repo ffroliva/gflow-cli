@@ -176,7 +176,7 @@ def _preflight_edit_inputs(  # noqa: PLR0913
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
 async def gflow_edit_video(  # noqa: PLR0913
-    source: str,
+    source: str,  # NOSONAR(S107) - one parameter per tool argument
     prompt: str,
     reference_images: list[str] | None = None,
     model: str = "omni-1.2",

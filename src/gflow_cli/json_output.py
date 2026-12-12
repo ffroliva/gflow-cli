@@ -25,6 +25,7 @@ from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for, out
 from gflow_cli.errors import exit_code_for as exit_code_for
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from gflow_cli.api.dto import GeneratedImage
@@ -336,21 +337,25 @@ def video_result(
     )
 
 
-def _edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
+def _variant_outcome(item: VideoResult) -> str:
+    if item.status.succeeded and item.download_error is None:
+        return "succeeded"
+    if not item.status.is_terminal and item.download_error is None:
+        return "unknown"
+    return "failed"
+
+
+def edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
+    """One ``results[]`` entry of a multi-clip edit."""
     st = item.status
     delivered = st.succeeded and item.download_error is None
-    outcome = (
-        "succeeded"
-        if delivered
-        else ("unknown" if not st.is_terminal and item.download_error is None else "failed")
-    )
     entry: dict[str, Any] = {
         "index": index,
         "media_id": st.media_id,
         "workflow_id": item.workflow_id,
         "generation_status": st.status,
         "succeeded": delivered,
-        "outcome": outcome,
+        "outcome": _variant_outcome(item),
         "local_path": str(item.local_path) if item.local_path is not None else None,
         "failure_reasons": list(st.failure_reasons),
         "error_message": st.error_message,
@@ -358,6 +363,50 @@ def _edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
     if item.download_error is not None:
         entry["download_error"] = item.download_error
     return entry
+
+
+def _add_variant_summary(
+    payload: dict[str, Any], count: int, variants: Sequence[VideoResult]
+) -> None:
+    """Add the per-clip results and the partial or failed verdict of a multi-clip edit."""
+    items = [edit_variant_item(i, v) for i, v in enumerate(variants, 1)]
+    requested = max(count, len(variants))
+    succ = [v for v in variants if v.status.succeeded and v.download_error is None]
+    pending = [v for v in variants if not v.status.is_terminal and v.download_error is None]
+    failed = [v for v in variants if v not in succ and v not in pending]
+    missing_ids = [v.status.media_id for v in variants if v not in succ and v.status.media_id]
+    if not succ:
+        payload["status"] = "fail"
+        payload["succeeded"] = False
+        payload.update(
+            charged="yes" if any(v.status.succeeded for v in variants) else "maybe",
+            next_action="reconcile",
+            retryable=False,
+        )
+        if missing_ids:
+            payload["missing_media_ids"] = missing_ids
+    elif len(succ) < requested:
+        payload.update(
+            partial=True,
+            requested=requested,
+            returned=len(succ),
+            missing_media_ids=missing_ids,
+            charged="yes",
+            next_action="reconcile",
+            retryable=False,
+        )
+    payload.update(
+        {
+            "requested": requested,
+            "returned": len(succ),
+            "failed_count": len(failed),
+            "local_paths": [str(v.local_path) for v in succ if v.local_path is not None],
+            "media_ids": [v.status.media_id for v in succ if v.status.media_id],
+            "results": items,
+        }
+    )
+    if pending:
+        payload["pending_count"] = len(pending)
 
 
 def edit_video_result(
@@ -388,48 +437,7 @@ def edit_video_result(
         workflow_id=result.workflow_id,
     )
     if result.variants:
-        items = [_edit_variant_item(i, v) for i, v in enumerate(result.variants, 1)]
-        requested = max(request.count, len(result.variants))
-        succ = [v for v in result.variants if v.status.succeeded and v.download_error is None]
-        pending = [
-            v for v in result.variants if not v.status.is_terminal and v.download_error is None
-        ]
-        failed = [v for v in result.variants if v not in succ and v not in pending]
-        missing_ids = [
-            v.status.media_id for v in result.variants if v not in succ and v.status.media_id
-        ]
-        if not succ:
-            payload["status"] = "fail"
-            payload["succeeded"] = False
-            payload.update(
-                charged="yes" if any(v.status.succeeded for v in result.variants) else "maybe",
-                next_action="reconcile",
-                retryable=False,
-            )
-            if missing_ids:
-                payload["missing_media_ids"] = missing_ids
-        elif len(succ) < requested:
-            payload.update(
-                partial=True,
-                requested=requested,
-                returned=len(succ),
-                missing_media_ids=missing_ids,
-                charged="yes",
-                next_action="reconcile",
-                retryable=False,
-            )
-        payload.update(
-            {
-                "requested": requested,
-                "returned": len(succ),
-                "failed_count": len(failed),
-                "local_paths": [str(v.local_path) for v in succ if v.local_path is not None],
-                "media_ids": [v.status.media_id for v in succ if v.status.media_id],
-                "results": items,
-            }
-        )
-        if pending:
-            payload["pending_count"] = len(pending)
+        _add_variant_summary(payload, request.count, result.variants)
     return payload
 
 

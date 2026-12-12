@@ -33,6 +33,7 @@ from platformdirs import user_data_dir, user_downloads_dir
 
 if TYPE_CHECKING:
     from gflow_cli.api.video import VideoResult
+    from gflow_cli.errors import ConfigurationError
 
 # Allow only alphanumerics, hyphens, and underscores up to 128 chars.
 # Prevents path traversal via API-returned job IDs.
@@ -561,7 +562,7 @@ def validate_output_target(
         _check_output_target(output_file, output_root=output_root)
 
 
-def _post_submit_delivery_error(item: Any, exc: Exception) -> Exception:
+def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError:
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
     local_p = getattr(item, "local_path", None)
@@ -589,7 +590,7 @@ def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) 
         if getattr(getattr(item, "status", None), "media_id", None):
             raise _post_submit_delivery_error(item, exc) from exc
         raise
-    local_p = cast("Path | None", getattr(item, "local_path", None))
+    local_p: Path | None = getattr(item, "local_path", None)
     if local_p is None or not local_p.exists():
         return item
     if local_p != target:
@@ -628,7 +629,7 @@ def relocate_video_output(
 def _verify_staged_variant(item: Any) -> Any:
     if not item.status.succeeded or getattr(item, "download_error", None) is not None:
         return item
-    local_p = cast("Path | None", getattr(item, "local_path", None))
+    local_p: Path | None = getattr(item, "local_path", None)
     if local_p is not None and not local_p.exists():
         return replace(
             item,
@@ -646,7 +647,7 @@ def _relocate_one_variant(
     checked = _verify_staged_variant(item)
     if not checked.status.succeeded or getattr(checked, "download_error", None) is not None:
         return checked
-    local_p = cast("Path | None", getattr(checked, "local_path", None))
+    local_p: Path | None = getattr(checked, "local_path", None)
     if local_p is None:
         return replace(
             checked,

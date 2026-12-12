@@ -909,6 +909,92 @@ async def _prepare_clip_editor_edit(
 # --- submit -----------------------------------------------------------------
 
 
+def _noting_started(
+    started_ids: list[str],
+    *,
+    on_started: VideoStartedCallback | None,
+    on_checkpoint: GenerationCheckpointObserver | None,
+) -> VideoStartedCallback:
+    """``on_started`` that also collects the started media ids and checkpoints them."""
+    workflow_ids: list[str] = []
+
+    def note_started(started: VideoStarted) -> Awaitable[None] | None:
+        if started.media_id and started.media_id not in started_ids:
+            started_ids.append(started.media_id)
+        if started.workflow_id and started.workflow_id not in workflow_ids:
+            workflow_ids.append(started.workflow_id)
+        if on_checkpoint is not None:
+            on_checkpoint(
+                GenerationCheckpoint(
+                    phase="remote_started",
+                    operation_id=workflow_ids[0] if workflow_ids else started.flow_operation_id,
+                    media_ids=tuple(started_ids),
+                    workflow_ids=tuple(workflow_ids),
+                )
+            )
+        return on_started(started) if on_started is not None else None
+
+    return note_started
+
+
+def _edit_request_check(
+    request: EditVideoRequest,
+    workflow_id: str,
+    reference_ids: Any,
+    clip_editor: bool,
+) -> Callable[[str, str], GFlowError | None]:
+    """The wire check every ``jIps6`` submit of this edit must pass before Flow sees it."""
+
+    def check(rpcid: str, body: str) -> GFlowError | None:
+        return batch_edit_request_problem(
+            [rpcid],
+            body,
+            workflow_id=workflow_id,
+            expected_model=request.model,
+            expected_resolution=request.resolution,
+            expected_aspect=request.aspect,
+            expected_reference_ids=reference_ids,
+            expected_count=request.count,
+            clip_editor=clip_editor,
+        )
+
+    return check
+
+
+async def _click_and_observe(  # noqa: PLR0913
+    composer: MigratedComposer,
+    page: Page,
+    request: EditVideoRequest,
+    *,
+    check: Callable[[str, str], GFlowError | None],
+    adopt_ids: Any,
+    project_id: str,
+    clip_editor: bool,
+    poll_timeout_s: float,
+    on_started: VideoStartedCallback,
+    before_click: Callable[[], None] | None,
+) -> list[Any]:
+    """Click submit once and return one record per clip."""
+    shared: dict[str, Any] = {
+        "poll_timeout_s": poll_timeout_s,
+        "on_started": on_started,
+        "project_id": project_id,
+        "submit_rpcs": (EDIT_SUBMIT_RPC,),
+        "submit_selector": CLIP_EDITOR_SUBMIT if clip_editor else None,
+        "request_check": check,
+        "adopt_ids": adopt_ids,
+        "before_click": before_click,
+    }
+    if request.count > 1:
+        return await composer.submit_and_observe_many(
+            page,
+            expected_count=request.count,
+            entry_counter=edit_request_entry_count,
+            **shared,
+        )
+    return [await composer.submit_and_observe(page, **shared)]
+
+
 async def _submit_edit_and_finish(  # noqa: PLR0913
     composer: MigratedComposer,
     page: Page,
@@ -926,82 +1012,33 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
 ) -> VideoResult:
     workflow_id, reference_ids, quoted_credits = prepared
     started_ids: list[str] = []
-    started_workflow_ids: list[str] = []
-
-    def note_started(started: VideoStarted) -> Awaitable[None] | None:
-        if started.media_id and started.media_id not in started_ids:
-            started_ids.append(started.media_id)
-        if started.workflow_id and started.workflow_id not in started_workflow_ids:
-            started_workflow_ids.append(started.workflow_id)
-        if on_checkpoint is not None:
-            on_checkpoint(
-                GenerationCheckpoint(
-                    phase="remote_started",
-                    operation_id=started_workflow_ids[0]
-                    if started_workflow_ids
-                    else started.flow_operation_id,
-                    media_ids=tuple(started_ids),
-                    workflow_ids=tuple(started_workflow_ids),
-                )
-            )
-        return on_started(started) if on_started is not None else None
-
-    def check(rpcid: str, body: str) -> GFlowError | None:
-        return batch_edit_request_problem(
-            [rpcid],
-            body,
-            workflow_id=workflow_id,
-            expected_model=request.model,
-            expected_resolution=request.resolution,
-            expected_aspect=request.aspect,
-            expected_reference_ids=reference_ids,
-            expected_count=request.count,
-            clip_editor=clip_editor,
-        )
-
+    note_started = _noting_started(started_ids, on_started=on_started, on_checkpoint=on_checkpoint)
     if on_checkpoint is not None:
         # Everything before this point is pre-submit (charged "no"); only the click is next.
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
-    records: list[Any] = []
-    record: Any = None
-    before_click = watch.close if watch is not None else None
     stray_seen = watch.seen if watch is not None else (lambda: False)
     try:
         # The early-submit hold ended with preparation; a stray since then overrules a `no`.
         with overruled_by_stray_submit(stray_seen):
-            if request.count > 1:
-                records = await composer.submit_and_observe_many(
-                    page,
-                    expected_count=request.count,
-                    poll_timeout_s=poll_timeout_s,
-                    on_started=note_started,
-                    project_id=project_id,
-                    submit_rpcs=(EDIT_SUBMIT_RPC,),
-                    submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
-                    request_check=check,
-                    entry_counter=edit_request_entry_count,
-                    adopt_ids=reference_ids,
-                    before_click=before_click,
-                )
-            else:
-                record = await composer.submit_and_observe(
-                    page,
-                    poll_timeout_s=poll_timeout_s,
-                    on_started=note_started,
-                    project_id=project_id,
-                    submit_rpcs=(EDIT_SUBMIT_RPC,),
-                    submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
-                    request_check=check,
-                    # Not the clip uploaded in this run: its own record names it, so a lost
-                    # reply would adopt the source as the edit. The reference ids are unique.
-                    adopt_ids=reference_ids,
-                    before_click=before_click,
-                )
+            records = await _click_and_observe(
+                composer,
+                page,
+                request,
+                check=_edit_request_check(request, workflow_id, reference_ids, clip_editor),
+                # Not the clip uploaded in this run: its own record names it, so a lost
+                # reply would adopt the source as the edit. The reference ids are unique.
+                adopt_ids=reference_ids,
+                project_id=project_id,
+                clip_editor=clip_editor,
+                poll_timeout_s=poll_timeout_s,
+                on_started=note_started,
+                before_click=watch.close if watch is not None else None,
+            )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
         raise
 
-    if record is None:
+    if request.count > 1:
         return await finish_video_results(
             composer,
             page,
@@ -1014,7 +1051,7 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     return await finish_video_result(
         composer,
         page,
-        record,
+        records[0],
         project_id=project_id,
         quoted_credits=quoted_credits,
         save=save,

@@ -99,6 +99,9 @@ _KNOWN_SCHEMA_VERSIONS = (0, CURRENT_SCHEMA_VERSION)
 _CODEC_ROUTE = "worker.queue.codec"
 _BAD_MAX_CREDITS = "max_credits must be a non-negative integer"
 
+_JsonObject = dict[str, object]
+_JsonList = list[object]
+
 
 @dataclass(frozen=True)
 class MovieTaskRequest:
@@ -360,7 +363,7 @@ def partition_output_files(
     output_assets: Sequence[Any], checkpoint: Any, *, requested: int = 1
 ) -> tuple[list[str], list[str]]:
     """Split local asset paths into delivered ``files`` and ``fallback_files`` from checkpoint."""
-    cp = cast("dict[str, object]", checkpoint) if isinstance(checkpoint, dict) else {}
+    cp = cast(_JsonObject, checkpoint) if isinstance(checkpoint, dict) else {}
     if requested > 1 and cp.get("phase") != "completed":
         unverified = list(
             dict.fromkeys(
@@ -373,7 +376,7 @@ def partition_output_files(
         return [], unverified
     raw_missing: object = cp.get("missing_media_ids", []) if cp else []
     missing_ids = (
-        {str(m) for m in cast("list[object]", raw_missing)}
+        {str(m) for m in cast(_JsonList, raw_missing)}
         if isinstance(raw_missing, list)
         else set[str]()
     )
@@ -400,7 +403,7 @@ def partition_output_files(
 
 
 def _str_id_list(raw: object) -> list[str]:
-    return [str(m) for m in cast("list[object]", raw)] if isinstance(raw, list) else []
+    return [str(m) for m in cast(_JsonList, raw)] if isinstance(raw, list) else []
 
 
 def _unverified_edit_partial(requested: int, cp: dict[str, object] | None) -> dict[str, Any]:
@@ -439,14 +442,14 @@ def _video_edit_task_partial(task: QueueTask) -> dict[str, Any]:
     checkpoint: object = task.checkpoint
     raw_req: object = task.payload.get("count", 1)
     requested = raw_req if type(raw_req) is int else 1
-    cp = cast("dict[str, object]", checkpoint) if isinstance(checkpoint, dict) else None
+    cp = cast(_JsonObject, checkpoint) if isinstance(checkpoint, dict) else None
     if cp is None or (requested > 1 and cp.get("phase") != "completed"):
         return _unverified_edit_partial(requested, cp)
     raw_variants = cp.get("variant_results")
     variant_results = (
         [
             dict(cast("dict[str, Any]", item))
-            for item in cast("list[object]", raw_variants)
+            for item in cast(_JsonList, raw_variants)
             if isinstance(item, dict)
         ]
         if isinstance(raw_variants, list)
@@ -495,12 +498,12 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
     # isinstance: a hand-edited row; the reply must still go out
     if not isinstance(checkpoint, dict) or type(requested) is not int:
         return {}
-    cp = cast("dict[str, object]", checkpoint)
+    cp = cast(_JsonObject, checkpoint)
     missing, media_ids = cp.get("missing_media_ids"), cp.get("media_ids")
     if not isinstance(missing, list) or not isinstance(media_ids, list):
         return {}
-    missing_ids = [str(m) for m in cast("list[object]", missing)]
-    returned = len(cast("list[object]", media_ids)) - len(missing_ids)
+    missing_ids = [str(m) for m in cast(_JsonList, missing)]
+    returned = len(cast(_JsonList, media_ids)) - len(missing_ids)
     return partial_result_fields(requested, returned, missing_ids)
 
 
@@ -517,23 +520,23 @@ def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:
     # isinstance: a hand-edited row; the reply must still go out
     if not isinstance(checkpoint, dict) or type(requested) is not int:
         return []
-    media_ids: object = cast("dict[str, object]", checkpoint).get("media_ids")
+    media_ids: object = cast(_JsonObject, checkpoint).get("media_ids")
     if not isinstance(media_ids, list) or not media_ids:
         return []
-    return images_missing_warning(requested, len(cast("list[object]", media_ids)))
+    return images_missing_warning(requested, len(cast(_JsonList, media_ids)))
 
 
 def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
     """Warnings the worker wrote into the completion checkpoint."""
     checkpoint: object = task.checkpoint
     found = (
-        cast("dict[str, object]", checkpoint).get("result_warnings")
+        cast(_JsonObject, checkpoint).get("result_warnings")
         if isinstance(checkpoint, dict)
         else None
     )
     if not isinstance(found, list):  # absent, or a hand-edited row; the reply must still go out
         return []
-    return [cast("dict[str, Any]", w) for w in cast("list[object]", found) if isinstance(w, dict)]
+    return [cast("dict[str, Any]", w) for w in cast(_JsonList, found) if isinstance(w, dict)]
 
 
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
