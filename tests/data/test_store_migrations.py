@@ -164,3 +164,75 @@ def test_0010_keeps_every_queue_column_and_allows_the_abort_states(
         assert repo.get_task("r") == before
         repo.update_task_status("r", "abandoned")
         assert getattr(repo.get_task("r"), "status", None) == "abandoned"
+
+
+def test_load_migrations_caches_packaged_sql_across_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import ModuleType
+
+    from gflow_cli.data import store as store_module
+
+    real_files = store_module.resources.files
+    calls = 0
+
+    def spy_files(package: str | ModuleType) -> object:
+        nonlocal calls
+        calls += 1
+        return real_files(package)
+
+    monkeypatch.setattr(store_module.resources, "files", spy_files)
+    store_module._load_packaged_migrations.cache_clear()
+    db = tmp_path / "cached.db"
+    first = store_module._load_migrations()
+    second = store_module._load_migrations()
+    with DataStore.open(db):
+        pass
+    with DataStore.open(db):
+        pass
+    info = store_module.inspect_schema(db)
+    assert info.drift is False
+    assert first == second
+    assert calls == 1
+
+
+def test_load_migrations_returns_fresh_list_copy() -> None:
+    from gflow_cli.data import store as store_module
+
+    first = store_module._load_migrations()
+    expected = list(first)
+    first.clear()
+    second = store_module._load_migrations()
+    assert second == expected
+    assert second is not first
+
+
+def test_apply_migrations_queries_schema_migrations_once(tmp_path: Path) -> None:
+    db = tmp_path / "single_query.db"
+    with DataStore.open(db) as store:
+        queries: list[str] = []
+        store.conn.set_trace_callback(queries.append)
+        try:
+            store.apply_migrations()
+        finally:
+            store.conn.set_trace_callback(None)
+    schema_selects = [q for q in queries if "FROM schema_migrations" in q]
+    assert len(schema_selects) == 1
+
+
+def test_newer_schema_precedes_checksum_drift_on_migrated_db(tmp_path: Path) -> None:
+    db = tmp_path / "newer_and_drift.db"
+    with DataStore.open(db):
+        pass
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("UPDATE schema_migrations SET checksum='bad' WHERE version='0001'")
+        conn.execute(
+            "INSERT INTO schema_migrations(version, filename, checksum, applied_at) "
+            "VALUES ('9999', '9999_future.sql', 'abc', '2026-05-24T00:00:00Z')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(DataMigrationError, match="newer"):
+        DataStore.open(db)

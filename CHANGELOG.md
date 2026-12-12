@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
+  Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
+
 - **Flow's 9 additional image aspect ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`,
   `2:3`, `4:5`) across CLI, batch/run, MCP, model catalog, and OpenAI HTTP endpoints
   ([#1967](https://github.com/ffroliva/gflow-cli/issues/1967)).** Expands `Aspect` and
@@ -31,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The README, documentation site and package description name the project `gflow (gflow-cli)`,
   and the READMEs show the Trendshift repository badge.** The package, command and import names
   are unchanged.
+
+- **`DataStore.open()` caches packaged SQL migrations and reads `schema_migrations` once.**
+  Packaged `.sql` migration files are read and hashed once per process instead of on every
+  catalog open or schema inspection, and `DataStore.apply_migrations()` reads `version` and
+  `checksum` from `schema_migrations` in a single query.
 
 ### Fixed
 

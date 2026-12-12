@@ -36,7 +36,7 @@ Without `GFLOW_CLI_LLM_API_KEY` (or `GFLOW_CLI_LLM_BASE_URL`) the tool leaves yo
 |---|---|---|
 | **Tool spec** | `tools/builtin/creative-director.toml` | Single source of truth — name, version, the formula instruction, banned keywords, and the style libraries. |
 | **System instruction** | built at runtime | `system_template` + the selected style's vocabulary + a single `User prompt:` marker. |
-| **Style / domain mode** | `[[config.domains]]` | A named vocabulary library (camera/lens/lighting refs) injected into the instruction. 9 image + 6 video. |
+| **Style / domain mode** | `[[config.domains]]` | A named vocabulary library (camera/lens/lighting refs) injected into the instruction. 13 image + 6 video. |
 | **Expansion** | `ExpansionResult(original, expanded, was_expanded)` | The result; `expanded == original` when nothing changed. |
 | **Provenance** | `AppliedTool(name, version, model, config_hash, params)` | Recorded in history when a tool rewrote a prompt. |
 
@@ -86,7 +86,7 @@ image styles apply to image commands, video styles to video commands (see
 [TOOLS.md §4](TOOLS.md#4-category-gating)). `product` and `abstract` exist in **both** categories
 with different vocabularies.
 
-### Image styles (9)
+### Image styles (13)
 
 | Style | Flavor of vocabulary |
 |---|---|
@@ -99,6 +99,10 @@ with different vocabularies.
 | `landscape` | Depth layers, atmospherics, blue/golden/magic hour, weather. |
 | `infographic` | Modular layout, data-viz types, exact-text quoting, accessible palette. |
 | `abstract` | Fractals/voronoi, fluid/ink textures, color harmonies, generative styles. |
+| `poster` | Commercial posters, magazine covers, thumbnails with exact quoted text and focal negative space. |
+| `diorama` | 45° isometric cutaways, tilt-shift miniatures, blind-box vinyl/resin materials, practical lighting. |
+| `character-sheet` | Multi-panel turnarounds & expression grids with locked silhouette/palette consistency. |
+| `mockup` | Device screen replacements, flat-lays, and packaging with sharp quoted UI copy. |
 
 ### Video styles (6)
 
@@ -230,7 +234,7 @@ functionally with `creative-director`, but they are **different surfaces**:
 | API call | None (no Gemini call; the client model does the work). | Calls Gemini via `PromptExpander`. |
 | Input | 5 structured slots (`subject`, `action`, `setting`, `camera`, `lighting`). | A single free-text prompt + optional `style`. |
 | Banned-keyword stripping | No. | Yes (13 terms). |
-| Domain styles | No. | Yes (15). |
+| Domain styles | No. | Yes (19). |
 | Provenance | No. | Yes (`expanded_prompt` + `metadata_json.tool`). |
 | Formula | Treats lighting as a 5th separate component. | Folds lighting into the Style component. |
 
