@@ -510,7 +510,10 @@ def skip_if_refused_and_scale_disabled(
     from gflow_cli.api.transports.migrated_upscale import menu_token_pattern
 
     token = menu_token_pattern(scale)
-    for label, disabled in asyncio.run(_download_menu(env, project_id, media_id)):
+    items = asyncio.run(_download_menu(env, project_id, media_id))
+    if all(disabled for _, disabled in items):
+        return  # nothing enabled: the clip is still loading, which says nothing of the plan
+    for label, disabled in items:
         if disabled and token.search(label):
             pytest.skip(
                 f"Flow's download menu lists {scale} disabled for clip {media_id[:8]} "

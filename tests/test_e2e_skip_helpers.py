@@ -175,6 +175,13 @@ def _menu_lists(monkeypatch: pytest.MonkeyPatch, *items: tuple[str, bool]) -> No
     monkeypatch.setattr("tests.e2e.conftest._download_menu", read)
 
 
+def _assert_no_skip(error: object) -> None:
+    try:
+        skip_if_refused_and_scale_disabled(error, _ENV, "project", "media", "1080p")
+    except pytest.skip.Exception as skipped:
+        pytest.fail(f"skipped: {skipped}")
+
+
 def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPatch) -> None:
     _menu_lists(monkeypatch, ("720p Original size", False), ("1080p Upscaled", True))
     with pytest.raises(pytest.skip.Exception, match="1080p disabled"):
@@ -183,14 +190,19 @@ def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.parametrize(
     "items",
-    [[("1080p Upscaled", False)], [("720p Upscaled", True)], []],
-    ids=["offered", "not-listed", "empty"],
+    [
+        [("1080p Upscaled", False)],
+        [("720p Original size", False), ("720p Upscaled", True)],
+        [("1080p Upscaled", True)],
+        [],
+    ],
+    ids=["offered", "not-listed", "nothing-enabled", "empty"],
 )
 def test_a_refused_scale_the_menu_does_not_disable_stays_a_failure(
     items: list[tuple[str, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _menu_lists(monkeypatch, *items)
-    skip_if_refused_and_scale_disabled(_WAF, _ENV, "project", "media", "1080p")
+    _assert_no_skip(_WAF)
 
 
 @pytest.mark.parametrize(
@@ -203,4 +215,4 @@ def test_anything_but_a_refusal_never_reads_the_menu(
         raise AssertionError("the menu was read")
 
     monkeypatch.setattr("tests.e2e.conftest._download_menu", read)
-    skip_if_refused_and_scale_disabled(error, _ENV, "project", "media", "1080p")
+    _assert_no_skip(error)

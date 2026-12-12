@@ -11,7 +11,6 @@ import asyncio
 import base64
 import re
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import parse_qs, urlsplit
 
 import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -19,7 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.refusal import upscale_cost_note, upscale_failure_outcome, upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
-from gflow_cli.api.transports._mc_common import promo_dismissed
+from gflow_cli.api.transports._mc_common import promo_dismissed, url_rpcids
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     parse_frames,
@@ -324,6 +323,8 @@ def _sprcad_b64(text: str, scale: str) -> str | None:
             raise WireFormatError(
                 detail=f"{err.rpcid} RPC refused: code={err.code} reasons={err.reasons}",
                 route="image_upscale",
+                remediation_hint=f"Flow refused the {scale} upscale; {upscale_cost_note(scale)}.",
+                **upscale_failure_outcome(scale),
             )
     return sprcad_image_b64(text)
 
@@ -368,9 +369,8 @@ def _sprcad_listener(
     """
 
     async def on_response(response: Response) -> None:
-        url = urlsplit(response.url)
-        rpcids = parse_qs(url.query).get("rpcids", [""])[0].split(",")
-        if "batchexecute" not in url.path or not set(rpcids) & set(_UI_UPSCALE_RPCIDS):
+        url = response.url
+        if "batchexecute" not in url or not set(url_rpcids(url)) & set(_UI_UPSCALE_RPCIDS):
             return
         try:
             text = await response.text()

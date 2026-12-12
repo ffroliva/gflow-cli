@@ -47,11 +47,11 @@ async def _run(page, resolution=TargetResolution.RES_2K, timeout_s=5.0) -> bytes
     )
 
 
-def _replying_item(text: str, body: str) -> tuple[FakeItem, list]:
+def _replying_item(text: str, body: str, rpcid: str = "SPrCad") -> tuple[FakeItem, list]:
     holder: list = []
 
     async def reply() -> None:
-        await emit_response(holder[0], body, rpcid="SPrCad")
+        await emit_response(holder[0], body, rpcid=rpcid)
 
     return FakeItem(text, on_click=reply), holder
 
@@ -157,8 +157,11 @@ async def test_migrated_upscale_rpc_error_raises_wireformat() -> None:
     page = fake_page([item_2k])
     holder.append(page)
 
-    with pytest.raises(WireFormatError, match="SPrCad RPC refused"):
+    with pytest.raises(WireFormatError, match="SPrCad RPC refused") as exc_info:
         await _run(page)
+    err = exc_info.value
+    assert (err.charged, err.next_action) == ("no", "retry")  # 2K spends no credits
+    assert "spends no credits" in err.remediation_hint
 
 
 @pytest.mark.parametrize(
@@ -168,73 +171,30 @@ async def test_migrated_upscale_rpc_error_raises_wireformat() -> None:
         (TargetResolution.RES_4K, "4K", "maybe", "reconcile"),
     ],
 )
+# The menu click sends SPrCad or, since 2026-12-12, LcEY2c (#559).
+@pytest.mark.parametrize("rpcid", ["SPrCad", "LcEY2c"])
 async def test_migrated_upscale_unusual_activity_raises_waf_rejection(
-    resolution: TargetResolution, label: str, charged: str, next_action: str
+    rpcid: str, resolution: TargetResolution, label: str, charged: str, next_action: str
 ) -> None:
     reasons = ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]
     status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", reasons]]]
-    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "SPrCad", None, None, None, status]])
-    item, holder = _replying_item(label, body)
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", rpcid, None, None, None, status]])
+    item, holder = _replying_item(label, body, rpcid)
     page = fake_page([item])
     holder.append(page)
 
     with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
         await _run(page, resolution=resolution)
     err = exc_info.value
-    assert err.route == "batchexecute:SPrCad"
+    assert err.route == f"batchexecute:{rpcid}"
     assert (err.charged, err.next_action) == (charged, next_action)
-
-
-# Flow's refusal of the download menu's 2K request, as recorded on 2026-12-12 (#559): the click
-# sends ``LcEY2c``, not ``SPrCad``.
-_LCEY2C_REFUSAL = ")]}'\n\n192\n" + json.dumps(
-    [
-        [
-            "wrb.fr",
-            "LcEY2c",
-            None,
-            None,
-            None,
-            [
-                7,
-                None,
-                [
-                    [
-                        "type.googleapis.com/google.rpc.ErrorInfo",
-                        ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"],
-                    ]
-                ],
-            ],
-            "generic",
-        ]
-    ]
-)
-
-
-def _lcey2c_item(body: str) -> tuple[FakeItem, list]:
-    holder: list = []
-
-    async def reply() -> None:
-        await emit_response(holder[0], body, rpcid="LcEY2c")
-
-    return FakeItem("2K", on_click=reply), holder
-
-
-async def test_migrated_upscale_refused_lcey2c_raises_waf_rejection() -> None:
-    item, holder = _lcey2c_item(_LCEY2C_REFUSAL)
-    page = fake_page([item])
-    holder.append(page)
-
-    with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
-        await _run(page, timeout_s=1.0)
-    assert exc_info.value.route == "batchexecute:LcEY2c"
 
 
 async def test_migrated_upscale_lcey2c_record_leaves_the_image_to_the_blob() -> None:
     """A successful ``LcEY2c`` reply is a media record, not the image."""
     record = json.dumps([["342fc037", "9936110a"]])
     body = ")]}'\n\n99\n" + json.dumps([["wrb.fr", "LcEY2c", record]])
-    item, holder = _lcey2c_item(body)
+    item, holder = _replying_item("2K", body, "LcEY2c")
     page = fake_page([item], captured_b64=_PNG_B64)
     holder.append(page)
 
