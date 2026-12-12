@@ -1719,9 +1719,9 @@ def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_billed_clic
     click is never adopted. Read after the click, a slow click widens that window."""
     import inspect
 
-    from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
+    from gflow_cli.api.transports._mc_multi_submit import VideoSubmitSession
 
-    source = inspect.getsource(SubmitObserveMixin.submit_and_observe)
+    source = inspect.getsource(VideoSubmitSession.run)
     assert source.index("clicked_at = time.time()") < source.index("named=SUBMIT_BUTTON")
 
 
