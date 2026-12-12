@@ -68,6 +68,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
+| `auth open` | headed | Mevcut bir profilde, kendiliğinden kapanmayan etkileşimli tarayıcı oturumu ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788)) |
 | `image batch` | headed | Sayfada kalıcı arayüz yığını düzenleyiciyi sürer; flow.google.com sunulan bir hesapta gflow bunu henüz süremez (çıkış 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `image upscale` (menu) | headed | İndirme menüsü, kapatma anahtarı altında, vekil sunucuyla veya doğrudan istek gönderilemediğinde çalışır (labs.google bunun yerine pencereli tarayıcıdan `upsampleImage` gönderir); iki hesaptan birinde başsız reddedilirken pencereli geçti ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `movie run` (with characters or instruction cards) | headed | Karakterler ve talimat kartları Flow'un arayüzünde kurulur; bu başsız ölçülmedi |

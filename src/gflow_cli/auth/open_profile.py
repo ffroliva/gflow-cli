@@ -294,8 +294,9 @@ async def open_profile_browser(
                         "[yellow]Browser teardown did not finish cleanly; a browser process "
                         f"may still hold {escape(str(profile_dir))}.[/yellow]"
                     )
-        if cancelled is not None:
-            raise cancelled
+            # In ``finally``: an interrupt during teardown outranks a launch error.
+            if cancelled is not None:
+                raise cancelled
 
     logger.info(
         "auth_open_closed",

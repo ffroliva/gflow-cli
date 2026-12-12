@@ -386,6 +386,31 @@ class TestOpenProfileBrowser:
             pass
 
     @pytest.mark.asyncio
+    async def test_ctrl_c_during_teardown_after_a_failed_launch_is_an_interrupt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap, pw, _ctx, _page = _build_fake_playwright(
+            launch_error=RuntimeError("launch failed"), stop_delay_s=0.2
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.open_profile.ensure_profile_hardened"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            task = asyncio.create_task(open_profile_browser(pdir, browser="internal"))
+            while not pw.stop.await_count:
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    @pytest.mark.asyncio
     async def test_fails_fast_when_profile_lease_is_held(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
