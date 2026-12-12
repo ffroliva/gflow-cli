@@ -435,12 +435,13 @@ def _status_frame_images(
 ) -> list[tuple[GeneratedImage, str]]:
     """The finished images one ``iFxMud``/``Z9cAtf`` frame names, ``[]`` while it has none.
 
-    A running record carries no signed URL. A finished one carries a signed
-    ``lh3.googleusercontent.com/asb/<token>`` URL, its ``[workflow, project, media]`` ids
-    before it and its pixel size after it. The frame is read as text rather than by slot
-    index: its layout was reported by one contributor's capture and is not measured here.
-    Each URL takes the last id triple between the previous URL and itself, and the first
-    size between itself and the next URL, so an earlier record cannot lend it its ids.
+    A running record carries no signed URL. A finished one carries its
+    ``[workflow, project, media]`` id triple followed by one or more signed
+    ``lh3.googleusercontent.com/asb/<token>`` URLs (a live ``iFxMud`` record carries
+    three for the same image) and its pixel size ``[w, h]`` within the same record.
+    Each triple owns the slice up to the next triple, taking its first URL and first
+    size, so extra URLs in the same record do not trigger spurious warnings and a
+    record cannot borrow ids or dimensions from its neighbours.
     """
     text = json.dumps(payload)
     triples = [(m.start(), m.groups()) for m in _ID_TRIPLE.finditer(text)]
@@ -449,21 +450,21 @@ def _status_frame_images(
         for m in _DIMS.finditer(text)
         if _MIN_SIDE <= int(m[1]) <= _MAX_SIDE and _MIN_SIDE <= int(m[2]) <= _MAX_SIDE
     ]
-    found: dict[str, tuple[GeneratedImage, str]] = {}
     urls = list(_ASB_URL.finditer(text))
-    for i, m in enumerate(urls):
-        # Only between the previous URL and this one: a triple lends its ids to one URL.
-        after = urls[i - 1].end() if i else 0
-        before = urls[i + 1].start() if i + 1 < len(urls) else len(text)
-        ids = [t for at, t in triples if after <= at < m.start()]
-        if not ids:
+    first_triple = triples[0][0] if triples else len(text)
+    for m in urls:
+        if m.start() < first_triple:
             # The /asb/ token is the capability to fetch the image, never an id.
             log.warning("migrated.image_status_url_without_ids")
+    found: dict[str, tuple[GeneratedImage, str]] = {}
+    for i, (t_start, (workflow, project, media)) in enumerate(triples):
+        end = triples[i + 1][0] if i + 1 < len(triples) else len(text)
+        first_url = next((m for m in urls if t_start < m.start() < end), None)
+        if first_url is None:
             continue
-        workflow, project, media = ids[-1]
-        size = next((wh for at, wh in sizes if m.end() < at < before), (0, 0))
+        size = next((wh for at, wh in sizes if first_url.end() < at < end), (0, 0))
         found.setdefault(
-            m[0],
+            first_url[0],
             (
                 GeneratedImage(
                     media_name=media,
@@ -474,7 +475,7 @@ def _status_frame_images(
                     aspect_ratio=request.aspect.value,
                     # The bare token redirects to a 512 px preview; ``=s0`` asks for the
                     # original size.
-                    fife_url=m[0] + "=s0",
+                    fife_url=first_url[0] + "=s0",
                     dimensions=size,
                 ),
                 project,

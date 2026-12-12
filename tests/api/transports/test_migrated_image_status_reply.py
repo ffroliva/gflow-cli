@@ -297,3 +297,42 @@ async def test_an_unreadable_status_submit_body_does_not_report_its_references_m
     )
 
     assert images[0].media_name == MEDIA
+
+
+def test_a_multi_url_record_keeps_its_dimensions_without_spurious_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real iFxMud record carries three /asb/ URLs and puts [w, h] after the second."""
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        _mc_submit_observe.log, "warning", lambda event, **kw: warnings.append(str(event))
+    )
+    body = [
+        [
+            [
+                WORKFLOW,
+                PROJECT,
+                MEDIA,
+                None,
+                None,
+                [[1797042350, 25233000], None, [3], 1, ASB + "1", None, None, 1956007],
+                [
+                    [None, 1463075925, "a blue cup", ASB + "2", 2, None, "image/jpeg"],
+                    None,
+                    [1530, 2720],
+                    None,
+                    None,
+                    [ASB + "3"],
+                ],
+            ]
+        ],
+        874,
+    ]
+
+    images = status_reply_images(_frame("iFxMud", body), _request())
+
+    assert len(images) == 1
+    assert (images[0].media_name, images[0].workflow_id) == (MEDIA, WORKFLOW)
+    assert images[0].fife_url == ASB + "1=s0"
+    assert images[0].dimensions == (1530, 2720)
+    assert "migrated.image_status_url_without_ids" not in warnings
