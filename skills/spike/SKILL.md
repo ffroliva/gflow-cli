@@ -64,7 +64,43 @@ collected deletes the evidence that would correct it. If you must fail fast, fai
    or when an in-process capture is ambiguous. This is the tiebreaker.
 4. **Only then** form a conclusion.
 
+An optional side rung, for exploration on a machine that has it installed:
+[ego lite](#exploring-with-ego-lite-optional). It never replaces rung 2.
+
 Start at 1. Escalate only when the rung below cannot answer it.
+
+## Exploring with ego lite (optional)
+
+`ego-browser` (ego lite) is a separately installed Chromium that agents drive beside its
+user's own signed-in sessions. It suits open-ended exploration: finding which RPC a button
+sends, reading a payload, or handing a step to a person (`task.handOff()`). Run
+`ego-browser skill` first and follow the guide for the installed version.
+
+Capture uses CDP, as measured with guide v2.2.1:
+
+```js
+await page.cdp("Network.enable", {});
+await page.events();                 // drop what is already queued
+// ... navigate or click ...
+const events = await page.events();  // Network.requestWillBeSent carries url and postData
+const body = await page.cdp("Network.getResponseBody", { requestId });
+```
+
+- `events()` returns each event once: store the list before the script ends.
+- There is no HAR export. Write the events and bodies to `scripts/dev/_spike_out/`.
+- A response body is not always readable (`No data found for resource`). Read it right after
+  the request, and treat a failed read as unknown, not as an empty reply.
+- Buffer limits and retention between script runs are not measured.
+
+What it does not establish:
+
+- **The account differs.** ego lite uses its own browser sessions, not a gflow profile, and
+  capabilities differ between accounts. Name the account observed, and confirm on a gflow
+  profile (rung 2) before stating what gflow meets.
+- **The driver differs.** Flow's anti-abuse answers and gflow's download hooks are only
+  reproduced in gflow's own transport.
+- **It is a person's browser.** Events carry their cookies and tokens. Work in one task
+  space, save only to the gitignored output folder, and do not submit anything billed.
 
 ## What a spike must capture
 
