@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The README, documentation site and package description name the project `gflow (gflow-cli)`,
+  and the READMEs show the Trendshift repository badge.** The package, command and import names
+  are unchanged.
+
 - **`DataStore.open()` caches packaged SQL migrations and reads `schema_migrations` once when up to date.**
   Packaged `.sql` migration files are read and hashed once per process instead of on every
   catalog open or schema inspection, and `DataStore.apply_migrations()` reads `version` and

@@ -1,8 +1,8 @@
-# gflow-cli: servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
+# gflow (gflow-cli): servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Português (Brasil)**
 
-> **O gflow-cli é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana e Imagen, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
+> **O gflow (`gflow-cli`) é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana e Imagen, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use o `gflow` como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
 
 > Esta é a tradução em português do Brasil do [README.md](README.md). Em caso de divergência, vale a versão em inglês. Comandos, flags, variáveis de ambiente e saídas do programa ficam em inglês. Encontrou um erro de tradução? Abra uma [issue](https://github.com/ffroliva/gflow-cli/issues) ou um pull request.
 
@@ -16,7 +16,10 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/ffroliva/gflow-cli)
 
-<p align="center"><a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a></p>
+<p align="center">
+  <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva/gflow-cli on Trendshift" width="250" height="55"/></a>
+  <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva/gflow-cli daily Trendshift rank, Python" width="250" height="55"/></a>
+</p>
 
 **Por que ele existe: automação.** O gflow-cli permite que agentes de IA, harnesses e scripts gerem imagens e vídeos na conta do próprio usuário no Google Flow de forma previsível, gastando os créditos que o usuário paga por um caminho correto e rastreável. Para esse público, a interface web do Flow só atrapalha. O navegador é usado apenas onde é estritamente necessário, para gerar o token do reCAPTCHA que cada requisição leva, e roda em modo headless (sem janela visível) por padrão; os formatos de requisição já medidos seguem então para o Flow por HTTP direto. Quais comandos usam navegador, e de que forma, está listado comando a comando em [BROWSER_MODES](docs/BROWSER_MODES.md). As limitações que ainda existem estão em [Arquitetura e limitações atuais](#arquitetura-e-limitações-atuais).
 
