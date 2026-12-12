@@ -41,6 +41,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api._flow_workspace import validate_image_file, validate_video_file
 from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.dto import GenerationCheckpoint
+from gflow_cli.api.submit_policy import overruled_by_stray_submit
 from gflow_cli.api.transports._common import raise_if_known_landing
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,  # pyright: ignore[reportPrivateUsage]
@@ -1250,78 +1251,86 @@ async def run_extend(  # noqa: PLR0913
     Inputs are validated by the caller (:func:`validate_extend_inputs`).
     """
     composer = MigratedComposer()
-    async with holding_early_submits(page, rpcs=frozenset({EXTEND_SUBMIT_RPC}), noun="extend"):
-        # #1320: the submit inside submit_and_observe is the first send; watch for strays.
-        with (
-            SubmitWatch(page, rpcs=_EXTEND_SUBMIT_WATCH_RPCS) as watch,
-            nothing_submitted(sent=watch.seen),
-        ):
-            resolved_media_id, workflow_id, expected_ref_ids, quoted = await _prepare_clip_extend(
-                composer,
-                page,
-                project_id=project_id,
-                media_id=media_id,
-                source_video=source_video,
-                prompt=prompt,
-                duration=duration,
-                reference_images=reference_images,
-                max_credits=max_credits,
-            )
+    # #1320: the submit inside submit_and_observe is the first send; watch for strays, from
+    # before the hold until the click (before_click closes it).
+    with SubmitWatch(page, rpcs=_EXTEND_SUBMIT_WATCH_RPCS) as watch:
+        held = frozenset({EXTEND_SUBMIT_RPC})
+        async with holding_early_submits(page, rpcs=held, noun="extend"):
+            with nothing_submitted(sent=watch.seen):
+                (
+                    resolved_media_id,
+                    workflow_id,
+                    expected_ref_ids,
+                    quoted,
+                ) = await _prepare_clip_extend(
+                    composer,
+                    page,
+                    project_id=project_id,
+                    media_id=media_id,
+                    source_video=source_video,
+                    prompt=prompt,
+                    duration=duration,
+                    reference_images=reference_images,
+                    max_credits=max_credits,
+                )
 
-    facts: dict[str, str | None] = {}
+        facts: dict[str, str | None] = {}
 
-    expect = ExtendExpectation(
-        media_id=resolved_media_id,
-        workflow_id=workflow_id,
-        aspect=aspect,
-        duration=duration,
-        reference_ids=expected_ref_ids,
-    )
-
-    def check(rpcid: str, body: str) -> GFlowError | None:
-        return batch_request_problem([rpcid], body, expect)
-
-    guard = _route_guard(expect, facts=facts)
-    started_ids: list[str] = []
-    started = _started_handler(
-        workflow_id=workflow_id,
-        facts=facts,
-        on_started=on_started,
-        on_checkpoint=on_checkpoint,
-        started_ids=started_ids,
-    )
-
-    if on_checkpoint is not None:
-        # Everything before this point is pre-submit (charged "no"); only the click is next.
-        on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
-    await page.route(_is_batchexecute, guard)
-    try:
-        try:
-            record = await composer.submit_and_observe(
-                page,
-                poll_timeout_s=poll_timeout_s,
-                on_started=started,
-                project_id=project_id,
-                submit_rpcs=(EXTEND_SUBMIT_RPC,),
-                submit_selector=EXTEND_SUBMIT,
-                request_check=check,
-            )
-        finally:
-            try:
-                await page.unroute(_is_batchexecute, guard)
-            except Exception as exc:  # noqa: BLE001 - must not mask the real outcome
-                log.debug("migrated_extend.unroute_failed", error=type(exc).__name__)
-        url = str(page.url)
-        scene_id = url.split("/scene/", 1)[1].split("?")[0] if "/scene/" in url else None
-        # Flow can list the extension's version a minute after its reply (#1769).
-        video = (
-            await MigratedComposer.clip_bytes(page, record, wait_s=NAMED_VERSION_WAIT_S)
-            if record.is_done
-            else None
+        expect = ExtendExpectation(
+            media_id=resolved_media_id,
+            workflow_id=workflow_id,
+            aspect=aspect,
+            duration=duration,
+            reference_ids=expected_ref_ids,
         )
-    except Exception as exc:
-        attach_submit_evidence(exc, quoted_credits=quoted, started_ids=started_ids)
-        raise
+
+        def check(rpcid: str, body: str) -> GFlowError | None:
+            return batch_request_problem([rpcid], body, expect)
+
+        guard = _route_guard(expect, facts=facts)
+        started_ids: list[str] = []
+        started = _started_handler(
+            workflow_id=workflow_id,
+            facts=facts,
+            on_started=on_started,
+            on_checkpoint=on_checkpoint,
+            started_ids=started_ids,
+        )
+
+        if on_checkpoint is not None:
+            # Everything before this point is pre-submit (charged "no"); only the click is next.
+            on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+        await page.route(_is_batchexecute, guard)
+        try:
+            try:
+                # Only an extend submit was held above; another stray still overrules a `no`.
+                with overruled_by_stray_submit(watch.seen):
+                    record = await composer.submit_and_observe(
+                        page,
+                        poll_timeout_s=poll_timeout_s,
+                        on_started=started,
+                        project_id=project_id,
+                        submit_rpcs=(EXTEND_SUBMIT_RPC,),
+                        submit_selector=EXTEND_SUBMIT,
+                        request_check=check,
+                        before_click=watch.close,
+                    )
+            finally:
+                try:
+                    await page.unroute(_is_batchexecute, guard)
+                except Exception as exc:  # noqa: BLE001 - must not mask the real outcome
+                    log.debug("migrated_extend.unroute_failed", error=type(exc).__name__)
+            url = str(page.url)
+            scene_id = url.split("/scene/", 1)[1].split("?")[0] if "/scene/" in url else None
+            # Flow can list the extension's version a minute after its reply (#1769).
+            video = (
+                await MigratedComposer.clip_bytes(page, record, wait_s=NAMED_VERSION_WAIT_S)
+                if record.is_done
+                else None
+            )
+        except Exception as exc:
+            attach_submit_evidence(exc, quoted_credits=quoted, started_ids=started_ids)
+            raise
     return ExtendOutcome(
         record=record,
         video=video,

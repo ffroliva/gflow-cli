@@ -207,6 +207,9 @@ async def test_migrated_video_reads_quote_again_after_settings_before_submit(
         def __exit__(self, *_args: object) -> None:
             return None
 
+        def close(self) -> None:
+            return None
+
     monkeypatch.setattr(migrated_composer, "SubmitWatch", Watch)
     page = MagicMock()
     await migrated_composer.run_video(

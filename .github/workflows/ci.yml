@@ -417,6 +417,8 @@ jobs:
       # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
       # checks --tool exits 11 with the configuration error, in text and --json (#1844).
       # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
+      # test_untyped_presubmit_charged_bdd.py raises real driver errors from a locally served page
+      # and checks the billing claim every error envelope makes about them (#1968).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -438,6 +440,7 @@ jobs:
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
           tests/e2e/test_promo_dialog_new_project_bdd.py
+          tests/e2e/test_untyped_presubmit_charged_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

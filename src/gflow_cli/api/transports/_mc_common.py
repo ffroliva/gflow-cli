@@ -1818,6 +1818,7 @@ class SubmitWatch:
         self._page = page
         self._rpcs = rpcs
         self._seen = False
+        self._listening = False
 
     def _on_request(self, request: Any) -> None:
         self._seen = self._seen or carries_rpc(request, self._rpcs)
@@ -1826,11 +1827,19 @@ class SubmitWatch:
         return self._seen
 
     def __enter__(self) -> SubmitWatch:
+        """Listen. Entering again resumes: what was already seen stays seen."""
         self._page.on("request", self._on_request)
+        self._listening = True
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self._page.remove_listener("request", self._on_request)
+        self.close()
+
+    def close(self) -> None:
+        """Stop listening; a submit observer calls this right before gflow's own click."""
+        if self._listening:
+            self._listening = False
+            self._page.remove_listener("request", self._on_request)
 
 
 async def _open_upload_chooser(page: Page) -> Any:

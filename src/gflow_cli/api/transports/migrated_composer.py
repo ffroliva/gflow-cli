@@ -55,7 +55,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.submit_policy import mark_possibly_billed
+from gflow_cli.api.submit_policy import mark_possibly_billed, overruled_by_stray_submit
 from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
@@ -471,6 +471,7 @@ async def _submit_video_with_evidence(
     expect_end_media_id: str | None,
     reference_ids: tuple[str, ...],
     entity_ids: tuple[str, ...],
+    before_click: Callable[[], None] | None = None,
 ) -> GenerationRecord:
     started_ids: list[str] = []
 
@@ -502,6 +503,7 @@ async def _submit_video_with_evidence(
             adopt_prompt=(
                 request.prompt if request.mode is Mode.T2V and request.count == 1 else None
             ),
+            before_click=before_click,
         )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
@@ -613,19 +615,22 @@ async def run_video(
                     ),
                 )
         quoted_credits = await _refresh_credit_quote(page, request.max_credits, quoted_credits)
-    record = await _submit_video_with_evidence(
-        composer,
-        page,
-        request,
-        poll_timeout_s=poll_timeout_s,
-        project_id=pid,
-        on_started=on_started,
-        quoted_credits=quoted_credits,
-        expect_media_id=media_id,
-        expect_end_media_id=end_media_id,
-        reference_ids=reference_ids,
-        entity_ids=entity_ids,
-    )
+    # Listening again up to the click: a late stray can leave while the gates are proven.
+    with watch, overruled_by_stray_submit(watch.seen):
+        record = await _submit_video_with_evidence(
+            composer,
+            page,
+            request,
+            poll_timeout_s=poll_timeout_s,
+            project_id=pid,
+            on_started=on_started,
+            quoted_credits=quoted_credits,
+            expect_media_id=media_id,
+            expect_end_media_id=end_media_id,
+            reference_ids=reference_ids,
+            entity_ids=entity_ids,
+            before_click=watch.close,
+        )
     return await finish_video_result(
         composer,
         page,
@@ -760,12 +765,14 @@ async def run_images(
         )
     # The submit guard holds the body to EXACTLY these references: a lost character, or
     # any reference that is not on this list, aborts the run before Flow generates it.
-    return await composer.submit_images_and_observe(
-        page,
-        request,
-        reference_ids=reference_ids,
-        entity_ids=tuple(e for e in entity_ids if e),
-    )
+    with watch, overruled_by_stray_submit(watch.seen):
+        return await composer.submit_images_and_observe(
+            page,
+            request,
+            reference_ids=reference_ids,
+            entity_ids=tuple(e for e in entity_ids if e),
+            before_click=watch.close,
+        )
 
 
 #: How long a timed-out Create click waits for a late ``jHPbke`` before calling it unsent.

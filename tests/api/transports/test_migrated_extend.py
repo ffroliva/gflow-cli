@@ -2297,6 +2297,62 @@ async def test_every_expectation_field_reaches_both_submit_checks(
     )
 
 
+@pytest.mark.parametrize("stray", [None, "composing", "arming", "at_gate", "after_click"])
+async def test_a_stray_generation_submit_overrules_extends_no_1968(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, stray: str | None
+) -> None:
+    """Extend aborts an early extend submit; another generation submit is only watched."""
+    from gflow_cli.errors import FlowAppError
+
+    def leave(page: Any) -> None:
+        for fn in list(page.listeners.get("request", [])):
+            fn(_Request("ogiZ0b", ""))
+
+    prepared: list[bool] = []
+
+    async def prepare(_composer: Any, page: Any, **_kw: Any) -> tuple[Any, ...]:
+        if stray == "composing":
+            leave(page)
+        prepared.append(True)
+        return UPLOADED_MEDIA, UPLOADED_WF, (), None
+
+    async def observe(_composer: Any, page: Any, *, before_click: Any = None, **_kw: Any) -> Any:
+        if stray == "at_gate":
+            leave(page)
+        if before_click is not None:
+            before_click()
+        if stray == "after_click":  # gflow's own submit: the watch has stopped listening
+            leave(page)
+        raise FlowAppError("the submit button went away", charged="no")
+
+    monkeypatch.setattr(mx, "_prepare_clip_extend", prepare)
+    monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
+
+    page = _Page(_zzl0ze())
+    install = page.route
+
+    async def route(match: Any, handler: Any) -> None:
+        # Arming the submit guard: after the early-submit hold is gone, before the click.
+        if stray == "arming" and prepared:
+            leave(page)
+        await install(match, handler)
+
+    page.route = route  # type: ignore[method-assign]
+
+    with pytest.raises(FlowAppError) as info:
+        await mx.run_extend(
+            page,  # type: ignore[arg-type]
+            project_id=PID,
+            media_id=MEDIA,
+            prompt="keep going",
+            aspect="16:9",
+            poll_timeout_s=30.0,
+        )
+
+    stray_left = stray in ("composing", "arming", "at_gate")
+    assert info.value.charged == ("maybe" if stray_left else "no")
+
+
 def test_extend_expectation_is_frozen() -> None:
     from dataclasses import FrozenInstanceError
 
