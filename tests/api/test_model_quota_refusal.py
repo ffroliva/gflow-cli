@@ -204,6 +204,30 @@ def test_a_status_reply_with_an_image_beside_the_quota_frame_is_possibly_billed(
     assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
 
 
+@pytest.mark.parametrize("rpcid", ["Z9cAtf", "iFxMud"])
+def test_a_flat_generation_record_does_not_suppress_a_status_quota_refusal(rpcid: str) -> None:
+    refused = json.loads(_reply(rpcid, UPGRADEABLE).split("\n", 1)[1])[0]
+    # Batchexecute recognizes this flat record by three UUIDs and a list at slot 5.
+    # Its signed URL and dimensions also make the status reader return a finished image.
+    record = [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+        None,
+        None,
+        ["https://lh3.googleusercontent.com/asb/signed-token", [768, 1376]],
+    ]
+    done = ["wrb.fr", rpcid, json.dumps(record), None, None, None, "generic"]
+    request = GenerateImageRequest(prompt="a blue cup")
+    assert _mc_submit_observe._status_frame_images(record, request)[0][0].dimensions == (768, 1376)  # pyright: ignore[reportPrivateUsage]
+
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        status_reply_images(f")]}}'\n{json.dumps([refused, done])}\n", request)
+
+    assert exit_code_for(raised.value) == 47
+    assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
+
+
 def _quota_beside(payload: object, reason: str = UPGRADEABLE) -> tuple[str, str]:
     """An ``iFxMud`` reply carrying one refusal frame and one status record frame."""
     refused = json.loads(_reply("iFxMud", reason).split("\n", 1)[1])[0]
