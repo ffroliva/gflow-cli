@@ -583,3 +583,44 @@ async def test_evaluate_fetch_without_a_resolution_still_submits() -> None:
         client, project_id="p", req=req, recaptcha_action="IMAGE_GENERATION"
     )
     client.transport.generate_images.assert_awaited_once()
+
+
+def _pane_offering(labels: list[str]) -> MagicMock:
+    """A settings pane with one icon-free radiogroup whose radios read ``labels``."""
+    from gflow_cli.api.transports._mc_common import RADIO, RADIOGROUP
+
+    radios = MagicMock()
+    radios.count = AsyncMock(return_value=len(labels))
+    radios.all_text_contents = AsyncMock(return_value=labels)
+    icons = MagicMock()
+    icons.count = AsyncMock(return_value=0)
+    group = MagicMock()
+    group.locator = MagicMock(side_effect=lambda sel: radios if sel == RADIO else icons)
+    groups = MagicMock()
+    groups.count = AsyncMock(return_value=1)
+    groups.nth = MagicMock(return_value=group)
+    pane = MagicMock()
+    pane.locator = MagicMock(side_effect=lambda sel: groups if sel == RADIOGROUP else MagicMock())
+    return pane
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("labels", "requested", "hint_has", "hint_lacks"),
+    [
+        (["2k", "4k"], ImageResolution.ONE_K, "--resolution 2k", "4k"),
+        (["4k", "8k"], ImageResolution.ONE_K, "Drop --resolution", "4k"),
+    ],
+)
+async def test_not_offered_recommends_only_values_gflow_accepts(
+    labels: list[str], requested: ImageResolution, hint_has: str, hint_lacks: str
+) -> None:
+    with pytest.raises(ConfigurationError) as exc:
+        await SettingsPaneMixin()._select_image_resolution(  # pyright: ignore[reportPrivateUsage]
+            MagicMock(), _pane_offering(labels), requested
+        )
+    assert ", ".join(labels) in str(exc.value.detail)
+    hint = exc.value.remediation_hint or ""
+    assert hint_has in hint
+    assert hint_lacks not in hint
+    assert exc.value.charged == "no"

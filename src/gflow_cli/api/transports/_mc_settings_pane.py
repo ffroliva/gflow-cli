@@ -327,12 +327,18 @@ class SettingsPaneMixin(EditorGateMixin):
                 ),
             )
         if not wanted:
+            # The pane may offer a token gflow does not take (`4k`): name only those it does.
+            offered = {lbl.lower() for lbl in labels}
+            usable = [r.value for r in ImageResolution if r.value in offered]
+            hint = " or ".join(f"--resolution {v}" for v in usable)
             raise ConfigurationError(
                 detail=(
                     f"image resolution {resolution.value!r} is not offered by this account's "
                     f"settings pane; offered: {', '.join(labels)}"
                 ),
-                remediation_hint=f"Choose one of: {', '.join(labels)}.",
+                remediation_hint=(
+                    f"Use {hint}, or drop --resolution." if usable else "Drop --resolution."
+                ),
                 charged="no",
                 retryable=False,
             )
