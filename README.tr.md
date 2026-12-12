@@ -36,7 +36,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
 | `image i2i` | headless | Ölçülmüş referans biçimleri ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): `nano2` ile tek görsel referansı (projede, açıklamalı olsun olmasın, veya başka bir projeden; adet 1-4) ya da 2 ila 4 farklı açıklamalı referans (9:16, adet 1; proje içindeki için yerel dosya tutulmamış olmalı); `nano2-lite` / `nano-pro` / `nano3` ile başka bir projeden tek görsel (9:16, adet 1); veya `--reference-entity` ile `--reference-entity-name` birlikte verilen tek bir kayıtlı karakter (adet 1-4); hiçbiri `--thinking-level` ile değil ve yalnızca ölçülmüş beş en-boy oranında |
-| `run` | per row | Her görsel satırı kendi biçimine göre yönlendirilir; `"ref"` veya karakter içeren bir satır arayüz yolunu izler ve herhangi bir arayüz satırı olan çalıştırma, tüm çalıştırma boyunca pencereli başlar |
+| `run` | satır başına | Her görsel satırı kendi biçimine göre yönlendirilir; `"ref"` veya karakter içeren bir satır arayüz yolunu izler ve herhangi bir arayüz satırı olan çalıştırma, tüm çalıştırma boyunca pencereli başlar |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 veya 16:9, adet 1: ölçülmüş metinden videoya anahtarı. `--model` verilmezse anahtar, hesabın Flow ayarlarında seçili modelden kurulur ve bu seçim ölçülmüş bir anahtar oluşturuyorsa komut doğrudan gider |
 | `video i2v` | headless | **Yerel** bir başlangıç karesi, 9:16, varsayılan model (Veo 3.1 Lite) veya `--model veo-lite`, `--duration` / `--resolution` olmadan: ölçülmüş görselden videoya anahtarı. EXIF yönü çeyrek dönüş olan bir JPEG (dik çekilmiş telefon fotoğrafı) arayüz yolunu izler |
 | `video generate` | headless | `t2v` / `i2v` / `r2v` olarak çözümlenir; çözümlenen komutun kuralları geçerlidir |
@@ -44,9 +44,9 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `image upscale` | headless | Tarayıcıda üretilen belirteçle Flow'un yükseltme isteği üzerinden 2K, iki hesapta ölçüldü, 0 kredi ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). Başsız belirteci reddeden hesap bir kez pencereli olarak yeniden denenir. 4K karar gereği aynı yoldan gider (ölçülmedi) |
 | `image layers` | headless | `flow.google.com` üzerinde başsız belirteç üretimiyle doğrudan HTTP üzerinden tek istekte çok katmanlı ayırma (`b7qELb`), 0 Veo kredisi (vekil sunucu altında sayfa içi başsız yedek; projeyi otomatik oluşturma pencereli kalır) |
 | `image svg` | headless | `flow.google.com` üzerinde başsız belirteç üretimiyle doğrudan HTTP üzerinden tek istekte katmanlı SVG (`NY6MHc`), 0 Veo kredisi (vekil sunucu altında sayfa içi başsız yedek; projeyi otomatik oluşturma pencereli kalır) |
-| `video chain` | per clip | Her klip ölçülmüş bir biçimdeyse doğrudan; herhangi bir arayüz klibi olan zincir, tüm zincir boyunca pencereli başlar |
-| `serve` | same rules | MCP araçları ve HTTP uç noktası her isteği CLI ile tamamen aynı şekilde yönlendirir; `browser_visibility`, `--browser-visibility` bayrağının çağrı başına karşılığıdır |
-| `mcp run` | same rules | `serve` gibi |
+| `video chain` | klip başına | Her klip ölçülmüş bir biçimdeyse doğrudan; herhangi bir arayüz klibi olan zincir, tüm zincir boyunca pencereli başlar |
+| `serve` | aynı kurallar | MCP araçları ve HTTP uç noktası her isteği CLI ile tamamen aynı şekilde yönlendirir; `browser_visibility`, `--browser-visibility` bayrağının çağrı başına karşılığıdır |
+| `mcp run` | aynı kurallar | `serve` gibi |
 
 **Başsız (headless)** (Flow'un arayüzü, başsız ölçüldü)
 
