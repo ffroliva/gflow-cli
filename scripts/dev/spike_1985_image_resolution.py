@@ -51,7 +51,6 @@ from gflow_cli.api.transports._mc_common import (  # noqa: E402
     COMPOSER,
     _ligature,  # pyright: ignore[reportPrivateUsage]
     batch_rpcids,
-    request_body,
     url_rpcids,
 )
 from gflow_cli.api.transports.migrated_composer import MigratedComposer  # noqa: E402
@@ -112,15 +111,44 @@ def decode_frames(raw: str) -> dict[str, Any]:
     return out
 
 
-def scrub(node: Any) -> Any:
-    """Replace token-looking long strings (reCAPTCHA) and keep everything else."""
+def redact_prompt_text(text: str, prompt: str | None) -> str:
+    """``text`` with every copy of ``prompt`` replaced, raw and at each JSON escape level
+    (``f.req`` nests JSON inside JSON), whatever the prompt's length."""
+    if not prompt:
+        return text
+    once = json.dumps(prompt)[1:-1]
+    forms = {prompt, once, json.dumps(once)[1:-1]}
+    for form in sorted(forms, key=len, reverse=True):
+        text = text.replace(form, "<prompt>")
+    return text
+
+
+def scrub(node: Any, prompt: str | None = None) -> Any:
+    """Redact the prompt from every string, then replace token-looking long strings
+    (reCAPTCHA); keep everything else."""
     if isinstance(node, dict):
-        return {k: scrub(v) for k, v in node.items()}
+        return {k: scrub(v, prompt) for k, v in node.items()}
     if isinstance(node, list):
-        return [scrub(n) for n in node]
-    if isinstance(node, str) and len(node) > 200:
-        return f"<{len(node)}-char string>"
+        return [scrub(n, prompt) for n in node]
+    if isinstance(node, str):
+        node = redact_prompt_text(node, prompt)
+        if len(node) > 200:
+            return f"<{len(node)}-char string>"
     return node
+
+
+def capture_request(req: Any, prompt: str | None) -> dict[str, Any] | None:
+    """One captured ``batchexecute`` request, or ``None`` for any other request."""
+    if "batchexecute" not in str(req.url):
+        return None
+    try:
+        raw = str(getattr(req, "post_data", None) or "")
+    except Exception:  # noqa: BLE001 - Playwright's post_data raises on undecodable bytes
+        return None
+    # Parse the raw form body once: form-decoding first turns a ``+`` or ``&`` inside the
+    # JSON into a space or a field break before parse_qs sees it.
+    rpcs = list(batch_rpcids(url_rpcids(req.url), unquote_plus(raw)))
+    return {"url_rpcs": rpcs, "decoded": scrub(decode_frames(raw), prompt)}
 
 
 async def inventory(args: argparse.Namespace) -> dict[str, Any]:
@@ -170,14 +198,9 @@ async def submit(args: argparse.Namespace) -> dict[str, Any]:
         page = client.transport._page  # noqa: SLF001
 
         def on_request(req: Any) -> None:
-            if "batchexecute" not in str(req.url):
-                return
-            try:
-                body = request_body(req)
-            except Exception:  # noqa: BLE001
-                return
-            rpcs = list(batch_rpcids(url_rpcids(req.url), unquote_plus(body)))
-            captured.append({"url_rpcs": rpcs, "decoded": scrub(decode_frames(body))})
+            entry = capture_request(req, args.prompt)
+            if entry is not None:
+                captured.append(entry)
 
         def on_response(resp: Any) -> None:
             if "batchexecute" not in str(resp.url):
@@ -188,6 +211,7 @@ async def submit(args: argparse.Namespace) -> dict[str, Any]:
                     text = await resp.text()
                 except Exception:  # noqa: BLE001
                     return
+                text = redact_prompt_text(text, args.prompt)
                 responses.append({"url_rpcs": list(url_rpcids(resp.url)), "text_head": text[:1500]})
 
             asyncio.ensure_future(_read())  # noqa: RUF006
@@ -223,10 +247,11 @@ async def submit(args: argparse.Namespace) -> dict[str, Any]:
         send = page.locator("button").filter(has=_ligature(page, "arrow_forward")).first
         await send.click(timeout=5000)
         await page.wait_for_timeout(args.wait * 1000)
-        out["alerts"] = await page.evaluate(
+        alerts = await page.evaluate(
             "() => [...document.querySelectorAll('[role=alert],[role=status],snack-bar-container,"
             "simple-snack-bar')].map(e => (e.innerText||'').trim()).filter(Boolean)"
         )
+        out["alerts"] = scrub(alerts, args.prompt)
         shot = default_out_path("spike_1985_after_submit", ".png")
         await page.screenshot(path=str(shot))
         out["screenshot"] = str(shot)
