@@ -529,3 +529,17 @@ def test_both_instruction_sets_name_the_consent_next_action() -> None:
 
     for text in (build_mcp_instructions(), build_mcp_instructions(no_spend=True)):
         assert "`consent`" in text
+
+
+def test_crlf_checkout_is_read_as_the_lf_that_ships(tmp_path: Any, monkeypatch: Any) -> None:
+    # A CRLF working copy must not spend the 64 KB resource cap on carriage returns (#1983).
+    from gflow_cli import docs_catalog
+
+    (tmp_path / "USAGE.md").write_bytes(b"# Usage\r\n\r\n## Section\r\nbody\r\n")
+    monkeypatch.setattr(docs_catalog, "_docs_dir", lambda: tmp_path)
+    docs_catalog.clear_cache()
+    try:
+        text = docs_catalog.read(docs_catalog.resolve("usage"))
+    finally:
+        docs_catalog.clear_cache()
+    assert text == "# Usage\n\n## Section\nbody\n"
