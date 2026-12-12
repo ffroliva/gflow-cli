@@ -9,7 +9,7 @@ carries the same icon ahead of it. A fake locator returns whatever the test put 
 only a real DOM shows which button the selector clicks.
 
 **Cost: zero.** The pane is a local page built from the DOM reported in #1772 (the
-dropdown variant is not served to any account available to the maintainers): no Google,
+dropdown variant is served to some accounts only, so the pane is reproduced): no Google,
 no profile, no credits.
 """
 
