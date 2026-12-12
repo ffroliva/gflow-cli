@@ -24,8 +24,9 @@ from gflow_cli.api.generation_route import (
     Route,
     plan_visibility,
 )
-from gflow_cli.api.image import Aspect
+from gflow_cli.api.image import ASPECT_TO_CLI, Aspect
 from gflow_cli.api.image_layers import (
+    SVG_MEASURED_ASPECTS,
     DecomposeLayersResult,
     LayeredSvgResult,
     infer_aspect_for_image,
@@ -989,6 +990,17 @@ class MediaEditSurface(GenerationSurface):
                 infer_aspect_for_image(base_image)
                 if isinstance(base_image, Path)
                 else Aspect.LANDSCAPE
+            )
+        elif resolved_aspect not in SVG_MEASURED_ASPECTS:
+            offered = ", ".join(ASPECT_TO_CLI[a] for a in sorted(SVG_MEASURED_ASPECTS))
+            raise ConfigurationError(
+                detail=(
+                    f"image svg aspect {ASPECT_TO_CLI[resolved_aspect]!r} is not supported; "
+                    f"choose from: {offered}"
+                ),
+                remediation_hint=f"Pass one of {offered}; nothing was sent.",
+                charged="no",
+                retryable=False,
             )
         try:
             await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)

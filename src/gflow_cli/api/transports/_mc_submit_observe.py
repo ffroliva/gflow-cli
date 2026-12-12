@@ -413,12 +413,46 @@ def _image_request_listener(
 #: observer accepts both.
 _STATUS_IMAGE_RPCS = (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC)
 _ASB_URL = re.compile(r"https://lh3\.googleusercontent\.com/asb/[A-Za-z0-9_-]+")
-_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-_UUID_RE = re.compile(_UUID)
-#: The ``[workflow, project, media]`` id triple a record carries.
-_ID_TRIPLE = re.compile(rf'"({_UUID})"\s*,\s*"({_UUID})"\s*,\s*"({_UUID})"')
+_UUID_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
+
+
+def _uuid_triple(items: Sequence[object]) -> tuple[str, str, str] | None:
+    if len(items) < 3 or not all(
+        isinstance(item, str) and _UUID_RE.fullmatch(item) for item in items[:3]
+    ):
+        return None
+    return (cast(str, items[0]), cast(str, items[1]), cast(str, items[2]))
+
+
+def _record_triple(node: Sequence[object]) -> tuple[str, str, str] | None:
+    """Return ``(workflow, project, media)`` if ``node`` is a status record list."""
+    if not node:
+        return None
+    head = node[0]
+    if isinstance(head, list) and len(cast("list[object]", head)) == 3:
+        return _uuid_triple(cast("list[object]", head))
+    return _uuid_triple(node)
+
+
+def _walk_status_records(
+    node: object,
+    records: list[tuple[tuple[str, str, str], Sequence[object]]],
+    orphan_urls: list[str],
+) -> None:
+    if isinstance(node, list):
+        items = cast("list[object]", node)
+        triple = _record_triple(items)
+        if triple is not None:
+            records.append((triple, items))
+            return
+        for item in items:
+            _walk_status_records(item, records, orphan_urls)
+    elif isinstance(node, str):
+        orphan_urls.extend(m[0] for m in _ASB_URL.finditer(node))
 
 
 @dataclass(frozen=True)
@@ -435,35 +469,38 @@ def _status_frame_images(
 ) -> list[tuple[GeneratedImage, str]]:
     """The finished images one ``iFxMud``/``Z9cAtf`` frame names, ``[]`` while it has none.
 
-    A running record carries no signed URL. A finished one carries a signed
-    ``lh3.googleusercontent.com/asb/<token>`` URL, its ``[workflow, project, media]`` ids
-    before it and its pixel size after it. The frame is read as text rather than by slot
-    index: its layout was reported by one contributor's capture and is not measured here.
-    Each URL takes the last id triple between the previous URL and itself, and the first
-    size between itself and the next URL, so an earlier record cannot lend it its ids.
+    A running record carries no signed URL. A finished one is a JSON list beginning with
+    its ``[workflow, project, media]`` id triple (flat or nested as element 0) and
+    carrying one or more signed ``lh3.googleusercontent.com/asb/<token>`` URLs (a live
+    ``iFxMud`` record carries three for the same image) plus its pixel size ``[w, h]``
+    inside that same record. Bounding URL and dimension extraction to the owning record
+    keeps extra URLs in the same record from triggering spurious warnings and prevents
+    borrowing ids or dimensions from neighboring records (including ID-less ones).
     """
-    text = json.dumps(payload)
-    triples = [(m.start(), m.groups()) for m in _ID_TRIPLE.finditer(text)]
-    sizes = [
-        (m.start(), (int(m[1]), int(m[2])))
-        for m in _DIMS.finditer(text)
-        if _MIN_SIDE <= int(m[1]) <= _MAX_SIDE and _MIN_SIDE <= int(m[2]) <= _MAX_SIDE
-    ]
+    records: list[tuple[tuple[str, str, str], Sequence[object]]] = []
+    orphan_urls: list[str] = []
+    _walk_status_records(payload, records, orphan_urls)
+    for _ in orphan_urls:
+        # The /asb/ token is the capability to fetch the image, never an id.
+        log.warning("migrated.image_status_url_without_ids")
     found: dict[str, tuple[GeneratedImage, str]] = {}
-    urls = list(_ASB_URL.finditer(text))
-    for i, m in enumerate(urls):
-        # Only between the previous URL and this one: a triple lends its ids to one URL.
-        after = urls[i - 1].end() if i else 0
-        before = urls[i + 1].start() if i + 1 < len(urls) else len(text)
-        ids = [t for at, t in triples if after <= at < m.start()]
-        if not ids:
-            # The /asb/ token is the capability to fetch the image, never an id.
-            log.warning("migrated.image_status_url_without_ids")
+    for (workflow, project, media), record in records:
+        text = json.dumps(record)
+        first_url = _ASB_URL.search(text)
+        if first_url is None:
             continue
-        workflow, project, media = ids[-1]
-        size = next((wh for at, wh in sizes if m.end() < at < before), (0, 0))
+        size = next(
+            (
+                (int(m[1]), int(m[2]))
+                for m in _DIMS.finditer(text)
+                if m.start() > first_url.end()
+                and _MIN_SIDE <= int(m[1]) <= _MAX_SIDE
+                and _MIN_SIDE <= int(m[2]) <= _MAX_SIDE
+            ),
+            (0, 0),
+        )
         found.setdefault(
-            m[0],
+            first_url[0],
             (
                 GeneratedImage(
                     media_name=media,
@@ -474,7 +511,7 @@ def _status_frame_images(
                     aspect_ratio=request.aspect.value,
                     # The bare token redirects to a 512 px preview; ``=s0`` asks for the
                     # original size.
-                    fife_url=m[0] + "=s0",
+                    fife_url=first_url[0] + "=s0",
                     dimensions=size,
                 ),
                 project,

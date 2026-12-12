@@ -87,7 +87,7 @@ gflow generations purge --dry-run                          # preview gflow data 
 # Image generation (Imagen / Nano Banana)
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|nano3|image4}] \
-                            [--aspect {9:16|16:9|1:1|4:3|3:4}] \
+                            [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
                             [-n 1..4] [--out DIR]
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
 gflow image generate "<prompt>" [--ref ...] [...]               # bridge: no --ref -> t2i, --ref -> i2i (#1193); --json adds "mode"
@@ -101,10 +101,11 @@ gflow run --config <batch.json> [--project ID]            # JSON image batch; a 
 gflow run --config <batch.json> --project ID --resume     # skip rows already on disk + in the catalog (#934)
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
 # created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
-# image UUID catalogued in the same --project (referenced in place, #995), all five
-# aspects. Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs go by id over
-# direct HTTP (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
+# image UUID catalogued in the same --project (referenced in place, #995), and all 14
+# aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
+# Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
+# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
+# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
 # 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
 # a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with

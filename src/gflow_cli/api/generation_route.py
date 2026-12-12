@@ -83,6 +83,16 @@ IMAGE_WIRE_MODELS: dict[ImageModel, str] = {
     ImageModel.GEM_PIX_2: "GEM_PIX_2",
     ImageModel.BELUGA_THINKING_MED: "BELUGA_THINKING_MED",
 }
+#: Image aspects with measured ``ogiZ0b`` wire codes on flow.google.com (#1967).
+_MEASURED_DIRECT_ASPECTS: frozenset[ImageAspect] = frozenset(
+    {
+        ImageAspect.PORTRAIT,
+        ImageAspect.LANDSCAPE,
+        ImageAspect.SQUARE,
+        ImageAspect.LANDSCAPE_FOUR_THREE,
+        ImageAspect.PORTRAIT_THREE_FOUR,
+    }
+)
 
 #: Exact (model, mode, duration, resolution, aspect) tuples measured on flow.google.com.
 MEASURED_VIDEO_KEYS: dict[
@@ -130,14 +140,17 @@ UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 def direct_can_serve(request: GenerateImageRequest) -> bool:
     """True only for an image request whose every wire slot is measured.
 
-    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, with one reference (an
-    in-project image, captioned or not, or any image outside the project, #933/#1906) or
-    one named character (count 1-4), or 2 to ``DIRECT_MAX_IMAGE_REFS`` distinct references
-    (portrait, count 1). HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait,
-    count 1, with at most one reference, from another project (#1906, #1922).
+    T2I with BELUGA (Nano Banana 2.1), any of the 5 measured direct aspects
+    (9:16, 16:9, 1:1, 4:3, 3:4; the 9 dropdown-only ratios route via UI, #1967),
+    count 1-4, with one reference (an in-project image, captioned or not, or any
+    image outside the project, #933/#1906) or one named character (count 1-4), or
+    2 to ``DIRECT_MAX_IMAGE_REFS`` distinct references (portrait, count 1).
+    HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait, count 1, with at
+    most one reference, from another project (#1906, #1922).
     """
     return (
         request.model in IMAGE_WIRE_MODELS
+        and request.aspect in _MEASURED_DIRECT_ASPECTS
         and _model_shape_measured(request)
         and _references_measured(request)
         and _characters_measured(request)
