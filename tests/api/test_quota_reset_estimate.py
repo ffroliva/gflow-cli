@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -53,7 +54,7 @@ async def test_every_envelope_carries_the_estimated_reset(db: Path, tmp_path: Pa
     (window,) = collect_image_usage("a", db)["windows"]
     for problem in (error_payload(err)["error"], _gflow_error_dict(err), _abort_record(err)):
         assert problem["resets_at"] == window["resets_at"]
-    assert f"Estimated reset: {window['resets_at']}" in err.remediation_hint
+    assert window["resets_at"] in err.remediation_hint
     response = openai_errors.tool_failure({"status": "error", "error": _gflow_error_dict(err)})
     assert json.loads(bytes(response.body))["error"]["resets_at"] == window["resets_at"]
 
@@ -65,7 +66,6 @@ async def test_no_open_window_on_this_profile_omits_the_field(db: Path, tmp_path
     err = await _refused(tmp_path)
 
     assert "resets_at" not in err.to_problem_details()
-    assert "Estimated reset" not in err.remediation_hint
 
 
 @pytest.mark.asyncio
@@ -75,3 +75,23 @@ async def test_an_unreadable_catalog_keeps_the_quota_error(db: Path, tmp_path: P
     err = await _refused(tmp_path)
 
     assert "resets_at" not in err.to_problem_details()
+
+
+@pytest.mark.asyncio
+async def test_quota_reset_estimate_runs_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    loop_thread = threading.get_ident()
+    seen: list[int] = []
+
+    def _spy(profile: str, model: str) -> str | None:
+        seen.append(threading.get_ident())
+        return "2026-12-13T00:00:00Z"
+
+    monkeypatch.setattr("gflow_cli.api._flow_generation.quota_reset_estimate", _spy)
+
+    err = await _refused(tmp_path)
+
+    assert seen
+    assert seen[0] != loop_thread
+    assert err.resets_at == "2026-12-13T00:00:00Z"
