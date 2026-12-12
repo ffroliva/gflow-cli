@@ -780,6 +780,26 @@ async def run_images(
         )
 
 
+#: Flow's first-run consent dialog, anchored structurally (AGENTS.md forbids text labels in
+#: transport selectors). The root is the dialog component itself; the forward control is the
+#: one PRIMARY button in the actions row - never the first button, which is "Sign out" on the
+#: marketing step - and a step that has to be read to the end exposes Flow's scroll sentinel.
+CONSENT_DIALOG = "app-onboarding-dialog"
+CONSENT_FORWARD = "app-onboarding-dialog mat-dialog-actions button.flow-button-primary"
+CONSENT_SCROLL_END = "app-onboarding-dialog mat-dialog-content .scroll-end-target:visible"
+#: Angular's disabled marker on the forward control (it carries no native ``disabled``).
+CONSENT_FORWARD_DISABLED = ":not(.mat-mdc-button-disabled)"
+#: A control that can actually be pressed now: enabled and on screen. A previous step's
+#: button can remain in the DOM hidden, so visibility is part of the predicate.
+CONSENT_FORWARD_READY = f"{CONSENT_FORWARD}{CONSENT_FORWARD_DISABLED}:visible"
+#: The measured dialog has two steps; a third that does not advance ends the loop.
+CONSENT_MAX_STEPS = 3
+CONSENT_STEP_TIMEOUT_MS = 5_000
+CONSENT_BUDGET_S = 20.0
+#: How long to wait for a step's control to become pressable after scrolling (5 s at 200 ms).
+CONSENT_READY_POLLS = 25
+CONSENT_READY_POLL_MS = 200
+
 #: How long a timed-out Create click waits for a late ``jHPbke`` before calling it unsent.
 CREATE_LATE_REQUEST_GRACE_S = 1.0
 _CREATE_PROJECT_AT = "migrated.create_project"
@@ -789,6 +809,76 @@ _CREATE_RECOVERY_HINT = (
     "re-running, since a re-run can create a duplicate. If it is there, pass its id with "
     "--project <id>."
 )
+
+
+async def _dismiss_consent_dialog(page: Page) -> bool:
+    """Acknowledge Flow's first-run consent dialog if it covers the projects page.
+
+    Measured 2026-12-12 (Helium 158): the dialog (`app-onboarding-dialog`) first shows a
+    marketing step whose forward control is enabled, then a privacy step (`flow-privacy-
+    policy-v1`) whose Continue carries `.mat-mdc-button-disabled` until the notice is
+    scrolled to its `.scroll-end-target`. Left up, its backdrop intercepts the New project
+    click and ``create_project`` reports UiSelectorDriftError with no create request sent.
+
+    Structural only: the root is the dialog component and the control is the sole primary
+    button of its actions row, so no label is matched and the marketing step's "Sign out"
+    (a transparent button) can never be the target. The scroll sentinel is scrolled, never
+    clicked; nothing else on the page is touched, and the two optional opt-in checkboxes
+    are left as the user set them.
+
+    Bounded and best-effort: the whole probe is capped at ``CONSENT_BUDGET_S`` and it stops on
+    ambiguity (more than one pressable control), on a stage whose content does not change
+    after its click, and on any engine error - so the create path reports the real failure.
+    Cancellation propagates (``asyncio.timeout`` re-raises only its own expiry; a cancelled
+    caller keeps its CancelledError).
+    """
+    dismissed = False
+    #: Controls already pressed, as element handles. The same node being pressable again
+    #: means the dialog did not advance (a transient disable, a re-render), and pressing it
+    #: once more would be a retry of an action whose outcome is unknown.
+    pressed: list[Any] = []
+    try:
+        async with asyncio.timeout(CONSENT_BUDGET_S):
+            for _step in range(CONSENT_MAX_STEPS):
+                dialog = page.locator(CONSENT_DIALOG)
+                if await dialog.count() != 1:
+                    dismissed = True  # nothing showing: it was never there, or it is gone
+                    break
+                end_target = page.locator(CONSENT_SCROLL_END)
+                if await end_target.count():
+                    # Reading the notice to its end is what enables the control; there is
+                    # no scrollbar, only a cue overlay, so nothing else reveals the gate.
+                    await end_target.first.scroll_into_view_if_needed(
+                        timeout=CONSENT_STEP_TIMEOUT_MS
+                    )
+                ready = page.locator(CONSENT_FORWARD_READY)
+                # A scroll enables the control asynchronously, so give it a bounded wait
+                # rather than one snapshot; still inside the overall budget.
+                count = 0
+                for _attempt in range(CONSENT_READY_POLLS):
+                    count = await ready.count()
+                    if count:
+                        break
+                    await page.wait_for_timeout(CONSENT_READY_POLL_MS)
+                if count != 1:
+                    break  # nothing pressable yet, or ambiguous: press neither
+                # Pin the node: a locator re-resolves on click, so a dialog that swaps its
+                # control mid-wait would receive the click meant for the old one.
+                control = await ready.element_handle(timeout=CONSENT_STEP_TIMEOUT_MS)
+                already = False
+                for earlier in pressed:
+                    already = await earlier.evaluate("(el, other) => el === other", control)
+                    if already:
+                        break
+                if already:
+                    log.info("migrated.consent_stage_repeated")
+                    break
+                pressed.append(control)
+                await control.click(timeout=CONSENT_STEP_TIMEOUT_MS)
+    except (TimeoutError, *retryable_engine_errors()) as exc:
+        log.info("migrated.consent_dismiss_stopped", error=type(exc).__name__)
+    if dismissed:
+        log.info("migrated.consent_dismissed")
 
 
 async def _click_create(page: Page, button: Locator) -> None:
@@ -885,6 +975,9 @@ async def create_project(
     Leaves ``page`` on the new project, which is where every caller goes next."""
     try:
         await _open_projects_page(page)
+        # Before any create click: the consent backdrop swallows it and the run would
+        # report selector drift for a dialog we know how to clear.
+        await _dismiss_consent_dialog(page)
         await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         button = await _wait_anchor(
             page,

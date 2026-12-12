@@ -50,6 +50,28 @@ class _Response:
         return self._text
 
 
+class _ConsentControl:
+    """The pinned consent control: what `element_handle()` returns.
+
+    Models the measured behaviour - a click presses it, and `consent_stall` leaves the
+    dialog on the same stage (the click did not advance it).
+    """
+
+    def __init__(self, page: FakePage, step: str) -> None:
+        self.page, self.step = page, step
+
+    async def click(self, **kw: Any) -> None:
+        assert kw.get("timeout") == mc.CONSENT_STEP_TIMEOUT_MS
+        self.page.consent_clicks.append(self.step)
+        if not self.page.consent_stall and self.page.consent_steps[:1] == [self.step]:
+            self.page.consent_steps.pop(0)
+            self.page.consent_scrolled = False
+
+    async def evaluate(self, _js: str, other: object) -> bool:
+        """`el === other`: the same node reached twice, which must never be clicked twice."""
+        return getattr(other, "step", None) == self.step
+
+
 class _Loc:
     def __init__(self, page: FakePage, sel: str) -> None:
         self.page, self.sel = page, sel
@@ -62,7 +84,7 @@ class _Loc:
         if not self.page.present.get(self.sel, False):
             raise mc.PlaywrightTimeoutError(f"waiting for {self.sel}")
 
-    async def click(self, **_: Any) -> None:
+    async def click(self, **kw: Any) -> None:
         # Playwright runs a registered locator handler before an action when its overlay
         # is visible; a promo still up afterwards intercepts the click (#1557).
         if self.sel == mc.PROMO_DIALOG_CLOSE:  # a handler's own action runs no handlers
@@ -126,7 +148,28 @@ class _Loc:
         return False
 
     async def count(self) -> int:
+        if self.sel.startswith(mc.CONSENT_FORWARD):
+            # Visible-but-disabled is not ready: the privacy step enables after its scroll.
+            if self.page.consent_steps[:1] == ["privacy"] and not self.page.consent_scrolled:
+                return 0
+            if self.page.consent_ambiguous:
+                return 2
+            return 1 if self.page.consent_steps else 0
+        if self.sel == mc.CONSENT_DIALOG:
+            return 1 if self.page.consent_steps else 0
+        if self.sel == mc.CONSENT_SCROLL_END:
+            return 1 if self.page.consent_steps[:1] == ["privacy"] else 0
         return 1 if self.page.present.get(self.sel, False) else 0
+
+    async def scroll_into_view_if_needed(self, **_: Any) -> None:
+        assert self.sel == mc.CONSENT_SCROLL_END
+        self.page.consent_scrolled = True
+
+    async def element_handle(self, **kw: Any) -> object:
+        """The pinned node: clicks and readiness go through it, never through the selector."""
+        assert self.sel.startswith(mc.CONSENT_FORWARD)
+        assert kw.get("timeout") == mc.CONSENT_STEP_TIMEOUT_MS
+        return _ConsentControl(self.page, self.page.consent_steps[0])
 
     async def evaluate(self, _js: str, **_: Any) -> dict[str, Any]:
         if self.page.present.get(mc.PROMO_DIALOG_CLOSE, False):
@@ -165,6 +208,13 @@ class FakePage:
         self.locator_handlers: dict[str, Any] = {}
         self.promo_close_raises = False
         self.locator_handlers_disabled = False  # a promo the handler cannot close
+        # The consent dialog: one entry per remaining step, oldest first. "marketing" has an
+        # enabled forward control, "privacy" enables it only after its notice is scrolled.
+        self.consent_steps: list[str] = []
+        self.consent_scrolled = False
+        self.consent_stall = False  # the click succeeds but the dialog does not advance
+        self.consent_clicks: list[str] = []
+        self.consent_ambiguous = False  # two pressable controls at once
         self.keyboard = self
 
     def is_closed(self) -> bool:
@@ -180,6 +230,9 @@ class FakePage:
     def send_create_request(self) -> None:
         for h in list(self.request_handlers):
             h(SimpleNamespace(url=_batch(mc.CREATE_PROJECT_RPC), post_data=None))
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        return None
 
     async def wait_for_url(self, predicate: Any, **kw: Any) -> None:
         self.url_waits.append(kw.get("timeout"))
@@ -225,6 +278,68 @@ def _page_creating(title: str = "Sep 17 - 17:02", pid: str = PID) -> FakePage:
 
 
 # --- create -----------------------------------------------------------------------------
+
+
+async def test_create_dismisses_the_consent_dialog_before_clicking_new_project() -> None:
+    """A first-run consent dialog covers the New project button; its backdrop swallows the
+    click and the run reports selector drift. It is acknowledged structurally (the actions
+    row's primary button) before Create is clicked."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing", "privacy"]
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == ["marketing", "privacy"]
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+    assert page.consent_steps == []
+
+
+async def test_a_consent_step_that_does_not_advance_never_blocks_create() -> None:
+    """Onboarding is best-effort: a control that keeps timing out stops the loop after one
+    attempt and project creation proceeds to its own diagnostics."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing"]
+    page.consent_stall = True
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+    assert page.consent_clicks == ["marketing"], "pressed once, never retried"
+    assert page.consent_steps == ["marketing"]
+
+
+async def test_two_pressable_controls_are_ambiguous_and_neither_is_clicked() -> None:
+    """Guessing between two primary buttons is how an unrelated dialog gets a click."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing"]
+    page.consent_ambiguous = True
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == []
+
+
+async def test_the_same_control_is_never_pressed_twice() -> None:
+    """A click can disable the button transiently and re-enable the same node. Identity,
+    not a disabled state or a markup digest, decides: the node is pressed once."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing"]
+    page.consent_stall = True
+
+    await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert page.consent_clicks == ["marketing"]
+
+
+async def test_no_consent_dialog_costs_nothing() -> None:
+    page = _page_creating(title="my film")
+
+    await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
 
 
 async def test_create_reads_id_and_title_from_the_rpc_reply() -> None:
