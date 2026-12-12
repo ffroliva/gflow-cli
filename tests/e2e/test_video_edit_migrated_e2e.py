@@ -255,3 +255,102 @@ def test_e2e_one_paid_edit_of_a_project_clip(e2e_env: dict[str, str]) -> None:
             e2e_env["GFLOW_CLI_PROFILE"], payload["media_id"]
         )
     assert row is not None, payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_auth
+async def test_e2e_local_edit_count_two_zero_cap_reads_quote_and_submits_nothing(
+    e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """$0: bind ``x2`` in Main Composer settings and enforce live quote before submit."""
+    from gflow_cli.errors import CreditCapExceededError
+
+    project, _media = _ids()
+    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    reset_settings()
+    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
+    captured: list[Any] = []
+    attempted: list[str] = []
+    transport, page = await _live_page(e2e_profile_dir, captured, attempted)
+    try:
+        with pytest.raises(CreditCapExceededError) as raised:
+            await ve.run_video_edit(
+                page,
+                EditVideoRequest(prompt=_PROMPT, source_video=clip, count=2, max_credits=0),
+                project_id=project,
+                save=lambda *_a, **_k: None,  # type: ignore[arg-type, return-value]
+                poll_timeout_s=_SUBMIT_WAIT_S,
+                download=False,
+                on_started=None,
+            )
+    finally:
+        await transport.teardown()
+
+    assert raised.value.charged == "no"
+    assert raised.value.quoted_credits is not None and raised.value.quoted_credits > 0
+    assert attempted == []
+
+
+@pytest.mark.e2e_auth
+def test_e2e_cli_count_on_existing_clip_is_exit_36_before_any_browser(
+    e2e_env: dict[str, str],
+) -> None:
+    """$0: exit 36, charged no; existing-clip count > 1 refuses before any browser event."""
+    from .test_image_uuid_ref_e2e import _events, _run_gflow
+
+    project, media = _ids()
+    proc = _run_gflow(
+        ["video", "edit", media, _PROMPT, "--project", project, "--count", "2", "--json"],
+        e2e_env,
+    )
+    assert proc.returncode == 36, proc.stderr[-800:]
+    error = json.loads(proc.stdout)["error"]
+    assert error["charged"] == "no", error
+    assert "count" in error["detail"].lower(), error
+    assert not [e for e in _events(proc.stderr) if e.startswith("migrated.")], proc.stderr[-800:]
+
+
+@pytest.mark.e2e_video
+@pytest.mark.asyncio
+async def test_e2e_paid_local_edit_count_two_writes_numbered_clips(
+    e2e_env: dict[str, str], e2e_profile_dir: Path, tmp_path: Path
+) -> None:
+    """SPENDS VEO CREDITS. Local-file ``--count 2 --out-file`` writes numbered mp4 clips."""
+    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") != "1":
+        pytest.skip("spends Veo credits — set GFLOW_CLI_E2E_RUN_VIDEO=1 (owner consent)")
+    from gflow_cli.data.repository import DataRepository
+    from gflow_cli.data.store import DataStore
+
+    from .test_image_uuid_ref_e2e import _run_gflow
+
+    project, _media = _ids()
+    clip = await _source_clip_file(e2e_profile_dir, tmp_path / "source.mp4")
+    out_file = tmp_path / "edited.mp4"
+    proc = _run_gflow(
+        [
+            "video",
+            "edit",
+            str(clip),
+            _PROMPT,
+            "--project",
+            project,
+            "--count",
+            "2",
+            "--out-file",
+            str(out_file),
+            "--json",
+        ],
+        e2e_env,
+    )
+    assert proc.returncode in (0, 80), proc.stderr[-800:]
+    payload = json.loads(proc.stdout)
+    assert payload["requested_count"] == 2, payload
+    assert len(payload["local_paths"]) >= 1, payload
+    for idx_path in payload["local_paths"]:
+        saved = Path(idx_path)
+        assert saved.name.startswith("edited_") and saved.suffix == ".mp4", saved
+        assert saved.read_bytes()[4:8] == b"ftyp", saved
+    with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
+        repo = DataRepository(store)
+        for mid in payload["media_ids"]:
+            assert repo.get_asset_by_flow_media_id(e2e_env["GFLOW_CLI_PROFILE"], mid) is not None

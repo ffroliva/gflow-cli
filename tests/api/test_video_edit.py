@@ -17,6 +17,7 @@ from gflow_cli.api._flow_workspace import (
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import _mc_upload_video as upload_mod
+from gflow_cli.api.transports import batchexecute as bx_mod
 from gflow_cli.api.transports import migrated_video_edit as edit_mod
 from gflow_cli.api.transports.base import VideoEditCapableTransport
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
@@ -583,3 +584,239 @@ async def test_an_interrupted_copy_leaves_no_staging_folder(
         async with upload_mod._run_unique_name(clip):
             pass
     assert [p.name for p in tmp_path.iterdir()] == ["source.mp4"]
+
+
+def test_edit_video_request_count_validation(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    assert EditVideoRequest(prompt="ok", source_video=clip).count == 1
+    assert EditVideoRequest(prompt="ok", source_video=clip, count=4).count == 4
+    for bad in (0, 5, True):
+        with pytest.raises(ValueError, match="count"):
+            EditVideoRequest(prompt="ok", source_video=clip, count=bad)  # type: ignore[arg-type]
+
+
+def test_generation_records_decodes_multiple_and_deduplicates() -> None:
+    rec1 = [
+        "10000000-0000-0000-0000-000000000001",
+        _PID,
+        "20000000-0000-0000-0000-000000000001",
+        None,
+        None,
+        [None, None, None, None, None, None, None, None, [3]],
+        None,
+        [[None, None, None, None, None, None, None, None, "https://cdn.example/1.mp4"]],
+    ]
+    rec2 = [
+        "10000000-0000-0000-0000-000000000002",
+        _PID,
+        "20000000-0000-0000-0000-000000000002",
+        None,
+        None,
+        [None, None, None, None, None, None, None, None, [4, [13, "SAFETY"]]],
+    ]
+    recs = bx_mod.generation_records("jwpduf", [rec1, rec1, rec2])
+    assert len(recs) == 2
+    assert recs[0].is_done and recs[0].video_url == "https://cdn.example/1.mp4"
+    assert recs[1].is_failed
+    assert recs[1].failure_message == "Flow failed the generation (code 13): SAFETY"
+    with pytest.raises(WireFormatError):
+        bx_mod.generation_records("jwpduf", [[]])
+
+
+def test_edit_request_problem_multi_count_frames_and_bounds() -> None:
+    entry = [
+        [None, _WF],
+        None,
+        "macaron_cookie_edit",
+        2,
+        None,
+        None,
+        None,
+        None,
+        [[None, _REF1]],
+    ]
+    bad_entry = [
+        [None, _WF],
+        None,
+        "wrong_model_key",
+        2,
+        None,
+        None,
+        None,
+        None,
+        [[None, _REF1]],
+    ]
+    single_frame_four = _make_freq("jIps6", [[entry, entry, entry, entry]])
+    assert (
+        edit_mod.edit_request_problem(
+            "jIps6",
+            single_frame_four,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        )
+        is None
+    )
+    assert isinstance(
+        edit_mod.edit_request_problem(
+            "jIps6",
+            single_frame_four,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=1,
+        ),
+        WireFormatError,
+    )
+    single_post_one = _make_freq("jIps6", [[entry]])
+    assert (
+        edit_mod.edit_request_problem(
+            "jIps6",
+            single_post_one,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        )
+        is None
+    )
+    five_entries = _make_freq("jIps6", [[entry] * 5])
+    assert isinstance(
+        edit_mod.edit_request_problem(
+            "jIps6",
+            five_entries,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        ),
+        WireFormatError,
+    )
+    second_bad = _make_freq("jIps6", [[entry, bad_entry]])
+    assert isinstance(
+        edit_mod.edit_request_problem(
+            "jIps6",
+            second_bad,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        ),
+        WireFormatError,
+    )
+    multi_frame_outer = [[["jIps6", json.dumps([[entry]]), None, "generic"] for _ in range(4)]]
+    assert (
+        edit_mod.batch_edit_request_problem(
+            ["jIps6"],
+            f"f.req={json.dumps(multi_frame_outer)}",
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        )
+        is None
+    )
+
+
+def test_json_output_edit_video_result_multi_variant_partial(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out2 = tmp_path / "out_2.mp4"
+    out4 = tmp_path / "out_4.mp4"
+    out2.write_bytes(_MP4_BYTES)
+    out4.write_bytes(_MP4_BYTES)
+    req = EditVideoRequest(prompt="glow", source_video=clip, count=4)
+    v1 = VideoResult(
+        status=VideoStatus(
+            media_id=_MID, status="MEDIA_GENERATION_STATUS_FAILED", error_message="e"
+        ),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    v2 = VideoResult(
+        status=VideoStatus(media_id=_REF1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=out2,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    v3 = VideoResult(
+        status=VideoStatus(
+            media_id=_PID, status="MEDIA_GENERATION_STATUS_FAILED", error_message="x"
+        ),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    v4 = VideoResult(
+        status=VideoStatus(media_id=_REF2, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=out4,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    payload = json_output.edit_video_result(
+        command="video edit",
+        request=req,
+        result=VideoResult(
+            status=v2.status,
+            local_path=out2,
+            project_id=_PID,
+            workflow_id=_WF,
+            quoted_credits=20,
+            variants=(v1, v2, v3, v4),
+        ),
+    )
+    assert payload["request"]["count"] == 4
+    assert payload["status"] == "ok"
+    assert payload["requested_count"] == 4
+    assert payload["succeeded_count"] == 2
+    assert payload["failed_count"] == 2
+    assert payload["local_paths"] == [str(out2), str(out4)]
+    assert payload["media_ids"] == [_REF1, _REF2]
+    assert [item["succeeded"] for item in payload["results"]] == [False, True, False, True]
+
+
+def test_edit_video_request_positional_compat_and_int_count(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    # Historical 8-positional-argument signature: 8th arg binds to max_credits, not count.
+    req = EditVideoRequest("glow", clip, None, (), VideoModel.OMNI_1_2_FLASH, None, None, 15)
+    assert req.max_credits == 15
+    assert req.count == 1
+    with pytest.raises(ValueError, match="count must be 1-4"):
+        EditVideoRequest(prompt="glow", source_video=clip, count=2.5)  # type: ignore[arg-type]
+
+
+def test_json_output_edit_video_result_separates_flow_status_from_download_error(
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out2 = tmp_path / "out_2.mp4"
+    out2.write_bytes(_MP4_BYTES)
+    req = EditVideoRequest(prompt="glow", source_video=clip, count=2)
+    v1 = VideoResult(
+        status=VideoStatus(media_id=_REF1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+        download_error="network timeout",
+    )
+    v2 = VideoResult(
+        status=VideoStatus(media_id=_REF2, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=out2,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    payload = json_output.edit_video_result(
+        command="video edit",
+        request=req,
+        result=VideoResult(
+            status=v2.status,
+            local_path=out2,
+            project_id=_PID,
+            workflow_id=_WF,
+            variants=(v1, v2),
+        ),
+    )
+    assert payload["succeeded_count"] == 1
+    assert payload["failed_count"] == 1
+    assert payload["results"][0]["generation_status"] == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+    assert payload["results"][0]["succeeded"] is False
+    assert payload["results"][0]["download_error"] == "network timeout"

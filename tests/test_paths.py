@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from gflow_cli import paths
 
 
@@ -410,3 +412,92 @@ class TestImageDimensions:
         # WebP VP8X: truncated (< 30 bytes)
         trunc_vp8x = b"RIFF\x20\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00"
         assert paths.image_dimensions(trunc_vp8x) is None
+
+
+class TestMultiVariantRelocationAndValidation:
+    def test_validate_and_relocate_rejects_directory_target(self, tmp_path: Path) -> None:
+        import pytest
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        (tmp_path / "out_2.mp4").mkdir()
+        with pytest.raises(ConfigurationError, match="directory"):
+            paths.validate_numbered_output_files(tmp_path / "out.mp4", 2)
+
+        dl = tmp_path / "clip.mp4"
+        dl.write_bytes(b"mp4")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl,
+        )
+        with pytest.raises(ConfigurationError, match="directory"):
+            paths.relocate_video(item, tmp_path / "out_2.mp4")
+
+    def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        dl1 = tmp_path / "dl1.mp4"
+        dl2 = tmp_path / "dl2.mp4"
+        dl1.write_bytes(b"mp4-1")
+        dl2.write_bytes(b"mp4-2")
+        (tmp_path / "out_2.mp4").mkdir()  # triggers move refusal on variant 2 only
+        v1 = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl1,
+        )
+        v2 = VideoResult(
+            status=VideoStatus(media_id="m2", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl2,
+        )
+        res = VideoResult(status=v1.status, local_path=dl1, variants=(v1, v2))
+        relocated = paths.relocate_video_variants(res, tmp_path / "out.mp4")
+        assert relocated.variants[0].local_path == tmp_path / "out_1.mp4"
+        assert (tmp_path / "out_1.mp4").is_file()
+        assert relocated.variants[0].download_error is None
+        assert relocated.variants[1].local_path == dl2  # kept recoverable on disk
+        assert relocated.variants[1].download_error is not None
+        assert "directory" in relocated.variants[1].download_error
+
+    @pytest.mark.parametrize("count", [1, 2])
+    def test_validate_output_target_rejects_regular_file_ancestor(
+        self, tmp_path: Path, count: int
+    ) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        blocker = tmp_path / "file_parent"
+        blocker.write_bytes(b"occupied")
+        with pytest.raises(ConfigurationError, match="not a directory"):
+            paths.validate_output_target(blocker / "nested" / "clip.mp4", count)
+
+    def test_relocate_video_and_output_post_submit_errors_carry_reconcile_metadata(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        dl = tmp_path / "dl.mp4"
+        dl.write_bytes(b"mp4")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl,
+        )
+        (tmp_path / "dest_dir.mp4").mkdir()
+        with pytest.raises(ConfigurationError) as exc_dir:
+            paths.relocate_video(item, tmp_path / "dest_dir.mp4")
+        assert exc_dir.value.charged == "yes"
+        assert exc_dir.value.next_action == "reconcile"
+        assert exc_dir.value.retryable is False
+        assert exc_dir.value.completed_media_ids == ["m1"]
+
+        blocker = tmp_path / "file_parent"
+        blocker.write_bytes(b"occupied")
+        with pytest.raises(ConfigurationError) as exc_parent:
+            paths.relocate_video_output(item, blocker / "out.mp4")
+        assert exc_parent.value.charged == "yes"
+        assert exc_parent.value.next_action == "reconcile"
+        assert exc_parent.value.retryable is False
+        assert exc_parent.value.completed_media_ids == ["m1"]
+        assert str(dl) in exc_parent.value.detail
