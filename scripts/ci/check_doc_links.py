@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Files we audit for this release. Add new entries when new docs land.
 FILES: tuple[str, ...] = (
@@ -74,7 +75,7 @@ def check_file(path: Path, repo_root: Path) -> list[tuple[int, str, str]]:
         for match in LINK_RE.finditer(line):
             target = match.group(1).strip()
             if target.startswith(SITE_DOCS):
-                page = target.removeprefix(SITE_DOCS).split("#", 1)[0].strip("/")
+                page = urlsplit(target.removeprefix(SITE_DOCS)).path.strip("/")
                 if page and not (repo_root / "website" / "docs" / f"{page}.md").exists():
                     broken.append((lineno, target, "no such page on the documentation site"))
                 continue

@@ -171,6 +171,9 @@ def test_link_check_follows_links_to_the_documentation_site(tmp_path: Path) -> N
     (tmp_path / "website/docs/USAGE.md").write_text("", encoding="utf-8")
     site = "https://ffroliva.github.io/gflow-cli/docs/"
     page = tmp_path / "README.md"
-    page.write_text(f"[a]({site}USAGE/#x) [b]({site}) [c]({site}GONE/)\n", encoding="utf-8")
+    page.write_text(
+        f"[a]({site}USAGE/#x) [b]({site}) [c]({site}GONE/) [d]({site}USAGE?utm=1)\n",
+        encoding="utf-8",
+    )
 
     assert [target for _, target, _ in check_file(page, tmp_path)] == [f"{site}GONE/"]
