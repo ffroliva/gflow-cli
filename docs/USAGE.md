@@ -3436,8 +3436,8 @@ that row's position in `prompts` (0-based).
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
   picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
   `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)), at one of the five measured
-  aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`); a dropdown ratio such as `4:5` routes to the UI
-  and is refused on accounts without the dropdown. Direct is then its only route, so when direct
+  aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`). At a dropdown ratio such as `4:5` the child is
+  refused (exit 36) on every account. Direct is its only route, so when direct
   HTTP cannot start (for example a configured proxy) the row stops with
   exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
   image reference").
