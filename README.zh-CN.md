@@ -1,8 +1,8 @@
-# gflow-cli：Google Flow 的 MCP 服务器和命令行工具（Veo 3.1、Omni、Nano Banana）
+# gflow (gflow-cli)：Google Flow 的 MCP 服务器和命令行工具（Veo 3.1、Omni、Nano Banana）
 
 [English](README.md) | **简体中文** | [Português (Brasil)](README.pt-BR.md)
 
-> **gflow-cli 是一个开源的 MCP 服务器和命令行工具，用于自动化 [Google Flow](https://labs.google/fx/tools/flow)。** 它可以在 Claude Code、Claude Desktop、Cursor、Codex、VS Code 或终端中生成 Veo 3.1 和 Omni 视频，以及 Nano Banana 和 Imagen 图片，费用计入你自己 Google 账号的 Flow 积分。可作为 Google Flow 命令行工具或 Veo MCP 服务器使用。通过 PyPI 安装：`uv tool install gflow-cli`（MIT 许可，支持 macOS、Windows 和 Linux）。
+> **gflow（`gflow-cli`）是一个开源的 MCP 服务器和命令行工具，用于自动化 [Google Flow](https://labs.google/fx/tools/flow)。** 它可以在 Claude Code、Claude Desktop、Cursor、Codex、VS Code 或终端中生成 Veo 3.1 和 Omni 视频，以及 Nano Banana 和 Imagen 图片，费用计入你自己 Google 账号的 Flow 积分。可作为 Google Flow 命令行工具或 Veo MCP 服务器使用。通过 PyPI 安装：`uv tool install gflow-cli`（MIT 许可，支持 macOS、Windows 和 Linux）。
 
 > 本文是 [README.md](README.md) 的中文翻译，内容以英文版为准；省略了部分状态徽章、统计数据、赞助者名单和 Star 历史，完整内容见英文版。命令、参数和程序输出保持英文。如发现翻译不准确，欢迎提交 [issue](https://github.com/ffroliva/gflow-cli/issues) 或 pull request。
 
@@ -13,7 +13,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-blue.svg)](docs/PROJECT_STATUS.md)
 
-<p align="center"><a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a></p>
+<p align="center">
+  <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a>
+  <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a>
+</p>
 
 **存在的目的：自动化。** gflow-cli 让 Agent、自动化框架和脚本在用户自己的 Google Flow 账号上生成图片和视频，结果可预期，并沿着正确、可追溯的路径花费用户付费购买的积分。对这些用户而言，Flow 的网页界面只是干扰。浏览器只在绝对必要时使用，即生成每个请求所需的 reCAPTCHA 令牌，并且默认以无头（headless）模式运行；已测量的请求形态随后通过直接 HTTP 发送给 Flow。哪些命令使用浏览器、以何种方式使用，按命令列在 [BROWSER_MODES](docs/BROWSER_MODES.md) 中。其余限制见[架构与当前限制](#架构与当前限制)。
 

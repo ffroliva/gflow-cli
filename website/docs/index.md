@@ -1,12 +1,12 @@
 ---
-description: "gflow-cli documentation: the open-source MCP server and CLI that generates Veo 3.1 and Omni video and Nano Banana images on Google Flow from any agent."
+description: "gflow (gflow-cli) documentation: the open-source MCP server and CLI that generates Veo 3.1 and Omni video and Nano Banana images on Google Flow from any agent."
 ---
 
 # Introduction
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)
 
-**gflow-cli** is an open-source MCP server and CLI for [Google Flow](https://labs.google/fx/tools/flow): it generates **Veo 3.1** and **Omni** video and **Nano Banana** and **Imagen** images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or the terminal, instead of clicking through the web UI. And because it ships an MCP server, you can point an AI assistant at it and let the agent drive the generations for you.
+**gflow (`gflow-cli`)** is an open-source MCP server and CLI for [Google Flow](https://labs.google/fx/tools/flow): it generates **Veo 3.1** and **Omni** video and **Nano Banana** and **Imagen** images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or the terminal, instead of clicking through the web UI. And because it ships an MCP server, you can point an AI assistant at it and let the agent drive the generations for you.
 
 ```bash
 uv tool install gflow-cli
