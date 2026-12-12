@@ -105,6 +105,40 @@ def _emit_multi_table(  # noqa: PLR0913
     print_result_warnings(console, warnings or [])
 
 
+def _emit_multi_ids(
+    variants: Sequence[VideoResult],
+    succeeded: Sequence[VideoResult],
+    requested: int,
+    noun: str,
+    *,
+    warnings: list[dict[str, str]] | None = None,
+) -> None:
+    """``--format id``: delivered ids on stdout, everything else on stderr."""
+    stderr = Console(stderr=True)
+    print_result_warnings(stderr, warnings or [])
+    if not succeeded:
+        # Every clip: one still rendering may be billed, and only its id recovers it.
+        stderr.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
+        for idx, item in enumerate(variants, 1):
+            stderr.print(f"  [{idx}] {escape(_variant_reason(item))}", soft_wrap=True)
+        raise SystemExit(1)
+    for item in succeeded:
+        if item.status.media_id:
+            click.echo(item.status.media_id)
+    if len(succeeded) < requested:
+        missing_ids = [
+            item.status.media_id
+            for item in variants
+            if not _is_variant_delivered(item) and item.status.media_id
+        ]
+        stderr.print(
+            f"[yellow]{noun} partial ({len(succeeded)}/{requested} saved"
+            + (f"; missing: {', '.join(missing_ids)}" if missing_ids else "")
+            + ")[/yellow]"
+        )
+        raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+
+
 def _emit_multi_video_result(  # noqa: PLR0913
     command: str,
     request: Any,
@@ -122,29 +156,7 @@ def _emit_multi_video_result(  # noqa: PLR0913
     succeeded = [item for item in variants if _is_variant_delivered(item)]
     is_partial = 0 < len(succeeded) < requested
     if output_format == OutputFormat.ID.value:
-        stderr = Console(stderr=True)
-        print_result_warnings(stderr, warnings or [])
-        if not succeeded:
-            # Every clip: one still rendering may be billed, and only its id recovers it.
-            stderr.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
-            for idx, item in enumerate(variants, 1):
-                stderr.print(f"  [{idx}] {escape(_variant_reason(item))}", soft_wrap=True)
-            raise SystemExit(1)
-        for item in succeeded:
-            if item.status.media_id:
-                click.echo(item.status.media_id)
-        if is_partial:
-            missing_ids = [
-                item.status.media_id
-                for item in variants
-                if not _is_variant_delivered(item) and item.status.media_id
-            ]
-            stderr.print(
-                f"[yellow]{noun} partial ({len(succeeded)}/{requested} saved"
-                + (f"; missing: {', '.join(missing_ids)}" if missing_ids else "")
-                + ")[/yellow]"
-            )
-            raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+        _emit_multi_ids(variants, succeeded, requested, noun, warnings=warnings)
         return
     if is_json or output_format == OutputFormat.JSON.value:
         extra = {"warnings": warnings} if warnings else {}
