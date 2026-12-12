@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A Turkish README, [`README.tr.md`](README.tr.md)
+  ([#1541](https://github.com/ffroliva/gflow-cli/pull/1541)).** Contributed by
+  [@Burakceliks](https://github.com/Burakceliks). The README count and browser-mode tests cover it.
+
 - **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
   Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
 
