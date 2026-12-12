@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from gflow_cli.api import _engine
 from gflow_cli.api.transports import migrated_composer as mc
 from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
 from gflow_cli.errors import (
@@ -407,9 +408,11 @@ _PatchrightTimeout = type("TimeoutError", (Exception,), {"__module__": "patchrig
 @pytest.fixture
 def _patchright_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     engine_errors = mc.retryable_engine_errors
-    monkeypatch.setattr(
-        mc, "retryable_engine_errors", lambda: (*engine_errors(), _PatchrightTimeout)
-    )
+    # The composer and the shared navigation helper (``goto_migrated``) each look it up.
+    for module in (mc, _engine):
+        monkeypatch.setattr(
+            module, "retryable_engine_errors", lambda: (*engine_errors(), _PatchrightTimeout)
+        )
 
 
 def _goto_times_out(page: FakePage, error: type[Exception], *, lands_on: str | None = None) -> None:

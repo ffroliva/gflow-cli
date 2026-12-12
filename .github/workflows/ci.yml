@@ -440,6 +440,7 @@ jobs:
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
           tests/e2e/test_promo_dialog_new_project_bdd.py
+          tests/e2e/test_engine_timeout_typing_bdd.py
           tests/e2e/test_untyped_presubmit_charged_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 

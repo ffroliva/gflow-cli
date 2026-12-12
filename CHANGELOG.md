@@ -77,6 +77,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Type remaining browser-engine timeouts and pre-write navigation errors
+  ([#1928](https://github.com/ffroliva/gflow-cli/issues/1928)).** `migrated_composer.rename_project`,
+  `ensure_editor`, and non-timeout navigation failures before Create (such as
+  `net::ERR_INTERNET_DISCONNECTED`) now check for known landings first and raise typed retryable
+  errors (`TransportTimeoutError` exit 9, `NetworkError` exit 6, or `BrowserSessionClosedError`,
+  all with `charged="no"`). In a video chain, such a failure on a later link is still reported as
+  `ChainPartialError` (exit 21) with the clips already billed. **Exit code change:** after a
+  confirmed project Create, a rename that times out, loses the browser or the network, or hits
+  selector drift or a landing page now exits 7 (`RpcResponseUnavailableError`, non-retryable,
+  `next_action="reconcile"`) naming `--project <id>`; drift and landing pages previously exited
+  23, 3, 11, 31, 38 or 39. All remaining `PlaywrightTimeoutError` catches across
+  `src/gflow_cli/api/` now use `engine_timeout_errors()` so Patchright's `TimeoutError` receives the same handling.
+
 - **A refused image upscale on the download-menu route is reported as a refusal
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** Flow's 2K menu click sends
   `LcEY2c` where it sent `SPrCad`, and only `SPrCad` replies were read, so a refusal of the new
