@@ -21,6 +21,7 @@ from tests.e2e.conftest import (
     NANO_PRO_NOT_OFFERED,
     skip_if_1080p_refused_on_plan,
     skip_if_nano_pro_unavailable,
+    skip_if_refused_and_scale_disabled,
     skip_if_run_refused_model,
     skip_on_migrated_host,
 )
@@ -161,3 +162,45 @@ def test_anything_else_does_not_skip(problem: object) -> None:
         skip_if_1080p_refused_on_plan(problem)
     except pytest.skip.Exception:
         pytest.fail(f"skipped a problem that is not a named 1080p plan refusal: {problem!r}")
+
+
+_WAF = WafRejectionError(detail="PUBLIC_ERROR_UNUSUAL_ACTIVITY").to_problem_details()
+_ENV = {"GFLOW_CLI_PROFILE": "p"}
+
+
+def _menu_lists(monkeypatch: pytest.MonkeyPatch, *items: tuple[str, bool]) -> None:
+    async def read(env: object, project_id: str, media_id: str) -> list[tuple[str, bool]]:
+        return list(items)
+
+    monkeypatch.setattr("tests.e2e.conftest._download_menu", read)
+
+
+def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPatch) -> None:
+    _menu_lists(monkeypatch, ("720p Original size", False), ("1080p Upscaled", True))
+    with pytest.raises(pytest.skip.Exception, match="1080p disabled"):
+        skip_if_refused_and_scale_disabled(_WAF, _ENV, "project", "media", "1080p")
+
+
+@pytest.mark.parametrize(
+    "items",
+    [[("1080p Upscaled", False)], [("720p Upscaled", True)], []],
+    ids=["offered", "not-listed", "empty"],
+)
+def test_a_refused_scale_the_menu_does_not_disable_stays_a_failure(
+    items: list[tuple[str, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _menu_lists(monkeypatch, *items)
+    skip_if_refused_and_scale_disabled(_WAF, _ENV, "project", "media", "1080p")
+
+
+@pytest.mark.parametrize(
+    "error", [None, WireFormatError(detail="drift").to_problem_details()], ids=["ok", "drift"]
+)
+def test_anything_but_a_refusal_never_reads_the_menu(
+    error: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def read(env: object, project_id: str, media_id: str) -> list[tuple[str, bool]]:
+        raise AssertionError("the menu was read")
+
+    monkeypatch.setattr("tests.e2e.conftest._download_menu", read)
+    skip_if_refused_and_scale_disabled(error, _ENV, "project", "media", "1080p")
