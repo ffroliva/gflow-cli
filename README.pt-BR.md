@@ -184,7 +184,7 @@ uv tool run --from gflow-cli playwright install chromium     # só uma vez, ~150
 #   (instalação com --user: py -3.X -m pip install --user --upgrade gflow-cli; veja https://github.com/ffroliva/gflow-cli/blob/main/docs/USAGE.md#gflow-update)
 
 # 2 · Autenticação (só uma vez, abre uma janela real do Chrome)
-# Atrás de um proxy (por exemplo Clash)? Defina antes GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897; mirrors e detalhes: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
+# Atrás de um proxy (por exemplo Clash)? Defina antes GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897; espelhos de pacotes e detalhes: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
 gflow auth login --browser chrome
 
 # Confira a sessão (não gasta nada)
