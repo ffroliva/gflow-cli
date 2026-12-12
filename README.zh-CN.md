@@ -434,7 +434,7 @@ gflow CLI / MCP server
 - 文生图，以及基于本地文件的图生图；
 - 单段 `video extend`。
 
-图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite、Pro 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），数量为 1 到 4。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）均会原地绑定，无需重复上传。
+图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite、Pro 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），数量为 1 到 4。比例菜单还提供九种额外选项（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5；[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)）。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）均会原地绑定，无需重复上传。
 
 在移植完成之前，以下功能继续使用 labs 驱动：其他 UUID 媒体引用、没有名称的实体 ID、指令卡、Imagen 4，以及矩阵中的其余部分（`GFLOW_CLI_FLOW_HOST`，见 [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)）。
 

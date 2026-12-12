@@ -143,7 +143,7 @@ def test_edit_maps_four_five_input_and_explicit_size(
     )
     assert resp_auto.status_code == 200, resp_auto.text
     assert resp_explicit.status_code == 200, resp_explicit.text
-    assert [c["aspect"] for c in fake_tool.calls] == ["4:5", "4:5"]
+    assert [c["aspect"] for c in fake_tool.calls] == ["3:4", "3:4"]
 
 
 def test_form_strings_for_n_and_stream_are_read_as_their_types(

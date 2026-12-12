@@ -898,11 +898,10 @@ async def count_visible(page: Any, selector: str) -> tuple[int, Any]:
 _LEGACY_IMAGE_ASPECTS = "16:9, 9:16, 1:1, 4:3, 3:4"
 
 
-def unsupported_image_aspect_error(
-    aspect: Aspect, *, surface: str, offered: str = _LEGACY_IMAGE_ASPECTS
-) -> ConfigurationError:
+def unsupported_image_aspect_error(aspect: Aspect, *, surface: str) -> ConfigurationError:
     """Pre-submit refusal (exit 11) when a Flow surface only offers the 5 legacy ratios."""
     token = ASPECT_TO_CLI.get(aspect, str(aspect))
+    offered = _LEGACY_IMAGE_ASPECTS
     return ConfigurationError(
         detail=f"image aspect {token!r} is not offered on {surface}; offered: {offered}",
         remediation_hint=(
