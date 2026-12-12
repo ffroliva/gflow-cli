@@ -20,6 +20,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     ContentPolicyError,
     GFlowError,
+    ModelQuotaReachedError,
     UiSelectorDriftError,
     WireFormatError,
 )
@@ -575,3 +576,29 @@ class TestReviewRound:
         with pytest.raises(ConfigurationError) as exc:
             await _create(_Page(url="https://labs.google/fx/tools/flow/project/x"))
         assert "GFLOW_CLI_FLOW_HOST=labs.google" in (exc.value.remediation_hint or "")
+
+    async def test_a_quota_refusal_after_character_create_is_possibly_billed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        detail = [
+            [
+                "type.googleapis.com/google.rpc.ErrorInfo",
+                ["PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"],
+            ]
+        ]
+        row = ["wrb.fr", "ogiZ0b", None, None, None, [8, None, detail], "generic"]
+        quota_body = ")]}'\n" + json.dumps([row]) + "\n"
+        got: dict[str, Any] = {"C4BZMd": _create_reply()}
+        mc._collect_frames(got, quota_body, ("ogiZ0b",))  # pyright: ignore[reportPrivateUsage]
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(got))
+
+        with pytest.raises(ModelQuotaReachedError) as exc:
+            await _create(_Page())
+
+        assert exc.value.charged == "maybe"
+        assert exc.value.next_action == "reconcile"
+        assert EID in exc.value.remediation_hint
+        assert "nothing was generated" not in exc.value.remediation_hint
+        assert "nothing was charged" not in exc.value.remediation_hint

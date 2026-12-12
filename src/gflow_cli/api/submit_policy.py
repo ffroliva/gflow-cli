@@ -208,11 +208,14 @@ def launch_visibility(setting: VisibilitySetting) -> BrowserVisibility:
     return BrowserVisibility.HEADLESS
 
 
-def has_generation_record(body: str) -> bool:
-    """Determine whether the response envelope contains any generation record."""
+def has_generation_record(body: str, rpcid: str) -> bool:
+    """Determine whether the response envelope contains any generation record.
+
+    Only frames matching the RPC that owns the refusal are inspected.
+    """
     frames = parse_frames(body)
     for frame_rpcid, payload in frames:
-        if payload is None:
+        if payload is None or frame_rpcid != rpcid:
             continue
         if find_record(payload) is not None:
             return True
@@ -243,7 +246,7 @@ def classify_reply(
     raw_body = body or ""
     matching_errors = [err for err in rpc_errors(raw_body) if err.rpcid == rpcid]
     _raise_content_refusal(rpcid, matching_errors)
-    if matching_errors and not has_generation_record(raw_body):  # made media outranks it
+    if matching_errors and not has_generation_record(raw_body, rpcid):  # made media outranks it
         _raise_quota_refusal(rpcid, matching_errors)
 
     if status != 200:
@@ -294,7 +297,7 @@ def _classify_rpc_errors(rpcid: str, raw_body: str, errors: list[RpcError]) -> S
     """An HTTP 200 reply carrying error frames for ``rpcid``: refused only when unambiguous."""
     err = errors[0]
     if len(errors) == 1 and UNUSUAL_ACTIVITY_REASON in err.reasons:
-        if has_generation_record(raw_body):
+        if has_generation_record(raw_body, rpcid):
             return Indeterminate(
                 rpcid=rpcid,
                 cause="refusal error frame accompanied by generation record",

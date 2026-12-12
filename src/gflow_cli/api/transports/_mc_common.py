@@ -954,7 +954,7 @@ def _unusual_activity_submit(
 
 
 def _submit_refusal(
-    text: str, rpcids: tuple[str, ...]
+    text: str, rpcids: tuple[str, ...], *, generation_record_exempts_quota: bool = True
 ) -> WafRejectionError | ContentPolicyError | ModelQuotaReachedError | None:
     """The typed refusal a submit reply states on the wire, or ``None``.
 
@@ -974,8 +974,10 @@ def _submit_refusal(
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             return _unusual_activity_submit(text, err.rpcid, err.code, route)
         quota = model_quota_reason(err.reasons)
-        # #1999: definite only with no generation record beside it; made media is kept.
-        if quota is not None and not has_generation_record(text):
+        # #1999: only a submit record can suppress quota; status refusals always apply.
+        if quota is not None and (
+            not generation_record_exempts_quota or not has_generation_record(text, err.rpcid)
+        ):
             return ModelQuotaReachedError(
                 detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route
             )

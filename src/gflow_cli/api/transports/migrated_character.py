@@ -43,6 +43,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.character import Character, Voice, voice_from_wire
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._common import (
     flow_host_kind,
@@ -70,6 +71,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     MediaUploadRejectedError,
+    ModelQuotaReachedError,
     NetworkError,
     ReferenceNotFoundError,
     RpcResponseUnavailableError,
@@ -534,6 +536,8 @@ def _browser_error(exc: PlaywrightError, when: str) -> GFlowError:
 
 def _unsafe_to_retry(exc: GFlowError, hint: str) -> GFlowError:
     """Mark ``exc`` as one a re-run must not repeat blindly: Flow may hold a character."""
+    if isinstance(exc, ModelQuotaReachedError):
+        mark_possibly_billed(exc)
     exc.remediation_hint = f"{hint} {exc.remediation_hint or ''}".strip()
     exc.retryable = False
     exc.next_action = "reconcile"
