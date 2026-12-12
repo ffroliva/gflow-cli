@@ -42,6 +42,17 @@ async def test_usage_through_console_script_and_mcp() -> None:
     payload = json.loads(result.stdout)
     assert [(w["pool"], w["images"]) for w in payload["windows"]] == [("Nano Banana 3", 2)]
 
+    listing = subprocess.run(
+        [exe, "data", "list", "images", "--json"],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=60,
+        env=env,
+        check=True,
+    )
+    # The seeded asset rows hold no model; the listing takes the operation's (#2000).
+    assert {json.loads(line)["model"] for line in listing.stdout.splitlines()} == {NB3}
+
     params = StdioServerParameters(command=exe, args=["mcp", "run"], env=env)
     async with stdio_client(params) as (read_stream, write_stream):
         async with ClientSession(read_stream, write_stream) as session:

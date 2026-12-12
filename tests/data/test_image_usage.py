@@ -10,7 +10,6 @@ import pytest
 from click.testing import CliRunner
 
 from gflow_cli.cli import main
-from gflow_cli.cli_data import collect_image_usage
 from gflow_cli.data.image_usage import ImageEvent, current_windows
 from gflow_cli.data.models import (
     AssetKind,
@@ -22,6 +21,7 @@ from gflow_cli.data.models import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
+from gflow_cli.services.image_usage import collect_image_usage
 
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 NB3 = "BELUGA_THINKING_MED"
@@ -78,7 +78,13 @@ def test_profiles_and_pools_never_share_a_window() -> None:
 
 
 def record(
-    db: Path, key: str, mode: OperationKind, model: str | None, outputs: int, profile: str = "a"
+    db: Path,
+    key: str,
+    mode: OperationKind,
+    model: str | None,
+    outputs: int,
+    profile: str = "a",
+    status: OperationStatus | None = None,
 ) -> None:
     with DataStore.open(db) as store:
         repo = DataRepository(store)
@@ -90,7 +96,7 @@ def record(
                 flow_project_id="p",
                 command="image",
                 mode=mode,
-                status=OperationStatus.SUCCEEDED if outputs else OperationStatus.FAILED,
+                status=status or (OperationStatus.SUCCEEDED if outputs else OperationStatus.FAILED),
                 flow_operation_id=None,
                 flow_batch_id=None,
                 prompt=None,
@@ -131,14 +137,17 @@ def test_counts_output_images_and_skips_uploads_and_failures(tmp_path: Path) -> 
     record(db, "two", OperationKind.T2I, NB3, outputs=2)
     record(db, "edit", OperationKind.I2I, NB3, outputs=1)
     record(db, "failed", OperationKind.T2I, NB3, outputs=0)
+    # Generated but not downloaded (#1035): a FAILED row whose image still used the limit.
+    record(db, "undownloaded", OperationKind.T2I, NB3, outputs=1, status=OperationStatus.FAILED)
     record(db, "upload", OperationKind.UPLOAD_IMAGE, None, outputs=1)
     record(db, "other", OperationKind.T2I, NB3, outputs=1, profile="b")
 
     payload = collect_image_usage(profile="a", db_path=db)
 
     (window,) = payload["windows"]
-    assert (window["profile"], window["pool"], window["images"]) == ("a", "Nano Banana 3", 3)
+    assert (window["profile"], window["pool"], window["images"]) == ("a", "Nano Banana 3", 4)
     assert "only images gflow generated" in payload["note"].lower()
+    assert "character images" in payload["note"]
 
 
 def test_no_catalog_file_is_empty_and_creates_nothing(tmp_path: Path) -> None:

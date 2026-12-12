@@ -2815,7 +2815,8 @@ the same object.
 This is not Flow's quota. Flow reports no count, and the command prints no limit or remaining
 figure, because limits depend on the Google AI plan. Generations made in the web app or on
 another machine are missing, so counts are a minimum and reset times are estimates. Nano Banana
-3 has separate 1K and 2K limits, which are counted together. Image upscales, `image layers` and
+3 has separate 1K and 2K limits, which are counted together. Character images (`character
+create --face-prompt`/`--body-prompt`), image upscales, `image layers` and
 `image svg` are not counted.
 
 ## `gflow data stats`

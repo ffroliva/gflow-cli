@@ -7,7 +7,7 @@ import json
 import re
 import sys
 from copy import copy
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,6 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.api import routes
 from gflow_cli.config import LogLevel, get_settings
-from gflow_cli.data.image_usage import current_windows
 from gflow_cli.data.queries import (
     ImageRow,
     OperationErrorRow,
@@ -37,7 +36,6 @@ from gflow_cli.data.queries import (
     ProjectRow,
     VideoRow,
     export_errors,
-    image_events,
     list_errors,
     list_images,
     list_profiles,
@@ -63,6 +61,7 @@ from gflow_cli.services.catalog_sync import (
     parse_project_contents,
     run_sync,
 )
+from gflow_cli.services.image_usage import collect_image_usage
 from gflow_cli.services.media_recovery import (
     _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
 )
@@ -825,35 +824,12 @@ def stats_cmd(weeks: int, as_json: bool, output_format: str = "table") -> None:
 # `gflow data usage`
 # ---------------------------------------------------------------------------
 
-_IMAGE_USAGE_NOTE = (
-    "Counts only images gflow generated, from its local catalog: Flow reports no count. "
-    "Generations in the web app or on another machine are missing, so counts are a minimum "
-    "and reset times are estimates. Flow limits Nano Banana 3 at 1K and 2K separately; "
-    "both are counted together."
-)
-
-
-def collect_image_usage(profile: str | None, db_path: Path | None = None) -> dict[str, Any]:
-    """The payload of ``data usage`` and ``gflow_image_usage`` (#2000)."""
-    events = image_events(db_path=db_path if db_path is not None else _db_path(), profile=profile)
-    windows = [
-        {
-            "profile": w.profile,
-            "pool": w.pool,
-            "images": w.images,
-            "first_use": w.first_use.isoformat(),
-            "resets_at": w.resets_at.isoformat(),
-        }
-        for w in current_windows(events, now=datetime.now(UTC))
-    ]
-    return {"windows": windows, "note": _IMAGE_USAGE_NOTE}
-
 
 def _emit_image_usage(windows: list[dict[str, Any]]) -> None:
     if not windows:
         click.echo("No images generated in a current 24-hour window.")
         return
-    table = Table("Profile", "Model pool", "Images", "First use", "Resets (est.)")
+    table = Table("Profile", "Model pool", "Images", "First use (local)", "Resets (local, est.)")
     for w in windows:
         local = [
             datetime.fromisoformat(w[key]).astimezone().strftime("%Y-%m-%d %H:%M")

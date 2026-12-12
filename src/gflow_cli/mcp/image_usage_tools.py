@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from gflow_cli.cli_data import collect_image_usage
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
+from gflow_cli.services.image_usage import collect_image_usage
 
 
 @server.tool(
@@ -16,7 +16,8 @@ from gflow_cli.mcp.server import server
         "Count the images gflow generated per Flow daily-limit pool in the current 24-hour "
         "window, with the first use and the estimated reset. Read from the local catalog "
         "only: it is not Flow's quota, states no limit or remaining count, and misses "
-        "generations made in the web app or on another machine."
+        "generations made in the web app or on another machine, and character images, image "
+        "upscales, image layers and image svg."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

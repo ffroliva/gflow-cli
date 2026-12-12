@@ -768,7 +768,7 @@ def image_events(*, db_path: Path, profile: str | None) -> list[ImageEvent]:
         ImageEvent(
             profile=str(row["profile"]),
             model=str(row["model"]),
-            at=datetime.fromisoformat(str(row["at"])),
+            at=_as_utc(datetime.fromisoformat(str(row["at"]))),
             images=int(row["images"]),
         )
         for row in rows
