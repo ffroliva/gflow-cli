@@ -149,6 +149,7 @@ async def _submit_images(
             )
         if on_checkpoint is not None:
             on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+        # Passed only when set: duck-typed transports that predate #546 keep working.
         resolver_kw: dict[str, Any] = (
             {} if name_resolver is None else {"name_resolver": name_resolver}
         )
