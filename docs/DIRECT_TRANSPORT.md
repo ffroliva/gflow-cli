@@ -39,6 +39,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | Any other shape of `nano2-lite`, `nano-pro`, or `nano3` (another aspect, count above 1, several references, an image already in the project, a character) | no | routed to `ui_automation` (`nano3` 16:9 2K was also live-verified on direct `ogiZ0b` in the #1922 measurement, but routing keeps the conservative single-shape rule) |
 | Aspect 9:16, 16:9 | yes | live generations (768x1376, 1376x768) |
 | Aspect 1:1, 4:3, 3:4 | yes | captures of Flow's own submit |
+| Aspect 8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5 ([#1967](https://github.com/ffroliva/gflow-cli/issues/1967)) | no | wire codes unmeasured; routed to Flow's UI aspect dropdown |
 | Count 1 to 4 | yes | live generations: 2, 3 and 4 entries in one request returned 2, 3 and 4 images |
 | One image already in the project, referenced through its catalog record, count 1 to 4 | yes | live ref generations (2, 3 and 4 entries returned 2, 3 and 4 images) |
 | One image already in the project with no stored caption, sent with the stand-in chip caption `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes | a live generation in the image's own project (`nano2`), the reference visible in the result; other aspects and counts are allowed as interpolation from the measured `nano2` reference rows, not each measured |

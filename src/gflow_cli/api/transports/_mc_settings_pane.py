@@ -20,6 +20,7 @@ from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.transports._common import unsupported_image_aspect_error
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_REMEDIATION,
     ASPECT_LIGATURE,
@@ -645,10 +646,15 @@ class SettingsPaneMixin(EditorGateMixin):
         log.info("migrated.model_selected", model=offered[hits[0]], requested=model.value)
 
     async def _select_image_aspect(self, page: Page, pane: Any, aspect: ImageAspect) -> None:
-        """Bind the aspect: a ligature radio, or the ratio-token dropdown (#1772)."""
+        """Bind the aspect: a ligature radio, or the ratio-token dropdown (#1772, #1967)."""
         trigger = pane.locator(IMAGE_ASPECT_MENU_TRIGGER).first
         if not await trigger.count():
-            await self._select(page, pane, axis="aspect", lig=IMAGE_ASPECT_LIGATURE[aspect])
+            lig = IMAGE_ASPECT_LIGATURE.get(aspect)
+            if lig is None:
+                raise unsupported_image_aspect_error(
+                    aspect, surface="this account's legacy 5-radio settings pane"
+                )
+            await self._select(page, pane, axis="aspect", lig=lig)
             return
         token = ASPECT_TO_CLI[aspect]
         pattern = aspect_token_pattern(token)
