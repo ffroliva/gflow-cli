@@ -891,6 +891,37 @@ def test_i2v_no_ignored_image_warning_without_distinct_conflicting_values(
     assert result.stderr == ""
 
 
+@pytest.mark.parametrize("ignored", ["550e8400-e29b-41d4-a716-446655440000", "loop.png"])
+def test_i2v_warns_for_an_ignored_positional_that_is_not_the_selected_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ignored: str
+) -> None:
+    """A media id is not the local file of that name, and a symlink loop must not stop the run."""
+    monkeypatch.chdir(tmp_path)
+    if ignored == "loop.png":
+        try:
+            Path(ignored).symlink_to(ignored)
+        except OSError:
+            pytest.skip("creating a symlink needs a privilege here")
+        selected = tmp_path / "frame.png"
+    else:
+        selected = tmp_path / ignored
+    selected.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    async def _capture(_request: object, **_kwargs: object) -> None:
+        return None
+
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = CliRunner().invoke(
+            video, ["i2v", ignored, "motion prompt", "--initial-frame", str(selected)]
+        )
+    assert result.exit_code == 0, result.output
+    assert f"Warning: ignoring {ignored};" in result.stderr
+
+
 def test_i2v_initial_frame_warning_keeps_json_stdout_clean(tmp_path: Path) -> None:
     import json
 

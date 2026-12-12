@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -1373,7 +1374,8 @@ def _resolve_i2v_args(
         return initial_frame, image
 
     if prompt is not None:
-        if initial_frame and image and Path(initial_frame).resolve() != Path(image).resolve():
+        keys = {v if is_media_uuid(v) else os.path.realpath(v) for v in (initial_frame, image) if v}
+        if initial_frame and len(keys) > 1:
             click.echo(
                 f"Warning: ignoring {image}; using --initial-frame {initial_frame}.", err=True
             )
