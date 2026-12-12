@@ -102,9 +102,10 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
 # created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
 # image UUID catalogued in the same --project (referenced in place, #995), and all 14
-# aspects (9 dropdown-only ratios route through Flow's UI dropdown, #1967). Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs go by id over
-# direct HTTP (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
+# aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
+# Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
+# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
+# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
 # 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
 # a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with

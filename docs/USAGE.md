@@ -1285,13 +1285,14 @@ Options:
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project`
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is sent
-> over direct HTTP with the stand-in caption `image`, with `nano2` only, as the only reference, and
-> only when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; the full list
-> is in [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)); otherwise it is refused before submit. Image UUIDs from another project, or ones
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is refused
+> on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
+> with `nano2` as the only reference, only at one of the five classic measured aspects and only
+> when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
+> [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)). Dropdown ratios are refused with exit 36. Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
 > ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
-> `nano2` model at any of the five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
+> `nano2` model at one of the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
 > to 4 captioned references at `9:16` and count 1; one with `nano2-lite`, `nano-pro`, or `nano3`
 > only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
 > `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
@@ -3376,7 +3377,7 @@ catalog has not seen yet is recorded without one, as with `t2i --project`).
 |---|---|---|---|
 | `prompts` | **yes** | — | 1–50 entries. |
 | `prompts[].text` | **yes** | — | 1–2000 chars. |
-| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`; exit 11 on accounts without the dropdown). |
+| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`; exit 36 on accounts without the dropdown). |
 | `prompts[].model` | no | `nano2` | Any image `--model` value: `nano2`, `nano21`, `nano2.1`, `nano-2.1`, `nano-pro`, `nano2-lite`, `nano3`, `nano-3`, `image4`, `imagen4`. |
 | `prompts[].count` | no | `1` | 1–4. |
 | `prompts[].output_filename` | no | `prompt_<index>` | Filename stem; saved as `<stem>_<image-index>.png`. |

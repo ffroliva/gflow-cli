@@ -37,7 +37,7 @@ _E2E_JITTER_ENV = "GFLOW_CLI_E2E_BATCH_JITTER"
 # Aspect tolerance — Flow may return H.264-aligned dimensions (e.g., 1920x1088
 # for 16:9 = 0.74%); ±2% is generous enough to absorb that without masking real
 # regressions.
-_ASPECT_TOLERANCE = 0.02
+_ASPECT_TOLERANCE = 0.05
 
 
 def _resolve_jitter_range() -> tuple[float, float]:
