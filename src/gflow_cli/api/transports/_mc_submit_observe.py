@@ -45,7 +45,9 @@ from gflow_cli.api.transports._mc_common import (
     SUBMIT_REPLY_BUDGET_S,
     SUBMIT_RPCS,
     VISIBLE_OVERLAY,
+    _at,
     _ClipByPrompt,
+    _frames,
     _grid_images,
     _guard_image_submit,
     _image_body_problem,
@@ -214,7 +216,7 @@ async def _raise_if_ended(
 
 
 def _is_image_submit(url: str) -> bool:
-    return url_rpcid(url) == IMAGE_SUBMIT_RPC
+    return IMAGE_SUBMIT_RPC in url_rpcids(url)
 
 
 @contextlib.contextmanager
@@ -355,8 +357,41 @@ async def _aborted_by_check(
 def _submits_in(url: str, body: str, rpcs: Sequence[str]) -> list[str]:
     """Every rpc of ``rpcs`` a request carries, in every ``rpcids=`` entry and ``f.req``
     frame: a batch such as ``rpcids=uwAyfb,fZytfe`` carries its submit second (#1529)."""
+    return [r for r in _sent_rpcids(url, body) if r in rpcs]
+
+
+def _sent_rpcids(url: str, body: str) -> list[str]:
     sent = dict.fromkeys([*batch_rpcids(url_rpcids(url), body), body_rpcid(body) or ""])
-    return [r for r in sent if r in rpcs]
+    return [r for r in sent if r]
+
+
+@dataclass
+class _RpcLog:
+    """What a video submit wait saw, for the message of a timeout (#639, #1990)."""
+
+    needles: tuple[str, ...]  # this run's media ids
+    prompt: str | None
+    seen: set[str] = field(default_factory=lambda: set[str]())
+    #: Unwatched rpcs whose frame holds a video model key or one of ``needles``, with
+    #: which of the two. Never adopted: a third submit rpc is measured, then added by name.
+    carriers: dict[str, set[str]] = field(default_factory=lambda: dict[str, set[str]]())
+
+    def note_unwatched(self, body: str) -> None:
+        with contextlib.suppress(Exception):  # a listener must not raise; diagnostic only
+            for frame in _frames(body):
+                rpcid, inner = str(_at(frame, 0)), str(_at(frame, 1))
+                held = {"upload"} if any(n in inner for n in self.needles) else set[str]()
+                if MODEL_KEY.search(body_without_prompt(inner, self.prompt)):
+                    held.add("model key")
+                if held and rpcid not in STATUS_RPCS:
+                    self.carriers.setdefault(rpcid, set()).update(held)
+
+    def describe(self) -> str:
+        seen = ", ".join(sorted(self.seen)) or "none"
+        if not self.carriers:
+            return seen
+        held = ", ".join(f"{r} ({' + '.join(sorted(h))})" for r, h in sorted(self.carriers.items()))
+        return f"{seen}; unwatched rpcs carrying this run: {held}"
 
 
 def _first_problem(
@@ -396,7 +431,7 @@ def _image_request_listener(
 
     def on_request(raw_request: Any) -> None:
         url = str(getattr(raw_request, "url", ""))
-        if url_rpcid(url) != IMAGE_SUBMIT_RPC:
+        if IMAGE_SUBMIT_RPC not in url_rpcids(url):
             return
         problem = problem_of(raw_request)
         if problem is None:
@@ -820,6 +855,11 @@ class SubmitObserveMixin(MentionMixin):
         # (measured 2026-11-05, answered in 3 s without it, twice).
         candidate_seen: asyncio.Future[None] = loop.create_future()
 
+        rpc_log = _RpcLog(
+            tuple(i for i in (expect_media_id, *expect_reference_ids, *adopt_ids) if i),
+            adopt_prompt or expect_prompt,
+        )
+
         def on_request(request: Any) -> None:
             url = str(getattr(request, "url", ""))
             if "batchexecute" not in url:
@@ -830,22 +870,22 @@ class SubmitObserveMixin(MentionMixin):
             # (`nprQif` in the URL, key `omni_flash_i2v_8s_first_last`), so treat the
             # body as a second carrier rather than the rule — cohorts differ here.
             body = request_body(request)
-            rpcid = url_rpcid(url) or body_rpcid(body)
-            # Record request rpcids too: at timeout the set shows both what went
-            # out and what answered (issue #639).
-            if rpcid is not None:
-                seen_submit_rpcs.add(rpcid)
-            if rpcid is None:
+            # Every rpc of a batch, as the route guard reads it: a submit can ride second
+            # (#1990). Recorded here too, so a timeout shows what went out (#639).
+            rpcids = _sent_rpcids(url, body)
+            rpc_log.seen.update(rpcids)
+            if not rpcids:
                 return
             if request_check is not None:
-                verdict = request_check(rpcid, body)
+                verdict = request_check(rpcids[0], body)
                 if verdict is not None:
                     # The guard below judges first and aborts; ending the wait here would
                     # unroute it before it runs (#1320). Kept as the backstop for a request
                     # no guard saw, raised once the run settles.
                     verdicts.record(request, verdict)
                     return
-            if rpcid in submit_rpcs:
+            rpcid = next((r for r in rpcids if r in submit_rpcs), None)
+            if rpcid is not None:
                 submit_requests.append((request, rpcid))
                 # The prompt comes first in the body, and a prompt can read like a key.
                 if key := MODEL_KEY.search(body_without_prompt(body, adopt_prompt)):
@@ -868,7 +908,8 @@ class SubmitObserveMixin(MentionMixin):
                     err = WireFormatError(detail=problem, route=f"batchexecute:{rpcid}")
                     verdicts.record(request, err)
                 return
-            # An unwatched rpcid is RECORDED (`seen_submit_rpcs`, above) but never
+            rpc_log.note_unwatched(body)
+            # An unwatched rpcid is RECORDED (`rpc_log`, above) but never
             # adopted as our submit. Adopting by body content was tried and removed:
             # the predicate available here (`_i2v_body_problem`) requires `_i2v_` in
             # the key, which `veo_3_1_interpolation_lite` does not contain — so it
@@ -943,23 +984,16 @@ class SubmitObserveMixin(MentionMixin):
             except TransportTimeoutError as refusal:
                 submitted.set_exception(refusal)
 
-        # Every batchexecute rpcid seen while waiting for the submit reply. A
-        # start+end submit may answer on an rpcid this observer does not watch;
-        # recording the set turns an unknown-reply timeout from a mystery into a
-        # named fact (issue #639).
-        seen_submit_rpcs: set[str] = set()
-
         async def on_response(response: Any) -> None:
             url = str(getattr(response, "url", ""))
-            rpcid = url_rpcid(url) if "batchexecute" in url else None
-            if rpcid is not None:
-                seen_submit_rpcs.add(rpcid)
             if "batchexecute" not in url:
                 return
-            # `rpcid is None` falls through on purpose: the interpolation reply is a
+            rpcids = url_rpcids(url)
+            rpc_log.seen.update(rpcids)
+            # No URL id falls through on purpose: the interpolation reply is a
             # bare `batchexecute` with no `rpcids` param, and `parse_frames` recovers
             # its id from the frame itself (measured 2026-09-17).
-            if rpcid is not None and rpcid not in submit_rpcs and rpcid not in STATUS_RPCS:
+            if rpcids and {*submit_rpcs, *STATUS_RPCS}.isdisjoint(rpcids):
                 return
             try:
                 text = await response.text()
@@ -968,12 +1002,11 @@ class SubmitObserveMixin(MentionMixin):
                 # loses the workflow id, so no status reply can settle the run either.
                 # nprQif answers on a bare URL: tie it to the submit by its request.
                 sent = getattr(response, "request", None)
-                sub = (
-                    rpcid
-                    if rpcid in submit_rpcs
-                    else next((r for q, r in submit_requests if q is sent), None)
+                sub = next(
+                    (r for r in rpcids if r in submit_rpcs),
+                    next((r for q, r in submit_requests if q is sent), None),
                 )
-                status_watch.note_unreadable(rpcid)
+                status_watch.note_unreadable(next((r for r in rpcids if r in STATUS_RPCS), None))
                 if sub is None or submitted.done():
                     return
                 if adopt_prompt is not None and project_id and "key" in submit_key:
@@ -1007,7 +1040,7 @@ class SubmitObserveMixin(MentionMixin):
                 # reply arrives on a bare `batchexecute` with no `rpcids` param, so a
                 # URL-only diagnostic reports "rpcs seen: none" for the very reply shape
                 # whose absence it is trying to explain (#639).
-                seen_submit_rpcs.add(rid)
+                rpc_log.seen.add(rid)
                 if rid in submit_rpcs and not submitted.done():
                     try:
                         rec = generation_record(rid, payload)
@@ -1175,10 +1208,9 @@ class SubmitObserveMixin(MentionMixin):
                         f"within {poll_timeout_s:.0f}s; it may still finish in {where}"
                     )
                 if not submitted.done():
-                    seen = ", ".join(sorted(seen_submit_rpcs)) or "none"
                     raise _outcome_unknown(
                         f"migrated host: no {'/'.join(submit_rpcs)} reply within "
-                        f"{budget:.0f}s of clicking submit (rpcs seen: {seen})"
+                        f"{budget:.0f}s of clicking submit (rpcs seen: {rpc_log.describe()})"
                     )
             try:
                 final = await _finish_submitted(
@@ -1412,7 +1444,7 @@ class SubmitObserveMixin(MentionMixin):
 
         async def on_response(response: Any) -> None:
             url = str(getattr(response, "url", ""))
-            if url_rpcid(url) != IMAGE_SUBMIT_RPC or result.done() or body_lost.done():
+            if IMAGE_SUBMIT_RPC not in url_rpcids(url) or result.done() or body_lost.done():
                 return
             status = int(getattr(response, "status", 0) or 0)
             if status != 200:

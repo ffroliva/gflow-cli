@@ -7060,3 +7060,92 @@ async def test_a_successful_image_upload_logs_http_200(tmp_path: Path) -> None:
     event = next(e for e in logs if e["event"] == "migrated.frame_uploaded")
     assert event["media_id"] == media_id
     assert event["status"] == 200
+
+
+def _batched_i2v_submit(second: str) -> str:
+    """A ``WuwhI`` frame first, then ``second`` carrying this run's i2v key and upload."""
+    inner = f'[\\"veo_3_1_i2v_lite\\",\\"{MEDIA_UP}\\",\\"{PROJ}\\"]'
+    return f'f.req=[[["WuwhI","[]",null,"generic"],["{second}","{inner}",null,"generic"]]]'
+
+
+async def test_a_submit_batched_behind_another_rpc_is_observed_1990() -> None:
+    """``rpcids=WuwhI,eb1hJf``: the reply is this run's submit reply, not a WuwhI one."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "a crane"
+    page.scripted_request = ("WuwhI,eb1hJf", _batched_i2v_submit("eb1hJf"))
+    page.scripted_responses = [
+        (
+            _batch_url("WuwhI,eb1hJf"),
+            _frame("WuwhI", []) + "\n" + _frame("eb1hJf", [None, 9312, [[MEDIA]], [[_record(6)]]]),
+        ),
+        (_batch_url("as29s"), _frame("as29s", _record(3, VIDEO_URL))),
+    ]
+    record = await MigratedComposer().submit_and_observe(
+        page, poll_timeout_s=2.0, on_started=None, project_id=PROJ, expect_media_id=MEDIA_UP
+    )
+    assert record.is_done
+    assert page.route_outcomes == ["fallback"]
+
+
+async def test_a_timeout_names_the_unwatched_rpc_that_carried_this_run_1990() -> None:
+    """An unknown submit rpc is never adopted, but the timeout says which one it was."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "a crane"
+    page.scripted_request = ("WuwhI,Xnew1", _batched_i2v_submit("Xnew1"))
+    page.scripted_responses = []
+    with pytest.raises(TransportTimeoutError) as ei:
+        await MigratedComposer().submit_and_observe(
+            page, poll_timeout_s=0.3, on_started=None, project_id=PROJ, expect_media_id=MEDIA_UP
+        )
+    assert "rpcs seen: WuwhI, Xnew1" in str(ei.value)
+    assert "unwatched rpcs carrying this run: Xnew1 (model key + upload)" in str(ei.value)
+
+
+async def test_an_image_submit_batched_behind_another_rpc_is_observed_1990(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``ogiZ0b`` sibling: its reply is read behind ``WuwhI``."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports import _mc_submit_observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 0.3)
+    batched = _batch_url("WuwhI,ogiZ0b")
+    page = FakePage()
+    page.dom.prompt = "a blue cup"
+    page.scripted_responses = [(batched, _frame("WuwhI", []) + "\n" + _image_frame())]
+
+    images = await MigratedComposer().submit_images_and_observe(
+        page, GenerateImageRequest(prompt="a blue cup")
+    )
+
+    assert len(images) == 1
+
+
+async def test_a_wrong_image_submit_behind_another_rpc_is_aborted_before_it_is_sent_1990() -> None:
+    """The reference guard's route and verdict both see ``rpcids=WuwhI,ogiZ0b``."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports import _mc_submit_observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "a blue cup"
+    page.scripted_request = ("WuwhI,ogiZ0b", '[["ogiZ0b", "NARWHAL no-reference-here"]]')
+    page.scripted_responses = [(_batch_url("WuwhI,ogiZ0b"), _image_frame())]
+
+    with pytest.raises(WireFormatError) as ei:
+        await MigratedComposer().submit_images_and_observe(
+            page,
+            GenerateImageRequest(prompt="a blue cup"),
+            reference_ids=("44444444-4444-4444-8444-444444444444",),
+        )
+
+    assert page.route_outcomes == ["abort"]
+    assert ei.value.charged == "no"
+    predicate = page.routes[0][0]
+    assert predicate is _mc_submit_observe._is_image_submit  # pyright: ignore[reportPrivateUsage]
+    assert predicate(_batch_url("WuwhI,ogiZ0b"))
