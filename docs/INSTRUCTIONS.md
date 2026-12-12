@@ -7,8 +7,9 @@
 > (live-verified, credit-free on `labs.google`) — this doc now doubles as their spec and reference.
 > On accounts Flow serves `flow.google.com`, instruction-card commands, their MCP twins, and
 > `movie run` runs whose remaining work requires instruction sync (including runs whose earlier
-> pending scenes would switch `auto` to `flow.google.com`) fail fast with exit 36
-> (`FlowHostMigratedError`, `charged: no`, `next_action: none`) before any read, upload,
+> pending scenes would switch `auto` to `flow.google.com`) fail fast with
+> `FlowHostMigratedError` (CLI exit 36; over MCP an error whose `type` ends in
+> `/flow-host-migrated`; `charged: no`, `next_action: none`) before any read, upload,
 > character creation, or scene submission, while still attempting recovery for eligible
 > manifest clips missing on disk (`submitted` or unchanged `completed` scenes still in the
 > manifest, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).

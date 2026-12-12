@@ -623,7 +623,10 @@ class CharacterSurface(MediaEditSurface):
         if character is None:
             return None
         workflow_ids = tuple(character.workflow_ids or ())
-        workflow_id = workflow_ids[image_reference_index]
+        # A slice, not a subscript: a missing slot reads as None and cannot raise.
+        workflow_id = next(iter(workflow_ids[image_reference_index:]), None)
+        if workflow_id is None:
+            return None
         # Each workflow carries its OWN primaryMediaId; the entity carries only the
         # thumbnail. Handing the thumbnail to every slot made the body slot claim
         # the face's media, and the saga's commit_workflow then PATCHed that id

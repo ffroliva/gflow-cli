@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The "database schema is newer" error says what to do.** A process that keeps running across a
+  gflow upgrade can hit it; the message now says to restart the process.
+
 - **A Flow submit sent behind another RPC in one batch is now read
   ([#1990](https://github.com/ffroliva/gflow-cli/issues/1990)).** The video and `ogiZ0b` image
   observers read the first id of a batched `batchexecute` request only, so the reply to a submit
