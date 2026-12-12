@@ -34,9 +34,8 @@ _E2E_PROFILE_ENV = "GFLOW_CLI_E2E_PROFILE"
 _E2E_MANIFEST_ENV = "GFLOW_CLI_E2E_BATCH_MANIFEST"
 _E2E_JITTER_ENV = "GFLOW_CLI_E2E_BATCH_JITTER"
 
-# Aspect tolerance — Flow may return H.264-aligned dimensions (e.g., 1920x1088
-# for 16:9 = 0.74%); ±2% is generous enough to absorb that without masking real
-# regressions.
+# Aspect tolerance: the product's own 5% bound. Flow rounds output sizes, and its
+# 8:1 and 1:8 images land about 4% off.
 _ASPECT_TOLERANCE = 0.05
 
 
