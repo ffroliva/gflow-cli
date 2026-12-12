@@ -137,7 +137,7 @@ async def test_image_batch_e2e(
         kind = _image_kind(f)
         assert kind is not None, f"unsupported magic bytes in {f}: {f.read_bytes()[:12]!r}"
 
-    # 4. Pillow aspect-ratio check, ±2%.
+    # 4. Pillow aspect-ratio check, ±5%.
     from PIL import Image
 
     for outcome in outcomes:
