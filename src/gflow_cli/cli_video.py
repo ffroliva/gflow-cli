@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +31,7 @@ from gflow_cli._cli_helpers import (
     reported_on_failure,
     resolve_max_credits,
     run_with_handlers,
+    same_frame,
     set_interrupt_context,
     slugify_project_name,
     spends_credits,
@@ -1374,8 +1374,7 @@ def _resolve_i2v_args(
         return initial_frame, image
 
     if prompt is not None:
-        keys = {v if is_media_uuid(v) else os.path.realpath(v) for v in (initial_frame, image) if v}
-        if initial_frame and len(keys) > 1:
+        if initial_frame and image and not same_frame(image, initial_frame):
             click.echo(
                 f"Warning: ignoring {image}; using --initial-frame {initial_frame}.", err=True
             )

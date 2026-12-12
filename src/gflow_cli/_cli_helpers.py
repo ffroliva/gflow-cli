@@ -59,6 +59,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli import json_output, profile_store
 from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import UiMode, get_settings, reset_settings
 from gflow_cli.diagnostics import CLI_FLAGS
 from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
@@ -1665,3 +1666,13 @@ def validate_t2i_flags(
     for bad, msg in multi_only_errors:
         if bad:
             raise click.UsageError(msg)
+
+
+def same_frame(first: str, second: str) -> bool:
+    """True when two frame arguments name one media id or one file."""
+    if is_media_uuid(first) or is_media_uuid(second):
+        return first.lower() == second.lower()
+    try:
+        return os.path.realpath(first) == os.path.realpath(second)
+    except (OSError, ValueError):
+        return first == second

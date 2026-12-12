@@ -1390,7 +1390,7 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
-When both a positional image and `--initial-frame` name different files, `--initial-frame` wins and gflow warns on stderr which image it ignored.
+When a positional image and `--initial-frame` name different images (files or media IDs), `--initial-frame` wins and gflow warns on stderr which image it ignored.
 
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see

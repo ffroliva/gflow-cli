@@ -195,10 +195,8 @@ def test_i2v_warns_when_initial_frame_overrides_positional_image(sandbox: Sandbo
     overridden = sandbox.run(*common, "--initial-frame", "initial.png", expect=2)
     assert overridden.stderr == warning
 
-    single_image = sandbox.run(
-        "video", "i2v", "positional.png", "a slow pan", "--profile", "missing", expect=2
-    )
-    assert warning not in single_image.stderr
+    same_file = sandbox.run(*common, "--initial-frame", "./positional.png", expect=2)
+    assert "Warning:" not in same_file.stderr
 
 
 def test_unset_removes_an_unknown_key(sandbox: Sandbox) -> None:

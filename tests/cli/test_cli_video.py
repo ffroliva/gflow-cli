@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -920,6 +921,42 @@ def test_i2v_warns_for_an_ignored_positional_that_is_not_the_selected_file(
         )
     assert result.exit_code == 0, result.output
     assert f"Warning: ignoring {ignored};" in result.stderr
+
+
+@pytest.mark.parametrize("case", ["media-id-case", "unreadable-positional"])
+def test_i2v_override_warning_tolerates_case_and_unreadable_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """One media id in two cases is one image; an unreadable ignored argument stops nothing."""
+    selected = tmp_path / "frame.png"
+    selected.write_bytes(b"\x89PNG\r\n\x1a\n")
+    if case == "media-id-case":
+        positional = "550e8400-e29b-41d4-a716-446655440000"
+        flag = positional.upper()
+    else:
+        positional, flag = "unreadable.png", str(selected)
+        real = os.path.realpath
+
+        def _realpath(path: object, *args: object, **kwargs: object) -> str:
+            if str(path) == positional:
+                raise OSError(6, "invalid handle")
+            return real(path, *args, **kwargs)  # type: ignore[call-overload]
+
+        monkeypatch.setattr(os.path, "realpath", _realpath)
+
+    async def _capture(_request: object, **_kwargs: object) -> None:
+        return None
+
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = CliRunner().invoke(
+            video, ["i2v", positional, "motion prompt", "--initial-frame", flag]
+        )
+    assert result.exit_code == 0, result.output
+    assert ("Warning: ignoring" in result.stderr) is (case == "unreadable-positional")
 
 
 def test_i2v_initial_frame_warning_keeps_json_stdout_clean(tmp_path: Path) -> None:
