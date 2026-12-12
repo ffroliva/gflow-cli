@@ -182,6 +182,12 @@ def _assert_no_skip(error: object) -> None:
         pytest.fail(f"skipped: {skipped}")
 
 
+def test_a_plain_403_is_not_taken_for_a_bot_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 403 with no unusual-activity reason has the same problem type and stays a failure."""
+    _menu_lists(monkeypatch, ("720p Original size", False), ("1080p Upscaled", True))
+    _assert_no_skip(WafRejectionError(detail="HTTP 403", status=403).to_problem_details())
+
+
 def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPatch) -> None:
     _menu_lists(monkeypatch, ("720p Original size", False), ("1080p Upscaled", True))
     with pytest.raises(pytest.skip.Exception, match="1080p disabled"):

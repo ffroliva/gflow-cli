@@ -505,9 +505,14 @@ def skip_if_refused_and_scale_disabled(
     """
     if not isinstance(error, dict):
         return
-    if not str(cast("dict[str, object]", error).get("type", "")).endswith("/waf-rejection"):
+    problem = cast("dict[str, object]", error)
+    if not str(problem.get("type", "")).endswith("/waf-rejection"):
         return
+    from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
     from gflow_cli.api.transports.migrated_upscale import menu_token_pattern
+
+    if UNUSUAL_ACTIVITY_REASON not in str(problem.get("detail", "")):
+        return  # a plain 403 has the same type
 
     token = menu_token_pattern(scale)
     items = asyncio.run(_download_menu(env, project_id, media_id))
