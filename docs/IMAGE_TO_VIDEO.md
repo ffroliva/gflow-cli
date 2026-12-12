@@ -30,7 +30,7 @@ Veo 3.1 Lite and the default aspect is portrait (9:16).
 |---|---|
 | Landscape video | `--aspect 16:9` |
 | Morph between two frames | `--initial-frame start.png --end-frame end.png` |
-| Another model | `--model veo-fast`, `veo-quality`, `omni-flash`, `omni-1.2-flash` |
+| Another model | `--model omni-1.2-flash` or `veo-lite-lp` (`gflow models list` shows them all) |
 | Clip length | `--duration`: 4, 6 or 8 on Veo 3.1; 3 to 15 on `omni-1.2-flash` (at most 10 with `--end-frame`) |
 | Several takes | `--count 2` (multiplies the credit cost) |
 | Credit limit | `--max-credits 20` (refuses before submitting if Flow quotes more) |
