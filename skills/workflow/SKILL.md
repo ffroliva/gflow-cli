@@ -304,7 +304,8 @@ In order:
      [release](../release/SKILL.md) and are never squashed).
    - The request explicitly asks for the merge ("merge it", "get it merged").
 4. **Decide.** Every line holds → `gh pr merge <N> --squash --match-head-commit
-   <REVIEWED_SHA>` (never `--admin`), then pull `develop`; a merge that fails on the SHA
+   <REVIEWED_SHA>` (never `--admin`), then pull `develop` and read `develop`'s own push CI
+   run (it can fail a branch-wide Sonar gate that every PR passed; fix that before the next merge); a merge that fails on the SHA
    pin means the PR moved: review again, do not retry. Only the request line fails → the
    run ends at a ready PR and a human merges. Any other line fails → the run ends
    **blocked**, naming the failing line and what would clear it.
