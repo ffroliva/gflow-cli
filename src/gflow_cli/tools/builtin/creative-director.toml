@@ -191,6 +191,37 @@ Textures: marble veining, fluid dynamics, smoke wisps, ink diffusion, watercolor
 Color palettes: analogous harmony, complementary clash, monochromatic gradient, neon-on-black.
 Styles: generative art, data visualization art, glitch aesthetic, procedural, macro photography of materials."""
 
+[[config.domains]]
+name = "poster"
+category = "image"
+vocabulary = """Layout: strong focal hierarchy, intentional negative space for headline and subhead, asymmetric editorial grid or centered hero lockup.
+Typography: quote exact rendered text verbatim, name weight and style (condensed grotesque display, high-contrast serif, brushed hand-lettering).
+Formats: commercial campaign poster, magazine cover with masthead and cover lines, YouTube/social thumbnail with expressive subject and readable 2-4 word hook.
+Finish: subtle paper grain, spot UV contrast, bold two-tone or duotone color blocking."""
+
+[[config.domains]]
+name = "diorama"
+category = "image"
+vocabulary = """Perspective: 45-degree isometric cutaway, tilt-shift miniature macro, floating island slice, exploded architectural cross-section.
+Materials: matte vinyl blind-box finish, painted resin, brushed aluminum, warm miniature practical LEDs, felt and balsa textures.
+Lighting: soft overhead studio box with warm interior practicals, gentle ambient occlusion in corners, shallow miniature depth of field.
+Scale cues: tiny figures, streetlamps, storefront signage in quotes, layered cross-section soil or foundation base."""
+
+[[config.domains]]
+name = "character-sheet"
+category = "image"
+vocabulary = """Required output: always describe one character reference sheet, never a single scene or action shot. Layout: multi-panel turnaround (front, three-quarter, side profile, back) or 2x2 / 3x3 expression and pose grid with generous margins.
+Consistency: lock exact facial features, hair silhouette, outfit seams, color palette, and signature prop across every panel.
+Background: flat neutral studio gray or solid matte backdrop with zero overlapping elements so panels stay cleanly separated.
+Labels: optional minimal quoted callout tags only when requested, otherwise zero text."""
+
+[[config.domains]]
+name = "mockup"
+category = "image"
+vocabulary = """Context: clean desk flat-lay, angled smartphone or laptop screen replacement, packaged product hero on studio sweep, storefront signage.
+Screen/UI: sharp legible interface elements, exact quoted copy and button labels, consistent 8px grid alignment, crisp anti-aliased typography.
+Integration: natural perspective warp matching device bezel, realistic glass specular reflection, soft contact shadow on surface."""
+
 # --- Video domain vocabulary libraries ---
 
 [[config.domains]]
