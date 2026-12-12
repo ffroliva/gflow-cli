@@ -20,11 +20,13 @@ Evidence: ``scripts/dev/spike_migrated_character_ogiz0b_schema.py``.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+import gflow_cli.api._flow_characters as fc
 from gflow_cli.api.character import Character, CharacterImageRequest
 
 PROJECT = "proj-1"
@@ -93,6 +95,8 @@ async def test_timeout_with_an_unbound_entity_still_raises(
     The fallback must never invent success — if the backend has nothing for this
     slot, the original timeout is the honest answer.
     """
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_SETTLE_S", 0.0)
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_INTERVAL_S", 0.0)
     exc = TimeoutError("No batchGenerateImages response")
     client = _client(monkeypatch, transport_exc=exc)
     client.get_character = AsyncMock(return_value=_character(workflow_ids=(), thumb=None))
@@ -131,6 +135,8 @@ async def test_a_failing_readback_does_not_mask_the_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The read-back is a rescue attempt; its own fault must not replace the cause."""
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_SETTLE_S", 0.0)
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_INTERVAL_S", 0.0)
     client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
     client.get_character = AsyncMock(side_effect=RuntimeError("trpc 500"))
 
@@ -835,3 +841,160 @@ def test_full_size_media_url_appends_s0_and_preserves_existing_suffix() -> None:
     assert _full_size_media_url(bare) == f"{bare}=s0"
     assert _full_size_media_url(sized) == f"{bare}=s0"
     assert _full_size_media_url(other) == other
+
+
+def test_entity_readback_and_download_retry_defaults() -> None:
+    """Bounded read-back settle window and single transient download retry (#1938)."""
+    assert fc._ENTITY_READBACK_SETTLE_S == 15.0  # noqa: SLF001
+    assert fc._ENTITY_READBACK_INTERVAL_S == 2.0  # noqa: SLF001
+    assert fc._SLOT_DOWNLOAD_RETRY_S == 1.5  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_entity_readback_retries_until_slot_is_visible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Delayed entity index update is caught by bounded polling (#1938)."""
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_SETTLE_S", 5.0)
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_INTERVAL_S", 0.01)
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(fc.asyncio, "sleep", sleep_mock)
+
+    client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
+    client.get_character = AsyncMock(
+        side_effect=[
+            _character(workflow_ids=(), thumb=None),
+            _character(workflow_ids=(WF0,), thumb=MEDIA0),
+        ]
+    )
+    client.workflow_primary_media_id = AsyncMock(return_value=MEDIA0)
+    client._download_character_slot_image = AsyncMock(return_value=None)  # noqa: SLF001
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT,
+        entity_id=ENTITY,
+        req=REQ,
+        image_reference_index=0,
+    )
+
+    assert result == (WF0, MEDIA0, None)
+    assert client.get_character.await_count == 2
+    sleep_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_entity_readback_enforces_deadline_across_reads_and_sleeps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polling budget bounds both slow get_character calls and sleep intervals (#1938)."""
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_SETTLE_S", 1.0)
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_INTERVAL_S", 2.0)
+
+    now = [0.0]
+
+    class _FakeLoop:
+        def time(self) -> float:
+            return now[0]
+
+    async def _fake_sleep(delay: float) -> None:
+        now[0] += delay
+
+    monkeypatch.setattr(fc.asyncio, "get_running_loop", lambda: _FakeLoop())
+    sleep_mock = AsyncMock(side_effect=_fake_sleep)
+    monkeypatch.setattr(fc.asyncio, "sleep", sleep_mock)
+
+    async def _slow_get(*_: Any, **__: Any) -> Character:
+        now[0] += 0.9
+        return _character(workflow_ids=(), thumb=None)
+
+    client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
+    client.get_character = AsyncMock(side_effect=_slow_get)
+
+    result = await client._read_character_slot_entity(  # noqa: SLF001
+        project_id=PROJECT,
+        entity_id=ENTITY,
+        image_reference_index=0,
+    )
+
+    assert result is None
+    assert client.get_character.await_count == 1
+    sleep_mock.assert_awaited_once_with(pytest.approx(0.1, abs=1e-6))
+
+
+@pytest.mark.asyncio
+async def test_migrated_slot_download_retries_once_with_refreshed_url(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Transient Zzl0ze download failure retries once after clearing cached URL (#1938)."""
+    monkeypatch.setattr(fc, "_SLOT_DOWNLOAD_RETRY_S", 0.0)
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(fc.asyncio, "sleep", sleep_mock)
+
+    initial_url = "https://lh3.googleusercontent.com/asb/initial"
+    refreshed_url = "https://lh3.googleusercontent.com/asb/refreshed"
+    out_path = tmp_path / "slot0.png"
+
+    def _download_side_effect(url: str, path: Path) -> Path:
+        if url == initial_url:
+            raise RuntimeError("transient 502")
+        path.write_bytes(_PNG)
+        return path
+
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._download_migrated = AsyncMock(side_effect=_download_side_effect)  # noqa: SLF001
+    client._migrated_media_url = AsyncMock(return_value=refreshed_url)  # noqa: SLF001
+    client._last_project_media_urls = (PROJECT, {MEDIA0: initial_url})  # noqa: SLF001
+
+    result = await client._download_migrated_with_retry(  # noqa: SLF001
+        project_id=PROJECT,
+        entity_id=ENTITY,
+        slot=0,
+        media_id=MEDIA0,
+        out_path=out_path,
+        initial_url=initial_url,
+    )
+
+    assert result == out_path
+    assert out_path.read_bytes() == _PNG
+    assert client._download_migrated.await_count == 2  # noqa: SLF001
+    assert client._last_project_media_urls is None  # noqa: SLF001
+    sleep_mock.assert_awaited_once_with(0.0)
+
+
+@pytest.mark.asyncio
+async def test_migrated_slot_download_degrades_to_none_when_retry_also_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Exhausted migrated slot download returns None rather than raising (#1938)."""
+    monkeypatch.setattr(fc, "_SLOT_DOWNLOAD_RETRY_S", 0.0)
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(fc.asyncio, "sleep", sleep_mock)
+
+    initial_url = "https://lh3.googleusercontent.com/asb/initial"
+    refreshed_url = "https://lh3.googleusercontent.com/asb/refreshed"
+    out_path = tmp_path / "slot0.png"
+
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._download_migrated = AsyncMock(  # noqa: SLF001
+        side_effect=[RuntimeError("transient 502"), RuntimeError("still 502")]
+    )
+    client._migrated_media_url = AsyncMock(return_value=refreshed_url)  # noqa: SLF001
+
+    result = await client._download_migrated_with_retry(  # noqa: SLF001
+        project_id=PROJECT,
+        entity_id=ENTITY,
+        slot=0,
+        media_id=MEDIA0,
+        out_path=out_path,
+        initial_url=initial_url,
+    )
+
+    assert result is None
+    assert not out_path.exists()
+    assert client._download_migrated.await_count == 2  # noqa: SLF001

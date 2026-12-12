@@ -57,6 +57,10 @@ logger = structlog.get_logger(__name__)
 #: the character editor's own settle window for the same lag.
 _MEDIA_ID_SETTLE_S = READ_SETTLE_S
 _MEDIA_ID_REREAD_S = 5.0
+#: Bounded retry window when a generated slot workflow has not yet appeared on the entity (#1938).
+_ENTITY_READBACK_SETTLE_S = 15.0
+_ENTITY_READBACK_INTERVAL_S = 2.0
+_SLOT_DOWNLOAD_RETRY_S = 1.5
 
 
 def _full_size_media_url(url: str) -> str:
@@ -513,7 +517,7 @@ class CharacterSurface(MediaEditSurface):
             return await self._zzl0ze_primary_media_id(project_id, workflow_id, None, wait=wait)
         return _labs_primary_media_id(listing, workflow_id)
 
-    async def _workflow_primary_media_id(
+    async def workflow_primary_media_id(
         self, project_id: str, workflow_id: str, *, wait: bool = True
     ) -> str | None:
         """Flow's own primary media id for *workflow_id*, or ``None``.
@@ -539,6 +543,64 @@ class CharacterSurface(MediaEditSurface):
             )
             return None
 
+    async def _read_character_slot_entity(
+        self,
+        *,
+        project_id: str,
+        entity_id: str,
+        image_reference_index: int,
+    ) -> Character | None:
+        """Read *entity_id* back within the 15 s settle deadline (#1938)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _ENTITY_READBACK_SETTLE_S
+        attempt = 0
+        while True:
+            attempt += 1
+            remaining = deadline - loop.time()
+            if attempt > 1 and remaining <= 0:
+                return None
+            try:
+                coro = self.get_character(project_id, entity_id=entity_id)
+                character = (
+                    await asyncio.wait_for(coro, timeout=remaining) if remaining > 0 else await coro
+                )
+                workflow_ids = tuple(character.workflow_ids or ())
+                if len(workflow_ids) > image_reference_index:
+                    return character
+                if loop.time() >= deadline:
+                    logger.info(
+                        "character.result_read_back_empty",
+                        entity_id=entity_id,
+                        bound_workflows=len(workflow_ids),
+                        image_reference_index=image_reference_index,
+                    )
+                    return None
+                logger.info(
+                    "character.result_read_back_retry",
+                    entity_id=entity_id,
+                    attempt=attempt,
+                    bound_workflows=len(workflow_ids),
+                    image_reference_index=image_reference_index,
+                )
+            except Exception:  # noqa: BLE001 - a rescue must not mask the real error
+                if loop.time() >= deadline:
+                    logger.warning(
+                        "character.result_read_back_failed",
+                        entity_id=entity_id,
+                        exc_info=True,
+                    )
+                    return None
+                logger.info(
+                    "character.result_read_back_retry",
+                    entity_id=entity_id,
+                    attempt=attempt,
+                    error_in_read=True,
+                )
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return None
+            await asyncio.sleep(min(_ENTITY_READBACK_INTERVAL_S, remaining))
+
     async def _character_slot_from_entity(
         self,
         *,
@@ -558,24 +620,14 @@ class CharacterSurface(MediaEditSurface):
         read-back itself is swallowed for the same reason — it is a rescue
         attempt, and it must never displace the failure the user came to see.
         """
-        try:
-            character = await self.get_character(project_id, entity_id=entity_id)
-        except Exception:  # noqa: BLE001 - a rescue must not mask the real error
-            logger.warning(
-                "character.result_read_back_failed",
-                entity_id=entity_id,
-                exc_info=True,
-            )
+        character = await self._read_character_slot_entity(
+            project_id=project_id,
+            entity_id=entity_id,
+            image_reference_index=image_reference_index,
+        )
+        if character is None:
             return None
         workflow_ids = tuple(character.workflow_ids or ())
-        if len(workflow_ids) <= image_reference_index:
-            logger.info(
-                "character.result_read_back_empty",
-                entity_id=entity_id,
-                bound_workflows=len(workflow_ids),
-                image_reference_index=image_reference_index,
-            )
-            return None
         workflow_id = workflow_ids[image_reference_index]
         # Each workflow carries its OWN primaryMediaId; the entity carries only the
         # thumbnail. Handing the thumbnail to every slot made the body slot claim
@@ -585,7 +637,7 @@ class CharacterSurface(MediaEditSurface):
         # Slot 0 IS the thumbnail by definition, so with one in hand it is not waited for.
         thumbnail = character.thumbnail_media_id if image_reference_index == 0 else None
         media_id = (
-            await self._workflow_primary_media_id(project_id, workflow_id, wait=not thumbnail)
+            await self.workflow_primary_media_id(project_id, workflow_id, wait=not thumbnail)
             or thumbnail
             or ""
         )
@@ -633,6 +685,42 @@ class CharacterSurface(MediaEditSurface):
             raise ValueError(msg)
         return path
 
+    async def _download_migrated_with_retry(
+        self,
+        *,
+        project_id: str,
+        entity_id: str,
+        slot: int,
+        media_id: str,
+        out_path: Path,
+        initial_url: str,
+    ) -> AnyPath | None:
+        """Fetch *initial_url* and retry once with a fresh ``Zzl0ze`` URL (#1938)."""
+        _validate_fife_final_url(initial_url)
+        try:
+            return await self._download_migrated(initial_url, out_path)
+        except Exception as exc:  # noqa: BLE001 - never log signed URLs
+            logger.info(
+                "character.result_read_back_download_retry",
+                entity_id=entity_id,
+                slot=slot,
+                error_type=type(exc).__name__,
+            )
+        await asyncio.sleep(_SLOT_DOWNLOAD_RETRY_S)
+        self._last_project_media_urls = None
+        if refreshed := await self._migrated_media_url(project_id, media_id):
+            _validate_fife_final_url(refreshed)
+            try:
+                return await self._download_migrated(refreshed, out_path)
+            except Exception as retry_exc:  # noqa: BLE001 - never log signed URLs
+                logger.warning(
+                    "character.result_read_back_download_failed",
+                    entity_id=entity_id,
+                    slot=slot,
+                    error_type=type(retry_exc).__name__,
+                )
+        return None
+
     async def _download_character_slot_image(
         self,
         *,
@@ -669,16 +757,14 @@ class CharacterSurface(MediaEditSurface):
                 if not refused:
                     raise
                 if migrated_url := await self._migrated_media_url(project_id, media_id):
-                    try:
-                        return await self._download_migrated(migrated_url, out_path)
-                    except Exception as dl_exc:  # noqa: BLE001 - never log signed URLs
-                        logger.warning(
-                            "character.result_read_back_download_failed",
-                            entity_id=entity_id,
-                            slot=slot,
-                            error_type=type(dl_exc).__name__,
-                        )
-                        return None
+                    return await self._download_migrated_with_retry(
+                        project_id=project_id,
+                        entity_id=entity_id,
+                        slot=slot,
+                        media_id=media_id,
+                        out_path=out_path,
+                        initial_url=migrated_url,
+                    )
                 logger.warning(
                     "character.result_read_back_download_failed",
                     entity_id=entity_id,
