@@ -34,7 +34,7 @@ def test_auth_open_uses_resolved_default_profile(monkeypatch: pytest.MonkeyPatch
     assert result.exit_code == 0, result.output
     mock_open.assert_awaited_once_with("default", browser="auto", url=None)
     assert "Browser closed." in result.output
-    assert "profile_default" in result.output
+    assert "profile_default" in result.output.replace("\n", "")  # the console wraps long paths
 
 
 def test_auth_open_forwards_profile_browser_and_url(monkeypatch: pytest.MonkeyPatch) -> None:
