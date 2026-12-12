@@ -429,7 +429,7 @@ def _uuid_triple(items: Sequence[object]) -> tuple[str, str, str] | None:
 
 
 def _record_triple(node: Sequence[object]) -> tuple[str, str, str] | None:
-    """Return ``(workflow, project, media)`` if ``node`` is a status record list."""
+    """Return ``(media, project, workflow)`` if ``node`` is a status record list."""
     if not node:
         return None
     head = node[0]
@@ -470,7 +470,7 @@ def _status_frame_images(
     """The finished images one ``iFxMud``/``Z9cAtf`` frame names, ``[]`` while it has none.
 
     A running record carries no signed URL. A finished one is a JSON list beginning with
-    its ``[workflow, project, media]`` id triple (flat or nested as element 0) and
+    its ``[media, project, workflow]`` id triple (flat or nested as element 0) and
     carrying one or more signed ``lh3.googleusercontent.com/asb/<token>`` URLs (a live
     ``iFxMud`` record carries three for the same image) plus its pixel size ``[w, h]``
     inside that same record. Bounding URL and dimension extraction to the owning record
@@ -484,7 +484,7 @@ def _status_frame_images(
         # The /asb/ token is the capability to fetch the image, never an id.
         log.warning("migrated.image_status_url_without_ids")
     found: dict[str, tuple[GeneratedImage, str]] = {}
-    for (workflow, project, media), record in records:
+    for (media, project, workflow), record in records:
         text = json.dumps(record)
         first_url = _ASB_URL.search(text)
         if first_url is None:
