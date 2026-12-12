@@ -1004,7 +1004,7 @@ class VideoSubmitSession:
                 self.multi_watch.note_frame(rid, payload)
 
     async def _finalize_pending_aborts(self) -> None:
-        if not self.pending_aborts or not self.submit_left.is_set():
+        if not self.pending_aborts:
             return
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._aborts_settled.wait(), _obs.GUARD_JUDGE_WAIT_S)

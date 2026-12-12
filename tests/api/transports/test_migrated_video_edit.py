@@ -2080,6 +2080,52 @@ async def test_unconfirmed_route_abort_failure_and_stall_stay_maybe_reconcile(
 
 
 @pytest.mark.asyncio
+async def test_first_refusal_waits_for_abort_before_claiming_retry_safe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(obs_mod, "GUARD_JUDGE_WAIT_S", 0.01)
+    page = _SubmitPage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+    comp._read_listing = AsyncMock(return_value=None)
+    comp._await_terminal = AsyncMock()
+    release = asyncio.Event()
+
+    async def click(*_args: Any, **_kwargs: Any) -> None:
+        async def drive() -> None:
+            req = _FakeReq("jIps6", _freq("jIps6", [["wrong"]]))
+            route = _FakeRoute()
+
+            async def stalled_abort(*_args: Any) -> None:
+                await release.wait()
+
+            route.abort = stalled_abort  # type: ignore[method-assign]
+            for handler in list(page.routes):
+                asyncio.create_task(handler(route, req))
+            await asyncio.sleep(0)
+
+        asyncio.create_task(drive())
+
+    comp._click = AsyncMock(side_effect=click)
+    try:
+        with pytest.raises(WireFormatError) as info:
+            await _observe_many(
+                comp,
+                page,
+                expected_count=1,
+                poll_timeout_s=1.0,
+                on_started=None,
+                project_id=_PID,
+                submit_rpcs=("jIps6",),
+                request_check=lambda *_args: WireFormatError(detail="bad submit"),
+            )
+    finally:
+        release.set()
+    assert info.value.charged == "maybe"
+    assert info.value.next_action == "reconcile"
+
+
+@pytest.mark.asyncio
 async def test_listing_recovery_discovers_running_variant_and_resumes_polling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
