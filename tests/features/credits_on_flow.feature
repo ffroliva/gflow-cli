@@ -2,7 +2,7 @@
 Feature: gflow credits reads the balance flow.google.com shows (#795)
   labs.google's session URL answers HTTP 410 to every account since 2026-10-22, so the
   balance can no longer come from a labs token. flow.google.com loads it itself, on the
-  app's own nzlxg reply, and that is the number its account menu shows.
+  app's own nzlxg reply, and that is the total its account menu lists.
 
   Scenario: credits user reads a live balance from flow.google.com
     Given a live profile that reaches the Flow app

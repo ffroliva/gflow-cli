@@ -4,8 +4,8 @@ Binds ``tests/features/credits_on_flow.feature`` (``@e2e @e2e_auth``), so it is 
 ``-m e2e_auth`` like a hand-written e2e — see ``docs/E2E_TESTING.md`` § BDD-bound e2e.
 
 **Why an e2e.** The claim is about Flow: that its app still loads the balance on
-``nzlxg`` with ``[0]`` as the number its own account menu shows. A mocked page asserts only
-our parser. This runs the real command, then opens the real account menu and compares.
+``nzlxg`` with ``[0]`` as the total of the balances its own account menu lists. A mocked page
+asserts only our parser. This runs the real command, then opens the real account menu and compares.
 
 **Cost: zero.** Two page loads of flow.google.com and one click on the profile photo to
 open the account menu (closed with Escape). Nothing is generated.
@@ -95,7 +95,7 @@ async def _menu_balance(profile_dir: Path) -> int:
             await page.keyboard.press("Escape")
         finally:
             client._checkin_page(page)  # noqa: SLF001
-    # locale-free: the leading number of each line, never the words around it
+    # locale-free: the first number in each element, never the words around it
     numbers = [re.search(r"\d[\d.,\s]*", text) for text in counts]
     assert counts and all(numbers), "a balance element in the account menu held no number"
     return sum(int(re.sub(r"\D", "", m.group())) for m in numbers if m)
