@@ -21,11 +21,6 @@
   <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva/gflow-cli daily Trendshift rank, Python" width="250" height="55"/></a>
 </p>
 
-<!-- Gold sponsors appear here: filled by scripts/ci/update_sponsors.py, empty until there is one. -->
-<!-- sponsors-gold:start -->
-
-<!-- sponsors-gold:end -->
-
 **開発の目的は自動化です。** gflow-cli は、エージェント、ハーネス、スクリプトがユーザー自身の Google Flow アカウントで画像や動画を予測どおりに生成し、ユーザーが支払ったクレジットを正しく追跡可能な経路で消費できるようにします。こうしたユーザーにとって、Flow の Web 画面はノイズでしかありません。ブラウザーは、各リクエストに含まれる reCAPTCHA トークンを発行するという、どうしても必要な場面でのみ使用し、既定ではヘッドレスで動作します。その後、計測済みのリクエスト形式は直接 HTTP で Flow に送信されます。どのコマンドがブラウザーをどのように使うかは、[BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にコマンドごとに一覧化されています。残る制限事項は[アーキテクチャと現在の制限](#アーキテクチャと現在の制限)に記載しています。
 
 <!-- browser-modes-table -->
@@ -460,9 +455,7 @@ gflow-cli は 1 人で保守しています。すべてのリリースは実際�
 
 ### 殿堂
 
-<!-- sponsors:start -->
 まだスポンサーはいません。<a href="https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amp;amount=5">最初のスポンサーになりませんか</a>。公開スポンサーは全員ここに掲載されます。
-<!-- sponsors:end -->
 
 ## ライセンスと法的事項
 

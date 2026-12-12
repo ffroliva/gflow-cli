@@ -58,6 +58,10 @@ FILES: tuple[str, ...] = (
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
+#: Pages of the published site are built from ``website/docs``, so a link there is checkable.
+SITE_DOCS = "https://ffroliva.github.io/gflow-cli/docs/"
+
+
 def is_external(target: str) -> bool:
     return target.startswith(("http://", "https://", "mailto:", "#"))
 
@@ -69,6 +73,11 @@ def check_file(path: Path, repo_root: Path) -> list[tuple[int, str, str]]:
     for lineno, line in enumerate(text.splitlines(), 1):
         for match in LINK_RE.finditer(line):
             target = match.group(1).strip()
+            if target.startswith(SITE_DOCS):
+                page = target.removeprefix(SITE_DOCS).split("#", 1)[0].strip("/")
+                if page and not (repo_root / "website" / "docs" / f"{page}.md").exists():
+                    broken.append((lineno, target, "no such page on the documentation site"))
+                continue
             if is_external(target):
                 continue
             # Strip an anchor fragment.

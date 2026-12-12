@@ -54,6 +54,8 @@ This file is published at https://ffroliva.github.io/gflow-cli/llms.txt and in t
 - [All key documentation in one file](https://ffroliva.github.io/gflow-cli/llms-full.txt): README, user guide and error reference as plain text
 - [README](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/README.md): Project overview, install, 60-second quick start.
 - [User Guide](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/USER_GUIDE.md): Task-oriented walkthroughs — first setup, batch video, multi-image, log forensics, recovery, multi-account.
+- [Google Flow image to video](https://ffroliva.github.io/gflow-cli/docs/IMAGE_TO_VIDEO/): `gflow video i2v`, start and end frames, models and credits.
+- [中文快速上手](https://ffroliva.github.io/gflow-cli/docs/QUICKSTART_ZH/): Chinese getting-started page: install, sign in, first image and video, MCP setup.
 - [Usage](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/USAGE.md): Command-by-command reference, including `gflow credits user|list`, manifest format, and exit codes.
 - [Architecture](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/ARCHITECTURE.md): Provider abstraction, direct_http (default) and ui_automation transports, RFC 9457 error model.
 - [Authentication](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/AUTHENTICATION.md): One-time Chrome login, session storage, multi-account.
