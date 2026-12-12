@@ -73,12 +73,7 @@ from gflow_cli.mcp.generation_params import build_video_payload as _build_video_
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
 from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
-from gflow_cli.mcp.generation_params import (
-    validate_image_resolution as _validate_image_resolution,
-)
-from gflow_cli.mcp.generation_params import (
-    validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
-)
+from gflow_cli.mcp.generation_params import validate_image_options as _validate_image_options
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
@@ -1033,8 +1028,9 @@ def _build_video_media_inputs(
         "with nano2 at a classic aspect; UI refuses them. Other UUIDs can only go by id over HTTP: "
         "one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, "
         "in-project ones with no local file kept, 9:16, count 1), or one with "
-        "nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
-        "thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity "
+        "nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level or "
+        "resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; an unknown id is exit "
+        "32). Any other UUID, an entity "
         "id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 "
         "are not ported to it yet and fail before submit; retrying will not clear it. On an "
         "agent-only composer (#799) only text-to-image runs, so reference_images and character "
@@ -1119,14 +1115,11 @@ async def gflow_generate_image(
             submitting (no credits); 'agentic' always takes the UI path, while
             'classic' and 'auto' may run on the direct path, which has no editor
             to verify. Overrides GFLOW_CLI_UI_MODE.
-        thinking_level: Optional image thinking level in Flow's settings pane —
-            'low', 'medium', or 'high' (mirrors CLI ``--thinking-level``; omit
-            to leave Flow's current setting untouched).
-        resolution: Optional native image resolution, '1k' or '2k' (case-insensitive), for
-            model 'nano3' only (mirrors CLI ``--resolution``; any other model is refused
-            before a browser opens). Omit to leave Flow's pane as it is; the pane default was
-            2K on the measured account, and 2K and 1K draw different daily quotas. An explicit
-            value always takes the UI route (the direct request is unmeasured with it).
+        thinking_level: Optional image thinking level in Flow's settings pane: 'low',
+            'medium' or 'high' (mirrors CLI ``--thinking-level``; omit to leave it untouched).
+        resolution: Optional '1k' or '2k' for model 'nano3' only (mirrors CLI ``--resolution``;
+            another model is refused before a browser opens; the pane default was 2K, and 2K and
+            1K draw different daily quotas); always takes the UI route.
         out_file: Optional file to write, inside the configured output dir: a relative path
             is taken relative to it; an escape or a directory is refused (400 Invalid Output).
         wait: Block until the generation finishes (default) or run it in the background;
@@ -1158,12 +1151,9 @@ async def gflow_generate_image(
         return resolved
     output = resolved
 
-    ui_mode, thinking_level, ui_err = _validate_image_ui_and_thinking(ui_mode, thinking_level)
+    image_opts, ui_err = _validate_image_options(ui_mode, thinking_level, resolution, model)
     if ui_err is not None:
         return ui_err
-    resolution, res_err = _validate_image_resolution(resolution, model)
-    if res_err is not None:
-        return res_err
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
     adapted = _adapt_tools(tools, category="image")
@@ -1204,12 +1194,7 @@ async def gflow_generate_image(
     }
     if instructions:
         payload["instructions"] = list(instructions)
-    if ui_mode is not None:
-        payload["ui_mode"] = ui_mode
-    if thinking_level is not None:
-        payload["thinking_level"] = thinking_level
-    if resolution is not None:
-        payload["resolution"] = resolution
+    payload.update(image_opts)
     if project is not None:
         payload["project_id"] = project
     if project_name is not None:

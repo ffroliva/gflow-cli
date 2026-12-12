@@ -844,6 +844,11 @@ Options:
                             medium, or high; when omitted, Flow's existing
                             setting is left untouched). Single-prompt only.
                             Single-prompt only; batch uses GFLOW_CLI_UI_MODE.
+  --resolution [1k|2k]      Native image resolution in Flow's settings pane,
+                            Nano Banana 3 only (--model nano3); case-
+                            insensitive. When omitted, Flow's existing setting
+                            is left untouched. Single-prompt only; always
+                            drives Flow's UI.
   --browser-visibility [auto|headless|headed]
                             Browser window policy for this command; overrides
                             GFLOW_CLI_BROWSER_VISIBILITY. auto (default) runs a
@@ -862,6 +867,21 @@ Options:
 | `nano2-lite` | Nano Banana 2 Lite (`HARBOR_SEAL`) | Lightweight Nano Banana 2 variant. Its i2i reference cap is a provisional 3 and its daily quota is unmeasured (#787). |
 | `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (direct `ogiZ0b` defaults to 2K when omitted). |
 | `image4` | Imagen 4 (`IMAGEN_3_5`) | Photoreal-leaning Imagen variant. No longer in Flow's model menu (absent since 2026-08-26), and the flow.google.com composer refuses it before submit. |
+
+**Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
+radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
+selects one by its token and reads the choice back before submitting. Omitted, gflow leaves the pane as
+Flow had it: on the measured account that was **2K**, so a Nano Banana 3 run that does not say
+otherwise asks for 2K. 2K and 1K draw different daily quotas (Google AI Plus/Pro: 75 a day at native 2K,
+150 at native 1K, per [Flow's help](https://support.google.com/flow/answer/16729550)), so an explicit `1k`
+is as useful as `2k`. Only `nano3` has the control: another model is refused before a browser opens
+(exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
+renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
+the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
+field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
+carrying it needs an account with Nano Banana 3 quota to test). Not measured either: the size of a 2K
+result (the measured account's Nano Banana 3 quota was exhausted). `--resolution` is single-prompt
+only, and the legacy `labs.google` arm and the agent-only composer refuse it.
 
 **Multi-prompt shortcut.**
 

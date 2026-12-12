@@ -155,12 +155,23 @@ def validate_image_ui_and_thinking(
     return norm_ui, norm_think, None
 
 
-def validate_image_resolution(
-    resolution: str | None, model: str
+def validate_image_options(
+    ui_mode: str | None, thinking_level: str | None, resolution: str | None, model: str
+) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """Normalised image options as payload keys (omitted ones absent), or an error envelope."""
+    norm_ui, norm_think, err = validate_image_ui_and_thinking(ui_mode, thinking_level)
+    if err is None and resolution is not None:
+        norm_res, err = _validate_image_resolution(resolution, model)
+    else:
+        norm_res = None
+    values = {"ui_mode": norm_ui, "thinking_level": norm_think, "resolution": norm_res}
+    return {k: v for k, v in values.items() if v is not None}, err
+
+
+def _validate_image_resolution(
+    resolution: str, model: str
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Normalise ``resolution`` ('1k' or '2k') and refuse it for a model without the control."""
-    if resolution is None:
-        return None, None
     from gflow_cli.api.image import (
         RESOLUTION_MODEL_REFUSAL,
         RESOLUTION_MODELS,
@@ -178,8 +189,8 @@ def validate_image_resolution(
     try:
         known = Model.from_cli(model)
     except ValueError:
-        return resolved.value if resolved else None, None  # the model error comes first, later
-    if known not in RESOLUTION_MODELS:
+        known = None  # an unknown model is refused later, with its own message
+    if known is not None and known not in RESOLUTION_MODELS:
         return None, bad_param("Resolution Needs Nano Banana 3", RESOLUTION_MODEL_REFUSAL)
     return resolved.value if resolved else None, None
 

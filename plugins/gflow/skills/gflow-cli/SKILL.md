@@ -88,7 +88,7 @@ gflow generations purge --dry-run                          # preview gflow data 
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|nano3|image4}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
-                            [-n 1..4] [--out DIR]
+                            [-n 1..4] [--out DIR] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
 gflow image generate "<prompt>" [--ref ...] [...]               # bridge: no --ref -> t2i, --ref -> i2i (#1193); --json adds "mode"
 gflow image upscale <mediaId> --scale {2k|4k} [--project ID] [--out DIR] [--json]  # 4K is Ultra-only

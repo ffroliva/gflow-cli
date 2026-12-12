@@ -231,6 +231,16 @@ the five other mirror axes), which no command here can check and no CI gate can 
   and by live runs in one locale only, so the exception is provisional: #1772 stays open until a capture from
   such an account measures the token on two locales.
 
+  **A fourth, provisional on the same terms: the image resolution radio's token.** Nano
+  Banana 3's settings pane renders a group of exactly two icon-free radios whose only content
+  is a bare token (`1k` / `2k`, #1985; the group's aria-label is translated, so it is never
+  read). Measured here on one account in one locale (the pane rendered Turkish text, 2026-12-12)
+  and pinned by a hermetic browser test (`tests/e2e/test_image_resolution_bdd.py`).
+  `_mc_settings_pane.RESOLUTION_TOKEN` matches the whole `<n>k` token inside the unique such
+  group; no such group, a second one, or a requested token the group does not offer raises
+  before any click (exit 11 or 23, `charged: no`). It stays provisional until a second locale
+  measures the token.
+
 - **Host-Membership Discipline**: say which host Flow **served**; never use host
   membership to assert a **capability**. "This account is migrated, therefore X is
   unavailable" is an inference the evidence does not support, and **"X is labs-only" is

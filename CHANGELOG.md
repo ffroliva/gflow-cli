@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`--resolution 1k|2k` on `image t2i` / `image i2i` and MCP `resolution` on `gflow_generate_image`
+  choose Nano Banana 3's native image resolution
+  ([#1985](https://github.com/ffroliva/gflow-cli/issues/1985)).** Flow's settings pane has a
+  `1k`/`2k` radio for Nano Banana 3 only; gflow selects it by its token (a locale-invariant
+  anchor, provisional until a second locale is measured), reads `aria-checked` back and carries it
+  through the queued payload and worker. Omitted, the pane is left as it is, which was 2K on the
+  measured account (2K and 1K draw different daily quotas). Another model is refused before a
+  browser opens; a pane without the row fails before submit (exit 11, `charged: no`); an explicit
+  value always takes Flow's UI because a direct request carrying it is not measured. A 2K result's
+  size is not measured either (the account's Nano Banana 3 quota was exhausted on the spike day).
+
 - **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
   Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
 
