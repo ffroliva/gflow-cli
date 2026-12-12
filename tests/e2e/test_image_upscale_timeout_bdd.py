@@ -1,13 +1,13 @@
-"""E2E: a 2K image upscale that receives no image times out as a free retry (#1571).
+"""E2E: a 2K image upscale that gets no image, or a refusal (#1571, #559).
 
 Binds ``tests/features/image_upscale_timeout.feature``. Selected by ``-m e2e_auth``; see
 ``docs/E2E_TESTING.md`` § BDD-bound e2e.
 
-**How.** The positive control runs first with nothing replaced: the newest catalogued image
-is upscaled to 2K and the file is written, which proves the route matches the ``SPrCad``
-request the menu click sends. Then the same image is upscaled again with only its
-``SPrCad`` reply replaced by an empty frame, so no image and no blob arrive, and the
-upscale's own 90 s budget runs out.
+**How.** The menu click sends ``SPrCad`` or ``LcEY2c``. For the timeout, a positive control
+upscales a catalogued image with nothing replaced, then the same image is upscaled again with
+only that reply replaced by an empty frame, so no image and no blob arrive and the upscale's
+own 90 s budget runs out. For the refusal, the request is answered with Flow's recorded
+refusal frame and never reaches Flow.
 
 **Cost.** 0 credits: a 2K image upscale is free (``tests/e2e/test_migrated_upscale_e2e.py``).
 
@@ -33,12 +33,22 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_images
-from gflow_cli.errors import TransportTimeoutError
+from gflow_cli.errors import TransportTimeoutError, UiSelectorDriftError, WafRejectionError
 
 scenarios("../features/image_upscale_timeout.feature")
 
-_RPC = "SPrCad"
-_EMPTY_BODY = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", _RPC, "[]", None, None, None]])
+_RPCS = {"SPrCad", "LcEY2c"}
+_UNUSUAL = [
+    7,
+    None,
+    [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]],
+]
+
+
+def _body(rpcid: str, refused: bool) -> str:
+    """An empty reply frame, or Flow's refusal frame, for ``rpcid``."""
+    payload, status = (None, _UNUSUAL) if refused else ("[]", None)
+    return ")]}'\n\n1234\n" + json.dumps([["wrb.fr", rpcid, payload, None, None, status]])
 
 
 @pytest.fixture
@@ -57,13 +67,14 @@ def world(
     usable = [r for r in rows if r.project_id]
     if not usable:
         pytest.skip(f"no catalogued images for profile {profile!r}")
-    world: dict[str, Any] = {"row": usable[0], "tmp": tmp_path, "stall": False, "fulfilled": 0}
+    world: dict[str, Any] = {"rows": usable[:4], "tmp": tmp_path, "answer": None, "sent": []}
 
     async def route(r: Any, req: Any) -> None:
         rpcids = parse_qs(urlsplit(req.url).query).get("rpcids", [""])[0].split(",")
-        if world["stall"] and rpcids == [_RPC]:
-            world["fulfilled"] += 1
-            await r.fulfill(status=200, content_type="application/json", body=_EMPTY_BODY)
+        if world["answer"] and len(rpcids) == 1 and rpcids[0] in _RPCS:
+            world["sent"].append(rpcids[0])
+            body = _body(rpcids[0], refused=world["answer"] == "refusal")
+            await r.fulfill(status=200, content_type="application/json", body=body)
             return
         await r.continue_()
 
@@ -81,14 +92,23 @@ def world(
 
 
 async def _upscale(world: dict[str, Any], name: str) -> Path:
-    row = world["row"]
-    result = await world["client"].upsample_image(
-        media_id=row.media_id,
-        project_id=row.project_id,
-        target_resolution=TargetResolution.RES_2K,
-        out_path=world["tmp"] / f"{row.media_id}_{name}.jpg",
-    )
-    return Path(str(result))
+    """Upscale the newest row whose tile the project grid still shows."""
+    for row in world["rows"]:
+        try:
+            result = await world["client"].upsample_image(
+                media_id=row.media_id,
+                project_id=row.project_id,
+                target_resolution=TargetResolution.RES_2K,
+                out_path=world["tmp"] / f"{row.media_id}_{name}.jpg",
+            )
+        except UiSelectorDriftError as exc:
+            # A row recorded under a workflow id has no tile (#1988). Drift shows on all rows.
+            if "image tile for media_id" not in exc.detail or row is world["rows"][-1]:
+                raise
+            continue
+        world["rows"] = [row]  # the stalled run upscales the image the control did
+        return Path(str(result))
+    raise AssertionError("unreachable: the last row raises")
 
 
 @given("a catalogued image whose 2K upscale with no interception writes the file")
@@ -97,17 +117,38 @@ def _control(world: dict[str, Any]) -> None:
     assert saved.is_file() and saved.stat().st_size > 0, saved
 
 
-@when("the same 2K upscale has its SPrCad reply replaced with an empty frame")
+@given("a catalogued image")
+def _catalogued(world: dict[str, Any]) -> None:
+    assert world["rows"]
+
+
+@when("the same 2K upscale has its reply replaced with an empty frame")
 def _stalled(world: dict[str, Any]) -> None:
-    world["stall"] = True
+    world["answer"] = "empty"
     with pytest.raises(TransportTimeoutError) as caught:
         world["loop"].run_until_complete(_upscale(world, "stalled"))
     world["error"] = caught.value
 
 
-@then("gflow raises a transport timeout after one SPrCad")
+@when("its 2K upscale request is answered with Flow's refusal")
+def _refused(world: dict[str, Any]) -> None:
+    world["answer"] = "refusal"
+    with pytest.raises(WafRejectionError) as caught:
+        world["loop"].run_until_complete(_upscale(world, "refused"))
+    world["error"] = caught.value
+
+
+@then("gflow raises a transport timeout after one upscale request")
 def _timeout(world: dict[str, Any]) -> None:
-    assert world["fulfilled"] == 1, "the timeout did not follow the replaced SPrCad reply"
+    assert len(world["sent"]) == 1, (
+        f"the timeout did not follow one replaced reply: {world['sent']}"
+    )
+
+
+@then("gflow raises a refusal naming the unusual activity reason")
+def _refusal(world: dict[str, Any]) -> None:
+    assert len(world["sent"]) == 1, world["sent"]
+    assert "PUBLIC_ERROR_UNUSUAL_ACTIVITY" in world["error"].detail
 
 
 @then('the image timeout reads charged "no" and next_action "retry"')
@@ -115,3 +156,8 @@ def _outcome(world: dict[str, Any]) -> None:
     pd = world["error"].to_problem_details()
     assert (pd["charged"], pd["next_action"]) == ("no", "retry"), pd
     assert "spends no credits" in pd["remediation_hint"]
+
+
+@then('the refusal reads charged "no"')
+def _refusal_outcome(world: dict[str, Any]) -> None:
+    assert world["error"].to_problem_details()["charged"] == "no"

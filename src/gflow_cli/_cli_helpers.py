@@ -65,6 +65,7 @@ from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
+    is_marked_uncharged,
 )
 from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool, parse_panels_option
@@ -1454,6 +1455,7 @@ def run_with_handlers(
                     debug=debug_exc,
                     incident_ref=getattr(e, "incident_ref", None),
                     warnings=getattr(e, "result_warnings", None),
+                    charged="no" if is_marked_uncharged(e) else "maybe",
                 )
             )
             sys.exit(1)

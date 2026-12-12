@@ -1219,6 +1219,29 @@ async def test_unported_image_forms_are_refused(request_: Any) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("aspect", "token"),
+    [
+        (image_api.Aspect.PORTRAIT_FOUR_FIVE, "4:5"),
+        (image_api.Aspect.LANDSCAPE_TWENTY_ONE_NINE, "21:9"),
+    ],
+)
+async def test_dropdown_only_image_aspect_is_refused_pre_submit_on_agent_only(
+    aspect: image_api.Aspect, token: str
+) -> None:
+    from gflow_cli.errors import ConfigurationError
+
+    page = MagicMock()
+    request = image_api.GenerateImageRequest(prompt="x", aspect=aspect)
+    with pytest.raises(ConfigurationError, match=token) as ei:
+        await aoc.run_agent_images(page, request, project_id="p1")
+    assert ei.value.charged == "no"
+    assert ei.value.retryable is False
+    assert "16:9, 9:16, 1:1, 4:3, 3:4" in ei.value.detail
+    page.locator.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "changes",
     [
         {"mode": video_api.Mode.I2V, "start_image": MagicMock()},

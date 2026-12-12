@@ -91,6 +91,8 @@ CLI_TO_MCP: dict[str, str] = {
     "data media": "gflow_check_media",
     "data stats": "gflow_usage_stats",
     "image upscale": "gflow_upscale_image",
+    "image layers": "gflow_decompose_image_layers",
+    "image svg": "gflow_generate_svg_layers",
     "video upscale": "gflow_upscale_video",
     "project list": "gflow_list_projects",
     "instructions list": "gflow_instructions_list",

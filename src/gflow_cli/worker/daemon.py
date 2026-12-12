@@ -59,6 +59,7 @@ from gflow_cli.errors import (
     FlowApiError,
     GFlowError,
     TaskCancelledError,
+    is_marked_uncharged,
     outcome_members,
 )
 from gflow_cli.movie_manifest import MovieManifest
@@ -167,8 +168,8 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
         "exit_code": 1,
         "exit_code_legacy": 1,
         "docs": cli_docs_pointer(unknown_type),
-        # #1201: same members as a typed failure; nothing is proven.
-        **outcome_members("maybe", "none"),
+        # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
+        **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
 
 
@@ -807,8 +808,9 @@ class FlowWorker:
         """``failed`` or ``indeterminate`` for a job that raised (#1347).
 
         A gflow error already states, from its raise site, whether anything was sent
-        (#1320), so its job stays ``failed`` with that record. An unexpected exception
-        says nothing, so the checkpoint decides, as for a cancelled job: past the submit
+        (#1320), so its job stays ``failed`` with that record. For an unexpected exception
+        the checkpoint decides, as for a cancelled job, even over its pre-submit mark
+        (#1968): past the submit
         Flow may have billed it, and ``error`` then says reconcile, never retry. An
         unreadable checkpoint is treated as past the submit."""
         if isinstance(exc, (GFlowError, QueuedToolSpecError)):  # raised before any request

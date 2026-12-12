@@ -60,6 +60,7 @@ from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
     free_read,
+    is_marked_uncharged,
     is_retryable,
     outcome_members,
 )
@@ -210,11 +211,8 @@ _UNKNOWN_ERROR_TYPE = "https://gflow-cli.dev/errors/unknown"
 
 
 def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
-    """RFC-9457 envelope for a non-GFlowError (issue #473).
-
-    The exception CLASS name is safe to share; the message is NOT — it can
-    embed filesystem paths, profile names, or token text — so it goes to the
-    server-side log only, never to the MCP client."""
+    """RFC-9457 envelope for a non-GFlowError (#473); class name only, message stays in logs
+    (it can carry paths, profile names, or tokens)."""
     detail = f"Unexpected {type(exc).__name__}; details were logged server-side."
     return {
         "type": _UNKNOWN_ERROR_TYPE,
@@ -224,8 +222,8 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
         "docs": mcp_docs_pointer(_UNKNOWN_ERROR_TYPE),
-        # #1201: an unclassified failure proves nothing about billing.
-        **outcome_members("maybe", "none"),
+        # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
+        **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
 
 
@@ -1015,22 +1013,22 @@ def _build_video_media_inputs(
     name="gflow_generate_image",
     description=(
         "Generate an image using Google Flow's image models. "
-        "Produces 1-4 images from a text prompt. "
-        "out_file, if given, must resolve inside the configured output directory. "
-        "Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite "
-        "(Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), "
-        "image4 (Imagen 4, no longer in Flow's menu). "
-        "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. "
-        "The prompt supports @AssetName mentions to tag saved project characters/assets by name "
+        "Produces 1-4 images from a text prompt. out_file must resolve inside the configured "
+        "output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, "
+        "nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). "
+        "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios "
+        "(8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). "
+        "Prompt @AssetName mentions tag saved project characters/assets by name "
         "(resolves to referenceEntities/referenceImages). Reference a SAVED named asset via "
         "@Name; reference an arbitrary one-off image via reference_images. See "
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
         "reference files. The picker uses @Name or reference_entity_names to find characters. "
-        "A UUID media reference the local catalog records in that same project is used in place "
-        "(#995; an uncaptioned one only with nano2, alone); others go by id over direct HTTP: up "
-        "to 4 with nano2 (if several: captioned, in-project ones with no local file kept, 9:16, "
-        "count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
+        "Same-project catalogued UUIDs attach in place (#995); uncaptioned refs need direct HTTP "
+        "with nano2 at a classic aspect; UI refuses them. Other UUIDs can only go by id over HTTP: "
+        "one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, "
+        "in-project ones with no local file kept, 9:16, count 1), or one with "
+        "nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
         "thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity "
         "id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 "
         "are not ported to it yet and fail before submit; retrying will not clear it. On an "
@@ -1075,9 +1073,9 @@ async def gflow_generate_image(
             referenceEntities / referenceImages, deduped against reference_images). Use
             ``@Name`` for a saved named asset; use ``reference_images`` for an arbitrary
             one-off image. See ``docs/REFERENCE_STRATEGIES.md``.
-        model: Model to use — 'nano2' (Nano Banana 2.1; 'nano2.1' also accepted), 'nano2-lite',
-            'nano-pro', 'nano3' (Nano Banana 3), or 'image4'.
-        aspect: Aspect ratio — '1:1', '9:16', '16:9', '4:3', '3:4'.
+        model: 'nano2' (Nano Banana 2.1; 'nano2.1'), 'nano2-lite', 'nano-pro', 'nano3', 'image4'.
+        aspect: '1:1', '9:16', '16:9', '4:3', '3:4', or flow.google.com dropdown ratios
+            ('8:1', '4:1', '21:9', '3:2', '5:4', '1:8', '1:4', '2:3', '4:5'; UI-routed).
         count: Number of images to generate (1-4).
         reference_images: Optional list of reference images for image-to-image generation.
             Can be local file paths or UUIDs of previously uploaded assets.

@@ -35,6 +35,7 @@ See docs/E2E_TESTING.md for the full layer reference.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import os
 import shutil
@@ -42,14 +43,15 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import ParamSpec
+from typing import ParamSpec, cast
 
 import pytest
 
+from gflow_cli import paths
 from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings, reset_settings
@@ -331,6 +333,46 @@ def until_retired(model: VideoModel) -> pytest.MarkDecorator:
     )
 
 
+#: Flow's refusal of a model or tool on an account limit (gRPC 7): no plan entitlement,
+#: or a spent daily allowance (LIVE_VERIFICATION_v0.116.0). Not a gflow failure.
+MODEL_ACCESS_DENIED = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
+
+
+def skip_if_model_access_denied(reply: str, what: str) -> None:
+    """Skip when Flow answered ``reply`` with its model-access refusal for ``what``."""
+    if MODEL_ACCESS_DENIED in " ".join(reply.split()):
+        pytest.skip(f"Flow refuses {what} on this account ({MODEL_ACCESS_DENIED})")
+
+
+def skip_if_run_refused_model(proc: subprocess.CompletedProcess[str], what: str) -> None:
+    """Apply :func:`skip_if_model_access_denied` to a failed CLI run; a success never skips."""
+    if proc.returncode != 0:
+        skip_if_model_access_denied(proc.stdout + (proc.stderr or ""), what)
+
+
+NANO_PRO = "Nano Banana Pro (GEM_PIX_2)"
+#: gflow's own exit-11 wording when the migrated image picker lists no entry for a model.
+NANO_PRO_NOT_OFFERED = "image model 'GEM_PIX_2' matched 0 entries"
+
+
+def skip_if_nano_pro_unavailable(failed: bool, reply: str) -> None:
+    """Skip a failed nano-pro run that Flow refused on an account limit.
+
+    Two signals: the direct wire's MODEL_ACCESS_DENIED, and a picker that lists no "Pro"
+    entry at all. A picker that does list one but did not match is selector drift: fail.
+    """
+    if not failed:
+        return
+    text = " ".join(reply.split())  # a wrapped console line still matches
+    skip_if_model_access_denied(text, NANO_PRO)
+    _, found, rest = text.partition(NANO_PRO_NOT_OFFERED)
+    # The list ends at the JSON quote or, in the console output, at the hint's arrow.
+    offered = rest.partition("offered: ")[2].split('"')[0].split(" -> ")[0].strip()
+    entries = [entry.lower().split() for entry in offered.split(",") if entry.strip()]
+    if found and entries and not any("pro" in words for words in entries):
+        pytest.skip(f"Flow's image model picker listed no Nano Banana Pro entry: {offered[:200]}")
+
+
 def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> None:
     """Skip a check on an event only the labs composer logs, when Flow served flow.google.com.
 
@@ -340,6 +382,30 @@ def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> No
     """
     if any(str(e.get("event", "")).startswith("migrated.") for e in entries):
         pytest.skip(f"{check} is logged only by the labs composer; Flow served flow.google.com")
+
+
+#: Flow naming its refusal of 1080p video export on the account's plan (2026-12-10): the
+#: direct ``p0UkFb`` reply's gRPC 7, and the download menu's disabled 1080p item.
+_PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
+
+
+def skip_if_1080p_refused_on_plan(error: object) -> None:
+    """Skip a 1080p video upscale that Flow refused by name on the account's plan.
+
+    ``error`` is the problem a ``--json`` run or the MCP tool returned (``None`` on success).
+    Only an exit-22 refusal naming the plan skips. ``UNUSUAL_ACTIVITY`` (exit 10) is Flow's
+    generic anti-abuse answer, which a headless token also gets on such an account, so it
+    is not handled here: alone it is not
+    evidence about the plan (see ``skip_if_refused_and_scale_disabled``).
+    """
+    if not isinstance(error, dict):
+        return
+    problem = cast("dict[str, object]", error)
+    if not str(problem.get("type", "")).endswith("/upscale-unavailable"):
+        return
+    text = " ".join(f"{problem.get('detail', '')} {problem.get('remediation_hint', '')}".split())
+    if "1080p" in text and any(reason in text for reason in _PLAN_REFUSALS):
+        pytest.skip(f"Flow does not offer 1080p video export on this account's plan: {text}")
 
 
 # --- /about landing: a missing precondition, not a failure (#888) --------------------
@@ -394,3 +460,71 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  
         report.outcome = "skipped"
         report.longrepr = (str(item.path), 0, f"Skipped: {_ABOUT_SKIP_REASON}")
     return report
+
+
+async def _download_menu(
+    env: Mapping[str, str], project_id: str, media_id: str
+) -> list[tuple[str, bool]]:
+    """``(label, disabled)`` for every item of a clip's download menu. Opens and reads only."""
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.submit_policy import BrowserVisibility
+    from gflow_cli.api.transports import migrated_upscale
+    from gflow_cli.api.transports.migrated_video_upscale import (
+        _MENU_ITEM,  # pyright: ignore[reportPrivateUsage]
+        _open_download_menu,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    home = Path(env["GFLOW_CLI_HOME"]) if env.get("GFLOW_CLI_HOME") else paths.default_home()
+    profile_dir = paths.profile_subdir(home, env["GFLOW_CLI_PROFILE"])
+    # Headless needs no display, and the product drives this menu headless (#1554).
+    async with FlowApiClient(
+        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
+    ) as client:
+        page = await client._checkout_page()  # noqa: SLF001 - e2e reads the live page
+        try:
+            await _open_download_menu(page, project_id=project_id, media_id=media_id)
+            items = page.locator(_MENU_ITEM)
+            await items.first.wait_for(timeout=15_000)
+            await page.wait_for_timeout(2_000)  # Flow enables items as the clip loads
+            return [
+                (
+                    " ".join((await items.nth(i).inner_text()).split()),
+                    await migrated_upscale.is_menu_item_disabled(items.nth(i)),
+                )
+                for i in range(await items.count())
+            ]
+        finally:
+            client._checkin_page(page)  # noqa: SLF001
+
+
+def skip_if_refused_and_scale_disabled(
+    error: object, env: Mapping[str, str], project_id: str, media_id: str, scale: str
+) -> None:
+    """Skip a video upscale refused as unusual activity whose menu lists ``scale`` disabled.
+
+    Flow answers an export the account is not offered with its plan refusal on some runs and
+    with ``UNUSUAL_ACTIVITY`` on others (#559), so the refusal alone proves nothing. The
+    clip's own download menu does: only a listed, disabled item skips. An offered or unlisted
+    scale, any other error, and a menu that cannot be read all stay failures.
+    """
+    if not isinstance(error, dict):
+        return
+    problem = cast("dict[str, object]", error)
+    if not str(problem.get("type", "")).endswith("/waf-rejection"):
+        return
+    from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
+    from gflow_cli.api.transports.migrated_upscale import menu_token_pattern
+
+    if UNUSUAL_ACTIVITY_REASON not in str(problem.get("detail", "")):
+        return  # a plain 403 has the same type
+
+    token = menu_token_pattern(scale)
+    items = asyncio.run(_download_menu(env, project_id, media_id))
+    if all(disabled for _, disabled in items):
+        return  # nothing enabled: the clip is still loading, which says nothing of the plan
+    for label, disabled in items:
+        if disabled and token.search(label):
+            pytest.skip(
+                f"Flow's download menu lists {scale} disabled for clip {media_id[:8]} "
+                f"on this account: {label}"
+            )

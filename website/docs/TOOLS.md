@@ -68,6 +68,7 @@ Rewrite a terse prompt into a vivid one using Google's 5-component formula.
 Requires env: GFLOW_CLI_LLM_API_KEY
 Styles: cinema (image), product (image), portrait (image), editorial (image), ui (image),
         logo (image), landscape (image), infographic (image), abstract (image),
+        poster (image), diorama (image), character-sheet (image), mockup (image),
         cinematic (video), documentary (video), animation (video), social (video),
         product (video), abstract (video)
 ```

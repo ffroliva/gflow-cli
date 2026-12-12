@@ -41,6 +41,8 @@ _PHASES = frozenset(
         "project.rename",
         "image_generation",
         "image_batch",
+        "image_layers",
+        "image_svg",
         "image_upscale",
         "character_generation",
         "video_generation",

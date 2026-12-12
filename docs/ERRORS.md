@@ -45,7 +45,8 @@ These additions are backwards-compatible: no existing member changed.
 `CreditCapExceededError` (exit 45) is gflow's refusal when Flow's pre-submit quote is missing
 or over the requested cap. It reports `quoted`, `max_credits`, `charged: no`, and
 `next_action: fix_input`; a cap refusal after completed chain/extend/movie work also carries
-the completed media ids and reads `charged: yes` / `reconcile`.
+the completed media ids and reads `charged: yes` / `reconcile`. `movie run` reports it as
+`charged: maybe` when an earlier scene in the run may have billed.
 
 ### Result-shaped failures
 
@@ -231,7 +232,16 @@ place today:
   4K reads `maybe` / `reconcile` and is never retryable
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
   [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct upscale route a
-  failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
+  failure after the request was sent stays `maybe` / `reconcile`, like every direct request,
+  except a refusal Flow names before rendering anything (for example
+  `PUBLIC_ERROR_MODEL_ACCESS_DENIED` on a video `p0UkFb` or an image `SPrCad`): that is
+  `UpscaleUnavailableError`, exit 22, `no` / `none`. Flow's throttle on a video `p0UkFb` or an
+  image `SPrCad` (gRPC 8 `RESOURCE_EXHAUSTED`, or HTTP 429) is `RateLimitError`, exit 4,
+  `charged: no`, at every scale; a gRPC 8 naming `INSUFFICIENT_CREDITS` on a video `p0UkFb` is
+  a refusal of the item instead. A transient gRPC 13 (`INTERNAL`) or 14 (`UNAVAILABLE`) on a
+  free scale (1080p or 720p video, 2K image) reads `no` / `retry`: a rerun of a video upscale
+  reads the derived record first and polls one that exists and has not failed; it submits
+  again only when Flow holds no usable record.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path. `BrowserSessionClosedError` reads
@@ -266,14 +276,25 @@ place today:
   longer exists) is raised as `no` / `none`, because that request ran nothing; a command
   that had already billed work, such as a chain, an extend or a credit-capped run, reports
   that earlier work's outcome instead.
-- On flow.google.com, a gflow error raised before the generation's submit click reads
-  `charged: no` (#1320): the settings pane, frame, reference and character attach, the
+- On flow.google.com, an error raised inside a generation's pre-submit steps reads
+  `charged: no` (#1320, [#1968](https://github.com/ffroliva/gflow-cli/issues/1968)): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer
   (missing only, on the agent-only composer), the source read and anchors of
   `video extend` (including an Extend menu item Flow shows disabled: exit 35, #1334),
   the tile and menu steps of `image upscale` and `video upscale` before the export click, and any failure of a reference upload (an upload is never a billed
-  generation); `next_action` keeps the class default. A raw
-  browser-driver timeout is not a gflow error and still reads `maybe`. A submit the route
+  generation). A gflow error keeps its class `next_action`. An unclassified exception
+  (such as a raw browser-driver timeout) raised inside one of those steps, or inside a
+  free-read region, also reads `charged: no`, keeping `next_action: none`,
+  `retryable: false` and exit 1 (withheld if a submit request was observed leaving the
+  page). Outside them, for example on the first page load, it still reads `maybe`. On the
+  MCP, worker and `serve` surfaces, an image or video generation that drives Flow's UI (not
+  `video extend` or `video edit`, which record it at the click) records
+  `submit_attempted` before the drive starts, so an unclassified exception raised during
+  that drive is stored `indeterminate` with `charged: maybe` and `next_action: reconcile`,
+  even when nothing was sent; an unreadable task checkpoint does the same. There, only a
+  gflow error, or an unclassified one raised before that checkpoint, reads `no`.
+  A raw closed browser page raised in a pre-submit step keeps
+  `charged: no` when wrapped as `BrowserSessionClosedError` (exit 15). A submit the route
   guard aborts in the browser reads `no` / `retry`, unless a submit of the same run
   had already left the browser: that aborted stray never reached Flow, so it does not end
   the run, which returns its own clip or images or fails on its own outcome (#1529). A
@@ -429,7 +450,7 @@ members. They have no exit code of their own.
 
 | `type` | Built by | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
-| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; after the submit the worker stores the job `indeterminate` and sets `next_action: reconcile`) | — | `maybe` | `none` |
+| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
 | `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
@@ -442,7 +463,7 @@ members. They have no exit code of their own.
 | `https://gflow-cli.dev/errors/daemon-recovery` | Worker, interrupted before any submit | — | `no` | `retry` |
 | `https://gflow-cli.dev/errors/cancelled` | Worker queue, a task cancelled before any submit: `gflow cancel` / MCP `tasks/cancel` (state `cancelled`), or a server shutdown that stopped it | — | `no` | `none` |
 
-An unclassified CLI failure (`UnexpectedError`) reads `maybe` / `none` too. Every
+An unclassified CLI failure (`UnexpectedError`) reads `maybe` / `none` by default, or `no` / `none` when raised inside a pre-submit or free-read region with no submit sent ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)). Every
 error `gflow_auth_status` returns reads `charged: no`, including its dead-session
 `auth-expired`. A task that ended without a recorded error reads `maybe` / `reconcile`.
 A task `gflow cancel` / `tasks/cancel` aborts after its submit is stored `abandoned` with

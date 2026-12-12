@@ -104,7 +104,7 @@ must strip ligatures AND not assume the English word.
   misses. A pt-BR run reported 5/5 "picker misses" for exactly this reason. Select
   the Video tab first (ligature `videocam`); production does it via
   `switch_to_video_mode`. **A "model picker missing" report may be a MODE problem,
-  not drift.** Video has only 2 aspects; image has 5 — a fast way to tell which
+  not drift.** Video has only 2 aspects; image has 5 or 14 — a fast way to tell which
   popover you are looking at.
 - An English-only `/Generating will use N credits/` regex returns null on pt-BR
   and reads as "no cost shown" — a silent wrong answer. Match a number next to a

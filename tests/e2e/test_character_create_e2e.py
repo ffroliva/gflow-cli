@@ -865,6 +865,7 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
     """
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.config import Settings
+    from gflow_cli.paths import extension_from_magic
 
     _require_character_optin()
     project_id = _require_project()
@@ -940,9 +941,12 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
     assert all(not want or got == want for got, want in zip(media, reported, strict=True)), (
         f"a slot holds another slot's media id: read {media}, created {reported}"
     )
-    # The file is a convenience fetched over the labs media route, which answers 401 for
-    # an account with no labs session; a path the read-back does return must exist.
-    assert len(paths) == 2 and all(p is None or Path(str(p)).is_file() for p in paths), found
+    # Each slot's image is downloaded: through the project's Zzl0ze media URL when the labs
+    # media route answers 401 for an account with no labs session (#1940).
+    assert len(paths) == 2 and all(p is not None for p in paths), found
+    for path in paths:
+        head = Path(str(path)).read_bytes()[:12]
+        assert extension_from_magic(head) is not None, f"slot file is not an image: {head!r}"
     for path in paths:
         if path is not None:
             Path(str(path)).unlink()

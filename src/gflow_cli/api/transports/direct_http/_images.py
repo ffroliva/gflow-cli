@@ -251,13 +251,14 @@ def _reference_missing(
     ended: DirectAttemptEnded, request: GenerateImageRequest, project: tuple[Path, str]
 ) -> ReferenceNotFoundError | None:
     """Flow answered an image submit that names references with NOT_FOUND, in a project its
-    own read found: an id is unknown to the account and nothing was generated (#933,
-    measured: the project gained no image). With the project unconfirmed the NOT_FOUND may
-    be the project's (Flow's frame names no id), so any other outcome stays as it was."""
+    own read found or creation seeded (#1864, #1931): an id is unknown to the account and
+    nothing was generated (#933, measured: the project gained no image). With the project
+    unconfirmed the NOT_FOUND may be the project's (Flow's frame names no id), so any other
+    outcome stays as it was."""
     outcome = ended.outcome
     if not request.refs or not isinstance(outcome, Indeterminate) or outcome.code != _NOT_FOUND:
         return None
-    if project not in _session._found_projects:
+    if not _session.is_found_project(*project):
         return None
     names = ", ".join(ref.name for ref in request.refs)
     # Flow's frame names no id, so with several the unknown one cannot be told apart.

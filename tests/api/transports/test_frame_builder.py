@@ -106,6 +106,21 @@ def test_aspect_goes_to_entry_4_as_flows_own_enum(aspect: Aspect, wire: int) -> 
     assert inner[1][0][4] == wire
 
 
+def test_unmeasured_aspect_refuses_direct_wire_build() -> None:
+    from gflow_cli.api.transports.frame_builder import build_ny6mhc_body
+
+    with pytest.raises(ValueError, match="Unmeasured wire aspect"):
+        _build(aspect=Aspect.PORTRAIT_FOUR_FIVE)
+    with pytest.raises(ValueError, match="Unmeasured wire aspect"):
+        build_ny6mhc_body(
+            prompt="poster",
+            aspect=Aspect.LANDSCAPE_TWENTY_ONE_NINE,
+            project_id="project-123",
+            recaptcha_token="captcha-456",
+            at_token="at-789",
+        )
+
+
 def test_count_is_one_entry_per_image_each_with_its_own_seed() -> None:
     _, inner, _ = _decode_body(_build(entry_seeds=(11, 22)))
     entries = inner[1]
