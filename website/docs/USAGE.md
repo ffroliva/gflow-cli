@@ -2796,6 +2796,28 @@ Sync is **idempotent**: a second run over an already-reconciled catalog visits
 nothing, writes nothing, and leaves every row's metadata byte-identical — safe
 to schedule or re-run after a partial failure.
 
+## `gflow data usage`
+
+Count the images gflow generated against Flow's daily image limits, with the estimated reset
+(#2000). Read-only, from the local catalog: no browser, no network, no credits.
+
+```bash
+gflow data usage [--profile NAME] [--json]
+```
+
+Flow limits image generation per model per day and resets a limit 24 hours after the first
+generation with that model ([Flow help](https://support.google.com/flow/answer/16729550)). The
+command lists each profile's open windows per limit pool (Nano Banana 2.1 and 2 Lite share one):
+the images generated, the first use and the estimated reset. `--json` prints
+`{"windows": [...], "note": "..."}` with UTC timestamps; the MCP twin `gflow_image_usage` returns
+the same object.
+
+This is not Flow's quota. Flow reports no count, and the command prints no limit or remaining
+figure, because limits depend on the Google AI plan. Generations made in the web app or on
+another machine are missing, so counts are a minimum and reset times are estimates. Nano Banana
+3 has separate 1K and 2K limits, which are counted together. Image upscales, `image layers` and
+`image svg` are not counted.
+
 ## `gflow data stats`
 
 Summarize local usage statistics over the last N weeks (default: 12). Shipped in v0.94.0 (#1164).

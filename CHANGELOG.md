@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow data usage`: images per Flow daily-limit window
+  ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).** Lists, per profile and limit
+  pool, the images gflow generated in the current 24-hour window, the first use and the estimated
+  reset, from the local catalog. It is not Flow's quota: Flow reports no count, so generations
+  made outside gflow are missing and no limit is printed. MCP twin: `gflow_image_usage`.
+
 - **`gflow auth open`: open an existing profile's browser for one-time manual steps
   ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs
   [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).** Opens a headed browser on

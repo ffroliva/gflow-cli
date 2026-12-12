@@ -68,6 +68,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "data list errors": False,
     "data list profiles": False,
     "data stats": False,
+    "data usage": False,
     "data prune": False,
     "data errors export": False,
     "data errors prune": False,
