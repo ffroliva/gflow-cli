@@ -89,6 +89,28 @@ def test_quota_hint_explains_shared_pools_and_all_generation_surfaces() -> None:
     assert "character creation" in hint
 
 
+def test_quota_documentation_precedes_provider_credits_and_describes_pool_edges() -> None:
+    root = Path(__file__).resolve().parents[2]
+    errors = (root / "docs/ERRORS.md").read_text(encoding="utf-8")
+    quota = errors.index("`model-quota-reached` (exit 47)")
+    provider = errors.index("### Provider credits")
+    assert quota < provider
+    quota_text = errors[quota:provider]
+    assert "Nano Banana 2.1 and Nano Banana 2 Lite share one limit" in quota_text
+    assert "Nano Banana 3 has separate 1K and 2K limits" in quota_text
+    assert "video submits" in quota_text and "character creation" in quota_text
+    assert "pick another `--model`" not in quota_text
+
+
+def test_quota_skill_distinguishes_the_model_pool_from_monthly_credits() -> None:
+    root = Path(__file__).resolve().parents[2]
+    skill = (root / "skills/gflow-cli/SKILL.md").read_text(encoding="utf-8")
+
+    assert "`model-quota-reached` (exit 47)" in skill
+    assert "monthly credits" not in skill
+    assert "`insufficient-credits` (exit 37)" in skill
+
+
 def test_a_frame_for_another_rpc_is_not_a_quota_refusal() -> None:
     outcome = classify_reply("ogiZ0b", 200, _reply("Z9cAtf", UPGRADEABLE))
 
