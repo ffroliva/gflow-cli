@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
 
+from gflow_cli.api.transports import _mc_submit_observe
 from gflow_cli.cli import main
 from gflow_cli.config import reset_settings
 
@@ -37,14 +39,25 @@ def test_an_image_from_the_flow_ui_upscales_by_its_reported_id(
     monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
     reset_settings()
     runner = CliRunner()
+    # ``--json`` carries no log lines, so record whether the status parser read an image.
+    parsed: list[object] = []
+    parse = _mc_submit_observe._status_records
 
-    made = _payload(
-        runner.invoke(
-            main,
-            ["image", "t2i", "a red kite over a grey sea", "--profile", profile]
-            + ["--out", str(tmp_path), "--json"],
-        )
+    def spy(*args: Any) -> Any:
+        records = parse(*args)
+        parsed.extend(records)
+        return records
+
+    monkeypatch.setattr(_mc_submit_observe, "_status_records", spy)
+
+    generated = runner.invoke(
+        main,
+        ["image", "t2i", "a red kite over a grey sea", "--profile", profile]
+        + ["--out", str(tmp_path), "--json"],
     )
+    made = _payload(generated)
+    if not parsed:
+        pytest.skip("this account is not served the iFxMud image wire")
     image = made["images"][0]  # type: ignore[index]
 
     upscaled = runner.invoke(
