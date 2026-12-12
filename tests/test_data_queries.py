@@ -356,6 +356,19 @@ def test_list_images_carries_prompt_aspect_model_local_path(seeded: Path) -> Non
     assert r.copy_count == 1  # seeded catalog has one local_file per asset
 
 
+@pytest.mark.parametrize("all_copies", [False, True])
+def test_list_images_takes_the_model_from_the_operation(seeded: Path, all_copies: bool) -> None:
+    # flow.google.com's reply names no model (#789), so the asset row holds NULL (#2000).
+    with sqlite3.connect(seeded) as conn:
+        conn.execute("UPDATE assets SET model = NULL WHERE kind = 'image'")
+    conn.close()
+
+    rows = list_images(db_path=seeded, profile="alice", limit=10, offset=0, all_copies=all_copies)
+
+    assert rows
+    assert all(r.model for r in rows)
+
+
 def test_list_images_pagination(seeded: Path) -> None:
     page1 = list_images(db_path=seeded, profile=None, limit=4, offset=0)
     page2 = list_images(db_path=seeded, profile=None, limit=4, offset=4)

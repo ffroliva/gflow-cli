@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from gflow_cli.data.image_usage import ImageEvent
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError
 
@@ -138,13 +139,13 @@ _LIST_IMAGES_SQL = """
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
         a.aspect_ratio    AS aspect,
-        a.model           AS model,
+        COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
         COALESCE(lfa.copy_count, 0) AS copy_count,
         lfa.latest_path   AS local_path
     FROM assets a
     LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt
+        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt, MAX(o2.model) AS model
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.role = 'output'
@@ -180,13 +181,13 @@ _LIST_IMAGES_ALL_COPIES_SQL = """
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
         a.aspect_ratio    AS aspect,
-        a.model           AS model,
+        COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
         1                 AS copy_count,
         lf.path           AS local_path
     FROM assets a
     LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt
+        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt, MAX(o2.model) AS model
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.role = 'output'
@@ -737,6 +738,38 @@ def usage_stats(*, db_path: Path, weeks: int) -> list[UsageRow]:
             status=str(row["status"]),
             month=str(row["month"]),
             n=int(row["n"]),
+        )
+        for row in rows
+    ]
+
+
+_IMAGE_EVENTS_SQL = """
+    SELECT o.profile_name AS profile, o.model AS model, o.started_at AS at, COUNT(*) AS images
+      FROM operations o
+      JOIN operation_assets oa ON oa.operation_id = o.id AND oa.role = 'output'
+     WHERE o.mode IN ('t2i', 'i2i')
+       AND o.model IS NOT NULL
+       AND (:profile IS NULL OR o.profile_name = :profile)
+     GROUP BY o.id
+"""
+
+
+def image_events(*, db_path: Path, profile: str | None) -> list[ImageEvent]:
+    """Every catalogued image generation; ``[]``, creating nothing, without a catalog file."""
+    if not db_path.exists():
+        return []
+    with DataStore.open_readonly(db_path) as store:
+        try:
+            rows = store.conn.execute(_IMAGE_EVENTS_SQL, {"profile": profile}).fetchall()
+        except sqlite3.Error as exc:
+            msg = f"Catalog query failed: {exc}"
+            raise DataStoreError(msg) from exc
+    return [
+        ImageEvent(
+            profile=str(row["profile"]),
+            model=str(row["model"]),
+            at=_as_utc(datetime.fromisoformat(str(row["at"]))),
+            images=int(row["images"]),
         )
         for row in rows
     ]
