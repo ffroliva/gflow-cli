@@ -32,6 +32,14 @@ _ASPECT_WIRE: dict[Aspect, int] = {
 }
 
 
+def _aspect_wire_code(aspect: Aspect) -> int:
+    code = _ASPECT_WIRE.get(aspect)
+    if code is None:
+        msg = f"Unmeasured wire aspect ratio {aspect.value!r}"
+        raise ValueError(msg)
+    return code
+
+
 def build_ogiz0b_body(
     *,
     prompt: str,
@@ -70,8 +78,9 @@ def build_ogiz0b_body(
     media = [[media_id, None, None, None, 1] for media_id, _ in references] or None
     entities = [[entity_id] for entity_id, _ in characters] or None
     document = _prompt_document(prompt, references, characters)
+    aspect_code = _aspect_wire_code(aspect)
     entries = [
-        [None, None, media, seed, _ASPECT_WIRE[aspect], model, None, ctx.copy(), document]
+        [None, None, media, seed, aspect_code, model, None, ctx.copy(), document]
         + [None, entities, None]
         for seed in entry_seeds
     ]
@@ -293,7 +302,7 @@ def build_ny6mhc_body(
         media_list.append([ref_id, None, None, None, 1])
     payload: list[object] = [
         prompt,
-        _ASPECT_WIRE[aspect],
+        _aspect_wire_code(aspect),
         None,
         None,
         None,

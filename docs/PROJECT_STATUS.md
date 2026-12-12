@@ -28,7 +28,7 @@ Full ledger: [LIVE_VERIFICATION_v0.117.0](LIVE_VERIFICATION_v0.117.0.md).
 
 **Added.**
 - **Nano Banana 3 (`nano3`, #1922)** for text-to-image and image-to-image, with its catalog family mapped for retirement dates.
-- **More image references by id over direct HTTP (#933, #1906, #1922).** An image UUID from the same or another project goes direct with the default `nano2` (one reference, or 2 to 4 captioned ones at 9:16, count 1), and with `nano2-lite`, `nano-pro` or `nano3` at 9:16, count 1; an unknown id exits 32.
+- **More image references by id over direct HTTP (#933, #1906, #1922).** An image UUID from the same or another project can go direct with the default `nano2` at one of the five classic measured aspects (one reference, or 2 to 4 captioned ones at 9:16, count 1), and with `nano2-lite`, `nano-pro` or `nano3` at 9:16, count 1; dropdown aspects require the UI and UUIDs that cannot use it exit 36; an unknown id exits 32.
 - **`gflow auth accept-upload-terms` (#1496)** records Flow's one-time video upload terms in a profile, from a terminal only; an upload stopped by that confirmation exits 46.
 - **`gflow voice tts` and `gflow_voice_tts`** synthesise speech with no Flow credits; `gflow audio narrate` is deprecated.
 - **`character create --face-prompt` on flow.google.com**, with `--format-prompt` and `--locale` (#1587, #1908).

@@ -714,11 +714,6 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
         return "Agent instructions"
     if request.model not in IMAGE_MODEL_MENU_MATCHERS:
         return f"the {request.model.value} model"
-    if request.aspect not in IMAGE_ASPECT_LIGATURE_MEASURED:
-        # Every aspect gflow knows is measured today (#864). Kept so a new aspect
-        # added to the enum is refused as unported (exit 36), never left to miss its
-        # radio and report frontend drift (exit 23) about a frontend behaving fine.
-        return f"the {request.aspect.value} aspect ratio"
     return None
 
 

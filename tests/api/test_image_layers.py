@@ -1124,3 +1124,17 @@ async def test_an_unwritable_out_dir_fails_before_the_billed_call(
     with pytest.raises(OSError):
         await host.generate_svg_layers("poster", project_id="p", out_dir=blocked / "svg")
     assert _in_page_calls == []
+
+
+@pytest.mark.asyncio
+async def test_generate_svg_layers_refuses_unmeasured_aspect_pre_submit(
+    tmp_path: Path, _in_page_calls: list[dict[str, Any]]
+) -> None:
+    host = _LayerSurfaceHost()
+    with pytest.raises(ConfigurationError, match="4:5") as caught:
+        await host.generate_svg_layers(
+            "poster", project_id="p", aspect=Aspect.PORTRAIT_FOUR_FIVE, out_dir=tmp_path
+        )
+    assert caught.value.charged == "no"
+    assert caught.value.retryable is False
+    assert _in_page_calls == []

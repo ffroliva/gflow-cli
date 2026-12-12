@@ -1,7 +1,7 @@
 [project]
 name = "gflow-cli"
 version = "0.117.0"
-description = "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
+description = "gflow (gflow-cli) — MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
@@ -10,6 +10,7 @@ authors = [{ name = "Flavio Oliva", email = "ffroliva@gmail.com" }]
 # above verbatim. Both previously described only image-to-video and never
 # mentioned MCP, which is half of what this package is.
 keywords = [
+    "gflow",
     "google-flow",
     "flow",
     "veo",

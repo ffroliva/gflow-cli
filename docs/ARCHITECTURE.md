@@ -205,7 +205,7 @@ src/gflow_cli/
 
 **Value objects** (frozen dataclasses)
 
-- `AspectRatio` (`9:16` | `16:9` | `1:1` | `4:3` | `3:4`) — validated at construction.
+- `AspectRatio` (`9:16` | `16:9` | `1:1` | `4:3` | `3:4` | `8:1` | `4:1` | `21:9` | `3:2` | `5:4` | `1:8` | `1:4` | `2:3` | `4:5`) — validated at construction.
 - `Prompt`, `MotionPrompt` — non-empty, length-bounded strings.
 - `OutputCount` — integer 1–4.
 - `JobId`, `AssetId`, `ProjectId` — `NewType` over `str` (UUID4 format).

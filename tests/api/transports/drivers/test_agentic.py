@@ -279,6 +279,27 @@ async def test_submit_images_threads_aspect_prompt_label(
     assert driver.await_images.await_args.kwargs["aspect"] == expected_label
 
 
+@pytest.mark.asyncio
+async def test_agentic_driver_refuses_dropdown_only_image_aspect_pre_submit() -> None:
+    from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError
+
+    driver = AgenticFlowUiDriver()
+    driver.send_prompt = AsyncMock()  # type: ignore[method-assign]
+    req = _make_image_request(count=1, aspect=Aspect.PORTRAIT_FOUR_FIVE)
+    page = MagicMock()
+
+    with pytest.raises(ConfigurationError, match="4:5") as ei:
+        await driver.configure_image_settings(page, req)
+    assert EXIT_CODE_MAP[type(ei.value)] == 11
+    assert ei.value.charged == "no"
+    assert ei.value.retryable is False
+
+    with pytest.raises(ConfigurationError, match="4:5") as ei2:
+        await driver.submit_images(page, req, expected_count=1)
+    assert ei2.value.charged == "no"
+    driver.send_prompt.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # _enforce_image_count_via_settings_panel — issue #313 fallback (reworked)
 # ---------------------------------------------------------------------------

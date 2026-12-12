@@ -703,8 +703,10 @@ async def run_images(
         )
 
     # $0 and before the page only when NEITHER composer takes it: the agent-only one has
-    # its own limits (#799) — its Agent-settings pane offers 3:4, the classic pane does not.
-    needs_classic = agent.unported_image(request) is not None
+    # its own limits (#799) and only exposes the 5 legacy image aspect radios (#1967).
+    needs_classic = (
+        agent.unported_image(request) is not None or request.aspect not in IMAGE_ASPECT_LIGATURE
+    )
     if unported is not None and needs_classic:
         raise refuse()
     pid = project_id or extract_project_id(page.url)

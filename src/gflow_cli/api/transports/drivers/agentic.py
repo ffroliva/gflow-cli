@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
+from gflow_cli.api.transports._common import unsupported_image_aspect_error
 from gflow_cli.errors import (
     ContentPolicyError,
     FlowAgentUiError,
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
     from playwright.async_api import Page
 
     from gflow_cli.api.dto import GeneratedImage
-    from gflow_cli.api.image import AgentInstruction, GenerateImageRequest
+    from gflow_cli.api.image import AgentInstruction, Aspect, GenerateImageRequest
     from gflow_cli.api.video import GenerateVideoRequest
 
 log = structlog.get_logger(__name__)
@@ -186,6 +187,14 @@ _ASPECT_PROMPT_LABEL: dict[str, str] = {
     "IMAGE_ASPECT_RATIO_LANDSCAPE_FOUR_THREE": "4:3",
     "IMAGE_ASPECT_RATIO_PORTRAIT_THREE_FOUR": "3:4",
 }
+
+
+def _require_agentic_aspect(aspect: Aspect) -> str:
+    label = _ASPECT_PROMPT_LABEL.get(str(aspect))
+    if label is None:
+        raise unsupported_image_aspect_error(aspect, surface="the labs.google agentic composer")
+    return label
+
 
 # Content-policy text signals (case-insensitive substring match).
 # CONSERVATIVE: only raise on an *explicit* textual block; let the poll
@@ -342,10 +351,11 @@ class AgenticFlowUiDriver:
         #313 (a stale sticky default there can override the natural-language
         directive). See ``_enforce_image_count_via_settings_panel``.
         """
+        aspect = _require_agentic_aspect(request.aspect)
         log.debug(
             "agentic_driver.configure_image_settings",
             count=request.count,
-            aspect=_ASPECT_PROMPT_LABEL.get(str(request.aspect)),
+            aspect=aspect,
             model=str(request.model),
             prompt_idx=prompt_idx,
         )
@@ -709,7 +719,7 @@ class AgenticFlowUiDriver:
         :meth:`await_images` — threading the request's model / aspect straight
         into the built ``GeneratedImage`` DTOs.
         """
-        aspect = _ASPECT_PROMPT_LABEL.get(str(request.aspect))
+        aspect = _require_agentic_aspect(request.aspect)
         await self.send_prompt(
             page, request.prompt, out_dir=out_dir, count=request.count, aspect=aspect
         )

@@ -114,6 +114,19 @@ def test_catalog_video_aspects_are_all_gen_command_accepted() -> None:
     )
 
 
+def test_catalog_image_aspects_match_cli_choices_with_all_14_ratios() -> None:
+    from gflow_cli.image_batch import ALLOWED_ASPECT_RATIOS
+    from gflow_cli.mcp.tools import gflow_list_models
+
+    catalog = build_catalog()
+    ratios = [a["ratio"] for a in catalog["image"]["aspects"]]
+    assert ratios == list(ALLOWED_ASPECT_RATIOS)
+    assert len(ratios) == 14
+    assert {"4:5", "5:4", "21:9", "3:2", "2:3", "8:1", "1:8", "4:1", "1:4"} <= set(ratios)
+    mcp_ratios = [a["ratio"] for a in asyncio.run(gflow_list_models())["image"]["aspects"]]
+    assert mcp_ratios == ratios
+
+
 def test_image_models_carry_flow_product_label() -> None:
     """#1038: the catalog names each image model the way Flow's menu does."""
     by_img = {m["name"]: m for m in build_catalog()["image"]["models"]}

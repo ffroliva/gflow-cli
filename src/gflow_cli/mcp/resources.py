@@ -96,7 +96,8 @@ Generate images using Google Flow's image models.
 - **Models:** nano2 (Nano Banana 2.1, fastest; `nano2.1` also accepted), nano2-lite
   (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4
   (Imagen 4, no longer in Flow's menu)
-- **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4
+- **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4, plus Flow's 9 aspect-dropdown ratios
+  (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed on `flow.google.com`)
 - **Count:** 1-4 images per call
 
 ### gflow_decompose_image_layers

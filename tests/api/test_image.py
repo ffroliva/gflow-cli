@@ -88,6 +88,35 @@ class TestImageAspect:
         assert Aspect.from_cli("3:4") is Aspect.PORTRAIT_THREE_FOUR
         assert Aspect.PORTRAIT_THREE_FOUR.value == "IMAGE_ASPECT_RATIO_PORTRAIT_THREE_FOUR"
 
+    @pytest.mark.parametrize(
+        ("cli", "expected", "wire"),
+        [
+            ("8:1", Aspect.LANDSCAPE_EIGHT_ONE, "IMAGE_ASPECT_RATIO_LANDSCAPE_EIGHT_ONE"),
+            ("4:1", Aspect.LANDSCAPE_FOUR_ONE, "IMAGE_ASPECT_RATIO_LANDSCAPE_FOUR_ONE"),
+            (
+                "21:9",
+                Aspect.LANDSCAPE_TWENTY_ONE_NINE,
+                "IMAGE_ASPECT_RATIO_LANDSCAPE_TWENTY_ONE_NINE",
+            ),
+            ("3:2", Aspect.LANDSCAPE_THREE_TWO, "IMAGE_ASPECT_RATIO_LANDSCAPE_THREE_TWO"),
+            ("5:4", Aspect.LANDSCAPE_FIVE_FOUR, "IMAGE_ASPECT_RATIO_LANDSCAPE_FIVE_FOUR"),
+            ("1:8", Aspect.PORTRAIT_ONE_EIGHT, "IMAGE_ASPECT_RATIO_PORTRAIT_ONE_EIGHT"),
+            ("1:4", Aspect.PORTRAIT_ONE_FOUR, "IMAGE_ASPECT_RATIO_PORTRAIT_ONE_FOUR"),
+            ("2:3", Aspect.PORTRAIT_TWO_THREE, "IMAGE_ASPECT_RATIO_PORTRAIT_TWO_THREE"),
+            ("4:5", Aspect.PORTRAIT_FOUR_FIVE, "IMAGE_ASPECT_RATIO_PORTRAIT_FOUR_FIVE"),
+        ],
+    )
+    def test_additional_dropdown_aspects_round_trip(
+        self, cli: str, expected: Aspect, wire: str
+    ) -> None:
+        from gflow_cli.api.image import ASPECT_TO_CLI, aspect_choices
+
+        assert Aspect.from_cli(cli) is expected
+        assert expected.value == wire
+        assert ASPECT_TO_CLI[expected] == cli
+        assert aspect_choices()[cli] == wire
+        assert len(aspect_choices()) == 14
+
     def test_default_when_none(self) -> None:
         assert Aspect.from_cli(None) is Aspect.PORTRAIT
 

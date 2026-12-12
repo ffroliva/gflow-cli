@@ -175,6 +175,27 @@ def test_a_running_record_listed_first_does_not_lend_its_ids_to_a_finished_one()
     assert [(i.media_name, i.workflow_id) for i in images] == [(MEDIA, WORKFLOW)]
 
 
+def test_flat_records_in_a_status_head_keep_their_own_ids_and_dimensions() -> None:
+    flat1 = [WORKFLOW, PROJECT, MEDIA, None, ASB + "1", [1024, 1024]]
+    flat2 = [OTHER, PROJECT, SECOND, None, ASB + "2", [768, 768]]
+
+    images = status_reply_images(_frame("iFxMud", [[flat1, flat2], 874]), _request(count=2))
+
+    assert [(i.workflow_id, i.media_name, i.fife_url, i.dimensions) for i in images] == [
+        (WORKFLOW, MEDIA, ASB + "1=s0", (1024, 1024)),
+        (OTHER, SECOND, ASB + "2=s0", (768, 768)),
+    ]
+
+
+def test_flat_running_record_does_not_lend_its_ids_to_a_finished_record() -> None:
+    flat1 = [OTHER, PROJECT, SECOND, None, None, [1024, 1024]]
+    flat2 = [WORKFLOW, PROJECT, MEDIA, None, ASB + "2", [768, 768]]
+
+    images = status_reply_images(_frame("iFxMud", [[flat1, flat2], 874]), _request(count=2))
+
+    assert [(i.workflow_id, i.media_name) for i in images] == [(WORKFLOW, MEDIA)]
+
+
 def test_a_url_without_its_ids_is_not_an_image_and_its_token_is_never_an_id() -> None:
     """The /asb/ token is the capability to fetch the image: it must not become an id."""
     assert status_reply_images(_frame("iFxMud", [[ASB, [1024, 1024]]]), _request()) == []
@@ -297,3 +318,51 @@ async def test_an_unreadable_status_submit_body_does_not_report_its_references_m
     )
 
     assert images[0].media_name == MEDIA
+
+
+def test_a_multi_url_record_keeps_its_dimensions_without_spurious_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real iFxMud record carries three /asb/ URLs and puts [w, h] after the second."""
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        _mc_submit_observe.log, "warning", lambda event, **kw: warnings.append(str(event))
+    )
+    body = [
+        [
+            [
+                WORKFLOW,
+                PROJECT,
+                MEDIA,
+                None,
+                None,
+                [[1797042350, 25233000], None, [3], 1, ASB + "1", None, None, 1956007],
+                [
+                    [None, 1463075925, "a blue cup", ASB + "2", 2, None, "image/jpeg"],
+                    None,
+                    [1530, 2720],
+                    None,
+                    None,
+                    [ASB + "3"],
+                ],
+            ]
+        ],
+        874,
+    ]
+
+    images = status_reply_images(_frame("iFxMud", body), _request())
+
+    assert len(images) == 1
+    assert (images[0].media_name, images[0].workflow_id) == (MEDIA, WORKFLOW)
+    assert images[0].fife_url == ASB + "1=s0"
+    assert images[0].dimensions == (1530, 2720)
+    assert "migrated.image_status_url_without_ids" not in warnings
+
+
+def test_a_record_without_a_size_does_not_take_an_idless_neighbors_size() -> None:
+    """An ID-less neighboring record's dimensions must not be attributed to the previous record."""
+    body = [[[[WORKFLOW, PROJECT, MEDIA], 3, [[ASB + "1"]]], [3, [[ASB + "2", [768, 768]]]]]]
+
+    images = status_reply_images(_frame("iFxMud", body), _request(count=2))
+
+    assert [(i.fife_url, i.dimensions) for i in images] == [(ASB + "1=s0", (0, 0))]
