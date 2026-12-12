@@ -185,6 +185,62 @@ async def test_migrated_upscale_unusual_activity_raises_waf_rejection(
     assert (err.charged, err.next_action) == (charged, next_action)
 
 
+# Flow's refusal of the download menu's 2K request, as recorded on 2026-12-12 (#559): the click
+# sends ``LcEY2c``, not ``SPrCad``.
+_LCEY2C_REFUSAL = ")]}'\n\n192\n" + json.dumps(
+    [
+        [
+            "wrb.fr",
+            "LcEY2c",
+            None,
+            None,
+            None,
+            [
+                7,
+                None,
+                [
+                    [
+                        "type.googleapis.com/google.rpc.ErrorInfo",
+                        ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"],
+                    ]
+                ],
+            ],
+            "generic",
+        ]
+    ]
+)
+
+
+def _lcey2c_item(body: str) -> tuple[FakeItem, list]:
+    holder: list = []
+
+    async def reply() -> None:
+        await emit_response(holder[0], body, rpcid="LcEY2c")
+
+    return FakeItem("2K", on_click=reply), holder
+
+
+async def test_migrated_upscale_refused_lcey2c_raises_waf_rejection() -> None:
+    item, holder = _lcey2c_item(_LCEY2C_REFUSAL)
+    page = fake_page([item])
+    holder.append(page)
+
+    with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
+        await _run(page, timeout_s=1.0)
+    assert exc_info.value.route == "batchexecute:LcEY2c"
+
+
+async def test_migrated_upscale_lcey2c_record_leaves_the_image_to_the_blob() -> None:
+    """A successful ``LcEY2c`` reply is a media record, not the image."""
+    record = json.dumps([["342fc037", "9936110a"]])
+    body = ")]}'\n\n99\n" + json.dumps([["wrb.fr", "LcEY2c", record]])
+    item, holder = _lcey2c_item(body)
+    page = fake_page([item], captured_b64=_PNG_B64)
+    holder.append(page)
+
+    assert await _run(page) == _PNG_BYTES
+
+
 async def test_migrated_upscale_non_image_payload_raises_wireformat() -> None:
     """A JPEG needs FF D8 FF, not just FF D8."""
     bogus = base64.b64encode(b"\xff\xd8\x00not-a-jpeg").decode("ascii")
