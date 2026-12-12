@@ -78,20 +78,32 @@ lite), a separately installed Chromium that agents drive beside its user's signe
 sessions, does that loop without writing a driver first. Run `ego-browser skill` and follow
 the guide for the installed version.
 
-1. **Act.** Perform one UI operation, by script or by hand (`task.handOff()`).
-2. **Capture** what it sent, over CDP:
+1. **Start capture** over CDP before the operation, or its requests are never recorded.
+2. **Act.** Perform one UI operation, by script or by hand (`task.handOff()`).
+3. **Read** the request, and its reply once loading has finished:
 
    ```js
    await page.cdp("Network.enable", {});
-   await page.events();                 // drop what is already queued
+   await page.events();                  // drop what is already queued
    // ... one operation ...
-   const events = await page.events();  // Network.requestWillBeSent: url and postData
-   const body = await page.cdp("Network.getResponseBody", { requestId });
+   const events = [];
+   let sent, done;
+   for (let i = 0; i < 60 && !done; i++) {
+     await page.waitForTimeout(500);
+     events.push(...(await page.events()));   // each event is returned once
+     sent ??= events.find((e) => e.method === "Network.requestWillBeSent" &&
+       e.params.request.url.includes("rpcids=Zzl0ze"));   // the call being mapped
+     done = sent && events.find((e) => e.params.requestId === sent.params.requestId &&
+       /loading(Finished|Failed)/.test(e.method));
+   }
+   const reply = done && (await page.cdp("Network.getResponseBody",
+     { requestId: sent.params.requestId }));
+   // sent.params.request.postData is the payload, reply.body the answer.
    ```
 
-3. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
+4. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
    the reply. Vary one input at a time to learn which field carries it.
-4. **Confirm.** Send the same call from gflow on a gflow profile (rung 2). That is the step
+5. **Confirm.** Send the same call from gflow on a gflow profile (rung 2). That is the step
    that shows it works headless, on the account and in the driver gflow uses.
 
 Measured on flow.google.com (2026-12-12, guide v2.2.1): opening the home page sent 12
@@ -101,7 +113,9 @@ including `Zzl0ze` and `HTrJv`. One reply could not be read.
 Limits:
 
 - `events()` returns each event once: store the list before the script ends.
-- There is no HAR export. Write the events and bodies to `scripts/dev/_spike_out/`.
+- There is no HAR export. Write the events and bodies to `scripts/dev/_spike_out/` under the
+  repository root, by absolute path: the script does not run in the shell's directory, and
+  `.gitignore` covers only the root folder, so a nested one can be committed.
 - Treat an unreadable reply (`No data found for resource`) as unknown, not as empty.
 - `page.click` refuses a selector that matches several elements: use a snapshot ref.
 - `page.fetch()` runs `window.fetch()` in the page; replaying a Flow call with it is untried.
