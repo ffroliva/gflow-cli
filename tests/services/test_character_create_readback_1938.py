@@ -1,0 +1,225 @@
+"""Tests for #1938 character read-back repair and incomplete-slot warnings."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from gflow_cli.api.character import Character, CharacterCreateResult, CharacterImageRequest
+from gflow_cli.api.transports.migrated_character import CreatedCharacter
+from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.data.repository import DataRepository
+from gflow_cli.data.store import DataStore
+from gflow_cli.mcp import character_tools
+from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.services.character_create import (
+    character_create,
+    character_create_from_files,
+    character_create_from_prompts,
+)
+
+_PROJECT = "proj-1938"
+_ENTITY = "ent-1938"
+
+
+def _recorder(tmp_path: Path) -> tuple[DataStore, OperationRecorder]:
+    store = DataStore.open(tmp_path / "gflow.db")
+    recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+    return store, recorder
+
+
+@pytest.mark.asyncio
+async def test_character_create_emits_download_failed_warning(
+    tmp_path: Path,
+) -> None:
+    """If a generated slot cannot be downloaded locally, record a warning (#1938)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        client = MagicMock()
+        client.create_entity = AsyncMock(return_value=_ENTITY)
+        client.generate_character_image = AsyncMock(
+            return_value=("wf-face-1", "media-face-1", None)
+        )
+        client.commit_workflow = AsyncMock(return_value=None)
+        client.patch_entity = AsyncMock(return_value=None)
+
+        result = await character_create(
+            client,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            face=CharacterImageRequest(prompt="close-up portrait"),
+        )
+
+        assert result.primary_media_ids == ("media-face-1",)
+        assert result.image_paths == (None,)
+        assert len(result.warnings) == 1
+        assert result.warnings[0]["type"] == "character_image_download_failed"
+        assert result.warnings[0]["media_id"] == "media-face-1"
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_character_create_from_files_repairs_empty_media_ids_and_persists(
+    tmp_path: Path,
+) -> None:
+    """Empty editor media_ids are repaired from thumbnail + workflow read-back (#1938)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        portrait = tmp_path / "face.png"
+        body = tmp_path / "body.png"
+        portrait.write_bytes(b"png-face")
+        body.write_bytes(b"png-body")
+
+        client = MagicMock()
+        client.create_character_from_files = AsyncMock(
+            return_value=CreatedCharacter(
+                entity_id=_ENTITY,
+                workflow_ids=("wf-0", "wf-1"),
+                media_ids=(),
+            )
+        )
+        client.get_character = AsyncMock(
+            return_value=Character(
+                entity_id=_ENTITY,
+                display_name="Aria",
+                project_id=_PROJECT,
+                workflow_ids=("wf-0", "wf-1"),
+                voice=None,
+                personality=None,
+                thumbnail_media_id="media-0",
+            )
+        )
+        client._workflow_primary_media_id = AsyncMock(return_value="media-1")  # noqa: SLF001
+
+        result = await character_create_from_files(
+            client,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            portrait=portrait,
+            body=body,
+        )
+
+        assert result.primary_media_ids == ("media-0", "media-1")
+        assert result.warnings == ()
+
+        (raw_meta,) = store.conn.execute(
+            "SELECT metadata_json FROM operations WHERE mode = 'character'"
+        ).fetchone()
+        meta = json.loads(raw_meta)
+        assert meta["primary_media_ids"] == ["media-0", "media-1"]
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_character_create_from_prompts_warns_when_slot_media_remains_unread(
+    tmp_path: Path,
+) -> None:
+    """Unread editor slot media emits a warning instead of silent success (#1938)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        client = MagicMock()
+        client.create_character_from_prompts = AsyncMock(
+            return_value=CreatedCharacter(
+                entity_id=_ENTITY,
+                workflow_ids=("wf-0",),
+                media_ids=(),
+            )
+        )
+        client.get_character = AsyncMock(
+            return_value=Character(
+                entity_id=_ENTITY,
+                display_name="Aria",
+                project_id=_PROJECT,
+                workflow_ids=("wf-0",),
+                voice=None,
+                personality=None,
+                thumbnail_media_id=None,
+            )
+        )
+        client._workflow_primary_media_id = AsyncMock(return_value=None)  # noqa: SLF001
+
+        result = await character_create_from_prompts(
+            client,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            face_prompt="studio portrait",
+        )
+
+        assert result.primary_media_ids == ("",)
+        assert result.image_paths == ()
+        assert len(result.warnings) == 1
+        assert result.warnings[0]["type"] == "character_media_unread"
+        assert result.warnings[0]["workflow_id"] == "wf-0"
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_mcp_character_create_exposes_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """gflow_character_create MCP payload includes non-empty warnings (#1938)."""
+
+    async def always_allow() -> bool:
+        return True
+
+    monkeypatch.setattr(mcp_tools._rate_limiter, "acquire", always_allow)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(mcp_tools, "_resolve_and_validate_profile", lambda _p: "default")
+
+    def _client_ctx() -> Any:
+        ctx = AsyncMock()
+        ctx.__aenter__.return_value = AsyncMock()
+        ctx.__aexit__.return_value = False
+        return ctx
+
+    warn = {
+        "type": "character_image_download_failed",
+        "slot": "face",
+        "media_id": "media-0",
+        "message": "download failed",
+    }
+    service = AsyncMock(
+        return_value=CharacterCreateResult(
+            entity_id=_ENTITY,
+            project_id=_PROJECT,
+            workflow_ids=("wf-0",),
+            primary_media_ids=("media-0",),
+            name="Aria",
+            voice=None,
+            image_paths=(),
+            generated_new=False,
+            warnings=(warn,),
+        )
+    )
+
+    portrait = tmp_path / "face.png"
+    portrait.write_bytes(b"png")
+
+    with (
+        patch.object(character_tools, "FlowApiClient", return_value=_client_ctx()),
+        patch.object(character_tools, "character_create_from_files", service),
+        patch.object(character_tools.OperationRecorder, "open", return_value=MagicMock()),
+    ):
+        payload = await character_tools.gflow_character_create(
+            project=_PROJECT,
+            name="Aria",
+            image=str(portrait),
+        )
+
+    assert payload["warnings"] == [warn]

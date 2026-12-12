@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Retry character entity read-back and slot downloads after creation on `flow.google.com`
+  ([#1938](https://github.com/ffroliva/gflow-cli/issues/1938)).**
+  `_character_slot_from_entity` now polls `get_character` within a 15 s settle window before
+  giving up on a missing slot; `_download_character_slot_image` retries a transient `Zzl0ze`
+  download error once with a freshly read URL; `character_create_from_files` and
+  `character_create_from_prompts` repair missing slot media IDs via the entity thumbnail /
+  `Zzl0ze` listing; and both CLI and MCP `gflow_character_create` report unresolved media IDs
+  (`character_media_unread`) or failed local downloads (`character_image_download_failed`) under
+  `warnings`.
+
 ## [0.117.0] — 2026-12-10
 
 ### Added

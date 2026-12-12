@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import inspect
 from typing import TYPE_CHECKING, cast
 
 import structlog
@@ -39,6 +40,7 @@ from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from gflow_cli.api.client import FlowApiClient
@@ -56,8 +58,10 @@ async def _commit_slot(
     workflow_id: str,
     media_id: str,
     warnings: list[dict[str, str]],
+    local_path: str | Path | None = None,
+    check_download: bool = False,
 ) -> None:
-    """Commit a slot's media id, or report it unread (#1811).
+    """Commit a slot's media id, or report it unread / download-missing (#1811, #1938).
 
     An empty id is never PATCHed: it would clear the ``primaryMediaId`` Flow
     already gave the workflow. The workflow stays bound to the character; only
@@ -65,12 +69,27 @@ async def _commit_slot(
     """
     if media_id:
         await client.commit_workflow(workflow_id, project_id=project_id, primary_media_id=media_id)  # type: ignore[attr-defined]
+        if check_download and local_path is None:
+            log.warning("character_create.image_download_failed", slot=slot, media_id=media_id)
+            warnings.append(_image_download_failed(slot, media_id))
         return
     log.warning("character_create.media_id_unread", slot=slot, workflow_id=workflow_id)
     warnings.append(_media_unread(slot, workflow_id))
 
 
 _SLOTS = ("face", "body")
+
+
+def _image_download_failed(slot: str, media_id: str) -> dict[str, str]:
+    return {
+        "type": "character_image_download_failed",
+        "slot": slot,
+        "media_id": media_id,
+        "message": (
+            f"the {slot} image ({media_id}) was bound to the character in Flow, but "
+            f"downloading it locally failed; recover it with `gflow download {media_id}`."
+        ),
+    }
 
 
 def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
@@ -296,6 +315,8 @@ async def character_create(
                 workflow_id=wf0,
                 media_id=m0,
                 warnings=warnings,
+                local_path=p0,
+                check_download=True,
             )
             workflow_ids.append(wf0)
             media_ids.append(m0)
@@ -352,6 +373,8 @@ async def character_create(
                     workflow_id=wf1,
                     media_id=m1,
                     warnings=warnings,
+                    local_path=p1,
+                    check_download=True,
                 )
                 workflow_ids.append(wf1)
                 media_ids.append(m1)
@@ -446,6 +469,87 @@ async def character_create(
     )
 
 
+async def _read_editor_thumbnail(
+    client: FlowApiClient,
+    project_id: str,
+    entity_id: str,
+) -> str | None:
+    try:
+        char = await client.get_character(project_id, entity_id=entity_id)  # type: ignore[attr-defined]
+        raw_thumb = getattr(char, "thumbnail_media_id", None)
+        if isinstance(raw_thumb, str) and raw_thumb:
+            return raw_thumb
+    except Exception:  # noqa: BLE001 - best-effort repair never drops the created character
+        log.warning(
+            "character_create.editor_entity_repair_failed",
+            entity_id=entity_id,
+            exc_info=True,
+        )
+    return None
+
+
+async def _read_editor_slot_media(
+    client: FlowApiClient,
+    project_id: str,
+    entity_id: str,
+    wf_id: str,
+) -> str | None:
+    reader = cast(
+        "Callable[..., object] | None",
+        getattr(client, "_workflow_primary_media_id", None),
+    )
+    if not callable(reader):
+        return None
+    try:
+        maybe = reader(project_id, wf_id, wait=True)
+        found: object = await maybe if inspect.isawaitable(maybe) else maybe
+        if isinstance(found, str) and found:
+            return found
+    except Exception:  # noqa: BLE001 - best-effort repair never drops the created entity
+        log.warning(
+            "character_create.editor_workflow_repair_failed",
+            entity_id=entity_id,
+            workflow_id=wf_id,
+            exc_info=True,
+        )
+    return None
+
+
+async def _repair_editor_media_ids(
+    client: FlowApiClient,
+    project_id: str,
+    created: CreatedCharacter,
+) -> tuple[tuple[str, ...], list[dict[str, str]]]:
+    """Fill missing slot media ids from the entity thumbnail / ``Zzl0ze`` listing (#1938)."""
+    wfs = created.workflow_ids
+    if len(created.media_ids) == len(wfs) and all(created.media_ids):
+        return created.media_ids, []
+
+    repaired = [created.media_ids[i] if i < len(created.media_ids) else "" for i in range(len(wfs))]
+    warnings: list[dict[str, str]] = []
+    if not any(not mid for mid in repaired):
+        return tuple(repaired), warnings
+
+    thumb = (
+        await _read_editor_thumbnail(client, project_id, created.entity_id)
+        if not repaired[0]
+        else None
+    )
+    for idx, wf_id in enumerate(wfs):
+        if repaired[idx]:
+            continue
+        if idx == 0 and thumb:
+            repaired[idx] = thumb
+            continue
+        if found := await _read_editor_slot_media(client, project_id, created.entity_id, wf_id):
+            repaired[idx] = found
+            continue
+        slot = _SLOTS[idx] if idx < len(_SLOTS) else f"slot_{idx}"
+        log.warning("character_create.media_id_unread", slot=slot, workflow_id=wf_id)
+        warnings.append(_media_unread(slot, wf_id))
+    return tuple(repaired), warnings
+
+
 async def character_create_from_files(
     client: FlowApiClient,
     recorder: OperationRecorder,
@@ -476,6 +580,7 @@ async def character_create_from_files(
         voice=voice,
         personality=personality,
     )
+    media_ids, warnings = await _repair_editor_media_ids(client, project_id, created)
     return _record_editor_create(
         recorder,
         created,
@@ -486,6 +591,8 @@ async def character_create_from_files(
         name=name,
         voice=voice,
         personality=personality,
+        media_ids=media_ids,
+        warnings=warnings,
     )
 
 
@@ -522,6 +629,7 @@ async def character_create_from_prompts(
         format_prompt=format_prompt,
         locale=locale,
     )
+    media_ids, warnings = await _repair_editor_media_ids(client, project_id, created)
     return _record_editor_create(
         recorder,
         created,
@@ -532,6 +640,8 @@ async def character_create_from_prompts(
         name=name,
         voice=voice,
         personality=personality,
+        media_ids=media_ids,
+        warnings=warnings,
     )
 
 
@@ -546,8 +656,12 @@ def _record_editor_create(
     name: str,
     voice: str | None,
     personality: str | None,
+    media_ids: tuple[str, ...] | None = None,
+    warnings: list[dict[str, str]] | None = None,
 ) -> CharacterCreateResult:
     """Record a character the editor already created, in one STARTED-then-COMPLETED pair."""
+    resolved_media_ids = created.media_ids if media_ids is None else media_ids
+    resolved_warnings = tuple(warnings or ())
     row_id: str | None = None
     try:
         row_id = recorder.record_character_started(
@@ -561,7 +675,7 @@ def _record_editor_create(
         recorder.record_character_completed(
             row_id=row_id,
             workflow_ids=list(created.workflow_ids),
-            primary_media_ids=list(created.media_ids),
+            primary_media_ids=list(resolved_media_ids),
             voice=voice,
             personality=personality,
         )
@@ -589,8 +703,9 @@ def _record_editor_create(
         entity_id=created.entity_id,
         project_id=project_id,
         workflow_ids=created.workflow_ids,
-        primary_media_ids=created.media_ids,
+        primary_media_ids=resolved_media_ids,
         name=name,
         voice=voice,
         image_paths=(),
+        warnings=resolved_warnings,
     )
