@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,7 @@ async def test_character_create_emits_download_failed_warning(
         assert len(result.warnings) == 1
         assert result.warnings[0]["type"] == "character_image_download_failed"
         assert result.warnings[0]["media_id"] == "media-face-1"
+        assert "gflow download" not in result.warnings[0]["message"]
     finally:
         store.close()
 
@@ -97,7 +99,7 @@ async def test_character_create_from_files_repairs_empty_media_ids_and_persists(
                 thumbnail_media_id="media-0",
             )
         )
-        client._workflow_primary_media_id = AsyncMock(return_value="media-1")  # noqa: SLF001
+        client.workflow_primary_media_id = AsyncMock(return_value="media-1")
 
         result = await character_create_from_files(
             client,
@@ -148,7 +150,7 @@ async def test_character_create_from_prompts_warns_when_slot_media_remains_unrea
                 thumbnail_media_id=None,
             )
         )
-        client._workflow_primary_media_id = AsyncMock(return_value=None)  # noqa: SLF001
+        client.workflow_primary_media_id = AsyncMock(return_value=None)
 
         result = await character_create_from_prompts(
             client,
@@ -223,3 +225,103 @@ async def test_mcp_character_create_exposes_warnings(
         )
 
     assert payload["warnings"] == [warn]
+
+
+@pytest.mark.asyncio
+async def test_editor_create_persists_entity_before_repair_cancellation(
+    tmp_path: Path,
+) -> None:
+    """Cancellation during post-create repair must not drop the cataloged entity (#1938)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        portrait = tmp_path / "face.png"
+        portrait.write_bytes(b"png")
+
+        client = MagicMock()
+        client.create_character_from_files = AsyncMock(
+            return_value=CreatedCharacter(
+                entity_id=_ENTITY,
+                workflow_ids=("wf-0",),
+                media_ids=(),
+            )
+        )
+        client.get_character = AsyncMock(side_effect=asyncio.CancelledError())
+
+        with pytest.raises(asyncio.CancelledError):
+            await character_create_from_files(
+                client,
+                recorder,
+                profile_name="default",
+                profile_dir=tmp_path,
+                project_id=_PROJECT,
+                name="Aria",
+                portrait=portrait,
+            )
+
+        row = store.conn.execute(
+            "SELECT status, flow_operation_id FROM operations WHERE mode = 'character'"
+        ).fetchone()
+        assert row is not None
+        assert row["status"] == "succeeded"
+        assert row["flow_operation_id"] == _ENTITY
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_saga_resume_preserves_face_download_failed_warning(
+    tmp_path: Path,
+) -> None:
+    """If face binds cleanly, its download fails, and body crashes, resume still warns (#1938)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        client1 = MagicMock()
+        client1.create_entity = AsyncMock(return_value=_ENTITY)
+        client1.generate_character_image = AsyncMock(
+            side_effect=[
+                ("wf-face", "media-face", None),
+                RuntimeError("transient body crash"),
+            ]
+        )
+        client1.commit_workflow = AsyncMock(return_value=None)
+
+        with pytest.raises(RuntimeError, match="transient body crash"):
+            await character_create(
+                client1,
+                recorder,
+                profile_name="default",
+                profile_dir=tmp_path,
+                project_id=_PROJECT,
+                name="Aria",
+                face=CharacterImageRequest(prompt="face"),
+                body=CharacterImageRequest(prompt="body"),
+            )
+
+        body_path = tmp_path / "body.png"
+        body_path.write_bytes(b"png")
+        client2 = MagicMock()
+        client2.generate_character_image = AsyncMock(
+            return_value=("wf-body", "media-body", body_path)
+        )
+        client2.commit_workflow = AsyncMock(return_value=None)
+        client2.patch_entity = AsyncMock(return_value=None)
+
+        resumed = await character_create(
+            client2,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            face=CharacterImageRequest(prompt="face"),
+            body=CharacterImageRequest(prompt="body"),
+        )
+
+        assert resumed.workflow_ids == ("wf-face", "wf-body")
+        assert resumed.primary_media_ids == ("media-face", "media-body")
+        assert len(resumed.warnings) == 1
+        assert resumed.warnings[0]["type"] == "character_image_download_failed"
+        assert resumed.warnings[0]["slot"] == "face"
+        assert resumed.warnings[0]["media_id"] == "media-face"
+    finally:
+        store.close()

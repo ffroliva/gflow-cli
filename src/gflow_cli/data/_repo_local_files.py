@@ -290,11 +290,13 @@ class LocalFilesRepo(RepositoryBase):
                 meta = {}
         workflow_ids: list[str] = list(meta.get("workflow_ids") or [])  # type: ignore[arg-type]
         primary_media_ids: list[str] = list(meta.get("primary_media_ids") or [])  # type: ignore[arg-type]
+        failed_slots: list[str] = list(meta.get("download_failed_slots") or [])  # type: ignore[arg-type]
         return {
             "row_id": str(row["id"]),
             "entity_id": str(row["flow_operation_id"]),
             "workflow_ids": workflow_ids,
             "primary_media_ids": primary_media_ids,
+            "download_failed_slots": failed_slots,
         }
 
     def _row_to_seed_image(self, row: Any) -> SeedImage | None:

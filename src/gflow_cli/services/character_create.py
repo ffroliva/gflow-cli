@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import inspect
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import structlog
@@ -38,11 +38,9 @@ import structlog
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
+from gflow_cli.paths import character_output_path
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.transports.migrated_character import CreatedCharacter
     from gflow_cli.data.recorder import OperationRecorder
@@ -87,7 +85,7 @@ def _image_download_failed(slot: str, media_id: str) -> dict[str, str]:
         "media_id": media_id,
         "message": (
             f"the {slot} image ({media_id}) was bound to the character in Flow, but "
-            f"downloading it locally failed; recover it with `gflow download {media_id}`."
+            "downloading it locally failed; open the character in Flow to view or save the image."
         ),
     }
 
@@ -102,6 +100,61 @@ def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
             "gflow could not read its media id, so it was not saved locally."
         ),
     }
+
+
+def _prior_slot_warnings(
+    client: FlowApiClient,
+    *,
+    entity_id: str,
+    prior_wf_ids: list[str],
+    prior_media_ids: list[str],
+    prior_missing: list[str],
+) -> list[dict[str, str]]:
+    """Rebuild unread-media or missing-download warnings for resumed slots (#1811, #1938)."""
+    out_dir: object = getattr(getattr(client, "settings", None), "output_dir", None)
+    output_dir = out_dir if isinstance(out_dir, Path) else None
+    warnings: list[dict[str, str]] = []
+    for idx, (slot, wf, media) in enumerate(
+        zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False)
+    ):
+        if not media:
+            warnings.append(_media_unread(slot, wf))
+            continue
+        missing_local = slot in prior_missing or (
+            output_dir is not None
+            and not character_output_path(output_dir, entity_id=entity_id, slot=idx).is_file()
+        )
+        if missing_local:
+            warnings.append(_image_download_failed(slot, media))
+    return warnings
+
+
+def _record_partial_with_download_status(
+    recorder: OperationRecorder,
+    *,
+    row_id: str,
+    workflow_ids: list[str],
+    primary_media_ids: list[str],
+    image_paths: list[str | None],
+) -> None:
+    failed = [
+        _SLOTS[idx]
+        for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False))
+        if idx < len(_SLOTS) and media and path is None
+    ]
+    if failed:
+        recorder.record_character_partial(
+            row_id=row_id,
+            workflow_ids=workflow_ids,
+            primary_media_ids=primary_media_ids,
+            download_failed_slots=failed,
+        )
+        return
+    recorder.record_character_partial(
+        row_id=row_id,
+        workflow_ids=workflow_ids,
+        primary_media_ids=primary_media_ids,
+    )
 
 
 def _log_character_create_failure(exc: Exception, entity_id: str) -> None:
@@ -231,6 +284,7 @@ async def character_create(
         row_id: str = cast(str, prior["row_id"])
         prior_wf_ids: list[str] = cast(list[str], prior["workflow_ids"])
         prior_media_ids: list[str] = cast(list[str], prior["primary_media_ids"])
+        prior_missing: list[str] = cast("list[str]", prior.get("download_failed_slots") or [])
         log.info(
             "character_create.resuming",
             project_id=project_id,
@@ -261,6 +315,7 @@ async def character_create(
         )
         prior_wf_ids = []
         prior_media_ids = []
+        prior_missing = []
         log.info(
             "character_create.started_recorded",
             row_id=row_id,
@@ -280,12 +335,13 @@ async def character_create(
     # be on disk from the prior run; we do NOT re-generate/re-download it).
     image_paths: list[str | None] = [None for _ in prior_wf_ids]
     generated_new = False
-    # A slot recorded by an earlier run without a media id is still unread (#1811).
-    warnings: list[dict[str, str]] = [
-        _media_unread(slot, wf)
-        for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False)
-        if not media
-    ]
+    warnings = _prior_slot_warnings(
+        client,
+        entity_id=entity_id,
+        prior_wf_ids=prior_wf_ids,
+        prior_media_ids=prior_media_ids,
+        prior_missing=prior_missing,
+    )
 
     try:
         # ------------------------------------------------------------------
@@ -322,10 +378,12 @@ async def character_create(
             media_ids.append(m0)
             image_paths.append(str(p0) if p0 is not None else None)
             # Persist partial state immediately (crash-safe before body)
-            recorder.record_character_partial(
+            _record_partial_with_download_status(
+                recorder,
                 row_id=row_id,
                 workflow_ids=list(workflow_ids),
                 primary_media_ids=list(media_ids),
+                image_paths=image_paths,
             )
             log.info(
                 "character_create.face_done",
@@ -494,15 +552,8 @@ async def _read_editor_slot_media(
     entity_id: str,
     wf_id: str,
 ) -> str | None:
-    reader = cast(
-        "Callable[..., object] | None",
-        getattr(client, "_workflow_primary_media_id", None),
-    )
-    if not callable(reader):
-        return None
     try:
-        maybe = reader(project_id, wf_id, wait=True)
-        found: object = await maybe if inspect.isawaitable(maybe) else maybe
+        found = await client.workflow_primary_media_id(project_id, wf_id, wait=True)
         if isinstance(found, str) and found:
             return found
     except Exception:  # noqa: BLE001 - best-effort repair never drops the created entity
@@ -550,6 +601,60 @@ async def _repair_editor_media_ids(
     return tuple(repaired), warnings
 
 
+async def _finish_editor_create(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    created: CreatedCharacter,
+    *,
+    source: str,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    voice: str | None,
+    personality: str | None,
+) -> CharacterCreateResult:
+    """Persist the editor entity immediately, then repair any missing slot media ids (#1938)."""
+    row_id = _persist_editor_create(
+        recorder,
+        created,
+        source=source,
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project_id=project_id,
+        name=name,
+        voice=voice,
+        personality=personality,
+        media_ids=created.media_ids,
+    )
+    media_ids, warnings = await _repair_editor_media_ids(client, project_id, created)
+    if row_id is not None and media_ids != created.media_ids:
+        _update_editor_completed(
+            recorder,
+            row_id=row_id,
+            created=created,
+            media_ids=media_ids,
+            voice=voice,
+            personality=personality,
+        )
+    log.info(
+        "character_create.editor_completed",
+        source=source,
+        entity_id=created.entity_id,
+        workflow_count=len(created.workflow_ids),
+    )
+    return CharacterCreateResult(
+        entity_id=created.entity_id,
+        project_id=project_id,
+        workflow_ids=created.workflow_ids,
+        primary_media_ids=media_ids,
+        name=name,
+        voice=voice,
+        image_paths=(),
+        warnings=tuple(warnings),
+    )
+
+
 async def character_create_from_files(
     client: FlowApiClient,
     recorder: OperationRecorder,
@@ -569,8 +674,8 @@ async def character_create_from_files(
     upload is not retried: the error is ``retryable: false`` with ``next_action: reconcile``,
     because a re-run would create a second character; check ``character list`` first. The
     entity only exists once its first image does, so the operation is recorded
-    after the transport returns, with its id and name in one row. A failure after the
-    create names the leftover entity in the error's remediation hint."""
+    immediately after the transport returns, with its id and name in one row. A failure
+    after the create names the leftover entity in the error's remediation hint."""
     name = check_name(name, field="name")
     created = await client.create_character_from_files(
         project_id,
@@ -580,8 +685,8 @@ async def character_create_from_files(
         voice=voice,
         personality=personality,
     )
-    media_ids, warnings = await _repair_editor_media_ids(client, project_id, created)
-    return _record_editor_create(
+    return await _finish_editor_create(
+        client,
         recorder,
         created,
         source="files",
@@ -591,8 +696,6 @@ async def character_create_from_files(
         name=name,
         voice=voice,
         personality=personality,
-        media_ids=media_ids,
-        warnings=warnings,
     )
 
 
@@ -617,7 +720,8 @@ async def character_create_from_prompts(
 
     The character editor creates the entity with its portrait, so there is no resume saga:
     as with :func:`character_create_from_files`, a failure after the create names the
-    entity and is not retryable, and the operation is recorded once the transport returns."""
+    entity and is not retryable, and the operation is recorded immediately once the
+    transport returns."""
     name = check_name(name, field="name")
     created = await client.create_character_from_prompts(
         project_id,
@@ -629,8 +733,8 @@ async def character_create_from_prompts(
         format_prompt=format_prompt,
         locale=locale,
     )
-    media_ids, warnings = await _repair_editor_media_ids(client, project_id, created)
-    return _record_editor_create(
+    return await _finish_editor_create(
+        client,
         recorder,
         created,
         source="prompts",
@@ -640,12 +744,36 @@ async def character_create_from_prompts(
         name=name,
         voice=voice,
         personality=personality,
-        media_ids=media_ids,
-        warnings=warnings,
     )
 
 
-def _record_editor_create(
+def _update_editor_completed(
+    recorder: OperationRecorder,
+    *,
+    row_id: str,
+    created: CreatedCharacter,
+    media_ids: tuple[str, ...],
+    voice: str | None,
+    personality: str | None,
+) -> None:
+    try:
+        recorder.record_character_completed(
+            row_id=row_id,
+            workflow_ids=list(created.workflow_ids),
+            primary_media_ids=list(media_ids),
+            voice=voice,
+            personality=personality,
+        )
+    except DataStoreError as exc:
+        log.warning(
+            "data.persistence_failed_after_success",
+            error_class=type(exc).__name__,
+            detail=exc.detail,
+            entity_id=created.entity_id,
+        )
+
+
+def _persist_editor_create(
     recorder: OperationRecorder,
     created: CreatedCharacter,
     *,
@@ -656,12 +784,9 @@ def _record_editor_create(
     name: str,
     voice: str | None,
     personality: str | None,
-    media_ids: tuple[str, ...] | None = None,
-    warnings: list[dict[str, str]] | None = None,
-) -> CharacterCreateResult:
+    media_ids: tuple[str, ...],
+) -> str | None:
     """Record a character the editor already created, in one STARTED-then-COMPLETED pair."""
-    resolved_media_ids = created.media_ids if media_ids is None else media_ids
-    resolved_warnings = tuple(warnings or ())
     row_id: str | None = None
     try:
         row_id = recorder.record_character_started(
@@ -675,7 +800,7 @@ def _record_editor_create(
         recorder.record_character_completed(
             row_id=row_id,
             workflow_ids=list(created.workflow_ids),
-            primary_media_ids=list(resolved_media_ids),
+            primary_media_ids=list(media_ids),
             voice=voice,
             personality=personality,
         )
@@ -693,19 +818,5 @@ def _record_editor_create(
         if row_id is not None:
             with contextlib.suppress(DataStoreError):
                 recorder.record_character_abandoned(row_id=row_id, exc=exc)
-    log.info(
-        "character_create.editor_completed",
-        source=source,
-        entity_id=created.entity_id,
-        workflow_count=len(created.workflow_ids),
-    )
-    return CharacterCreateResult(
-        entity_id=created.entity_id,
-        project_id=project_id,
-        workflow_ids=created.workflow_ids,
-        primary_media_ids=resolved_media_ids,
-        name=name,
-        voice=voice,
-        image_paths=(),
-        warnings=resolved_warnings,
-    )
+        return None
+    return row_id

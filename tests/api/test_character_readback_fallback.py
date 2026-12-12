@@ -867,7 +867,7 @@ async def test_entity_readback_retries_until_slot_is_visible(
             _character(workflow_ids=(WF0,), thumb=MEDIA0),
         ]
     )
-    client._workflow_primary_media_id = AsyncMock(return_value=MEDIA0)  # noqa: SLF001
+    client.workflow_primary_media_id = AsyncMock(return_value=MEDIA0)
     client._download_character_slot_image = AsyncMock(return_value=None)  # noqa: SLF001
 
     result = await client._generate_character_image_impl(  # noqa: SLF001
@@ -880,6 +880,45 @@ async def test_entity_readback_retries_until_slot_is_visible(
     assert result == (WF0, MEDIA0, None)
     assert client.get_character.await_count == 2
     sleep_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_entity_readback_enforces_deadline_across_reads_and_sleeps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polling budget bounds both slow get_character calls and sleep intervals (#1938)."""
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_SETTLE_S", 1.0)
+    monkeypatch.setattr(fc, "_ENTITY_READBACK_INTERVAL_S", 2.0)
+
+    now = [0.0]
+
+    class _FakeLoop:
+        def time(self) -> float:
+            return now[0]
+
+    async def _fake_sleep(delay: float) -> None:
+        now[0] += delay
+
+    monkeypatch.setattr(fc.asyncio, "get_running_loop", lambda: _FakeLoop())
+    sleep_mock = AsyncMock(side_effect=_fake_sleep)
+    monkeypatch.setattr(fc.asyncio, "sleep", sleep_mock)
+
+    async def _slow_get(*_: Any, **__: Any) -> Character:
+        now[0] += 0.9
+        return _character(workflow_ids=(), thumb=None)
+
+    client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
+    client.get_character = AsyncMock(side_effect=_slow_get)
+
+    result = await client._read_character_slot_entity(  # noqa: SLF001
+        project_id=PROJECT,
+        entity_id=ENTITY,
+        image_reference_index=0,
+    )
+
+    assert result is None
+    assert client.get_character.await_count == 1
+    sleep_mock.assert_awaited_once_with(pytest.approx(0.1, abs=1e-6))
 
 
 @pytest.mark.asyncio

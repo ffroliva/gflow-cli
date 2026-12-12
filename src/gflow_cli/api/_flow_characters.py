@@ -517,7 +517,7 @@ class CharacterSurface(MediaEditSurface):
             return await self._zzl0ze_primary_media_id(project_id, workflow_id, None, wait=wait)
         return _labs_primary_media_id(listing, workflow_id)
 
-    async def _workflow_primary_media_id(
+    async def workflow_primary_media_id(
         self, project_id: str, workflow_id: str, *, wait: bool = True
     ) -> str | None:
         """Flow's own primary media id for *workflow_id*, or ``None``.
@@ -550,14 +550,20 @@ class CharacterSurface(MediaEditSurface):
         entity_id: str,
         image_reference_index: int,
     ) -> Character | None:
-        """Read *entity_id* back, retrying briefly if Flow has not exposed the slot yet (#1938)."""
+        """Read *entity_id* back within the 15 s settle deadline (#1938)."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _ENTITY_READBACK_SETTLE_S
         attempt = 0
         while True:
             attempt += 1
+            remaining = deadline - loop.time()
+            if attempt > 1 and remaining <= 0:
+                return None
             try:
-                character = await self.get_character(project_id, entity_id=entity_id)
+                coro = self.get_character(project_id, entity_id=entity_id)
+                character = (
+                    await asyncio.wait_for(coro, timeout=remaining) if remaining > 0 else await coro
+                )
                 workflow_ids = tuple(character.workflow_ids or ())
                 if len(workflow_ids) > image_reference_index:
                     return character
@@ -590,7 +596,10 @@ class CharacterSurface(MediaEditSurface):
                     attempt=attempt,
                     error_in_read=True,
                 )
-            await asyncio.sleep(_ENTITY_READBACK_INTERVAL_S)
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return None
+            await asyncio.sleep(min(_ENTITY_READBACK_INTERVAL_S, remaining))
 
     async def _character_slot_from_entity(
         self,
@@ -628,7 +637,7 @@ class CharacterSurface(MediaEditSurface):
         # Slot 0 IS the thumbnail by definition, so with one in hand it is not waited for.
         thumbnail = character.thumbnail_media_id if image_reference_index == 0 else None
         media_id = (
-            await self._workflow_primary_media_id(project_id, workflow_id, wait=not thumbnail)
+            await self.workflow_primary_media_id(project_id, workflow_id, wait=not thumbnail)
             or thumbnail
             or ""
         )
