@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -2386,7 +2387,9 @@ def _local_request(files: dict[str, Path]) -> EditVideoRequest:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 3])
 async def test_the_post_attach_pass_goes_on_when_the_pane_has_no_model_picker(
+    count: int,
     files: dict[str, Path],
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: Any,
@@ -2397,12 +2400,13 @@ async def test_the_post_attach_pass_goes_on_when_the_pane_has_no_model_picker(
     fake = _settings_composer(pane, _picker_missing())
     page = MagicMock()
     quoted = await edit_mod._apply_main_edit_settings(
-        fake, page, _local_request(files), quote=True, after_attach=True
+        fake, page, replace(_local_request(files), count=count), quote=True, after_attach=True
     )
     assert quoted == 9
     # The rest of the pass still runs: aspect, resolution and count are applied and read back.
     axes = [c.kwargs["axis"] for c in fake._select.await_args_list]
     assert axes == ["mode", "submode", "aspect", "count"]
+    assert f"x{count}" in str(fake._select.await_args_list[-1])
     edit_mod._select_resolution.assert_awaited_once()  # type: ignore[attr-defined]
     fake._close_pane.assert_awaited_once_with(page, strict=True)
     # Not silent: the skipped re-check is logged with the model that was bound earlier.

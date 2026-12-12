@@ -681,12 +681,12 @@ async def _apply_main_edit_settings(
     *after_attach* is the second pass, run once the source clip and references are attached.
     On some accounts Flow renders no model picker at that point (nothing matches
     ``arrow_drop_down`` in the pane), so the model cannot be re-checked there. The first pass
-    has already chosen the model (it reads the picker back only when Flow already had it
-    bound), and the ``jIps6`` request is still checked on the wire for its model family,
-    resolution, aspect and references (:func:`batch_edit_request_problem`): that check is the
-    guard that holds on this path. So a pane with NO picker after attaching is logged and the
-    pass goes on. Every other failure still stops the run: the same drift before attaching, a
-    picker that is present but hidden or misbehaving, and any other refusal.
+    has already chosen the model (it reads the picker back only when Flow already had it bound), and
+    the ``jIps6`` request is still checked on the wire for its model family, references, and for
+    resolution and aspect when asked for (:func:`batch_edit_request_problem`): that check is the
+    guard that holds on this path. So a pane with NO picker after attaching is logged and the pass
+    goes on. Every other failure still stops the run: the same drift before attaching, a picker that
+    is present but hidden or misbehaving, and any other refusal.
     """
     pane = await composer._open_pane(page)
     try:
