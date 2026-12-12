@@ -206,7 +206,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
-出力は `$GFLOW_CLI_OUTPUT_DIR`（既定：お使いのプラットフォームのダウンロードフォルダー内の `gflow-cli`、通常は `~/Downloads/gflow-cli`）に保存されます。[`GFLOW_CLI_STORAGE_URI`](https://ffroliva.github.io/gflow-cli/docs/EXTERNAL_STORAGE/) を使えば、S3、MinIO、Google Cloud Storage に保存先を変更できます。ブラウザが必要なコマンドはそれぞれ自分のブラウザを起動するため、別々のコマンド間で起動済みのセッションは共有されません。
+出力は `$GFLOW_CLI_OUTPUT_DIR`（既定：お使いのプラットフォームのダウンロードフォルダー内の `gflow-cli`、通常は `~/Downloads/gflow-cli`）に保存されます。[`GFLOW_CLI_STORAGE_URI`](https://ffroliva.github.io/gflow-cli/docs/EXTERNAL_STORAGE/) を使えば、S3、MinIO、Google Cloud Storage に保存先を変更できます。ブラウザーが必要なコマンドはそれぞれ個別にブラウザーを起動するため、別々のコマンド間で起動済みのセッションは共有されません。
 
 結果を 1 件、指定したパスに保存するには `--out-file PATH` を渡します（例：`gflow image t2i "..." --out-file hero.png`）。`-o/--output` は出力形式（`json|table|id`）の選択に使います。`-o` に形式以外の引数を指定すると、`--out-file` を使うよう促して終了コード 2 で直ちに失敗します。[USAGE](https://ffroliva.github.io/gflow-cli/docs/USAGE/#gflow-image-t2i) を参照してください。
 
@@ -311,7 +311,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 ### ヘッドレスやサーバー上で動作しますか？
 
-ほとんどは動作します。サインインには一度だけディスプレイが必要です。その後、計測済みの画像と動画の形式は、ヘッドレスの Chrome で reCAPTCHA トークンを発行し、ウィンドウを表示せずに直接 HTTP で Flow に送信します。引き続き Flow の画面を操作するコマンド（例：`video edit`、`character create`、参照が 2 つ以上の `video r2v`）はヘッド付きのウィンドウを開くため、ディスプレイが必要です（`video extend`、`media trash`/`restore`、ローカル参照 1 つの `image i2i`、720p と 270p の動画書き出し、計測済みキーを明示した上限を指定したテキストからの動画生成、ローカル画像 1 枚を参照とする動画生成、単純な `movie run` も画面を操作しますが、ヘッドレスです）。これらのヘッド付きコマンドを Linux サーバーで実行するには Xvfb が必要です。コマンドごとの一覧は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあります。macOS、Linux、および labs.google の Flow が提供されるアカウントは未計測です（[アーキテクチャ](#アーキテクチャと現在の制限)を参照）。
+ほとんどは動作します。サインインには一度だけディスプレイが必要です。その後、計測済みの画像と動画の形式は、ヘッドレスの Chrome で reCAPTCHA トークンを発行し、ウィンドウを表示せずに直接 HTTP で Flow に送信します。引き続き Flow の画面を操作するコマンド（例：`video edit`、`character create`、参照が 2 つ以上の `video r2v`）はヘッド付きのウィンドウを開くため、ディスプレイが必要です（`video extend`、`media trash`/`restore`、ローカル参照 1 つの `image i2i`、720p と 270p の動画書き出し、計測済みキーを明示し、上限を指定したテキストからの動画生成、ローカル画像 1 枚を参照とする動画生成、単純な `movie run` も画面を操作しますが、ヘッドレスです）。これらのヘッド付きコマンドを Linux サーバーで実行するには Xvfb が必要です。コマンドごとの一覧は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) にあります。macOS、Linux、および labs.google の Flow が提供されるアカウントは未計測です（[アーキテクチャ](#アーキテクチャと現在の制限)を参照）。
 
 ### labs.google だけでなく flow.google.com にも対応していますか？
 
