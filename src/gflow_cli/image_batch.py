@@ -32,6 +32,7 @@ from gflow_cli.api.image import (
     GenerateImageRequest,
     ImageRef,
     Model,
+    aspect_choices,
     describe_result_warning,
     saved_images_warnings,
 )
@@ -90,7 +91,7 @@ def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-ALLOWED_ASPECT_RATIOS: tuple[str, ...] = ("9:16", "16:9", "1:1", "4:3", "3:4")
+ALLOWED_ASPECT_RATIOS: tuple[str, ...] = tuple(aspect_choices())
 ALLOWED_MODELS: tuple[str, ...] = (
     "nano2",
     "nano21",

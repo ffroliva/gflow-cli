@@ -975,6 +975,43 @@ def test_direct_can_serve_rules() -> None:
 
 
 @pytest.mark.parametrize(
+    "aspect",
+    [
+        ImageAspect.PORTRAIT,
+        ImageAspect.LANDSCAPE,
+        ImageAspect.SQUARE,
+        ImageAspect.LANDSCAPE_FOUR_THREE,
+        ImageAspect.PORTRAIT_THREE_FOUR,
+    ],
+)
+def test_measured_five_aspects_route_direct_with_nano2(aspect: ImageAspect) -> None:
+    req = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, aspect=aspect)
+    assert direct_can_serve(req) is True
+    assert choose_image_route(req, flow_host="", proxy_configured=False) is Route.DIRECT
+
+
+@pytest.mark.parametrize(
+    "aspect",
+    [
+        ImageAspect.LANDSCAPE_EIGHT_ONE,
+        ImageAspect.LANDSCAPE_FOUR_ONE,
+        ImageAspect.LANDSCAPE_TWENTY_ONE_NINE,
+        ImageAspect.LANDSCAPE_THREE_TWO,
+        ImageAspect.LANDSCAPE_FIVE_FOUR,
+        ImageAspect.PORTRAIT_ONE_EIGHT,
+        ImageAspect.PORTRAIT_ONE_FOUR,
+        ImageAspect.PORTRAIT_TWO_THREE,
+        ImageAspect.PORTRAIT_FOUR_FIVE,
+    ],
+)
+def test_additional_nine_aspects_always_route_ui(aspect: ImageAspect) -> None:
+    """#1967: unmeasured direct wire codes must never route direct."""
+    req = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, aspect=aspect)
+    assert direct_can_serve(req) is False
+    assert choose_image_route(req, flow_host="", proxy_configured=False) is Route.UI
+
+
+@pytest.mark.parametrize(
     "ref",
     [
         # Catalogued in another project: Flow references it by media id (#933, measured).

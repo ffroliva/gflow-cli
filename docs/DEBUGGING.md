@@ -328,7 +328,7 @@ mkdir -p tmp/debug
 uv run gflow --verbose image t2i "<prompt>" \
   --profile <your-profile-name> \
   --count 1 \
-  --aspect <9:16|16:9|1:1|4:3|3:4> \
+  --aspect <9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5> \
   --out tmp/debug
 ```
 

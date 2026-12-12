@@ -134,6 +134,18 @@ def test_absent_or_auto_size_follows_the_first_image(
     assert fake_tool.calls[0]["aspect"] == aspect
 
 
+def test_edit_maps_four_five_input_and_explicit_size(
+    client: TestClient, fake_tool: FakeTool
+) -> None:
+    resp_auto = _edit(client, [("image", ("in.png", _png(108, 135), "image/png"))])
+    resp_explicit = _edit(
+        client, [("image", ("in.png", _png(64, 64), "image/png"))], size="1080x1350"
+    )
+    assert resp_auto.status_code == 200, resp_auto.text
+    assert resp_explicit.status_code == 200, resp_explicit.text
+    assert [c["aspect"] for c in fake_tool.calls] == ["3:4", "3:4"]
+
+
 def test_form_strings_for_n_and_stream_are_read_as_their_types(
     client: TestClient, fake_tool: FakeTool
 ) -> None:
