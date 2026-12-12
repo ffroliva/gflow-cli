@@ -54,8 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `next_action: "none"`, `retryable: false` and exit 1, unless a submit request was seen or
   earlier work in the same command already billed. A pre-submit closed browser keeps
   `charged: "no"` as `BrowserSessionClosedError` (exit 15). On the MCP, worker and `serve`
-  surfaces, a generation that drives Flow's UI records `submit_attempted` before the drive
-  starts, so such an exception there is still stored `indeterminate` with `charged: "maybe"`.
+  surfaces, an image or video generation that drives Flow's UI records `submit_attempted`
+  before the drive starts, so such an exception there is still stored `indeterminate` with `charged: "maybe"`.
 
 - **Two processes can open the data catalog while migrations are pending
   ([#1981](https://github.com/ffroliva/gflow-cli/issues/1981)).** When a second

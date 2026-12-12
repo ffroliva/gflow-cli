@@ -49,7 +49,8 @@ These additions are backwards-compatible: no existing member changed.
 `CreditCapExceededError` (exit 45) is gflow's refusal when Flow's pre-submit quote is missing
 or over the requested cap. It reports `quoted`, `max_credits`, `charged: no`, and
 `next_action: fix_input`; a cap refusal after completed chain/extend/movie work also carries
-the completed media ids and reads `charged: yes` / `reconcile`.
+the completed media ids and reads `charged: yes` / `reconcile`. `movie run` reports it as
+`charged: maybe` when an earlier scene in the run may have billed.
 
 ### Result-shaped failures
 
@@ -290,7 +291,8 @@ place today:
   free-read region, also reads `charged: no`, keeping `next_action: none`,
   `retryable: false` and exit 1 (withheld if a submit request was observed leaving the
   page). Outside them, for example on the first page load, it still reads `maybe`. On the
-  MCP, worker and `serve` surfaces, a generation that drives Flow's UI records
+  MCP, worker and `serve` surfaces, an image or video generation that drives Flow's UI (not
+  `video extend` or `video edit`, which record it at the click) records
   `submit_attempted` before the drive starts, so an unclassified exception raised during
   that drive is stored `indeterminate` with `charged: maybe` and `next_action: reconcile`,
   even when nothing was sent; an unreadable task checkpoint does the same. There, only a

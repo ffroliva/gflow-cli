@@ -948,6 +948,8 @@ def _mark_possibly_billed_run(exc: BaseException) -> None:
             if was_retryable:
                 exc.next_action = "reconcile"
                 exc.retryable = False
+            # A cancel's own hint says nothing was charged, which is no longer claimed.
+            if was_retryable or isinstance(exc, TaskCancelledError):
                 exc.remediation_hint = (
                     "Another scene in this run may have been billed by Flow; "
                     "check Flow before re-running."

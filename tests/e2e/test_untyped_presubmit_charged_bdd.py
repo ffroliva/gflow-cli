@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from playwright.async_api import Route, async_playwright
@@ -23,9 +25,10 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from structlog.testing import capture_logs
 
 from gflow_cli._cli_helpers import run_with_handlers
+from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.transports.migrated_composer import MigratedComposer, SubmitWatch
-from gflow_cli.errors import nothing_submitted
+from gflow_cli.errors import BrowserSessionClosedError, nothing_submitted
 from gflow_cli.mcp.tools import _masked_unexpected_dict  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
 
@@ -33,6 +36,21 @@ scenarios("../features/untyped_presubmit_charged_e2e.feature")
 
 _ORIGIN = "https://composer.test/"
 _SUBMIT = "/data/batchexecute?rpcids=ogiZ0b"
+
+
+async def _submit_an_image(page: Any) -> None:
+    """The real image submit gate, then the wrapper every image generation raises through."""
+    try:
+        await MigratedComposer().submit_images_and_observe(
+            page, GenerateImageRequest(prompt="a blue cup")
+        )
+    except Exception as exc:
+        session = SimpleNamespace(_capture_incident=AsyncMock())
+        await FlowApiClient._raise_with_incident(  # pyright: ignore[reportPrivateUsage]
+            session,  # pyright: ignore[reportArgumentType]
+            exc,
+            phase="image_generation",
+        )
 
 
 async def _drive(world: dict[str, Any]) -> None:
@@ -50,9 +68,7 @@ async def _drive(world: dict[str, Any]) -> None:
                 await page.close()
             try:
                 if world["action"] == "image":
-                    await MigratedComposer().submit_images_and_observe(
-                        page, GenerateImageRequest(prompt="a blue cup")
-                    )
+                    await _submit_an_image(page)
                 else:
                     with SubmitWatch(page) as watch, nothing_submitted(sent=watch.seen):
                         if world["action"] == "stray":
@@ -125,3 +141,11 @@ def _envelopes(world: dict[str, Any], charged: str, capsys: pytest.CaptureFixtur
     for name, body in envelopes.items():
         got = (body["charged"], body["next_action"], body["retryable"])
         assert got == (charged, "none", False), f"{name} ({type(error).__name__}): {got}"
+
+
+@then("it reads as a closed browser: charged no, next action retry")
+def _closed_browser(world: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    error = world["error"]
+    assert isinstance(error, BrowserSessionClosedError), repr(error)
+    body = _cli_envelope(error, capsys)
+    assert (body["charged"], body["next_action"], body["retryable"]) == ("no", "retry", True), body

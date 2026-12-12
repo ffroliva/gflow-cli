@@ -20,4 +20,4 @@ Feature: An untyped driver error before any submit reads uncharged (#1968)
     Given a composer page served locally
     And the page is closed
     When the driver submits an image
-    Then every error envelope reads charged no, next action none, not retryable
+    Then it reads as a closed browser: charged no, next action retry

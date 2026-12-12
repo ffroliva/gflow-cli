@@ -29,7 +29,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
 
 #: Maximum concurrent direct submit attempts allowed in flight per process and profile.
 MAX_IN_FLIGHT: int = 4
@@ -127,7 +127,7 @@ def mark_possibly_billed(error: GFlowError) -> None:
 
 
 @contextmanager
-def overruled_by_stray_submit(sent: Callable[[], bool]) -> Iterator[None]:
+def overruled_by_stray_submit(sent: Callable[[], bool]) -> Generator[None]:
     """Withdraw a ``charged="no"`` claim raised inside when a submit had already left (#1968).
 
     A composition region's watch ends before the submit step, whose gates claim "no" again;

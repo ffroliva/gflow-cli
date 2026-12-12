@@ -209,13 +209,7 @@ def mark_uncharged(exc: BaseException) -> None:
 
 def clear_uncharged(exc: BaseException) -> None:
     """Remove an uncharged stamp when earlier work in the same command already billed (#1968)."""
-    if not isinstance(exc, Exception) or isinstance(exc, GFlowError):
-        return
-    if getattr(exc, _UNCHARGED_ATTR, None) is True:
-        try:
-            delattr(exc, _UNCHARGED_ATTR)
-        except (AttributeError, TypeError):  # a type that refuses attribute writes
-            pass
+    vars(exc).pop(_UNCHARGED_ATTR, None)
 
 
 def is_marked_uncharged(exc: BaseException) -> bool:
