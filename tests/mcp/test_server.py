@@ -332,6 +332,29 @@ class TestToolExecution:
         assert result["params"]["prompt"] == "test sunset"
 
     @pytest.mark.asyncio
+    async def test_generate_image_queues_additional_aspect_and_decodes_in_codec(self) -> None:
+        """#1967: gflow_generate_image passes new aspects into the worker payload and codec."""
+        from unittest.mock import AsyncMock, patch
+
+        from gflow_cli.api.image import Aspect, GenerateImageRequest
+        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.worker.codec import decode_payload
+
+        run_task = AsyncMock(return_value={"status": "completed", "task_id": "t1", "files": []})
+        with (
+            patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
+            patch("gflow_cli.mcp.tools._run_generation_task", new=run_task),
+        ):
+            result = await gflow_generate_image(prompt="feed ad", model="nano2", aspect="4:5")
+
+        assert result["params"]["aspect"] == "4:5"
+        queued = run_task.await_args.kwargs["payload"]
+        assert queued["aspect"] == "4:5"
+        decoded = decode_payload("t2i", queued)
+        assert isinstance(decoded.request, GenerateImageRequest)
+        assert decoded.request.aspect is Aspect.PORTRAIT_FOUR_FIVE
+
+    @pytest.mark.asyncio
     async def test_generate_video_returns_structured_response(self) -> None:
         """gflow_generate_video should return a dict with status and params when wired."""
         from unittest.mock import AsyncMock, patch

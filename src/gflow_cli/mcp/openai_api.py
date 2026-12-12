@@ -9,7 +9,8 @@ middleware; failures are translated by :mod:`gflow_cli.mcp.openai_errors`.
 Deliberate deviations from OpenAI's schema: ``model`` takes Flow's image models only (the
 endpoint is a facade over Google Flow), ``b64_json`` is the default and the only
 ``response_format`` (gflow produces local files, and serving them is out of scope),
-``size`` picks the nearest of Flow's five aspects, and ``stream`` is refused.
+``size`` picks the nearest of Flow's five classic image aspects for pixel dimensions; explicit
+Flow aspect strings also pass through. ``stream`` is refused.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Message
 
-from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, reference_cap_for
+from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, aspect_choices, reference_cap_for
 from gflow_cli.mcp import openai_errors
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
@@ -55,12 +56,9 @@ MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {
-    "1:1": 1.0,
-    "9:16": 9 / 16,
-    "16:9": 16 / 9,
-    "4:3": 4 / 3,
-    "3:4": 3 / 4,
+    ratio: int(w) / int(h) for ratio in aspect_choices() for w, h in (ratio.split(":"),)
 }
+_CLASSIC_ASPECTS = ("1:1", "9:16", "16:9", "4:3", "3:4")
 _SIZE_RE = re.compile(r"^([1-9]\d*)x([1-9]\d*)$")
 _LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 _MAX_COUNT = 4
@@ -116,10 +114,10 @@ class _RequestError(Exception):
 
 
 def aspect_for_size(size: object) -> str:
-    """Map an OpenAI ``size`` to the nearest Flow aspect; raise ``ValueError`` if unusable.
+    """Map an OpenAI ``size`` to a classic Flow aspect; raise ``ValueError`` if unusable.
 
-    ``None``/``"auto"`` is square, an aspect string passes through, ``WxH`` picks the aspect
-    whose ratio is closest on a log scale (so 2:1 and 1:2 are equally far from 1:1).
+    ``None``/``"auto"`` is square, an aspect string passes through, and ``WxH`` picks the nearest
+    of Flow's five classic aspects on a log scale (so 2:1 and 1:2 are equally far from 1:1).
     """
     if size is None or size == "auto":
         return "1:1"
@@ -132,7 +130,7 @@ def aspect_for_size(size: object) -> str:
         raise ValueError(f"size must be 'WIDTHxHEIGHT', 'auto' or one of {sorted(_ASPECTS)}")
     # log of each side, not of their quotient: a huge width overflows a float division.
     ratio = math.log(int(match[1])) - math.log(int(match[2]))
-    return min(_ASPECTS, key=lambda a: abs(math.log(_ASPECTS[a]) - ratio))
+    return min(_CLASSIC_ASPECTS, key=lambda a: abs(math.log(_ASPECTS[a]) - ratio))
 
 
 def _field(fields: dict[str, Any], name: str, default: object) -> object:

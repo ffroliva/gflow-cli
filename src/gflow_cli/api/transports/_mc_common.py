@@ -19,7 +19,8 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.generation_route import multi_ref_limit
+from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_limit
+from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
@@ -241,6 +242,11 @@ SUBMIT_RPCS = ("YhhmEf", "eb1hJf", "MZZa6b", "nprQif")
 #: so status/terminal/download are shared with the other submit rpcs.
 INTERPOLATION_SUBMIT_RPC = "nprQif"
 IMAGE_SUBMIT_RPC = "ogiZ0b"
+#: Image submit and status rpcs of the flow.google.com frontend some accounts are served
+#: since about 2026-12-10 02:20 UTC (#1954): the submit is ``Z9cAtf`` and the finished
+#: image arrives on an ``iFxMud`` status reply, not on ``ogiZ0b``.
+IMAGE_STATUS_SUBMIT_RPC = "Z9cAtf"
+IMAGE_STATUS_RPC = "iFxMud"
 STATUS_RPCS = ("jwpduf", "as29s")
 UPLOAD_RPC = "maseQ"
 #: The model key Flow puts in the submit body. Two observed shapes: mode-infixed
@@ -368,6 +374,7 @@ R2V_DURATION_S = 8
 #: A mention chip in the prompt document — how a reference is represented once
 #: attached. Its ``data-reference-type`` decides which wire slot carries the id.
 MENTION_CHIP = ".mention-chip"
+COMPOSER_CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
 FRAME_PICKER_OPEN_S = 8.0
 #: The picker search is server-side (``UpteDb``) and a fresh upload is not always
 #: indexed by the first query: on 2026-09-05 a project holding 30+ assets missed it
@@ -688,17 +695,24 @@ def migrated_can_serve(request: GenerateVideoRequest, project_id: str | None) ->
     return request.model is None or request.model in VIDEO_MODEL_MENU_LABELS
 
 
+def _not_direct(request: GenerateImageRequest) -> str:
+    """Why a reference only direct HTTP can send is not sent there."""
+    if request.aspect in MEASURED_DIRECT_ASPECTS:
+        return "not sent over direct HTTP"
+    return f"{ASPECT_TO_CLI[request.aspect]} is not sent over direct HTTP"
+
+
 def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if request.refs and request.ref_paths:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
         if any(ref.in_project and ref.local_path for ref in request.refs):  # an uploaded --ref
             return "existing-image references mixed with local files"
-        reason = "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+        reason = f"a Flow media UUID from outside this --project ({_not_direct(request)})"
         return multi_ref_limit(request) or reason
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
-        return "an uncaptioned image reference (not sent over direct HTTP)"
+        return f"an uncaptioned image reference ({_not_direct(request)})"
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.
@@ -708,11 +722,6 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
         return "Agent instructions"
     if request.model not in IMAGE_MODEL_MENU_MATCHERS:
         return f"the {request.model.value} model"
-    if request.aspect not in IMAGE_ASPECT_LIGATURE_MEASURED:
-        # Every aspect gflow knows is measured today (#864). Kept so a new aspect
-        # added to the enum is refused as unported (exit 36), never left to miss its
-        # radio and report frontend drift (exit 23) about a frontend behaving fine.
-        return f"the {request.aspect.value} aspect ratio"
     return None
 
 
@@ -1803,12 +1812,13 @@ class SubmitWatch:
     A pre-submit region types into the composer; a stray Enter there can submit. The
     region's ``charged: no`` claim is withheld once this has seen a submit."""
 
-    _RPCS = frozenset((*SUBMIT_RPCS, IMAGE_SUBMIT_RPC))
+    _RPCS = frozenset((*SUBMIT_RPCS, IMAGE_SUBMIT_RPC, IMAGE_STATUS_SUBMIT_RPC))
 
     def __init__(self, page: Any, rpcs: frozenset[str] = _RPCS) -> None:
         self._page = page
         self._rpcs = rpcs
         self._seen = False
+        self._listening = False
 
     def _on_request(self, request: Any) -> None:
         self._seen = self._seen or carries_rpc(request, self._rpcs)
@@ -1817,11 +1827,19 @@ class SubmitWatch:
         return self._seen
 
     def __enter__(self) -> SubmitWatch:
+        """Listen. Entering again resumes: what was already seen stays seen."""
         self._page.on("request", self._on_request)
+        self._listening = True
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self._page.remove_listener("request", self._on_request)
+        self.close()
+
+    def close(self) -> None:
+        """Stop listening; a submit observer calls this right before gflow's own click."""
+        if self._listening:
+            self._listening = False
+            self._page.remove_listener("request", self._on_request)
 
 
 async def _open_upload_chooser(page: Page) -> Any:

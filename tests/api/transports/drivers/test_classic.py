@@ -74,3 +74,19 @@ class TestConfigureVideoSettingsDuration:
         request = GenerateVideoRequest(prompt="a cat", duration=4)
         with pytest.raises(UiSelectorDriftError):
             await ClassicFlowUiDriver().configure_video_settings(page, request)
+
+
+@pytest.mark.asyncio
+async def test_classic_driver_refuses_dropdown_only_image_aspect_pre_submit() -> None:
+    from gflow_cli.api.image import Aspect, GenerateImageRequest
+    from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError
+
+    page = _settings_page()
+    request = GenerateImageRequest(prompt="a cat", aspect=Aspect.PORTRAIT_FOUR_FIVE)
+    with pytest.raises(ConfigurationError, match="4:5") as ei:
+        await ClassicFlowUiDriver().configure_image_settings(page, request)
+    assert EXIT_CODE_MAP[type(ei.value)] == 11
+    assert ei.value.charged == "no"
+    assert ei.value.retryable is False
+    assert "16:9, 9:16, 1:1, 4:3, 3:4" in ei.value.detail
+    page.locator.assert_not_called()

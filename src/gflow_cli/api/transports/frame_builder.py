@@ -19,6 +19,7 @@ import json
 from urllib.parse import urlencode
 
 from gflow_cli.api.image import Aspect
+from gflow_cli.api.image_layers import SVG_EDITOR_APPLET_ID, SVG_EDITOR_APPLET_VERSION
 
 # entry[4], as Flow's own submit sends it (route-aborted captures, 2026-11-22). 9:16 and
 # 16:9 are also proven by direct POSTs (768x1376, 1376x768); the other three by capture.
@@ -29,6 +30,14 @@ _ASPECT_WIRE: dict[Aspect, int] = {
     Aspect.PORTRAIT_THREE_FOUR: 4,
     Aspect.LANDSCAPE_FOUR_THREE: 5,
 }
+
+
+def _aspect_wire_code(aspect: Aspect) -> int:
+    code = _ASPECT_WIRE.get(aspect)
+    if code is None:
+        msg = f"Unmeasured wire aspect ratio {aspect.value!r}"
+        raise ValueError(msg)
+    return code
 
 
 def build_ogiz0b_body(
@@ -69,8 +78,9 @@ def build_ogiz0b_body(
     media = [[media_id, None, None, None, 1] for media_id, _ in references] or None
     entities = [[entity_id] for entity_id, _ in characters] or None
     document = _prompt_document(prompt, references, characters)
+    aspect_code = _aspect_wire_code(aspect)
     entries = [
-        [None, None, media, seed, _ASPECT_WIRE[aspect], model, None, ctx.copy(), document]
+        [None, None, media, seed, aspect_code, model, None, ctx.copy(), document]
         + [None, entities, None]
         for seed in entry_seeds
     ]
@@ -226,3 +236,81 @@ def _prompt_document(
         chips = [[None, None, [entity_id, name]] for entity_id, name in characters]
         return [[[None, *chips], [f" {prompt}"]]]
     return [[[prompt]]]
+
+
+def build_b7qelb_body(
+    *,
+    media_id: str,
+    project_id: str,
+    recaptcha_token: str,
+    at_token: str,
+    batch_id: str,
+    prompt: str | None = None,
+    collection_id: str | None = None,
+    applet_ctx: list[object] | None = None,
+) -> str:
+    """Build the form-encoded body for one ``b7qELb`` (``DECOMPOSE_IMAGE_LAYERS``) POST."""
+    ctx: list[object] = [
+        None,
+        22,
+        None,
+        None,
+        None,
+        project_id,
+        None,
+        collection_id,
+        None,
+        None,
+        [recaptcha_token, 1],
+    ]
+    payload: list[object] = [media_id, prompt, ctx, applet_ctx, batch_id]
+    return build_rpc_body("b7qELb", payload, at_token)
+
+
+def build_ny6mhc_body(
+    *,
+    prompt: str,
+    aspect: Aspect,
+    project_id: str,
+    recaptcha_token: str,
+    at_token: str,
+    base_media_id: str | None = None,
+    reference_media_ids: tuple[str, ...] = (),
+    collection_id: str | None = None,
+    applet_id: str = SVG_EDITOR_APPLET_ID,
+    applet_version: str = SVG_EDITOR_APPLET_VERSION,
+) -> str:
+    """Build the form-encoded body for one ``NY6MHc`` (``GENERATE_SVG_LAYERS``) POST."""
+    ctx: list[object] = [
+        None,
+        22,
+        None,
+        None,
+        None,
+        project_id,
+        None,
+        collection_id,
+        None,
+        None,
+        [recaptcha_token, 1],
+    ]
+    applet_ctx: list[object] = [None, None, [applet_id, None, applet_version]]
+    media_list: list[list[object]] = []
+    if base_media_id is not None:
+        media_list.append([base_media_id, None, None, None, 2])
+    for ref_id in reference_media_ids:
+        media_list.append([ref_id, None, None, None, 1])
+    payload: list[object] = [
+        prompt,
+        _aspect_wire_code(aspect),
+        None,
+        None,
+        None,
+        ctx,
+        applet_ctx,
+        None,
+        None,
+        None,
+        media_list,
+    ]
+    return build_rpc_body("NY6MHc", payload, at_token)

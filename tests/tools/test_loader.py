@@ -17,7 +17,15 @@ def test_loads_creative_director_builtin() -> None:
     assert "8k" in cd.config.banned_keywords
     # at least the banana image domains + the video set are present
     names = {d.name for d in cd.config.domains}
-    assert {"cinema", "product", "portrait"} <= names
+    assert {
+        "cinema",
+        "product",
+        "portrait",
+        "poster",
+        "diorama",
+        "character-sheet",
+        "mockup",
+    } <= names
     assert {"cinematic", "documentary", "social"} <= names
     assert "Subject" in cd.config.system_template
 

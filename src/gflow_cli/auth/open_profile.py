@@ -28,6 +28,7 @@ from gflow_cli.config import BrowserEngine, Settings, get_settings
 from gflow_cli.data.redaction import scrub_secrets
 from gflow_cli.errors import AuthMissingError, ConfigurationError, SecurityError
 from gflow_cli.profile_lease import ProfileLease
+from gflow_cli.winsec import ensure_profile_hardened
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -239,6 +240,8 @@ async def open_profile_browser(
             channel,
             engine=BrowserEngine.PLAYWRIGHT,
         )
+        # Same one-time Windows DACL sweep generation runs (#472): the window writes cookies.
+        ensure_profile_hardened(profile_dir)
 
         logger.info(
             "auth_open_started",

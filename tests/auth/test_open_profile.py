@@ -264,6 +264,10 @@ class TestOpenProfileBrowser:
 
         monkeypatch.setattr(ProfileLease, "acquire", tracked_acquire)
         monkeypatch.setattr(ProfileLease, "release", tracked_release)
+        monkeypatch.setattr(
+            "gflow_cli.auth.open_profile.ensure_profile_hardened",
+            lambda path: order.append(f"harden:{path.name}") or True,
+        )
         monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
 
         with (
@@ -304,6 +308,7 @@ class TestOpenProfileBrowser:
         assert order == [
             "acquire_lease",
             "engine_guard",
+            "harden:profile_default",  # cookies must not inherit a readable DACL (#472)
             "start_driver",
             "goto",
             "close_context",

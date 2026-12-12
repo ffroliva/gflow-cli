@@ -37,6 +37,17 @@ def test_v1_round_trip_preserves_top_level_fields() -> None:
     assert encode_payload("t2i", decode_payload("t2i", payload)) == payload
 
 
+@pytest.mark.parametrize("ratio", ["4:5", "21:9", "3:2", "8:1", "1:8"])
+def test_image_payload_round_trips_additional_dropdown_aspects(ratio: str) -> None:
+    from gflow_cli.api.image import Aspect
+
+    payload = {"schema_version": 1, "prompt": "product shot", "aspect": ratio, "count": 1}
+    decoded = decode_payload("t2i", payload)
+    assert isinstance(decoded.request, GenerateImageRequest)
+    assert decoded.request.aspect is Aspect.from_cli(ratio)
+    assert encode_payload("t2i", decoded) == payload
+
+
 def test_v0_payload_upgrades_to_v1_on_encode() -> None:
     """A legacy payload with no version key encodes at the CURRENT version —
     this is the behaviour new enqueue sites rely on to stamp schema_version."""

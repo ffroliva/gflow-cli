@@ -18,7 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.refusal import upscale_cost_note, upscale_failure_outcome, upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
-from gflow_cli.api.transports._mc_common import promo_dismissed
+from gflow_cli.api.transports._mc_common import promo_dismissed, url_rpcids
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     parse_frames,
@@ -43,6 +43,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 log = structlog.get_logger(__name__)
 
 UPSCALE_RPCID = "SPrCad"
+#: What the download menu's 2K/4K click may send: ``LcEY2c`` since 2026-12-12 (#559), whose
+#: reply is a media record. Its image reaches gflow through the page's blob; a refusal does not.
+_UI_UPSCALE_RPCIDS = (UPSCALE_RPCID, "LcEY2c")
 _DEFAULT_TIMEOUT_S = 90.0
 _MENU_TIMEOUT_MS = 5_000
 _ITEM_SETTLE_MS = 1_500
@@ -312,14 +315,16 @@ def _unavailable_error(target_resolution: TargetResolution) -> UpscaleUnavailabl
 
 
 def _sprcad_b64(text: str, scale: str) -> str | None:
-    """The upscaled image's base64 in an ``SPrCad`` reply; raises on an RPC refusal."""
+    """The image's base64 in an ``SPrCad`` reply; raises on either upscale RPC's refusal."""
     for err in rpc_errors(text):
-        if err.rpcid == UPSCALE_RPCID:
+        if err.rpcid in _UI_UPSCALE_RPCIDS:
             if UNUSUAL_ACTIVITY_REASON in err.reasons:
                 raise upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale)
             raise WireFormatError(
-                detail=f"SPrCad RPC refused: code={err.code} reasons={err.reasons}",
+                detail=f"{err.rpcid} RPC refused: code={err.code} reasons={err.reasons}",
                 route="image_upscale",
+                remediation_hint=f"Flow refused the {scale} upscale; {upscale_cost_note(scale)}.",
+                **upscale_failure_outcome(scale),
             )
     return sprcad_image_b64(text)
 
@@ -357,14 +362,15 @@ def decode_upscaled_image(b64_data: str, scale_label: str) -> bytes:
 def _sprcad_listener(
     found_b64: asyncio.Future[str], scale: str
 ) -> Callable[[Response], Awaitable[None]]:
-    """A response listener that settles ``found_b64`` from the first ``SPrCad`` reply.
+    """A response listener that settles ``found_b64`` from an upscale reply: image or refusal.
 
     An unreadable body is skipped, not a failure: Chrome evicted it on 6 of 12 measured
     upscales, and the page's own blob still carried the image (#1027).
     """
 
     async def on_response(response: Response) -> None:
-        if "batchexecute" not in response.url or UPSCALE_RPCID not in response.url:
+        url = response.url
+        if "batchexecute" not in url or not set(url_rpcids(url)) & set(_UI_UPSCALE_RPCIDS):
             return
         try:
             text = await response.text()
@@ -437,18 +443,18 @@ async def restore_capture_hooks(page: Page) -> None:
 async def _await_image(
     page: Page, found_b64: asyncio.Future[str], timeout_s: float, scale: str
 ) -> str:
-    """The ``SPrCad`` reply's image, or the page's blob of it when Chrome lost the body."""
+    """An ``SPrCad`` reply's image, or the page's blob of the download."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
         if found_b64.done():
-            return await found_b64  # re-raises an SPrCad refusal
+            return await found_b64  # re-raises an upscale refusal
         captured: str | None = await page.evaluate("() => window._gflowCapturedBase64")
         if captured:
             return captured
         await asyncio.sleep(min(0.5, max(deadline - loop.time(), 0)))
     raise TransportTimeoutError(
-        detail=f"Timed out after {timeout_s}s waiting for {UPSCALE_RPCID} response from Flow",
+        detail=f"Timed out after {timeout_s}s waiting for the upscaled image from Flow",
         route="image_upscale",
         remediation_hint=f"Flow had not returned the {scale} image; {upscale_cost_note(scale)}.",
         **upscale_failure_outcome(scale),
