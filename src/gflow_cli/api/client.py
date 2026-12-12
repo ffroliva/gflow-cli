@@ -165,8 +165,9 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
     # --- lifecycle --------------------------------------------------------
 
     async def __aenter__(self) -> Self:
-        refuse_if_account_mismatch(self.profile_dir)  # #773: before anything opens the profile
-        _check_display_server(self.visibility)
+        if self._cdp_url is None:
+            refuse_if_account_mismatch(self.profile_dir)  # #773: before anything opens the profile
+            _check_display_server(self.visibility)
         # --- Step 1: Launch Playwright FIRST so self._page is ready before
         # transport.setup() is called.  This order is load-bearing for S1
         # (EvaluateFetchTransport): it needs a live Page passed via the
@@ -212,7 +213,8 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             # pre-lease — the snapshot's fallback opens a headless context on the same
             # profile, which would deadlock on the singleton lock once the headed
             # context holds it. Once per client: relaunch() reuses this snapshot.
-            await self._preread_flow_session_cookies()
+            if self._cdp_url is None:
+                await self._preread_flow_session_cookies()
             await self._enter_setup()
         except BaseException:
             await self._close_browser_resources(release_lease=True)
@@ -476,6 +478,9 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         """
         # Invariant: __aenter__ sets self._pw immediately before calling us.
         assert self._pw is not None
+        if self._cdp_url is not None:
+            await self._enter_cdp_setup(self._cdp_url)
+            return
         kwargs = self._persistent_context_kwargs()
         if self._recorder is not None:
             self._recorder.note_har_pre_launch(self.settings.har_path)
@@ -594,6 +599,37 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
                 raise in_use from exc
             raise
 
+    async def _enter_cdp_setup(self, cdp_url: str) -> None:
+        """Attach to an existing loopback Chrome over CDP using dedicated owned tabs."""
+        assert self._pw is not None
+        from gflow_cli.errors import NetworkError
+
+        try:
+            browser = await self._pw.chromium.connect_over_cdp(cdp_url)
+        except Exception as exc:
+            msg = f"Failed to attach to Chrome CDP endpoint {cdp_url!r}: {exc}"
+            raise NetworkError(detail=msg) from exc
+        if browser.contexts:
+            self._context = browser.contexts[0]
+            self._owns_cdp_context = False
+        else:
+            self._context = await browser.new_context()
+            self._owns_cdp_context = True
+        n = max(1, self.settings.concurrency)
+        self._owned_cdp_pages = [await self._context.new_page() for _ in range(n)]
+        for owned_page in self._owned_cdp_pages:
+            await owned_page.add_init_script(
+                "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",
+            )
+            self._attach_recorder_page(owned_page)
+        self._pages = list(self._owned_cdp_pages)
+        self._page_queue = asyncio.Queue[Page](maxsize=n)
+        for p in self._pages:
+            self._page_queue.put_nowait(p)
+        self._page = self._pages[0]
+        await self._bootstrap_and_resolve_locale()
+        await self._setup_transport()
+
     async def _open_page_pool(self, n: int) -> list[Page]:
         """Open ``n`` Pages in the context, reusing the default Page as slot 0."""
         assert self._context is not None
@@ -624,7 +660,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             # ProfileLockedError. Refuse fast with a clear message. Only fires when
             # the lease is actually held (i.e. inside a live client), so the same
             # transports stay usable standalone.
-            if self._lease is not None:
+            if self._lease is not None or self._cdp_url is not None:
                 resolved = resolve_transport_name(inp)
                 if resolved in STANDALONE_ONLY_TRANSPORTS:
                     raise ConfigurationError(
@@ -727,7 +763,31 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         # "complete" (har-honesty contract, design §5.6).
         close_result = [False]
         try:
-            if self._context is not None:
+            if self._cdp_url is not None:
+                owned_pages = list(self._owned_cdp_pages)
+                owns_ctx = self._owns_cdp_context
+                cdp_ctx = self._context
+
+                async def _close_cdp_pages() -> None:
+                    for p in owned_pages:
+                        with contextlib.suppress(Exception):
+                            if not p.is_closed():
+                                await p.close()
+                    if owns_ctx and cdp_ctx is not None:
+                        with contextlib.suppress(Exception):
+                            await cdp_ctx.close()
+                    close_result[0] = True
+
+                cancelled = (
+                    await run_teardown_step(
+                        _close_cdp_pages(),
+                        timeout=CONTEXT_TEARDOWN_TIMEOUT_S,
+                        owner="client",
+                        step="cdp_pages_close",
+                    )
+                    or cancelled
+                )
+            elif self._context is not None:
                 # Bounded close + force-close fallback (issue #293) — shared
                 # with the transports' own-context teardowns via _engine.
                 context = self._context
@@ -791,6 +851,8 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         finally:
             # Field resets must survive even cancellation (Ctrl-C mid-close),
             # or a reused client holds references to a dead BrowserContext.
+            self._owned_cdp_pages = []
+            self._owns_cdp_context = False
             self._pages = []
             self._page_queue = None
             self._page = None
@@ -824,6 +886,12 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         a cancellation marks it unusable, closes best-effort and is re-raised.
         Either way the lease stays held until ``__aexit__``.
         """
+        if self._cdp_url is not None:
+            msg = (
+                "FlowApiClient cannot relaunch an external browser attached via "
+                "GFLOW_CLI_CDP_URL / --cdp-url."
+            )
+            raise ConfigurationError(msg)
         async with self._relaunch_lock:
             if self._unusable:
                 raise RelaunchFailed("FlowApiClient is unusable after a failed browser relaunch")

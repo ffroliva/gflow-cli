@@ -256,6 +256,19 @@ def _macos_store_is_missing(profile_dir: Path) -> bool:
     return False
 
 
+async def _get_chrome_cookies_cdp(cdp_url: str) -> ChromeCookieSnapshot:
+    """Read cookies from an attached loopback Chrome CDP endpoint without touching disk locks."""
+    from .strategies import async_playwright
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.connect_over_cdp(cdp_url)
+        all_cookies = await browser.contexts[0].cookies() if browser.contexts else []
+    return ChromeCookieSnapshot(
+        httpx_cookies=_name_value_cookies(all_cookies, flow_only=True),
+        google_session=_has_google_session_cookie(all_cookies),
+    )
+
+
 async def get_chrome_cookie_snapshot(profile_dir: Path) -> ChromeCookieSnapshot:
     """Return the Chrome cookies needed by the Flow session probe.
 
@@ -268,6 +281,10 @@ async def get_chrome_cookie_snapshot(profile_dir: Path) -> ChromeCookieSnapshot:
     jar anyway, so the Playwright read is the one that decrypts there. Same reason
     ``wire_reads`` is off by default on macOS.
     """
+    from gflow_cli.config import active_cdp_url
+
+    if (cdp_url := active_cdp_url()) is not None:
+        return await _get_chrome_cookies_cdp(cdp_url)
     if _SKIP_DIRECT_READ:
         # Off the event loop: a store Chrome holds locked waits out the busy timeout.
         if await asyncio.to_thread(_macos_store_is_missing, profile_dir):
@@ -323,6 +340,10 @@ def read_cookies_for(profile_dir: Path) -> list[tuple[str, str]]:
     domains (``_ga_*`` on ``flow.google.com`` and ``.flow.google.com``), and a browser
     sends both.
     """
+    from gflow_cli.config import active_cdp_url
+
+    if active_cdp_url() is not None:
+        raise CookieStoreUnreadable("CDPAttached")
     require_in_home(profile_dir)
     browser_cookie3 = _browser_cookie3()
     try:

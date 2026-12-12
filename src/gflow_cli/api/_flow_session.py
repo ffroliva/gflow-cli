@@ -485,6 +485,13 @@ class FlowSession:
         # a 401. (page.request sends cookies but not the SPA's Bearer token.)
         self._access_token: str | None = None
         self._access_token_exp: float = 0.0  # epoch seconds; 0 = unknown/expired
+        from gflow_cli.config import active_cdp_url
+
+        self._cdp_url: str | None = active_cdp_url()
+        if self._cdp_url is not None:
+            self.measured_ui_surface = True
+        self._owns_cdp_context: bool = False
+        self._owned_cdp_pages: list[Page] = []
         self._pw: Playwright | None = None
         self._context: BrowserContext | None = None
         # Account locale segment, resolved once from the bootstrap navigation (#580),

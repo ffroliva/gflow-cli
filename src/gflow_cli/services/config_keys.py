@@ -100,6 +100,7 @@ _SPECS: tuple[KeySpec, ...] = (
     KeySpec("GFLOW_CLI_AUTH_BROWSER", None, file_effective=False),
     KeySpec("GFLOW_CLI_LOG_REQUEST_HEADERS", None, file_effective=False),
     KeySpec("GFLOW_CLI_EXPERIMENTAL_TRANSPORTS", None, file_effective=False),
+    KeySpec("GFLOW_CLI_CDP_URL", None, url=True, file_effective=False),
     KeySpec("GFLOW_CLI_TELEMETRY", None, delegation="telemetry"),
 )
 

@@ -58,6 +58,40 @@ DEFAULT_LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 #: Compared against ``urlsplit().hostname``, which unwraps IPv6 brackets — so
 #: this is ``"::1"``, never ``"[::1]"``.
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+GFLOW_CDP_URL_ENV = "GFLOW_CLI_CDP_URL"
+_CDP_SCHEMES = frozenset({"http", "https", "ws", "wss"})
+
+
+def active_cdp_url(env: Mapping[str, str] | None = None) -> str | None:
+    """Validated loopback CDP endpoint from the process environment, or ``None``.
+
+    Process-environment-only (never read from a project-local ``./.env``) and
+    restricted to loopback hosts without embedded credentials so untrusted working
+    directories cannot redirect gflow to an arbitrary browser endpoint.
+    """
+    from gflow_cli.errors import ConfigurationError
+
+    source = os.environ if env is None else env
+    raw = (source.get(GFLOW_CDP_URL_ENV) or "").strip()
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in _CDP_SCHEMES or not parsed.netloc:
+        msg = f"Invalid {GFLOW_CDP_URL_ENV} {raw!r}: expected an http(s) or ws(s) loopback URL."
+        raise ConfigurationError(msg)
+    if parsed.username is not None or parsed.password is not None:
+        msg = f"Invalid {GFLOW_CDP_URL_ENV}: embedded URL credentials are not allowed."
+        raise ConfigurationError(msg)
+    if host not in _LOOPBACK_HOSTS:
+        msg = (
+            f"Invalid {GFLOW_CDP_URL_ENV} host {host!r}: only loopback endpoints "
+            "(localhost, 127.0.0.1, ::1) are permitted."
+        )
+        raise ConfigurationError(msg)
+    return raw
+
 
 #: Removed in v0.46.0 (issue #387). Read only to tell the user it is dead —
 #: never forwarded. Without this the removal would be *silent*: the prompt tools

@@ -175,9 +175,41 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
     )
 
 
+def _apply_cdp_url(ctx: click.Context, _param: click.Parameter, value: str | None) -> None:
+    """Apply ``--cdp-url`` for this invocation and restore prior env on exit."""
+    if value is None or not value.strip():
+        return
+    from gflow_cli.config import GFLOW_CDP_URL_ENV, active_cdp_url
+
+    validated = active_cdp_url({GFLOW_CDP_URL_ENV: value})
+    assert validated is not None
+    had_prior = GFLOW_CDP_URL_ENV in os.environ
+    prior_val = os.environ.get(GFLOW_CDP_URL_ENV, "")
+    os.environ[GFLOW_CDP_URL_ENV] = validated
+
+    def _restore() -> None:
+        if had_prior:
+            os.environ[GFLOW_CDP_URL_ENV] = prior_val
+        else:
+            os.environ.pop(GFLOW_CDP_URL_ENV, None)
+
+    ctx.call_on_close(_restore)
+
+
 @click.group(cls=_RootGroup)
 @click.version_option(__version__, "-V", "--version")
 @click.option("--verbose", "-v", is_flag=True, help="Verbose logging.")
+@click.option(
+    "--cdp-url",
+    default=None,
+    expose_value=False,
+    callback=_apply_cdp_url,
+    metavar="URL",
+    help=(
+        "Attach to an existing loopback Chrome CDP endpoint using isolated "
+        "tabs instead of launching a separate Chrome process."
+    ),
+)
 @click.pass_context
 def main(ctx: click.Context, verbose: bool) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
