@@ -39,6 +39,8 @@ Guides for gflow-cli, the MCP server and CLI for Google Flow: install and sign i
 | **[docs/USER_GUIDE.md](USER_GUIDE.md)** | Task-oriented walkthroughs (first setup, batch video, multi-image, log forensics, recovery, multi-account, migration) | You want to GET SOMETHING DONE — not look up a flag |
 | **[docs/FILM_IMAGE_RECIPE.md](FILM_IMAGE_RECIPE.md)** | Generate a character sheet and matching variants for a film template | Preparing images for Lemo-Opuscar or another film library |
 | **[docs/AVATAR_VIDEO_RECIPE.md](AVATAR_VIDEO_RECIPE.md)** | Make a talking-avatar video: a character, three spoken takes from three angles, lip-sync checks, the joined cut and optional TV graphics | Making a consistent-character video, or replicating the Avalyn video |
+| **[docs/IMAGE_TO_VIDEO.md](IMAGE_TO_VIDEO.md)** | Turn an image into a video with Google Flow: `gflow video i2v`, frames, models and credits. |
+| **[docs/QUICKSTART_ZH.md](QUICKSTART_ZH.md)** | 中文快速上手：安装、登录、生成图片和视频、接入 AI 助手。 |
 | **[docs/USAGE.md](USAGE.md)** | Command-by-command reference, credit-balance inspection, manifest format, recipes, exit-code table | Day-to-day CLI use — look up specific commands / flags |
 | **[docs/ARCHITECTURE.md](ARCHITECTURE.md)** | Modular monolith, per-worker Page pool, RFC 9457 Problem Details, retry layer | Adding a feature or a new provider |
 | [docs/FLOW_WIRE_RPCS.md](FLOW_WIRE_RPCS.md) | One row per flow.google.com `batchexecute` RPC id gflow knows: action, UI trigger, billed, reCAPTCHA, reply shape, code constant, evidence; and the callers of the retired labs `projectInitialData` read, with each one's status on flow.google.com (#1802) | A wire capture shows an unfamiliar or missing rpc id, you touch a migrated transport, or a labs listing read is refused |

@@ -19,6 +19,7 @@ from pathlib import Path
 FILES: tuple[str, ...] = (
     "README.md",
     "README.tr.md",
+    "README.ja.md",
     "README.zh-CN.md",
     "README.pt-BR.md",
     "AGENTS.md",
@@ -47,6 +48,8 @@ FILES: tuple[str, ...] = (
     "docs/CHARACTER.md",
     "docs/REFERENCE_STRATEGIES.md",
     "docs/MOVIE.md",
+    "docs/IMAGE_TO_VIDEO.md",
+    "docs/QUICKSTART_ZH.md",
     "docs/ASSET_TAGGING_RECON.md",
     "docs/LIVE_VERIFICATION_v0.27.1.md",
 )
