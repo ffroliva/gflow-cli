@@ -8,7 +8,7 @@ Veo 3.1 / Omni 视频和 Nano Banana 图片。生成费用计入你自己 Google
 - 一个可以访问 Google Flow 的 Google 账号。Flow 并非在所有国家和地区提供，请先查看
   [Google 官方的可用地区列表](https://support.google.com/flow/answer/16353544)。
 - [`uv`](https://docs.astral.sh/uv/)（用于安装）。
-- 首次登录需要图形界面。
+- 已安装 Google Chrome（登录在其中进行），首次登录需要图形界面。
 
 ## 安装与登录
 
@@ -24,8 +24,8 @@ gflow auth login --browser chrome
 # 文生图
 gflow image t2i "水墨风格的山间清晨"
 
-# 图生视频（消耗 Flow 积分）
-gflow video i2v ./hero.png "镜头缓缓推进，树叶随风摆动"
+# 图生视频（消耗 Flow 积分；把 your-image.png 换成你自己的图片）
+gflow video i2v ./your-image.png "镜头缓缓推进，树叶随风摆动"
 ```
 
 更多图生视频参数见 [图生视频](IMAGE_TO_VIDEO.md)（英文）。

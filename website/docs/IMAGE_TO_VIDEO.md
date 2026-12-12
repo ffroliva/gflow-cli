@@ -10,6 +10,8 @@ spends the Flow credits of the signed-in Google account.
 
 ## Set up once
 
+Google Chrome must be installed: the sign-in opens in it.
+
 ```bash
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium
@@ -33,13 +35,14 @@ Veo 3.1 Lite and the default aspect is portrait (9:16).
 | Landscape video | `--aspect 16:9` |
 | Morph between two frames | `--initial-frame start.png --end-frame end.png` |
 | Another model | `--model veo-fast`, `veo-quality`, `omni-flash`, `omni-1.2-flash` |
-| Clip length | `--duration`: 4, 6 or 8 on Veo 3.1; 3 to 15 on `omni-1.2-flash` |
+| Clip length | `--duration`: 4, 6 or 8 on Veo 3.1; 3 to 15 on `omni-1.2-flash` (at most 10 with `--end-frame`) |
 | Several takes | `--count 2` (multiplies the credit cost) |
 | Credit limit | `--max-credits 20` (refuses before submitting if Flow quotes more) |
 | Output file | `--out-file clip.mp4` |
 
-The start frame can also be the media ID of an image gflow has recorded in the same
-`--project`. The [command reference](USAGE.md) lists every option and limit.
+An image already in a Flow project can also be the start frame, by its media ID with the same
+`--project`, if gflow has recorded the image and its Flow caption. The
+[command reference](USAGE.md) lists every option, condition and limit.
 
 ## From an AI assistant (MCP)
 

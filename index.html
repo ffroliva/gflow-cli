@@ -62,7 +62,7 @@
         {"@type": "Question", "name": "Is there a Google Flow API?",
           "acceptedAnswer": {"@type": "Answer", "text": "gflow-cli is not an official Google API. It automates Google Flow with your own signed-in account through Flow's private web interface, so a change on Google's side can break it. Scripts can use its CLI, its MCP server or its OpenAI-compatible image endpoint."}},
         {"@type": "Question", "name": "Can I do image-to-video with Google Flow from the command line?",
-          "acceptedAnswer": {"@type": "Answer", "text": "Yes. Run gflow video i2v ./hero.png \"slow pan left\". The first frame is a local file, or the ID of an image gflow has recorded in the same --project. The default model, Veo 3.1 Lite, spends Flow credits."}}
+          "acceptedAnswer": {"@type": "Answer", "text": "Yes. Run gflow video i2v ./hero.png \"slow pan left\". The first frame is a local file; an image already in your Flow project can also be used by its ID, under the conditions in the command reference. The default model, Veo 3.1 Lite, spends Flow credits."}}
       ]
     }
   ]
@@ -337,7 +337,7 @@
         <div class="cell"><h3>Can an AI agent spend my Flow credits without asking?</h3><p>Not when the server runs as gflow mcp run --no-spend: the credit-spending tools are never registered. Image generation spends no credits (it counts against a daily image quota); only video spends credits.</p></div>
         <div class="cell"><h3>Is there a Google Flow MCP server?</h3><p>Yes. gflow-cli is an open-source, unofficial MCP server and CLI for Google Flow. It runs over stdio (gflow mcp run) or Streamable HTTP (gflow serve), for MCP clients such as Claude Code, Claude Desktop, Cursor, Codex and VS Code.</p></div>
         <div class="cell"><h3>Is there a Google Flow API?</h3><p>gflow-cli is not an official Google API. It automates Google Flow with your own signed-in account through Flow's private web interface, so a change on Google's side can break it. Scripts can use its CLI, its MCP server or its OpenAI-compatible image endpoint.</p></div>
-        <div class="cell"><h3>Can I do image-to-video with Google Flow from the command line?</h3><p>Yes. Run gflow video i2v ./hero.png "slow pan left". The first frame is a local file, or the ID of an image gflow has recorded in the same --project. The default model, Veo 3.1 Lite, spends Flow credits.</p></div>
+        <div class="cell"><h3>Can I do image-to-video with Google Flow from the command line?</h3><p>Yes. Run gflow video i2v ./hero.png "slow pan left". The first frame is a local file; an image already in your Flow project can also be used by its ID, under the conditions in the command reference. The default model, Veo 3.1 Lite, spends Flow credits.</p></div>
       </div>
     </div>
   </section>
