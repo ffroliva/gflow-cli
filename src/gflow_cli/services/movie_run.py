@@ -765,6 +765,9 @@ async def _run_one_scene(
             return None
         if run_media_ids and isinstance(exc, GFlowError):
             exc.completed_media_ids = list(run_media_ids)
+        # The reverse of _is_partial: an earlier scene's failure may have billed (#1968).
+        if any(_may_have_billed(err) for err in context.errors):
+            _mark_possibly_billed_run(exc)
         raise
 
 

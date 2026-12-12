@@ -884,7 +884,7 @@ def test_free_read_keeps_every_action_but_reconcile_1810(raised: GFlowError, act
     assert (problem["charged"], problem["next_action"]) == ("no", action)
 
 
-def test_free_read_leaves_a_non_gflow_error_alone_1810() -> None:
+def test_free_read_lets_a_non_gflow_error_propagate_1810() -> None:
     from gflow_cli.errors import free_read
 
     with pytest.raises(ValueError, match="plain"), free_read():
@@ -949,7 +949,7 @@ def test_free_read_marks_untyped_exception_uncharged_1968(
     assert is_marked_uncharged(info.value) is True
 
 
-def test_mark_uncharged_ignores_base_exceptions_slotted_types_and_mocks_1968() -> None:
+def test_mark_uncharged_ignores_base_exceptions_read_only_types_and_mocks_1968() -> None:
     import asyncio
     from unittest.mock import MagicMock
 

@@ -7140,3 +7140,72 @@ async def test_a_successful_image_upload_logs_http_200(tmp_path: Path) -> None:
     event = next(e for e in logs if e["event"] == "migrated.frame_uploaded")
     assert event["media_id"] == media_id
     assert event["status"] == 200
+
+
+@pytest.mark.parametrize("stray_submit", [False, True], ids=["no_stray", "stray"])
+async def test_a_stray_submit_from_composition_is_remembered_at_the_image_gate_1968(
+    monkeypatch: pytest.MonkeyPatch, stray_submit: bool
+) -> None:
+    """The submit gate claims ``no`` again; a submit that already left must overrule it."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer, run_images
+    from gflow_cli.errors import is_marked_uncharged
+
+    page = _image_page()
+    send_prompt = MigratedComposer.send_prompt
+
+    async def _prompt_then_stray(self: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        await send_prompt(self, target, *args, **kwargs)
+        if stray_submit:
+            target._fire_request(_batch_url("ogiZ0b"))
+            await asyncio.sleep(0)
+
+    async def _gate_times_out(*_args: Any) -> None:
+        raise RealPlaywrightTimeoutError("Locator.is_enabled: Timeout 4000ms exceeded")
+
+    monkeypatch.setattr(MigratedComposer, "send_prompt", _prompt_then_stray)
+    monkeypatch.setattr(MigratedComposer, "_verify_submit_target", _gate_times_out)
+
+    with pytest.raises(RealPlaywrightTimeoutError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    assert is_marked_uncharged(info.value) is (not stray_submit)
+
+
+@pytest.mark.parametrize("stray_submit", [False, True], ids=["no_stray", "stray"])
+async def test_a_stray_submit_from_composition_overrules_a_video_no_1968(
+    monkeypatch: pytest.MonkeyPatch, stray_submit: bool
+) -> None:
+    """The video twin, on a typed error whose class would say ``retry``."""
+    from contextlib import nullcontext
+    from unittest.mock import MagicMock
+
+    from gflow_cli.errors import FlowAppError
+
+    composer = MagicMock()
+    composer.apply_video_settings = AsyncMock(return_value=None)
+    composer.send_prompt = AsyncMock()
+    composer.submit_and_observe = AsyncMock(
+        side_effect=FlowAppError("the submit button went away", charged="no")
+    )
+    monkeypatch.setattr(
+        migrated_composer,
+        "_prepare_video_composer",
+        AsyncMock(return_value=(PROJ, composer, "classic")),
+    )
+    watch = MagicMock(seen=lambda: stray_submit)
+    monkeypatch.setattr(migrated_composer, "SubmitWatch", lambda _page: nullcontext(watch))
+
+    with pytest.raises(FlowAppError) as info:
+        await migrated_composer.run_video(
+            MagicMock(),
+            GenerateVideoRequest(prompt="a crane"),
+            project_id=PROJ,
+            save=AsyncMock(),
+            poll_timeout_s=2.0,
+            download=True,
+            on_started=None,
+        )
+
+    expected = ("maybe", "reconcile") if stray_submit else ("no", "retry")
+    assert (info.value.charged, info.value.resolved_next_action()) == expected

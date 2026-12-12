@@ -101,6 +101,7 @@ async def _run(
     *,
     progress: Any = None,
     max_credits: int | None = None,
+    continue_on_error: bool = True,
 ) -> movie_run.MovieRunResult:
     async def recover(page: object, **kw: Any) -> RecoveredClip:
         path = Path(kw["out_dir"]) / f"{kw['media_id']}.mp4"
@@ -123,7 +124,7 @@ async def _run(
             profile_name="p",
             profile_dir=tmp_path / "profile",
             out_dir=tmp_path / "out",
-            continue_on_error=True,
+            continue_on_error=continue_on_error,
             progress=progress,
             max_credits=max_credits,
         )
@@ -909,3 +910,49 @@ async def test_continue_on_error_all_presubmit_uncharged_keeps_charged_no_1968(
     assert info_typed.value.charged == "no"
     assert info_typed.value.resolved_next_action() == "retry"
     assert is_retryable(info_typed.value) is True
+
+
+@pytest.mark.parametrize("stopping", ["cap", "cancel"])
+async def test_a_run_stopping_error_after_an_unresolved_submit_is_not_uncharged_1968(
+    tmp_path: Path, stopping: str
+) -> None:
+    """The reverse order: scene 1 may have billed, then scene 2 stops the whole run."""
+    from gflow_cli.errors import CreditCapExceededError, TaskCancelledError
+
+    error = (
+        CreditCapExceededError(quoted=50, max_credits=10)
+        if stopping == "cap"
+        else TaskCancelledError("cancelled", charged="no")
+    )
+    client = _Client([("unanswered", RuntimeError("scene 1 unanswered")), error])
+
+    with pytest.raises(type(error)) as info:
+        await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
+
+    assert info.value.charged == "maybe"
+
+
+async def test_a_billed_scene_then_an_untyped_presubmit_error_is_not_uncharged_1968(
+    tmp_path: Path,
+) -> None:
+    """Fail-fast: scene 1 delivered and billed, so scene 2's mark must not survive."""
+    from gflow_cli.errors import is_marked_uncharged, nothing_submitted
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 2 pre-submit boom")
+    except RuntimeError as exc:
+        second = exc
+    client = _Client(["ok", second])
+
+    with pytest.raises(RuntimeError) as info:
+        await _run(
+            tmp_path,
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client,
+            continue_on_error=False,
+        )
+
+    assert info.value is second
+    assert is_marked_uncharged(info.value) is False

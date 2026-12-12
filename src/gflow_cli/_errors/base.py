@@ -196,14 +196,14 @@ def mark_uncharged(exc: BaseException) -> None:
 
     Attached directly to the exception instance (never a contextvar) so it cannot leak across
     async tasks or survive into a different exception raised later. Non-``Exception`` base
-    exceptions (``KeyboardInterrupt``, ``SystemExit``, ``asyncio.CancelledError``) and slotted /
-    immutable exception types are left untouched.
+    exceptions (``KeyboardInterrupt``, ``SystemExit``, ``asyncio.CancelledError``) and types
+    that refuse attribute writes are left untouched.
     """
     if not isinstance(exc, Exception) or isinstance(exc, GFlowError):
         return
     try:
         setattr(exc, _UNCHARGED_ATTR, True)
-    except (AttributeError, TypeError):  # __slots__ / immutable exceptions
+    except (AttributeError, TypeError):  # a type that refuses attribute writes
         pass
 
 
@@ -214,7 +214,7 @@ def clear_uncharged(exc: BaseException) -> None:
     if getattr(exc, _UNCHARGED_ATTR, None) is True:
         try:
             delattr(exc, _UNCHARGED_ATTR)
-        except (AttributeError, TypeError):  # __slots__ / immutable exceptions
+        except (AttributeError, TypeError):  # a type that refuses attribute writes
             pass
 
 

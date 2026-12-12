@@ -275,19 +275,23 @@ place today:
   longer exists) is raised as `no` / `none`, because that request ran nothing; a command
   that had already billed work, such as a chain, an extend or a credit-capped run, reports
   that earlier work's outcome instead.
-- On flow.google.com, any error raised before the generation's submit click reads
+- On flow.google.com, an error raised inside a generation's pre-submit steps reads
   `charged: no` (#1320, [#1968](https://github.com/ffroliva/gflow-cli/issues/1968)): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer
   (missing only, on the agent-only composer), the source read and anchors of
   `video extend` (including an Extend menu item Flow shows disabled: exit 35, #1334),
   the tile and menu steps of `image upscale` and `video upscale` before the export click, and any failure of a reference upload (an upload is never a billed
-  generation). A gflow error keeps its class `next_action`, and an unclassified exception
-  (such as a raw browser-driver timeout) raised inside a pre-submit or free-read region also
-  reads `charged: no` across CLI `--json`, MCP, worker, and OpenAI-compatible HTTP envelopes
-  while keeping `next_action: none`, `retryable: false`, and exit 1 (withheld if a submit
-  request was observed leaving the page; on the worker queue, a `submit_attempted` checkpoint
-  or an unreadable task checkpoint still fails closed to `indeterminate` with `charged: maybe`
-  and `next_action: reconcile` even when no submit was sent). A raw closed browser page raised in that region keeps
+  generation). A gflow error keeps its class `next_action`. An unclassified exception
+  (such as a raw browser-driver timeout) raised inside one of those steps, or inside a
+  free-read region, also reads `charged: no`, keeping `next_action: none`,
+  `retryable: false` and exit 1 (withheld if a submit request was observed leaving the
+  page). Outside them, for example on the first page load, it still reads `maybe`. On the
+  MCP, worker and `serve` surfaces, a generation that drives Flow's UI records
+  `submit_attempted` before the drive starts, so an unclassified exception raised during
+  that drive is stored `indeterminate` with `charged: maybe` and `next_action: reconcile`,
+  even when nothing was sent; an unreadable task checkpoint does the same. There, only a
+  gflow error, or an unclassified one raised before that checkpoint, reads `no`.
+  A raw closed browser page raised in a pre-submit step keeps
   `charged: no` when wrapped as `BrowserSessionClosedError` (exit 15). A submit the route
   guard aborts in the browser reads `no` / `retry`, unless a submit of the same run
   had already left the browser: that aborted stray never reached Flow, so it does not end

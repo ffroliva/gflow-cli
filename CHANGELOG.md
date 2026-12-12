@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`movie run` no longer reports `charged: "no"` when another scene in the same run may have
+  billed.** The raised error reads `charged: "maybe"`, and where it would have said to retry it
+  says `next_action: "reconcile"`
+  ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)).
+
 - **The README, documentation site and package description name the project `gflow (gflow-cli)`,
   and the READMEs show the Trendshift repository badge.** The package, command and import names
   are unchanged.
@@ -42,15 +47,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Untyped exceptions raised inside `nothing_submitted` or `free_read` regions now report
-  `charged: "no"` across CLI `--json`, MCP, worker, and OpenAI-compatible HTTP envelopes
-  ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)).** Raw non-`GFlowError`
-  exceptions (such as a Playwright `TimeoutError` or `TargetClosedError`) escaping a pre-submit
-  or free-read guard previously dropped the region's uncharged proof and reported
-  `charged: "maybe"`. They now stamp the exception instance (withheld whenever a submit request
-  was observed or prior work in the command already billed), report `charged: "no"` while
-  keeping `next_action: "none"`, `retryable: false`, and exit 1, and preserve `charged: "no"`
-  when a pre-submit closed target is wrapped as `BrowserSessionClosedError`.
+- **An untyped exception raised inside a pre-submit or free-read step now reports
+  `charged: "no"`** ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968), by
+  [@GDemay](https://github.com/GDemay)). A raw Playwright `TimeoutError` or `TargetClosedError`
+  from such a step reported `charged: "maybe"`. It now reports `"no"`, keeping
+  `next_action: "none"`, `retryable: false` and exit 1, unless a submit request was seen or
+  earlier work in the same command already billed. A pre-submit closed browser keeps
+  `charged: "no"` as `BrowserSessionClosedError` (exit 15). On the MCP, worker and `serve`
+  surfaces, a generation that drives Flow's UI records `submit_attempted` before the drive
+  starts, so such an exception there is still stored `indeterminate` with `charged: "maybe"`.
 
 - **Two processes can open the data catalog while migrations are pending
   ([#1981](https://github.com/ffroliva/gflow-cli/issues/1981)).** When a second

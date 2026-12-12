@@ -808,8 +808,9 @@ class FlowWorker:
         """``failed`` or ``indeterminate`` for a job that raised (#1347).
 
         A gflow error already states, from its raise site, whether anything was sent
-        (#1320), so its job stays ``failed`` with that record. An unexpected exception
-        says nothing, so the checkpoint decides, as for a cancelled job: past the submit
+        (#1320), so its job stays ``failed`` with that record. For an unexpected exception
+        the checkpoint decides, as for a cancelled job, even over its pre-submit mark
+        (#1968): past the submit
         Flow may have billed it, and ``error`` then says reconcile, never retry. An
         unreadable checkpoint is treated as past the submit."""
         if isinstance(exc, (GFlowError, QueuedToolSpecError)):  # raised before any request
