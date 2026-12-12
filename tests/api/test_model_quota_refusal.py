@@ -66,6 +66,29 @@ def test_the_hint_names_the_model_and_the_24_hour_reset() -> None:
     assert "reconcile" not in err.remediation_hint
 
 
+def test_the_hint_tracks_possible_billing_without_image_only_advice() -> None:
+    from gflow_cli.api.submit_policy import mark_possibly_billed
+
+    err = _quota_error().with_model("Nano Banana 2.1")
+    mark_possibly_billed(err)
+
+    assert err.charged == "maybe"
+    assert err.next_action == "reconcile"
+    assert "nothing was charged" not in err.remediation_hint
+    assert "Check the project" in err.remediation_hint
+    assert "--model" not in err.remediation_hint
+
+
+def test_quota_hint_explains_shared_pools_and_all_generation_surfaces() -> None:
+    hint = _quota_error().remediation_hint
+
+    assert "Nano Banana 2.1" in hint and "2 Lite" in hint
+    assert "1K" in hint and "2K" in hint
+    assert "video submits" in hint
+    assert "image layers" in hint and "image svg" in hint
+    assert "character creation" in hint
+
+
 def test_a_frame_for_another_rpc_is_not_a_quota_refusal() -> None:
     outcome = classify_reply("ogiZ0b", 200, _reply("Z9cAtf", UPGRADEABLE))
 
@@ -99,6 +122,19 @@ def test_the_ui_observed_submit_refusal_is_the_typed_quota_error(rpcid: str) -> 
     assert isinstance(err, ModelQuotaReachedError)
     assert (err.charged, err.next_action, exit_code_for(err)) == ("no", "wait", 47)
     assert err.route == f"batchexecute:{rpcid}"
+
+
+def test_quota_and_unusual_activity_together_do_not_raise_in_refusal_handler() -> None:
+    text = _reply("ogiZ0b", UPGRADEABLE)
+    frame = json.loads(text.split("\n", 1)[1])
+    frame[0][5][2][0][1].append("PUBLIC_ERROR_UNUSUAL_ACTIVITY")
+    both = f")]}}'\n{json.dumps(frame)}\n"
+
+    err = _submit_refusal(both, ("ogiZ0b",))
+
+    from gflow_cli.errors import ModelQuotaReachedError
+
+    assert isinstance(err, ModelQuotaReachedError)
 
 
 def test_the_mcp_envelope_carries_the_same_outcome() -> None:

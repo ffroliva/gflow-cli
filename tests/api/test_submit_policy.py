@@ -287,6 +287,17 @@ def test_content_policy_refusal_raises_content_policy_error() -> None:
         classify_reply("ogiZ0b", 200, safety_body)
 
 
+def test_quota_frame_with_generation_record_is_indeterminate() -> None:
+    body = _envelope_with_error_and_record(
+        "ogiZ0b", "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
+    )
+
+    outcome = classify_reply("ogiZ0b", 200, body)
+
+    assert isinstance(outcome, Indeterminate)
+    assert "record" in outcome.cause
+
+
 def test_unparseable_body_is_indeterminate() -> None:
     outcome = classify_reply("ogiZ0b", 200, "<html>not an envelope</html>")
     assert isinstance(outcome, Indeterminate)

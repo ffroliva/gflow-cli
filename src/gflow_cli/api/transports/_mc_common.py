@@ -60,7 +60,6 @@ from gflow_cli.api.transports.batchexecute import (
 from gflow_cli.api.video import Aspect, Mode, VideoModel
 from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
-    MODEL_QUOTA_REASON_PREFIX,
     ConfigurationError,
     ContentPolicyError,
     InsufficientCreditsError,
@@ -70,6 +69,7 @@ from gflow_cli.errors import (
     UiSelectorDriftError,
     WafRejectionError,
     WireFormatError,
+    model_quota_reason,
 )
 
 if TYPE_CHECKING:
@@ -921,12 +921,13 @@ async def _recover_images(
 
 def _unusual_activity_submit(
     text: str, rpcid: str, code: int | None, route: str
-) -> WafRejectionError | ContentPolicyError:
+) -> WafRejectionError | ContentPolicyError | ModelQuotaReachedError:
     """The direct path's rule: one refusal frame and no generation record is not billed
     (spike 2026-09-27, #1548); anything else may have been."""
     try:
         outcome = classify_reply(rpcid, 200, text)
-    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+    except (ContentPolicyError, ModelQuotaReachedError) as exc:
+        # A typed refusal beside the unusual-activity reason is more specific.
         return exc
     billed = not isinstance(outcome, RefusedNotBilled)
     return unusual_activity_refusal(
@@ -957,7 +958,7 @@ def _submit_refusal(
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             return _unusual_activity_submit(text, err.rpcid, err.code, route)
-        quota = next((r for r in err.reasons if r.startswith(MODEL_QUOTA_REASON_PREFIX)), None)
+        quota = model_quota_reason(err.reasons)
         if quota is not None:  # #1999: a definite refusal; the image was never made
             return ModelQuotaReachedError(
                 detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route

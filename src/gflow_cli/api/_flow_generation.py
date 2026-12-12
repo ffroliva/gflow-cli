@@ -136,50 +136,31 @@ async def _submit_images(
     on_checkpoint: GenerationCheckpointObserver | None,
     name_resolver: Callable[[str], str | None] | None,
 ) -> list[GeneratedImage]:
-    """Send the image request: through the refusal retry loop when the transport can.
+    """Send the image request, naming the refused model when Flow reports its quota (#1999)."""
 
-    A spent per-model daily limit (#1999) is re-raised naming the requested model."""
     try:
-        return await _send_images(
-            surface,
+        # A class-level lookup: a mock transport answers every instance attribute.
+        if hasattr(type(surface.transport), "generate_images_ui"):
+            return await surface._images_through_retry(  # pyright: ignore[reportPrivateUsage]
+                project_id=project_id,
+                request=request,
+                on_checkpoint=on_checkpoint,
+                name_resolver=name_resolver,
+            )
+        if on_checkpoint is not None:
+            on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+        resolver_kw: dict[str, Any] = (
+            {} if name_resolver is None else {"name_resolver": name_resolver}
+        )
+        images = await cast("FlowTransportStrategy", surface.transport).generate_images(
             project_id=project_id,
             request=request,
-            on_checkpoint=on_checkpoint,
-            name_resolver=name_resolver,
+            **resolver_kw,
         )
+        return [surface._observed(i, retried=False) for i in images]  # pyright: ignore[reportPrivateUsage]
     except ModelQuotaReachedError as exc:
         exc.with_model(MODEL_LABELS.get(request.model, request.model.value))
         raise
-
-
-async def _send_images(
-    surface: GenerationSurface,
-    *,
-    project_id: str,
-    request: GenerateImageRequest,
-    on_checkpoint: GenerationCheckpointObserver | None,
-    name_resolver: Callable[[str], str | None] | None,
-) -> list[GeneratedImage]:
-    # A class-level lookup: a mock transport answers every instance attribute.
-    if hasattr(type(surface.transport), "generate_images_ui"):
-        return await surface._images_through_retry(  # pyright: ignore[reportPrivateUsage]
-            project_id=project_id,
-            request=request,
-            on_checkpoint=on_checkpoint,
-            name_resolver=name_resolver,
-        )
-    if on_checkpoint is not None:
-        on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
-    # Kwarg passed only when set: keeps duck-typed fakes/transports that
-    # predate #546 working, while the Protocol documents the seam.
-    resolver_kw: dict[str, Any] = {} if name_resolver is None else {"name_resolver": name_resolver}
-    # _drive_images_generation refused a missing transport before the mint.
-    images = await cast("FlowTransportStrategy", surface.transport).generate_images(
-        project_id=project_id,
-        request=request,
-        **resolver_kw,
-    )
-    return [surface._observed(i, retried=False) for i in images]  # pyright: ignore[reportPrivateUsage]
 
 
 def _relay_remote_started(
