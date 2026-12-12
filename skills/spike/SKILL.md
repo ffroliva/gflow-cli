@@ -85,11 +85,14 @@ the guide for the installed version.
 3. **Read** the request, and its reply once loading has finished:
 
    ```js
-   await page.cdp("Network.enable", {});
+   const fs = await import("node:fs/promises");
+   const out = "<repository root>/scripts/dev/_spike_out";   // absolute path
+   await fs.mkdir(out, { recursive: true });
+   await page.cdp("Network.enable", { maxPostDataSize: 1000000 });   // or a long body is omitted
    await page.events();                  // drop what is already queued
    // ... one operation ...
-   const events = [];
    const id = "Zzl0ze";                  // the call being mapped
+   const events = [];
    let sent, done;
    for (let i = 0; i < 60 && !done; i++) {
      await page.waitForTimeout(500);
@@ -99,13 +102,14 @@ the guide for the installed version.
      done = sent && events.find((e) => e.params.requestId === sent.params.requestId &&
        /loading(Finished|Failed)/.test(e.method));
    }
-   const fs = await import("node:fs/promises");
-   const out = "<repository root>/scripts/dev/_spike_out";   // absolute path
-   await fs.mkdir(out, { recursive: true });
-   await fs.writeFile(`${out}/events.json`, JSON.stringify(events));   // before anything can throw
    const reply = done && (await page.cdp("Network.getResponseBody",
      { requestId: sent.params.requestId }).catch((e) => ({ unavailable: e.message })));
-   // sent.params.request.postData is the payload, reply.body the answer.
+   await fs.writeFile(`${out}/capture.json`, JSON.stringify({
+     outcome: done?.method ?? (sent ? "timed out" : "not seen"),
+     payload: sent?.params.request.postData,
+     reply,
+     events,
+   }));
    ```
 
 4. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
