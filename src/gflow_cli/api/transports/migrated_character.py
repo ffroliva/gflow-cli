@@ -40,8 +40,8 @@ from urllib.parse import urlencode
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.character import Character, Voice, voice_from_wire
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._common import (
@@ -365,11 +365,11 @@ async def read_project(
             raw = await rpc_reply(
                 page, PROJECT_READ_RPC, trigger, timeout_s=timeout_s, accept=accept
             )
-        except (TransportTimeoutError, PlaywrightTimeoutError):
+        except (TransportTimeoutError, *engine_timeout_errors()):
             await raise_if_known_landing(page, requested=target, at=_CHARACTER_AT)
             log.warning("character.project_read_retry", project_id=project_id, timeout_s=timeout_s)
             raw = await rpc_reply(page, PROJECT_READ_RPC, retry, timeout_s=timeout_s, accept=accept)
-    except PlaywrightTimeoutError as e:
+    except engine_timeout_errors() as e:
         await raise_if_known_landing(page, requested=target, at=_CHARACTER_AT)
         raise TransportTimeoutError(
             detail=(
@@ -1234,7 +1234,7 @@ async def _follow_to_editor(page: Page, entity_id: str) -> None:
     and the editor is opened directly next, so that is not a failed create."""
     try:
         await page.wait_for_url(f"**/character/{entity_id}*", timeout=30_000)
-    except PlaywrightTimeoutError:
+    except engine_timeout_errors():
         log.info("migrated.character_route_not_followed", entity_id=entity_id)
 
 
