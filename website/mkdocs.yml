@@ -1,7 +1,7 @@
-site_name: gflow-cli
+site_name: gflow (gflow-cli)
 site_description: >-
-  MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and
-  Nano Banana images from Claude, Cursor, Codex or the terminal.
+  gflow (gflow-cli) — MCP server and CLI for Google Flow: generate Veo 3.1 and
+  Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal.
 site_url: https://ffroliva.github.io/gflow-cli/docs/
 repo_url: https://github.com/ffroliva/gflow-cli
 repo_name: ffroliva/gflow-cli

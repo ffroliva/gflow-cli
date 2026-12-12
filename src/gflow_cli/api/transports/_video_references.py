@@ -11,9 +11,9 @@ import asyncio
 import random
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import structlog
 
@@ -61,11 +61,14 @@ class ReferenceAttachMixin(PickerProjectMixin):
         detail: str,
         out_dir: Path | None,
         dialog_timeout_s: float,
+        on_lookup_timeout: Callable[[BaseException], Awaitable[NoReturn]] | None = None,
     ) -> None:
         """Shared picker flow: type ``name`` into the open resource picker,
         select the matching result tile, fire the locale-safe include action,
         and verify the picker dialog closed. Used by both the I2V frame and R2V
         reference remote-attach paths (the picker is identical once open)."""
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415
+
         search_input = page.locator(PICKER_SEARCH_INPUT)
         # Human-like typing jitter to dodge WAF bot heuristics — not a security
         # context, so a plain PRNG is fine.
@@ -75,7 +78,12 @@ class ReferenceAttachMixin(PickerProjectMixin):
         # Text match — apostrophes in the display name would break a
         # `:has-text('{name}')` CSS selector.
         tile = VideoGenerationMixin._remote_option_tile(page, name).first
-        await tile.wait_for(state="visible", timeout=8000)
+        try:
+            await tile.wait_for(state="visible", timeout=8000)
+        except engine_timeout_errors() as exc:
+            if on_lookup_timeout is not None:
+                await on_lookup_timeout(exc)
+            raise
         await tile.click()
         await page.wait_for_timeout(300)
 
@@ -366,11 +374,7 @@ class ReferenceAttachMixin(PickerProjectMixin):
         now a typed, self-documenting error that names the term searched and
         lists what the picker actually offered.
         """
-        # playwright is a TYPE_CHECKING-only import at module level; the
-        # timeout class is needed at runtime to type the picker miss.
-        from playwright.async_api import (  # noqa: PLC0415
-            TimeoutError as PlaywrightTimeoutError,
-        )
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415
 
         for name in ref_names:
             add = page.locator(ADD_MEDIA_BUTTON).first
@@ -378,22 +382,13 @@ class ReferenceAttachMixin(PickerProjectMixin):
             await add.click()
             await page.wait_for_timeout(800)
 
-            try:
-                await VideoGenerationMixin._pick_option_and_include(
-                    page,
-                    name,
-                    surface="remote_reference_include",
-                    detail=f"remote reference {name!r}",
-                    out_dir=out_dir,
-                    dialog_timeout_s=REMOTE_PICKER_CLOSE_TIMEOUT_S,
-                )
-            except PlaywrightTimeoutError as exc:
+            async def _not_found(exc: BaseException, *, target_name: str = name) -> NoReturn:
                 offered = await VideoGenerationMixin._picker_option_names(page)
                 shot = await _capture_debug_screenshot(
                     page, out_dir, "debug_remote_reference_not_found.png"
                 )
                 raise ReferenceNotFoundError(
-                    f"no media named {name!r} in this project's picker. Flow indexes a "
+                    f"no media named {target_name!r} in this project's picker. Flow indexes a "
                     f"short auto-caption, not the generation prompt, so passing a prompt "
                     f"as a reference name will not match. "
                     + (
@@ -403,6 +398,28 @@ class ReferenceAttachMixin(PickerProjectMixin):
                     )
                     + " Pass the asset's media UUID instead, or use --ref with a local file."
                     + screenshot_clause(shot)
+                ) from exc
+
+            try:
+                await VideoGenerationMixin._pick_option_and_include(
+                    page,
+                    name,
+                    surface="remote_reference_include",
+                    detail=f"remote reference {name!r}",
+                    out_dir=out_dir,
+                    dialog_timeout_s=REMOTE_PICKER_CLOSE_TIMEOUT_S,
+                    on_lookup_timeout=_not_found,
+                )
+            except engine_timeout_errors() as exc:
+                raise TransportTimeoutError(
+                    detail=f"Timed out attaching remote reference {name!r} in Flow's picker.",
+                    route="ui_automation.remote_reference_attach",
+                    remediation_hint=(
+                        "Re-run the command, or pass the asset's media UUID / "
+                        "a local file with --ref."
+                    ),
+                    charged="no",
+                    retryable=True,
                 ) from exc
             log.info("ui_automation_video.remote_reference_attached", display_name=name)
 

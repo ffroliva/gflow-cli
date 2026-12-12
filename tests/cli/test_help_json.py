@@ -38,6 +38,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "audio generate": True,
     "auth": False,
     "auth login": False,
+    "auth open": False,
     "auth status": False,
     "auth renew": False,
     "auth list": False,
@@ -92,6 +93,8 @@ EXPECTED_TREE: dict[str, bool] = {
     "video upscale": True,  # 4K Ultra video upscale spends credits
     "image upload": False,
     "image upscale": False,
+    "image layers": True,
+    "image svg": True,
     "image t2i": True,
     "image batch": True,
     "image i2i": True,

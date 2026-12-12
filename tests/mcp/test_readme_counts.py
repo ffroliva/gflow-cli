@@ -17,10 +17,12 @@ _ROOT = Path(__file__).resolve().parents[2]
         ("README.md", r"\*\*(\d+) MCP tools\*\*"),
         ("README.zh-CN.md", r"\*\*(\d+) 个 MCP 工具\*\*"),
         ("README.pt-BR.md", r"\*\*(\d+) ferramentas MCP\*\*"),
+        ("README.tr.md", r"\*\*(\d+) MCP aracı\*\*"),
         # Comparison-table cells; the anchor skips the competitors' own tool counts.
         ("README.md", r"CLI and MCP server \((\d+) tools\)"),
         ("README.zh-CN.md", r"命令行和 MCP 服务器（(\d+) 个工具）"),
         ("README.pt-BR.md", r"CLI e servidor MCP \((\d+) ferramentas\)"),
+        ("README.tr.md", r"CLI ve MCP sunucusu \((\d+) araç\)"),
         ("index.html", r"serving (\d+) tools"),
         ("llms.txt", r"MCP server with (\d+) tools"),
     ],
@@ -36,7 +38,7 @@ def test_published_mcp_tool_count_matches_the_server(
     )
 
 
-@pytest.mark.parametrize("page", ["README.zh-CN.md", "README.pt-BR.md"])
+@pytest.mark.parametrize("page", ["README.zh-CN.md", "README.pt-BR.md", "README.tr.md"])
 def test_translated_readme_lists_the_same_model_aliases(page: str) -> None:
     alias = re.compile(r"`(omni-[\w.]+|veo-[\w]+|nano[\w-]*|imagen4)`")
     english = set(alias.findall((_ROOT / "README.md").read_text(encoding="utf-8")))

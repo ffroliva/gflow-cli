@@ -12,9 +12,9 @@ from urllib.parse import urlsplit
 
 import structlog
 from playwright.async_api import Page
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api import routes
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api._flow_session import FlowSession
 from gflow_cli.api.transports._common import (
     await_url_settled,
@@ -146,7 +146,7 @@ class AccountBootstrap(FlowSession):
             await page.wait_for_url(
                 lambda u: flow_host_kind(u) is not None, timeout=_CHOOSER_LANDING_TIMEOUT_MS
             )
-        except PlaywrightTimeoutError as exc:
+        except engine_timeout_errors() as exc:
             # Where the click left us IS the diagnosis, so the detail has to carry it
             # (its sibling raise above interpolates the chooser URL for the same
             # reason). `flow_host_kind` is a host-only match that accepts every Flow

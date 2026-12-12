@@ -28,10 +28,13 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.dto import GenerationCheckpoint
+from gflow_cli.api.submit_policy import overruled_by_stray_submit
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ASPECT_LIGATURE,
     COMPOSER,
+    COMPOSER_CHIP_SELECTORS,
+    IMAGE_STATUS_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     INGREDIENTS_LIGATURE,
     MENTION_CHIP,
@@ -44,6 +47,11 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _model_picker_absent,
     _select_resolution,
+)
+from gflow_cli.api.transports._mc_page_guards import (
+    insert_prompt_text,
+    normalize_prompt,
+    read_prompt_text,
 )
 from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
 from gflow_cli.api.transports._mc_upload_video import upload_video_for_mention
@@ -105,7 +113,11 @@ log = structlog.get_logger(__name__)
 
 EDIT_SUBMIT_RPC = "jIps6"
 #: A billed submit that is not the edit: the source was not bound, or the wrong surface.
-_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {EXTEND_SUBMIT_RPC, IMAGE_SUBMIT_RPC}
+_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {
+    EXTEND_SUBMIT_RPC,
+    IMAGE_SUBMIT_RPC,
+    IMAGE_STATUS_SUBMIT_RPC,
+}
 _EDIT_SUBMIT_WATCH_RPCS = SubmitWatch._RPCS | {EDIT_SUBMIT_RPC}
 #: Every RPC that bills: none may leave the page while the edit is being prepared.
 _EDIT_HELD_RPCS = _EDIT_SUBMIT_WATCH_RPCS | _WRONG_SUBMIT_RPCS
@@ -667,20 +679,10 @@ async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
         )
 
 
-#: The prompt box's own text: everything but the attached chips.
-_PROMPT_TEXT_JS = r"""([sel, chips]) => {
-  const box = document.querySelector(sel);
-  if (!box) return null;
-  const copy = box.cloneNode(true);
-  copy.querySelectorAll(chips).forEach(n => n.remove());
-  return copy.textContent;
-}"""
-_CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
-
-
 async def _prompt_text(page: Page, selector: str) -> str:
-    text = await page.evaluate(_PROMPT_TEXT_JS, [selector, _CHIP_SELECTORS])
-    return " ".join(str(text or "").split())
+    return normalize_prompt(
+        await read_prompt_text(page, selector, chip_selectors=COMPOSER_CHIP_SELECTORS)
+    )
 
 
 async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
@@ -693,7 +695,7 @@ async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
 async def _require_prompt(page: Page, selector: str, prompt: str) -> None:
     """Refuse before the click unless the prompt box holds exactly *prompt* (chips aside)."""
     held = await _prompt_text(page, selector)
-    if held != " ".join(prompt.split()):
+    if held != normalize_prompt(prompt):
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the prompt box holds {held[:80]!r}, not the edit prompt "
@@ -761,7 +763,7 @@ async def _prepare_local_edit(
             what="reference image",
         )
     await _caret_to_end(page, MAIN_COMPOSER_SELECTOR)
-    await composer.send_prompt(page, request.prompt, append=True)
+    await composer.send_prompt(page, request.prompt, append=True, selector=MAIN_COMPOSER_SELECTOR)
     await _require_prompt(page, MAIN_COMPOSER_SELECTOR, request.prompt)
     # Flow locks the duration to the attached clip: price the request as it will be sent.
     quoted = await _apply_main_edit_settings(
@@ -791,7 +793,13 @@ async def _prepare_clip_editor_edit(
     await _select_clip_editor_model(page, model)
     await _clear_editor_prompt(page, CLIP_EDITOR_PROMPT)
     await _caret_to_end(page, CLIP_EDITOR_PROMPT)
-    await page.keyboard.insert_text(request.prompt)
+    await insert_prompt_text(
+        page,
+        request.prompt,
+        selector=CLIP_EDITOR_PROMPT,
+        chip_selectors=COMPOSER_CHIP_SELECTORS,
+        replace=True,
+    )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)
     # After the model is confirmed and the prompt typed, with every menu closed: the quote
     # prices the request as it will be sent.
@@ -820,6 +828,7 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     download: bool,
     on_started: VideoStartedCallback | None,
     on_checkpoint: GenerationCheckpointObserver | None,
+    watch: SubmitWatch,
 ) -> VideoResult:
     workflow_id, reference_ids, quoted_credits = prepared
     started_ids: list[str] = []
@@ -852,18 +861,21 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
         # Everything before this point is pre-submit (charged "no"); only the click is next.
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
     try:
-        record = await composer.submit_and_observe(
-            page,
-            poll_timeout_s=poll_timeout_s,
-            on_started=note_started,
-            project_id=project_id,
-            submit_rpcs=(EDIT_SUBMIT_RPC,),
-            submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
-            request_check=check,
-            # Not the clip uploaded in this run: its own record names it, so a lost reply
-            # would adopt the source as the edit. The reference ids are run-unique uploads.
-            adopt_ids=reference_ids,
-        )
+        # The early-submit hold ended with preparation; a stray since then overrules a `no`.
+        with overruled_by_stray_submit(watch.seen):
+            record = await composer.submit_and_observe(
+                page,
+                poll_timeout_s=poll_timeout_s,
+                on_started=note_started,
+                project_id=project_id,
+                submit_rpcs=(EDIT_SUBMIT_RPC,),
+                submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
+                request_check=check,
+                # Not the clip uploaded in this run: its own record names it, so a lost reply
+                # would adopt the source as the edit. The reference ids are run-unique uploads.
+                adopt_ids=reference_ids,
+                before_click=watch.close,
+            )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
         raise
@@ -902,33 +914,33 @@ async def run_video_edit(  # noqa: PLR0913
         ref_count=len(request.reference_images),
     )
     prepare = _prepare_clip_editor_edit if clip_editor else _prepare_local_edit
-    async with holding_early_submits(page, rpcs=_EDIT_HELD_RPCS, noun="video edit"):
-        with (
-            SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch,
-            nothing_submitted(sent=watch.seen),
-        ):
-            try:
-                prepared = await prepare(composer, page, request, project_id=project_id)
-            except PlaywrightError as exc:  # incl. a click or wait that timed out
-                raise UiSelectorDriftError(
-                    detail=(
-                        "migrated host: a video edit control did not respond "
-                        f"({type(exc).__name__}) — nothing was submitted (host=migrated)"
-                    ),
-                ) from exc
-    return await _submit_edit_and_finish(
-        composer,
-        page,
-        request,
-        prepared,
-        project_id=project_id,
-        clip_editor=clip_editor,
-        save=save,
-        poll_timeout_s=poll_timeout_s,
-        download=download,
-        on_started=on_started,
-        on_checkpoint=on_checkpoint,
-    )
+    # One watch from before the early-submit hold until the click (before_click closes it).
+    with SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch:
+        async with holding_early_submits(page, rpcs=_EDIT_HELD_RPCS, noun="video edit"):
+            with nothing_submitted(sent=watch.seen):
+                try:
+                    prepared = await prepare(composer, page, request, project_id=project_id)
+                except PlaywrightError as exc:  # incl. a click or wait that timed out
+                    raise UiSelectorDriftError(
+                        detail=(
+                            "migrated host: a video edit control did not respond "
+                            f"({type(exc).__name__}) — nothing was submitted (host=migrated)"
+                        ),
+                    ) from exc
+        return await _submit_edit_and_finish(
+            composer,
+            page,
+            request,
+            prepared,
+            project_id=project_id,
+            clip_editor=clip_editor,
+            save=save,
+            poll_timeout_s=poll_timeout_s,
+            download=download,
+            on_started=on_started,
+            on_checkpoint=on_checkpoint,
+            watch=watch,
+        )
 
 
 __all__ = [

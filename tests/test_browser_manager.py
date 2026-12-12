@@ -316,7 +316,7 @@ class TestProfileEngineDowngradeGuard:
         from gflow_cli.errors import ProfileEngineDowngradeError
 
         (tmp_path / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
         with pytest.raises(ProfileEngineDowngradeError) as excinfo:
             bm.ensure_profile_engine_compatible(tmp_path, channel=None)
         message = str(excinfo.value)
@@ -336,7 +336,7 @@ class TestProfileEngineDowngradeGuard:
         from gflow_cli.json_output import exit_code_for
 
         (tmp_path / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
         with pytest.raises(ProfileEngineDowngradeError) as excinfo:
             bm.ensure_profile_engine_compatible(tmp_path, channel=None)
         assert isinstance(excinfo.value, ConfigurationError)
@@ -348,9 +348,9 @@ class TestProfileEngineDowngradeGuard:
         import gflow_cli.browser_manager as bm
 
         (tmp_path / "Last Version").write_text("149.0.7827.55", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
         bm.ensure_profile_engine_compatible(tmp_path, channel=None)  # equal: no raise
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "150.0.1.1")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "150.0.1.1")
         bm.ensure_profile_engine_compatible(tmp_path, channel=None)  # newer: no raise
 
     def test_guard_skipped_for_chrome_channel(
@@ -361,7 +361,7 @@ class TestProfileEngineDowngradeGuard:
         import gflow_cli.browser_manager as bm
 
         (tmp_path / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
         bm.ensure_profile_engine_compatible(tmp_path, channel="chrome")  # no raise
 
     def test_guard_allows_unknown_or_unparseable_versions(
@@ -370,14 +370,14 @@ class TestProfileEngineDowngradeGuard:
         import gflow_cli.browser_manager as bm
 
         # No Last Version file at all -> allow.
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
         bm.ensure_profile_engine_compatible(tmp_path, channel=None)
         # Unparseable profile version -> allow.
         (tmp_path / "Last Version").write_text("not-a-version", encoding="utf-8")
         bm.ensure_profile_engine_compatible(tmp_path, channel=None)
         # Engine version unknown -> allow.
         (tmp_path / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: None)
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: None)
         bm.ensure_profile_engine_compatible(tmp_path, channel=None)
 
     def test_profile_last_version_invalid_utf8_is_none(self, tmp_path: Path) -> None:
@@ -397,7 +397,7 @@ class TestProfileEngineDowngradeGuard:
         import gflow_cli.browser_manager as bm
 
         (tmp_path / "Last Version").write_text("149.0.9999.99", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
         bm.ensure_profile_engine_compatible(tmp_path, channel=None)  # no raise
 
     def test_installed_chromium_version_resolves_active_engine(
@@ -424,6 +424,48 @@ class TestProfileEngineDowngradeGuard:
         monkeypatch.setitem(_sys.modules, "patchright", fake_module)
         monkeypatch.setattr("gflow_cli.api._engine.active_engine", lambda: BrowserEngine.PATCHRIGHT)
         assert bm.installed_chromium_version() == "131.0.0.1"
+
+    def test_explicit_engine_checks_playwright_even_when_patchright_configured(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Playwright-only callers pass ``engine=BrowserEngine.PLAYWRIGHT`` so a
+        configured/missing patchright never skips the downgrade guard."""
+        import json as _json
+        import sys as _sys
+        import types
+
+        import gflow_cli.browser_manager as bm
+        from gflow_cli.config import BrowserEngine
+        from gflow_cli.errors import ProfileEngineDowngradeError
+
+        fake_pw_dir = tmp_path / "playwright"
+        (fake_pw_dir / "driver" / "package").mkdir(parents=True)
+        (fake_pw_dir / "driver" / "package" / "browsers.json").write_text(
+            _json.dumps({"browsers": [{"name": "chromium", "browserVersion": "140.0.0.1"}]}),
+            encoding="utf-8",
+        )
+        fake_pw = types.ModuleType("playwright")
+        fake_pw.__file__ = str(fake_pw_dir / "__init__.py")
+        monkeypatch.setitem(_sys.modules, "playwright", fake_pw)
+        monkeypatch.setitem(_sys.modules, "patchright", None)
+        monkeypatch.setattr("gflow_cli.api._engine.active_engine", lambda: BrowserEngine.PATCHRIGHT)
+
+        profile = tmp_path / "profile"
+        profile.mkdir()
+        (profile / "Last Version").write_text("141.0.0.1", encoding="utf-8")
+
+        assert bm.installed_chromium_version() is None
+        with pytest.raises(ProfileEngineDowngradeError):
+            bm.ensure_profile_engine_compatible(
+                profile,
+                channel=None,
+                engine=BrowserEngine.PLAYWRIGHT,
+            )
+        bm.ensure_profile_engine_compatible(
+            profile,
+            channel="chrome",
+            engine=BrowserEngine.PLAYWRIGHT,
+        )
 
 
 class TestLaunchSitesGuarded:

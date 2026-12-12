@@ -113,9 +113,11 @@ def _recording_playwright(seen: list[dict[str, Any]]) -> MagicMock:
 
     pw = MagicMock(name="pw")
     pw.chromium.launch_persistent_context = AsyncMock(side_effect=_launch)
+    pw.stop = AsyncMock()
     cm = MagicMock(name="cm")
     cm.__aenter__ = AsyncMock(return_value=pw)
     cm.__aexit__ = AsyncMock(return_value=False)
+    cm.start = AsyncMock(return_value=pw)
     return MagicMock(name="async_playwright", return_value=cm)
 
 
@@ -168,10 +170,22 @@ async def _cookie_read(profile: Path, mp: pytest.MonkeyPatch) -> None:
     await cookies._get_chrome_cookies_playwright(profile)  # noqa: SLF001
 
 
+async def _open_profile(profile: Path, mp: pytest.MonkeyPatch) -> None:
+    from gflow_cli.auth.open_profile import open_profile_browser
+
+    mp.setattr("gflow_cli.auth.open_profile.chrome_strategy_requested", lambda _p: False)
+    mp.setattr(
+        "gflow_cli.auth.open_profile.ensure_profile_engine_compatible",
+        lambda *_args, **_kwargs: None,
+    )
+    await open_profile_browser(profile)
+
+
 SITES = {
     "api/client.py": _client,
     "api/transports/ui_automation.py": _ui_automation,
     "auth/internal_chromium.py": _internal_login,
+    "auth/open_profile.py": _open_profile,
     "auth/real_chrome.py": _chrome_owned_login,
     "auth/renew.py": _renew,
     "auth/verification.py#session": _verify_session,

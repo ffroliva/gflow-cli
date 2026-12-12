@@ -216,7 +216,7 @@ gflow image t2i "a peaceful mountain lake at dawn" -n 4 --model nano-pro
 What happens:
 
 1. One shared `batch_id` is minted.
-2. Each image gets its own random seed, and each submit carries a freshly minted reCAPTCHA token (tokens are single-use). `nano-pro` at count 4 is not a measured shape, so this run drives Flow's UI; with `nano2` (any aspect, count 1-4) Chrome runs headless only for the mint and one direct HTTP request carries all four seeds ([BROWSER_MODES](BROWSER_MODES.md)).
+2. Each image gets its own random seed, and each submit carries a freshly minted reCAPTCHA token (tokens are single-use). `nano-pro` at count 4 is not a measured shape, so this run drives Flow's UI; with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4) Chrome runs headless only for the mint and one direct HTTP request carries all four seeds ([BROWSER_MODES](BROWSER_MODES.md)).
 3. Four signed `fifeUrl` responses arrive (each is a CDN URL on `flow-content.google` valid for ~5 minutes).
 4. Four files land at `$GFLOW_CLI_OUTPUT_DIR/images/<YYYY-MM-DD>/<media_name>_1.png` through `_4.png`.
 
@@ -225,7 +225,7 @@ What happens:
 - `nano-pro` → `GEM_PIX_2` (Nano Banana Pro; higher quality)
 - `image4` → `IMAGEN_3_5` (Imagen 4; photoreal lean)
 
-**Aspect ratios:** `9:16` (default), `16:9`, `1:1`, `4:3`, `3:4`.
+**Aspect ratios:** `9:16` (default), `16:9`, `1:1`, `4:3`, `3:4`, plus Flow's 9 aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`; UI-routed on `flow.google.com`).
 
 **Custom output dir:**
 

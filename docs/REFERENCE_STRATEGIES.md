@@ -130,8 +130,8 @@ the display name for an explicit id. `video r2v` still needs a `--ref` image or 
   and kept its Flow caption (the default `GFLOW_CLI_HISTORY_PROMPTS=store`). The catalog only
   routes it: the tile must still be in the page's project grid (matched by `/asb/<token>`),
   so a stale row fails with exit 32 instead of attaching something else. A UUID from another
-  project, or one without a recorded caption, goes by media id over direct HTTP where its
-  shape is measured (#933, #1906) and otherwise exits 36. Because nothing is uploaded,
+  project, or one without a recorded caption, can only go by media id over direct HTTP where its
+  shape is measured (#933, #1906); dropdown aspects and other UI-only shapes exit 36. Because nothing is uploaded,
   this path never meets Flow's one-time upload-terms dialog. On `video i2v`, mixed local +
   UUID pairs are supported, and if a stored caption was renamed in Flow the Frames picker
   clears the search box to match the exact `/asb/<token>` in the unfiltered project list.

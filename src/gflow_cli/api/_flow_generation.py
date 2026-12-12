@@ -180,6 +180,9 @@ def _relay_remote_started(
     return _relay
 
 
+_LH3_HOST = "lh3.googleusercontent.com"
+
+
 def _strip_query(url: str) -> str:
     """Return ``url`` with its query string and fragment removed.
 
@@ -190,7 +193,9 @@ def _strip_query(url: str) -> str:
     exception. See docs/SECURITY.md ("No cookies, no tokens, no API keys").
     """
     parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    # An ``/asb/<token>`` path is itself the capability to fetch the image: keep it out too.
+    path = "/asb/<redacted>" if parts.path.startswith("/asb/") else parts.path
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
 def _validate_fife_url(url: str) -> None:
@@ -216,8 +221,14 @@ def _validate_fife_url(url: str) -> None:
         raise ValueError(msg)
     host = parts.hostname or ""
     # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
+    # Since 2026-12-10 some accounts get the image on an iFxMud status reply as
+    # ``lh3.googleusercontent.com/asb/<token>`` (#1954): that one host, that one path only.
+    lh3_asb = host == _LH3_HOST and parts.path.startswith("/asb/")
     if not (
-        host == "flow-content.google" or host.endswith(".google") or host == _MIGRATED_FLOW_HOST
+        host == "flow-content.google"
+        or host.endswith(".google")
+        or host == _MIGRATED_FLOW_HOST
+        or lh3_asb
     ):
         msg = f"Refusing download from unexpected host: {host!r}"
         raise ValueError(msg)
@@ -307,12 +318,18 @@ class GenerationSurface(WorkspaceSurface):
         finally:
             self._checkin_page(page)
 
-    async def download(self, name_or_url: str, out_path: Path) -> Path:
+    async def download(
+        self, name_or_url: str, out_path: Path, *, check_final_host: bool = False
+    ) -> Path:
         """Download an asset (image or video) to `out_path`. Returns out_path.
 
         Retries 5xx (transient CDN hiccups) via the tenacity layer. 429 from
         Google's CDN on signed URLs is rare-to-impossible in practice but the
         retry predicate handles it uniformly if it ever happens.
+
+        ``check_final_host`` refuses a response whose redirects ended off Google's
+        download hosts (SSRF guard, as in :meth:`download_image`), for a URL taken
+        from a server reply.
         """
         url = (
             name_or_url
@@ -330,6 +347,8 @@ class GenerationSurface(WorkspaceSurface):
                 self._checkin_page(page)
 
         resp = await self._run_with_retry(attempt, route=route)
+        if check_final_host:
+            _validate_fife_final_url(str(resp.url))
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.

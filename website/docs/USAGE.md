@@ -177,6 +177,7 @@ See [AUTHENTICATION § Commands](AUTHENTICATION.md#commands). In short:
 ```bash
 gflow auth                       # list profiles, or start the first login
 gflow auth login --browser chrome
+gflow auth open [--profile NAME] [--browser auto|chrome|internal] [--url URL]
 gflow auth status [--profile NAME]
 gflow auth renew [--profile NAME | --all] [--json]
 gflow auth list [--json]
@@ -367,6 +368,64 @@ Notes:
   A scale the image's download menu does not list is also exit 22, naming the scales it does list (#1338).
 - The result is saved as `<output_dir>/images/<YYYY-MM-DD>/<mediaId>_<scale>.<ext>`
   (extension matches the returned format — usually `.jpg`).
+
+## `gflow image layers`
+
+Split one flat image (a local file path or an existing Flow media UUID) into full-canvas
+layers (Layer 0 inpainted background plus transparent RGBA PNGs) in a single request on
+`flow.google.com` (`b7qELb` followed by `as29s`; Nano Banana 3 Image Extract, 0 Veo credits,
+requires a paid Google AI plan).
+
+```text
+gflow image layers SOURCE [--prompt TEXT] [--project ID] [--out-dir DIR]
+  [--profile NAME] [--browser-visibility auto|headless|headed] [--json]
+```
+
+Examples:
+
+```bash
+gflow image layers ./character.png --project <projectId> --out-dir ./layers
+gflow image layers ./eye.png --prompt "Separate background, iris, eyelashes" --json
+```
+
+Notes:
+
+- **Paid Google AI plan required** on `flow.google.com`. On an account without one, Flow
+  refuses the call with `PUBLIC_ERROR_MODEL_ACCESS_DENIED` and the command exits `11` with
+  `charged: no`. When Flow serves the account `labs.google`, gflow cannot drive this command yet
+  and it exits `36` (`FlowHostMigratedError`).
+- When `--out-dir` is omitted, layers are written under
+  `<output_dir>/layers/<YYYYMMDD-HHMMSS>_<stem>/` as `layer_00_background.<ext>`,
+  `layer_01_fg1.png`, etc.
+
+## `gflow image svg`
+
+Generate a structured layered SVG (`NY6MHc`, Nano Banana 3 SVG Editor) on `flow.google.com`
+with semantic `<g>` groups, editable `<text>`, and aligned RGBA PNG companion layers
+(0 Veo credits, requires a paid Google AI plan). Supports text-to-SVG as well as optional
+base (`--image`) and reference (`--ref`) inputs up to 14 combined images.
+
+```text
+gflow image svg PROMPT [--aspect 1:1|9:16|16:9|3:4|4:3] [--image SOURCE] [--ref SOURCE ...]
+  [--embed/--no-embed] [--project ID] [--out-dir DIR] [--profile NAME]
+  [--browser-visibility auto|headless|headed] [--json]
+```
+
+Examples:
+
+```bash
+gflow image svg "TOKYO COFFEE minimalist poster" --aspect 3:4 --out-dir ./svg
+gflow image svg "Separate iris and lashes" --image ./eye.png --embed --json
+```
+
+Notes:
+
+- **Paid Google AI plan required**, as for `gflow image layers`: without one, Flow refuses the
+  call (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits `11` with `charged: no`.
+- When `--aspect` is omitted and `--image` is a local file, gflow infers the closest aspect
+  ratio automatically (defaulting to `16:9` for text-only or UUID inputs).
+- By default, companion PNG/JPEG layers are saved beside `<id>_layered.svg`; pass `--embed`
+  to inline them as base64 `data:` URIs inside a single self-contained SVG file.
 
 ## `gflow voice tts`
 
@@ -724,8 +783,8 @@ Generate 1–4 images from one text prompt, or run a shell-friendly batch of 1�
 prompts through one Flow session/project.
 
 > **Migrated `flow.google.com` accounts (#639):** T2I is supported with Nano Banana 2.1
-> (`nano2`, #958), Nano Banana 2 Lite (`nano2-lite`), Nano Banana Pro (`nano-pro`) and Nano Banana 3 (`nano3`, #1922), all five aspects (`16:9`,
-> `4:3`, `1:1`, `3:4`, `9:16`), and count 1–4. Without `--project` (and without `GFLOW_CLI_PROJECT`), gflow creates a fresh project
+> (`nano2`, #958), Nano Banana 2 Lite (`nano2-lite`), Nano Banana Pro (`nano-pro`) and Nano Banana 3 (`nano3`, #1922), all five classic aspects (`16:9`,
+> `4:3`, `1:1`, `3:4`, `9:16`) plus the nine additional aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`, #1967; UI-routed on accounts served Flow's aspect dropdown), and count 1–4. Without `--project` (and without `GFLOW_CLI_PROJECT`), gflow creates a fresh project
 > there first ([#864](https://github.com/ffroliva/gflow-cli/issues/864)). The
 > migrated page owns its reCAPTCHA + `ogiZ0b` submit. A character id without its name,
 > Imagen 4, Agent instructions and `image batch` remain unavailable on that host and
@@ -757,8 +816,10 @@ Options:
                             overrides the default]
   --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
                             Image model alias.                [default: nano2]
-  --aspect [9:16|16:9|1:1|4:3|3:4]
-                            Aspect ratio.                     [default: 9:16]
+  --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
+                            Aspect ratio (the 9 ratios beyond 9:16/16:9/1:1/4:3/3:4
+                            route through flow.google.com's aspect dropdown).
+                                                              [default: 9:16]
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (see "Output paths" below).
   --project ID              Generate in this EXISTING Flow project instead of a
@@ -910,8 +971,10 @@ Options:
   --ref PATH_OR_UUID        Reference image. Repeat for multiple. [required]
   --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
                             Image model alias.                [default: nano2]
-  --aspect [9:16|16:9|1:1|4:3|3:4]
-                            Aspect ratio.                     [default: 9:16]
+  --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
+                            Aspect ratio (the 9 ratios beyond 9:16/16:9/1:1/4:3/3:4
+                            route through flow.google.com's aspect dropdown).
+                                                              [default: 9:16]
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (same semantics as t2i).
   --out-file PATH           Explicit destination file path (same semantics as t2i).
@@ -1227,14 +1290,16 @@ Options:
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](https://github.com/ffroliva/gflow-cli/blob/develop/docs/REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project`
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is sent
-> over direct HTTP with the stand-in caption `image`, with `nano2` only, as the only reference, and
-> only when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; the full list
-> is in [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)); otherwise it is refused before submit. Image UUIDs from another project, or ones
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is refused
+> on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
+> with `nano2` as the only reference, only at one of the five classic measured aspects and only
+> when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
+> [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)). A dropdown ratio cannot go direct, so it is refused too (exit 36). Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
-> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
-> `nano2` model (captioned, 9:16 and count 1 when there are several), or one with `nano2-lite`, `nano-pro`, or `nano3` at 9:16
-> and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
+> `nano2` model at one of the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
+> to 4 captioned references at `9:16` and count 1; one with `nano2-lite`, `nano-pro`, or `nano3`
+> only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
 > `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
 > instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
@@ -2206,7 +2271,16 @@ refuses (#1811). When gflow cannot read a generated slot's media id, the slot sh
 `(not saved)` and the command prints a yellow warning (on stderr with `-o id`); `--json` carries
 it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id", "message"}`, and
 `movie run` prints it under the character. The image is still bound to the character in Flow;
-only gflow's copy of its media id and the local file are missing.
+only gflow's copy of its media id and the local file are missing. When the media id is known
+but no local copy is available (Flow returned no download URL, the download failed, or a saved
+file is gone or unreadable when an interrupted create resumes), the entry is
+`{"type": "character_image_download_failed", "slot", "media_id", "message"}`; open the
+character in Flow to view or save the image.
+
+The flow.google.com editor paths (`--image`, `--face-prompt`) download no file. A media id
+Flow did not report is read back from the character and the project; one that stays unread
+is returned in `warnings` as `character_media_unread`, in `--json` and in the
+`gflow_character_create` reply.
 
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends
@@ -3213,7 +3287,7 @@ use. When set:
   full. Runs that read the images off the page instead of
   Flow's reply (Agent mode, an agent-only composer, a lost reply) fail when some
   are missing. Every saved image is also checked against the request, at no cost
-  (one read of the file just written): a decoded size more than 10 % off the requested
+  (one read of the file just written): a decoded size more than 5 % off the requested
   aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
   a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
   and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each
@@ -3326,7 +3400,7 @@ catalog has not seen yet is recorded without one, as with `t2i --project`).
 |---|---|---|---|
 | `prompts` | **yes** | — | 1–50 entries. |
 | `prompts[].text` | **yes** | — | 1–2000 chars. |
-| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`. |
+| `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`; exit 11 on accounts without the dropdown). |
 | `prompts[].model` | no | `nano2` | Any image `--model` value: `nano2`, `nano21`, `nano2.1`, `nano-2.1`, `nano-pro`, `nano2-lite`, `nano3`, `nano-3`, `image4`, `imagen4`. |
 | `prompts[].count` | no | `1` | 1–4. |
 | `prompts[].output_filename` | no | `prompt_<index>` | Filename stem; saved as `<stem>_<image-index>.png`. |
@@ -3384,8 +3458,10 @@ that row's position in `prompts` (0-based).
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
   picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
-  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); direct is then its only
-  route, so when direct HTTP cannot start (for example a configured proxy) the row stops with
+  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)), at one of the five measured
+  aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`). At a dropdown ratio such as `4:5` the child is
+  refused (exit 36) on every account. Direct is its only route, so when direct
+  HTTP cannot start (for example a configured proxy) the row stops with
   exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
   image reference").
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
@@ -3603,7 +3679,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `33` | — (`gflow doctor` verdict) | Doctor found warn/fail findings — a successful diagnosis, not an error class | Review the report; see [`gflow doctor`](#gflow-doctor) |
 | `34` | `SyncPartialError`    | `gflow data sync` failed on some projects but succeeded on others — completed writes stay committed | Retryable: re-run the same command; it resumes with what is still nameless (see [`gflow data sync`](#gflow-data-sync)) |
 | `35` | `ExtendUnavailableError` | No Veo extend model is orderable for this account and aspect — the extend family is tier-gated and there is no square variant — or, on flow.google.com, Flow shows the Extend menu item disabled for the account (beside a plan-upgrade link; a plan upgrade or a top-up may clear it, #1334). **Never auto-retry**: neither clears on its own. |
-| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
+| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `image layers`; `image svg`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
 | `37` | `InsufficientCreditsError` | The account's balance is short **for the model it asked for**, so Flow **replaced** the submit control with its `Insufficient credits warning` instead of disabling it. Short, not necessarily empty: measured 2026-09-07, an account holding **50** credits requesting `--model veo-quality` (**100**) rendered the warning. Recognised by the warning's class, so it does not depend on the UI language ([#745](https://github.com/ffroliva/gflow-cli/issues/745)). Explicitly **not** selector drift (23): reporting it as drift told users to file a frontend bug over a credit shortfall. For a video planned for the direct route, when the direct balance read is on (`GFLOW_CLI_WIRE_READS`), a zero balance is refused with this code **before anything is sent**, with a hint that names the empty balance ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)) | Check the balance with `gflow credits user`, then pick a cheaper `--model` (`veo-lite` costs 10), top up, or wait for the allowance to reset. Nothing was submitted, so no credit was spent. `gflow image` draws on a separate daily quota and may still work |
 | `38` | `FlowAccountChooserError` | The post-migration hop landed on Google's account chooser and the profile's recorded account (`.gflow_account`) could not be selected automatically (row absent, click-through did not return to the editor, or `--account` mismatch, which also marks the profile so later runs refuse it until a login signs in as the required account) | **Not retryable**: run `gflow auth login --profile <name> --account <email>`, naming the account the profile is meant to hold, and complete the chooser manually while signed in as that account (re-run it if the chooser offers a different session) |
 | `39` | `FlowAccessUnavailableError` | Flow loaded and routed to its own "you don't have access" screen (`<flow-pinhole-unavailable-screen>`): this Google account cannot open Flow (age, country, or a plan some features need). Detected by component, not by URL — the hop is client-side (`flow.google.com/` answers 200) and the path varies (`/unavailable`, `/u/8/unavailable`). Explicitly **not** auth expiry (3/8) and **not** selector drift (23): nothing expired and nothing drifted | **Not retryable, and signing in again cannot change it.** Flow needs an age-verified account (18 or older) in a supported country; a Google AI or qualifying Workspace plan is needed only for some features — check which applies at [Google's eligibility page](https://support.google.com/flow/answer/16353333) and open https://flow.google.com in a browser on this account to confirm |

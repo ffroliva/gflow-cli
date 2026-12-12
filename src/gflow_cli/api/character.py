@@ -214,7 +214,7 @@ class CharacterCreateResult:
     voice: str | None = None
     image_paths: tuple[str | None, ...] = ()
     generated_new: bool = False
-    # #1811: one ``character_media_unread`` entry per slot whose media id gflow could not read.
+    # #1811 / #1938: per slot, ``character_media_unread`` or ``character_image_download_failed``.
     warnings: tuple[dict[str, str], ...] = ()
 
 

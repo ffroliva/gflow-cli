@@ -56,7 +56,7 @@ Generate images using the `image t2i` command. Define your prompt and select an 
 gflow image t2i "a serene mountain lake at dawn" --model nano-pro --aspect 16:9
 ```
 
-Supported aspect ratios are `9:16`, `16:9`, `1:1`, `4:3`, and `3:4`. 
+Supported image aspect ratios are `9:16`, `16:9`, `1:1`, `4:3`, `3:4`, `8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, and `4:5`. The nine Flow dropdown ratios are UI-routed when the dropdown is available; accounts without it refuse them with exit code 11.
 
 Model choices:
 * `nano2`: Fast generation with balanced quality. This is the default.

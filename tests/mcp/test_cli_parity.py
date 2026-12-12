@@ -91,6 +91,8 @@ CLI_TO_MCP: dict[str, str] = {
     "data media": "gflow_check_media",
     "data stats": "gflow_usage_stats",
     "image upscale": "gflow_upscale_image",
+    "image layers": "gflow_decompose_image_layers",
+    "image svg": "gflow_generate_svg_layers",
     "video upscale": "gflow_upscale_video",
     "project list": "gflow_list_projects",
     "instructions list": "gflow_instructions_list",
@@ -137,6 +139,9 @@ _MCP_EXEMPT: dict[str, str] = {
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
+    "auth open": (
+        "interactive session management — opens a visible browser for manual profile actions"
+    ),
     "auth logout": "interactive session management",
     # #1496: the rights affirmation is the account owner's and needs a terminal; an MCP
     # client (or an elicitation it answers) cannot prove the owner gave it.
