@@ -377,14 +377,13 @@ class _RpcLog:
     carriers: dict[str, set[str]] = field(default_factory=lambda: dict[str, set[str]]())
 
     def note_unwatched(self, body: str) -> None:
-        with contextlib.suppress(Exception):  # a listener must not raise; diagnostic only
-            for frame in _frames(body):
-                rpcid, inner = str(_at(frame, 0)), str(_at(frame, 1))
-                held = {"upload"} if any(n in inner for n in self.needles) else set[str]()
-                if MODEL_KEY.search(body_without_prompt(inner, self.prompt)):
-                    held.add("model key")
-                if held and rpcid not in STATUS_RPCS:
-                    self.carriers.setdefault(rpcid, set()).update(held)
+        for frame in _frames(body):
+            rpcid, inner = str(_at(frame, 0)), str(_at(frame, 1))
+            held = {"upload"} if any(n in inner for n in self.needles) else set[str]()
+            if MODEL_KEY.search(body_without_prompt(inner, self.prompt)):
+                held.add("model key")
+            if held and rpcid not in STATUS_RPCS:
+                self.carriers.setdefault(rpcid, set()).update(held)
 
     def describe(self) -> str:
         seen = ", ".join(sorted(self.seen)) or "none"

@@ -4090,7 +4090,10 @@ async def test_the_migrated_reply_reports_no_model_because_it_carries_none() -> 
     assert images[0].model_name_type is None
 
 
-async def test_an_image_submit_missing_its_reference_is_refused_not_reported_as_i2i() -> None:
+@pytest.mark.parametrize("rpcids", ["ogiZ0b", "WuwhI,ogiZ0b"])  # batched: #1990
+async def test_an_image_submit_missing_its_reference_is_refused_not_reported_as_i2i(
+    rpcids: str,
+) -> None:
     """The route-error listener is the only thing between a dropped upload and a
     plausible T2I result handed back as image-to-image. Flow answers 200 either way.
     """
@@ -4100,8 +4103,8 @@ async def test_an_image_submit_missing_its_reference_is_refused_not_reported_as_
     missing = "44444444-4444-4444-8444-444444444444"
     page = FakePage()
     page.dom.prompt = "a blue cup"
-    page.scripted_request = ("ogiZ0b", '[["ogiZ0b", "NARWHAL no-reference-here"]]')
-    page.scripted_responses = [(_batch_url("ogiZ0b"), _image_frame())]
+    page.scripted_request = (rpcids, '[["ogiZ0b", "NARWHAL no-reference-here"]]')
+    page.scripted_responses = [(_batch_url(rpcids), _image_frame())]
 
     with pytest.raises(WireFormatError) as info:
         await MigratedComposer().submit_images_and_observe(
@@ -4670,6 +4673,7 @@ async def _observe_t2v(
     tab: ListingTab | None = None,
     key: str | None = T2V_KEY,
     poll_timeout_s: float = 2.0,
+    rpcids: str = "YhhmEf",
 ) -> tuple[Any, int]:
     from types import SimpleNamespace
 
@@ -4677,8 +4681,8 @@ async def _observe_t2v(
 
     page = FakePage()
     page.dom.prompt = T2V_PROMPT
-    page.scripted_request = ("YhhmEf", f"f.req=%5B%22{key}%22%5D" if key else "f.req=%5B%5D")
-    page.scripted_responses = [(_batch_url("YhhmEf"), LOST_BODY), *responses]
+    page.scripted_request = (rpcids, f"f.req=%5B%22{key}%22%5D" if key else "f.req=%5B%5D")
+    page.scripted_responses = [(_batch_url(rpcids), LOST_BODY), *responses]
     tabs = {"n": 0}
     resolved = tab or ListingTab(None)
 
@@ -4705,13 +4709,15 @@ def _listing(*records: list[Any]) -> str:
     return _frame("Zzl0ze", [None, None, None, None, None, None, list(records)])
 
 
-async def test_a_t2v_clip_is_adopted_when_polls_and_listing_agree_1141() -> None:
+@pytest.mark.parametrize("rpcids", ["YhhmEf", "WuwhI,YhhmEf"])  # batched: #1990
+async def test_a_t2v_clip_is_adopted_when_polls_and_listing_agree_1141(rpcids: str) -> None:
     rec, tabs = await _observe_t2v(
         [
             _poll(_t2v_record(2)),
             (_batch_url("as29s"), _frame("as29s", _t2v_record(3, url=VIDEO_URL))),
         ],
         tab=ListingTab(_listing(_t2v_record(2))),
+        rpcids=rpcids,
     )
     assert rec.workflow_id == WF_OURS and rec.is_done and tabs == 1
 
@@ -5290,8 +5296,9 @@ async def test_a_request_check_verdict_is_aborted_by_the_guard_and_reads_unsent(
     assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "retry")
 
 
+@pytest.mark.parametrize("poll", ["jwpduf", "WuwhI,jwpduf"])  # batched: #1990
 async def test_a_lost_terminal_status_poll_recovers_the_finished_clip_from_the_listing_1484(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, poll: str
 ) -> None:
     """#1484: once the clip finishes, Flow's frontend stops polling `jwpduf`. When Chrome
     evicts the terminal `jwpduf` body after a successful submit, waiting out the full
@@ -5305,7 +5312,7 @@ async def test_a_lost_terminal_status_poll_recovers_the_finished_clip_from_the_l
     page.dom.prompt = "a crane"
     page.scripted_responses = [
         (_batch_url("MZZa6b"), _frame("MZZa6b", _ours(2))),
-        (_batch_url("jwpduf"), LOST_BODY),
+        (_batch_url(poll), LOST_BODY),
     ]
     tab = ListingTab(_listing(_ours(3)))
 

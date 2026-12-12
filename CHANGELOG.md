@@ -11,11 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A Flow submit sent behind another RPC in one batch is now read
   ([#1990](https://github.com/ffroliva/gflow-cli/issues/1990)).** The video and `ogiZ0b` image
-  observers looked at the first id of a batched `batchexecute` request only, while the pre-send
-  guard looked at all of them, so such a submit left the browser and its reply was ignored
-  (exit 9). A video submit that still times out now lists every id of each batch and names the
-  unwatched RPC that carried the run's model key or uploaded media id. Whether this is the cause
-  of the report in #1990 is not confirmed.
+  observers read the first id of a batched `batchexecute` request only, so the reply to a submit
+  sent second was ignored (exit 9). The video pre-send guard already read every id; the `ogiZ0b`
+  reference guard did not, so a batched image submit also left unchecked. A video submit that
+  still times out now lists every id of each batch and names the unwatched RPCs that carried a
+  video model key or one of the run's media ids. Whether batching is the cause of the report in
+  #1990 is not confirmed.
 
 ### Added
 

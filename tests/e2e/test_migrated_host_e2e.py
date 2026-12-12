@@ -271,9 +271,11 @@ async def test_e2e_i2v_omni_submit_reaches_the_observer_at_zero_cost_1990(
             body = migrated_composer.request_body(sent)
             url = str(sent.url)
             ids = batch_rpcids(url_rpcids(url), body)
-            # Abort on any sign of a submit: the upload, a known submit rpc or a video key.
+            # Abort on any sign of a submit: the upload, a known submit rpc, a video key,
+            # or a batchexecute whose body cannot be read.
             if sent.method == "POST" and (
-                start_id in body
+                ("batchexecute" in url and not body)
+                or start_id in body
                 or set(ids) & set(SUBMIT_RPCS)
                 or migrated_composer.MODEL_KEY.search(body)
             ):
@@ -296,7 +298,9 @@ async def test_e2e_i2v_omni_submit_reaches_the_observer_at_zero_cost_1990(
         await transport.teardown()
 
     print(f"\naborted: {[(u.rsplit('/', 1)[-1], ids) for u, ids in aborted]}\n{ei.value.detail}")
-    assert any(set(ids) & set(SUBMIT_RPCS) for _, ids in aborted), (aborted, str(ei.value))
+    submits = {i for _, ids in aborted for i in ids if i in SUBMIT_RPCS}
+    assert submits, (aborted, str(ei.value))
+    assert all(i in ei.value.detail for i in submits), ei.value.detail
 
 
 def _submit_rpcid(url: str, body: str) -> str | None:
