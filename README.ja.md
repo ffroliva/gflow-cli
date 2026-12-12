@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/main/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
 
-> **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana と Imagen の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
+> **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
 [![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
@@ -206,7 +206,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
-出力は `$GFLOW_CLI_OUTPUT_DIR`（既定：お使いのプラットフォームのダウンロードフォルダー内の `gflow-cli`、通常は `~/Downloads/gflow-cli`）に保存されます。[`GFLOW_CLI_STORAGE_URI`](https://ffroliva.github.io/gflow-cli/docs/EXTERNAL_STORAGE/) を使えば、S3、MinIO、Google Cloud Storage に保存先を変更できます。初回の呼び出しは Chromium の起動準備に 30～90 秒かかりますが、以降の呼び出しは起動済みのセッションを再利用します。
+出力は `$GFLOW_CLI_OUTPUT_DIR`（既定：お使いのプラットフォームのダウンロードフォルダー内の `gflow-cli`、通常は `~/Downloads/gflow-cli`）に保存されます。[`GFLOW_CLI_STORAGE_URI`](https://ffroliva.github.io/gflow-cli/docs/EXTERNAL_STORAGE/) を使えば、S3、MinIO、Google Cloud Storage に保存先を変更できます。ブラウザが必要なコマンドはそれぞれ自分のブラウザを起動するため、別々のコマンド間で起動済みのセッションは共有されません。
 
 結果を 1 件、指定したパスに保存するには `--out-file PATH` を渡します（例：`gflow image t2i "..." --out-file hero.png`）。`-o/--output` は出力形式（`json|table|id`）の選択に使います。`-o` に形式以外の引数を指定すると、`--out-file` を使うよう促して終了コード 2 で直ちに失敗します。[USAGE](https://ffroliva.github.io/gflow-cli/docs/USAGE/#gflow-image-t2i) を参照してください。
 
@@ -231,9 +231,9 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 | 種類 | モデル | 別名 | 最大長 / 参照画像数 |
 |---|---|---|---|
 | 動画 | Omni 1.2 Flash | `omni-1.2` | 15 秒、参照画像 7 枚 |
-| 動画 | Omni Flash (1.1) | `omni-flash` | 10 秒、参照画像 7 枚。Flow は 2026-12-07 に提供を終了します |
-| 動画 | Veo 3.1 Quality | `veo-quality` | 8 秒。Flow は 2026-12-07 に提供を終了します |
-| 動画 | Veo 3.1 Fast | `veo-fast` | 8 秒、参照画像 3 枚。Flow は 2026-12-07 に提供を終了します |
+| 動画 | Omni Flash (1.1) | `omni-flash` | 10 秒、参照画像 7 枚。Flow が示す提供終了日は 2026-12-07 です |
+| 動画 | Veo 3.1 Quality | `veo-quality` | 8 秒。Flow が示す提供終了日は 2026-12-07 です |
+| 動画 | Veo 3.1 Fast | `veo-fast` | 8 秒、参照画像 3 枚。Flow が示す提供終了日は 2026-12-07 です |
 | 動画 | Veo 3.1 Lite | `veo-lite` | 8 秒、参照画像 3 枚 |
 | 画像 | Nano Banana 2.1 | `nano2` | 参照画像 10 枚 |
 | 画像 | Nano Banana Pro | `nano-pro` | 参照画像 10 枚 |
@@ -241,7 +241,7 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 | 画像 | Nano Banana 3 | `nano3` | 参照画像 14 枚 |
 | 画像 | Imagen 4（Flow 自体のメニューにはありません） | `imagen4` | 参照画像 3 枚 |
 
-Flow が 2026-12-07 に提供を終了する 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
+Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
 
 動画は 16:9 と 9:16、画像は 16:9、4:3、1:1、3:4、9:16 に加えて、Flow のアスペクト比ドロップダウンの 9 つの比率（`flow.google.com` の 8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5）に対応しています。アカウントで表示されるモデルと長さは Flow のプランによって異なります。このインストールで操作できる機能は `gflow capabilities` で確認できます。
 
@@ -250,7 +250,7 @@ Flow が 2026-12-07 に提供を終了する 3 つのモデルの代わりには
 - **クレジットを消費するのは動画のみです。** 画像生成はクレジットを消費せず（1 日あたりの画像の利用枠に計上されます）、Scene の結合は無料です。
 - **クレジットを消費できないサーバー。** `gflow mcp run --no-spend` は、クレジットを消費するツールを一切登録しないため、エージェントはそれらを呼び出すことができません。
 - **複数クリップの実行では、確定前に費用を確認できます。** `video chain`、`video extend`、`movie run` は `--dry-run` で何も送信せずに計画を表示でき、`chain` と `extend` は消費前に確認を求めます。
-- **二重課金はありません。** 課金されるリクエストは一度だけ送信し、自動で再試行することはありません。`gflow run --resume` は、ローカルカタログにまだない行だけを再生成します。
+- **二重課金はありません。** 課金されるリクエストは一度だけ送信し、自動で再試行することはありません。`gflow run --resume` は、書き出したすべてのファイルが残っていてローカルカタログと一致する行だけをスキップし、それ以外の行は再生成します。
 - **すべてのエラーが課金の有無を示します。** gflow が送出するエラーには、CLI の `--json` 出力と MCP の応答の両方で、`charged: yes | no | maybe` と、ほぼすべての場合に `next_action`（`retry`、`reauth`、`reconcile`、`fix_input`）が含まれます（[ERRORS](https://ffroliva.github.io/gflow-cli/docs/ERRORS/)）。例外が 1 つあります。CLI の `media trash` の確認エラーには `next_action` がありません（MCP の対応ツールは `fix_input` を返します）。gflow の実行前に MCP のスキーマで拒否された呼び出しには、MCP SDK 自体のエラーが返ります。
 - **送信間隔は調整しますが、偽装はしません。** gflow は送信のペースを調整し、引き続き Flow の画面を操作するコマンドはランダム化した操作タイミングを使います。ヘッドレスブラウザーは自身を `HeadlessChrome` と名乗ります。IP ローテーションは行わず、ユーザーが設定しない限りプロキシは使わず、既定ではフィンガープリントの偽装も行いません（[ACCOUNT_SAFETY](https://ffroliva.github.io/gflow-cli/docs/ACCOUNT_SAFETY/)）。
 - **失敗は明確に通知します。** Flow の画面が変更されると、推測で処理を続けず、固有の終了コードで停止します（セレクターのずれは終了コード 23）。

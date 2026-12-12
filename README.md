@@ -4,7 +4,7 @@
 
 **English** | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/main/README.tr.md) | [Português (Brasil)](https://github.com/ffroliva/gflow-cli/blob/main/README.pt-BR.md) | [日本語](https://github.com/ffroliva/gflow-cli/blob/develop/README.ja.md) · **[Documentation](https://ffroliva.github.io/gflow-cli/docs/)**
 
-> **gflow (`gflow-cli`) is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or your terminal, billed to your own Google account's Flow credits. Use `gflow` as a Google Flow CLI or a Veo MCP server. Install it from PyPI with `uv tool install gflow-cli` (MIT, macOS, Windows and Linux).
+> **gflow (`gflow-cli`) is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or your terminal, billed to your own Google account's Flow credits. Use `gflow` as a Google Flow CLI or a Veo MCP server. Install it from PyPI with `uv tool install gflow-cli` (MIT, macOS, Windows and Linux).
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
 [![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
@@ -211,7 +211,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
-Outputs land under `$GFLOW_CLI_OUTPUT_DIR` (default: `gflow-cli` in your platform's Downloads folder, typically `~/Downloads/gflow-cli`), or you can route them to S3, MinIO, or Google Cloud Storage with [`GFLOW_CLI_STORAGE_URI`](https://ffroliva.github.io/gflow-cli/docs/EXTERNAL_STORAGE/). The first call takes 30 to 90 seconds while Chromium warms up; later calls reuse the warm session.
+Outputs land under `$GFLOW_CLI_OUTPUT_DIR` (default: `gflow-cli` in your platform's Downloads folder, typically `~/Downloads/gflow-cli`), or you can route them to S3, MinIO, or Google Cloud Storage with [`GFLOW_CLI_STORAGE_URI`](https://ffroliva.github.io/gflow-cli/docs/EXTERNAL_STORAGE/). Each command that needs a browser starts its own, so separate commands do not share a warm session.
 
 To save one result at an exact path, pass `--out-file PATH` (for example `gflow image t2i "..." --out-file hero.png`). Use `-o/--output` to select the output format (`json|table|id`). Non-format arguments to `-o` fail fast with exit 2 reminding you to use `--out-file`. See [USAGE](https://ffroliva.github.io/gflow-cli/docs/USAGE/#gflow-image-t2i).
 
@@ -236,9 +236,9 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 | Kind | Model | Alias | Max length / refs |
 |---|---|---|---|
 | Video | Omni 1.2 Flash | `omni-1.2` | 15 s, 7 reference images |
-| Video | Omni Flash (1.1) | `omni-flash` | 10 s, 7 reference images; Flow retires it on 2026-12-07 |
-| Video | Veo 3.1 Quality | `veo-quality` | 8 s; Flow retires it on 2026-12-07 |
-| Video | Veo 3.1 Fast | `veo-fast` | 8 s, 3 reference images; Flow retires it on 2026-12-07 |
+| Video | Omni Flash (1.1) | `omni-flash` | 10 s, 7 reference images; Flow's listed retirement date: 2026-12-07 |
+| Video | Veo 3.1 Quality | `veo-quality` | 8 s; Flow's listed retirement date: 2026-12-07 |
+| Video | Veo 3.1 Fast | `veo-fast` | 8 s, 3 reference images; Flow's listed retirement date: 2026-12-07 |
 | Video | Veo 3.1 Lite | `veo-lite` | 8 s, 3 reference images |
 | Image | Nano Banana 2.1 | `nano2` | 10 reference images |
 | Image | Nano Banana Pro | `nano-pro` | 10 reference images |
@@ -246,7 +246,7 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 | Image | Nano Banana 3 | `nano3` | 14 reference images |
 | Image | Imagen 4 (not in Flow's own menu) | `imagen4` | 3 reference images |
 
-For the three models Flow retires on 2026-12-07, use `veo-lite` or `omni-1.2` instead ([known issue](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
+For the three models Flow lists as retiring on 2026-12-07, use `veo-lite` or `omni-1.2` instead ([known issue](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
 
 Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4, 9:16 plus Flow's 9 aspect-dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5 on `flow.google.com`). Which models and durations your account sees depends on your Flow plan; `gflow capabilities` reports what this install can drive.
 
@@ -255,7 +255,7 @@ Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4, 9:16 plus Flow's 9 
 - **Only video spends credits.** Image generation spends no credits (it counts against a daily image quota), and Scene stitching is free.
 - **A server that cannot spend.** `gflow mcp run --no-spend` never registers the credit-spending tools, so an agent cannot call them at all.
 - **Cost before commitment on multi-clip runs.** `video chain`, `video extend` and `movie run` take `--dry-run` to show the plan without submitting anything, and `chain` and `extend` ask before they spend.
-- **Never billed twice.** A billed request is sent once and never retried automatically, and `gflow run --resume` regenerates only the rows the local catalog does not already hold.
+- **Never billed twice.** A billed request is sent once and never retried automatically, and `gflow run --resume` skips a row only when every file it wrote still exists and matches the local catalog, and generates the rest again.
 - **Every error says whether you were charged.** Errors that gflow raises carry `charged: yes | no | maybe` and, in nearly every case, a `next_action` (`retry`, `reauth`, `reconcile`, `fix_input`), in both the CLI's `--json` output and MCP replies ([ERRORS](https://ffroliva.github.io/gflow-cli/docs/ERRORS/)). One exception: the CLI's `media trash` confirmation error has no `next_action` (its MCP twin returns `fix_input`). A call the MCP schema rejects before gflow runs gets the MCP SDK's own error.
 - **Paced, not disguised.** gflow paces its submissions, and the commands that still drive Flow's interface use randomised interaction timing. The headless browser reports itself as `HeadlessChrome`. It does no IP rotation, uses no proxy unless you set one, and does no fingerprint spoofing by default ([ACCOUNT_SAFETY](https://ffroliva.github.io/gflow-cli/docs/ACCOUNT_SAFETY/)).
 - **Fails loudly.** When Flow's interface changes, the run stops with a distinct exit code (selector drift is exit 23) instead of guessing.
