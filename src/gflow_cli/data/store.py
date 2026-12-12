@@ -404,19 +404,25 @@ class DataStore:
             raise DataMigrationError(detail="no SQL migrations packaged", route=_ROUTE_MIGRATE)
 
         latest_known = migrations[-1].version_number
-        applied = self.read_applied()
-        current = max((int(version) for version in applied), default=0)
-        if current > latest_known:
-            raise DataMigrationError(
-                detail=f"database schema {current} is newer than installed schema {latest_known}",
-                route=_ROUTE_MIGRATE,
-            )
 
+        def read_supported() -> dict[str, str]:
+            applied = self.read_applied()
+            current = max((int(version) for version in applied), default=0)
+            if current > latest_known:
+                raise DataMigrationError(
+                    detail=(
+                        f"database schema {current} is newer than installed schema {latest_known}"
+                    ),
+                    route=_ROUTE_MIGRATE,
+                )
+            return applied
+
+        applied = read_supported()
         for migration in migrations:
             if migration.version not in applied:
                 with self.transaction(immediate=True):
                     # Another process may have applied it while we waited for the write lock.
-                    applied = self.read_applied()
+                    applied = read_supported()
                     if migration.version not in applied:
                         for statement in _iter_sql_statements(migration.sql):
                             self.conn.execute(statement)

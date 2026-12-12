@@ -1,4 +1,6 @@
 import sqlite3
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -238,14 +240,30 @@ def test_newer_schema_precedes_checksum_drift_on_migrated_db(tmp_path: Path) -> 
         DataStore.open(db)
 
 
+def _run_before_first_write_lock(
+    monkeypatch: pytest.MonkeyPatch, rival: Callable[[], None]
+) -> list[bool]:
+    """Run ``rival`` once, between the applied-versions read and the next write lock."""
+    real_transaction = DataStore.transaction
+    ran: list[bool] = []
+
+    @contextmanager
+    def rival_first(self: DataStore, *, immediate: bool = False) -> Generator[None]:
+        if not ran:
+            ran.append(True)
+            rival()
+        with real_transaction(self, immediate=immediate):
+            yield
+
+    monkeypatch.setattr(DataStore, "transaction", rival_first)
+    return ran
+
+
 @pytest.mark.parametrize("existing", [False, True], ids=["fresh", "upgrade"])
 def test_open_survives_another_opener_migrating_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool
 ) -> None:
     """A second process may migrate between the applied-versions read and the write lock."""
-    from collections.abc import Iterator
-    from contextlib import contextmanager
-
     from gflow_cli.data import store as store_module
 
     db = tmp_path / "raced.db"
@@ -255,21 +273,67 @@ def test_open_survives_another_opener_migrating_first(
             patched.setattr(store_module, "_load_migrations", lambda: every[:-1])
             DataStore.open(db).close()
 
-    real_transaction = DataStore.transaction
-    rival_ran = False
-
-    @contextmanager
-    def rival_first(self: DataStore, *, immediate: bool = False) -> Iterator[None]:
-        nonlocal rival_ran
-        if not rival_ran:
-            rival_ran = True
-            DataStore.open(db).close()
-        with real_transaction(self, immediate=immediate):
-            yield
-
-    monkeypatch.setattr(DataStore, "transaction", rival_first)
+    rival_ran = _run_before_first_write_lock(monkeypatch, lambda: DataStore.open(db).close())
     with DataStore.open(db) as store:
         applied = store.conn.execute("SELECT version FROM schema_migrations").fetchall()
 
     assert rival_ran
     assert sorted(row["version"] for row in applied) == [m.version for m in every]
+
+
+def test_open_refuses_a_schema_a_newer_rival_applied_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A newer install may migrate past this one while it waits for the write lock."""
+    from gflow_cli.data import store as store_module
+
+    db = tmp_path / "newer_rival.db"
+    every = store_module._load_migrations()
+    with monkeypatch.context() as patched:
+        patched.setattr(store_module, "_load_migrations", lambda: every[:-1])
+        DataStore.open(db).close()
+
+    def newer_rival() -> None:
+        DataStore.open(db).close()
+        conn = sqlite3.connect(db)
+        try:
+            conn.execute(
+                "INSERT INTO schema_migrations(version, filename, checksum, applied_at) "
+                "VALUES ('9999', '9999_future.sql', 'abc', '2026-05-24T00:00:00Z')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    rival_ran = _run_before_first_write_lock(monkeypatch, newer_rival)
+    with pytest.raises(DataMigrationError, match="newer"):
+        DataStore.open(db)
+
+    assert rival_ran
+
+
+def test_applied_versions_are_reread_while_holding_the_write_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deferred BEGIN would let two processes read "pending" and then both write."""
+    db = tmp_path / "locked.db"
+    real_read = DataStore.read_applied
+    rival_blocked: list[bool] = []
+
+    def read_and_probe(self: DataStore) -> dict[str, str]:
+        if self.conn.in_transaction:
+            rival = sqlite3.connect(db, timeout=0, isolation_level=None)
+            try:
+                rival.execute("BEGIN IMMEDIATE")
+                rival.execute("ROLLBACK")
+                rival_blocked.append(False)
+            except sqlite3.OperationalError:
+                rival_blocked.append(True)
+            finally:
+                rival.close()
+        return real_read(self)
+
+    monkeypatch.setattr(DataStore, "read_applied", read_and_probe)
+    DataStore.open(db).close()
+
+    assert rival_blocked and all(rival_blocked)
