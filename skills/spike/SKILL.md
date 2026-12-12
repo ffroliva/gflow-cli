@@ -87,7 +87,7 @@ the guide for the installed version.
    ```js
    const fs = await import("node:fs/promises");
    const out = "<repository root>/scripts/dev/_spike_out";   // absolute path
-   await fs.mkdir(out, { recursive: true });
+   await fs.mkdir(out, { recursive: true, mode: 0o700 });
    await page.cdp("Network.enable", { maxPostDataSize: 1000000 });   // or a long body is omitted
    await page.events();                  // drop what is already queued
    // ... one operation ...
@@ -104,12 +104,12 @@ the guide for the installed version.
    }
    const reply = done && (await page.cdp("Network.getResponseBody",
      { requestId: sent.params.requestId }).catch((e) => ({ unavailable: e.message })));
-   await fs.writeFile(`${out}/capture.json`, JSON.stringify({
+   await fs.writeFile(`${out}/capture-${Date.now()}.json`, JSON.stringify({
      outcome: done?.method ?? (sent ? "timed out" : "not seen"),
      payload: sent?.params.request.postData,
      reply,
      events,
-   }));
+   }), { mode: 0o600 });                 // one file per run; it holds cookies and tokens
    ```
 
 4. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
