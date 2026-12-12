@@ -79,6 +79,7 @@ from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
     FlowHostMigratedError,
     GFlowError,
+    ModelQuotaReachedError,
     TransportTimeoutError,
     UiSelectorDriftError,
     WireFormatError,
@@ -568,6 +569,10 @@ def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRec
 
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
+
+    shortcut: A status reply that is partly refused returns no images even if some finished,
+    because the reader cannot know whose they are before the run settles. Upgrade by moving this
+    decision into the watcher when such a reply is captured.
     """
     frames = [
         (rpcid, payload)
@@ -687,6 +692,11 @@ class _StatusWire:
             if self._is_this_runs(record):
                 self.images.setdefault(record.image.media_name, record.image)
 
+    def _mark_refusal_if_accepted(self, error: GFlowError) -> None:
+        """A later quota refusal cannot claim uncharged after this watcher saw acceptance."""
+        if isinstance(error, ModelQuotaReachedError) and (self.submit_reply_read or self.images):
+            mark_possibly_billed(error)
+
     async def on_response(self, response: Any) -> None:
         result = self.result
         if result.done() or self.body_lost.done() or not self.submit_seen.is_set():
@@ -706,6 +716,7 @@ class _StatusWire:
             if result.done() or self.body_lost.done():
                 return  # the other wire settled the run while this body was read
             if isinstance(exc, GFlowError):
+                self._mark_refusal_if_accepted(exc)
                 result.set_exception(exc)
             elif IMAGE_STATUS_SUBMIT_RPC in rpcids:  # #1075: read the image off the grid
                 self.body_lost.set_result(None)

@@ -18,6 +18,7 @@ from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, class
 from gflow_cli.api.transports import _mc_submit_observe
 from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images, status_reply_images
+from gflow_cli.api.transports.batchexecute import find_record
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import (
@@ -300,6 +301,94 @@ async def _submit(reply: tuple[str, str], monkeypatch: pytest.MonkeyPatch, count
     page = _page(_status("z9_submitted", "Z9cAtf"), reply)
     request = GenerateImageRequest(prompt="a blue cup", count=count)
     return await MigratedComposer().submit_images_and_observe(page, request)
+
+
+def _table_record(*, finished: bool = False) -> list[object]:
+    details: list[object] = (
+        ["https://lh3.googleusercontent.com/asb/signed-token", [768, 1376]]
+        if finished
+        else [None, [768, 1376]]
+    )
+    return [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+        None,
+        None,
+        details,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("route", "shape", "expected"),
+    [
+        ("direct", "quota_alone", (47, "no", "wait")),
+        ("direct", "same_rpc_record", (None, None, None)),
+        ("direct", "other_rpc_record", (47, "no", "wait")),
+        ("ui_submit", "quota_alone", (47, "no", "wait")),
+        ("ui_submit", "same_rpc_record", (None, None, None)),
+        ("ui_submit", "other_rpc_record", (47, "no", "wait")),
+        ("status", "quota_alone", (47, "no", "wait")),
+        ("status", "same_rpc_record", (47, "maybe", "reconcile")),
+        ("status", "other_rpc_record", (47, "no", "wait")),
+        ("status", "accepted_unfinished", (47, "maybe", "reconcile")),
+        ("status_watcher", "later_quota_after_accepted", (47, "maybe", "reconcile")),
+    ],
+)
+async def test_quota_refusal_record_scope_and_billing_table(
+    route: str,
+    shape: str,
+    expected: tuple[int | None, str | None, str | None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rpcid = "ogiZ0b" if route in {"direct", "ui_submit"} else "Z9cAtf"
+    refused = json.loads(_reply(rpcid, UPGRADEABLE).split("\n", 1)[1])[0]
+    record_rpc = "otherRpc" if shape == "other_rpc_record" else rpcid
+    record = _table_record(finished=shape == "same_rpc_record")
+    record_frame = ["wrb.fr", record_rpc, json.dumps(record), None, None, None, "generic"]
+    body_frames = [refused]
+    if shape in {"same_rpc_record", "other_rpc_record"}:
+        assert find_record(record) == record
+        body_frames.append(record_frame)
+    elif shape == "accepted_unfinished":
+        accepted_record = _table_record()
+        assert find_record(accepted_record) == accepted_record
+        body_frames.append(
+            ["wrb.fr", "Z9cAtf", json.dumps(accepted_record), None, None, None, "generic"]
+        )
+    body = f")]}}'\n{json.dumps(body_frames)}\n"
+
+    outcome: tuple[int | None, str | None, str | None]
+    try:
+        if route == "direct":
+            classified = classify_reply(rpcid, 200, body)
+            outcome = (
+                (None, None, None) if isinstance(classified, Indeterminate) else (0, "no", "wait")
+            )
+        elif route == "ui_submit":
+            refusal = _submit_refusal(body, (rpcid,))
+            outcome = (
+                (None, None, None)
+                if refusal is None
+                else (exit_code_for(refusal), refusal.charged, refusal.resolved_next_action())
+            )
+        elif route == "status":
+            status_reply_images(body, GenerateImageRequest(prompt="a blue cup"))
+            outcome = (None, None, None)
+        else:
+            assert route == "status_watcher"
+            assert shape == "later_quota_after_accepted"
+            monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 0.2)
+            accepted = _status("z9_submitted", "Z9cAtf")
+            later_refusal = (_batch_url("Z9cAtf"), _reply("Z9cAtf", UPGRADEABLE))
+            await MigratedComposer().submit_images_and_observe(
+                _page(accepted, later_refusal), GenerateImageRequest(prompt="a blue cup")
+            )
+            outcome = (None, None, None)
+    except ModelQuotaReachedError as exc:
+        outcome = (exit_code_for(exc), exc.charged, exc.resolved_next_action())
+
+    assert outcome == expected
 
 
 @pytest.mark.parametrize(
