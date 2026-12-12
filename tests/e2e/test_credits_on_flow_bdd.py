@@ -4,8 +4,8 @@ Binds ``tests/features/credits_on_flow.feature`` (``@e2e @e2e_auth``), so it is 
 ``-m e2e_auth`` like a hand-written e2e — see ``docs/E2E_TESTING.md`` § BDD-bound e2e.
 
 **Why an e2e.** The claim is about Flow: that its app still loads the balance on
-``nzlxg`` with ``[0]`` as the number its own account menu shows. A mocked page asserts only
-our parser. This runs the real command, then opens the real account menu and compares.
+``nzlxg`` with ``[0]`` as the total of the balances its own account menu lists. A mocked page
+asserts only our parser. This runs the real command, then opens the real account menu and compares.
 
 **Cost: zero.** Two page loads of flow.google.com and one click on the profile photo to
 open the account menu (closed with Escape). Nothing is generated.
@@ -88,13 +88,17 @@ async def _menu_balance(profile_dir: Path) -> int:
             await guard_promo(page)
             await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=60_000)
             await page.locator(_AVATAR).first.click(timeout=30_000)
-            text = await page.locator(_MENU_BALANCE).first.inner_text(timeout=15_000)
+            await page.locator(_MENU_BALANCE).first.wait_for(timeout=15_000)
+            # The menu lists each balance apart (daily Flow credits, then AI credits);
+            # gflow reports their sum, which is what the account can spend.
+            counts = await page.locator(_MENU_BALANCE).all_inner_texts()
             await page.keyboard.press("Escape")
         finally:
             client._checkin_page(page)  # noqa: SLF001
-    digits = re.sub(r"\D", "", text)  # locale-free: the number, never the words around it
-    assert digits, "the account menu's balance element held no number"
-    return int(digits)
+    # locale-free: the first number in each element, never the words around it
+    numbers = [re.search(r"\d[\d.,\s]*", text) for text in counts]
+    assert counts and all(numbers), "a balance element in the account menu held no number"
+    return sum(int(re.sub(r"\D", "", m.group())) for m in numbers if m)
 
 
 @then("the balance equals the number Flow's account menu shows")
