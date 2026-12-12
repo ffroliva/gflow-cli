@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 import structlog
 
+from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS
 from gflow_cli.api.image import (
     GenerateImageRequest,
     _build_batch_generate_images_body,
@@ -42,6 +43,7 @@ from gflow_cli.api.transports._common import (
     await_url_settled,
     interpret_response,
     mint_batch_id,
+    unsupported_image_aspect_error,
 )
 from gflow_cli.errors import (
     AuthExpiredError,
@@ -230,6 +232,12 @@ class EvaluateFetchTransport:
         Pass ``None`` only via :class:`UiAutomationTransport`, which creates
         its own project internally.
         """
+        if request.aspect not in MEASURED_DIRECT_ASPECTS:
+            raise unsupported_image_aspect_error(
+                request.aspect,
+                surface="the experimental evaluate_fetch transport",
+                remedy="drop --transport / GFLOW_CLI_TRANSPORT to use the default transport",
+            )
         if project_id is None:
             msg = "EvaluateFetchTransport requires an explicit project_id"
             raise ValueError(msg)
