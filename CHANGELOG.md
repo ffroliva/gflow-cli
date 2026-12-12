@@ -20,10 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `retryable: false`) on non-dropdown surfaces (legacy 5-radio settings pane, agent-only
   composer, and `labs.google` classic/agentic drivers). Tightens the saved-image
   `aspect_mismatch` check tolerance from 10 % to 5 % so adjacent ratios (`4:5` vs `3:4`, `5:4`
-  vs `4:3`) are detected, and expands OpenAI `/v1/images/generations` and `/v1/images/edits`
-  `size` mapping to all 14 ratios. **Verification:** offline unit/integration suites and
-  hermetic real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`); live
-  end-to-end confirmation requires an account served Flow's 14-ratio dropdown.
+  vs `4:3`) are detected. OpenAI `/v1/images/generations` and `/v1/images/edits` accept all 14
+  as explicit ratio strings in `size`; a `WIDTHxHEIGHT` size still maps to the nearest of the
+  five classic ratios. **Verification:** offline unit/integration suites and hermetic
+  real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`). `21:9`, `4:5` and `8:1`
+  were confirmed live by a contributor on an account served the dropdown; the other six new
+  ratios and image-to-image are not live-verified.
 
 ## [0.117.0] — 2026-12-10
 
