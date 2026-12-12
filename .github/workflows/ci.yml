@@ -751,7 +751,7 @@ jobs:
       # --with adds sharpit to this run only; uv.lock and the wheel never depend on it.
       - name: Test suite under pytest --sharpit
         run: >-
-          uv run --no-sync --with "sharpit==0.4.0" python -m pytest -q -n auto
+          uv run --no-sync --with "sharpit==0.11.0" python -m pytest -q -n auto
           --sharpit --sharpit-no-advisors
           --sharpit-report=sharpit-report.json --sharpit-junit=sharpit-junit.xml
 
