@@ -15,10 +15,17 @@ import pytest
 
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, classify_reply
+from gflow_cli.api.transports import _mc_submit_observe
 from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images, status_reply_images
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
-from gflow_cli.errors import exit_code_for, is_retryable
+from gflow_cli.api.transports.migrated_composer import MigratedComposer
+from gflow_cli.errors import (
+    ModelQuotaReachedError,
+    WafRejectionError,
+    exit_code_for,
+    is_retryable,
+)
 from gflow_cli.mcp.tools import _gflow_error_dict
 from tests.api.test_submit_policy import _envelope_with_error_and_record  # pyright: ignore[reportPrivateUsage]
 from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
@@ -28,7 +35,8 @@ from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
     _clean_flow_wire,
     stub_mint_and_body,
 )
-from tests.api.transports.test_migrated_image_status_reply import ASB, FIXTURE
+from tests.api.transports.test_migrated_composer import _batch_url
+from tests.api.transports.test_migrated_image_status_reply import ASB, FIXTURE, _page, _status
 from tests.api.transports.test_migrated_images import MEDIA, image_payload
 
 UPGRADEABLE = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
@@ -191,6 +199,52 @@ def test_a_status_reply_keeps_the_finished_image_beside_the_quota_frame(rpcid: s
     )
 
     assert [image.fife_url for image in images] == [ASB + "=s0"]
+
+
+def _quota_beside(payload: object, reason: str = UPGRADEABLE) -> tuple[str, str]:
+    """An ``iFxMud`` reply carrying one refusal frame and one status record frame."""
+    refused = json.loads(_reply("iFxMud", reason).split("\n", 1)[1])[0]
+    record = ["wrb.fr", "iFxMud", json.dumps(payload), None, None, None, "generic"]
+    return (_batch_url("iFxMud"), f")]}}'\n{json.dumps([refused, record])}\n")
+
+
+def _foreign_done() -> object:
+    text = json.dumps(FIXTURE["ifx_done"])
+    for ours, other in (("11111111", "66666666"), ("33333333", "55555555")):
+        text = text.replace(ours, other)
+    return json.loads(text)
+
+
+async def _submit(reply: tuple[str, str], monkeypatch: pytest.MonkeyPatch, count: int = 1) -> list:
+    monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 0.2)
+    page = _page(_status("z9_submitted", "Z9cAtf"), reply)
+    request = GenerateImageRequest(prompt="a blue cup", count=count)
+    return await MigratedComposer().submit_images_and_observe(page, request)
+
+
+async def test_quota_beside_another_runs_image_still_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ModelQuotaReachedError):
+        await _submit(_quota_beside(_foreign_done()), monkeypatch)
+
+
+@pytest.mark.parametrize("count", [1, 3])
+async def test_quota_beside_this_runs_image_returns_what_was_made(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    images = await _submit(_quota_beside(FIXTURE["ifx_done"]), monkeypatch, count)
+
+    assert [image.fife_url for image in images] == [ASB + "=s0"]
+
+
+async def test_another_refusal_beside_an_image_still_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reply = _quota_beside(FIXTURE["ifx_done"], "PUBLIC_ERROR_UNUSUAL_ACTIVITY")
+
+    with pytest.raises(WafRejectionError):
+        await _submit(reply, monkeypatch)
 
 
 def test_a_hint_assigned_after_construction_is_kept() -> None:

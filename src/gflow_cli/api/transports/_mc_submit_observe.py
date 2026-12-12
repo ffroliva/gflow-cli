@@ -561,10 +561,15 @@ def _status_frame_images(
     return list(found.values())
 
 
-def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
+def _status_records(
+    text: str,
+    request: GenerateImageRequest,
+    ours: Callable[[_StatusRecord], bool] = lambda _record: True,
+) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
-    A quota frame beside a finished image does not refuse it (#1999).
+    A quota frame beside a finished image does not refuse it (#1999), when the image is one
+    ``ours`` accepts: another run's record must not hide this run's refusal.
 
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
@@ -577,7 +582,9 @@ def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRec
     ]
     for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
         refusal = _submit_refusal(text, (rpcid,))
-        if refusal is None or (records and isinstance(refusal, ModelQuotaReachedError)):
+        if refusal is None or (
+            isinstance(refusal, ModelQuotaReachedError) and any(map(ours, records))
+        ):
             continue
         if rpcid == IMAGE_STATUS_RPC:
             mark_possibly_billed(refusal)  # the Z9cAtf submit was already accepted
@@ -696,7 +703,7 @@ class _StatusWire:
             return
         try:
             text = await response.text()
-            records = _status_records(text, self.request)
+            records = _status_records(text, self.request, self._is_this_runs)
         except Exception as exc:  # noqa: BLE001 - delivered through the waiting future
             if result.done() or self.body_lost.done():
                 return  # the other wire settled the run while this body was read
