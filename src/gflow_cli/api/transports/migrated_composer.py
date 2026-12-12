@@ -802,6 +802,8 @@ async def _click_create_once(page: Page, button: Locator) -> None:
                 covered = f"; it is covered by {state['occluder']}" if state.get("occluder") else ""
             except Exception:  # noqa: BLE001 - a diagnostic never replaces the failure
                 covered = ""
+            if sent.seen():
+                return  # Create dispatched during the postmortem diagnostic.
             raise UiSelectorDriftError(
                 detail=redact_sensitive_text(
                     f"migrated host: the new-project button ({NEW_PROJECT_BUTTON}) was "

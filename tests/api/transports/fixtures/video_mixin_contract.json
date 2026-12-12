@@ -12,7 +12,7 @@
     "_attach_reference_audio": "staticmethod (page: 'Page', voice_id: 'str', *, out_dir: 'Path | None') -> 'None' sha=305baa651092f32c",
     "_attach_references": "staticmethod (page: 'Page', images: 'list[Path]', *, out_dir: 'Path | None', timeout_s: 'float' = 120.0, prefer_existing: 'bool' = False) -> 'None' sha=49971302260faa87",
     "_attach_remote_frame": "staticmethod (page: 'Page', slot_index: 'int', label: 'str', name: 'str', *, out_dir: 'Path | None', timeout_s: 'float' = 120.0) -> 'None' sha=9633a992753f82ca",
-    "_attach_remote_references": "staticmethod (page: 'Page', ref_names: 'list[str]', *, out_dir: 'Path | None') -> 'None' sha=c76f181d6aea4b9e",
+    "_attach_remote_references": "staticmethod (page: 'Page', ref_names: 'list[str]', *, out_dir: 'Path | None') -> 'None' sha=e258f0486ef8bf2c",
     "_attach_selected_tile": "staticmethod (page: 'Page', tile: 'Locator', *, out_dir: 'Path | None', detail: 'str', surface: 'str', screenshot_name: 'str', dialog_timeout_s: 'float') -> 'None' sha=d65a0b78e180395f",
     "_attach_status_response_listener": "staticmethod (page: 'Page') -> 'tuple[_JsonObjList, Any]' sha=26b22c5e9e0de1c3",
     "_attach_video_response_listener": "staticmethod (page: 'Page') -> 'tuple[_JsonObjList, Any]' sha=b1d5c090ba5a6b36",

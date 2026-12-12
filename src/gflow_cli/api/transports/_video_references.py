@@ -374,6 +374,8 @@ class ReferenceAttachMixin(PickerProjectMixin):
         now a typed, self-documenting error that names the term searched and
         lists what the picker actually offered.
         """
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415
+
         for name in ref_names:
             add = page.locator(ADD_MEDIA_BUTTON).first
             await add.wait_for(state="visible", timeout=8000)
@@ -398,15 +400,27 @@ class ReferenceAttachMixin(PickerProjectMixin):
                     + screenshot_clause(shot)
                 ) from exc
 
-            await VideoGenerationMixin._pick_option_and_include(
-                page,
-                name,
-                surface="remote_reference_include",
-                detail=f"remote reference {name!r}",
-                out_dir=out_dir,
-                dialog_timeout_s=REMOTE_PICKER_CLOSE_TIMEOUT_S,
-                on_lookup_timeout=_not_found,
-            )
+            try:
+                await VideoGenerationMixin._pick_option_and_include(
+                    page,
+                    name,
+                    surface="remote_reference_include",
+                    detail=f"remote reference {name!r}",
+                    out_dir=out_dir,
+                    dialog_timeout_s=REMOTE_PICKER_CLOSE_TIMEOUT_S,
+                    on_lookup_timeout=_not_found,
+                )
+            except engine_timeout_errors() as exc:
+                raise TransportTimeoutError(
+                    detail=f"Timed out attaching remote reference {name!r} in Flow's picker.",
+                    route="ui_automation.remote_reference_attach",
+                    remediation_hint=(
+                        "Re-run the command, or pass the asset's media UUID / "
+                        "a local file with --ref."
+                    ),
+                    charged="no",
+                    retryable=True,
+                ) from exc
             log.info("ui_automation_video.remote_reference_attached", display_name=name)
 
     @staticmethod

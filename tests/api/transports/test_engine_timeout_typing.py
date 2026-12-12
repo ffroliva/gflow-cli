@@ -453,10 +453,10 @@ async def test_post_create_rename_selector_or_landing_error_still_reconciles(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_both_engines")
-async def test_remote_reference_click_timeout_is_not_classified_as_not_found(
+async def test_remote_reference_click_timeout_types_as_transport_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Tile lookup wait miss raises ReferenceNotFoundError; click timeout does not."""
+    """Lookup miss raises ReferenceNotFoundError; click timeout raises TransportTimeoutError."""
     search_loc = SimpleNamespace(press_sequentially=AsyncMock())
     add_loc = SimpleNamespace(first=SimpleNamespace(wait_for=AsyncMock(), click=AsyncMock()))
     dialog_loc = SimpleNamespace(last=SimpleNamespace(wait_for=AsyncMock(side_effect=RuntimeError)))
@@ -481,10 +481,12 @@ async def test_remote_reference_click_timeout_is_not_classified_as_not_found(
         staticmethod(lambda _p, _n: tile_loc),
     )
 
-    with pytest.raises(_PatchrightTimeout):
+    with pytest.raises(TransportTimeoutError) as caught:
         await _video_references.VideoGenerationMixin._attach_remote_references(  # type: ignore[arg-type]  # noqa: SLF001
             add_page, ["present-ref"], out_dir=Path(".")
         )
+    assert caught.value.charged == "no"
+    assert is_retryable(caught.value)
 
 
 @pytest.mark.asyncio
