@@ -432,10 +432,13 @@ Two video model errors stop a request before submission.
 
 `model-quota-reached` (exit 47) means Flow refused a generation because its model quota pool is
 used up (Flow's `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*` reply, e.g. `--model nano3` after
-its limit is spent, [#1999](https://github.com/ffroliva/gflow-cli/issues/1999)). It is a
-definite answer: no image was made, nothing was charged (`charged: "no"`, `next_action:
-"wait"`, `retryable: false`), and there is nothing to look for in the project. Flow resets each
-model's limit, and a refused request does not count against it ([Flow help](https://support.google.com/flow/answer/16729550)). Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has separate 1K and 2K limits. The same refusal can occur on video submits, `image layers`, `image svg`, and character creation, so choosing another image model is not general advice. It is a different limit from credits (`insufficient-credits`, exit 37). gflow reads it from the submit reply (direct `ogiZ0b` and the UI-observed `ogiZ0b` and `Z9cAtf` replies) on `flow.google.com`; a refusal Flow shows only as a card in the project grid, with no reply gflow can read, still ends as a timeout (exit 9, `charged: "maybe"`). A submit reply that contains both the quota frame and a generation record is also indeterminate: gflow preserves the record evidence and reports `charged: "maybe"` with `next_action: "reconcile"`.
+its limit is spent, [#1999](https://github.com/ffroliva/gflow-cli/issues/1999)). A
+refused submit is a definite answer: no image was made, nothing was charged (`charged: "no"`,
+`next_action: "wait"`, `retryable: false`), and there is nothing to look for in the project. A
+quota refusal that arrives after Flow accepted work (an `iFxMud` status reply, or a later link of
+a chain) reads `charged: "maybe"` or `"yes"` with `next_action: "reconcile"`: follow the error's
+`charged` and `next_action` fields. Flow resets each
+model's limit, and a refused request does not count against it ([Flow help](https://support.google.com/flow/answer/16729550)). Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has separate 1K and 2K limits. The same refusal can occur on video submits, `image layers`, `image svg`, and character creation, so choosing another image model is not general advice. It is a different limit from credits (`insufficient-credits`, exit 37). gflow reads it from the submit reply (direct `ogiZ0b` and the UI-observed `ogiZ0b` and `Z9cAtf` replies) on `flow.google.com`; a refusal Flow shows only as a card in the project grid, with no reply gflow can read, still ends as a timeout (exit 9, `charged: "maybe"`). A reply that contains both the quota frame and a generation record is not read as a refusal: the UI route returns the images the reply carries, and a direct submit is indeterminate (`charged: "maybe"`, `next_action: "reconcile"`).
 
 ### Provider credits
 

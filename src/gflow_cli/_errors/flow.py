@@ -250,6 +250,7 @@ class ModelQuotaReachedError(GFlowError):
 
     @remediation_hint.setter
     def remediation_hint(self, value: str) -> None:
+        self._quota_hint_default = False  # a caller's recovery text replaces the default
         self._remediation_hint = value
 
     @staticmethod

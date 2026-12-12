@@ -79,6 +79,7 @@ from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
     FlowHostMigratedError,
     GFlowError,
+    ModelQuotaReachedError,
     TransportTimeoutError,
     UiSelectorDriftError,
     WireFormatError,
@@ -563,22 +564,25 @@ def _status_frame_images(
 def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
+    A quota frame beside a finished image does not refuse it (#1999).
+
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
     """
-    refusal = _submit_refusal(text, (IMAGE_STATUS_SUBMIT_RPC,))
-    if refusal is not None:
-        raise refusal
-    refusal = _submit_refusal(text, (IMAGE_STATUS_RPC,))
-    if refusal is not None:
-        mark_possibly_billed(refusal)  # the Z9cAtf submit was already accepted
-        raise refusal
-    return [
+    records = [
         _StatusRecord(rpcid, image, project)
         for rpcid, payload in parse_frames(text)
         if rpcid in _STATUS_IMAGE_RPCS
         for image, project in _status_frame_images(payload, request)
     ]
+    for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
+        refusal = _submit_refusal(text, (rpcid,))
+        if refusal is None or (records and isinstance(refusal, ModelQuotaReachedError)):
+            continue
+        if rpcid == IMAGE_STATUS_RPC:
+            mark_possibly_billed(refusal)  # the Z9cAtf submit was already accepted
+        raise refusal
+    return records
 
 
 def status_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:

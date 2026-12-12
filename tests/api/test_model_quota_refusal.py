@@ -16,7 +16,7 @@ import pytest
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, classify_reply
 from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
+from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images, status_reply_images
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
 from gflow_cli.errors import exit_code_for, is_retryable
 from gflow_cli.mcp.tools import _gflow_error_dict
@@ -28,6 +28,7 @@ from tests.api.transports.test_direct_http_gateway import (  # noqa: F401
     _clean_flow_wire,
     stub_mint_and_body,
 )
+from tests.api.transports.test_migrated_image_status_reply import ASB, FIXTURE
 from tests.api.transports.test_migrated_images import MEDIA, image_payload
 
 UPGRADEABLE = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
@@ -178,6 +179,26 @@ def test_the_ui_image_reader_returns_the_image_sent_beside_the_quota_frame() -> 
     )
 
     assert [image.media_name for image in images] == [MEDIA]
+
+
+@pytest.mark.parametrize("rpcid", ["Z9cAtf", "iFxMud"])
+def test_a_status_reply_keeps_the_finished_image_beside_the_quota_frame(rpcid: str) -> None:
+    refused = json.loads(_reply(rpcid, UPGRADEABLE).split("\n", 1)[1])[0]
+    done = ["wrb.fr", rpcid, json.dumps(FIXTURE["ifx_done"]), None, None, None, "generic"]
+
+    images = status_reply_images(
+        f")]}}'\n{json.dumps([refused, done])}\n", GenerateImageRequest(prompt="a blue cup")
+    )
+
+    assert [image.fife_url for image in images] == [ASB + "=s0"]
+
+
+def test_a_hint_assigned_after_construction_is_kept() -> None:
+    err = _quota_error()
+
+    err.remediation_hint = "The character was created; do not run this again."
+
+    assert err.remediation_hint == "The character was created; do not run this again."
 
 
 def test_the_mcp_envelope_carries_the_same_outcome() -> None:
