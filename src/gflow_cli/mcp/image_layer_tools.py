@@ -33,6 +33,7 @@ from gflow_cli.worker.daemon import with_browser_visibility
 log = structlog.get_logger(__name__)
 
 _T = TypeVar("_T")
+_SVG_ASPECT_CHOICES = ("1:1", "9:16", "16:9", "3:4", "4:3")
 _AspectParam = Literal["1:1", "9:16", "16:9", "3:4", "4:3"] | None
 _SvgToolInputs = tuple[Path | str | None, tuple[Path | str, ...], Aspect | None]
 
@@ -85,10 +86,12 @@ def _validate_svg_tool_args(
     image: str | None,
     reference_images: list[str] | None,
 ) -> tuple[_SvgToolInputs | None, dict[str, Any] | None]:
-    try:
-        aspect_enum = Aspect.from_cli(aspect) if aspect is not None else None
-    except ValueError as exc:
-        return None, common._bad_param("Invalid Aspect Ratio", str(exc))  # pyright: ignore[reportPrivateUsage]
+    if aspect is not None and aspect not in _SVG_ASPECT_CHOICES:
+        return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Aspect Ratio",
+            f"Unsupported SVG aspect ratio {aspect!r}; choose from {list(_SVG_ASPECT_CHOICES)}",
+        )
+    aspect_enum = Aspect.from_cli(aspect) if aspect is not None else None
     base_img: Path | str | None = None
     if image is not None:
         base_img, img_err = _validate_image_arg(image, title="Invalid Base Image")

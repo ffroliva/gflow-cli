@@ -18,8 +18,25 @@ Feature: The image settings pane with the aspect dropdown before the model picke
     Then the aspect dropdown shows "1:1"
     And nothing is raised
 
+  Scenario Outline: Additional Flow aspect-dropdown ratios are chosen by their ratio token (#1967)
+    Given the image settings pane with the aspect dropdown first, showing "9:16"
+    When the driver binds the aspect "<ratio>"
+    Then the aspect dropdown shows "<ratio>"
+    And nothing is raised
+
+    Examples:
+      | ratio |
+      | 4:5   |
+      | 21:9  |
+
   Scenario: An aspect the dropdown does not list is refused without clicking an option
     Given the image settings pane with a dropdown that lists only "16:9" and "21:9"
     When the driver binds the aspect "1:1"
     Then it fails with exit 23 naming the offered entries
     And the aspect dropdown still shows "16:9"
+
+  Scenario: A dropdown-only aspect is refused cleanly on a legacy 5-radio pane (#1967)
+    Given the legacy 5-radio image settings pane with "9:16" selected
+    When the driver binds the aspect "4:5"
+    Then it fails with exit 11 naming the requested ratio and the five legacy ratios
+    And no legacy radio was clicked

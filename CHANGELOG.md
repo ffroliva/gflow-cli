@@ -12,6 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
   Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
 
+- **Flow's 9 additional image aspect ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`,
+  `2:3`, `4:5`) across CLI, batch/run, MCP, model catalog, and OpenAI HTTP endpoints
+  ([#1967](https://github.com/ffroliva/gflow-cli/issues/1967)).** Expands `Aspect` and
+  `ALLOWED_ASPECT_RATIOS` to all 14 ratios offered by Flow's `flow.google.com` aspect dropdown
+  (`button.aspect-ratio-menu-trigger`) while keeping direct HTTP (`ogiZ0b`) and `image svg`
+  (`NY6MHc`) strictly on the 5 measured wire ratios (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`).
+  The 9 additional ratios route through Flow's UI dropdown using locale-invariant `W:H` token
+  matching, and fail cleanly pre-submit (`ConfigurationError`, exit 11, `charged: no`,
+  `retryable: false`) on non-dropdown surfaces (legacy 5-radio settings pane, agent-only
+  composer, and `labs.google` classic/agentic drivers). Tightens the saved-image
+  `aspect_mismatch` check tolerance from 10 % to 5 % so adjacent ratios (`4:5` vs `3:4`, `5:4`
+  vs `4:3`) are detected. OpenAI `/v1/images/generations` and `/v1/images/edits` accept all 14
+  as explicit ratio strings in `size`; a `WIDTHxHEIGHT` size still maps to the nearest of the
+  five classic ratios. **Verification:** offline unit/integration suites and hermetic
+  real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`). All nine new ratios, one
+  image-to-image run and one MCP run were confirmed live on an account served the dropdown.
+
 ### Fixed
 
 - **Images read from a flow.google.com status reply keep their real dimensions** ([#1973](https://github.com/ffroliva/gflow-cli/issues/1973), [#1974](https://github.com/ffroliva/gflow-cli/pull/1974)). A record that carries several signed URLs for one image no longer reports 0x0 or logs `migrated.image_status_url_without_ids`, and a reply that lists several records keeps each image's own ids and size.
