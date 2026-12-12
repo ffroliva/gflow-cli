@@ -499,7 +499,7 @@ def test_merge_gate_pins_the_sha_and_never_bypasses() -> None:
 def test_merge_gate_reads_develops_own_run() -> None:
     """A branch-wide gate can fail on ``develop`` while every PR passes (#2009)."""
     gate = _flat(_section(_text(_WORKFLOW), "### The merge gate"))
-    assert "latest CI run on `develop` has finished and its SonarCloud scan passed" in gate
+    assert "latest CI run on `develop` succeeded, its SonarCloud scan included" in gate
     assert "still pending or not run is not a pass" in gate
 
 
