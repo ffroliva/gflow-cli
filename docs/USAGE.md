@@ -745,7 +745,7 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
 
   ```text
   $ gflow image generate "a cat" --ref a.png --stdin
-  Error: No such option '--stdin'. Did you mean '--json'?
+  Error: No such option '--stdin'. (Did you mean one of: '--json', '--resolution'?)
   `gflow image generate` resolved to `gflow image i2i` (--ref was given).
 
   $ gflow video generate "a knight" --ref a.png --ui-mode classic

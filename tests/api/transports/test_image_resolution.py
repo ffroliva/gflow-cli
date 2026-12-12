@@ -220,7 +220,7 @@ def test_cli_help_lists_resolution_and_rejects_bad_use() -> None:
     from gflow_cli.cli import main
 
     runner = CliRunner()
-    for cmd in ("t2i", "i2i"):
+    for cmd in ("t2i", "i2i", "generate"):
         assert "--resolution" in runner.invoke(main, ["image", cmd, "--help"]).output
     bad = runner.invoke(main, ["image", "t2i", "a", "--resolution", "4k"])
     assert bad.exit_code == 2
