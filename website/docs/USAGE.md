@@ -2821,7 +2821,8 @@ generation with that model ([Flow help](https://support.google.com/flow/answer/1
 command lists each profile's open windows per limit pool (Nano Banana 2.1 and 2 Lite share one):
 the images generated, the first use and the estimated reset. `--json` prints
 `{"windows": [...], "note": "..."}` with UTC timestamps; the MCP twin `gflow_image_usage` returns
-the same object.
+the same object. An image
+refused with `model-quota-reached` carries the same estimate for its limit as `resets_at`.
 
 This is not Flow's quota. Flow reports no count, and the command prints no limit or remaining
 figure, because limits depend on the Google AI plan. Generations made in the web app or on

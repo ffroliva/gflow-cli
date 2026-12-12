@@ -53,6 +53,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.paths import adjust_key_extension, looks_like_video
+from gflow_cli.services.image_usage import quota_reset_estimate
 from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, storage_path, write_asset_async
 
@@ -161,6 +162,8 @@ async def _submit_images(
         return [surface._observed(i, retried=False) for i in images]  # pyright: ignore[reportPrivateUsage]
     except ModelQuotaReachedError as exc:
         exc.with_model(MODEL_LABELS.get(request.model, request.model.value))
+        profile = surface.profile_dir.name.removeprefix("profile_")
+        exc.resets_at = quota_reset_estimate(profile, request.model.value)
         raise
 
 

@@ -45,11 +45,16 @@ class UsageWindow:
     resets_at: datetime
 
 
+def pool_of(model: str) -> str:
+    """The limit pool ``model`` draws from."""
+    return _POOLS.get(model, model)
+
+
 def current_windows(events: Iterable[ImageEvent], *, now: datetime) -> list[UsageWindow]:
     """The windows still open at ``now``, ordered by profile and pool."""
     windows: dict[tuple[str, str], UsageWindow] = {}
     for event in sorted(events, key=lambda e: e.at):
-        pool = _POOLS.get(event.model, event.model)
+        pool = pool_of(event.model)
         window = windows.get((event.profile, pool))
         if window is None or event.at >= window.resets_at:
             window = UsageWindow(event.profile, pool, 0, event.at, event.at + _RESET_AFTER)

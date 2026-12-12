@@ -237,6 +237,7 @@ class ModelQuotaReachedError(GFlowError):
     next_action = "wait"
     title = "Flow's daily limit for this model is reached"
     model: str | None = None
+    resets_at: str | None = None  # estimate from gflow's own catalog (#2000)
 
     def __init__(self, detail: str = "", **kwargs: Any) -> None:
         super().__init__(detail, **kwargs)
@@ -245,7 +246,7 @@ class ModelQuotaReachedError(GFlowError):
     @property
     def remediation_hint(self) -> str:
         if getattr(self, "_quota_hint_default", False):
-            return self._hint(self.model, self.charged)
+            return self._hint(self.model, self.charged, self.resets_at)
         return self._remediation_hint
 
     @remediation_hint.setter
@@ -253,9 +254,15 @@ class ModelQuotaReachedError(GFlowError):
         self._remediation_hint = value
 
     @staticmethod
-    def _hint(model: str | None, charged: Charged) -> str:
+    def _hint(model: str | None, charged: Charged, resets_at: str | None) -> str:
         which = f"the {model} model" if model else "this model"
         if charged == "no":
+            estimate = (
+                f" Estimated reset: {resets_at}, from gflow's own catalog; generations made "
+                "outside gflow can move it."
+                if resets_at
+                else ""
+            )
             return (
                 f"Flow's daily limit for {which} is used up, so nothing was generated and "
                 "nothing was charged. Flow resets each model's limit 24 hours after the first "
@@ -263,12 +270,18 @@ class ModelQuotaReachedError(GFlowError):
                 "Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has "
                 "separate 1K and 2K limits. The same refusal can occur on video submits, "
                 "image layers, image svg, and character creation. Wait for the relevant "
-                "limit to reset."
+                f"limit to reset.{estimate}"
             )
         return (
             f"Flow's daily limit for {which} is used up, but this reply does not establish "
             "whether a generation was made or charged. Check the project before retrying."
         )
+
+    def to_problem_details(self) -> ProblemDetails:
+        out = super().to_problem_details()
+        if self.resets_at:
+            out["resets_at"] = self.resets_at
+        return out
 
     def with_model(self, model: str) -> ModelQuotaReachedError:
         """Name the refused model in the hint, once the caller that knows it catches this."""

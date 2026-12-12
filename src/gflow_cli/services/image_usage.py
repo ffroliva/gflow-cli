@@ -6,9 +6,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import structlog
+
 from gflow_cli import paths
 from gflow_cli.config import get_settings
-from gflow_cli.data.image_usage import current_windows
+from gflow_cli.data.image_usage import current_windows, pool_of
 from gflow_cli.data.queries import image_events
 
 _NOTE = (
@@ -17,6 +19,9 @@ _NOTE = (
     "image upscales, image layers and image svg, so counts are a minimum and reset times are "
     "estimates. Flow limits Nano Banana 3 at 1K and 2K separately; both are counted together."
 )
+
+
+log = structlog.get_logger(__name__)
 
 
 def collect_image_usage(profile: str | None, db_path: Path | None = None) -> dict[str, Any]:
@@ -35,3 +40,14 @@ def collect_image_usage(profile: str | None, db_path: Path | None = None) -> dic
         )
     ]
     return {"windows": windows, "note": _NOTE}
+
+
+def quota_reset_estimate(profile: str, model: str) -> str | None:
+    """When ``model``'s open window on ``profile`` ends, by gflow's own catalog, or ``None``."""
+    try:
+        windows = collect_image_usage(profile)["windows"]
+    except Exception:  # an estimate must never replace the quota error it is added to
+        log.debug("image_usage.reset_estimate_unavailable", exc_info=True)
+        return None
+    pool = pool_of(model)
+    return next((w["resets_at"] for w in windows if w["pool"] == pool), None)
