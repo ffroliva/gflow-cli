@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
+  getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
+  the MCP resource `gflow://docs`.
+
 ### Fixed
 
 - **The "database schema is newer" error says what to do.** A process that keeps running across a
