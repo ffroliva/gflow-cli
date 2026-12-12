@@ -297,8 +297,7 @@ async def goto_migrated(
             ) from exc
         raise NetworkError(
             detail=(
-                f"Browser navigation to {page_label} failed "
-                f"({type(exc).__name__}: {str(exc)[:160]}); {no_write_note}"
+                f"Browser navigation to {page_label} failed ({type(exc).__name__}); {no_write_note}"
             ),
             route=at,
             remediation_hint="Check connectivity and re-run; nothing was created or charged.",

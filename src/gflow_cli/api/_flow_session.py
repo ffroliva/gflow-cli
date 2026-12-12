@@ -628,7 +628,12 @@ class FlowSession:
         self._recorder_handlers.clear()
 
     async def _capture_incident(
-        self, exc: BaseException, *, phase: str, route: str | None = None
+        self,
+        exc: BaseException,
+        *,
+        phase: str,
+        route: str | None = None,
+        page: Any = None,
     ) -> None:
         """Stage a private incident bundle while the page is still alive.
 
@@ -639,7 +644,8 @@ class FlowSession:
         rec = self._recorder
         if rec is None:
             return
-        ref = await rec.capture_failure(exc, page=self._page, phase=phase, route=route)
+        target_page = self._page if page is None else page
+        ref = await rec.capture_failure(exc, page=target_page, phase=phase, route=route)
         if ref is not None and getattr(exc, "incident_ref", None) is None:
             try:
                 exc.incident_ref = ref  # type: ignore[attr-defined]

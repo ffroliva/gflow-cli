@@ -342,8 +342,11 @@ from gflow_cli.api.video import (
     VideoStatus,
 )
 from gflow_cli.errors import (
+    AuthExpiredError,
     BrowserSessionClosedError,
     ConfigurationError,
+    FlowAccessUnavailableError,
+    FlowAccountChooserError,
     FlowAppError,
     FlowHostMigratedError,
     GFlowError,
@@ -897,7 +900,7 @@ async def create_project(
         raise NetworkError(
             detail=(
                 f"Browser error before Flow's Create was clicked "
-                f"({type(exc).__name__}: {str(exc)[:160]}); no project was created."
+                f"({type(exc).__name__}); no project was created."
             ),
             route="migrated.create_project",
             remediation_hint="Re-run the command; nothing was created or charged.",
@@ -937,6 +940,13 @@ async def create_project(
     names = _as_list_any(reply[1]) if len(reply) > 1 else []
     created: object = names[0] if names else None
     if title and created != title:
+        landing_errors = (
+            FlowAccessUnavailableError,
+            FlowAccountChooserError,
+            ConfigurationError,
+            AuthExpiredError,
+            FlowAppError,
+        )
         try:
             created = await rename_project(
                 page, project_id, title, timeout_s=timeout_s, allow_saved_title=True
@@ -945,25 +955,55 @@ async def create_project(
             TransportTimeoutError,
             BrowserSessionClosedError,
             NetworkError,
+            UiSelectorDriftError,
+            *landing_errors,
             *retryable_engine_errors(),
         ) as exc:
             # The project exists: a retry would create a second one, so always reconcile.
-            closed = isinstance(exc, BrowserSessionClosedError) or _is_target_closed(exc)
-            raise RpcResponseUnavailableError(
-                detail=(
-                    "Flow created the project before the browser closed during rename."
-                    if closed
-                    else "Flow created the project, then the browser failed during rename "
-                    f"({type(exc).__name__})."
-                ),
-                route=f"batchexecute:{RENAME_PROJECT_RPC}",
-                remediation_hint=f"Reuse the existing project with --project {project_id}.",
-                charged="no",
-            ) from exc
+            raise _post_create_rename_reconcile(project_id, exc) from exc
     return ProjectInfo(
         project_id=project_id,
         title=str(created or ""),
         title_unconfirmed=bool(title and created != title),
+    )
+
+
+def _post_create_rename_reconcile(
+    project_id: str, exc: BaseException
+) -> RpcResponseUnavailableError:
+    """Wrap a post-Create rename interruption so the confirmed *project_id* is preserved (#1928)."""
+    reuse_hint = f"Reuse the existing project with --project {project_id}."
+    closed = isinstance(exc, BrowserSessionClosedError) or _is_target_closed(exc)
+    if closed:
+        detail = "Flow created the project before the browser closed during rename."
+        hint = reuse_hint
+    elif isinstance(
+        exc,
+        (
+            FlowAccessUnavailableError,
+            FlowAccountChooserError,
+            ConfigurationError,
+            AuthExpiredError,
+            FlowAppError,
+        ),
+    ):
+        detail = (
+            f"Flow created project {project_id}, then hit a landing page during rename "
+            f"({type(exc).__name__}: {exc.detail})."
+        )
+        extra_hint = getattr(exc, "remediation_hint", "")
+        hint = f"{reuse_hint} {extra_hint}".strip() if extra_hint else reuse_hint
+    else:
+        detail = (
+            "Flow created the project, then the browser failed during rename "
+            f"({type(exc).__name__})."
+        )
+        hint = reuse_hint
+    return RpcResponseUnavailableError(
+        detail=detail,
+        route=f"batchexecute:{RENAME_PROJECT_RPC}",
+        remediation_hint=hint,
+        charged="no",
     )
 
 

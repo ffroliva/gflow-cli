@@ -25,6 +25,7 @@ from gflow_cli.api.transports import (
     migrated_composer as mc,
 )
 from gflow_cli.errors import (
+    AuthExpiredError,
     BrowserSessionClosedError,
     FlowAccountChooserError,
     FlowAppError,
@@ -345,16 +346,21 @@ async def test_patchright_timeouts_are_typed_across_remaining_transports(
     with pytest.raises(FlowAccountChooserError):
         await _flow_bootstrap.AccountBootstrap._handle_account_chooser(fake_boot, chooser_page)  # type: ignore[arg-type]  # noqa: SLF001
 
+    search_loc = SimpleNamespace(press_sequentially=AsyncMock())
+    add_loc = SimpleNamespace(first=SimpleNamespace(wait_for=AsyncMock(), click=AsyncMock()))
+    tile_loc = SimpleNamespace(
+        first=SimpleNamespace(
+            wait_for=AsyncMock(side_effect=_PatchrightTimeout("t")), click=AsyncMock()
+        )
+    )
     add_page = SimpleNamespace(
-        locator=lambda _s: SimpleNamespace(
-            first=SimpleNamespace(wait_for=AsyncMock(), click=AsyncMock())
-        ),
+        locator=lambda sel: search_loc if sel == _video_references.PICKER_SEARCH_INPUT else add_loc,
         wait_for_timeout=AsyncMock(),
     )
     monkeypatch.setattr(
         _video_references.VideoGenerationMixin,
-        "_pick_option_and_include",
-        AsyncMock(side_effect=_PatchrightTimeout("t")),
+        "_remote_option_tile",
+        staticmethod(lambda _p, _n: tile_loc),
     )
     monkeypatch.setattr(
         _video_references.VideoGenerationMixin, "_picker_option_names", AsyncMock(return_value=[])
@@ -372,15 +378,18 @@ async def test_patchright_timeouts_are_typed_across_remaining_transports(
 async def test_workspace_rename_and_create_capture_incidents_for_timeout_and_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured: list[tuple[type[BaseException], str]] = []
+    captured: list[tuple[type[BaseException], str, Any]] = []
+    primary_page = _NavPage()
+    checked_out_page = _NavPage()
     ws = MagicMock(spec=_flow_workspace.WorkspaceSurface)
     ws.settings = SimpleNamespace(flow_host="flow.google.com")
     ws.profile_dir = Path(".")
-    ws._checkout_page = AsyncMock(return_value=_NavPage())
+    ws._page = primary_page
+    ws._checkout_page = AsyncMock(return_value=checked_out_page)
     ws._checkin_page = MagicMock()
 
-    async def fake_capture(exc: BaseException, *, phase: str) -> None:
-        captured.append((type(exc), phase))
+    async def fake_capture(exc: BaseException, *, phase: str, page: Any = None) -> None:
+        captured.append((type(exc), phase, page))
 
     ws._capture_incident = fake_capture
 
@@ -401,6 +410,109 @@ async def test_workspace_rename_and_create_capture_incidents_for_timeout_and_net
         await _flow_workspace.WorkspaceSurface.create_project(ws, "new-name")
 
     assert captured == [
-        (TransportTimeoutError, "project.rename"),
-        (NetworkError, "project.create"),
+        (TransportTimeoutError, "project.rename", checked_out_page),
+        (NetworkError, "project.create", checked_out_page),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_both_engines")
+@pytest.mark.parametrize(
+    "rename_exc",
+    [
+        UiSelectorDriftError(detail="title input not accepted"),
+        AuthExpiredError(
+            detail="redirected to oauth sign-in",
+            remediation_hint="Run `gflow auth login`.",
+        ),
+    ],
+)
+async def test_post_create_rename_selector_or_landing_error_still_reconciles(
+    monkeypatch: pytest.MonkeyPatch,
+    rename_exc: Exception,
+) -> None:
+    """Once Create confirms PID, rename drift or landing hops must preserve PID + reconcile."""
+    page = _NavPage()
+    button = SimpleNamespace(first=SimpleNamespace())
+    monkeypatch.setattr(mc, "_open_projects_page", AsyncMock())
+    monkeypatch.setattr(mc.MigratedComposer, "_dismiss_dialog", AsyncMock())
+    monkeypatch.setattr(mc, "_wait_anchor", AsyncMock(return_value=button))
+    monkeypatch.setattr(mc, "rpc_reply", AsyncMock(return_value=[PID, ["Flow default"]]))
+    monkeypatch.setattr(mc, "rename_project", AsyncMock(side_effect=rename_exc))
+
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await mc.create_project(page, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+
+    assert not is_retryable(exc.value)
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+    assert f"--project {PID}" in exc.value.remediation_hint
+    if isinstance(rename_exc, AuthExpiredError):
+        assert "oauth sign-in" in exc.value.detail
+        assert "gflow auth login" in exc.value.remediation_hint
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_both_engines")
+async def test_remote_reference_click_timeout_is_not_classified_as_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tile lookup wait miss raises ReferenceNotFoundError; click timeout does not."""
+    search_loc = SimpleNamespace(press_sequentially=AsyncMock())
+    add_loc = SimpleNamespace(first=SimpleNamespace(wait_for=AsyncMock(), click=AsyncMock()))
+    dialog_loc = SimpleNamespace(last=SimpleNamespace(wait_for=AsyncMock(side_effect=RuntimeError)))
+    tile_loc = SimpleNamespace(
+        first=SimpleNamespace(
+            wait_for=AsyncMock(),
+            click=AsyncMock(side_effect=_PatchrightTimeout("occluded by overlay")),
+        )
+    )
+
+    def _locate(sel: str) -> Any:
+        if sel == _video_references.PICKER_SEARCH_INPUT:
+            return search_loc
+        if sel == _video_references.DIALOG_ANY:
+            return dialog_loc
+        return add_loc
+
+    add_page = SimpleNamespace(locator=_locate, wait_for_timeout=AsyncMock())
+    monkeypatch.setattr(
+        _video_references.VideoGenerationMixin,
+        "_remote_option_tile",
+        staticmethod(lambda _p, _n: tile_loc),
+    )
+
+    with pytest.raises(_PatchrightTimeout):
+        await _video_references.VideoGenerationMixin._attach_remote_references(  # type: ignore[arg-type]  # noqa: SLF001
+            add_page, ["present-ref"], out_dir=Path(".")
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_both_engines")
+async def test_network_error_detail_omits_raw_browser_exception_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Raw engine text with URLs/query strings must not enter public NetworkError.detail."""
+    from gflow_cli.api.transports import _common
+
+    raw_secret_exc = _PatchrightError(
+        "net::ERR_CONNECTION_RESET at https://accounts.example/auth?token=secret-tok-123"
+    )
+    page = _NavPage()
+    page.goto = AsyncMock(side_effect=raw_secret_exc)  # type: ignore[method-assign]
+    monkeypatch.setattr(_common, "raise_if_known_landing", AsyncMock())
+    monkeypatch.setattr(mc, "raise_if_known_landing", AsyncMock())
+
+    with pytest.raises(NetworkError) as nav_exc:
+        await mc.rename_project(page, PID, "wanted")  # type: ignore[arg-type]
+    assert "secret-tok-123" not in nav_exc.value.detail
+    assert "accounts.example" not in nav_exc.value.detail
+
+    monkeypatch.setattr(mc, "_open_projects_page", AsyncMock())
+    monkeypatch.setattr(
+        mc.MigratedComposer, "_dismiss_dialog", AsyncMock(side_effect=raw_secret_exc)
+    )
+    with pytest.raises(NetworkError) as pre_create_exc:
+        await mc.create_project(page, "wanted")  # type: ignore[arg-type]
+    assert "secret-tok-123" not in pre_create_exc.value.detail
+    assert "accounts.example" not in pre_create_exc.value.detail
