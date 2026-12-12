@@ -539,3 +539,47 @@ async def test_a_patchright_readback_timeout_reads_as_not_checked(fake_patchrigh
     radio.get_attribute = AsyncMock(side_effect=_PatchrightError("Target page has been closed"))
     with pytest.raises(_PatchrightError):
         await SettingsPaneMixin()._resolution_checked(group, "1k")  # pyright: ignore[reportPrivateUsage]
+
+
+def _experimental_client(name: str) -> MagicMock:
+    client = MagicMock()
+    client.transport = SimpleNamespace(
+        name=name,
+        generate_images=AsyncMock(
+            return_value=[SimpleNamespace(media_name="m0", workflow_id="w0")]
+        ),
+    )
+    client._mint_recaptcha_token = AsyncMock(return_value="tok")  # noqa: SLF001
+    return client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["evaluate_fetch", "bearer", "sapisidhash"])
+async def test_experimental_transports_refuse_a_resolution_before_submit(name: str) -> None:
+    """They send a body with no resolution slot and select nothing in the UI (#1985)."""
+    from gflow_cli.api._flow_generation import GenerationSurface
+
+    client = _experimental_client(name)
+    req = GenerateImageRequest(
+        prompt="a lantern", model=Model.BELUGA_THINKING_MED, resolution=ImageResolution.ONE_K
+    )
+    with pytest.raises(ConfigurationError, match="--resolution") as exc:
+        await GenerationSurface._drive_images_generation(  # pyright: ignore[reportPrivateUsage]
+            client, project_id="p", req=req, recaptcha_action="IMAGE_GENERATION"
+        )
+    assert exc.value.charged == "no"
+    assert name in str(exc.value.detail)
+    client._mint_recaptcha_token.assert_not_awaited()  # noqa: SLF001
+    client.transport.generate_images.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_evaluate_fetch_without_a_resolution_still_submits() -> None:
+    from gflow_cli.api._flow_generation import GenerationSurface
+
+    client = _experimental_client("evaluate_fetch")
+    req = GenerateImageRequest(prompt="a lantern", model=Model.BELUGA_THINKING_MED)
+    await GenerationSurface._drive_images_generation(  # pyright: ignore[reportPrivateUsage]
+        client, project_id="p", req=req, recaptcha_action="IMAGE_GENERATION"
+    )
+    client.transport.generate_images.assert_awaited_once()
