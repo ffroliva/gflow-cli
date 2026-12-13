@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused image submit no longer waits out its budget.** On accounts that submit images on
+  Flow's status call, a refusal with a reason gflow does not recognise was ignored until the run
+  timed out. The run now ends at once, names Flow's reason and asks you to check the project before
+  retrying (#2059).
 - **`video edit` of an existing clip works again on flow.google.com.** The clip editor
   shows its model as a fixed label when it offers no choice, and its price only while the
   submit button is hovered; the command exited 23 before submitting. A model the label does
