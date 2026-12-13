@@ -2519,7 +2519,9 @@ async def test_a_local_edit_without_references_is_followed_by_its_uploaded_sourc
     assert "adopt_edit_of" not in kwargs
 
 
-async def _lose_the_edit_reply(records: list[list[Any]]) -> GenerationRecord:
+async def _lose_the_edit_reply(
+    records: list[list[Any]], *, poll: list[Any] | None = None
+) -> GenerationRecord:
     """Submit an existing-clip edit whose reply body is gone; the listing holds ``records``."""
     page = _SubmitPage()
     composer_mock = MagicMock()
@@ -2532,6 +2534,8 @@ async def _lose_the_edit_reply(records: list[list[Any]]) -> GenerationRecord:
             req = _FakeReq("jIps6", body)
             await page.emit_request(req)
             await page.emit_response(_FakeResp("jIps6", None, req=req))
+            if poll is not None:
+                await page.emit_response(_FakeResp("jwpduf", _reply("jwpduf", [poll])))
 
         asyncio.create_task(drive())
 
@@ -2588,6 +2592,63 @@ async def test_a_lost_edit_reply_adopts_the_new_edit_of_the_source() -> None:
 async def test_a_lost_edit_reply_names_no_clip_it_cannot_tell_apart(records: Any) -> None:
     with pytest.raises(TransportTimeoutError):
         await _lose_the_edit_reply(records())
+
+
+@pytest.mark.asyncio
+async def test_two_edits_it_cannot_tell_apart_are_named_by_version() -> None:
+    """Edits of one clip share its media id, so only the workflow ids tell them apart."""
+    records = [_edit_record(1), _edit_record(2)]
+    records[1][2] = records[0][2]
+    with pytest.raises(TransportTimeoutError) as refused:
+        await _lose_the_edit_reply(records)
+    for record in records:
+        assert record[0] in str(refused.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_lost_edit_reply_is_followed_from_a_running_poll() -> None:
+    running = _wire_record(
+        2, status=STATUS_RUNNING, carry_ref=_WF, created=int(time.time()), prompt="make it dusk"
+    )
+    record = await _lose_the_edit_reply([_edit_record(2)], poll=running)
+    assert record.workflow_id.startswith("2" * 8)
+    assert record.is_done
+
+
+@pytest.mark.asyncio
+async def test_a_lost_reply_of_a_two_clip_local_edit_adopts_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.03)
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    listed = [_wire_record(i, status=3, url=f"https://x/{i}.mp4", carry_ref=_WF) for i in (1, 2)]
+    composer_mock._read_listing = AsyncMock(return_value=[None, None, listed])
+    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            for _ in (1, 2):
+                req = _FakeReq("jIps6", body)
+                await page.emit_request(req)
+                await page.emit_response(_FakeResp("jIps6", None, req=req))
+            await page.emit_response(_FakeResp("as29s", _reply("as29s", listed)))
+
+        asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    recs = await _observe_many(
+        composer_mock,
+        page,  # type: ignore[arg-type]
+        expected_count=2,
+        poll_timeout_s=2.0,
+        on_started=None,
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+        adopt_ids=(_WF,),
+    )
+    assert sorted(r.video_url for r in recs) == ["https://x/1.mp4", "https://x/2.mp4"]
 
 
 def test_a_record_never_counts_as_carrying_itself() -> None:

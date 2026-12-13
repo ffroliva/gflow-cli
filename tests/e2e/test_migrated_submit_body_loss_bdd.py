@@ -28,7 +28,8 @@ and its prompt, and saved beside the source under a name of its own.
 
 **Cost.** Image: one image of daily quota, zero credits. Video: one Veo lite clip per
 text-to-video row, one r2v clip per surface row, and one Omni edit (``--max-credits``, from
-``GFLOW_CLI_E2E_MAX_CREDITS``, default 8).
+``GFLOW_CLI_E2E_MAX_CREDITS``, default 8). The edit row also needs ``GFLOW_CLI_E2E_PROJECT``
+and ``GFLOW_CLI_E2E_EXTEND_MEDIA``, a clip it may edit.
 """
 
 from __future__ import annotations

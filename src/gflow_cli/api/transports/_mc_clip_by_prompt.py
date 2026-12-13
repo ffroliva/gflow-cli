@@ -101,7 +101,13 @@ class _ClipByPrompt:
                 # cannot be trusted to have excluded an older finished clip.
                 raise self._refusal(f"clip {rec.media_id} falls outside this run's window")
         if len(self.candidates) != 1:
-            ids = ", ".join(sorted(r.media_id for r in self.candidates.values()))
+            # Edits of one clip share its media id; only the version tells them apart.
+            ids = ", ".join(
+                sorted(
+                    r.media_id if self.source_workflow_id is None else r.workflow_id
+                    for r in self.candidates.values()
+                )
+            )
             raise self._refusal(f"{len(self.candidates)} clips match its prompt ({ids})")
         ((workflow_id, rec),) = self.candidates.items()
         if workflow_id not in listed:
