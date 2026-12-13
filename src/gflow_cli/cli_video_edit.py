@@ -20,6 +20,7 @@ from gflow_cli._cli_helpers import (
     no_max_credits_option,
     out_file_option,
     output_format_option,
+    refuse_image_prompts,
     resolve_max_credits,
     run_with_handlers,
     slugify_project_name,
@@ -170,7 +171,7 @@ async def _edit_and_report(
 @spends_credits(True)
 @click.command("edit")
 @click.argument("source")
-@click.argument("prompt")
+@click.argument("prompt", callback=refuse_image_prompts)
 @click.option(
     "--ref",
     "refs",

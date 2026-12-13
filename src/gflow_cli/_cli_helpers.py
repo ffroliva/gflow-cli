@@ -1690,6 +1690,20 @@ def is_image_file(value: str) -> bool:
 def prompt_not_image(value: str) -> str:
     """Return *value* as the PROMPT; refuse a file or media id, which would be billed as text."""
     if is_media_uuid(value) or is_image_file(value):
-        msg = f"PROMPT is missing: {value} is an image, not a prompt."
+        kind = "a media ID" if is_media_uuid(value) else "an image"
+        msg = f"PROMPT is missing: {value} is {kind}, not a prompt."
         raise click.UsageError(msg)
+    return value
+
+
+def refuse_image_prompts(
+    ctx: click.Context, _param: click.Parameter, value: str | tuple[str, ...]
+) -> str | tuple[str, ...]:
+    """Click callback for a PROMPT argument, one value or ``nargs=-1``."""
+    if ctx.resilient_parsing:  # tab completion must print nothing
+        return value
+    group, argv = _invocation(ctx)
+    with json_usage_errors(group is not None and wants_json_output(group, argv)):
+        for prompt in (value,) if isinstance(value, str) else value:
+            prompt_not_image(prompt)
     return value
