@@ -1242,114 +1242,97 @@ async def test_multi_submit_unreadable_sibling_reply_preserves_acknowledged_vari
 
 
 @pytest.mark.asyncio
-async def test_multi_submit_entry_budget_allows_split_and_refuses_excess(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.02)
+async def test_multi_submit_requires_one_exact_count_post_and_refuses_retries() -> None:
     entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
+    body_1 = _freq("jIps6", [[entry]])
     body_2 = _freq("jIps6", [[entry] * 2])
-    body_3 = _freq("jIps6", [[entry] * 3])
 
-    def make_composer() -> MagicMock:
+    async def run_case(
+        request_bodies: list[str], *, expected_aborts: int, expected_count: int = 2
+    ) -> None:
+        page = _SubmitPage()
         comp = MagicMock()
         comp._await_submit_enabled = AsyncMock()
         comp._read_listing = AsyncMock(return_value=None)
-        return comp
+        routes: list[_FakeRoute] = []
 
-    # Case 1: 2 + 2 split stays within budget (4) and returns all 4 settled clips.
-    page_split = _SubmitPage()
-    comp_split = make_composer()
-    split_routes: list[bool] = []
-    reply_12 = _reply(
-        "jIps6",
-        [
-            _wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_REF1),
-            _wire_record(2, status=3, url="https://x/2.mp4", carry_ref=_REF1),
-        ],
-    )
-    reply_34 = _reply(
-        "jIps6",
-        [
-            _wire_record(3, status=3, url="https://x/3.mp4", carry_ref=_REF1),
-            _wire_record(4, status=3, url="https://x/4.mp4", carry_ref=_REF1),
-        ],
-    )
+        async def click(*_a: Any, **_kw: Any) -> None:
+            async def drive() -> None:
+                for body in request_bodies:
+                    req = _FakeReq("jIps6", body)
+                    routes.append(await page.emit_request(req))
 
-    async def click_split(*_a: Any, **_kw: Any) -> None:
+            asyncio.create_task(drive())
+
+        comp._click = AsyncMock(side_effect=click)
+        try:
+            await _observe_many(
+                comp,
+                page,
+                expected_count=expected_count,
+                poll_timeout_s=0.05,
+                on_started=None,
+                project_id=_PID,
+                submit_rpcs=("jIps6",),
+                request_check=lambda rpcid, body: edit_mod.edit_request_problem(
+                    rpcid,
+                    body,
+                    workflow_id=_WF,
+                    expected_reference_ids=(_REF1,),
+                    expected_count=expected_count,
+                ),
+                entry_counter=edit_mod.edit_request_entry_count,
+                adopt_ids=(_REF1,),
+            )
+        except (WireFormatError, TransportTimeoutError):
+            pass
+        await asyncio.sleep(0)
+        assert sum(route.aborted for route in routes) == expected_aborts
+        assert sum(route.fell_back for route in routes) == len(routes) - expected_aborts
+
+    # A one-entry request is refused; two entries must travel in the same POST.
+    await run_case([body_1], expected_aborts=1)
+    # A complete later POST cannot retry after an earlier refusal.
+    await run_case([_freq("jIps6", [["wrong"]]), body_2], expected_aborts=2)
+    # The run is one-shot even after a valid submit has already left.
+    await run_case([body_2, body_2], expected_aborts=2, expected_count=4)
+
+
+@pytest.mark.asyncio
+async def test_one_submit_reply_with_fewer_records_keeps_partial_result() -> None:
+    entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
+    body = _freq("jIps6", [[entry] * 2])
+    page = _SubmitPage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+    comp._read_listing = AsyncMock(return_value=None)
+
+    async def click(*_a: Any, **_kw: Any) -> None:
         async def drive() -> None:
-            r1 = _FakeReq("jIps6", body_2)
-            route1 = await page_split.emit_request(r1)
-            r2 = _FakeReq("jIps6", body_2)
-            route2 = await page_split.emit_request(r2)
-            split_routes.extend([route1.fell_back, route2.fell_back])
-            await page_split.emit_response(_FakeResp("jIps6", reply_12, req=r1))
-            await page_split.emit_response(_FakeResp("jIps6", reply_34, req=r2))
+            req = _FakeReq("jIps6", body)
+            await page.emit_request(req)
+            await page.emit_response(
+                _FakeResp("jIps6", _reply("jIps6", [_wire_record(1, status=3)]), req=req)
+            )
 
         asyncio.create_task(drive())
 
-    comp_split._click = AsyncMock(side_effect=click_split)
-    split_recs = await _observe_many(
-        comp_split,
-        page_split,  # type: ignore[arg-type]
-        expected_count=4,
-        poll_timeout_s=1.0,
+    comp._click = AsyncMock(side_effect=click)
+    records = await _observe_many(
+        comp,
+        page,
+        expected_count=2,
+        poll_timeout_s=0.2,
         on_started=None,
         project_id=_PID,
         submit_rpcs=("jIps6",),
-        request_check=lambda rpcid, body: edit_mod.edit_request_problem(
-            rpcid, body, workflow_id=_WF, expected_reference_ids=(_REF1,), expected_count=4
+        request_check=lambda rpcid, request_body: edit_mod.edit_request_problem(
+            rpcid, request_body, workflow_id=_WF, expected_reference_ids=(_REF1,), expected_count=2
         ),
         entry_counter=edit_mod.edit_request_entry_count,
         adopt_ids=(_REF1,),
     )
-    assert split_routes == [True, True]
-    assert [r.media_id for r in split_recs] == [
-        f"{i}" * 8 + "-7777-7777-7777-777777777777" for i in range(1, 5)
-    ]
-
-    # Case 2: 3 + 2 exceeds budget (5 > 4); r2 is aborted, r1's 3 paid clips still finish.
-    page_excess = _SubmitPage()
-    comp_excess = make_composer()
-    excess_flags: list[bool] = []
-    reply_123 = _reply(
-        "jIps6",
-        [
-            _wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_REF1),
-            _wire_record(2, status=3, url="https://x/2.mp4", carry_ref=_REF1),
-            _wire_record(3, status=3, url="https://x/3.mp4", carry_ref=_REF1),
-        ],
-    )
-
-    async def click_excess(*_a: Any, **_kw: Any) -> None:
-        async def drive() -> None:
-            r1 = _FakeReq("jIps6", body_3)
-            route1 = await page_excess.emit_request(r1)
-            await page_excess.emit_response(_FakeResp("jIps6", reply_123, req=r1))
-            r2 = _FakeReq("jIps6", body_2)
-            route2 = await page_excess.emit_request(r2)
-            excess_flags.extend([route1.fell_back, route2.aborted])
-
-        asyncio.create_task(drive())
-
-    comp_excess._click = AsyncMock(side_effect=click_excess)
-    excess_recs = await _observe_many(
-        comp_excess,
-        page_excess,  # type: ignore[arg-type]
-        expected_count=4,
-        poll_timeout_s=1.0,
-        on_started=None,
-        project_id=_PID,
-        submit_rpcs=("jIps6",),
-        request_check=lambda rpcid, body: edit_mod.edit_request_problem(
-            rpcid, body, workflow_id=_WF, expected_reference_ids=(_REF1,), expected_count=4
-        ),
-        entry_counter=edit_mod.edit_request_entry_count,
-        adopt_ids=(_REF1,),
-    )
-    assert excess_flags == [True, True]
-    assert [r.media_id for r in excess_recs] == [
-        f"{i}" * 8 + "-7777-7777-7777-777777777777" for i in range(1, 4)
-    ]
+    assert len(records) == 1
 
 
 @pytest.mark.asyncio
@@ -1501,11 +1484,6 @@ async def test_remote_started_checkpoint_accumulates_ids_and_total_dl_loss_keeps
     assert info.value.next_action == "reconcile"
 
 
-class _UnhashableReq(_FakeReq):
-    def __eq__(self, _other: object) -> bool:
-        return False
-
-
 def _batch_freq(*frames: tuple[str, Any]) -> str:
     outer = [[rpcid, json.dumps(inner), None, "generic"] for rpcid, inner in frames]
     return f"f.req={json.dumps([outer])}"
@@ -1615,248 +1593,6 @@ async def test_batched_edit_submit_behind_other_rpc_and_wrong_submit_alongside_e
             ),
             entry_counter=edit_mod.edit_request_entry_count,
         )
-
-
-@pytest.mark.asyncio
-async def test_split_post_out_of_order_replies_and_unhashable_requests_preserve_submit_order(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.05)
-    entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
-    body_1 = _freq("jIps6", [[entry]])
-    page = _SubmitPage()
-    comp = MagicMock()
-    comp._await_submit_enabled = AsyncMock()
-    comp._read_listing = AsyncMock(return_value=None)
-
-    async def click_ooo(*_a: Any, **_kw: Any) -> None:
-        async def drive() -> None:
-            r1 = _UnhashableReq("jIps6", body_1)
-            r2 = _UnhashableReq("jIps6", body_1)
-            await page.emit_request(r1)
-            await page.emit_request(r2)
-            await page.emit_response(
-                _FakeResp(
-                    "jIps6",
-                    _reply("jIps6", [_wire_record(2, status=3, url="https://x/2.mp4")]),
-                    req=r2,
-                )
-            )
-            await page.emit_response(
-                _FakeResp(
-                    "jIps6",
-                    _reply("jIps6", [_wire_record(1, status=3, url="https://x/1.mp4")]),
-                    req=r1,
-                )
-            )
-
-        asyncio.create_task(drive())
-
-    comp._click = AsyncMock(side_effect=click_ooo)
-    recs = await _observe_many(
-        comp,
-        page,
-        expected_count=2,
-        poll_timeout_s=1.0,
-        on_started=None,
-        project_id=_PID,
-        submit_rpcs=("jIps6",),
-        request_check=lambda rpcid, body: edit_mod.edit_request_problem(
-            rpcid, body, workflow_id=_WF, expected_reference_ids=(_REF1,), expected_count=2
-        ),
-        entry_counter=edit_mod.edit_request_entry_count,
-        adopt_ids=(_REF1,),
-    )
-    assert [r.media_id for r in recs] == [
-        "1" * 8 + "-7777-7777-7777-777777777777",
-        "2" * 8 + "-7777-7777-7777-777777777777",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_split_post_first_refused_while_sibling_in_flight_and_lost_sibling_precedence(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(obs_mod, "SUBMIT_REPLY_BUDGET_S", 0.05)
-    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.02)
-    monkeypatch.setattr(obs_mod, "LISTING_READ_BUDGET_S", 0.01)
-    entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
-    body_1 = _freq("jIps6", [[entry]])
-
-    page = _SubmitPage()
-    comp = MagicMock()
-    comp._await_submit_enabled = AsyncMock()
-    comp._read_listing = AsyncMock(return_value=None)
-
-    async def click_recover(*_a: Any, **_kw: Any) -> None:
-        async def drive() -> None:
-            r1 = _FakeReq("jIps6", body_1)
-            r2 = _FakeReq("jIps6", body_1)
-            await page.emit_request(r1)
-            await page.emit_request(r2)
-            await page.emit_response(_FakeResp("jIps6", _refusal_reply("jIps6"), req=r1))
-            await asyncio.sleep(0.01)
-            await page.emit_response(
-                _FakeResp(
-                    "jIps6",
-                    _reply("jIps6", [_wire_record(2, status=3, url="https://x/2.mp4")]),
-                    req=r2,
-                )
-            )
-
-        asyncio.create_task(drive())
-
-    comp._click = AsyncMock(side_effect=click_recover)
-    recs = await _observe_many(
-        comp,
-        page,
-        expected_count=2,
-        poll_timeout_s=1.0,
-        on_started=None,
-        project_id=_PID,
-        submit_rpcs=("jIps6",),
-        adopt_ids=(_REF1,),
-    )
-    assert [r.media_id for r in recs] == ["2" * 8 + "-7777-7777-7777-777777777777"]
-
-    page_lost = _SubmitPage()
-    comp_lost = MagicMock()
-    comp_lost._await_submit_enabled = AsyncMock()
-    comp_lost._read_listing = AsyncMock(return_value=None)
-
-    async def click_lost(*_a: Any, **_kw: Any) -> None:
-        async def drive() -> None:
-            r1 = _FakeReq("jIps6", body_1)
-            r2 = _FakeReq("jIps6", body_1)
-            await page_lost.emit_request(r1)
-            await page_lost.emit_request(r2)
-            await page_lost.emit_response(_FakeResp("jIps6", _refusal_reply("jIps6"), req=r1))
-            await page_lost.emit_response(_FakeResp("jIps6", None, req=r2))
-
-        asyncio.create_task(drive())
-
-    comp_lost._click = AsyncMock(side_effect=click_lost)
-    with pytest.raises(TransportTimeoutError, match="unreadable"):
-        await _observe_many(
-            comp_lost,
-            page_lost,
-            expected_count=2,
-            poll_timeout_s=0.1,
-            on_started=None,
-            project_id=_PID,
-            submit_rpcs=("jIps6",),
-            adopt_ids=(_REF1,),
-        )
-
-
-@pytest.mark.asyncio
-async def test_late_split_post_arriving_after_partial_grace_still_observed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.01)
-    monkeypatch.setattr(obs_mod, "SUBMIT_REPLY_BUDGET_S", 0.5)
-    entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
-    body_1 = _freq("jIps6", [[entry]])
-    page = _SubmitPage()
-    comp = MagicMock()
-    comp._await_submit_enabled = AsyncMock()
-    comp._read_listing = AsyncMock(return_value=None)
-
-    async def click_late(*_a: Any, **_kw: Any) -> None:
-        async def drive() -> None:
-            r1 = _FakeReq("jIps6", body_1)
-            r2 = _FakeReq("jIps6", body_1)
-            await page.emit_request(r1)
-            await page.emit_request(r2)
-            await page.emit_response(
-                _FakeResp(
-                    "jIps6",
-                    _reply("jIps6", [_wire_record(1, status=3, url="https://x/1.mp4")]),
-                    req=r1,
-                )
-            )
-            await asyncio.sleep(0.04)
-            await page.emit_response(
-                _FakeResp(
-                    "jIps6",
-                    _reply("jIps6", [_wire_record(2, status=3, url="https://x/2.mp4")]),
-                    req=r2,
-                )
-            )
-
-        asyncio.create_task(drive())
-
-    comp._click = AsyncMock(side_effect=click_late)
-    recs = await _observe_many(
-        comp,
-        page,
-        expected_count=2,
-        poll_timeout_s=1.0,
-        on_started=None,
-        project_id=_PID,
-        submit_rpcs=("jIps6",),
-        adopt_ids=(_REF1,),
-    )
-    assert [r.media_id for r in recs] == [
-        "1" * 8 + "-7777-7777-7777-777777777777",
-        "2" * 8 + "-7777-7777-7777-777777777777",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_sibling_lost_reply_keeps_adoption_open_after_partial_match(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.02)
-    monkeypatch.setattr(obs_mod, "LISTING_READ_BUDGET_S", 0.02)
-    page = _SubmitPage()
-    comp = MagicMock()
-    comp._await_submit_enabled = AsyncMock()
-    comp._read_listing = AsyncMock(
-        side_effect=[
-            [_wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_REF1)],
-            [
-                _wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_REF1),
-                _wire_record(2, status=3, url="https://x/2.mp4", carry_ref=_REF1),
-            ],
-        ]
-    )
-    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
-
-    async def click_adopt(*_a: Any, **_kw: Any) -> None:
-        async def drive() -> None:
-            r1 = _FakeReq("jIps6", body)
-            r2 = _FakeReq("jIps6", body)
-            await page.emit_request(r1)
-            await page.emit_request(r2)
-            await page.emit_response(
-                _FakeResp(
-                    "jIps6",
-                    _reply(
-                        "jIps6", [_wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_REF1)]
-                    ),
-                    req=r1,
-                )
-            )
-            await page.emit_response(_FakeResp("jIps6", None, req=r2))
-
-        asyncio.create_task(drive())
-
-    comp._click = AsyncMock(side_effect=click_adopt)
-    recs = await _observe_many(
-        comp,
-        page,
-        expected_count=2,
-        poll_timeout_s=1.0,
-        on_started=None,
-        project_id=_PID,
-        submit_rpcs=("jIps6",),
-        adopt_ids=(_REF1,),
-    )
-    assert [r.media_id for r in recs] == [
-        "1" * 8 + "-7777-7777-7777-777777777777",
-        "2" * 8 + "-7777-7777-7777-777777777777",
-    ]
 
 
 @pytest.mark.asyncio

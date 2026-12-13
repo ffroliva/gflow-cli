@@ -550,7 +550,7 @@ class VideoSubmitSession:
         self.submit_key: dict[str, str] = {}
         self.request_order: dict[int, int] = {}
         self._next_post_seq = 0
-        self._forwarded_entries = 0
+        self._forwarded_submits = 0
         self.in_flight_submits: set[int] = set()
         self._in_flight_done = asyncio.Event()
         self._in_flight_done.set()
@@ -636,13 +636,25 @@ class VideoSubmitSession:
         if not submits or not self.cfg.multi or self.cfg.entry_counter is None:
             return None, None, 0
         n = self.cfg.entry_counter(submits, body)
-        if self._forwarded_entries + n > self.cfg.expected_count:
+        if n != self.cfg.expected_count:
             return (
                 (
-                    f"migrated host: {submits[0]} submit would send "
-                    f"{self._forwarded_entries + n} entries across POSTs for "
-                    f"--count {self.cfg.expected_count} — refused"
+                    f"migrated host: {submits[0]} submit carries {n} entries; "
+                    f"--count {self.cfg.expected_count} requires exactly "
+                    f"{self.cfg.expected_count} entries in one submit — refused"
                 ),
+                submits[0],
+                0,
+            )
+        if self._forwarded_submits:
+            return (
+                f"migrated host: a {submits[0]} submit was already sent for this run — refused",
+                submits[0],
+                0,
+            )
+        if self.submit_refused.is_set():
+            return (
+                f"migrated host: a {submits[0]} submit was already refused for this run — refused",
                 submits[0],
                 0,
             )
@@ -717,7 +729,7 @@ class VideoSubmitSession:
             self.verdicts.judged(request, aborted=False)
             if submits:
                 self._assign_order(request)
-                self._forwarded_entries += reserved
+                self._forwarded_submits += 1
                 self.in_flight_submits.add(id(request))
                 self._in_flight_done.clear()
                 self.submit_left.set()
