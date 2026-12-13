@@ -1803,9 +1803,11 @@ async def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_bille
     page = _FakePage()
     comp = MagicMock()
     comp._await_submit_enabled = AsyncMock()
-    comp._await_terminal = AsyncMock(
-        return_value=GenerationRecord(new_wf, PID, new_mid, 3, video_url="https://x/new.mp4")
-    )
+
+    async def await_terminal(terminal: Any, _done_no_url: Any, **_kwargs: Any) -> GenerationRecord:
+        return terminal.result()
+
+    comp._await_terminal = AsyncMock(side_effect=await_terminal)
     listing = [
         _match_record(old_wf, old_mid, status=3, created=900, url="https://x/old.mp4"),
         _match_record(new_wf, new_mid, status=3, created=1010, url="https://x/new.mp4"),
