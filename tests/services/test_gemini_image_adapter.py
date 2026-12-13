@@ -375,7 +375,7 @@ async def test_error_mapping(row: tuple[str, Handler, type[GFlowError], int, str
             },
         ),
         _reply(598, {"status": ["unknown"], "error": "wrong type"}),
-        _raw(200, b"[" * 1500 + b"null" + b"]" * 1500),
+        _raw(200, b"[" * 100_000 + b"null" + b"]" * 100_000),
     ],
 )
 async def test_malformed_or_unknown_replies_are_charged_errors(reply: Handler) -> None:

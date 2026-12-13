@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from gflow_cli.config import get_settings
+from gflow_cli.data.models import AssetLookup
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import ConfigurationError, DataStoreError
@@ -25,11 +26,15 @@ def refuse_provider_media(media_ids: Sequence[str], *, route: str) -> None:
         with DataStore.open_readonly(db) as store:
             repo = DataRepository(store)
             for media_id in ids:
-                matches = repo.find_assets_by_any_id(media_id)
-                if matches and all(match.profile_name == GEMINI_PROFILE for match in matches):
-                    refuse_provider_asset(GEMINI_PROFILE, media_id, route=route)
+                refuse_provider_matches(repo.find_assets_by_any_id(media_id), media_id, route=route)
     except (DataStoreError, sqlite3.Error):
         return
+
+
+def refuse_provider_matches(matches: Sequence[AssetLookup], media_id: str, *, route: str) -> None:
+    """The same refusal from a caller's own lookup, so the catalog is not read twice."""
+    if matches and all(match.profile_name == GEMINI_PROFILE for match in matches):
+        refuse_provider_asset(GEMINI_PROFILE, media_id, route=route)
 
 
 def refuse_provider_asset(profile_name: str, media_id: str, *, route: str) -> None:

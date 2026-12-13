@@ -329,7 +329,7 @@ def _body(response: httpx.Response) -> dict[str, Any]:
     """The reply object, unwrapped from the array some errors come in; empty if unreadable."""
     try:
         data: Any = response.json()
-    except ValueError:
+    except (ValueError, RecursionError):  # 3.11 raises the latter on deep nesting
         return {}
     items = _list(data)
     return _dict(items[0] if items else data)
