@@ -646,13 +646,7 @@ def relocate_video_output(
 
     try:
         ensure_output_parent(output_file, output_root=output_root)
-    except OSError as exc:
-        if not isinstance(result, (list, tuple)) and getattr(
-            getattr(result, "status", None), "media_id", None
-        ):
-            raise _post_submit_delivery_error(result, exc) from exc
-        raise
-    except ConfigurationError as exc:
+    except (OSError, ConfigurationError) as exc:
         if not isinstance(result, (list, tuple)) and getattr(
             getattr(result, "status", None), "media_id", None
         ):
