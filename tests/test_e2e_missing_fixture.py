@@ -74,8 +74,9 @@ def test_only_a_paid_run_fails_on_a_missing_fixture(
     failing: set[str],
 ) -> None:
     monkeypatch.setenv("GFLOW_CLI_E2E_RUN_VIDEO", run_video)
-    # CI shards the suite; the inner session must run its own tests, not a shard of them.
-    monkeypatch.delenv("GFLOW_TEST_SHARD", raising=False)
+    # CI puts basetemp inside the repo. Without its own ini the inner session takes the
+    # repo's rootdir, addopts and sharding conftest, and deselects its own tests.
+    pytester.makeini("[pytest]")
     pytester.syspathinsert(_ROOT)
     pytester.makeconftest("from tests.e2e.conftest import pytest_runtest_makereport")
     pytester.makepyfile(_TESTS)
