@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,7 @@ def test_e2e_cli_edit_with_a_zero_cap_is_exit_45_and_nothing_is_submitted(
     assert proc.returncode == 45, proc.stderr[-800:]
     error = json.loads(proc.stdout)["error"]
     assert error["charged"] == "no", error
+    assert re.search(r"Flow quoted [1-9]\d* credits", error["detail"]), error
     assert "migrated.submit_clicked" not in _events(proc.stderr)
 
 
@@ -145,6 +147,7 @@ async def test_e2e_mcp_edit_with_a_zero_cap_is_refused_before_any_submit(
     assert result["status"] == "failed", result
     assert result["error"]["exit_code"] == 45, result
     assert result["error"]["charged"] == "no", result
+    assert re.search(r"Flow quoted [1-9]\d* credits", result["error"]["detail"]), result
     assert submits == []
 
 
@@ -245,10 +248,27 @@ def test_e2e_one_paid_edit_of_a_project_clip(e2e_env: dict[str, str]) -> None:
     from .test_image_uuid_ref_e2e import _run_gflow
 
     project, media = _ids()
-    proc = _run_gflow(["video", "edit", media, _PROMPT, "--project", project, "--json"], e2e_env)
+    # Capped, so the price tooltip is open when submit is clicked.
+    proc = _run_gflow(
+        [
+            "video",
+            "edit",
+            media,
+            _PROMPT,
+            "--project",
+            project,
+            "--max-credits",
+            str(_paid_cap()),
+            "--json",
+        ],
+        e2e_env,
+    )
     assert proc.returncode == 0, proc.stderr[-800:]
     payload = json.loads(proc.stdout)
     assert Path(payload["local_path"]).read_bytes()[4:8] == b"ftyp", payload
+    # Flow keeps the source's id, so the edit must not take the source clip's file name.
+    assert payload["media_id"] == media, payload
+    assert Path(payload["local_path"]).stem.startswith(f"{media}_edit-"), payload
     with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
         row = DataRepository(store).get_asset_by_flow_media_id(
             e2e_env["GFLOW_CLI_PROFILE"], payload["media_id"]
