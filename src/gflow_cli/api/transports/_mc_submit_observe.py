@@ -458,6 +458,9 @@ _UUID_RE = re.compile(
 )
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
+# A bare-name ``cast(...)`` target so the quoted ``"list[object]"`` is not repeated
+# (SonarCloud S1192); the alias also keeps ruff's TC006 quiet at the call sites.
+_ObjList = list[object]
 
 
 def _uuid_triple(items: Sequence[object]) -> tuple[str, str, str] | None:
@@ -473,8 +476,8 @@ def _record_triple(node: Sequence[object]) -> tuple[str, str, str] | None:
     if not node:
         return None
     head = node[0]
-    if isinstance(head, list) and len(cast("list[object]", head)) == 3:
-        return _uuid_triple(cast("list[object]", head))
+    if isinstance(head, list) and len(cast(_ObjList, head)) == 3:
+        return _uuid_triple(cast(_ObjList, head))
     return _uuid_triple(node)
 
 
@@ -484,7 +487,7 @@ def _walk_status_records(
     orphan_urls: list[str],
 ) -> None:
     if isinstance(node, list):
-        items = cast("list[object]", node)
+        items = cast(_ObjList, node)
         triple = _record_triple(items)
         if triple is not None:
             records.append((triple, items))
