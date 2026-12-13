@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shadows, raster layers become cropped pictures, and named `<g>` become groups. Known effects a
   deck cannot express are counted under `degraded` (text on a `textPath` among them: its words are
   not carried); dash patterns and marker shapes are approximated. Inputs are untrusted: only
-  UTF-8 is read, DTDs and entities are refused and images load only from the SVG's folder or `data:` URIs. Needs
+  UTF-8 is read, DTDs and entities are refused, nesting is capped at 100 levels and `<use>` at
+  1,000 drawn elements per slide, and images load only from the SVG's folder or `data:` URIs
+  (rooted and UNC paths are refused before any file is touched). Needs
   the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
   `charged: no`).
 

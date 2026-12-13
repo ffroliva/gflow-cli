@@ -457,8 +457,8 @@ What becomes what:
   arrowheads become line-end arrows.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
-  from `data:` URIs; remote URLs, other schemes and paths outside the folder are skipped and
-  listed under `skipped_images`.
+  from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
+  `C:x.png`) and paths outside the folder are skipped and listed under `skipped_images`.
 - Every `<g>` with an `id` becomes a PowerPoint group with that name; `<use>` references are
   expanded in place, and `<style>` rules for an element type (such as `text { font-family: … }`)
   or a single class apply.
@@ -468,11 +468,17 @@ What becomes what:
   is counted as `text:textPath`. A few features are approximated rather than counted: every
   `stroke-dasharray` becomes PowerPoint's dashed preset, and a marker becomes a triangle or open
   arrow line end sized from `markerWidth`.
+- Colors may be hex (3, 4, 6 or 8 digits), any CSS named color, `rgb()`/`rgba()`/`hsl()`/`hsla()`
+  in comma or space syntax, or `currentColor`. A color the converter cannot read is counted
+  under `degraded` as `unreadable-color`; a fill falls back to black and a stroke is dropped.
+- Percentage `x`, `y`, `width`, `height` and `r` resolve against the nearest viewport.
 
 The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`, kept within
 PowerPoint's 1–56 inch limits); a later SVG whose width-to-height ratio differs from the first
 slide's by more than 0.01 is centered and reported under `warnings`. Only UTF-8 SVG is
-accepted, and an SVG that declares a DTD or entities is refused. An existing `--out-file` is refused; the deck is written to a temporary
+accepted, and an SVG that declares a DTD or entities is refused. Elements nested more than 100
+deep are refused, and at most 1,000 elements per slide are drawn through `<use>` (the rest are
+counted under `degraded` as `use`). An existing `--out-file` is refused; the deck is written to a temporary
 file and published without replacing anything.
 
 ## `gflow voice tts`
