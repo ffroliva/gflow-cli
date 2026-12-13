@@ -15,14 +15,17 @@ The effects the converter knows a deck cannot express (masks, patterns, other fi
 converted without the effect and counted in ``degraded``; a few are approximated instead (every
 dash pattern becomes one dashed preset, marker shapes become a triangle or an open arrow).
 Input is untrusted:
-DTDs/entities are refused before parsing and images are read only from the SVG's own folder.
+DTDs/entities are refused before parsing, nesting and ``<use>`` expansion are capped, and images
+are read only from the SVG's own folder (rooted and UNC references are refused unresolved).
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import colorsys
 import contextlib
+import functools
 import math
 import os
 import re
@@ -32,7 +35,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 from gflow_cli.errors import SvgConversionError
@@ -67,6 +70,7 @@ _INHERITED = (
     "marker-end",
     "marker-mid",
     "writing-mode",
+    "color",
 )
 _GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"}
 _CJK_FONT_HINTS = re.compile(
@@ -74,25 +78,17 @@ _CJK_FONT_HINTS = re.compile(
     r"[\u3400-\u9fff])"
 )
 _NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
-_NAMED_COLORS = {
-    "black": "000000",
-    "white": "FFFFFF",
-    "red": "FF0000",
-    "green": "008000",
-    "blue": "0000FF",
-    "gray": "808080",
-    "grey": "808080",
-    "silver": "C0C0C0",
-    "yellow": "FFFF00",
-    "orange": "FFA500",
-    "transparent": "",
-}
 _UNSUPPORTED_TAGS = {
     "foreignObject",
     "textPath",
     "switch",
 }
 _MAX_USE_DEPTH = 8
+# Elements one slide may draw through <use>: each expansion is paid for out of this budget,
+# so nested references cannot grow a small file into an exponential amount of work.
+_MAX_USE_ELEMENTS = 1_000
+# Element nesting a document may have, <use> expansion included; deeper input is refused.
+_MAX_NESTING = 100
 _SKIP_TAGS = frozenset(
     {
         "defs",
@@ -216,7 +212,10 @@ def _float(value: str | None, default: float = 0.0) -> float:
     if value is None:
         return default
     match = _NUMBER.match(value.strip())
-    return float(match.group(0)) if match else default
+    if not match:
+        return default
+    number = float(match.group(0))
+    return number if math.isfinite(number) else default  # 1e999 is a bad value, not infinity
 
 
 def _length(value: str | None, ref: float, default: float = 0.0) -> float:
@@ -232,11 +231,12 @@ def _length(value: str | None, ref: float, default: float = 0.0) -> float:
 def _view_box(root: ET.Element) -> tuple[float, float, float, float]:
     raw = root.get("viewBox")
     if raw:
-        parts = [float(v) for v in _NUMBER.findall(raw)]
+        parts = [_float(v) for v in _NUMBER.findall(raw)]
         if len(parts) == 4 and parts[2] > 0 and parts[3] > 0:
             return parts[0], parts[1], parts[2], parts[3]
-    width = _float(root.get("width"), 0.0)
-    height = _float(root.get("height"), 0.0)
+    # A percentage of an unknown page is no size at all.
+    width = _float(root.get("width"), 0.0) if "%" not in (root.get("width") or "") else 0.0
+    height = _float(root.get("height"), 0.0) if "%" not in (root.get("height") or "") else 0.0
     if width > 0 and height > 0:
         return 0.0, 0.0, width, height
     raise SvgConversionError(
@@ -253,6 +253,48 @@ def _style_map(element: ET.Element) -> dict[str, str]:
     return out
 
 
+def _strip_css_comments(css: str) -> str:
+    """CSS without ``/* … */`` comments, in one pass (an unclosed comment runs to the end)."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        start = css.find("/*", pos)
+        if start < 0:
+            out.append(css[pos:])
+            return "".join(out)
+        out.append(css[pos:start])
+        end = css.find("*/", start + 2)
+        if end < 0:
+            return "".join(out)
+        pos = end + 2
+
+
+def _css_rules(css: str) -> Iterator[tuple[str, str]]:
+    """``(selector, body)`` of every innermost ``selector { body }`` block, in linear time.
+
+    A block that holds other blocks (``@media``) yields its inner rules. Every search starts
+    after the previous one, so a long run of text without braces costs one scan, not one per
+    character as a backtracking regex did.
+    """
+    prev = 0  # where the current selector text starts
+    pos = 0
+    close = -1
+    while True:
+        open_ = css.find("{", pos)
+        if open_ < 0:
+            return
+        if close <= open_:
+            close = css.find("}", open_ + 1)
+            if close < 0:
+                return
+        inner = css.find("{", open_ + 1, close)
+        if inner >= 0:  # a nested block opens first: its selector starts after this brace
+            prev, pos = open_ + 1, inner
+            continue
+        yield css[prev:open_].rsplit("}", 1)[-1], css[open_ + 1 : close]
+        prev = pos = close + 1
+
+
 def _parse_css_classes(root: ET.Element, report: SvgPptxResult) -> dict[str, dict[str, str]]:
     """Rules keyed ``.name`` (single class) or ``tag`` (element type, e.g. Flow's ``text {…}``).
 
@@ -260,14 +302,13 @@ def _parse_css_classes(root: ET.Element, report: SvgPptxResult) -> dict[str, dic
     """
     classes: dict[str, dict[str, str]] = {}
     for style in root.iter(f"{_SVG}style"):
-        css = re.sub(r"/\*.*?\*/", "", style.text or "", flags=re.S)
-        css = re.sub(r"@import\s+(?:url\([^)]*\)|\"[^\"]*\"|'[^']*')[^;]*;", "", css)
-        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        for selector, body in _css_rules(_strip_css_comments(style.text or "")):
             decls = {
                 k.strip(): v.strip()
                 for k, v in (d.split(":", 1) for d in body.split(";") if ":" in d)
             }
-            names = [s.strip() for s in selector.split(",")]
+            # Text before the last `;` is an at-statement such as @import or @charset.
+            names = [s.strip() for s in selector.rsplit(";", 1)[-1].split(",")]
             for name in names:
                 if re.fullmatch(r"\.?[A-Za-z_][\w-]*", name):
                     classes.setdefault(name, {}).update(decls)
@@ -301,8 +342,11 @@ def _parse_transform(raw: str | None) -> Matrix:
     m = _IDENTITY
     if not raw:
         return m
-    for name, args in re.findall(r"(\w+)\s*\(([^)]*)\)", raw):
-        v = [float(x) for x in _NUMBER.findall(args)]
+    for chunk in raw.split(")")[:-1]:  # "name(args" pieces; no regex backtracking
+        head, _, args = chunk.rpartition("(")
+        words = head.replace(",", " ").split()
+        name = words[-1] if words else ""
+        v = [_float(x) for x in _NUMBER.findall(args)]
         step: Matrix
         if name == "matrix" and len(v) == 6:
             step = (v[0], v[1], v[2], v[3], v[4], v[5])
@@ -341,45 +385,100 @@ def _decompose(m: Matrix) -> tuple[float, float, float]:
 # --------------------------------------------------------------------------- colors
 
 
-def _color(value: str | None) -> str | None:
-    """``RRGGBB`` or ``None`` for none/empty; ``url(...)`` handled by the caller."""
-    if value is None:
+_COLOR_FUNCTION = re.compile(r"(rgba?|hsla?)\(([^()]*)\)")
+_NO_PAINT = frozenset({"", "none", "inherit", "transparent"})
+_HUE_UNITS = (("deg", 1.0), ("grad", 0.9), ("turn", 360.0), ("rad", 180.0 / math.pi))
+
+
+def _channel(token: str, percent_of: float) -> float | None:
+    """A finite number, or a percentage of ``percent_of``; ``None`` when unreadable."""
+    raw = token[:-1] if token.endswith("%") else token
+    if not _NUMBER.fullmatch(raw):
         return None
-    text = value.strip()
-    if not text or text in ("none", "inherit"):
+    number = float(raw)
+    if not math.isfinite(number):
         return None
+    return number * percent_of / 100.0 if token.endswith("%") else number
+
+
+def _hue(token: str) -> float | None:
+    for unit, degrees in _HUE_UNITS:
+        if token.endswith(unit):
+            value = _channel(token[: -len(unit)], 1.0)
+            return None if value is None else value * degrees
+    return _channel(token, 1.0)
+
+
+@functools.lru_cache(maxsize=1024)
+def _parse_color(value: str) -> tuple[str, float] | None:
+    """``(RRGGBB, alpha)`` for hex, rgb()/rgba(), hsl()/hsla() and the CSS colour names."""
+    text = value.strip().lower()
     if text.startswith("#"):
         hexv = text[1:]
-        if len(hexv) == 3:
+        if len(hexv) in (3, 4):
             hexv = "".join(ch * 2 for ch in hexv)
-        if len(hexv) == 8:
-            hexv = hexv[:6]
-        return hexv.upper() if re.fullmatch(r"[0-9a-fA-F]{6}", hexv) else None
-    rgb = re.fullmatch(r"rgba?\(([^)]*)\)", text)
-    if rgb:
-        parts = [p.strip() for p in rgb.group(1).split(",")]
-        vals = [
-            round(float(p[:-1]) * 2.55) if p.endswith("%") else round(float(p))
-            for p in parts[:3]
-            if _NUMBER.fullmatch(p.rstrip("%"))
-        ]
-        if len(vals) == 3:
-            return "".join(f"{max(0, min(255, x)):02X}" for x in vals)
+        if len(hexv) not in (6, 8) or not re.fullmatch(r"[0-9a-f]+", hexv):
+            return None
+        alpha = int(hexv[6:8], 16) / 255.0 if len(hexv) == 8 else 1.0
+        return hexv[:6].upper(), alpha
+    function = _COLOR_FUNCTION.fullmatch(text)
+    if function:
+        return _parse_color_function(function.group(1), function.group(2))
+    from PIL import ImageColor  # python-pptx depends on Pillow; it carries the CSS names
+
+    named = ImageColor.colormap.get(text)
+    if isinstance(named, str):
+        return _parse_color(named)
+    if isinstance(named, tuple):  # Pillow caches names it has already resolved
+        rgb: tuple[int, ...] = named
+        return "".join(f"{c:02X}" for c in rgb[:3]), 1.0
+    return None
+
+
+def _parse_color_function(kind: str, args: str) -> tuple[str, float] | None:
+    body, _, alpha_text = args.partition("/")
+    parts = [p for p in re.split(r"[\s,]+", body.strip()) if p]
+    if not alpha_text and len(parts) == 4:
+        alpha_text = parts.pop()
+    if len(parts) != 3:
         return None
-    named = _NAMED_COLORS.get(text.lower())
-    return named or None
+    alpha = _channel(alpha_text.strip(), 1.0) if alpha_text.strip() else 1.0
+    if alpha is None:
+        return None
+    if kind.startswith("rgb"):
+        channels = [_channel(p, 255.0) for p in parts]
+        if any(c is None for c in channels):
+            return None
+        rgb = [round(max(0.0, min(255.0, c or 0.0))) for c in channels]
+    else:
+        hue, sat, light = _hue(parts[0]), _channel(parts[1], 1.0), _channel(parts[2], 1.0)
+        if hue is None or sat is None or light is None:
+            return None
+        # Saturation and lightness are percentages; CSS also allows bare numbers for them.
+        sat = sat if parts[1].endswith("%") else sat / 100.0
+        light = light if parts[2].endswith("%") else light / 100.0
+        r, g, b = colorsys.hls_to_rgb(
+            (hue % 360.0) / 360.0, max(0.0, min(1.0, light)), max(0.0, min(1.0, sat))
+        )
+        rgb = [round(c * 255) for c in (r, g, b)]
+    return "".join(f"{c:02X}" for c in rgb), max(0.0, min(1.0, alpha))
+
+
+def _is_no_paint(value: str | None) -> bool:
+    return value is None or value.strip().lower() in _NO_PAINT
+
+
+def _color(value: str | None) -> str | None:
+    """``RRGGBB`` or ``None`` for none/transparent/unreadable; ``url(...)`` is the caller's."""
+    if _is_no_paint(value):
+        return None
+    parsed = _parse_color(value or "")
+    return parsed[0] if parsed else None
 
 
 def _rgba_alpha(value: str | None) -> float:
-    if value:
-        rgba = re.fullmatch(r"rgba\(([^)]*)\)", value.strip())
-        if rgba:
-            parts = rgba.group(1).split(",")
-            if len(parts) == 4:
-                return max(0.0, min(1.0, _float(parts[3], 1.0)))
-        if value.strip().startswith("#") and len(value.strip()) == 9:
-            return int(value.strip()[7:9], 16) / 255.0
-    return 1.0
+    parsed = None if _is_no_paint(value) else _parse_color(value or "")
+    return parsed[1] if parsed else 1.0
 
 
 def _opacity(value: str | None) -> float:
@@ -519,6 +618,9 @@ def _style(element: ET.Element, parent: dict[str, str], ctx: _Ctx) -> dict[str, 
     for cls in (element.get("class") or "").split():
         style.update(ctx.defs.classes.get(f".{cls}", {}))
     style.update(_style_map(element))
+    for key in ("fill", "stroke"):
+        if style.get(key, "").strip().lower() == "currentcolor":
+            style[key] = style.get("color", "black")
     # opacity does not inherit in SVG, but a group's opacity applies to its children.
     style["_opacity"] = str(_opacity(parent.get("_opacity")) * _opacity(style.get("opacity")))
     return style
@@ -529,8 +631,15 @@ def _emu(ctx: _Ctx, x: float, y: float) -> tuple[int, int]:
 
 
 def _fill_xml(
-    ctx: _Ctx, paint: str | None, alpha: float, *, shape_bbox: tuple[float, float]
+    ctx: _Ctx,
+    paint: str | None,
+    alpha: float,
+    *,
+    shape_bbox: tuple[float, float],
+    unreadable: str | None = None,
 ) -> str:
+    """DrawingML paint; a colour this converter cannot read is counted and drawn as
+    ``unreadable`` (SVG's initial value: black for a fill, nothing for a stroke)."""
     gid = _url_id(paint)
     if gid is not None:
         grad = ctx.defs.gradients.get(gid)
@@ -545,6 +654,10 @@ def _fill_xml(
             return f'<a:solidFill><a:srgbClr val="{color}">{alpha_xml}</a:srgbClr></a:solidFill>'
         return _gradient_xml(grad, alpha, shape_bbox)
     color = _color(paint) if paint is not None else "000000"
+    if color is None and not _is_no_paint(paint):
+        ctx.report.degraded["unreadable-color"] += 1
+        color = unreadable
+        paint = None
     if color is None:
         return "<a:noFill/>"
     alpha_xml = _alpha_xml(alpha * _rgba_alpha(paint))
@@ -743,13 +856,18 @@ def _image_size(data: bytes) -> tuple[int, int] | None:
         return None
 
 
-def _viewport_matrix(el: ET.Element) -> Matrix:
-    """A nested ``<svg>``'s x/y offset and viewBox scaling (``meet`` alignment honoured)."""
-    x, y = _float(el.get("x")), _float(el.get("y"))
+def _viewport_matrix(
+    el: ET.Element, outer: tuple[float, float]
+) -> tuple[Matrix, tuple[float, float]]:
+    """A nested ``<svg>``'s x/y offset and viewBox scaling (``meet`` alignment honoured),
+    and the size its children resolve percentages against. Width and height default to
+    100% of the ``outer`` viewport, as in SVG."""
+    ow, oh = outer
+    x, y = _length(el.get("x"), ow), _length(el.get("y"), oh)
     box = [_float(v) for v in re.split(r"[\s,]+", (el.get("viewBox") or "").strip()) if v]
-    w, h = _float(el.get("width"), 0.0), _float(el.get("height"), 0.0)
+    w, h = _length(el.get("width"), ow, ow), _length(el.get("height"), oh, oh)
     if len(box) != 4 or box[2] <= 0 or box[3] <= 0 or w <= 0 or h <= 0:
-        return (1.0, 0.0, 0.0, 1.0, x, y)
+        return (1.0, 0.0, 0.0, 1.0, x, y), (w, h)
     vx, vy, vw, vh = box
     sx, sy = w / vw, h / vh
     par = (el.get("preserveAspectRatio") or "xMidYMid meet").split()
@@ -760,16 +878,17 @@ def _viewport_matrix(el: ET.Element) -> Matrix:
         x += (w - vw * s) * ax
         y += (h - vh * s) * ay
         sx = sy = s
-    return (sx, 0.0, 0.0, sy, x - vx * sx, y - vy * sy)
+    return (sx, 0.0, 0.0, sy, x - vx * sx, y - vy * sy), (vw, vh)
 
 
 def _place_image(
-    el: ET.Element, size: tuple[int, int]
+    el: ET.Element, size: tuple[int, int], viewport: tuple[float, float]
 ) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
     """(x, y, w, h) box and (left, top, right, bottom) crop for ``preserveAspectRatio``."""
     iw, ih = size
-    x, y = _float(el.get("x")), _float(el.get("y"))
-    w, h = _float(el.get("width")), _float(el.get("height"))
+    vw, vh = viewport
+    x, y = _length(el.get("x"), vw), _length(el.get("y"), vh)
+    w, h = _length(el.get("width"), vw), _length(el.get("height"), vh)
     if w <= 0 or h <= 0:
         w, h = float(iw), float(ih)
     par = (el.get("preserveAspectRatio") or "xMidYMid meet").split()
@@ -795,9 +914,24 @@ def _place_image(
 
 
 class _Writer:
-    def __init__(self, ctx: _Ctx) -> None:
+    def __init__(self, ctx: _Ctx, viewport: tuple[float, float]) -> None:
         self.ctx = ctx
         self.active_uses: list[str] = []  # ``<use>`` chain being expanded, to stop cycles
+        self.use_budget = _MAX_USE_ELEMENTS
+        self.use_cost: dict[str, int] = {}  # elements under each <use> target, counted once
+        self.depth = 0
+        self.viewport = viewport  # user-unit size that percentages resolve against
+
+    # Lengths ------------------------------------------------------------------
+    def _x(self, el: ET.Element, name: str) -> float:
+        return _length(el.get(name), self.viewport[0])
+
+    def _y(self, el: ET.Element, name: str) -> float:
+        return _length(el.get(name), self.viewport[1])
+
+    def _diagonal(self, el: ET.Element, name: str) -> float:
+        """A radius: percentages are of the viewport's normalised diagonal, as in SVG."""
+        return _length(el.get(name), math.hypot(*self.viewport) / math.sqrt(2))
 
     # Containers ---------------------------------------------------------------
     def walk(
@@ -816,6 +950,24 @@ class _Writer:
         tag = _local(el.tag)
         if tag in _SKIP_TAGS:
             return
+        if self.depth >= _MAX_NESTING:  # <use> can nest a valid file past the static check
+            raise SvgConversionError(
+                detail=f"SVG nests elements more than {_MAX_NESTING} deep.", route=_ROUTE
+            )
+        self.depth += 1
+        try:
+            self._visit(el, tag, shapes, m, parent)
+        finally:
+            self.depth -= 1
+
+    def _visit(
+        self,
+        el: ET.Element,
+        tag: str,
+        shapes: SlideShapes | GroupShapes,
+        m: Matrix,
+        parent: dict[str, str],
+    ) -> None:
         style = _style(el, parent, self.ctx)
         if style.get("display") == "none":
             return
@@ -830,7 +982,12 @@ class _Writer:
             sized = [el.get(k) for k in ("width", "height") if el.get(k) is not None]
             if any(_float(v) <= 0 for v in sized):  # SVG: an explicit zero size renders nothing
                 return
-            self.walk(el, shapes, _mul(local, _viewport_matrix(el)), style)
+            matrix, inner = _viewport_matrix(el, self.viewport)
+            outer, self.viewport = self.viewport, inner
+            try:
+                self.walk(el, shapes, _mul(local, matrix), style)
+            finally:
+                self.viewport = outer
             return
         if tag in _UNSUPPORTED_TAGS:
             self.ctx.report.degraded[tag] += 1
@@ -892,7 +1049,14 @@ class _Writer:
         if target is None or ref in self.active_uses or len(self.active_uses) >= _MAX_USE_DEPTH:
             self.ctx.report.degraded["use"] += 1
             return
-        moved = _mul(m, (1.0, 0.0, 0.0, 1.0, _float(el.get("x")), _float(el.get("y"))))
+        cost = self.use_cost.get(ref)
+        if cost is None:
+            cost = self.use_cost[ref] = sum(1 for _ in target.iter())
+        if cost > self.use_budget:  # the slide already drew its share through <use>
+            self.ctx.report.degraded["use"] += 1
+            return
+        self.use_budget -= cost
+        moved = _mul(m, (1.0, 0.0, 0.0, 1.0, self._x(el, "x"), self._y(el, "y")))
         self.active_uses.append(ref)
         try:
             if _local(target.tag) == "symbol":
@@ -917,7 +1081,7 @@ class _Writer:
         if geom is None:  # rect / circle / ellipse: SVG draws markers only on lines and paths
             style = {k: v for k, v in style.items() if not k.startswith("marker-")}
         alpha = _opacity(style.get("fill-opacity")) * _opacity(style.get("_opacity"))
-        fill = _fill_xml(self.ctx, style.get("fill"), alpha, shape_bbox=bbox)
+        fill = _fill_xml(self.ctx, style.get("fill"), alpha, shape_bbox=bbox, unreadable="000000")
         if _url_id(style.get("fill")) is None and style.get("fill", "").startswith("url"):
             fill = "<a:noFill/>"
         _set_sppr(
@@ -936,11 +1100,11 @@ class _Writer:
     def rect(self, el: ET.Element, shapes: Any, m: Matrix, style: dict[str, str]) -> None:
         from pptx.enum.shapes import MSO_SHAPE
 
-        x, y = _float(el.get("x")), _float(el.get("y"))
-        w, h = _float(el.get("width")), _float(el.get("height"))
+        x, y = self._x(el, "x"), self._y(el, "y")
+        w, h = self._x(el, "width"), self._y(el, "height")
         if w <= 0 or h <= 0:
             return
-        rx = _float(el.get("rx") or el.get("ry"))
+        rx = self._x(el, "rx") if el.get("rx") else self._y(el, "ry")
         left, top, we, he, rot = _box_from_local(m, self.ctx, x, y, w, h)
         kind = MSO_SHAPE.ROUNDED_RECTANGLE if rx > 0 else MSO_SHAPE.RECTANGLE
         shape = shapes.add_shape(kind, left, top, we, he)
@@ -953,11 +1117,11 @@ class _Writer:
     def ellipse(self, el: ET.Element, shapes: Any, m: Matrix, style: dict[str, str]) -> None:
         from pptx.enum.shapes import MSO_SHAPE
 
-        cx, cy = _float(el.get("cx")), _float(el.get("cy"))
+        cx, cy = self._x(el, "cx"), self._y(el, "cy")
         if _local(el.tag) == "circle":
-            rx = ry = _float(el.get("r"))
+            rx = ry = self._diagonal(el, "r")
         else:
-            rx, ry = _float(el.get("rx")), _float(el.get("ry"))
+            rx, ry = self._x(el, "rx"), self._y(el, "ry")
         if rx <= 0 or ry <= 0:
             return
         left, top, we, he, rot = _box_from_local(m, self.ctx, cx - rx, cy - ry, 2 * rx, 2 * ry)
@@ -968,8 +1132,8 @@ class _Writer:
 
     def line(self, el: ET.Element, shapes: Any, m: Matrix, style: dict[str, str]) -> None:
         segs: list[Seg] = [
-            ("M", (_float(el.get("x1")), _float(el.get("y1")))),
-            ("L", (_float(el.get("x2")), _float(el.get("y2")))),
+            ("M", (self._x(el, "x1"), self._y(el, "y1"))),
+            ("L", (self._x(el, "x2"), self._y(el, "y2"))),
         ]
         style = {**style, "fill": "none"}
         self._custom(el, shapes, m, style, segs)
@@ -1029,7 +1193,7 @@ class _Writer:
         if size is None:
             self.ctx.report.skipped_images.append("undecodable")
             return
-        box, crop = _place_image(el, size)
+        box, crop = _place_image(el, size, self.viewport)
         left, top, we, he, rot = _box_from_local(m, self.ctx, *box)
         try:
             pic = shapes.add_picture(BytesIO(data), left, top, we, he)
@@ -1079,6 +1243,11 @@ class _Writer:
                 return None
         if not href or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", href):
             return None  # remote or other scheme: never fetched
+        windows = PureWindowsPath(href)
+        if href[0] in "/\\" or windows.drive or windows.root or PurePosixPath(href).is_absolute():
+            # //host/share or \\host\share is a UNC path on Windows, and resolving it can open
+            # an SMB connection; refuse every rooted reference before touching the filesystem.
+            return None
         candidate = (self.ctx.svg_dir / href).resolve()
         if not candidate.is_relative_to(self.ctx.svg_dir) or not candidate.is_file():
             return None
@@ -1320,6 +1489,8 @@ def _run_color(run: Any, style: dict[str, str], ctx: _Ctx) -> None:
         run.font.fill.background()
         return
     if not color:  # a paint this converter cannot read: leave the run visible (theme color)
+        if gid is None and not _is_no_paint(paint):
+            ctx.report.degraded["unreadable-color"] += 1
         return
     run.font.color.rgb = RGBColor(int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16))
     alpha = _opacity(style.get("fill-opacity")) * _opacity(style.get("_opacity"))
@@ -1458,7 +1629,6 @@ def convert_svgs_to_pptx(svgs: list[Path], output: Path) -> SvgPptxResult:
         raise SvgConversionError(detail=f"Output must end in .pptx: {output}", route=_ROUTE)
     try:
         from pptx import Presentation
-        from pptx.util import Emu
     except ImportError as exc:
         raise SvgConversionError(
             detail=f"`gflow image pptx` needs the optional [pptx] dependency: {exc}",
@@ -1468,39 +1638,63 @@ def convert_svgs_to_pptx(svgs: list[Path], output: Path) -> SvgPptxResult:
 
     report = SvgPptxResult(output_file=output)
     deck = Presentation()
-    blank = deck.slide_layouts[6]
-    slide_w = _SLIDE_WIDTH_EMU
-    slide_h: int | None = None
-    for path, root in _iter_svgs(svgs):
-        vx, vy, vw, vh = _view_box(root)
-        if slide_h is None:
-            slide_w, slide_h = _slide_size(vw, vh)
-            deck.slide_width, deck.slide_height = Emu(slide_w), Emu(slide_h)
-        scale = min(slide_w / vw, slide_h / vh)
-        off_x = (slide_w - vw * scale) / 2 - vx * scale
-        off_y = (slide_h - vh * scale) / 2 - vy * scale
-        if abs(vw / vh - slide_w / slide_h) > 0.01:
-            report.warnings.append(
-                f"{path.name}: aspect differs from the first slide; letterboxed."
-            )
-        ctx = _Ctx(
-            svg_dir=path.parent.resolve(),
-            defs=_collect_defs(root, report),
-            scale=scale,
-            offset=(off_x, off_y),
-            report=report,
-            ids={el.get("id", ""): el for el in root.iter() if el.get("id")},
-        )
-        slide = deck.slides.add_slide(blank)
-        root_style = _style(root, {"_opacity": "1"}, ctx)
-        writer = _Writer(ctx)
-        writer.count_lost_effects(root, "svg", root_style, _IDENTITY)
-        if root_style.get("display") != "none":  # a hidden root leaves a blank slide
-            writer.walk(root, slide.shapes, _IDENTITY, root_style)
-        report.slides += 1
-    buffer = BytesIO()
-    deck.save(buffer)
+    path = svgs[0]
+    try:
+        for path, root in _iter_svgs(svgs):
+            _convert_one(deck, path, root, report)
+        buffer = BytesIO()
+        deck.save(buffer)
+    except (OverflowError, RecursionError, ValueError, ZeroDivisionError) as exc:
+        # Hostile or broken input (1e999, runaway nesting, a value PowerPoint cannot hold)
+        # is a conversion error with its exit code, never a raw traceback.
+        raise SvgConversionError(
+            detail=f"Cannot convert {path}: {type(exc).__name__}: {exc}"[:500], route=_ROUTE
+        ) from exc
     data = buffer.getvalue()
     report.warnings.extend(_publish(data, output))
     report.bytes = len(data)
     return report
+
+
+def _check_nesting(path: Path, root: ET.Element) -> None:
+    """Refuse a document nested deeper than the converter walks, before walking it."""
+    stack = [(root, 1)]
+    while stack:
+        element, depth = stack.pop()
+        if depth > _MAX_NESTING:
+            raise SvgConversionError(
+                detail=f"SVG {path} nests elements more than {_MAX_NESTING} deep.", route=_ROUTE
+            )
+        stack.extend((child, depth + 1) for child in element)
+
+
+def _convert_one(deck: Any, path: Path, root: ET.Element, report: SvgPptxResult) -> None:
+    """Draw one SVG as a new slide; the first SVG sets the deck's slide size."""
+    from pptx.util import Emu
+
+    _check_nesting(path, root)
+    vx, vy, vw, vh = _view_box(root)
+    if report.slides == 0:
+        width, height = _slide_size(vw, vh)
+        deck.slide_width, deck.slide_height = Emu(width), Emu(height)
+    slide_w, slide_h = int(deck.slide_width), int(deck.slide_height)
+    scale = min(slide_w / vw, slide_h / vh)
+    off_x = (slide_w - vw * scale) / 2 - vx * scale
+    off_y = (slide_h - vh * scale) / 2 - vy * scale
+    if abs(vw / vh - slide_w / slide_h) > 0.01:
+        report.warnings.append(f"{path.name}: aspect differs from the first slide; letterboxed.")
+    ctx = _Ctx(
+        svg_dir=path.parent.resolve(),
+        defs=_collect_defs(root, report),
+        scale=scale,
+        offset=(off_x, off_y),
+        report=report,
+        ids={el.get("id", ""): el for el in root.iter() if el.get("id")},
+    )
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    root_style = _style(root, {"_opacity": "1"}, ctx)
+    writer = _Writer(ctx, (vw, vh))
+    writer.count_lost_effects(root, "svg", root_style, _IDENTITY)
+    if root_style.get("display") != "none":  # a hidden root leaves a blank slide
+        writer.walk(root, slide.shapes, _IDENTITY, root_style)
+    report.slides += 1

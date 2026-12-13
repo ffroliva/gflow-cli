@@ -738,3 +738,197 @@ def test_transparent_text_fill_is_an_explicit_no_fill(tmp_path: Path) -> None:
     box = next(iter(Presentation(str(out)).slides[0].shapes))
     rpr = box.text_frame.paragraphs[0].runs[0]._r.find(f"{_A}rPr")
     assert rpr.find(f"{_A}noFill") is not None
+
+
+@pytest.mark.parametrize(
+    "href",
+    ["//host/share/a.png", "\\\\host\\share\\a.png", "/abs/a.png", "\\rooted\\a.png", "C:a.png"],
+)
+def test_unc_and_rooted_image_paths_are_refused_before_any_filesystem_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, href: str
+) -> None:
+    # On Windows, resolving //host/share can open an SMB connection to that host.
+    svg = _svg(tmp_path / "s.svg", f'<image href="{href}" width="40" height="20"/>')
+    out = tmp_path / "deck.pptx"
+    touched: list[str] = []
+    real_resolve = Path.resolve
+
+    def spy(self: Path, strict: bool = False) -> Path:
+        touched.append(str(self))
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", spy)
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.pictures == 0
+    assert result.skipped_images == [href]
+    assert set(touched) <= {str(tmp_path)}  # only the SVG's own folder was resolved
+
+
+def test_nested_use_expansion_is_capped_in_total_not_only_in_depth(tmp_path: Path) -> None:
+    # Ten references per level over seven levels would draw ten million rectangles.
+    levels = ['<g id="l0">' + '<rect width="1" height="1"/>' * 10 + "</g>"]
+    for level in range(1, 7):
+        levels.append(f'<g id="l{level}">' + f'<use href="#l{level - 1}"/>' * 10 + "</g>")
+    svg = _svg(tmp_path / "s.svg", "<defs>" + "".join(levels) + '</defs><use href="#l6"/>')
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert 0 < result.shapes <= 1_000
+    assert result.degraded["use"] > 0
+
+
+def test_css_and_transform_parsing_stay_linear_on_unbraced_text(tmp_path: Path) -> None:
+    import time
+
+    noise = "a" * 40_000
+    svg = _svg(
+        tmp_path / "s.svg",
+        f"<style>{noise} /* {noise}</style>"
+        f"<style>{'a(' * 20_000}</style>"
+        f'<rect width="10" height="10" transform="{"a(" * 20_000}"/>'
+        f'<rect width="10" height="10" transform="{noise}"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    started = time.perf_counter()
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert time.perf_counter() - started < 5
+    assert result.shapes == 2
+
+
+def test_css_rules_inside_media_blocks_and_after_import_still_apply(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>@import url(x.css); .a { fill: #00ff00 } "
+        "@media print { .b { fill: #0000ff } } /* .c { fill: red } */</style>"
+        '<rect class="a" width="10" height="10"/><rect class="b" x="20" width="10" height="10"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    fills = [
+        s._element.spPr.find(f"{_A}solidFill/{_A}srgbClr").get("val")
+        for s in Presentation(str(out)).slides[0].shapes
+    ]
+    assert fills == ["00FF00", "0000FF"]
+
+
+def test_percentage_sizes_resolve_against_the_viewport(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<rect width="100%" height="100%" fill="#eeeeee"/>'
+        '<circle cx="50%" cy="50%" r="10%" fill="#ff0000"/>',
+        view_box="0 0 1600 900",
+    )
+    out = tmp_path / "deck.pptx"
+
+    convert_svgs_to_pptx([svg], out)
+
+    deck = Presentation(str(out))
+    background, circle = list(deck.slides[0].shapes)
+    assert (background.left, background.top) == (0, 0)
+    assert (background.width, background.height) == (deck.slide_width, deck.slide_height)
+    assert abs(circle.left + circle.width / 2 - deck.slide_width / 2) <= 1
+
+
+@pytest.mark.parametrize(
+    ("paint", "expected"),
+    [
+        ("navy", "000080"),
+        ("RebeccaPurple", "663399"),
+        ("hsl(120, 100%, 25%)", "008000"),
+        ("hsla(240deg 100% 50% / 50%)", "0000FF"),
+        ("rgb(255 0 0)", "FF0000"),
+        ("#0f08", "00FF00"),
+    ],
+)
+def test_named_hsl_and_modern_colours_are_painted(
+    tmp_path: Path, paint: str, expected: str
+) -> None:
+    svg = _svg(tmp_path / "s.svg", f'<rect width="10" height="10" fill="{paint}"/>')
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    shape = next(iter(Presentation(str(out)).slides[0].shapes))
+    assert shape._element.spPr.find(f"{_A}solidFill/{_A}srgbClr").get("val") == expected
+    assert result.degraded == {}
+
+
+def test_an_unreadable_colour_is_counted_and_drawn_with_the_svg_default(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<rect width="10" height="10" fill="notacolour" stroke="nope"/>'
+        '<text x="10" y="40" fill="hsl(oops)">Kept</text>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    rect = next(iter(Presentation(str(out)).slides[0].shapes))
+    assert rect._element.spPr.find(f"{_A}solidFill/{_A}srgbClr").get("val") == "000000"
+    assert rect._element.spPr.find(f"{_A}ln/{_A}noFill") is not None
+    assert result.degraded == {"unreadable-color": 3}
+    assert _texts(out) == ["Kept"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<rect x="1e999" width="1e999" height="10"/>',
+        '<rect width="10" height="10" transform="scale(1e999) rotate(1e999)"/>',
+        '<defs><linearGradient id="g"><stop offset="0" stop-color="#12345zz"/>'
+        '<stop offset="1" stop-color="rgb(1e999, 0, 0)"/></linearGradient></defs>'
+        '<rect width="10" height="10" fill="url(#g)"/>',
+    ],
+)
+def test_overflowing_numbers_and_bad_stop_colours_still_convert(tmp_path: Path, body: str) -> None:
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
+
+    assert result.slides == 1
+    assert out.is_file()
+
+
+def test_an_untyped_failure_inside_the_converter_raises_the_typed_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_pptx
+
+    def explode(*_args: object) -> None:
+        raise ValueError("bad value")
+
+    monkeypatch.setattr(svg_pptx._Writer, "walk", explode)
+    out = tmp_path / "deck.pptx"
+
+    with pytest.raises(SvgConversionError, match="Cannot convert .*ValueError: bad value"):
+        convert_svgs_to_pptx([_svg(tmp_path / "s.svg", "<g/>")], out)
+
+    assert not out.exists()
+
+
+def test_deep_nesting_raises_the_typed_error(tmp_path: Path) -> None:
+    svg = _svg(tmp_path / "s.svg", "<g>" * 5_000 + "<rect width='1' height='1'/>" + "</g>" * 5_000)
+    out = tmp_path / "deck.pptx"
+
+    with pytest.raises(SvgConversionError, match="nests elements more than"):
+        convert_svgs_to_pptx([svg], out)
+
+
+def test_nesting_built_through_use_raises_the_typed_error(tmp_path: Path) -> None:
+    # Each file is shallow on its own; <use> stacks the 60-deep chains on top of each other.
+    chain = "<g>" * 60 + "<rect width='1' height='1'/>" + "</g>" * 60
+    body = (
+        f'<defs><g id="a">{chain}</g>'
+        f'<g id="b">{"<g>" * 60}<use href="#a"/>{"</g>" * 60}</g></defs><use href="#b"/>'
+    )
+    out = tmp_path / "deck.pptx"
+
+    with pytest.raises(SvgConversionError, match="nests elements more than"):
+        convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
