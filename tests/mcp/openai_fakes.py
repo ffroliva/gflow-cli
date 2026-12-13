@@ -9,7 +9,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
 
 class FakeTool:
-    """Stands in for ``tools.gflow_generate_image``: records each call, answers ``result``."""
+    """Stands in for ``image_tools.gflow_generate_image``: records each call, answers ``result``."""
 
     def __init__(self, result: dict[str, Any]) -> None:
         self.result = result

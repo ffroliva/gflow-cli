@@ -91,6 +91,10 @@ gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|nano3|image4}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
                             [-n 1..4] [--out DIR]
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
+# --provider gemini (t2i, i2i and generate only; default flow): Google's paid Gemini API, billed to
+# GFLOW_CLI_GEMINI_MEDIA_API_KEY, not Flow credits; ask before using it. One prompt, no Flow-only
+# options. Exit 80 = some images billed and saved: follow the hint (missing ones only, or check
+# the key's usage when the failed call may have been billed). `gflow docs usage`.
 gflow image generate "<prompt>" [--ref ...] [...]               # bridge: no --ref -> t2i, --ref -> i2i (#1193); --json adds "mode"
 gflow image upscale <mediaId> --scale {2k|4k} [--project ID] [--out DIR] [--json]  # 4K is Ultra-only
 gflow image layers <path|media-UUID> [--prompt "..."] [--project ID] [--out-dir DIR] [--json]  # Nano Banana 3 Image Extract (b7qELb): background + transparent RGBA PNG layers, flow.google.com paid plan, 0 Veo credits

@@ -454,7 +454,7 @@ The dependency direction is inviolate. Everything else is preference, not religi
 aisandbox-pa.googleapis.com  (Google's private Flow API)
 ```
 
-The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Google's separately billed Gemini / Vertex AI generation APIs are out of scope ([ROADMAP](../ROADMAP.md#out-of-scope)).
+The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Image generation can also go through Google's separately billed Gemini API (`--provider gemini`): `services/api_image_generation.py` calls the `ImageProvider` port in `services/image_ports.py`, implemented by `services/image_generators/gemini.py`, without a Flow client, browser or profile lease. Flow generation does not go through that port. Vertex AI is out of scope ([ROADMAP](../ROADMAP.md#out-of-scope)).
 
 ## Auth strategy
 

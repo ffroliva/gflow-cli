@@ -2150,3 +2150,29 @@ def test_i2v_omni12_end_frame_above_10s_is_a_usage_error_before_upload(tmp_path:
     assert result.exit_code == 2, result.output
     assert "end frame" in result.output and "1178" in result.output
     assert called == []
+
+
+def test_i2v_rejects_gemini_id_before_rewriting_tool_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import cli_video
+
+    calls: list[str] = []
+
+    def refuse(ids, *, route):
+        calls.extend(ids)
+        from gflow_cli.errors import ConfigurationError
+
+        raise ConfigurationError(detail="Gemini media refused")
+
+    monkeypatch.setattr(cli_video, "refuse_provider_media", refuse)
+    monkeypatch.setattr(
+        cli_video, "apply_tool_option", lambda *_a, **_kw: pytest.fail("prompt was rewritten")
+    )
+    result = CliRunner().invoke(
+        video,
+        ["i2v", "00000000-0000-4000-8000-0000000000aa", "move", "--tool", "creative-director"],
+    )
+    assert result.exit_code == 11, result.output
+    assert "Gemini media refused" in result.output
+    assert calls == ["00000000-0000-4000-8000-0000000000aa"]

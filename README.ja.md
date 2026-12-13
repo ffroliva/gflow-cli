@@ -303,7 +303,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 ### Gemini や Vertex AI の API キーは必要ですか？
 
-いいえ。gflow-cli は、従量課金の API ではなく、お使いの Google アカウントの Flow 利用権と Flow クレジットを使います。
+いいえ。gflow-cli はデフォルトでは、従量課金の API ではなく、お使いの Google アカウントの Flow 利用権と Flow クレジットを使います。任意で [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) を指定すると、ご自身の Gemini API キーを使い、料金は Google から請求されます。
 
 ### 費用はかかりますか？
 

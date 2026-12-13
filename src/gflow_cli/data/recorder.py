@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 from gflow_cli.data._recorder_core import (
     _classify_failure as _classify_failure,  # pyright: ignore[reportPrivateUsage]
 )
+from gflow_cli.data._recording_api_image import ApiImageRecordingMixin
 from gflow_cli.data._recording_character import CharacterRecordingMixin
 from gflow_cli.data._recording_image import ImageRecordingMixin
 from gflow_cli.data._recording_video import VideoRecordingMixin
@@ -184,7 +185,9 @@ def escalate_asset_collision(
     raise MediaAttributionError(msg, route="data.escalate_asset_collision") from exc
 
 
-class OperationRecorder(ImageRecordingMixin, VideoRecordingMixin, CharacterRecordingMixin):
+class OperationRecorder(
+    ImageRecordingMixin, ApiImageRecordingMixin, VideoRecordingMixin, CharacterRecordingMixin
+):
     @classmethod
     def open(cls, settings: Settings) -> OperationRecorder:
         store = DataStore.open(settings.resolved_db_path())

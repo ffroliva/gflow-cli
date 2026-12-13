@@ -510,6 +510,21 @@ class Settings(BaseSettings):
             "prompt-tools LLM key. Override via GFLOW_CLI_GEMINI_TTS_API_KEY."
         ),
     )
+    gemini_media_api_key: SecretStr | None = Field(
+        default=None,
+        description=(
+            "Credential for image generation through the Gemini API, billed to its Google "
+            "Cloud project. Not shared with the TTS or prompt-tools keys. Override via "
+            "GFLOW_CLI_GEMINI_MEDIA_API_KEY."
+        ),
+    )
+    gemini_store: bool = Field(
+        default=True,
+        description=(
+            "Ask the Gemini API to store each interaction, so a later edit of its image "
+            "need not re-send it. Override via GFLOW_CLI_GEMINI_STORE."
+        ),
+    )
     elevenlabs_api_key: SecretStr | None = Field(
         default=None,
         validation_alias="ELEVENLABS_API_KEY",

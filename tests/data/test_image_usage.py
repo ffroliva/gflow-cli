@@ -187,3 +187,17 @@ async def test_mcp_tool_returns_the_cli_payload(catalog: Path) -> None:
     assert await image_usage_tools.gflow_image_usage() == collect_image_usage(
         profile=None, db_path=catalog
     )
+
+
+@pytest.mark.asyncio
+async def test_gemini_api_images_use_no_flow_limit(catalog: Path) -> None:
+    from gflow_cli.mcp import image_usage_tools
+
+    record(catalog, "api", OperationKind.T2I, NB3, outputs=1, profile="gemini.api")
+
+    assert collect_image_usage(profile="gemini.api", db_path=catalog)["windows"] == []
+    for payload in (
+        collect_image_usage(profile=None, db_path=catalog),
+        await image_usage_tools.gflow_image_usage(),
+    ):
+        assert [w["profile"] for w in payload["windows"]] == ["a"]

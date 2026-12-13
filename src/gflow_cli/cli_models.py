@@ -24,6 +24,7 @@ from gflow_cli.api import model_catalog
 from gflow_cli.api import video as video_api
 from gflow_cli.docs_catalog import closest_matches
 from gflow_cli.image_batch import ALLOWED_MODELS as _IMAGE_CLI_MODELS
+from gflow_cli.services.api_image_generation import API_MODELS
 from gflow_cli.services.model_catalog import resolve_catalog
 
 console = Console()
@@ -76,6 +77,7 @@ def build_catalog(
             "aliases": [a for a in _IMAGE_CLI_MODELS if image_api.Model.from_cli(a) is m],
             "ref_cap": image_api.reference_cap_for(m),
             "default": m is image_api.Model.NARWHAL,
+            "providers": ["flow", "gemini"] if m in API_MODELS else ["flow"],
             **retirement(m),
         }
         for m in image_api.Model
@@ -301,6 +303,7 @@ _LABELS = {
     "aliases": "aliases",
     "ref_cap": "ref cap",
     "default": "default",
+    "providers": "providers",
     "max_duration": "max dur (s)",
     "durations": "durations (s)",
     "retires_on": "retires on",
@@ -349,6 +352,10 @@ def _render_catalog(catalog: dict[str, Any]) -> None:
                 row.append(str(m["max_duration"]))
             table.add_row(*row, _cell(m["retires_on"]))
         console.print(table)
+        if kind == "image":  # a column would not fit an 80-column terminal
+            names = [m["name"] for m in section["models"] if "gemini" in m["providers"]]
+            console.print(f"  also through --provider gemini: {', '.join(names)}")
+            console.print("  retirement dates are Flow's")
         ratios = ", ".join(a["ratio"] for a in section["aspects"])
         console.print(f"  aspects: {ratios}\n")
     provenance = catalog.get("provenance")

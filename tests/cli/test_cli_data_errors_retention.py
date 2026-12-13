@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -12,12 +13,20 @@ from click.testing import CliRunner
 
 from gflow_cli.cli import main
 from gflow_cli.cli_data import _parse_older_than
-from gflow_cli.data.models import OperationKind
+from gflow_cli.data.models import (
+    AssetKind,
+    AssetRecord,
+    OperationAssetRole,
+    OperationKind,
+    OperationRecord,
+    OperationStatus,
+)
 from gflow_cli.data.queries import export_errors, list_errors
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import WafRejectionError
+from gflow_cli.services.image_ports import GEMINI_PROFILE
 
 
 def _seed_failed_op(db_path: Path, *, profile: str = "default", detail: str = "blocked") -> None:
@@ -200,3 +209,64 @@ def test_data_errors_prune_cli_nothing_to_delete(
     result = CliRunner().invoke(main, ["data", "errors", "prune", "--older-than", "90d"])
     assert result.exit_code == 0, result.output
     assert "No failed operations older than the cutoff." in result.output
+
+
+def _seed_failed_with_output(db_path: Path, *, profile: str, mode: OperationKind) -> None:
+    """A failed operation linked to an output asset that has no local file.
+
+    A video asset is ``pending``, as the Flow video recorder writes it before a download.
+    """
+    with DataStore.open(db_path) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile(profile, db_path.parent / "p")
+        repo.insert_operation(
+            OperationRecord(
+                id=f"op-{profile}",
+                profile_name=profile,
+                flow_project_id=None,
+                command=None,
+                mode=mode,
+                status=OperationStatus.FAILED,
+                flow_operation_id=None,
+                flow_batch_id=None,
+                prompt="a red fox",
+                prompt_hash=None,
+                prompt_redacted=False,
+                model=None,
+                aspect_ratio=None,
+                error_type="x",
+                error_detail="x",
+            )
+        )
+        record = AssetRecord.minimal_image(
+            id=f"asset-{profile}",
+            profile_name=profile,
+            flow_project_id=None,
+            flow_media_id=f"media-{profile}",
+        )
+        if mode is OperationKind.T2V:
+            record = dataclasses.replace(record, kind=AssetKind.VIDEO, status="pending")
+        asset = repo.upsert_asset(record)
+        repo.link_operation_asset(f"op-{profile}", asset.id, OperationAssetRole.OUTPUT, 0)
+    _backdate_all(db_path, days=100)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_prune_keeps_a_gemini_operation_that_saved_an_image(tmp_path: Path, dry_run: bool) -> None:
+    db = tmp_path / "gflow.db"
+    _seed_failed_with_output(db, profile=GEMINI_PROFILE, mode=OperationKind.T2I)
+    with DataStore.open(db) as store:
+        count = DataRepository(store).prune_failed_operations(
+            older_than=timedelta(days=90), dry_run=dry_run
+        )
+        left = store.conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+    assert (count, left) == (0, 1)
+
+
+def test_prune_deletes_a_flow_video_operation_with_a_pending_output(tmp_path: Path) -> None:
+    db = tmp_path / "gflow.db"
+    _seed_failed_with_output(db, profile="default", mode=OperationKind.T2V)
+    with DataStore.open(db) as store:
+        count = DataRepository(store).prune_failed_operations(older_than=timedelta(days=90))
+        left = store.conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+    assert (count, left) == (1, 0)

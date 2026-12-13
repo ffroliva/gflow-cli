@@ -301,6 +301,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import doctor_tools as _doctor_tools
     from gflow_cli.mcp import feedback_tools as _feedback_tools
     from gflow_cli.mcp import image_layer_tools as _image_layer_tools
+    from gflow_cli.mcp import image_tools as _image_tools
     from gflow_cli.mcp import image_usage_tools as _image_usage_tools
     from gflow_cli.mcp import media_check_tools as _media_check_tools
     from gflow_cli.mcp import media_trash_tools as _media_trash_tools
@@ -319,6 +320,7 @@ def _register_surfaces() -> None:
         _doctor_tools,
         _feedback_tools,
         _image_layer_tools,
+        _image_tools,
         _image_usage_tools,
         _media_trash_tools,
         _media_check_tools,

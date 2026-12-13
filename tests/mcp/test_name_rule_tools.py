@@ -109,9 +109,9 @@ async def test_a_character_lookup_refuses_only_an_empty_name(
 def test_a_refused_name_in_queued_work_fails_as_bad_parameter() -> None:
     # A task queued before the rule, or a manifest edited after queuing, fails as input (#1808).
     from gflow_cli.display_names import NameRuleError
-    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.worker.daemon import error_payload_for
 
-    payload = _error_payload_for(
+    payload = error_payload_for(
         NameRuleError("characters[0].name", "forbidden_character", None, "has U+202E.")
     )
 

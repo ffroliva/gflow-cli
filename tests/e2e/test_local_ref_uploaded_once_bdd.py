@@ -30,7 +30,7 @@ import structlog
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 from tests.e2e._redacted_env import RedactedEnv
 
 from .test_earlier_run_ref_in_place_bdd import _event_records
@@ -115,7 +115,7 @@ def _mcp_again(
         monkeypatch.setenv(key, world["env"][key])
     reset_settings()
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="the same tile, now blue",
             model="nano2",
             reference_images=[str(world["ref"])],

@@ -28,6 +28,7 @@ from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
 from gflow_cli.mcp.server import server
+from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.worker.daemon import with_browser_visibility
 
 log = structlog.get_logger(__name__)
@@ -40,6 +41,7 @@ _SvgToolInputs = tuple[Path | str | None, tuple[Path | str, ...], Aspect | None]
 
 def _validate_image_arg(raw: str, *, title: str) -> tuple[Path | str | None, dict[str, Any] | None]:
     if is_media_uuid(raw):
+        refuse_provider_media([raw], route="mcp.image_layers")
         return raw, None
     resolved, err = common._resolve_image_path(raw, title=title, label="Image path")  # pyright: ignore[reportPrivateUsage]
     if err is not None:

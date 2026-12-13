@@ -23,6 +23,7 @@ from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError, WireFormatError
+from gflow_cli.services.provider_media import refuse_provider_matches, refuse_provider_media
 
 log = structlog.get_logger(__name__)
 
@@ -81,7 +82,9 @@ def resolve_media_trash_target(target_id: str, *, profile: str | None, route: st
         repo = DataRepository(store)
         if profile is not None:
             matches = repo.find_assets_by_any_id(clean_id, profile_name=profile)
+            refuse_provider_matches(matches, clean_id, route=route)
             if not matches:
+                refuse_provider_media([clean_id], route=route)  # the filter can hide a Gemini row
                 raise DataStoreError(
                     detail=f"No local media record found: {clean_id} (profile={profile!r})",
                     route=route,
@@ -104,6 +107,7 @@ def resolve_media_trash_target(target_id: str, *, profile: str | None, route: st
             return matches[0]
 
         matches = repo.find_assets_by_any_id(clean_id)
+        refuse_provider_matches(matches, clean_id, route=route)
         if not matches:
             raise DataStoreError(
                 detail=f"No local media record found for identifier: {clean_id!r}",
@@ -170,10 +174,11 @@ def _resolve_target_info(
         from gflow_cli import profile_store
 
         resolved_project_id = project_id.strip()
-        profile_name = profile if profile else profile_store.resolve_profile(None)
         with DataStore.open(db_path) as store:
-            repo = DataRepository(store)
-            matches = repo.find_assets_by_any_id(clean_id, profile_name=profile_name)
+            found = DataRepository(store).find_assets_by_any_id(clean_id)
+        refuse_provider_matches(found, clean_id, route=route)  # before a Flow profile is needed
+        profile_name = profile if profile else profile_store.resolve_profile(None)
+        matches = [m for m in found if m.profile_name == profile_name]
         if len(matches) > 1:
             # The catalog row decides which id is sent (#1451), so pick it by project.
             matches = [m for m in matches if m.flow_project_id == resolved_project_id] or matches

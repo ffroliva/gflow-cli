@@ -464,3 +464,33 @@ def test_show_validates_the_id_before_any_catalog_read(monkeypatch: pytest.Monke
 def test_models_table_shows_retirement_provenance() -> None:
     out = _invoke("list").output
     assert "retirement dates: static" in out
+
+
+_IMAGE_PROVIDERS = {
+    "IMAGEN_3_5": ["flow"],
+    "NARWHAL": ["flow", "gemini"],
+    "BELUGA_THINKING_MED": ["flow", "gemini"],
+    "GEM_PIX_2": ["flow", "gemini"],
+    "HARBOR_SEAL": ["flow", "gemini"],
+}
+
+
+def test_image_models_name_the_providers_that_serve_them() -> None:
+    from gflow_cli.mcp.tools import gflow_list_models
+
+    for catalog in (build_catalog(), asyncio.run(gflow_list_models())):
+        providers = {m["name"]: m["providers"] for m in catalog["image"]["models"]}
+        assert providers == _IMAGE_PROVIDERS
+
+
+def test_models_table_and_show_name_the_gemini_provider() -> None:
+    from gflow_cli.cli import main
+
+    listed = CliRunner().invoke(main, ["models", "list"], env={"COLUMNS": "80"})
+    shown = CliRunner().invoke(main, ["models", "show", "nano2"], env={"COLUMNS": "200"})
+
+    assert listed.exit_code == 0 and shown.exit_code == 0, listed.output + shown.output
+    text = " ".join(listed.output.split())
+    assert "also through --provider gemini: NARWHAL, GEM_PIX_2" in text
+    assert "retirement dates are Flow's" in text
+    assert "providers" in shown.output and "flow, gemini" in shown.output

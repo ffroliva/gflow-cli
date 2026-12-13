@@ -113,6 +113,8 @@ def path_fields(asset: AssetLookup | None) -> dict[str, Any]:
     if asset is None:
         return {"route": None, "visibility": None, "retried": False}
     meta = asset.metadata_json
+    if meta.get("provider") == "gemini":  # the API answered; no browser, no Flow route
+        return {"route": "api", "visibility": None, "retried": False, "provider": "gemini"}
     transport_route = "direct" if meta.get("transport") == "direct_http" else "ui"
     return {
         "route": meta.get("route") or transport_route,
