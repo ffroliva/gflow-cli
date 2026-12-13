@@ -2526,7 +2526,9 @@ carry valid MP4 magic bytes, so a magic-byte check alone would happily save the 
 file. A mismatch is an error, never a warning.
 
 On success the `local_files` row is written too, so `gflow data list videos` stops
-reporting `copy_count: 0` for an asset that is now on disk.
+reporting `copy_count: 0` for an asset that is now on disk. The asset is marked
+successful and its started operation is completed. An operation already recorded as
+failed, for example by a failed download, stays failed.
 
 **Example:**
 
