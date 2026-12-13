@@ -529,3 +529,11 @@ def test_both_instruction_sets_name_the_consent_next_action() -> None:
 
     for text in (build_mcp_instructions(), build_mcp_instructions(no_spend=True)):
         assert "`consent`" in text
+
+
+def test_every_section_of_the_chinese_quickstart_can_be_read_over_mcp() -> None:
+    from gflow_cli.mcp.resources import _parse_doc_sections
+
+    text = (_REPO_DOCS / "QUICKSTART_ZH.md").read_text(encoding="utf-8")
+    headings = len(re.findall(r"^## ", text, re.MULTILINE))
+    assert len(_parse_doc_sections(text)) == headings
