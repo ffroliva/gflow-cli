@@ -38,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -426,9 +427,23 @@ _ABOUT_SKIP_REASON = (
 )
 
 
+#: A skip reason that says a fixture of the run is missing. Account capabilities, opt-ins
+#: and missing local catalog data are not fixtures, and stay skips.
+_MISSING_FIXTURE = re.compile(
+    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|EXTEND_SOURCE_FILE|CHARACTER|CHARACTER_ID|CHARACTER_PROJECT"
+    r"|CAST|STORAGE_URI|MEDIA_ID|SYNC_PROJECT|RPC_IMAGE|SCENE_PROJECT_ID|SCENE_WORKFLOW_ID)\b"
+    r"|(?i:profile(?: dir(?:ectory)?)? not found)"
+)
+#: A skip that asks for another tier's opt-in is not a missing fixture, whatever it names.
+_OPT_IN = re.compile(r"GFLOW_CLI_E2E_RUN_[A-Z_]+=1")
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  # type: ignore[no-untyped-def]
     """Report an /about-landing failure as a SKIP, so the canary stops crying wolf.
+
+    In a paid run (``GFLOW_CLI_E2E_RUN_VIDEO=1``) a skip for a missing fixture is reported
+    as a failure instead: a skip exits 0, so the run would read as a pass.
 
     Nine of the thirteen standing failures in #559 were this one condition: the
     canary's account is in the `/about` state, so every browser-driving e2e fails
@@ -457,6 +472,15 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  
     unexplained failure is worth less than one that stays red for two.
     """
     report = yield
+    if (
+        os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") == "1"
+        and report.skipped
+        and isinstance(report.longrepr, tuple)
+        and _MISSING_FIXTURE.search(report.longrepr[2])
+        and not _OPT_IN.search(report.longrepr[2])
+    ):
+        report.outcome = "failed"
+        report.longrepr = f"paid run, missing fixture. {report.longrepr[2]}"
     if report.when == "call" and report.failed and ABOUT_LANDING_MARKER in str(report.longrepr):
         report.outcome = "skipped"
         report.longrepr = (str(item.path), 0, f"Skipped: {_ABOUT_SKIP_REASON}")
