@@ -451,7 +451,9 @@ def _status_frame_images(
     return list(found.values())
 
 
-def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
+def _status_records(
+    text: str, request: GenerateImageRequest, accepted: bool = False
+) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
     A refusal stands even beside a status payload (the reply does not say whose it is until the
@@ -482,14 +484,14 @@ def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRec
         if rpcid == IMAGE_STATUS_RPC or frames:
             mark_possibly_billed(refusal)
         raise refusal
-    if not frames:
+    if not frames and not accepted:
         _raise_unknown_submit_refusal(text)
     return records
 
 
 def _raise_unknown_submit_refusal(text: str) -> None:
-    """An unrecognised reason on the submit still ends the run; on a poll it does not,
-    because a later poll can carry the image (#2059)."""
+    """An unrecognised reason on the first submit reply ends the run (#2059). On a poll, or
+    after an accepted submit, it does not: a later poll can carry the image."""
     for err in rpc_errors(text):
         # Error details also carry free text; only a PUBLIC_ERROR code is Flow's reason.
         reason = next((r for r in err.reasons if _REASON_RE.fullmatch(r)), None)
@@ -620,7 +622,7 @@ class _StatusWire:
             return
         try:
             text = await response.text()
-            records = _status_records(text, self.request)
+            records = _status_records(text, self.request, self.submit_reply_read)
         except Exception as exc:  # noqa: BLE001 - delivered through the waiting future
             if result.done() or self.body_lost.done():
                 return  # the other wire settled the run while this body was read

@@ -455,3 +455,12 @@ async def test_the_error_names_the_reason_and_not_the_text_flow_sends_before_it(
         )
 
     assert f"image request: {UNKNOWN} (gRPC 8)" in raised.value.detail
+
+
+async def test_an_unknown_reason_after_an_accepted_submit_keeps_the_image() -> None:
+    """A second submit reply is not the run's verdict: a later poll still carries the image."""
+    page = _page(_z9_reply(PROJECT), _refusal_reply("Z9cAtf", UNKNOWN), _status("ifx_done"))
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA
