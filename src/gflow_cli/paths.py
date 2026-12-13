@@ -638,7 +638,7 @@ def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) 
             _publish(local_p, target)
         except PermissionError:
             # Windows: a player holding the old file open blocks a replace, not an overwrite.
-            # shortcut: not atomic, and only when the replace is refused.
+            # shortcut: not atomic; reached only when the atomic publish is refused.
             if not target.is_file():
                 raise
             shutil.copy2(local_p, target)
