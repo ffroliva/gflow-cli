@@ -81,7 +81,7 @@ async def _abort_refused(
 ) -> None:
     """Record ``refusal`` BEFORE awaiting ``route.abort()`` (#1529): a reply budget
     running out during that round trip reads the refusal, not 'outcome unknown'. If the
-    abort fails (or is still unconfirmed when a post-submit run exits), mark it
+    abort fails (or is still unconfirmed when the run exits), mark it
     unconfirmed so it stops saying 'unbilled'."""
     if not route_error.done():
         route_error.set_result(refusal)
@@ -550,7 +550,6 @@ class VideoSubmitSession:
         self.submit_key: dict[str, str] = {}
         self.request_order: dict[int, int] = {}
         self._next_post_seq = 0
-        self._forwarded_submits = 0
         self.in_flight_submits: set[int] = set()
         self._in_flight_done = asyncio.Event()
         self._in_flight_done.set()
@@ -630,35 +629,24 @@ class VideoSubmitSession:
             err = WireFormatError(detail=problem, route=f"batchexecute:{bad_rpc}")
             self.verdicts.record(request, err)
 
-    def _check_entry_budget(
-        self, submits: Sequence[str], body: str
-    ) -> tuple[str | None, str | None, int]:
+    def _check_one_submit(self, submits: Sequence[str], body: str) -> tuple[str | None, str | None]:
+        """A multi-clip run lets one submit out, carrying every clip (#1948)."""
         if not submits or not self.cfg.multi or self.cfg.entry_counter is None:
-            return None, None, 0
+            return None, None
         n = self.cfg.entry_counter(submits, body)
         if n != self.cfg.expected_count:
-            return (
-                (
-                    f"migrated host: {submits[0]} submit carries {n} entries; "
-                    f"--count {self.cfg.expected_count} requires exactly "
-                    f"{self.cfg.expected_count} entries in one submit — refused"
-                ),
-                submits[0],
-                0,
+            problem = (
+                f"migrated host: {submits[0]} submit carries {n} entries; --count "
+                f"{self.cfg.expected_count} needs all of them in one submit — refused"
             )
-        if self._forwarded_submits:
-            return (
-                f"migrated host: a {submits[0]} submit was already sent for this run — refused",
-                submits[0],
-                0,
+        elif self.submit_left.is_set() or self.submit_refused.is_set():
+            problem = (
+                f"migrated host: a {submits[0]} submit of this run was already sent or "
+                "refused — refused"
             )
-        if self.submit_refused.is_set():
-            return (
-                f"migrated host: a {submits[0]} submit was already refused for this run — refused",
-                submits[0],
-                0,
-            )
-        return None, None, n
+        else:
+            return None, None
+        return problem, submits[0]
 
     # The guard judges a submit BEFORE it leaves the browser (#1178): on_request only sees one
     # already on its way to Flow, which bills it. On a guarded run on_request therefore only
@@ -701,19 +689,17 @@ class VideoSubmitSession:
                 ),
                 default=rpcid,
             )
-            reserved = 0
             if problem is None:
-                budget_err, bad_rpc, reserved = self._check_entry_budget(submits, body)
-                if budget_err is not None:
-                    problem, rpcid = budget_err, bad_rpc
+                count_problem, bad_rpc = self._check_one_submit(submits, body)
+                if count_problem is not None:
+                    problem, rpcid = count_problem, bad_rpc
         except Exception as exc:  # noqa: BLE001
-            reserved = 0
             problem = (
                 f"migrated host: the {rpcid} submit could not be checked ({type(exc).__name__})"
                 if submits
                 else None
             )
-        await self._finish_guard(route, request, submits, rpcid, problem, reserved, refused_here)
+        await self._finish_guard(route, request, submits, rpcid, problem, refused_here)
 
     async def _finish_guard(  # noqa: PLR0913
         self,
@@ -722,14 +708,12 @@ class VideoSubmitSession:
         submits: Sequence[str],
         rpcid: str | None,
         problem: str | None,
-        reserved: int,
         refused_here: Callable[[], None],
     ) -> None:
         if problem is None:
             self.verdicts.judged(request, aborted=False)
             if submits:
                 self._assign_order(request)
-                self._forwarded_submits += 1
                 self.in_flight_submits.add(id(request))
                 self._in_flight_done.clear()
                 self.submit_left.set()
