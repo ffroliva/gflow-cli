@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`video edit` of a local clip no longer stops at exit 23 when the settings pane has no model picker after the clip is attached ([#1946](https://github.com/ffroliva/gflow-cli/issues/1946)).** The second settings pass, run once the clip and references are attached, re-checked the model and raised `UiSelectorDriftError` ("the model picker (arrow_drop_down) is missing in the settings pane") on an account where Flow renders no picker at that point. A pane with no picker button at all, on that pass only, is now logged (`migrated_video_edit.model_picker_absent_after_attach`) and the pass goes on: the first pass has already chosen the model, and the `jIps6` request is still checked on the wire for its model family and references, and for the resolution and aspect when they are asked for, which is the guard that holds on this path. The same drift before attaching, a picker that is present but hidden or misbehaving, and any other refusal still stop the run. Measured on one `flow.google.com` account on macOS: `tests/e2e/test_video_edit_migrated_e2e.py -k local_file` (`$0`, `jIps6` aborted) fails on `develop` with the exit 23 above and passes with this change; a run with `--max-credits 1` read the quote (9 credits) and stopped at the cap; and one run with `--max-credits 12` was submitted, accepted by Flow and produced its clip for 9 credits. Other accounts are unmeasured.
 - **The "database schema is newer" error says what to do.** A process that keeps running across a
   gflow upgrade can hit it; the message now says to restart the process.
+- **`gflow data list images` shows the model again
+  ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).** Flow's reply on flow.google.com
+  names no model, so the catalog's asset row holds none and every image listed as `"model": null`.
+  The listing now falls back to the model the generating operation requested. Uploaded and synced
+  images, and character images, still show none.
 
 - **A Flow submit sent behind another RPC in one batch is now read
   ([#1990](https://github.com/ffroliva/gflow-cli/issues/1990)).** The video and `ogiZ0b` image
@@ -45,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow data usage`: images per Flow daily-limit window
+  ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).** Lists, per profile and limit
+  pool, the images gflow generated in the current 24-hour window, the first use and the estimated
+  reset, from the local catalog. It is not Flow's quota: Flow reports no count, so generations
+  made outside gflow are missing and no limit is printed. MCP twin: `gflow_image_usage`.
 - **`gflow video edit --count` / MCP `gflow_edit_video(count=1..4)` multi-clip video editing with partial-failure resilience ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)).** Local-file `video edit` now accepts `--count` / `-n` (`1–4`, default `1`), binds the `x1`..`x4` radio in Main Composer Ingredients settings, validates one `jIps6` submission with exactly `N` entries before sending, observes up to `N` variant records via the shared video submit session (`submit_and_observe_many`), and downloads every succeeded variant even when Flow drops or stalls individual clips (`--out-file` writes numbered `_1`..`_N` files when `count > 1`; partial batches exit `80`, report `Saved X/N clip(s):` and non-terminal `outcome unknown` clips in table/JSON, and add `partial: true`, `requested`, `returned`, `failed_count`, optional `pending_count`, `missing_media_ids`, `charged: "yes"`, `next_action: "reconcile"`, `retryable: false`, `local_paths`, `media_ids`, and ordered `results[]`; MCP persists per-variant outcomes atomically with completion and returns ordered `results[]`, delivered paths in `files`, kept paths for failed relocations in `fallback_files`, and the same partial envelope). Single-clip (`count=1`) outputs are unchanged; `count > 1` on an existing `source_media_id` refuses pre-submit (`exit 36`, `charged: no`) because the Clip Editor has no count control.
 
 - **`gflow auth open`: open an existing profile's browser for one-time manual steps
