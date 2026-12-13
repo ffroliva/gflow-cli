@@ -1414,7 +1414,7 @@ async def _finish_variant(  # noqa: PLR0913
                     flow_operation_id=record.workflow_id,
                     workflow_id=record.workflow_id,
                     quoted_credits=quoted_credits,
-                    download_error=str(exc),
+                    download_error=f"{type(exc).__name__}: download failed",
                 ),
                 exc,
             )

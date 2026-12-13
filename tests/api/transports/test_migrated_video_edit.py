@@ -981,7 +981,8 @@ async def test_finish_video_results_tolerates_partial_download_error_and_raises_
     r1 = GenerationRecord("1" * 8 + "-wf", _PID, "1" * 8 + "-md", 3, video_url="https://x/1.mp4")
     r2 = GenerationRecord("2" * 8 + "-wf", _PID, "2" * 8 + "-md", 3, video_url="https://x/2.mp4")
     fake_composer = MagicMock()
-    fake_composer.download = AsyncMock(side_effect=[RuntimeError("network blip"), files["out"]])
+    signed_url_error = RuntimeError("failed at https://x/video?X-Goog-Signature=abc")
+    fake_composer.download = AsyncMock(side_effect=[signed_url_error, files["out"]])
     res = await multi_mod.finish_video_results(
         fake_composer,
         _Page(),  # type: ignore[arg-type]
@@ -997,7 +998,8 @@ async def test_finish_video_results_tolerates_partial_download_error_and_raises_
         False,
         True,
     ]
-    assert res.variants[0].download_error == "network blip"
+    assert res.variants[0].download_error is not None
+    assert "X-Goog-Signature=abc" not in res.variants[0].download_error
     assert res.variants[0].status.error_message is None
 
     fake_composer.download = AsyncMock(side_effect=RuntimeError("down"))
