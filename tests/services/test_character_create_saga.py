@@ -25,6 +25,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
+import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.errors import UiSelectorDriftError, WireFormatError
@@ -692,3 +693,15 @@ async def test_a_resumed_slot_without_a_media_id_warns_again() -> None:
 
     client.generate_character_image.assert_not_called()
     assert [(w["slot"], w["workflow_id"]) for w in result.warnings] == [("body", WF1)]
+
+
+@pytest.mark.asyncio
+async def test_a_retiring_character_model_warns_once_for_face_and_body() -> None:
+    """#2048: the saga is what `character create` (labs) and movie characters both call."""
+    face = CharacterImageRequest(prompt="a face", model="nanopro")
+    body = CharacterImageRequest(prompt="a body", model="nanopro")
+    with structlog.testing.capture_logs() as logs:
+        await character_create(
+            _make_client(), _make_recorder(), **_saga_kwargs(face=face, body=body)
+        )
+    assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]

@@ -9,21 +9,20 @@ import asyncio
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 from uuid import uuid4
 
 import structlog
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.generation_route import multi_ref_limit
+from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_limit
+from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.refusal import unusual_activity_refusal
-from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -51,21 +50,16 @@ from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
 )
 from gflow_cli.api.transports.batchexecute import (
-    GenerationRecord,
-    generation_records_matching,
     parse_frames,
     rpc_errors,
 )
 from gflow_cli.api.video import Aspect, Mode, VideoModel
 from gflow_cli.errors import (
-    CONTENT_SAFETY_REASONS,
     ConfigurationError,
-    ContentPolicyError,
     InsufficientCreditsError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    WafRejectionError,
     WireFormatError,
 )
 
@@ -319,6 +313,26 @@ ARROW_SETTLE_MS = 3500
 ARROW_STEP_MS = 150
 
 
+def _model_picker_button(page: Page, pane: Any) -> Any:
+    """The settings pane's model picker button (the locator; it may match nothing)."""
+    # Not the aspect dropdown, an `arrow_drop_down` trigger `.first` clicked (#1772, #1773).
+    return (
+        pane.locator(f"button:not({IMAGE_ASPECT_MENU_TRIGGER})")
+        .filter(has=_ligature(page, "arrow_drop_down"))
+        .first
+    )
+
+
+async def _model_picker_absent(page: Page, pane: Any) -> bool:
+    """True when the settings pane holds no model picker button at all.
+
+    A picker that is present but hidden (#749's agent-mode shape) is *not* absent: that one
+    stays a refusal. This tells the "Flow rendered no picker" shape, which a caller that has
+    already chosen the model may be able to go on past, from every other drift.
+    """
+    return not await _model_picker_button(page, pane).count()
+
+
 async def _visible_model_picker(page: Page, pane: Any, *, what: str) -> Any:
     """The settings pane's model picker button, visible, or a refusal.
 
@@ -326,12 +340,7 @@ async def _visible_model_picker(page: Page, pane: Any, *, what: str) -> Any:
     its text read: that text "matched" the requested model, so the run went on and billed
     whatever Flow had bound (#788). A hidden control is refused, never read.
     """
-    # Not the aspect dropdown, an `arrow_drop_down` trigger `.first` clicked (#1772, #1773).
-    button = (
-        pane.locator(f"button:not({IMAGE_ASPECT_MENU_TRIGGER})")
-        .filter(has=_ligature(page, "arrow_drop_down"))
-        .first
-    )
+    button = _model_picker_button(page, pane)
     try:
         await button.wait_for(state="visible", timeout=4000)
     except Exception:
@@ -694,17 +703,24 @@ def migrated_can_serve(request: GenerateVideoRequest, project_id: str | None) ->
     return request.model is None or request.model in VIDEO_MODEL_MENU_LABELS
 
 
+def _not_direct(request: GenerateImageRequest) -> str:
+    """Why a reference only direct HTTP can send is not sent there."""
+    if request.aspect in MEASURED_DIRECT_ASPECTS:
+        return "not sent over direct HTTP"
+    return f"{ASPECT_TO_CLI[request.aspect]} is not sent over direct HTTP"
+
+
 def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if request.refs and request.ref_paths:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
         if any(ref.in_project and ref.local_path for ref in request.refs):  # an uploaded --ref
             return "existing-image references mixed with local files"
-        reason = "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+        reason = f"a Flow media UUID from outside this --project ({_not_direct(request)})"
         return multi_ref_limit(request) or reason
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
-        return "an uncaptioned image reference (not sent over direct HTTP)"
+        return f"an uncaptioned image reference ({_not_direct(request)})"
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.
@@ -714,11 +730,6 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
         return "Agent instructions"
     if request.model not in IMAGE_MODEL_MENU_MATCHERS:
         return f"the {request.model.value} model"
-    if request.aspect not in IMAGE_ASPECT_LIGATURE_MEASURED:
-        # Every aspect gflow knows is measured today (#864). Kept so a new aspect
-        # added to the enum is refused as unported (exit 36), never left to miss its
-        # radio and report frontend drift (exit 23) about a frontend behaving fine.
-        return f"the {request.aspect.value} aspect ratio"
     return None
 
 
@@ -914,54 +925,6 @@ async def _recover_images(
     return images
 
 
-def _unusual_activity_submit(
-    text: str, rpcid: str, code: int | None, route: str
-) -> WafRejectionError | ContentPolicyError:
-    """The direct path's rule: one refusal frame and no generation record is not billed
-    (spike 2026-09-27, #1548); anything else may have been."""
-    try:
-        outcome = classify_reply(rpcid, 200, text)
-    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
-        return exc
-    billed = not isinstance(outcome, RefusedNotBilled)
-    return unusual_activity_refusal(
-        f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
-        route=route,
-        charged="maybe" if billed else "no",
-        next_action="reconcile" if billed else "wait",
-    )
-
-
-def _submit_refusal(
-    text: str, rpcids: tuple[str, ...]
-) -> WafRejectionError | ContentPolicyError | None:
-    """The typed refusal a submit reply states on the wire, or ``None``.
-
-    flow.google.com refuses a submit with HTTP 200 and an error envelope whose payload
-    is null, so ``parse_frames`` sees nothing and the run used to end as a video
-    timeout or an image "no frame" wire fault, while the grid showed "We noticed some
-    unusual activity". Measured 2026-09-27 (spike
-    2026-09-27-migrated-refusal-is-on-the-wire). Only REASONS decide: a bare status
-    is not a refusal, since the #723 entity submit Flow queued and ran replies ``[5]``.
-    """
-    for err in rpc_errors(text):
-        if err.rpcid not in rpcids:
-            continue
-        route = f"batchexecute:{err.rpcid}"
-        if err.reasons:
-            log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
-        if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            return _unusual_activity_submit(text, err.rpcid, err.code, route)
-        # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
-        # this host; the class default (exit 5, not retryable) is the REST path's answer.
-        safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)
-        if safety is not None:
-            return ContentPolicyError(
-                detail=f"Flow refused the submit: {safety} (gRPC {err.code})", route=route
-            )
-    return None
-
-
 async def _raise_if_out_of_credits(page: Any) -> None:
     """Raise :class:`InsufficientCreditsError` when Flow has swapped the submit control
     for its insufficient-credits warning.
@@ -1030,86 +993,6 @@ def body_rpcid(body: str) -> str | None:
     """
     m = re.search(r'f\.req=\[\[\["([A-Za-z0-9]+)"', body or "")
     return m.group(1) if m else None
-
-
-@dataclass
-class _ClipByPrompt:
-    """Finds a t2v clip after a lost submit reply, or refuses (#1141).
-
-    Polls only collect candidates, because a per-reply decision cannot see a second
-    same-prompt run. The listing, the one global view, decides."""
-
-    project_id: str
-    prompt: str
-    model_key: str
-    clicked_at: float
-    candidates: dict[str, GenerationRecord] = field(default_factory=lambda: {})
-
-    def _in_window(self, created: int | None) -> bool:
-        if created is None:
-            return False
-        return (
-            self.clicked_at - PROMPT_MATCH_MARGIN_S
-            <= created
-            <= time.time() + PROMPT_MATCH_MARGIN_S
-        )
-
-    def _is_older(self, created: int | None) -> bool:
-        return created is not None and created < self.clicked_at - PROMPT_MATCH_MARGIN_S
-
-    def _matches(self, rid: str, payload: Any) -> list[tuple[GenerationRecord, int | None]]:
-        return generation_records_matching(
-            rid,
-            payload,
-            project_id=self.project_id,
-            prompt=self.prompt,
-            model_key=self.model_key,
-        )
-
-    def _refusal(self, reason: str) -> TransportTimeoutError:
-        log.warning("migrated.video_recovery_refused", reason=reason)
-        return _outcome_unknown(
-            f"migrated host: the submit reply body was lost and {reason}, so this run cannot "
-            f"tell its clip from another one; it may still finish in "
-            f"{MIGRATED_PROJECT_URL.format(project_id=self.project_id)}"
-        )
-
-    def note_poll(self, rid: str, payload: Any) -> TransportTimeoutError | None:
-        """Collect running matches. A finished one is another run's, not a candidate."""
-        for rec, created in self._matches(rid, payload):
-            if rec.workflow_id in self.candidates:
-                # A clip can finish during the listing read, and no poll names it again.
-                self.candidates[rec.workflow_id] = rec
-                continue
-            if not rec.is_running:
-                continue
-            if not self._in_window(created):
-                return self._refusal(f"running clip {rec.media_id} is older than this run")
-            self.candidates[rec.workflow_id] = rec
-        return None
-
-    def decide(self, listing: Any | None) -> GenerationRecord:
-        """The one clip, or the refusal. A listing that did not answer proves nothing."""
-        if listing is None:
-            raise self._refusal("the project listing did not answer")
-        listed: set[str] = set()
-        for rec, created in self._matches(LISTING_RPC, listing):
-            if self._in_window(created):
-                listed.add(rec.workflow_id)
-                seen = self.candidates.get(rec.workflow_id)
-                if seen is None or seen.is_running:
-                    self.candidates[rec.workflow_id] = rec
-            elif rec.is_running or not self._is_older(created):
-                # Newer than the clock allows means the clock is behind, so the window
-                # cannot be trusted to have excluded an older finished clip.
-                raise self._refusal(f"clip {rec.media_id} falls outside this run's window")
-        if len(self.candidates) != 1:
-            ids = ", ".join(sorted(r.media_id for r in self.candidates.values()))
-            raise self._refusal(f"{len(self.candidates)} clips match its prompt ({ids})")
-        ((workflow_id, rec),) = self.candidates.items()
-        if workflow_id not in listed:
-            raise self._refusal(f"the project listing does not name clip {rec.media_id}")
-        return rec
 
 
 def _unreadable_rpc_error(rpcid: str, *, location: str) -> RpcResponseUnavailableError:
@@ -1657,7 +1540,7 @@ async def _wait_anchor(
     locator = page.locator(selector).first
     try:
         await locator.wait_for(state="visible", timeout=int(timeout_s * 1000))
-    except PlaywrightTimeoutError as e:
+    except engine_timeout_errors() as e:
         await raise_if_known_landing(page, requested=requested, at=at)
         raise UiSelectorDriftError(
             detail=(
@@ -1815,6 +1698,7 @@ class SubmitWatch:
         self._page = page
         self._rpcs = rpcs
         self._seen = False
+        self._listening = False
 
     def _on_request(self, request: Any) -> None:
         self._seen = self._seen or carries_rpc(request, self._rpcs)
@@ -1823,11 +1707,19 @@ class SubmitWatch:
         return self._seen
 
     def __enter__(self) -> SubmitWatch:
+        """Listen. Entering again resumes: what was already seen stays seen."""
         self._page.on("request", self._on_request)
+        self._listening = True
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self._page.remove_listener("request", self._on_request)
+        self.close()
+
+    def close(self) -> None:
+        """Stop listening; a submit observer calls this right before gflow's own click."""
+        if self._listening:
+            self._listening = False
+            self._page.remove_listener("request", self._on_request)
 
 
 async def _open_upload_chooser(page: Page) -> Any:

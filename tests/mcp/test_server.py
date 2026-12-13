@@ -305,7 +305,7 @@ class TestToolExecution:
         """gflow_generate_image should return a dict with status and params when wired."""
         from unittest.mock import AsyncMock, patch
 
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         with (
             patch(
@@ -330,6 +330,29 @@ class TestToolExecution:
         assert result["status"] == "completed"
         assert "params" in result
         assert result["params"]["prompt"] == "test sunset"
+
+    @pytest.mark.asyncio
+    async def test_generate_image_queues_additional_aspect_and_decodes_in_codec(self) -> None:
+        """#1967: gflow_generate_image passes new aspects into the worker payload and codec."""
+        from unittest.mock import AsyncMock, patch
+
+        from gflow_cli.api.image import Aspect, GenerateImageRequest
+        from gflow_cli.mcp.image_tools import gflow_generate_image
+        from gflow_cli.worker.codec import decode_payload
+
+        run_task = AsyncMock(return_value={"status": "completed", "task_id": "t1", "files": []})
+        with (
+            patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
+            patch("gflow_cli.mcp.tools._run_generation_task", new=run_task),
+        ):
+            result = await gflow_generate_image(prompt="feed ad", model="nano2", aspect="4:5")
+
+        assert result["params"]["aspect"] == "4:5"
+        queued = run_task.await_args.kwargs["payload"]
+        assert queued["aspect"] == "4:5"
+        decoded = decode_payload("t2i", queued)
+        assert isinstance(decoded.request, GenerateImageRequest)
+        assert decoded.request.aspect is Aspect.PORTRAIT_FOUR_FIVE
 
     @pytest.mark.asyncio
     async def test_generate_video_returns_structured_response(self) -> None:
@@ -367,7 +390,7 @@ class TestToolExecution:
         """A valid MCP `tools` array is adapted to CLI --tool specs in params."""
         from unittest.mock import AsyncMock, patch
 
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         with (
             patch(
@@ -398,7 +421,7 @@ class TestToolExecution:
         """A malformed `tools` item returns a structured invalid_tools RFC 9457 error."""
         from unittest.mock import patch
 
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         # Profile resolution must succeed first so tools validation is reached.
         with patch(
@@ -1056,7 +1079,7 @@ class TestUiModeEnvelopeShape:
         ``resp["error"]["title"]`` crashed with ``TypeError`` — the exact hazard
         the video tool's own comment says it added ``_bad_param`` to prevent.
         """
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         result = await gflow_generate_image(prompt="x", ui_mode="bogus")
         assert result["status"] == "error"
@@ -1068,7 +1091,7 @@ class TestUiModeEnvelopeShape:
         """CLI ``--ui-mode`` is ``click.Choice(case_sensitive=False)``; the MCP
         image param must match. Asserted via the echoed value in the detail so
         the test never reaches a real generation."""
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         result = await gflow_generate_image(prompt="x", ui_mode="BOGUS")
         assert "'bogus'" in result["error"]["detail"]

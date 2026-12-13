@@ -32,7 +32,7 @@ uv tool run --from gflow-cli playwright install chromium
 ```
 
 !!! note "Why a browser at all?"
-    Google's auth + reCAPTCHA stack rejects Playwright's bundled Chromium in most headless setups, so gflow-cli uses a headed browser transport (`ui_automation`). This is the project's defining trade-off — it works end-to-end against live Ultra/Pro accounts, but needs a saved profile and a display for the first login. See [Known issues](KNOWN_ISSUES.md).
+    Google's sign-in and reCAPTCHA checks need a real browser, so you sign in once to a Chrome profile that gflow keeps. Many generations then go over direct HTTP, with the browser only minting the reCAPTCHA token (headless by default); other commands drive Flow's page. The first login needs a display, and so do the commands that drive a headed browser. See [Browser modes](BROWSER_MODES.md) and [Known issues](KNOWN_ISSUES.md).
 
 ## Configuration
 

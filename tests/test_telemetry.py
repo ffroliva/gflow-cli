@@ -153,6 +153,7 @@ def test_opted_out_records_nothing(tmp_home: Path) -> None:
     assert not telemetry.opted_out()
 
 
+@pytest.mark.sharpit(allow_swallowed=True, reason="telemetry never affects a command")
 def test_corrupt_db_is_silent(tmp_home: Path) -> None:
     (tmp_home / "telemetry.db").write_bytes(b"not a database" * 100)
     assert telemetry.record("cli", "x", [], "0", 1.0) is None
@@ -347,6 +348,12 @@ def test_a_transport_ui_counts_ui(tmp_home: Path) -> None:
     assert report["transports"] == {"ui": 1}
 
 
+def test_api_transport_is_a_known_run_fact(tmp_home: Path) -> None:
+    telemetry.note_transport("api")
+    telemetry.record("cli", "image t2i", [], "0", 3.0)
+    assert _report()["transports"] == {"api": 1}
+
+
 def test_a_transport_outside_the_enum_is_other(tmp_home: Path) -> None:
     telemetry.note_transport("custom-grpc")
     telemetry.record("cli", "image t2i", [], "0", 3.0)
@@ -401,11 +408,13 @@ async def test_the_worker_counts_a_job_s_facts_even_when_it_fails(tmp_home: Path
 
     async def _boom(_task: object) -> None:
         telemetry.note_engine("patchright")
+        telemetry.note_transport("api")
         raise RuntimeError("job failed after launch")
 
     with pytest.raises(RuntimeError):
-        await FlowWorker.run_task(SimpleNamespace(process_task=_boom), object())  # type: ignore[arg-type]
+        await FlowWorker.run_task(SimpleNamespace(process_task=_boom), SimpleNamespace(payload={}))  # type: ignore[arg-type]
     assert _report()["engines"] == {"patchright": 1}
+    assert _report()["transports"] == {"api": 1}
 
 
 async def test_concurrent_runs_keep_their_own_facts(tmp_home: Path) -> None:
@@ -469,6 +478,24 @@ def test_build_report_monetization_buckets_empty(
     assert report["media_mix"] == "none"
 
 
+def test_build_report_ignores_unreadable_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "broken.db"
+    db_path.write_text("not a sqlite database", encoding="utf-8")
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+
+    report = telemetry.build_report("2026-W48")
+
+    assert report["models"] == {}
+    assert report["modes"] == {}
+    assert report["outcomes"] == {}
+    assert report["gen_bucket"] == "0"
+    assert "transport_models" not in report
+    assert "transport_outcomes" not in report
+
+
 def _seed_ops(db_path: Path, ops: list[tuple[str, str, str, str]]) -> None:
     """Seed (mode, model, status, started_at) rows into the catalog operations table."""
     from gflow_cli.data.models import OperationKind, OperationRecord, OperationStatus, ProjectRecord
@@ -510,6 +537,61 @@ def _seed_ops(db_path: Path, ops: list[tuple[str, str, str, str]]) -> None:
                     completed_at=started_at,
                 )
             )
+
+
+def test_api_catalog_counts_are_added_only_when_gemini_rows_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.image_ports import GEMINI_PROFILE
+
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    report_without_api = telemetry.build_report("2026-W48")
+    assert "transport_models" not in report_without_api
+    assert "transport_outcomes" not in report_without_api
+
+    _seed_ops(db_path, [("t2i", "unknown-image-model", "succeeded", "2026-11-25T12:00:00Z")])
+    with sqlite3.connect(db_path) as con:
+        con.execute(
+            "UPDATE operations SET profile_name=?, status='unrecognized'", (GEMINI_PROFILE,)
+        )
+    report = telemetry.build_report("2026-W48")
+
+    assert report["models"] == {"other": 1}
+    assert report["modes"] == {"t2i": 1}
+    assert report["outcomes"] == {"other": 1}
+    assert report["transport_models"] == {"api": {"other": 1}}
+    assert report["transport_outcomes"] == {"api": {"other": 1}}
+
+
+def test_flow_only_catalog_keeps_legacy_report_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    empty_db = tmp_path / "empty.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(empty_db))
+    without_catalog = telemetry.build_report("2026-W48")
+
+    flow_db = tmp_path / "flow.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(flow_db))
+    _seed_ops(flow_db, [("t2i", "imagen_4", "succeeded", "2026-11-25T12:00:00Z")])
+    report = telemetry.build_report("2026-W48")
+
+    assert "transport_models" not in report
+    assert "transport_outcomes" not in report
+    catalog_fields = {
+        "models",
+        "modes",
+        "aspects",
+        "outcomes",
+        "gen_bucket",
+        "active_days",
+        "media_mix",
+    }
+    assert {key: value for key, value in report.items() if key not in catalog_fields} == {
+        key: value for key, value in without_catalog.items() if key not in catalog_fields
+    }
 
 
 def test_build_report_excludes_failed_and_started_from_monetization_buckets(

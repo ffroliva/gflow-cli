@@ -1,7 +1,7 @@
 """OpenAI-compatible ``/v1/images/generations``, ``/v1/images/edits`` and ``GET /v1/models``.
 
 An adapter, not a second generation path: the route validates the OpenAI request, calls
-``tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
+``image_tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
 profile resolution, the rate limiter, the ``_guarded`` funnel and the queue, so this door
 spends exactly what the MCP door spends. ``build_app`` mounts it inside the daemon-token
 middleware; failures are translated by :mod:`gflow_cli.mcp.openai_errors`.
@@ -9,7 +9,8 @@ middleware; failures are translated by :mod:`gflow_cli.mcp.openai_errors`.
 Deliberate deviations from OpenAI's schema: ``model`` takes Flow's image models only (the
 endpoint is a facade over Google Flow), ``b64_json`` is the default and the only
 ``response_format`` (gflow produces local files, and serving them is out of scope),
-``size`` picks the nearest of Flow's five aspects, and ``stream`` is refused.
+``size`` picks the nearest of Flow's five classic image aspects for pixel dimensions; explicit
+Flow aspect strings also pass through. ``stream`` is refused.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Message
 
-from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, reference_cap_for
+from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, aspect_choices, reference_cap_for
 from gflow_cli.mcp import openai_errors
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
@@ -55,12 +56,9 @@ MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {
-    "1:1": 1.0,
-    "9:16": 9 / 16,
-    "16:9": 16 / 9,
-    "4:3": 4 / 3,
-    "3:4": 3 / 4,
+    ratio: int(w) / int(h) for ratio in aspect_choices() for w, h in (ratio.split(":"),)
 }
+_CLASSIC_ASPECTS = ("1:1", "9:16", "16:9", "4:3", "3:4")
 _SIZE_RE = re.compile(r"^([1-9]\d*)x([1-9]\d*)$")
 _LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 _MAX_COUNT = 4
@@ -68,6 +66,15 @@ _ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 _BAD_PARAMETER = "https://gflow-cli.dev/errors/bad-parameter"
 #: The telemetry client name these requests are counted under (they carry no MCP session).
 TELEMETRY_CLIENT = "openai-http"
+#: Warning types and keys from ``gflow_generate_image`` safe to expose over HTTP (no local
+#: paths, profile names, or daemon-only internals); anything else is dropped.
+_SAFE_WARNING_KEYS: dict[str, frozenset[str]] = {
+    "model_retiring": frozenset({"type", "model", "retires_on"}),
+    "images_missing": frozenset({"type", "requested", "returned"}),
+    "aspect_mismatch": frozenset({"type", "requested", "width", "height", "media_name"}),
+    "echoed_reference": frozenset({"type", "media_name"}),
+    "tiny_file": frozenset({"type", "bytes", "min_bytes", "media_name"}),
+}
 
 
 @dataclass(frozen=True)
@@ -116,10 +123,10 @@ class _RequestError(Exception):
 
 
 def aspect_for_size(size: object) -> str:
-    """Map an OpenAI ``size`` to the nearest Flow aspect; raise ``ValueError`` if unusable.
+    """Map an OpenAI ``size`` to a classic Flow aspect; raise ``ValueError`` if unusable.
 
-    ``None``/``"auto"`` is square, an aspect string passes through, ``WxH`` picks the aspect
-    whose ratio is closest on a log scale (so 2:1 and 1:2 are equally far from 1:1).
+    ``None``/``"auto"`` is square, an aspect string passes through, and ``WxH`` picks the nearest
+    of Flow's five classic aspects on a log scale (so 2:1 and 1:2 are equally far from 1:1).
     """
     if size is None or size == "auto":
         return "1:1"
@@ -132,7 +139,7 @@ def aspect_for_size(size: object) -> str:
         raise ValueError(f"size must be 'WIDTHxHEIGHT', 'auto' or one of {sorted(_ASPECTS)}")
     # log of each side, not of their quotient: a huge width overflows a float division.
     ratio = math.log(int(match[1])) - math.log(int(match[2]))
-    return min(_ASPECTS, key=lambda a: abs(math.log(_ASPECTS[a]) - ratio))
+    return min(_CLASSIC_ASPECTS, key=lambda a: abs(math.log(_ASPECTS[a]) - ratio))
 
 
 def _field(fields: dict[str, Any], name: str, default: object) -> object:
@@ -374,6 +381,23 @@ def _encode(files: list[Path]) -> list[dict[str, str]]:
     return [{"b64_json": base64.b64encode(f.read_bytes()).decode("ascii")} for f in files]
 
 
+def _safe_warnings(result: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = result.get("warnings")
+    if not isinstance(raw, list):
+        return []
+    safe: list[dict[str, Any]] = []
+    for item in cast("list[object]", raw):
+        if not isinstance(item, dict):
+            continue
+        warning = cast("dict[str, Any]", item)
+        kind = warning.get("type")
+        allowed = _SAFE_WARNING_KEYS.get(kind) if isinstance(kind, str) else None
+        if allowed is None:
+            continue
+        safe.append({k: v for k, v in warning.items() if k in allowed})
+    return safe
+
+
 async def _images_response(result: dict[str, Any]) -> JSONResponse:
     files = [Path(str(f)) for f in cast("list[object]", result.get("files") or [])]
     extra = {"charged": "yes", "task_id": result.get("task_id")}
@@ -397,19 +421,22 @@ async def _images_response(result: dict[str, Any]) -> JSONResponse:
             extra=extra,
         )
     log.info("openai_api.images.completed", count=len(data))
+    body: dict[str, Any] = {"created": int(time.time()), "data": data}
+    if warnings := _safe_warnings(result):
+        body["warnings"] = warnings
     # Flow can return fewer images than ``n``; the count rides in a header, not the body.
     return JSONResponse(
-        {"created": int(time.time()), "data": data},
+        body,
         headers={"x-gflow-images-returned": str(len(data))},
     )
 
 
 async def _generate(req: ImageRequest, **references: list[str]) -> JSONResponse:
-    from gflow_cli.mcp import tools
+    from gflow_cli.mcp import image_tools, tools
 
     token = tools.telemetry_client.set(TELEMETRY_CLIENT)
     try:
-        result = await tools.gflow_generate_image(
+        result = await image_tools.gflow_generate_image(
             prompt=req.prompt,
             model=req.model,
             aspect=req.aspect,

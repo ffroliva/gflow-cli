@@ -6,6 +6,29 @@
 
 ## Current release
 
+**v0.118.0 — beta.** Images can also be generated through Google's Gemini API with the user's own key, `video edit` produces several clips, the catalog counts images per Flow daily-limit pool, and refusals name what happened.
+
+**Added.**
+- **Gemini API image provider** (`--provider gemini`, MCP `provider="gemini"`), billed by Google to `GFLOW_CLI_GEMINI_MEDIA_API_KEY`; no Flow profile or browser. The default stays Flow.
+- **`gflow data usage` / `gflow_image_usage`** counts images per Flow daily-limit pool (#2000).
+- **`gflow video edit --count` / `gflow_edit_video(count=1..4)`** (#1948).
+- **`gflow auth open`** opens an existing profile's browser for one-time steps (#1788).
+- **Nine more image aspect ratios** (#1967), four `creative-director` image styles, and a warning when the image model in use is being retired (#2048).
+
+**Changed.**
+- **The website has a new design**, and the project is named `gflow (gflow-cli)`.
+- **`movie run` reports `charged: "maybe"`** when another scene of the run may have billed (#1968).
+
+**Fixed.**
+- **`video edit` of an existing clip works again on flow.google.com (#1996)** and follows its clips when the submit reply cannot be read (#2041).
+- **Flow's per-model daily quota is its own error, `model-quota-reached` (#1999);** a model the account may not use is a typed refusal (#2055).
+- **Video `--out-file` relocation keeps staged clips when a copy fails, and queued video checks `out_file` on every path (#2036).**
+- **Untyped errors raised before a submit report `charged: "no"` (#1968).**
+
+Full ledger: [LIVE_VERIFICATION_v0.118.0](LIVE_VERIFICATION_v0.118.0.md).
+
+<details><summary>v0.117.0 — newer image wire, image layers and SVG, timeout recovery</summary>
+
 **v0.117.0 — beta.** Image generation accepts Flow's newer image wire, Nano Banana 3 can split an image into layers and generate layered SVG, and several flow.google.com failures recover instead of timing out.
 
 **Added.**
@@ -22,13 +45,15 @@
 
 Full ledger: [LIVE_VERIFICATION_v0.117.0](LIVE_VERIFICATION_v0.117.0.md).
 
+</details>
+
 <details><summary>v0.116.0 — Nano Banana 3, direct references and upscales, upload terms</summary>
 
 **v0.116.0 — beta.** Nano Banana 3 joins the image models, more image references and both upscales go over direct HTTP, and the account owner can record Flow's video upload terms once per profile.
 
 **Added.**
 - **Nano Banana 3 (`nano3`, #1922)** for text-to-image and image-to-image, with its catalog family mapped for retirement dates.
-- **More image references by id over direct HTTP (#933, #1906, #1922).** An image UUID from the same or another project goes direct with the default `nano2` (one reference, or 2 to 4 captioned ones at 9:16, count 1), and with `nano2-lite`, `nano-pro` or `nano3` at 9:16, count 1; an unknown id exits 32.
+- **More image references by id over direct HTTP (#933, #1906, #1922).** An image UUID from the same or another project can go direct with the default `nano2` at one of the five classic measured aspects (one reference, or 2 to 4 captioned ones at 9:16, count 1), and with `nano2-lite`, `nano-pro` or `nano3` at 9:16, count 1; dropdown aspects require the UI and UUIDs that cannot use it exit 36; an unknown id exits 32.
 - **`gflow auth accept-upload-terms` (#1496)** records Flow's one-time video upload terms in a profile, from a terminal only; an upload stopped by that confirmation exits 46.
 - **`gflow voice tts` and `gflow_voice_tts`** synthesise speech with no Flow credits; `gflow audio narrate` is deprecated.
 - **`character create --face-prompt` on flow.google.com**, with `--format-prompt` and `--locale` (#1587, #1908).
@@ -1340,6 +1365,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Gemini API image provider; `data usage` and typed model-quota refusal; `video edit --count`; `auth open`; nine more image aspect ratios; new website | ✅ done (v0.118.0) |
 | Flow's `Z9cAtf`/`iFxMud` image wire accepted beside `ogiZ0b` (offline-tested, not live-verified); Nano Banana 3 image layers and layered SVG; prompt-typing recovery; character slot media fallback; upscale refusal and throttle classes | ✅ done (v0.117.0) |
 | Nano Banana 3; image references by id over direct HTTP; direct image and video upscale; `auth accept-upload-terms`; `voice tts`; face-prompt characters on flow.google.com; `--tool` refused while parsing | ✅ done (v0.116.0) |
 | Name rule before anything reaches Flow; unkept project titles reported on every create and rename; direct project create (off by default, reconcile never twice); `data sync --names` from Flow's project list; `gflow feedback` issue drafts; OpenAI-compatible `/v1/models` and `/v1/images/edits`; changelog watch | ✅ done (v0.115.0) |

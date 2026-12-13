@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.transports._common import unsupported_image_aspect_error
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_REMEDIATION,
     ASPECT_LIGATURE,
@@ -645,10 +646,15 @@ class SettingsPaneMixin(EditorGateMixin):
         log.info("migrated.model_selected", model=offered[hits[0]], requested=model.value)
 
     async def _select_image_aspect(self, page: Page, pane: Any, aspect: ImageAspect) -> None:
-        """Bind the aspect: a ligature radio, or the ratio-token dropdown (#1772)."""
+        """Bind the aspect: a ligature radio, or the ratio-token dropdown (#1772, #1967)."""
         trigger = pane.locator(IMAGE_ASPECT_MENU_TRIGGER).first
         if not await trigger.count():
-            await self._select(page, pane, axis="aspect", lig=IMAGE_ASPECT_LIGATURE[aspect])
+            lig = IMAGE_ASPECT_LIGATURE.get(aspect)
+            if lig is None:
+                raise unsupported_image_aspect_error(
+                    aspect, surface="this account's legacy 5-radio settings pane"
+                )
+            await self._select(page, pane, axis="aspect", lig=lig)
             return
         token = ASPECT_TO_CLI[aspect]
         pattern = aspect_token_pattern(token)
@@ -659,7 +665,7 @@ class SettingsPaneMixin(EditorGateMixin):
         items = page.locator(MENU_ITEM_RADIO)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
-        except PlaywrightTimeoutError as e:
+        except engine_timeout_errors() as e:
             raise UiSelectorDriftError(
                 detail=f"migrated host: image aspect menu ({MENU_ITEM_RADIO}) did not open "
                 "(host=migrated)",
@@ -700,7 +706,7 @@ class SettingsPaneMixin(EditorGateMixin):
                     f"'{model.value}' — a gap in gflow's table, not a reading of Flow's menu"
                 ),
                 remediation_hint=(
-                    "Use nano2 or nano-pro. GFLOW_CLI_FLOW_HOST=labs.google only "
+                    "Use nano2 or nano3. GFLOW_CLI_FLOW_HOST=labs.google only "
                     "helps if Flow still serves you labs."
                 ),
             )
@@ -713,7 +719,7 @@ class SettingsPaneMixin(EditorGateMixin):
         items = page.locator(MENU_ITEM)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
-        except PlaywrightTimeoutError as e:
+        except engine_timeout_errors() as e:
             # #1773: a raw TimeoutError here exited 1 with `charged: maybe`; nothing
             # has been submitted yet, so it is drift (exit 23), as in `_select_model`.
             raise UiSelectorDriftError(
@@ -726,10 +732,13 @@ class SettingsPaneMixin(EditorGateMixin):
         hits = matcher.hits(offered)
         if len(hits) != 1:
             await page.keyboard.press("Escape")
+            # #2048: as the video refusal does; only a menu without the model can mean that.
+            when = None if hits else retires_on_local(model, profile_dir=self._profile_dir)
+            leaving = f"; Flow listed it as leaving on {when.isoformat()}" if when else ""
             raise ConfigurationError(
                 detail=(
                     f"image model '{model.value}' matched {len(hits)} entries on the migrated "
-                    f"host; offered: {', '.join(offered)}"
+                    f"host{leaving}; offered: {', '.join(offered)}"
                 ),
                 remediation_hint="Choose one offered image model or omit --model.",
             )

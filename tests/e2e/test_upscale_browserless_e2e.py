@@ -31,7 +31,7 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY
-from tests.e2e.conftest import skip_if_1080p_refused_on_plan
+from tests.e2e.conftest import skip_if_1080p_refused_on_plan, skip_if_refused_and_scale_disabled
 from tests.e2e.test_direct_upscale_scales_e2e import (
     _CASES,
     _balance,
@@ -59,6 +59,9 @@ def _cli(env: RedactedEnv, media_id: str, project_id: str, scale: str, out: Path
         *("--project", project_id, "--out", str(out)),
     )
     _skip_if_refused_on_plan(proc)
+    if proc.returncode == 10:
+        error = json.loads(proc.stdout).get("error")
+        skip_if_refused_and_scale_disabled(error, env, project_id, media_id, scale)
     assert proc.returncode == 0, f"exit {proc.returncode}: {proc.stderr[-2000:]}"
     return json.loads(proc.stdout), proc.stderr
 
@@ -282,6 +285,7 @@ def _mcp(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, row: Any, scale: str
     reset_settings()
     if result.get("status") != "ok":
         skip_if_1080p_refused_on_plan(result.get("error"))
+        skip_if_refused_and_scale_disabled(result.get("error"), env, row[1], row[0], scale)
     assert result.get("status") == "ok", result
     return result
 

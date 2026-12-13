@@ -96,12 +96,19 @@ class ClassicFlowUiDriver:
         same way :meth:`UiAutomationTransport._generate_images_locked` does,
         then delegates to :meth:`UiAutomationTransport._configure_generation_settings`.
         """
+        from gflow_cli.api.transports._common import (  # noqa: PLC0415
+            unsupported_image_aspect_error,
+        )
         from gflow_cli.api.transports.ui_automation import (  # noqa: PLC0415
             UiAutomationTransport,
             aspect_cli_from_enum,
         )
 
         aspect_cli = aspect_cli_from_enum(request.aspect)
+        if aspect_cli is None:
+            raise unsupported_image_aspect_error(
+                request.aspect, surface="the labs.google classic settings panel"
+            )
         await UiAutomationTransport._configure_generation_settings(  # type: ignore[reportPrivateUsage]
             page,
             aspect_cli,

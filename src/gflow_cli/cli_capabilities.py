@@ -51,8 +51,10 @@ UPLOAD = "upload"
 _MIGRATED_IMAGE = (
     "flow.google.com: gflow drives text-to-image and image-to-image from local files (with "
     "@Character mentions), and references to images the catalog records in this --project "
-    "(#913/#995; an uncaptioned one only with nano2 and one reference, #1906), Flow media UUIDs "
-    "from another project or not catalogued, by id over direct HTTP (#933: up to 4 with nano2, "
+    "(#913/#995; an uncaptioned one only with nano2, one reference and one of the five classic "
+    "aspects; UI refuses it, #1906), Flow media UUIDs "
+    "from another project or not catalogued, by id over direct HTTP at measured aspects only "
+    "(#933: up to 4 with nano2, "
     "captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at 9:16, "
     "count 1, and no `--thinking-level`, #1906/#1922), and `character create --face-prompt` in the "
     "character editor with "
@@ -76,6 +78,11 @@ _MIGRATED_VIDEO = (
     "references on t2v/i2v, a character given by id without a name, and extend "
     "chains, --scene and --seed. The agent-only composer (#799) takes text-to-video "
     "only."
+)
+_GEMINI_IMAGE = (
+    " Also on Google's Gemini API, billed to GFLOW_CLI_GEMINI_MEDIA_API_KEY with no Flow "
+    "profile or browser: `image t2i` / `i2i --provider gemini` (MCP `gflow_generate_image` "
+    "`provider`) with nano2, nano3, nano-pro or nano2-lite."
 )
 _CREDIT_CAP_NOTE = (
     "The billed video commands accept a per-command `--max-credits` cap (also "
@@ -232,6 +239,8 @@ def build_capabilities(
         **_FIXED,
     }
     entries[UPLOAD] = host[UPLOAD]
+    value, note = entries[GENERATE_IMAGE]
+    entries[GENERATE_IMAGE] = (value, note + _GEMINI_IMAGE)
     if no_spend:
         for key in (GENERATE_IMAGE, GENERATE_VIDEO, SUBMIT_NO_WAIT):
             entries[key] = ("no", _NO_SPEND)

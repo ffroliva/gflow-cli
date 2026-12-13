@@ -7,10 +7,12 @@ unrepresentable and retry decisions follow strict account safety constraints.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from gflow_cli.api.refusal import restate_hint
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     RpcError,
@@ -23,11 +25,15 @@ from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
     ContentPolicyError,
     GFlowError,
+    ModelAccessDeniedError,
+    ModelQuotaReachedError,
     WireFormatError,
+    clear_uncharged,
+    model_quota_reason,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
 
 #: Maximum concurrent direct submit attempts allowed in flight per process and profile.
 MAX_IN_FLIGHT: int = 4
@@ -36,6 +42,11 @@ START_RATE_WINDOW_S: float = 120.0
 
 #: Wall-clock threshold in seconds beyond which an idle page must re-arm before minting.
 REARM_GAP_SECONDS: float = 600.0
+
+#: Image RPCs: direct HTTP sends ``ogiZ0b``; some accounts' UI sends ``Z9cAtf`` and reads the
+#: outcome on ``iFxMud`` (#1954).
+_IMAGE_RPCS = ("ogiZ0b", "Z9cAtf", "iFxMud")
+_MODEL_ACCESS_DENIED = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
 
 
 class BrowserVisibility(StrEnum):
@@ -122,6 +133,24 @@ def mark_possibly_billed(error: GFlowError) -> None:
     error.retryable = False
     if error.next_action not in USER_ACTIONS:
         error.next_action = "reconcile"
+    restate_hint(error)
+
+
+@contextmanager
+def overruled_by_stray_submit(sent: Callable[[], bool]) -> Generator[None]:
+    """Withdraw a ``charged="no"`` claim raised inside when a submit had already left (#1968).
+
+    A composition region's watch ends before the submit step, whose gates claim "no" again;
+    a stray submit sent while composing overrules them."""
+    try:
+        yield
+    except Exception as exc:
+        if sent():
+            if not isinstance(exc, GFlowError):
+                clear_uncharged(exc)
+            elif exc.charged == "no":
+                mark_possibly_billed(exc)
+        raise
 
 
 def note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:
@@ -187,11 +216,14 @@ def launch_visibility(setting: VisibilitySetting) -> BrowserVisibility:
     return BrowserVisibility.HEADLESS
 
 
-def _has_generation_record(body: str) -> bool:
-    """Determine whether the response envelope contains any generation record."""
+def has_generation_record(body: str, rpcid: str) -> bool:
+    """Determine whether the response envelope contains any generation record.
+
+    Only frames matching the RPC that owns the refusal are inspected.
+    """
     frames = parse_frames(body)
     for frame_rpcid, payload in frames:
-        if payload is None:
+        if payload is None or frame_rpcid != rpcid:
             continue
         if find_record(payload) is not None:
             return True
@@ -222,11 +254,16 @@ def classify_reply(
     raw_body = body or ""
     matching_errors = [err for err in rpc_errors(raw_body) if err.rpcid == rpcid]
     _raise_content_refusal(rpcid, matching_errors)
+    if matching_errors and not has_generation_record(raw_body, rpcid):  # made media outranks it
+        _raise_quota_refusal(rpcid, matching_errors)
 
     if status != 200:
         return Indeterminate(rpcid=rpcid, cause=f"HTTP {status}", status=status)
 
     if matching_errors:
+        denied = model_access_refusal(matching_errors)
+        if denied and not has_generation_record(raw_body, rpcid):
+            raise denied
         return _classify_rpc_errors(rpcid, raw_body, matching_errors)
 
     if not _has_rpc_frame(raw_body, rpcid):
@@ -255,11 +292,37 @@ def _raise_content_refusal(rpcid: str, errors: list[RpcError]) -> None:
             )
 
 
+def model_access_refusal(errors: list[RpcError]) -> ModelAccessDeniedError | None:
+    """The typed refusal for an image model this account may not use (#2055), or ``None``.
+
+    Image generation only: the upscale routes read the same reason as "not offered" (exit 22).
+    """
+    for err in errors:
+        if err.rpcid in _IMAGE_RPCS and _MODEL_ACCESS_DENIED in err.reasons:
+            return ModelAccessDeniedError(
+                detail=f"Flow refused the submit: {_MODEL_ACCESS_DENIED} (gRPC {err.code})",
+                route=f"batchexecute:{err.rpcid}",
+            )
+    return None
+
+
+def _raise_quota_refusal(rpcid: str, errors: list[RpcError]) -> None:
+    """Raise ``ModelQuotaReachedError`` for a spent per-model daily limit (#1999): a
+    definite refusal Flow does not bill, not an ambiguous reply."""
+    for err in errors:
+        reason = model_quota_reason(err.reasons)
+        if reason is not None:
+            raise ModelQuotaReachedError(
+                detail=f"Flow refused the submit: {reason} (gRPC {err.code})",
+                route=f"batchexecute:{rpcid}",
+            )
+
+
 def _classify_rpc_errors(rpcid: str, raw_body: str, errors: list[RpcError]) -> SubmitOutcome:
     """An HTTP 200 reply carrying error frames for ``rpcid``: refused only when unambiguous."""
     err = errors[0]
     if len(errors) == 1 and UNUSUAL_ACTIVITY_REASON in err.reasons:
-        if _has_generation_record(raw_body):
+        if has_generation_record(raw_body, rpcid):
             return Indeterminate(
                 rpcid=rpcid,
                 cause="refusal error frame accompanied by generation record",

@@ -445,6 +445,12 @@ class TestVerifyFlowSession:
             ),
             patch.dict(sys.modules, {"browser_cookie3": fake_bc3, "httpx": fake_httpx}),
             patch("gflow_cli.auth.strategies.async_playwright", fake_async_playwright),
+            # The fallback is gated on Chrome being installed; a CI runner has it, a
+            # developer's Linux may not.
+            patch(
+                "gflow_cli.browser_manager.is_playwright_chrome_channel_available",
+                return_value=True,
+            ),
         ):
             mock_settings.return_value.home = gflow_home
             status = await verify_flow_profile(profile)
@@ -874,7 +880,7 @@ class TestVerifyFlowSessionEngineDowngrade:
         profile = gflow_home / "profile_default"
         profile.mkdir()
         (profile / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
 
         mock_ap, mock_ctx = _build_verify_mock()
         with (

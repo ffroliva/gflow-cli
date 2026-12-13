@@ -40,9 +40,10 @@ from urllib.parse import urlencode
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.character import Character, Voice, voice_from_wire
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._common import (
     flow_host_kind,
@@ -51,10 +52,12 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports._mc_common import (
     DIALOG,
-    _submit_refusal,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
+from gflow_cli.api.transports._mc_refusal import (
+    _submit_refusal,  # pyright: ignore[reportPrivateUsage]
+)
 from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG, blocked_upload
 from gflow_cli.api.transports._ui_prompt import PromptInputMixin
 from gflow_cli.api.transports.batchexecute import (
@@ -70,6 +73,8 @@ from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     MediaUploadRejectedError,
+    ModelAccessDeniedError,
+    ModelQuotaReachedError,
     NetworkError,
     ReferenceNotFoundError,
     RpcResponseUnavailableError,
@@ -365,11 +370,11 @@ async def read_project(
             raw = await rpc_reply(
                 page, PROJECT_READ_RPC, trigger, timeout_s=timeout_s, accept=accept
             )
-        except (TransportTimeoutError, PlaywrightTimeoutError):
+        except (TransportTimeoutError, *engine_timeout_errors()):
             await raise_if_known_landing(page, requested=target, at=_CHARACTER_AT)
             log.warning("character.project_read_retry", project_id=project_id, timeout_s=timeout_s)
             raw = await rpc_reply(page, PROJECT_READ_RPC, retry, timeout_s=timeout_s, accept=accept)
-    except PlaywrightTimeoutError as e:
+    except engine_timeout_errors() as e:
         await raise_if_known_landing(page, requested=target, at=_CHARACTER_AT)
         raise TransportTimeoutError(
             detail=(
@@ -534,6 +539,8 @@ def _browser_error(exc: PlaywrightError, when: str) -> GFlowError:
 
 def _unsafe_to_retry(exc: GFlowError, hint: str) -> GFlowError:
     """Mark ``exc`` as one a re-run must not repeat blindly: Flow may hold a character."""
+    if isinstance(exc, ModelQuotaReachedError | ModelAccessDeniedError):
+        mark_possibly_billed(exc)
     exc.remediation_hint = f"{hint} {exc.remediation_hint or ''}".strip()
     exc.retryable = False
     exc.next_action = "reconcile"
@@ -1234,7 +1241,7 @@ async def _follow_to_editor(page: Page, entity_id: str) -> None:
     and the editor is opened directly next, so that is not a failed create."""
     try:
         await page.wait_for_url(f"**/character/{entity_id}*", timeout=30_000)
-    except PlaywrightTimeoutError:
+    except engine_timeout_errors():
         log.info("migrated.character_route_not_followed", entity_id=entity_id)
 
 

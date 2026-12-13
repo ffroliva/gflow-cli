@@ -398,6 +398,8 @@ jobs:
       # drives `gflow config` and its MCP resource there (#1726): the package index, no Flow.
       # An eighth, test_catalog_aliases_e2e.py, runs the `gflow download` and `gflow generations`
       # aliases through the console script against a seeded catalog in the per-test home (#1195).
+      # test_data_usage_e2e.py reads a seeded catalog through `gflow data usage` and
+      # `gflow_image_usage` (#2000): no browser, no Flow.
       # A ninth, test_image_aspect_dropdown_bdd.py, serves the image settings pane's aspect dropdown
       # from a local page and drives the model and aspect pickers against it (#1772).
       # A tenth, test_closed_page_after_click_bdd.py, serves a composer whose submit button closes
@@ -417,6 +419,14 @@ jobs:
       # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
       # checks --tool exits 11 with the configuration error, in text and --json (#1844).
       # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
+      # test_untyped_presubmit_charged_bdd.py raises real driver errors from a locally served page
+      # and checks the billing claim every error envelope makes about them (#1968).
+      # test_auth_open_e2e.py opens a real headed browser on a throwaway signed-out profile, with
+      # flow.google.com served by route interception (#1788): no account; xvfb provides the display.
+      - name: E2E (auth open, headed, $0, no profile)
+        if: matrix.shard == 'e2e'
+        run: xvfb-run -a uv run python -m pytest -q -m e2e tests/e2e/test_auth_open_e2e.py
+
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -432,12 +442,15 @@ jobs:
           tests/e2e/test_config_e2e.py
           tests/e2e/test_feedback_e2e.py
           tests/e2e/test_catalog_aliases_e2e.py
+          tests/e2e/test_data_usage_e2e.py
           tests/e2e/test_unconfirmed_project_title_bdd.py
           tests/e2e/test_name_rule_e2e.py
           tests/e2e/test_tools_truncation_e2e.py
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
           tests/e2e/test_promo_dialog_new_project_bdd.py
+          tests/e2e/test_engine_timeout_typing_bdd.py
+          tests/e2e/test_untyped_presubmit_charged_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
@@ -748,7 +761,7 @@ jobs:
       # --with adds sharpit to this run only; uv.lock and the wheel never depend on it.
       - name: Test suite under pytest --sharpit
         run: >-
-          uv run --no-sync --with "sharpit==0.4.0" python -m pytest -q -n auto
+          uv run --no-sync --with "sharpit==0.11.0" python -m pytest -q -n auto
           --sharpit --sharpit-no-advisors
           --sharpit-report=sharpit-report.json --sharpit-junit=sharpit-junit.xml
 

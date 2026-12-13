@@ -498,6 +498,34 @@ class TestImageT2I:
 
         assert result.exit_code == 2, result.output
 
+    @pytest.mark.parametrize(
+        ("ratio", "expected_wire"),
+        [
+            ("4:5", "IMAGE_ASPECT_RATIO_PORTRAIT_FOUR_FIVE"),
+            ("21:9", "IMAGE_ASPECT_RATIO_LANDSCAPE_TWENTY_ONE_NINE"),
+        ],
+    )
+    def test_t2i_accepts_additional_dropdown_aspects(
+        self, runner: CliRunner, tmp_path: Path, ratio: str, expected_wire: str
+    ) -> None:
+        from gflow_cli.cli import main
+
+        client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            result = runner.invoke(
+                main,
+                ["image", "t2i", "a cat", "--aspect", ratio, "--out", str(tmp_path / "out")],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 0, result.output
+        req = client.generate_image.await_args.kwargs["req"]
+        assert req.aspect.value == expected_wire
+
     @pytest.mark.parametrize("count", ["0", "5"])
     def test_t2i_invalid_count_errors(self, runner: CliRunner, count: str) -> None:
         from gflow_cli.cli import main

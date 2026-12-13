@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from gflow_cli.config import get_settings
-from gflow_cli.mcp import tools
+from gflow_cli.mcp import image_tools
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_image]
 
@@ -36,7 +36,7 @@ async def test_mcp_generate_image_writes_to_out_file(
     monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))  # never the user's real folder
     get_settings.cache_clear()
 
-    result: dict[str, Any] = await tools.gflow_generate_image(
+    result: dict[str, Any] = await image_tools.gflow_generate_image(
         prompt=_PROMPT, aspect="1:1", profile=profile, out_file="mcp_out_file.png", wait=True
     )
 
@@ -60,7 +60,7 @@ async def test_mcp_generate_image_count_returns_all_files(
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "e2e.db"))
     get_settings.cache_clear()
 
-    result: dict[str, Any] = await tools.gflow_generate_image(
+    result: dict[str, Any] = await image_tools.gflow_generate_image(
         prompt=_PROMPT, aspect="1:1", count=2, profile=profile, out_file="mcp_count.png", wait=True
     )
 

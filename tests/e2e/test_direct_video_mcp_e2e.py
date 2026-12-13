@@ -18,6 +18,8 @@ run needs only the profile; the video runs spend Veo credits:
         tests/e2e/test_direct_video_mcp_e2e.py
     GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_RUN_VIDEO=1 \\
         uv run pytest -m e2e_video -v tests/e2e/test_direct_video_mcp_e2e.py
+    GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_RUN_DROPDOWN=1 \\
+        uv run pytest -m e2e_image -v tests/e2e/test_direct_video_mcp_e2e.py -k dropdown
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from gflow_cli.config import get_settings, reset_settings
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY, expected_visibility
 
@@ -82,7 +85,7 @@ def _written(path: str) -> Path:
 @pytest.mark.e2e_image
 def test_mcp_image_auto_goes_direct_headless(mcp_env: str) -> None:
     result = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="a paper boat on a pond",
             aspect="16:9",
             profile=mcp_env,
@@ -93,6 +96,29 @@ def test_mcp_image_auto_goes_direct_headless(mcp_env: str) -> None:
     _assert_direct_headless(result)
     assert result["files"], result
     _written(result["files"][0])
+
+
+@pytest.mark.e2e_image
+@pytest.mark.skipif(
+    os.environ.get("GFLOW_CLI_E2E_RUN_DROPDOWN") != "1",
+    reason="set GFLOW_CLI_E2E_RUN_DROPDOWN=1 for an account served the aspect dropdown",
+)
+def test_mcp_image_dropdown_aspect_returns_that_shape(mcp_env: str) -> None:
+    """#1967: a dropdown-only ratio over MCP reaches Flow. Needs an account served the dropdown."""
+    from PIL import Image
+
+    result = asyncio.run(
+        image_tools.gflow_generate_image(
+            prompt="a paper boat on a pond",
+            aspect="4:5",
+            profile=mcp_env,
+            wait=True,
+        )
+    )
+    assert result["status"] in ("completed", "ok"), result
+    with Image.open(_written(result["files"][0])) as image:
+        width, height = image.size
+    assert abs(width / height - 4 / 5) / (4 / 5) <= 0.05, (width, height)
 
 
 async def _queued_until_done(profile: str, task_id: str) -> dict[str, Any]:
@@ -145,3 +171,27 @@ def test_mcp_video_direct_wait_and_queued_then_1080p_upscale(mcp_env: str) -> No
         assert _written(clip["files"][0]).read_bytes()[4:8] == b"ftyp"
     _assert_direct_headless(upscaled)
     assert _written(upscaled["path"]).read_bytes()[4:8] == b"ftyp"
+
+
+@pytest.mark.e2e_video
+def test_mcp_queued_video_writes_its_out_file(mcp_env: str) -> None:
+    """#2036: the worker checks ``out_file`` before the billed submit, then writes there."""
+    _video_opt_in()
+
+    async def run() -> dict[str, Any]:
+        handle = await mcp_tools.gflow_generate_video(
+            prompt="a red kite over a grassy hill",
+            profile=mcp_env,
+            browser_visibility=OUTER_VISIBILITY,
+            out_file="queued/nested/kite.mp4",
+            wait=False,
+            **_T2V_KEY,
+        )
+        assert handle["status"] == "pending", handle
+        return await _queued_until_done(mcp_env, handle["task_id"])
+
+    result = asyncio.run(run())
+    target = get_settings().output_dir / "queued" / "nested" / "kite.mp4"
+    assert result["status"] in ("completed", "ok"), result
+    assert [Path(f).resolve() for f in result["files"]] == [target.resolve()], result
+    assert _written(str(target)).read_bytes()[4:8] == b"ftyp"

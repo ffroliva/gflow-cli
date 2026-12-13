@@ -59,15 +59,17 @@ from gflow_cli import auth as auth_mod
 from gflow_cli import json_output, profile_store
 from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import UiMode, get_settings, reset_settings
 from gflow_cli.diagnostics import CLI_FLAGS
 from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
+    is_marked_uncharged,
 )
 from gflow_cli.observability import emit_error_event, emit_unhandled_event
-from gflow_cli.tools.runtime import apply_tool, parse_panels_option
+from gflow_cli.tools.runtime import IMAGE_EXTS, apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -1454,6 +1456,7 @@ def run_with_handlers(
                     debug=debug_exc,
                     incident_ref=getattr(e, "incident_ref", None),
                     warnings=getattr(e, "result_warnings", None),
+                    charged="no" if is_marked_uncharged(e) else "maybe",
                 )
             )
             sys.exit(1)
@@ -1663,3 +1666,44 @@ def validate_t2i_flags(
     for bad, msg in multi_only_errors:
         if bad:
             raise click.UsageError(msg)
+
+
+def same_frame(first: str, second: str) -> bool:
+    """True when two frame arguments name one media id or one file."""
+    if is_media_uuid(first) or is_media_uuid(second):
+        return first.lower() == second.lower()
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return first == second
+
+
+def is_image_file(value: str) -> bool:
+    """True when *value* names an existing image; a prompt too long to stat is not one."""
+    path = Path(value)
+    try:  # ENAMETOOLONG on POSIX < 3.13
+        return path.suffix.lower() in {*IMAGE_EXTS, ".gif"} and path.is_file()
+    except OSError:
+        return False
+
+
+def prompt_not_image(value: str) -> str:
+    """Return *value* as the PROMPT; refuse a file or media id, which would be billed as text."""
+    if is_media_uuid(value) or is_image_file(value):
+        kind = "a media ID" if is_media_uuid(value) else "an image"
+        msg = f"PROMPT is missing: {value} is {kind}, not a prompt."
+        raise click.UsageError(msg)
+    return value
+
+
+def refuse_image_prompts(
+    ctx: click.Context, _param: click.Parameter, value: str | tuple[str, ...]
+) -> str | tuple[str, ...]:
+    """Click callback for a PROMPT argument, one value or ``nargs=-1``."""
+    if ctx.resilient_parsing:  # tab completion must print nothing
+        return value
+    group, argv = _invocation(ctx)
+    with json_usage_errors(group is not None and wants_json_output(group, argv)):
+        for prompt in (value,) if isinstance(value, str) else value:
+            prompt_not_image(prompt)
+    return value

@@ -192,6 +192,15 @@ The MCP tool `gflow_movie_run` requires a cap: it uses this value when the call 
 **Values:** `flow` (default — reverse-engineered, works with any Google account that has Flow access) | `official` (planned v0.5+ — Phase 5 official Veo SDK swap, will require a Gemini API key).
 **Default:** `flow`
 **CLI override:** none yet — set the env var to switch backends once `official` is wired.
+Not connected to `gflow image --provider`.
+
+### `GFLOW_CLI_GEMINI_MEDIA_API_KEY`
+
+Gemini API key for `--provider gemini`, billed by Google; no fallback. Unset by default.
+
+### `GFLOW_CLI_GEMINI_STORE`
+
+`true` (default): Google stores each request. See [USAGE](USAGE.md#images-through-the-gemini-api).
 
 ### Prompt-tools LLM: `GFLOW_CLI_LLM_*`
 
@@ -200,10 +209,8 @@ The prompt tools (`--tool creative-director` / `reverse-engineer` / `storyboard`
 speaking the **OpenAI Chat Completions API** — OpenAI, OpenRouter, a corporate gateway, a
 self-hosted proxy, a local Ollama/LM Studio, or Google's own compatibility endpoint.
 
-> **Removed in v0.46.0:** `GFLOW_CLI_GEMINI_API_KEY` and `GFLOW_CLI_GEMINI_MODEL` are no
-> longer read and are **not** forwarded. Set `GFLOW_CLI_LLM_API_KEY` instead — an existing
-> Google `AIza…` key keeps working unchanged, because the default endpoint is Google's
-> OpenAI-compatible surface. gflow prints a one-time warning if it sees the old variable.
+> **Removed in v0.46.0:** `GFLOW_CLI_GEMINI_API_KEY` and `GFLOW_CLI_GEMINI_MODEL` are ignored, not
+> forwarded, with a one-time warning. Use `GFLOW_CLI_LLM_API_KEY`; a Google `AIza…` key works unchanged.
 
 #### `GFLOW_CLI_LLM_BASE_URL`
 
@@ -216,31 +223,28 @@ URL (`https://user:pass@host`) are rejected; pass the credential via
 `GFLOW_CLI_LLM_API_KEY`. Redirects are never followed, because `urllib` would re-send your
 `Authorization` header to whatever host a redirect names.
 
-`gflow video transcribe` and `gflow video captions` also use this base URL, but require its
-`/audio/transcriptions` route to return timed segments. The built-in Google Gemini endpoint
-does not provide that route, so gflow refuses before extracting or sending audio while it is
-the configured default. Set this value to OpenAI, Groq, or a local Whisper-compatible server;
-the audio is sent only to that configured endpoint.
+`gflow video transcribe` and `captions` use this URL too and need its `/audio/transcriptions`
+route with timed segments. The default Google endpoint lacks it, so gflow refuses before any
+audio leaves, and audio goes only to the configured endpoint. Set OpenAI, Groq, or a local Whisper-compatible server.
+Requests send `User-Agent: gflow-cli/<version>`; Google ones add `x-goog-api-client`, and
+OpenRouter ones add `HTTP-Referer: https://github.com/ffroliva/gflow-cli` and `X-Title: gflow-cli`.
 
 #### `GFLOW_CLI_LLM_API_KEY`
 
 **What:** The credential gflow presents to that endpoint, as `Authorization: Bearer`.
 **Default:** unset — and **optional**. When unset the header is omitted entirely, which is
 what a keyless local gateway expects.
-**Note:** this key is for the prompt-tools gateway; narration uses the separate
-`GFLOW_CLI_GEMINI_TTS_API_KEY` when Gemini is selected.
 
 #### `GFLOW_CLI_GEMINI_TTS_API_KEY`
 
-**What:** Dedicated Google Gemini credential for `gflow voice tts --provider gemini`.
-**Default:** unset. Gemini narration fails before sending a request when this key is absent.
-**Security:** this key is separate from `GFLOW_CLI_LLM_API_KEY`; neither setting is used as a
-fallback for the other. Narration text is sent to Google's Gemini TTS endpoint.
+**What:** Google Gemini key for `gflow voice tts --provider gemini`, which sends the narration
+text to Google.
+**Default:** unset; Gemini narration then fails before sending a request.
+**Security:** narration uses this key, not `GFLOW_CLI_LLM_API_KEY`; they are never a fallback for each other.
 
-The default Edge provider is keyless and requires the optional `gflow-cli[tts]` extra. It uses
-Microsoft's unofficial consumer Read Aloud endpoint, which has no SLA and may change. The
-`edge-tts` optional dependency carries LGPL/GPL license terms; use Gemini if those terms or the
-endpoint's availability are unsuitable.
+The default Edge provider is keyless, needs the `gflow-cli[tts]` extra and uses Microsoft's
+unofficial Read Aloud endpoint (no SLA, may change). `edge-tts` is LGPL/GPL-licensed; use
+Gemini if either is unsuitable.
 
 #### `GFLOW_CLI_LLM_MODEL`
 
@@ -248,10 +252,9 @@ endpoint's availability are unsuitable.
 doubles as the provider selector (e.g. `openai/gpt-4o-mini`, `google/gemini-2.5-flash`).
 **Default:** unset.
 **Precedence:** a tool's TOML `config.model` pin > `GFLOW_CLI_LLM_MODEL` > the default
-endpoint's own default > omitted, letting the gateway choose. The builtin tools pin
-nothing on purpose: a hardcoded vendor model name is rejected by any gateway that does not
-serve it. Note Google's compat endpoint has **no** server-side default and answers
-`400 "model is not specified"`, so the default endpoint ships a matching default model.
+endpoint's own default > omitted (the gateway chooses). Builtin tools pin no model, since
+gateways reject names they do not serve. Google's compat endpoint answers `400 "model is not specified"`
+without one, so the default endpoint supplies one.
 
 #### `GFLOW_CLI_LLM_TIMEOUT` and `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`
 
@@ -456,7 +459,7 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
 **What:** Whether the browser gflow launches for a Flow command is headless or headed (visible).
-`auth login` is always headed.
+`auth login`/`open`/`accept-upload-terms` are always headed.
 **Values:** `auto` | `headless` | `headed`
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
@@ -464,7 +467,7 @@ UI launches **headed**, except the surfaces that launch headless (`video extend`
 the page fallback of `media trash` / `media restore`, the video download-menu upscales of a clip the direct route does not cover (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
 file in an existing project on an otherwise direct request, a credit-capped text-to-video of an
 explicit measured key, reference-to-video from one local image, and a `movie run` with no
-characters and no instruction cards), which launch headless. A run that holds any UI item launches headed for the whole run. A
+characters and no instruction cards). A run that holds any UI item launches headed for the whole run. A
 refusal Flow did not charge is retried once from a new headless browser process. The
 per-command list is [BROWSER_MODES](BROWSER_MODES.md).
 **Per command:** `--browser-visibility auto|headless|headed` on the generation commands, and
@@ -559,8 +562,8 @@ Measurement script: `scripts/dev/spike_offscreen_window.py`.
 
 ### `GFLOW_CLI_BROWSER_PROXY`
 
-**What:** A proxy for every browser gflow launches: generation (CLI and MCP),
-`gflow auth login`, `auth renew` and the session check behind `auth status`
+**What:** A proxy for every browser gflow launches: generation (CLI/MCP),
+`auth login`/`open`/`renew`, and `auth status`
 ([#1036](https://github.com/ffroliva/gflow-cli/issues/1036)).
 **Values:** `http://host:port` | `https://host:port` | `socks5://host:port`; the port is
 required, and credentials (`user:pass@`) are refused, see below
@@ -634,7 +637,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 - `flow.google.com` — force the migrated composer for everything, including what it cannot serve yet (those requests then exit 36/11 instead of falling back).
 - `labs.google` — never use the migrated composer; where Flow serves `flow.google.com`, requests fail with exit 36 (kill switch).
 **Default:** `auto`
-**Scope today:** the migrated composer covers `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, and `gflow image i2i` (local files or same-`--project` catalogued UUIDs, #995). Images support Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro / 3 (`nano3`, #1922), all five aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16 — `3:4` was added to that host's radiogroup by 2026-09-17, #864) and count 1–4; the page owns the `ogiZ0b` reCAPTCHA + submit and the response already contains completed signed image URLs. Start+end frames (`--initial-frame` + `--end-frame`) are ported for local files, in-project image UUIDs, and mixed pairs (#639, #1542). Image prompts may tag a character with `@Name` (or `--reference-entity` paired with `--reference-entity-name`; an id alone exits 36), attached through the composer's `@` picker (#723). `video extend` is ported for a single segment from a clip (one PROMPT; `-n` > 1, `--scene`/`--resume-from`, `--seed` and an `--aspect` other than the source's exit 36, and `--out-file` saves the clip Flow returns, #882; with the Omni key, measured 2026-11-08, Flow grows the source clip in place by ~4s, so that is the whole extended clip, #1184). Cross-project or un-captioned UUID frames/references (except image references sent by id: [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)), `@Name` video frames, r2v media UUIDs or media mentions, character entities on text-to-video and image-to-video, Agent instructions, Imagen 4, scenes, instructions and tools are not ported yet and fail before submit where Flow serves flow.google.com. MCP uses the same image service and queue payload, and inherits this setting from the server/daemon environment rather than per call. Local-file `video r2v` takes a character with `--reference-entity` paired with `--reference-entity-name` (#723); an id alone exits 36. `gflow character create --image` (and MCP `gflow_character_create`) builds a character from local files on this host (#639); `--face-prompt` generation is not ported to it. See [USAGE § `gflow character create`](USAGE.md#gflow-character-create).
+**Scope today:** the migrated composer covers `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, and `gflow image i2i` (local files or same-`--project` catalogued UUIDs, #995). Images support Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro / 3 (`nano3`, #1922), all 14 aspect ratios (#864, #1967; nine need Flow's dropdown, else exit 11) and count 1–4; the page owns the `ogiZ0b` reCAPTCHA + submit and the response already contains completed signed image URLs. Start+end frames (`--initial-frame` + `--end-frame`) are ported for local files, in-project image UUIDs, and mixed pairs (#639, #1542). Image prompts may tag a character with `@Name` (or `--reference-entity` paired with `--reference-entity-name`; an id alone exits 36), attached through the composer's `@` picker (#723). `video extend` is ported for a single segment from a clip (one PROMPT; `-n` > 1, `--scene`/`--resume-from`, `--seed` and an `--aspect` other than the source's exit 36, and `--out-file` saves the clip Flow returns, #882; with the Omni key, measured 2026-11-08, Flow grows the source clip in place by ~4s, so that is the whole extended clip, #1184). Cross-project or un-captioned UUID frames/references (except image references sent by id: [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)), `@Name` video frames, r2v media UUIDs or media mentions, character entities on text-to-video and image-to-video, Agent instructions, Imagen 4, scenes, instructions and tools are not ported yet and fail before submit where Flow serves flow.google.com. MCP uses the same image service and queue payload, and inherits this setting from the server/daemon environment rather than per call. Local-file `video r2v` takes a character with `--reference-entity` paired with `--reference-entity-name` (#723); an id alone exits 36. `gflow character create --image` (and MCP `gflow_character_create`) builds a character from local files on this host (#639); `--face-prompt` generation is not ported to it. See [USAGE § `gflow character create`](USAGE.md#gflow-character-create).
 
 ### `GFLOW_CLI_WIRE_READS`
 

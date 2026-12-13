@@ -45,7 +45,7 @@ from gflow_cli.json_output import error_payload
 from gflow_cli.mcp.tools import _gflow_error_dict  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.observability import emit_error_event
 from gflow_cli.telemetry import crash_key
-from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.worker.daemon import error_payload_for
 
 _M = "3f4272fd-2897-4621-b0cd-0fb9576758d3"
 _P = "0b6d3c1e-5a4f-4c2b-9e7d-1a2b3c4d5e6f"
@@ -281,7 +281,7 @@ def _assert_accepted_submit_envelopes(
     cli, mcp, worker = (
         error_payload(error)["error"],
         _gflow_error_dict(error),
-        _error_payload_for(error),
+        error_payload_for(error),
     )
     for envelope in (cli, mcp, worker):
         assert envelope["type"] == error.problem_type
@@ -481,3 +481,26 @@ async def test_closed_target_keeps_a_reconcile_by_class_error(
         await client._raise_with_incident(error, phase="poll")
     assert caught.value is error
     assert caught.value.next_action == "reconcile"
+
+
+@pytest.mark.parametrize("sent", [False, True], ids=["presubmit", "sent_true"])
+async def test_target_closed_inside_nothing_submitted_preserves_charged_no_1968(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent: bool
+) -> None:
+    """#1968: a raw TargetClosedError inside nothing_submitted keeps charged='no' when wrapped."""
+    from gflow_cli.errors import nothing_submitted
+
+    client, _ = _client(tmp_path, monkeypatch)
+    try:
+        with nothing_submitted(sent=lambda: sent):
+            raise PwError("Target closed")
+    except PwError as exc:
+        error = exc
+
+    with pytest.raises(BrowserSessionClosedError) as caught:
+        await client._raise_with_incident(error, phase="image_generation")
+
+    envelope = error_payload(caught.value)["error"]
+    assert envelope["charged"] == ("maybe" if sent else "no")
+    assert envelope["next_action"] == "retry"
+    assert envelope["retryable"] is True

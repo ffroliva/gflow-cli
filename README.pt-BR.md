@@ -1,8 +1,12 @@
-# gflow-cli: servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **Português (Brasil)**
+# gflow (gflow-cli): servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
 
-> **O gflow-cli é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana e Imagen, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
+[English](README.md) | [简体中文](README.zh-CN.md) | [Türkçe](README.tr.md) | **Português (Brasil)** | [日本語](README.ja.md)
+
+> **O gflow (`gflow-cli`) é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use o `gflow` como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
 
 > Esta é a tradução em português do Brasil do [README.md](README.md). Em caso de divergência, vale a versão em inglês. Comandos, flags, variáveis de ambiente e saídas do programa ficam em inglês. Encontrou um erro de tradução? Abra uma [issue](https://github.com/ffroliva/gflow-cli/issues) ou um pull request.
 
@@ -16,7 +20,10 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/ffroliva/gflow-cli)
 
-<p align="center"><a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a></p>
+<p align="center">
+  <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva/gflow-cli on Trendshift" width="250" height="55"/></a>
+  <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva/gflow-cli daily Trendshift rank, Python" width="250" height="55"/></a>
+</p>
 
 **Por que ele existe: automação.** O gflow-cli permite que agentes de IA, harnesses e scripts gerem imagens e vídeos na conta do próprio usuário no Google Flow de forma previsível, gastando os créditos que o usuário paga por um caminho correto e rastreável. Para esse público, a interface web do Flow só atrapalha. O navegador é usado apenas onde é estritamente necessário, para gerar o token do reCAPTCHA que cada requisição leva, e roda em modo headless (sem janela visível) por padrão; os formatos de requisição já medidos seguem então para o Flow por HTTP direto. Quais comandos usam navegador, e de que forma, está listado comando a comando em [BROWSER_MODES](docs/BROWSER_MODES.md). As limitações que ainda existem estão em [Arquitetura e limitações atuais](#arquitetura-e-limitações-atuais).
 
@@ -26,11 +33,11 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (HTTP direto; o navegador só gera o token do reCAPTCHA)
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
-| `image t2i` | headless | Texto para imagem com `nano2` (qualquer proporção, quantidade de 1 a 4), ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
+| `image t2i` | headless | Texto para imagem com `nano2` em uma das cinco proporções clássicas medidas (quantidade de 1 a 4); as nove proporções do menu usam a interface do Flow, ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
-| `image i2i` | headless | Os formatos de referência medidos ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): com `nano2`, uma imagem de referência (no projeto, com ou sem legenda, ou de outro projeto; quantidade de 1 a 4) ou de 2 a 4 imagens distintas com legenda (9:16, quantidade 1; uma do próprio projeto sem arquivo local guardado); com `nano2-lite` / `nano-pro` / `nano3`, uma imagem de outro projeto (9:16, quantidade 1); ou um personagem salvo passado como `--reference-entity` com o seu `--reference-entity-name` (quantidade de 1 a 4); nenhum deles com `--thinking-level` |
+| `image i2i` | headless | Os formatos de referência medidos ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): com `nano2`, uma imagem de referência (no projeto, com ou sem legenda, ou de outro projeto; quantidade de 1 a 4) ou de 2 a 4 imagens distintas com legenda (9:16, quantidade 1; uma do próprio projeto sem arquivo local guardado); com `nano2-lite` / `nano-pro` / `nano3`, uma imagem de outro projeto (9:16, quantidade 1); ou um personagem salvo passado como `--reference-entity` com o seu `--reference-entity-name` (quantidade de 1 a 4); nenhum deles com `--thinking-level`, e somente nas cinco proporções clássicas medidas |
 | `run` | por linha | Cada linha de imagem segue a rota do próprio formato; uma linha com `"ref"` ou com personagem vai pelo caminho da interface, e uma execução com qualquer linha de interface abre com janela do começo ao fim |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 ou 16:9, quantidade 1: a chave de texto para vídeo medida. Sem `--model`, a chave é montada a partir do modelo selecionado nas configurações do Flow da conta, e o comando vai direto quando essa seleção forma uma chave medida |
 | `video i2v` | headless | Um quadro inicial **local**, 9:16, o modelo padrão (Veo 3.1 Lite) ou `--model veo-lite`, sem `--duration` / `--resolution`: a chave de imagem para vídeo medida. Um JPEG cuja orientação EXIF é um quarto de volta (uma foto de celular tirada na vertical) vai pelo caminho da interface |
@@ -59,10 +66,11 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (interface do Flow)
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
+| `auth open` | headed | Sessão interativa do navegador num perfil existente sem fechar automaticamente ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788)) |
 | `image batch` | headed | O lote pela interface, que mantém a página montada, aciona o compositor; numa conta atendida pelo flow.google.com, o gflow ainda não consegue acioná-lo (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `image upscale` (menu) | headed | O menu de download roda com o kill switch, com proxy ou quando a requisição direta não pôde ser enviada (o labs.google envia `upsampleImage` a partir de um navegador com janela); o modo headless foi recusado em uma de duas contas, enquanto o modo com janela passou ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `movie run` (with characters or instruction cards) | headed | Personagens e cartões de instrução são configurados na interface do Flow, que não foi medida em modo headless |
@@ -82,7 +90,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Sem navegador**
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
 | `video captions` | nenhum | Processamento local com ffmpeg |
@@ -113,7 +121,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 | | |
 |---|---|
 | **O que é** | Um único pacote Python que é ao mesmo tempo uma CLI (`gflow`) e um servidor MCP (`gflow mcp run`, `gflow serve`) para o Google Flow |
-| **Para agentes de IA** | **37 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
+| **Para agentes de IA** | **38 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
 | **No terminal** | Mais de 70 comandos com códigos de saída tipados, a maioria com saída `--json`; `gflow --help --json` imprime a árvore inteira para agentes |
 | **Modelos de vídeo** | Veo 3.1 Lite, Fast e Quality; Omni Flash e Omni 1.2 Flash (até 15 s, até 7 imagens de referência) |
 | **Modelos de imagem** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -125,7 +133,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 
 - **Gera vídeos com IA**: texto para vídeo, imagem para vídeo com quadro inicial e final, e referência para vídeo, com Veo 3.1 e Omni (`gflow video t2v | i2v | r2v`, ou `gflow video generate` para escolher o modo por você).
 - **Faz vídeos longos**: `gflow video extend --segments N` continua um clipe além do limite de 8 s do Flow com uma emenda contínua, `gflow video chain` encadeia tomadas quadro a quadro, e `gflow scene create` junta clipes no servidor, de graça.
-- **Gera imagens com IA**: texto para imagem e imagem para imagem, de 1 a 4 por chamada, cinco proporções (`gflow image t2i | i2i`); com um plano pago do Google AI, separa uma imagem em camadas (`gflow image layers`) ou gera um SVG em camadas (`gflow image svg`).
+- **Gera imagens com IA**: texto para imagem e imagem para imagem, de 1 a 4 por chamada, 14 proporções (`gflow image t2i | i2i`); as nove opções do menu do Flow só funcionam em contas que recebem esse menu e são recusadas com código de saída 11 nas demais; com um plano pago do Google AI, separa uma imagem em camadas (`gflow image layers`) ou gera um SVG em camadas (`gflow image svg`).
 - **Mantém personagens consistentes**: `gflow character create` cria um personagem reutilizável no Flow (rosto, corpo, voz), e os prompts podem mencioná-lo como `@Name`.
 - **Aumenta a resolução**: vídeo em 4K onde o Flow oferece para o item, 1080p ou GIF; imagens em 2K, ou 4K no plano Ultra.
 - **Roda lotes e pipelines**: execuções em lote via JSON em que uma linha pode partir de uma linha anterior (`gflow run`), filmes com várias cenas a partir de um manifesto (`gflow movie run`) e briefings persistentes do Agent Mode (`gflow instructions`).
@@ -180,7 +188,7 @@ uv tool run --from gflow-cli playwright install chromium     # só uma vez, ~150
 #   (instalação com --user: py -3.X -m pip install --user --upgrade gflow-cli; veja https://github.com/ffroliva/gflow-cli/blob/main/docs/USAGE.md#gflow-update)
 
 # 2 · Autenticação (só uma vez, abre uma janela real do Chrome)
-# Atrás de um proxy (por exemplo Clash)? Defina antes GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897; mirrors e detalhes: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
+# Atrás de um proxy (por exemplo Clash)? Defina antes GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897; espelhos de pacotes e detalhes: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
 gflow auth login --browser chrome
 
 # Confira a sessão (não gasta nada)
@@ -202,7 +210,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
-Os resultados vão para `$GFLOW_CLI_OUTPUT_DIR` (padrão: `gflow-cli` na pasta Downloads da sua plataforma, normalmente `~/Downloads/gflow-cli`), ou você pode enviá-los para S3, MinIO ou Google Cloud Storage com [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md). A primeira chamada leva de 30 a 90 segundos enquanto o Chromium aquece; as seguintes reaproveitam a sessão já aquecida.
+Os resultados vão para `$GFLOW_CLI_OUTPUT_DIR` (padrão: `gflow-cli` na pasta Downloads da sua plataforma, normalmente `~/Downloads/gflow-cli`), ou você pode enviá-los para S3, MinIO ou Google Cloud Storage com [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md). Cada comando que precisa de um navegador abre o seu, então comandos separados não compartilham uma sessão aquecida.
 
 Para salvar um resultado num caminho exato, passe `--out-file PATH` (por exemplo `gflow image t2i "..." --out-file hero.png`). Use `-o/--output` para escolher o formato de saída (`json|table|id`). Argumentos de `-o` que não são formatos falham na hora com exit 2, lembrando você de usar `--out-file`. Veja [USAGE](docs/USAGE.md#gflow-image-t2i).
 
@@ -227,9 +235,9 @@ Para o passo a passo completo de 10 minutos, com solução de problemas e config
 | Tipo | Modelo | Alias | Duração máxima / referências |
 |---|---|---|---|
 | Vídeo | Omni 1.2 Flash | `omni-1.2` | 15 s, 7 imagens de referência |
-| Vídeo | Omni Flash (1.1) | `omni-flash` | 10 s, 7 imagens de referência; o Flow descontinua em 2026-12-07 |
-| Vídeo | Veo 3.1 Quality | `veo-quality` | 8 s; o Flow descontinua em 2026-12-07 |
-| Vídeo | Veo 3.1 Fast | `veo-fast` | 8 s, 3 imagens de referência; o Flow descontinua em 2026-12-07 |
+| Vídeo | Omni Flash (1.1) | `omni-flash` | 10 s, 7 imagens de referência; data de descontinuação informada pelo Flow: 2026-12-07 |
+| Vídeo | Veo 3.1 Quality | `veo-quality` | 8 s; data de descontinuação informada pelo Flow: 2026-12-07 |
+| Vídeo | Veo 3.1 Fast | `veo-fast` | 8 s, 3 imagens de referência; data de descontinuação informada pelo Flow: 2026-12-07 |
 | Vídeo | Veo 3.1 Lite | `veo-lite` | 8 s, 3 imagens de referência |
 | Imagem | Nano Banana 2.1 | `nano2` | 10 imagens de referência |
 | Imagem | Nano Banana Pro | `nano-pro` | 10 imagens de referência |
@@ -237,16 +245,16 @@ Para o passo a passo completo de 10 minutos, com solução de problemas e config
 | Imagem | Nano Banana 3 | `nano3` | 14 imagens de referência |
 | Imagem | Imagen 4 (fora do menu do próprio Flow) | `imagen4` | 3 imagens de referência |
 
-Para os três modelos que o Flow descontinua em 2026-12-07, use `veo-lite` ou `omni-1.2` no lugar ([problema conhecido](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
+Para os três modelos que o Flow lista para descontinuação em 2026-12-07, use `veo-lite` ou `omni-1.2` no lugar ([problema conhecido](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
 
-Vídeo sai em 16:9 e 9:16; imagens em 16:9, 4:3, 1:1, 3:4 e 9:16. Quais modelos e durações a sua conta enxerga depende do seu plano do Flow; `gflow capabilities` informa o que esta instalação consegue acionar.
+Vídeo sai em 16:9 e 9:16; imagens em 16:9, 4:3, 1:1, 3:4 e 9:16, além das nove proporções do menu do Flow (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3 e 4:5, no `flow.google.com`). Essas nove proporções são recusadas com código de saída 11 em contas sem esse menu. Quais modelos e durações a sua conta enxerga depende do seu plano do Flow; `gflow capabilities` informa o que esta instalação consegue acionar.
 
 ## Como o gflow-cli protege os meus créditos do Flow e a minha conta?
 
 - **Só vídeo gasta créditos.** Gerar imagens não gasta créditos (conta numa cota diária de imagens), e juntar cenas é gratuito.
 - **Um servidor que não consegue gastar.** `gflow mcp run --no-spend` nunca registra as ferramentas que gastam créditos, então um agente de IA não tem como chamá-las.
 - **Veja o custo antes de gastar em execuções com vários clipes.** `video chain`, `video extend` e `movie run` aceitam `--dry-run` para mostrar o plano sem enviar nada, e `chain` e `extend` pedem confirmação antes de gastar.
-- **Nunca cobra duas vezes.** Uma requisição cobrada é enviada uma vez e nunca é repetida automaticamente, e `gflow run --resume` gera de novo só as linhas que o catálogo local ainda não tem.
+- **Nunca cobra duas vezes.** Uma requisição cobrada é enviada uma vez e nunca é repetida automaticamente, e `gflow run --resume` só pula uma linha quando todos os arquivos que ela gravou ainda existem e batem com o catálogo local; as demais são geradas de novo.
 - **Todo erro diz se você foi cobrado.** Os erros que o gflow gera trazem `charged: yes | no | maybe` e, em quase todos os casos, um `next_action` (`retry`, `reauth`, `reconcile`, `fix_input`), tanto na saída `--json` da CLI quanto nas respostas MCP ([ERRORS](docs/ERRORS.md)). Uma exceção: o erro de confirmação do `media trash` na CLI não tem `next_action` (o equivalente MCP retorna `fix_input`). Uma chamada que o esquema MCP recusa antes de o gflow rodar recebe o erro do próprio SDK do MCP.
 - **Ritmo controlado, sem disfarce.** O gflow espaça os envios, e os comandos que ainda acionam a interface do Flow usam tempos de interação aleatórios. O navegador headless se identifica como `HeadlessChrome`. Ele não faz rotação de IP, não usa proxy a menos que você configure um, e não falsifica fingerprint por padrão ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Falha de forma explícita.** Quando a interface do Flow muda, a execução para com um código de saída próprio (mudança de seletor é exit 23) em vez de tentar adivinhar.
@@ -257,7 +265,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Interfaces | CLI e servidor MCP (37 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
+| Interfaces | CLI e servidor MCP (38 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
 | Instalação | `uv tool install gflow-cli` (PyPI) | git clone, build com npm | npm, binários | clone, `pip install -e`, extensão do Chrome descompactada, processo de ponte | npm | git clone, carregar extensão descompactada |
 | MCP Registry oficial | Sim | — | — | — | sem MCP | sem MCP |
 | MCP via HTTP | Sim (`gflow serve`) | — | — | SSE (segundo o `docs/MCP_GUIDE.md` dele) | sem MCP | sem MCP |
@@ -295,7 +303,7 @@ Não. Outros projetos usam esse nome, incluindo pacotes Node.js no npm e no JSR.
 
 ### Preciso de uma chave de API do Gemini ou do Vertex AI?
 
-Não. O gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso.
+Não. Por padrão, o gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso. Opcionalmente, [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) usa a sua própria chave da API do Gemini, cobrada pelo Google.
 
 ### Custa alguma coisa?
 
@@ -405,7 +413,7 @@ gflow CLI / MCP server
 - texto para imagem e imagem para imagem a partir de arquivos locais;
 - um `video extend` de um segmento.
 
-A geração de imagens suporta Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite, Pro e 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). Ela suporta as cinco proporções medidas nesse host (16:9, 4:3, 1:1, 3:4, 9:16) e quantidades de 1 a 4. Um projeto existente é obrigatório na fronteira do transporte. As imagens podem marcar um personagem por `@Name`. Referência para vídeo aceita um personagem nomeado com `--reference-entity` e `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). Uma conta que recebe o compositor **só de agente** ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) tem apenas texto para imagem e texto para vídeo. Um `--ref <uuid>` de imagem ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) ou um `--initial-frame` / `--end-frame <uuid>` do `video i2v` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)) é vinculado diretamente, sem upload, quando o catálogo o registra no mesmo `--project` com uma legenda do Flow guardada. Os `--ref <uuid>` de imagem de outro projeto, ou que o gflow nunca catalogou, são enviados pelo ID: até 4 com o modelo padrão `nano2` (com legenda, 9:16 e quantidade 1 quando há vários), ou um com `nano2-lite`, `nano-pro` ou `nano3` em 9:16 e quantidade 1, sem `--thinking-level` ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)).
+A geração de imagens suporta Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite, Pro e 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). Ela suporta as cinco proporções medidas nesse host (16:9, 4:3, 1:1, 3:4, 9:16) e quantidades de 1 a 4. Um projeto existente é obrigatório na fronteira do transporte. As imagens podem marcar um personagem por `@Name`. Referência para vídeo aceita um personagem nomeado com `--reference-entity` e `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). Uma conta que recebe o compositor **só de agente** ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) tem apenas texto para imagem e texto para vídeo. Um `--ref <uuid>` de imagem ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) ou um `--initial-frame` / `--end-frame <uuid>` do `video i2v` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)) é vinculado diretamente, sem upload, quando o catálogo o registra no mesmo `--project` com uma legenda do Flow guardada. Os `--ref <uuid>` de imagem de outro projeto, ou que o gflow nunca catalogou, só podem ser enviados pelo ID via HTTP direto nas cinco proporções clássicas medidas: até 4 com o modelo padrão `nano2` (com legenda, 9:16 e quantidade 1 quando há vários), ou um com `nano2-lite`, `nano-pro` ou `nano3` em 9:16 e quantidade 1, sem `--thinking-level` ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). O menu de proporções também oferece nove opções adicionais (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3 e 4:5; [#1967](https://github.com/ffroliva/gflow-cli/issues/1967)); contas sem esse menu recusam essas proporções com código de saída 11.
 
 Estes continuam no driver do labs até serem portados: outras referências de mídia por UUID, um ID de entidade sem nome, instruções, Imagen 4 e o resto da matriz (`GFLOW_CLI_FLOW_HOST`, veja [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)).
 

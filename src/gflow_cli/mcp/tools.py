@@ -47,7 +47,7 @@ from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid, is_video_
 from gflow_cli.auth import verification
 from gflow_cli.cli_data import collect_usage_stats
 from gflow_cli.cli_image import lookup_project_in_catalog
-from gflow_cli.cli_instructions import classify_refs
+from gflow_cli.cli_instructions import classify_refs, refuse_provider_refs
 from gflow_cli.config import UiMode, get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.queries import list_projects
@@ -60,6 +60,7 @@ from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
     free_read,
+    is_marked_uncharged,
     is_retryable,
     outcome_members,
 )
@@ -72,10 +73,8 @@ from gflow_cli.mcp.generation_params import browser_visibility as _browser_visib
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
 from gflow_cli.mcp.generation_params import profile_error as _profile_error
+from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
-from gflow_cli.mcp.generation_params import (
-    validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
-)
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
@@ -91,9 +90,10 @@ from gflow_cli.profile_store import (
 from gflow_cli.services.credits import inspect_all_profiles as inspect_all_credit_profiles
 from gflow_cli.services.credits import inspect_profile as inspect_credit_profile
 from gflow_cli.services.media_recovery import download_media
+from gflow_cli.services.provider_media import refuse_provider_media, validate_payload_provider_media
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 from gflow_cli.worker import codec
-from gflow_cli.worker.daemon import FlowWorker, run_counted, with_browser_visibility
+from gflow_cli.worker.daemon import FlowWorker, with_browser_visibility
 from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
 
 log = structlog.get_logger()
@@ -135,7 +135,6 @@ _ENTITIES_DESCRIPTION = (
     "name at the same position in reference_entity_names or a matching @Name "
     "in the prompt. gflow_character_list returns ids and names."
 )
-_ImageEntitiesParam = Annotated[list[str] | None, Field(description=_ENTITIES_DESCRIPTION)]
 _VideoEntitiesParam = Annotated[
     list[str] | None,
     Field(description=_ENTITIES_DESCRIPTION + " Character references need mode r2v there."),
@@ -210,11 +209,8 @@ _UNKNOWN_ERROR_TYPE = "https://gflow-cli.dev/errors/unknown"
 
 
 def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
-    """RFC-9457 envelope for a non-GFlowError (issue #473).
-
-    The exception CLASS name is safe to share; the message is NOT — it can
-    embed filesystem paths, profile names, or token text — so it goes to the
-    server-side log only, never to the MCP client."""
+    """RFC-9457 envelope for a non-GFlowError (#473); class name only, message stays in logs
+    (it can carry paths, profile names, or tokens)."""
     detail = f"Unexpected {type(exc).__name__}; details were logged server-side."
     return {
         "type": _UNKNOWN_ERROR_TYPE,
@@ -224,8 +220,8 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
         "docs": mcp_docs_pointer(_UNKNOWN_ERROR_TYPE),
-        # #1201: an unclassified failure proves nothing about billing.
-        **outcome_members("maybe", "none"),
+        # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
+        **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
 
 
@@ -417,8 +413,9 @@ def _enqueue_generation_task(
         profile_dir = settings.profile_subdir(profile)
         data_repo.upsert_profile(profile, profile_dir)
 
-        ref_err = _resolve_payload_refs(data_repo, profile, payload, task_type)
-        if ref_err is not None:
+        if payload.get("provider") != "gemini" and (
+            ref_err := _resolve_payload_refs(data_repo, profile, payload, task_type)
+        ):
             return ref_err
 
         versioned_payload = dict(payload)
@@ -452,7 +449,7 @@ async def _execute_claimed(profile: str, task_id: str, db_path: Path) -> None:
         try:
             claimed = worker.repo.claim_task(task_id, claimant=f"mcp:{profile}")
             if claimed is not None:
-                await worker.process_task(claimed)  # scoped by the wrapper or _run_detached
+                await worker.run_task(claimed)  # counted by run_task / _run_detached
         finally:
             worker.close()
 
@@ -464,8 +461,8 @@ async def _run_detached(profile: str, task_id: str, db_path: Path) -> None:
     one that escapes ``process_task``; ``detach`` settles a cancelled job.
     """
     log.info("mcp.task.detached_started", task_id=task_id, profile=profile)
-    try:  # the tool call has returned, so this job counts its own browser facts (#1326)
-        await run_counted(_execute_claimed(profile, task_id, db_path))
+    try:  # run_task owns its telemetry scope after the tool call has returned (#1326)
+        await _execute_claimed(profile, task_id, db_path)
     except Exception as exc:
         # The error class only: a payload or exception locals can carry prompts.
         log.error("mcp.task.detached_failed", task_id=task_id, error_class=type(exc).__name__)
@@ -495,31 +492,27 @@ def _completed_outputs(
     """Project id, workflow id, seed, every local file and the path fields of a completed
     task (#1469)."""
     if not task.flow_media_id:
-        return None, None, None, [], _path_fields(None)
+        return None, None, None, [], _path_fields(None, task.payload.get("provider"))
     repo = DataRepository(store)
     cp = task.checkpoint if isinstance(task.checkpoint, dict) else {}
-    catalog_op_id = cp.get("catalog_operation_id")
-    output_assets = repo.get_task_output_assets(
-        profile,
-        task.flow_media_id,
-        operation_id=catalog_op_id if isinstance(catalog_op_id, str) else None,
-        mode=task.task_type,
-    )
+    output_assets = _task_output_assets(repo, profile, task.flow_media_id, task.task_type, cp)
     asset = next(
         (out for out in output_assets if out.flow_media_id == task.flow_media_id), None
     ) or repo.get_asset_by_flow_media_id(profile, task.flow_media_id)
     if not output_assets and asset is not None:
         output_assets = [asset]
-    files = list(
-        dict.fromkeys(
-            str(lf.path) for out in output_assets for lf in out.local_files if lf.path is not None
-        )
+    raw_req = task.payload.get("count", 1) if task.task_type == "edit" else 1
+    files, fallback = codec.partition_output_files(
+        output_assets, cp, requested=raw_req if type(raw_req) is int else 1
     )
+    extra = _path_fields(asset, task.payload.get("provider"))
+    if fallback:
+        extra["fallback_files"] = fallback
     if asset is None:
-        return None, None, None, files, _path_fields(None)
+        return None, None, None, files, extra
     # The catalogued seed (#1013): Flow's own on the classic image paths, the
     # requested one for video, a 0 placeholder on the agentic/agent-only arms.
-    return asset.flow_project_id, asset.flow_workflow_id, asset.seed, files, _path_fields(asset)
+    return asset.flow_project_id, asset.flow_workflow_id, asset.seed, files, extra
 
 
 def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
@@ -642,11 +635,10 @@ async def _run_generation_task(
             profile_dir = settings.profile_subdir(profile)
             data_repo.upsert_profile(profile, profile_dir)
 
-            # Resolve remote-ref UUIDs to local file paths (video paths only) so
-            # the attach reuses the proven local-upload path; an unresolvable
-            # UUID fails fast here instead of timing out in the browser (#237).
-            ref_err = _resolve_payload_refs(data_repo, profile, payload, task_type)
-            if ref_err is not None:
+            # Flow refs are resolved here; Gemini ids belong to its image use case.
+            if payload.get("provider") != "gemini" and (
+                ref_err := _resolve_payload_refs(data_repo, profile, payload, task_type)
+            ):
                 return ref_err
 
             # Task C2: stamp the current queue schema version onto every
@@ -877,6 +869,7 @@ def _resolve_payload_refs(
     task_type: str,
 ) -> dict[str, Any] | None:
     """Resolve media-id refs in ``payload`` in place, by task type."""
+    validate_payload_provider_media(payload, task_type)
     if task_type not in _VIDEO_TASK_TYPES:
         return _enrich_image_refs(data_repo, profile, payload)
     if task_type == "i2v":
@@ -1009,240 +1002,6 @@ def _build_video_media_inputs(
 # ---------------------------------------------------------------------------
 # MCP Tools
 # ---------------------------------------------------------------------------
-
-
-@server.tool(
-    name="gflow_generate_image",
-    description=(
-        "Generate an image using Google Flow's image models. "
-        "Produces 1-4 images from a text prompt. "
-        "out_file, if given, must resolve inside the configured output directory. "
-        "Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite "
-        "(Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), "
-        "image4 (Imagen 4, no longer in Flow's menu). "
-        "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. "
-        "The prompt supports @AssetName mentions to tag saved project characters/assets by name "
-        "(resolves to referenceEntities/referenceImages). Reference a SAVED named asset via "
-        "@Name; reference an arbitrary one-off image via reference_images. See "
-        "docs/REFERENCE_STRATEGIES.md. "
-        "On accounts served from flow.google.com, use an existing project and local "
-        "reference files. The picker uses @Name or reference_entity_names to find characters. "
-        "A UUID media reference the local catalog records in that same project is used in place "
-        "(#995; an uncaptioned one only with nano2, alone); others go by id over direct HTTP: up "
-        "to 4 with nano2 (if several: captioned, in-project ones with no local file kept, 9:16, "
-        "count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
-        "thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity "
-        "id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 "
-        "are not ported to it yet and fail before submit; retrying will not clear it. On an "
-        "agent-only composer (#799) only text-to-image runs, so reference_images and character "
-        "references fail there too. Measured shapes are sent over direct HTTP with a headless "
-        "browser that only mints the reCAPTCHA token; other shapes open a visible browser "
-        "(browser_visibility overrides). The result names route, visibility and retried. "
-        "Returns local file paths to the generated images; fewer than count adds images_missing "
-        "to warnings, a saved image off the requested aspect, identical to a reference or under "
-        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved "
-        "under another title adds project_title_unconfirmed."
-    ),
-)
-@_guarded
-async def gflow_generate_image(
-    prompt: str,
-    model: str = "nano2",
-    aspect: str = "1:1",
-    count: int = 1,
-    reference_images: list[str] | None = None,
-    reference_entities: _ImageEntitiesParam = None,
-    reference_entity_names: _EntityNamesParam = None,
-    tools: _ToolsParam = None,
-    profile: str = _DEFAULT_PROFILE,
-    project: str | None = None,
-    project_name: str | None = None,
-    instructions: list[str] | None = None,
-    ui_mode: str | None = None,
-    thinking_level: str | None = None,
-    out_file: OutFileParam = None,
-    wait: _WaitParam = True,
-    browser_visibility: BrowserVisibilityParam = None,
-) -> dict[str, Any]:
-    """Generate an image via Google Flow's Imagen.
-
-    ``next_action: "consent"`` on a local image upload (exit 46): ask the account owner to accept
-    Flow's upload-rights confirmation. Another dialog: 27, ``none``; already open, ``fix_input``.
-
-    Args:
-        prompt: The text prompt describing the desired image. Supports ``@AssetName``
-            mentions to tag a saved project character or media asset by name (resolves to
-            referenceEntities / referenceImages, deduped against reference_images). Use
-            ``@Name`` for a saved named asset; use ``reference_images`` for an arbitrary
-            one-off image. See ``docs/REFERENCE_STRATEGIES.md``.
-        model: Model to use — 'nano2' (Nano Banana 2.1; 'nano2.1' also accepted), 'nano2-lite',
-            'nano-pro', 'nano3' (Nano Banana 3), or 'image4'.
-        aspect: Aspect ratio — '1:1', '9:16', '16:9', '4:3', '3:4'.
-        count: Number of images to generate (1-4).
-        reference_images: Optional list of reference images for image-to-image generation.
-            Can be local file paths or UUIDs of previously uploaded assets.
-        reference_entities: Saved Flow CHARACTER entity **ids** to attach
-            (mirrors the CLI ``--reference-entity``). Same wire as an ``@Name``
-            mention (``referenceEntities``) and dedupes against it; use ids when
-            a display name would be ambiguous, since names are not unique.
-        reference_entity_names: Display names paired positionally with
-            ``reference_entities`` (mirrors ``--reference-entity-name``). A matching
-            prompt mention can fill a missing name on flow.google.com.
-        tools: Optional list of prompt tools to apply before generation.
-            Each item is ``{"name": str, "options": dict}``.  Valid names
-            include ``"creative-director"`` (which supports an ``options``
-            key of ``"style"`` for domain-vocabulary injection).
-            Requires an OpenAI-compatible endpoint (GFLOW_CLI_LLM_API_KEY
-            and/or GFLOW_CLI_LLM_BASE_URL); degrades gracefully to the
-            original prompt when unavailable (mirrors the CLI ``--tool/-t``
-            flag).
-        profile: gflow-cli profile name (a plain name, never a path).  Leave as ``"default"`` (or
-            omit) to auto-resolve using the same precedence as the CLI:
-            ``GFLOW_CLI_PROFILE`` env var → ``config.toml`` default →
-            auto-select if exactly one profile exists.
-        project: Optional existing Flow project id to generate into (mirrors the
-            CLI ``--project`` flag). When omitted, ``GFLOW_CLI_PROJECT`` is used if set
-            and ``project_name`` is not; otherwise a fresh project is created —
-            on labs.google or flow.google.com, whichever serves the account.
-        project_name: Optional human-readable project title to use when creating a
-            fresh Flow project.
-        instructions: Optional list of custom agent instructions to add or enable
-            (only in agentic mode).
-        ui_mode: Required Flow UI arm — 'classic' (hard aspect controls),
-            'agentic' (chat surface; forced automatically when instructions are
-            given), or 'auto' (bind whatever renders, the default). On the UI
-            path, if the arm can't be reached, generation aborts before
-            submitting (no credits); 'agentic' always takes the UI path, while
-            'classic' and 'auto' may run on the direct path, which has no editor
-            to verify. Overrides GFLOW_CLI_UI_MODE.
-        thinking_level: Optional image thinking level in Flow's settings pane —
-            'low', 'medium', or 'high' (mirrors CLI ``--thinking-level``; omit
-            to leave Flow's current setting untouched).
-        out_file: Optional file to write, inside the configured output dir: a relative path
-            is taken relative to it; an escape or a directory is refused (400 Invalid Output).
-        wait: Block until the generation finishes (default) or run it in the background;
-            agents read it from the tool schema (#481).
-        browser_visibility: Browser window policy for this job (mirrors the CLI
-            ``--browser-visibility``; overrides ``GFLOW_CLI_BROWSER_VISIBILITY``): 'auto',
-            'headless' or 'headed', case-insensitive; any other value is a 400.
-            Under 'auto', one local reference file in an existing project runs in a headless
-            browser when it is the only reason for the UI path.
-
-    Returns:
-        Dict with 'status', 'files' (list of local file paths), and metadata.
-        'route' ('direct' or 'ui'), 'visibility' ('headless'/'headed', null when the run
-        did not report it) and 'retried' (a not-charged refusal was retried once) say
-        which path produced 'flow_media_id', as the CLI's ``--json`` does.
-        'seed' is the catalogued seed of 'flow_media_id': the seed Flow chose on the
-        classic image paths; 0 on the agentic / agent-only arms, which observe none;
-        null when none was recorded. It cannot be requested.
-        When a download fails after some images were saved, the task is still
-        'completed': 'files' lists the saved ones, and 'partial' (true), 'requested',
-        'returned', 'missing_media_ids', 'charged' ('no'), 'next_action' ('reconcile')
-        and 'retryable' are added (#1477).
-        On failure, 'status' is 'failed' or 'error' with an RFC 9457 'error' dict; when
-        Flow made media before the failure, 'flow_media_id' and 'flow_project_id' name it.
-    """
-    if (proj_err := _validate_project(project)) is not None:
-        return proj_err
-    if isinstance(resolved := _resolve_out_file(out_file), dict):
-        return resolved
-    output = resolved
-
-    ui_mode, thinking_level, ui_err = _validate_image_ui_and_thinking(ui_mode, thinking_level)
-    if ui_err is not None:
-        return ui_err
-
-    # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
-    adapted = _adapt_tools(tools, category="image")
-    if isinstance(adapted, dict):
-        return adapted
-    tool_specs = adapted
-
-    if not await _rate_limiter.acquire():
-        log.warning("mcp.tool.rate_limited", tool="gflow_generate_image")
-        return _rate_limited_envelope()
-
-    # Resolve and validate the profile BEFORE acquiring the per-profile lock so
-    # that the lock key matches the real on-disk profile name, not the sentinel.
-    resolved = _resolve_and_validate_profile(profile)
-    if isinstance(resolved, dict):
-        return resolved  # profile error — bail out early
-    resolved_profile = resolved
-    try:
-        project = default_project(project, project_name, resolved_profile)
-    except click.UsageError as exc:
-        return _bad_param("Default Project Belongs To Another Profile", exc.message)
-
-    log.info(
-        "mcp.tool.generate_image",
-        prompt=prompt[:80],
-        model=model,
-        aspect=aspect,
-        count=count,
-        profile=resolved_profile,
-    )
-
-    payload: dict[str, Any] = {
-        "prompt": prompt,
-        "model": model,
-        "aspect": aspect,
-        "count": count,
-        "browser_visibility": browser_visibility,
-    }
-    if instructions:
-        payload["instructions"] = list(instructions)
-    if ui_mode is not None:
-        payload["ui_mode"] = ui_mode
-    if thinking_level is not None:
-        payload["thinking_level"] = thinking_level
-    if project is not None:
-        payload["project_id"] = project
-    if project_name is not None:
-        payload["project_name"] = project_name
-    if output is not None:
-        payload["output_file"] = output
-    # Omitted rather than written empty when unused: `codec.build_image_request`
-    # already reads both keys, so an empty list is a real (and wrong) instruction.
-    if reference_entities:
-        payload["reference_entities"] = list(reference_entities)
-    if reference_entity_names:
-        payload["reference_entity_names"] = list(reference_entity_names)
-
-    task_type = "t2i"
-    if reference_images:
-        ref_data, err = _resolve_image_references(reference_images)
-        if err is not None:
-            return err
-        assert ref_data is not None
-        payload["refs"] = ref_data["refs"]
-        payload["ref_paths"] = ref_data["ref_paths"]
-        task_type = "i2i"
-
-    if tool_specs:
-        payload["tool_specs"] = list(tool_specs)
-
-    result = await _run_generation_task(
-        profile=resolved_profile,
-        task_type=task_type,
-        payload=payload,
-        wait=wait,
-    )
-
-    # Annotate the result with the original request parameters for context.
-    result["params"] = {
-        "prompt": prompt,
-        "model": model,
-        "aspect": aspect,
-        "count": count,
-        "reference_images": reference_images,
-        "tools": tools or [],
-        "tool_specs": list(tool_specs),
-        "profile": resolved_profile,
-        "requested_profile": profile,
-        "project": project,
-    }
-    return result
 
 
 @server.tool(
@@ -1608,7 +1367,7 @@ async def gflow_list_tools() -> dict[str, Any]:
     name="gflow_list_models",
     description=(
         "List the image and video models the generate tools accept: name, Flow's menu label "
-        "(image), aliases, reference cap, max duration, retires_on (video; ISO date or null), "
+        "(image), aliases, reference cap, max duration, retires_on (ISO date or null), "
         "retires_on_source/retires_on_observed_at and catalog provenance (live vs static, "
         "observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog "
         "(or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; "
@@ -2016,13 +1775,11 @@ async def _run_upscale_tool(
     browser_visibility: str | None = None,
     scale_from_client: bool = False,
 ) -> dict[str, Any]:
-    """Shared tail of the upscale tools: validate ids, resolve the project, run, report.
-
-    ``scale_from_client`` reports the scale the client exported (a default video upscale,
-    #1344) instead of ``scale_label``, the one planned.
-    """
+    """Validate, resolve, run and report; ``scale_from_client`` reports exported scale (#1344)."""
     if not is_media_uuid(media_id):
         return _bad_param("Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID")
+
+    refuse_provider_media([media_id], route=f"mcp.upscale_{kind}")
 
     if (proj_err := _validate_project(project)) is not None:
         return proj_err
@@ -2466,6 +2223,8 @@ async def gflow_instructions_add(
         Dict with 'status', 'project_id', and the created 'card'.
     """
 
+    await asyncio.to_thread(refuse_provider_refs, refs)
+
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         brief = await client.get_agent_info(project)
         image_ids, char_ids = await classify_refs(client, project, tuple(refs or ()))
@@ -2476,8 +2235,7 @@ async def gflow_instructions_add(
             character_ids=tuple(char_ids),
             title=title,
         )
-        # Send the FULL card set (existing + new): patch_agent_info REPLACES the
-        # brief's cards, and existing cards keep their ids via read-modify-write.
+        # patch_agent_info REPLACES the cards: send all; existing ones keep their ids.
         await client.patch_agent_info(project, enabled=True, cards=(*brief.cards, card))
         return _ok_payload(project, card=card.as_card())
 
@@ -2636,6 +2394,8 @@ async def gflow_instructions_apply(
         Dict with 'status', 'project_id', and the applied 'cards'.
     """
 
+    await asyncio.to_thread(refuse_provider_refs, *(card.get("ref") for card in cards))
+
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
         built: list[AgentInstruction] = []
@@ -2666,7 +2426,6 @@ async def gflow_instructions_apply(
 
 # Re-export Path so tests that import it directly still work
 __all__ = [
-    "gflow_generate_image",
     "gflow_generate_video",
     "gflow_list_tools",
     "gflow_list_models",

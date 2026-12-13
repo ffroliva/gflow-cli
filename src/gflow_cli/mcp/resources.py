@@ -73,7 +73,7 @@ styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
-(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+(the date Flow retires a model, or null) and `provenance` (`live` from Flow's
 `HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
@@ -96,7 +96,8 @@ Generate images using Google Flow's image models.
 - **Models:** nano2 (Nano Banana 2.1, fastest; `nano2.1` also accepted), nano2-lite
   (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4
   (Imagen 4, no longer in Flow's menu)
-- **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4
+- **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4, plus Flow's 9 aspect-dropdown ratios
+  (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed on `flow.google.com`)
 - **Count:** 1-4 images per call
 
 ### gflow_decompose_image_layers
@@ -122,8 +123,9 @@ Continue an existing video (local video file or Flow clip UUID) by one segment o
 
 ### gflow_edit_video
 Edit a local video file or existing Flow clip media UUID using a text prompt on
-`flow.google.com` (Omni models only, single-clip output). Up to 5 `reference_images` with a
-local file; with a media UUID they are refused (exit 11, not ported yet).
+`flow.google.com` (Omni models only). For a local file, accepts 0-5 `reference_images`
+and `count` (1-4 variants in one submit); with an existing media UUID, `reference_images`
+(exit 11) and `count > 1` (exit 36) are refused pre-submit.
 
 ### gflow_movie_run
 Run a multi-scene movie manifest (`gflow://docs/movie`): one billed generation per scene.
@@ -148,7 +150,7 @@ styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
-(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+(the date Flow retires a model, or null) and `provenance` (`live` from Flow's
 `HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
@@ -368,12 +370,14 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "errors",
         "external-storage",
         "film-image-recipe",
+        "image-to-video",
         "instructions",
         "mcp",
         "media-library",
         "movie",
         "overview",
         "prompt-expansion",
+        "quickstart-zh",
         "security",
         "sponsors",
         "telemetry",

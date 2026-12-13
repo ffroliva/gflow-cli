@@ -143,11 +143,12 @@ def test_unported_image_forms_are_named_and_refused_pre_submit() -> None:
 
 
 def test_every_image_aspect_flow_renders_is_offered() -> None:
-    """All five of gflow's image aspects are served on flow.google.com.
+    """All 14 of gflow's image aspects are allowed through `_unported_image_form` (#1967).
 
-    The 2026-09-08 enumeration found four radios and 3:4 was refused (exit 36). The
-    2026-09-17 re-enumeration (scripts/dev/spike_migrated_aspect_radios.py) found five:
-    ``crop_16_9, crop_landscape, crop_square, crop_portrait, crop_9_16``.
+    The 5 legacy radios (`crop_16_9`, `crop_landscape`, `crop_square`, `crop_portrait`,
+    `crop_9_16`) remain pinned in `IMAGE_ASPECT_LIGATURE_MEASURED`; the 9 additional ratios
+    are bound via Flow's aspect dropdown (and refused pre-submit with exit 11 if the account
+    only renders the 5-radio pane).
     """
     from gflow_cli.api.transports.migrated_composer import (
         IMAGE_ASPECT_LIGATURE,
@@ -155,7 +156,15 @@ def test_every_image_aspect_flow_renders_is_offered() -> None:
         _unported_image_form,
     )
 
-    assert set(Aspect) == IMAGE_ASPECT_LIGATURE_MEASURED
+    assert IMAGE_ASPECT_LIGATURE_MEASURED == frozenset(
+        {
+            Aspect.LANDSCAPE,
+            Aspect.PORTRAIT,
+            Aspect.SQUARE,
+            Aspect.LANDSCAPE_FOUR_THREE,
+            Aspect.PORTRAIT_THREE_FOUR,
+        }
+    )
     assert IMAGE_ASPECT_LIGATURE[Aspect.PORTRAIT_THREE_FOUR] == "crop_portrait"
     for aspect in Aspect:
         assert _unported_image_form(_request(aspect=aspect)) is None, aspect
@@ -271,6 +280,7 @@ async def test_client_skips_legacy_mint_when_the_page_owns_image_submission(
 ) -> None:
     transport = _PageOwnedImageTransport()
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport  # type: ignore[assignment]
     client.visibility = BrowserVisibility.HEADED
     mint = AsyncMock(side_effect=AssertionError("legacy mint must not run"))
@@ -293,6 +303,7 @@ async def test_client_keeps_legacy_mint_for_other_image_transports(
 ) -> None:
     transport = _HttpImageTransport()
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport  # type: ignore[assignment]
     client.visibility = BrowserVisibility.HEADED
     mint = AsyncMock(return_value="minted")
@@ -325,6 +336,7 @@ async def test_client_never_resubmits_a_page_owned_image_run(
             raise PlaywrightError("No data found for resource with given identifier")
 
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = _LostBody()  # type: ignore[assignment]
     monkeypatch.setattr(client, "_mint_recaptcha_token", AsyncMock())
 
@@ -361,6 +373,7 @@ async def test_client_sends_an_http_image_submit_once_and_asks_to_reconcile(
             raise exc
 
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = _Failing()  # type: ignore[assignment]
     monkeypatch.setattr(client, "_mint_recaptcha_token", AsyncMock(return_value="minted"))
 

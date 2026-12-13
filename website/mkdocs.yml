@@ -1,7 +1,7 @@
-site_name: gflow-cli
+site_name: gflow (gflow-cli)
 site_description: >-
-  MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and
-  Nano Banana images from Claude, Cursor, Codex or the terminal.
+  gflow (gflow-cli) — MCP server and CLI for Google Flow: generate Veo 3.1 and
+  Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal.
 site_url: https://ffroliva.github.io/gflow-cli/docs/
 repo_url: https://github.com/ffroliva/gflow-cli
 repo_name: ffroliva/gflow-cli
@@ -12,6 +12,8 @@ site_dir: site
 
 theme:
   name: material
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
   language: en
   # System fonts only — no Google Fonts fetch (matches the site identity, works offline).
   font: false
@@ -42,6 +44,10 @@ theme:
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/brand.css
+
+extra_javascript:
+  - javascripts/brand.js
 
 markdown_extensions:
   - admonition
@@ -51,7 +57,11 @@ markdown_extensions:
       permalink: true
   - pymdownx.highlight:
       anchor_linenums: true
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.inlinehilite
   - pymdownx.tabbed:
       alternate_style: true
@@ -65,13 +75,15 @@ nav:
   - Getting started:
       - Introduction: index.md
       - Onboarding: onboarding.md
-      - Installation: installation.md
+      - 中文快速上手: QUICKSTART_ZH.md
+      - Install the Google Flow CLI: installation.md
       - Authentication: AUTHENTICATION.md
       - Account safety: ACCOUNT_SAFETY.md
       - Browser modes: BROWSER_MODES.md
   - User Guide: USER_GUIDE.md
-  - Command Reference: USAGE.md
+  - Google Flow CLI commands: USAGE.md
   - Features:
+      - Google Flow image to video: IMAGE_TO_VIDEO.md
       - Characters: CHARACTER.md
       - Movie Generation: MOVIE.md
       - Film image recipe: FILM_IMAGE_RECIPE.md
@@ -82,7 +94,7 @@ nav:
   - Agent-driven (MCP):
       - Let your assistant drive it: agents.md
       - Agent Overview: OVERVIEW.md
-      - MCP Server: MCP.md
+      - Google Flow MCP server: MCP.md
       - Error envelope: ERRORS.md
       - Capabilities: CAPABILITIES.md
   - Reference & Internals:

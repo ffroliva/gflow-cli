@@ -42,10 +42,10 @@ from playwright.async_api import (
     Page,
 )
 from playwright.async_api import (
-    TimeoutError as PlaywrightTimeoutError,
+    TimeoutError as PlaywrightTimeoutError,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
 
-from gflow_cli.api._engine import retryable_engine_errors
+from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
 from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import (
     CreditsInfo,
@@ -55,7 +55,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.submit_policy import mark_possibly_billed
+from gflow_cli.api.submit_policy import mark_possibly_billed, overruled_by_stray_submit
 from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
@@ -330,6 +330,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
 )
+from gflow_cli.api.transports._mc_page_guards import goto_migrated
 from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import (
@@ -341,11 +342,15 @@ from gflow_cli.api.video import (
     VideoStatus,
 )
 from gflow_cli.errors import (
+    AuthExpiredError,
     BrowserSessionClosedError,
     ConfigurationError,
+    FlowAccessUnavailableError,
+    FlowAccountChooserError,
     FlowAppError,
     FlowHostMigratedError,
     GFlowError,
+    NetworkError,
     ReferenceNotFoundError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
@@ -471,6 +476,7 @@ async def _submit_video_with_evidence(
     expect_end_media_id: str | None,
     reference_ids: tuple[str, ...],
     entity_ids: tuple[str, ...],
+    before_click: Callable[[], None] | None = None,
 ) -> GenerationRecord:
     started_ids: list[str] = []
 
@@ -502,6 +508,7 @@ async def _submit_video_with_evidence(
             adopt_prompt=(
                 request.prompt if request.mode is Mode.T2V and request.count == 1 else None
             ),
+            before_click=before_click,
         )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
@@ -613,19 +620,22 @@ async def run_video(
                     ),
                 )
         quoted_credits = await _refresh_credit_quote(page, request.max_credits, quoted_credits)
-    record = await _submit_video_with_evidence(
-        composer,
-        page,
-        request,
-        poll_timeout_s=poll_timeout_s,
-        project_id=pid,
-        on_started=on_started,
-        quoted_credits=quoted_credits,
-        expect_media_id=media_id,
-        expect_end_media_id=end_media_id,
-        reference_ids=reference_ids,
-        entity_ids=entity_ids,
-    )
+    # Listening again up to the click: a late stray can leave while the gates are proven.
+    with watch, overruled_by_stray_submit(watch.seen):
+        record = await _submit_video_with_evidence(
+            composer,
+            page,
+            request,
+            poll_timeout_s=poll_timeout_s,
+            project_id=pid,
+            on_started=on_started,
+            quoted_credits=quoted_credits,
+            expect_media_id=media_id,
+            expect_end_media_id=end_media_id,
+            reference_ids=reference_ids,
+            entity_ids=entity_ids,
+            before_click=watch.close,
+        )
     return await finish_video_result(
         composer,
         page,
@@ -703,8 +713,10 @@ async def run_images(
         )
 
     # $0 and before the page only when NEITHER composer takes it: the agent-only one has
-    # its own limits (#799) — its Agent-settings pane offers 3:4, the classic pane does not.
-    needs_classic = agent.unported_image(request) is not None
+    # its own limits (#799) and only exposes the 5 legacy image aspect radios (#1967).
+    needs_classic = (
+        agent.unported_image(request) is not None or request.aspect not in IMAGE_ASPECT_LIGATURE
+    )
     if unported is not None and needs_classic:
         raise refuse()
     pid = project_id or extract_project_id(page.url)
@@ -758,16 +770,19 @@ async def run_images(
         )
     # The submit guard holds the body to EXACTLY these references: a lost character, or
     # any reference that is not on this list, aborts the run before Flow generates it.
-    return await composer.submit_images_and_observe(
-        page,
-        request,
-        reference_ids=reference_ids,
-        entity_ids=tuple(e for e in entity_ids if e),
-    )
+    with watch, overruled_by_stray_submit(watch.seen):
+        return await composer.submit_images_and_observe(
+            page,
+            request,
+            reference_ids=reference_ids,
+            entity_ids=tuple(e for e in entity_ids if e),
+            before_click=watch.close,
+        )
 
 
 #: How long a timed-out Create click waits for a late ``jHPbke`` before calling it unsent.
 CREATE_LATE_REQUEST_GRACE_S = 1.0
+_CREATE_PROJECT_AT = "migrated.create_project"
 _CREATE_RECOVERY_HINT = (
     "Create was attempted, so Flow may have made this project. Open https://flow.google.com/ "
     "and look for the newest project (it may still carry Flow's default name) before "
@@ -786,7 +801,7 @@ async def _click_create_once(page: Page, button: Locator) -> None:
     with SubmitWatch(page, frozenset({CREATE_PROJECT_RPC})) as sent:
         try:
             await button.click(timeout=15_000)
-        except PlaywrightTimeoutError as e:
+        except engine_timeout_errors() as e:
             if not sent.seen():
                 # The page's handler can send the create just after Playwright gave up.
                 await asyncio.sleep(CREATE_LATE_REQUEST_GRACE_S)
@@ -797,6 +812,8 @@ async def _click_create_once(page: Page, button: Locator) -> None:
                 covered = f"; it is covered by {state['occluder']}" if state.get("occluder") else ""
             except Exception:  # noqa: BLE001 - a diagnostic never replaces the failure
                 covered = ""
+            if sent.seen():
+                return  # Create dispatched during the postmortem diagnostic.
             raise UiSelectorDriftError(
                 detail=redact_sensitive_text(
                     f"migrated host: the new-project button ({NEW_PROJECT_BUTTON}) was "
@@ -843,29 +860,17 @@ async def _recover_created_project(
 
 
 async def _open_projects_page(page: Page) -> None:
-    """Load the projects page; a load that times out is a typed, retryable timeout (#1892).
+    """Load the projects page; navigation failures are typed and retryable (#1892, #1928).
 
     Only the navigation: the new-project anchor wait reports its own miss. A known landing
     (sign-in, no Flow access) is named first, so it never reads as a slow page to retry."""
-    try:
-        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
-    except retryable_engine_errors() as exc:
-        # By name: playwright's and patchright's TimeoutError are distinct classes.
-        if _is_target_closed(exc) or type(exc).__name__ != "TimeoutError":
-            raise
-        await raise_if_known_landing(
-            page, requested=MIGRATED_ROOT_URL, at="migrated.create_project"
-        )
-        raise TransportTimeoutError(
-            detail=(
-                f"flow.google.com's projects page did not load in time "
-                f"({safe_page_url(page.url)}); Create was not clicked, so no project was created."
-            ),
-            route="migrated.create_project",
-            remediation_hint="Re-run the command; nothing was created or charged.",
-            charged="no",
-            retryable=True,
-        ) from exc
+    await goto_migrated(
+        page,
+        MIGRATED_ROOT_URL,
+        at=_CREATE_PROJECT_AT,
+        page_label="flow.google.com's projects page",
+        no_write_note="Create was not clicked, so no project was created.",
+    )
 
 
 async def create_project(
@@ -886,7 +891,7 @@ async def create_project(
             NEW_PROJECT_BUTTON,
             named="new-project button",
             requested=MIGRATED_ROOT_URL,
-            at="migrated.create_project",
+            at=_CREATE_PROJECT_AT,
             timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
         )
     except retryable_engine_errors() as exc:
@@ -898,7 +903,19 @@ async def create_project(
                 charged="no",
                 retryable=True,
             ) from exc
-        raise
+        if type(exc).__name__ == "TimeoutError":
+            raise
+        await raise_if_known_landing(page, requested=MIGRATED_ROOT_URL, at=_CREATE_PROJECT_AT)
+        raise NetworkError(
+            detail=(
+                f"Browser error before Flow's Create was clicked "
+                f"({type(exc).__name__}); no project was created."
+            ),
+            route=_CREATE_PROJECT_AT,
+            remediation_hint="Re-run the command; nothing was created or charged.",
+            charged="no",
+            retryable=True,
+        ) from exc
     before = str(page.url)
     deadline = time.monotonic() + timeout_s
     try:
@@ -932,28 +949,72 @@ async def create_project(
     names = _as_list_any(reply[1]) if len(reply) > 1 else []
     created: object = names[0] if names else None
     if title and created != title:
+        landing_errors = (
+            FlowAccessUnavailableError,
+            FlowAccountChooserError,
+            ConfigurationError,
+            AuthExpiredError,
+            FlowAppError,
+        )
         try:
             created = await rename_project(
                 page, project_id, title, timeout_s=timeout_s, allow_saved_title=True
             )
-        except retryable_engine_errors() as exc:
+        except (
+            TransportTimeoutError,
+            BrowserSessionClosedError,
+            NetworkError,
+            UiSelectorDriftError,
+            *landing_errors,
+            *retryable_engine_errors(),
+        ) as exc:
             # The project exists: a retry would create a second one, so always reconcile.
-            closed = _is_target_closed(exc)
-            raise RpcResponseUnavailableError(
-                detail=(
-                    "Flow created the project before the browser closed during rename."
-                    if closed
-                    else "Flow created the project, then the browser failed during rename "
-                    f"({type(exc).__name__})."
-                ),
-                route=f"batchexecute:{RENAME_PROJECT_RPC}",
-                remediation_hint=f"Reuse the existing project with --project {project_id}.",
-                charged="no",
-            ) from exc
+            raise _post_create_rename_reconcile(project_id, exc) from exc
     return ProjectInfo(
         project_id=project_id,
         title=str(created or ""),
         title_unconfirmed=bool(title and created != title),
+    )
+
+
+def _post_create_rename_reconcile(
+    project_id: str, exc: BaseException
+) -> RpcResponseUnavailableError:
+    """Wrap a post-Create rename interruption so the confirmed *project_id* is preserved (#1928)."""
+    reuse_hint = f"Reuse the existing project with --project {project_id}."
+    closed = isinstance(exc, BrowserSessionClosedError) or _is_target_closed(exc)
+    if closed:
+        detail = "Flow created the project before the browser closed during rename."
+        hint = reuse_hint
+    elif isinstance(
+        exc,
+        (
+            UiSelectorDriftError,
+            FlowAccessUnavailableError,
+            FlowAccountChooserError,
+            ConfigurationError,
+            AuthExpiredError,
+            FlowAppError,
+        ),
+    ):
+        what = "selector drift" if isinstance(exc, UiSelectorDriftError) else "a landing page"
+        detail = (
+            f"Flow created project {project_id}, then hit {what} during rename "
+            f"({type(exc).__name__}: {exc.detail})."
+        )
+        extra_hint = getattr(exc, "remediation_hint", "")
+        hint = f"{reuse_hint} {extra_hint}".strip() if extra_hint else reuse_hint
+    else:
+        detail = (
+            "Flow created the project, then the browser failed during rename "
+            f"({type(exc).__name__})."
+        )
+        hint = reuse_hint
+    return RpcResponseUnavailableError(
+        detail=detail,
+        route=f"batchexecute:{RENAME_PROJECT_RPC}",
+        remediation_hint=hint,
+        charged="no",
     )
 
 
@@ -1086,7 +1147,7 @@ async def _type_title(page: Page, field: Any, title: str, project_id: str) -> No
             route=f"batchexecute:{RENAME_PROJECT_RPC}",
             charged="no",
         )
-    except PlaywrightTimeoutError as e:
+    except engine_timeout_errors() as e:
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
@@ -1114,7 +1175,13 @@ async def rename_project(
     the readback does not confirm, is a wire-format error."""
     target = MIGRATED_PROJECT_URL.format(project_id=project_id)
     if not is_at(getattr(page, "url", ""), target):
-        await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
+        await goto_migrated(
+            page,
+            target,
+            at="migrated.rename_project",
+            page_label=f"flow.google.com's project page ({project_id})",
+            no_write_note="No rename request was sent.",
+        )
     await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     field = await _wait_anchor(
         page,
@@ -1204,12 +1271,13 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                     "If it reports no Google session, sign in: `gflow auth login "
                     "--browser chrome --profile <name>`. If it reports you are signed in, "
                     "Google may want the account to confirm its identity, which `gflow auth "
-                    "login` cannot clear: open Chrome by hand on the profile directory "
-                    '(chrome --user-data-dir="<profile dir>" --password-store=basic '
-                    "https://flow.google.com/ on Linux, adding --use-mock-keychain on macOS "
-                    "so Chrome reads gflow's saved sign-in, #222, #1787; Chrome ignores both "
-                    "on Windows), click through, finish Google's \"Confirm it's you\", wait "
-                    "for the app, close Chrome and re-run. See KNOWN_ISSUES."
+                    "login` cannot clear: run `gflow auth open --profile <name>` (or open "
+                    'Chrome by hand: `chrome --user-data-dir="<profile dir>" '
+                    "--password-store=basic https://flow.google.com/` on Linux, adding "
+                    "`--use-mock-keychain` on macOS so Chrome reads gflow's saved sign-in, "
+                    "#222, #1787; Chrome ignores both on Windows), click "
+                    "through, finish Google's \"Confirm it's you\", wait for the app, close "
+                    "Chrome and re-run. See KNOWN_ISSUES."
                 ),
                 retryable=False,
                 charged="no",  # a balance read spends nothing

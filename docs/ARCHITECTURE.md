@@ -205,7 +205,7 @@ src/gflow_cli/
 
 **Value objects** (frozen dataclasses)
 
-- `AspectRatio` (`9:16` | `16:9` | `1:1` | `4:3` | `3:4`) — validated at construction.
+- `AspectRatio` (`9:16` | `16:9` | `1:1` | `4:3` | `3:4` | `8:1` | `4:1` | `21:9` | `3:2` | `5:4` | `1:8` | `1:4` | `2:3` | `4:5`) — validated at construction.
 - `Prompt`, `MotionPrompt` — non-empty, length-bounded strings.
 - `OutputCount` — integer 1–4.
 - `JobId`, `AssetId`, `ProjectId` — `NewType` over `str` (UUID4 format).
@@ -454,7 +454,7 @@ The dependency direction is inviolate. Everything else is preference, not religi
 aisandbox-pa.googleapis.com  (Google's private Flow API)
 ```
 
-The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Google's separately billed Gemini / Vertex AI generation APIs are out of scope ([ROADMAP](../ROADMAP.md#out-of-scope)).
+The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Image generation can also go through Google's separately billed Gemini API (`--provider gemini`): `services/api_image_generation.py` calls the `ImageProvider` port in `services/image_ports.py`, implemented by `services/image_generators/gemini.py`, without a Flow client, browser or profile lease. Flow generation does not go through that port. Vertex AI is out of scope ([ROADMAP](../ROADMAP.md#out-of-scope)).
 
 ## Auth strategy
 

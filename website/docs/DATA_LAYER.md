@@ -426,6 +426,8 @@ gflow data errors prune --older-than 90d
   deletion is always a deliberate age choice; on `export` it is optional
   (default: all failures).
 - `--profile NAME` scopes either command to one profile.
+- `prune` keeps a failed Gemini API operation that saved an image (also in `--dry-run`), so the
+  image keeps its prompt.
 - `export` writes JSONL to `--out-file FILE`, or to stdout when omitted —
   reusing the same serialization as `data list errors --json`.
 - Deletion errors map to **exit 16** (`DataStoreError`), consistent with the
@@ -536,7 +538,7 @@ All schema changes are SQL files under [`src/gflow_cli/data/migrations/`](https:
 1. On `DataStore.open()`, the runner scans the migrations package via `importlib.resources` (so it works in installed wheels, not just editable installs).
 2. Each file is SHA-256-checksummed (with normalized line endings — CRLF → LF, trailing whitespace trimmed) so contributor newline differences don't trigger drift.
 3. The `schema_migrations` table records `version`, `filename`, `checksum`, `applied_at`.
-4. Pending migrations are applied in a single `BEGIN IMMEDIATE` transaction each.
+4. Pending migrations are applied in a single `BEGIN IMMEDIATE` transaction each. The applied versions are read again inside that transaction, so a process that waited for the write lock skips a migration another process has just applied.
 5. The highest applied version is mirrored into `PRAGMA user_version` as a convenience — `schema_migrations` remains the source of truth.
 
 **Safety guarantees:**

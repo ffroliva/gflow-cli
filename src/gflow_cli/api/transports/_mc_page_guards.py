@@ -241,3 +241,72 @@ async def insert_prompt_text(
         )
         return
     raise _drift(selector, state, after)
+
+
+MIGRATED_NAV_TIMEOUT_MS = 45_000
+
+
+async def goto_migrated(
+    page: Page,
+    target: str,
+    *,
+    at: str,
+    page_label: str,
+    no_write_note: str,
+) -> None:
+    """Navigate *page* to *target* with typed timeout, landing, and network errors (#1928)."""
+    from gflow_cli.api._engine import retryable_engine_errors  # noqa: PLC0415 - import cycle
+    from gflow_cli.api._flow_session import (  # noqa: PLC0415 - import cycle
+        _is_target_closed,  # pyright: ignore[reportPrivateUsage]
+    )
+    from gflow_cli.api.transports._common import (  # noqa: PLC0415 - import cycle
+        raise_if_known_landing,
+        safe_page_url,
+    )
+    from gflow_cli.errors import (  # noqa: PLC0415
+        BrowserSessionClosedError,
+        GFlowError,
+        NetworkError,
+        TransportTimeoutError,
+    )
+
+    before = getattr(page, "url", "")
+    try:
+        try:
+            await page.goto(target, wait_until="domcontentloaded", timeout=MIGRATED_NAV_TIMEOUT_MS)
+        except retryable_engine_errors() as exc:
+            if _is_target_closed(exc):
+                raise BrowserSessionClosedError(
+                    f"The browser closed while loading {page_label}; {no_write_note}",
+                    remediation_hint="Re-run the command; nothing was created or charged.",
+                    charged="no",
+                    retryable=True,
+                ) from exc
+            # A pooled page may already sit on a landing page: only a URL this navigation
+            # reached says anything about this request.
+            if getattr(page, "url", "") != before:
+                await raise_if_known_landing(page, requested=target, at=at)
+            if type(exc).__name__ == "TimeoutError":
+                raise TransportTimeoutError(
+                    detail=(
+                        f"{page_label} did not load in time "
+                        f"({safe_page_url(page.url)}); {no_write_note}"
+                    ),
+                    route=at,
+                    remediation_hint="Re-run the command; nothing was created or charged.",
+                    charged="no",
+                    retryable=True,
+                ) from exc
+            raise NetworkError(
+                detail=(
+                    f"Browser navigation to {page_label} failed "
+                    f"({type(exc).__name__}); {no_write_note}"
+                ),
+                route=at,
+                remediation_hint="Check connectivity and re-run; nothing was created or charged.",
+                charged="no",
+                retryable=True,
+            ) from exc
+    except GFlowError as typed:
+        typed.pre_submit_navigation = True
+        raise

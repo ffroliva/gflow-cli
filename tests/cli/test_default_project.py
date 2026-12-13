@@ -143,6 +143,7 @@ def test_run_config_project_beats_pin_and_pin_beats_creation(pin: str, tmp_path:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool", ["gflow_generate_image", "gflow_generate_video"])
 async def test_mcp_queues_the_pinned_project(pin: str, tool: str) -> None:
+    from gflow_cli.mcp import image_tools
     from gflow_cli.mcp import tools as tools_mod
 
     captured: dict[str, Any] = {}
@@ -156,14 +157,19 @@ async def test_mcp_queues_the_pinned_project(pin: str, tool: str) -> None:
         patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
         patch.object(tools_mod, "_run_generation_task", _fake_run),
     ):
-        await getattr(tools_mod, tool)(prompt="a cat")
+        await getattr((image_tools if tool == "gflow_generate_image" else tools_mod), tool)(
+            prompt="a cat"
+        )
         assert captured["payload"]["project_id"] == pin
-        await getattr(tools_mod, tool)(prompt="a cat", project_name="fresh")
+        await getattr((image_tools if tool == "gflow_generate_image" else tools_mod), tool)(
+            prompt="a cat", project_name="fresh"
+        )
         assert "project_id" not in captured["payload"]
 
 
 @pytest.mark.asyncio
 async def test_mcp_refuses_a_pin_from_another_profile(pin: str) -> None:
+    from gflow_cli.mcp import image_tools
     from gflow_cli.mcp import tools as tools_mod
 
     async def _never(**kw: Any) -> dict[str, Any]:
@@ -175,7 +181,7 @@ async def test_mcp_refuses_a_pin_from_another_profile(pin: str) -> None:
         patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
         patch.object(tools_mod, "_run_generation_task", _never),
     ):
-        result = await tools_mod.gflow_generate_image(prompt="a cat")
+        result = await image_tools.gflow_generate_image(prompt="a cat")
     assert result["status"] == "error"
     assert "other-acct" in str(result["error"])
 

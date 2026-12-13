@@ -51,8 +51,8 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api.credit_cap import parse_credit_quote
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.image import Aspect as ImageAspect
-from gflow_cli.api.image import ThinkingLevel
+from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
+from gflow_cli.api.transports._common import unsupported_image_aspect_error
 from gflow_cli.api.transports._mc_common import (
     AGENT_PANEL,
     AGENT_PANEL_OPEN,
@@ -251,13 +251,6 @@ FINISHED_VIDEO_TILE = "flow-video-tile:not(:has(flow-pending-tile))"
 #: `/asb/` clips redirect to Google's video CDN (measured: `*.googlevideo.com`).
 _VIDEO_REDIRECT_HOST = "googlevideo.com"
 
-_IMAGE_ASPECT_LABEL = {
-    ImageAspect.PORTRAIT: "9:16",
-    ImageAspect.LANDSCAPE: "16:9",
-    ImageAspect.SQUARE: "1:1",
-    ImageAspect.LANDSCAPE_FOUR_THREE: "4:3",
-    ImageAspect.PORTRAIT_THREE_FOUR: "3:4",
-}
 _VIDEO_ASPECT_LABEL = {Aspect.PORTRAIT: "9:16", Aspect.LANDSCAPE: "16:9"}
 
 
@@ -1861,11 +1854,14 @@ async def run_agent_images(
     unported = unported_image(request)
     if unported is not None:
         raise refuse_unported(unported)
+    aspect_ligature = IMAGE_ASPECT_LIGATURE.get(request.aspect)
+    if aspect_ligature is None:
+        raise unsupported_image_aspect_error(request.aspect, surface="the agent-only composer")
     composer = AgentOnlyComposer()
     snapshot = await composer.apply_defaults(
         page,
         section="image",
-        aspect_ligature=IMAGE_ASPECT_LIGATURE[request.aspect],
+        aspect_ligature=aspect_ligature,
         count=request.count,
         model=IMAGE_MODEL_MENU_MATCHERS[request.model],
         confirm=_confirm_setting(),
@@ -1874,9 +1870,7 @@ async def run_agent_images(
     try:
         media = await composer.generate(
             page,
-            compose_image_directive(
-                request.prompt, request.count, _IMAGE_ASPECT_LABEL[request.aspect]
-            ),
+            compose_image_directive(request.prompt, request.count, ASPECT_TO_CLI[request.aspect]),
             kind="image",
             count=request.count,
             budget_s=IMAGE_BUDGET_S,

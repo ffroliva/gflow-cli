@@ -63,7 +63,10 @@ def test_direct_can_serve_plain_t2i() -> None:
 
 @pytest.mark.parametrize("aspect", list(Aspect))
 def test_direct_can_serve_every_measured_aspect(aspect: Aspect) -> None:
-    assert direct_can_serve(GenerateImageRequest(prompt="x", aspect=aspect)) is True
+    from gflow_cli.api.transports.frame_builder import _ASPECT_WIRE  # pyright: ignore[reportPrivateUsage]
+
+    expected = aspect in _ASPECT_WIRE
+    assert direct_can_serve(GenerateImageRequest(prompt="x", aspect=aspect)) is expected
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 4])

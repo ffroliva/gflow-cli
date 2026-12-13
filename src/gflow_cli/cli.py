@@ -301,6 +301,21 @@ def _maybe_rename_first_profile(
     return profiles
 
 
+def _login_profile_name(profile: str | None) -> str:
+    """The profile `auth login` writes to; exits on the name Gemini history is kept under."""
+    from gflow_cli.errors import ConfigurationError, exit_code_for
+    from gflow_cli.services.image_ports import is_reserved_profile_dir
+
+    name = profile or _resolve_or_prompt(default_for_first_run="default")
+    if is_reserved_profile_dir(get_settings().profile_subdir(name)):
+        error = ConfigurationError(
+            detail=f"'{name}' is reserved for Gemini API history. Choose another profile name."
+        )
+        console.print(f"[red]{escape(str(error))}[/red]")
+        sys.exit(exit_code_for(error))
+    return name
+
+
 @spends_credits(False)
 @auth.command("login")
 @click.option(
@@ -325,7 +340,7 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
 
-    name = profile or _resolve_or_prompt(default_for_first_run="default")
+    name = _login_profile_name(profile)
     # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
 
@@ -397,6 +412,62 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     if len(profiles) == 1:
         profile_store.set_default_profile(profiles[0].name)
         console.print(f"[dim]Set [bold]{profiles[0].name}[/bold] as default profile.[/dim]")
+
+
+@spends_credits(False)
+@auth.command("open")
+@click.option(
+    "--profile",
+    default=None,
+    help="Profile name. Defaults to the resolved default profile.",
+)
+@click.option(
+    "--browser",
+    default="auto",
+    type=click.Choice(["auto", "chrome", "internal"], case_sensitive=False),
+    help="Browser strategy ('auto' matches the profile's saved strategy).",
+)
+@click.option(
+    "--url",
+    default=None,
+    help=(
+        "Initial https:// URL to open (defaults to Flow's labs URL, "
+        "which redirects to flow.google.com)."
+    ),
+)
+def auth_open(profile: str | None, browser: str, url: str | None) -> None:
+    """Open an existing profile's browser for manual steps without auto-closing."""
+    from gflow_cli.errors import GFlowError, exit_code_for
+
+    name = profile or _resolve_or_exit()
+    try:
+        result = asyncio.run(auth_mod.open_browser(name, browser=browser.lower(), url=url))
+    except KeyboardInterrupt:
+        console.print("\n[dim]Interrupted; profile lock released.[/dim]")
+        sys.exit(130)
+    except GFlowError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        if e.remediation_hint:
+            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        sys.exit(exit_code_for(e))
+    except Exception as e:
+        from gflow_cli.data.redaction import scrub_secrets
+
+        console.print(
+            f"[red]Unexpected error opening browser: {escape(scrub_secrets(str(e)))}[/red]"
+        )
+        sys.exit(1)
+    if result.clean_teardown:
+        console.print(
+            f"[green]Browser closed.[/green] Profile released: {escape(str(result.profile_dir))}"
+        )
+    else:
+        console.print(
+            "[yellow]Browser teardown did not finish cleanly.[/yellow] "
+            "Profile lock released, but a browser process may still hold "
+            f"{escape(str(result.profile_dir))} — close any remaining Chrome window "
+            "using this profile before running gflow again."
+        )
 
 
 @spends_credits(False)

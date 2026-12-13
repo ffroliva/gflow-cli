@@ -64,8 +64,9 @@ class CreditsInfo:
     def from_nzlxg(cls, payload: object) -> CreditsInfo:
         """Parse ``nzlxg``'s reply without coercing a malformed balance to zero.
 
-        ``[0]`` is the balance the account menu shows: it matched in 5/5 reads, one of
-        them after a 10-credit spend (docs/superpowers/spikes/2026-10-22-credits-balance-
+        ``[0]`` is the total the account menu lists (the sum when it shows more than one
+        balance). It matched in 5/5 reads, one of them after a 10-credit spend (
+        docs/superpowers/spikes/2026-10-22-credits-balance-
         on-nzlxg.md). ``[5]`` moved with it and is not read.
 
         At a zero balance JSPB omits both default-zero fields: ``[0]`` and ``[5]`` arrive as
@@ -251,7 +252,9 @@ class GeneratedImage:
 
     @property
     def route(self) -> str:
-        """``"direct"`` when the image came over direct HTTP, else ``"ui"``."""
+        """``"api"`` from an API provider, ``"direct"`` over direct HTTP, else ``"ui"``."""
+        if self.transport == "gemini_api":
+            return "api"
         return "direct" if self.transport == "direct_http" else "ui"
 
     @property

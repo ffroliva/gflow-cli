@@ -31,6 +31,8 @@ _ASPECT_RATIOS: tuple[tuple[Aspect, float], ...] = (
     (Aspect.PORTRAIT_THREE_FOUR, 3.0 / 4.0),
     (Aspect.LANDSCAPE_FOUR_THREE, 4.0 / 3.0),
 )
+#: Measured ``NY6MHc`` SVG aspect ratios (unmeasured ratios must not reach the wire).
+SVG_MEASURED_ASPECTS: frozenset[Aspect] = frozenset(aspect for aspect, _ in _ASPECT_RATIOS)
 
 
 @dataclass(frozen=True)

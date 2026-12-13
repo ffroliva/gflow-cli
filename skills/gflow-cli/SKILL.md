@@ -56,6 +56,7 @@ Before any gflow-cli invocation, verify:
 ```bash
 # Auth (one-time)
 gflow auth login                                          # opens Chromium, user signs in
+gflow auth open [--profile NAME]                          # open existing profile without auto-closing (manual consent/checks)
 gflow auth status                                         # confirms session
 gflow auth renew [--profile NAME | --all] [--json]        # headless cookie refresh, no re-login
 gflow auth                                                # bare: list profiles or trigger first login
@@ -87,9 +88,13 @@ gflow generations purge --dry-run                          # preview gflow data 
 # Image generation (Imagen / Nano Banana)
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|nano3|image4}] \
-                            [--aspect {9:16|16:9|1:1|4:3|3:4}] \
+                            [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
                             [-n 1..4] [--out DIR]
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
+# --provider gemini (t2i, i2i and generate only; default flow): Google's paid Gemini API, billed to
+# GFLOW_CLI_GEMINI_MEDIA_API_KEY, not Flow credits; ask before using it. One prompt, no Flow-only
+# options. Exit 80 = some images billed and saved: follow the hint (missing ones only, or check
+# the key's usage when the failed call may have been billed). `gflow docs usage`.
 gflow image generate "<prompt>" [--ref ...] [...]               # bridge: no --ref -> t2i, --ref -> i2i (#1193); --json adds "mode"
 gflow image upscale <mediaId> --scale {2k|4k} [--project ID] [--out DIR] [--json]  # 4K is Ultra-only
 gflow image layers <path|media-UUID> [--prompt "..."] [--project ID] [--out-dir DIR] [--json]  # Nano Banana 3 Image Extract (b7qELb): background + transparent RGBA PNG layers, flow.google.com paid plan, 0 Veo credits
@@ -101,10 +106,11 @@ gflow run --config <batch.json> [--project ID]            # JSON image batch; a 
 gflow run --config <batch.json> --project ID --resume     # skip rows already on disk + in the catalog (#934)
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
 # created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
-# image UUID catalogued in the same --project (referenced in place, #995), all five
-# aspects. Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs go by id over
-# direct HTTP (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
+# image UUID catalogued in the same --project (referenced in place, #995), and all 14
+# aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
+# Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
+# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
+# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
 # 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
 # a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with
@@ -124,9 +130,10 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # Video generation (Veo 3.1)
 gflow video t2v "<prompt>" [--project ID] [--model ...] [--duration 3..15] [--resolution 360p|720p] [--out-dir DIR] [--aspect ...]  # --resolution: Omni models only; without --project a project is created first, on either host (#864); durations: 4/6/8 Veo, 4/6/8/10 omni-flash, 3-15 omni-1.2-flash
 # Flow retires omni-flash, veo-fast and veo-quality on 2026-12-07 (`retires_on` in `gflow models --json`): use veo-lite or omni-1.2
+# Flow retires image model nano-pro (Nano Banana Pro) on 2026-12-22: gflow warns (`model.retiring`; MCP `warnings`) and does not refuse it; Flow may
 gflow video i2v --initial-frame <image|media-UUID> "<prompt>" [--end-frame <image>] [--out-dir DIR] [...same as t2v]  # UUID = in-project asset, no re-upload (#287; pair with --project); --end-frame caps omni-1.2-flash at 10s
 gflow video generate "<prompt>" [--initial-frame F | --ref IMG | --reference-entity ID] [...]  # bridge: none -> t2v, frame -> i2v, --ref or --reference-entity -> r2v; frame AND --ref = exit 2 (#1193); a video clip in --ref = exit 2, use video edit (#1540)
-gflow video edit <file|media-UUID> "<prompt>" [--ref IMG ...] [--model omni-1.2|omni-flash] [--aspect 9:16|16:9] [--resolution 360p|720p] [--max-credits N] [--project ID] [--json]  # flow.google.com V2V edit (jIps6), 0-5 --ref (local file only) images, single clip; MCP: gflow_edit_video
+gflow video edit <file|media-UUID> "<prompt>" [--ref IMG ...] [--model omni-1.2|omni-flash] [--aspect 9:16|16:9] [--resolution 360p|720p] [--count 1..4] [--max-credits N] [--project ID] [--json]  # flow.google.com V2V edit (jIps6), 0-5 --ref & --count 1-4 (local file only); MCP: gflow_edit_video
 gflow video upscale <mediaId> [--scale {4k|1080p|720p|270p}] [--project ID] [--out DIR] [--json]  # 4k = Ultra 2160p (spends credits), 1080p = Full HD, 720p = original, 270p = GIF; an explicit scale Flow does not list exits 22; no --scale = 1080p, else 720p, else the 270p GIF (never 4k)
 gflow video assemble <clip|catalog-id>... --out-file <path.mp4> [--music FILE] [--voiceover FILE] [--clip-volume 0..1] [--music-volume 0..1] [--voiceover-volume 0..1] [--duck|--no-duck]  # local, credit-free, needs gflow-cli[chain]; normalizes to first clip's size and frame rate
 gflow video transcribe <file|media-UUID> [--out-file FILE.srt] [--language CODE] [--json]  # configured Whisper-compatible endpoint; no Flow credits
@@ -183,6 +190,7 @@ gflow docs overview                                       # the session-start br
 gflow feedback [INCIDENT_ID] [--json]                     # issue draft + URL to the prefilled Bug report form from the newest incident bundle; allow-listed metadata only (flag names, never values); hand the URL to the user to review and file; MCP twin gflow_feedback
 
 # Usage statistics and weekly telemetry (local counters; upload after interactive notice)
+gflow data usage [--profile NAME] [--json]  # images gflow made per daily limit + est. reset (not Flow's quota)
 gflow data stats [--weeks N] [--json]
 gflow telemetry on
 gflow telemetry off [--delete]
@@ -353,7 +361,8 @@ The `gflow-cli` supports a 3-layer pipeline for persistent generation context (A
 | reCAPTCHA refuses to mint a token, or Flow refuses the submit (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) | Google bot-detection scored the page | A refused submit is not billed and is retried once from a new headless browser; if the retry is refused too, stop, wait out the 30–60 minute cooldown in `docs/ACCOUNT_SAFETY.md`, then retry (optionally with `--browser-visibility headed`). For a refused `video upscale`, first check that the clip's download options in Flow offer the scale: on one account whose menu did not, every attempt was refused and no wait cleared it. With no `--scale`, a twice-refused upscale continues in the download menu at 720p or the 270p GIF only and keeps the refusal when neither is offered (#1911). With `--json`, a mint failure has `type` `…/errors/recaptcha-mint` and exits 1; re-run only when `retryable` is true |
 | `Playwright Executable doesn't exist` | Chromium not downloaded | `uvx --from gflow-cli playwright install chromium` |
 | Generations all fail with the same UUID | Stale Flow session | `gflow auth login` again to refresh cookies |
-| Quota exceeded | Burned through monthly credits | Wait for reset, or upgrade subscription |
+| `model-quota-reached` (exit 47) | Flow's per-model daily quota pool is used up; Nano Banana 2.1 and 2 Lite share a pool, and Nano Banana 3 has separate 1K and 2K pools | Follow the error's `charged` and `next_action` (check completed work if it says `reconcile`), then wait for the relevant reset; this can affect image, video, layers, svg, and character generation |
+| `insufficient-credits` (exit 37) | The balance does not cover the selected model (it may not be zero) | Check `gflow credits user`; pick a cheaper model, wait for reset, or upgrade |
 | Every page step times out, but auth/HTTP calls work | Network reaches Google only through a proxy; the browser ignores `HTTPS_PROXY` | Set `GFLOW_CLI_BROWSER_PROXY=http://host:port` (no credentials: a password-protected proxy is refused, exit 11) |
 | Exit 7 `RpcResponseUnavailableError` ("outcome unknown") | A create/rename/upload was sent but its result was never seen | Do NOT re-run blindly: check the project on flow.google.com first (a re-run can duplicate), then pass `--project <id>` |
 | No progress lines any more | Default log level is WARNING since v0.88.0 | `GFLOW_CLI_LOG_LEVEL=INFO` or `-v` |

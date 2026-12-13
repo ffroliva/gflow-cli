@@ -1714,15 +1714,139 @@ def test_the_video_upload_budget_scales_with_the_file_size() -> None:
     assert cap == pytest.approx(120.0 + 1024)  # 1 GB at 1 MiB/s: ~19 minutes
 
 
-def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_billed_click() -> None:
+@pytest.mark.asyncio
+async def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_billed_click(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """``clicked_at`` bounds same-prompt adoption for t2v/i2v: a clip created before the
-    click is never adopted. Read after the click, a slow click widens that window."""
-    import inspect
+    click is rejected while one created during a slow click is adopted."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
 
-    from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
+    from gflow_cli.api.transports import _mc_multi_submit as multi_mod
 
-    source = inspect.getsource(SubmitObserveMixin.submit_and_observe)
-    assert source.index("clicked_at = time.time()") < source.index("named=SUBMIT_BUTTON")
+    now = [1000.0]
+    monkeypatch.setattr(multi_mod.time, "time", lambda: now[0])
+    monkeypatch.setattr(mx_common.time, "time", lambda: now[0])
+
+    def _match_record(
+        wf: str, media: str, *, status: int, created: int, url: str | None = None
+    ) -> list[Any]:
+        details: list[Any] = [None] * 14
+        details[0] = [created]
+        details[1] = "make sunset"
+        details[6] = [None, [["veo_3_1_i2v_s"]]]
+        details[8] = [status]
+        details[13] = 100 if status == 3 else None
+        tail = [[None] * 8 + [url]] if url is not None else None
+        return [wf, PID, media, None, None, details, None, tail]
+
+    old_wf = "00000000-0000-4000-8000-000000000001"
+    old_mid = "00000000-0000-4000-8000-000000000002"
+    new_wf = "00000000-0000-4000-8000-000000000003"
+    new_mid = "00000000-0000-4000-8000-000000000004"
+
+    class _FakeRoute:
+        async def fallback(self) -> None:
+            return None
+
+    class _FakeReq:
+        def __init__(self, rpcid: str, body: str) -> None:
+            self.url = f"https://flow.google.com/u/0/_/LabsUi/data/batchexecute?rpcids={rpcid}"
+            self.post_data = body
+
+    class _FakeResp:
+        def __init__(self, rpcid: str, body: str | None = None, *, req: Any = None) -> None:
+            self.url = f"https://flow.google.com/u/0/_/LabsUi/data/batchexecute?rpcids={rpcid}"
+            self._body = body
+            self.request = req
+
+        async def text(self) -> str:
+            if self._body is None:
+                raise RuntimeError("evicted")
+            return self._body
+
+    class _FakePage:
+        url = f"https://flow.google.com/project/{PID}"
+
+        def __init__(self) -> None:
+            self._listeners: dict[str, list[Any]] = {}
+            self._routes: list[Any] = []
+
+        def on(self, ev: str, cb: Any) -> None:
+            self._listeners.setdefault(ev, []).append(cb)
+
+        def remove_listener(self, ev: str, cb: Any) -> None:
+            if cb in self._listeners.get(ev, []):
+                self._listeners[ev].remove(cb)
+
+        def locator(self, _sel: str) -> Any:
+            return MagicMock()
+
+        async def route(self, _glob: str, handler: Any) -> None:
+            self._routes.append(handler)
+
+        async def unroute(self, _glob: str, handler: Any) -> None:
+            if handler in self._routes:
+                self._routes.remove(handler)
+
+        async def emit_request(self, req: _FakeReq) -> None:
+            for handler in list(self._routes):
+                await handler(_FakeRoute(), req)
+            for cb in list(self._listeners.get("request", [])):
+                cb(req)
+
+        async def emit_response(self, resp: _FakeResp) -> None:
+            for cb in list(self._listeners.get("response", [])):
+                await cb(resp)
+
+    page = _FakePage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+
+    async def await_terminal(terminal: Any, _done_no_url: Any, **_kwargs: Any) -> GenerationRecord:
+        return terminal.result()
+
+    comp._await_terminal = AsyncMock(side_effect=await_terminal)
+    listing = [
+        _match_record(old_wf, old_mid, status=3, created=900, url="https://x/old.mp4"),
+        _match_record(new_wf, new_mid, status=3, created=1010, url="https://x/new.mp4"),
+    ]
+    comp._read_listing = AsyncMock(return_value=listing)
+    session = multi_mod.VideoSubmitSession(
+        multi_mod.SubmitConfig(
+            composer=comp,
+            page=page,  # type: ignore[arg-type]
+            poll_timeout_s=2.0,
+            reply_budget_s=0.05,
+            on_started=None,
+            project_id=PID,
+            submit_rpcs=("fZytfe",),
+            adopt_prompt="make sunset",
+        )
+    )
+    click_entry_ts: list[float] = []
+    req_body = _body("fZytfe", [[[[None, WF], [None, None, [[["make sunset"]]]], "veo_3_1_i2v_s"]]])
+
+    async def slow_click(*_a: Any, **_kw: Any) -> None:
+        click_entry_ts.append(session.clicked_at)
+        now[0] = 1200.0  # click takes 200s (> PROMPT_MATCH_MARGIN_S=15s)
+
+        async def drive() -> None:
+            req = _FakeReq("fZytfe", req_body)
+            await page.emit_request(req)
+            await page.emit_response(_FakeResp("fZytfe", None, req=req))
+            poll_inner = json.dumps([_match_record(new_wf, new_mid, status=6, created=1010)])
+            poll_body = ")]}'\n" + json.dumps([["wrb.fr", "as29s", poll_inner, None, None, None]])
+            await page.emit_response(_FakeResp("as29s", poll_body))
+
+        asyncio.create_task(drive())
+
+    comp._click = AsyncMock(side_effect=slow_click)
+    recs = await session.run()
+    assert click_entry_ts == [1000.0]
+    assert session.by_prompt is not None and session.by_prompt.clicked_at == 1000.0
+    assert [r.media_id for r in recs] == [new_mid]
 
 
 class _UploadPage:
@@ -1861,8 +1985,14 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert time.monotonic() - started < 5
     hint = caught.value.remediation_hint or ""
-    # The gflow-profile Chrome comes first; everyday Chrome does not carry the consent over.
-    assert hint.index("--user-data-dir=<profile_dir>") < hint.index("upload a video")
+    # accept-upload-terms comes first, followed by gflow auth open, then manual Chrome.
+    assert "gflow auth open" in hint
+    assert (
+        hint.index("accept-upload-terms")
+        < hint.index("gflow auth open")
+        < hint.index("--user-data-dir=<profile_dir>")
+        < hint.index("upload a video")
+    )
     assert "upload any video" not in hint
     assert "once per account" not in hint
     assert "--password-store=basic" in hint  # #222
@@ -2295,6 +2425,62 @@ async def test_every_expectation_field_reaches_both_submit_checks(
         duration=6,
         poll_timeout_s=30.0,
     )
+
+
+@pytest.mark.parametrize("stray", [None, "composing", "arming", "at_gate", "after_click"])
+async def test_a_stray_generation_submit_overrules_extends_no_1968(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, stray: str | None
+) -> None:
+    """Extend aborts an early extend submit; another generation submit is only watched."""
+    from gflow_cli.errors import FlowAppError
+
+    def leave(page: Any) -> None:
+        for fn in list(page.listeners.get("request", [])):
+            fn(_Request("ogiZ0b", ""))
+
+    prepared: list[bool] = []
+
+    async def prepare(_composer: Any, page: Any, **_kw: Any) -> tuple[Any, ...]:
+        if stray == "composing":
+            leave(page)
+        prepared.append(True)
+        return UPLOADED_MEDIA, UPLOADED_WF, (), None
+
+    async def observe(_composer: Any, page: Any, *, before_click: Any = None, **_kw: Any) -> Any:
+        if stray == "at_gate":
+            leave(page)
+        if before_click is not None:
+            before_click()
+        if stray == "after_click":  # gflow's own submit: the watch has stopped listening
+            leave(page)
+        raise FlowAppError("the submit button went away", charged="no")
+
+    monkeypatch.setattr(mx, "_prepare_clip_extend", prepare)
+    monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
+
+    page = _Page(_zzl0ze())
+    install = page.route
+
+    async def route(match: Any, handler: Any) -> None:
+        # Arming the submit guard: after the early-submit hold is gone, before the click.
+        if stray == "arming" and prepared:
+            leave(page)
+        await install(match, handler)
+
+    page.route = route  # type: ignore[method-assign]
+
+    with pytest.raises(FlowAppError) as info:
+        await mx.run_extend(
+            page,  # type: ignore[arg-type]
+            project_id=PID,
+            media_id=MEDIA,
+            prompt="keep going",
+            aspect="16:9",
+            poll_timeout_s=30.0,
+        )
+
+    stray_left = stray in ("composing", "arming", "at_gate")
+    assert info.value.charged == ("maybe" if stray_left else "no")
 
 
 def test_extend_expectation_is_frozen() -> None:

@@ -402,6 +402,7 @@ def test_off_that_cannot_write_exits_11_and_says_so(
     assert str(blocker / "home" / "telemetry.off") in result.output
 
 
+@pytest.mark.sharpit(allow_swallowed=True, reason="an unreadable db must not stop the delete")
 def test_off_delete_that_cannot_delete_exits_11_without_a_traceback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -445,6 +446,7 @@ def test_no_writer_can_undo_off() -> None:
             assert owner in allowed
 
 
+@pytest.mark.sharpit(allow_swallowed=True, reason="an unreadable db must not stop the delete")
 def test_off_delete_wipes_local_data_and_says_remote_holds_nothing_per_install() -> None:
     home = Path.cwd() / "gflow_home"
     for suffix in ("", "-wal", "-shm"):
@@ -493,6 +495,7 @@ def test_on_under_a_kill_switch_persists_says_what_blocks_and_exits_0(
     assert not (Path.cwd() / "gflow_home" / "telemetry.off").exists()
 
 
+@pytest.mark.sharpit(allow_swallowed=True, reason="an unreadable db turns upload off")
 def test_corrupt_db_means_no_upload(tmp_path: Path) -> None:
     db = tmp_path / "gflow_home" / "telemetry.db"
     db.write_bytes(b"not a database" * 100)

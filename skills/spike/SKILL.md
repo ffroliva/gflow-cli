@@ -64,7 +64,80 @@ collected deletes the evidence that would correct it. If you must fail fast, fai
    or when an in-process capture is ambiguous. This is the tiebreaker.
 4. **Only then** form a conclusion.
 
+To learn which call a UI action makes, so that gflow can send it directly,
+[ego lite](#mapping-the-web-ui-to-its-api-with-ego-lite-optional) is an optional tool for
+rung 2's question on a machine that has it installed.
+
 Start at 1. Escalate only when the rung below cannot answer it.
+
+## Mapping the web UI to its API with ego lite (optional)
+
+gflow drives Flow by sending its RPC and REST calls directly, headless. Finding those calls
+means performing an operation in the web UI and reading what it sends. `ego-browser` (ego
+lite), a separately installed Chromium that agents drive beside its user's signed-in
+sessions, does that loop without writing a driver first. Run `ego-browser skill` and follow
+the guide for the installed version.
+
+1. **Start capture** over CDP before the operation, or its requests are never recorded.
+2. **Act.** Perform one UI operation from the script. For a step a person must do, call
+   `task.handOff()` and then `task.waitForControl()` in the same script: captured events are
+   lost when the script ends. That manual path is untried here.
+3. **Read** the request, and its reply once loading has finished:
+
+   ```js
+   const fs = await import("node:fs/promises");
+   const out = "<repository root>/scripts/dev/_spike_out";   // absolute path
+   await fs.mkdir(out, { recursive: true, mode: 0o700 });
+   await page.cdp("Network.enable", { maxPostDataSize: 1000000 });   // or a long body is omitted
+   await page.events();                  // drop what is already queued
+   // ... one operation ...
+   const id = "Zzl0ze";                  // the call being mapped
+   const events = [];
+   let sent, done;
+   for (let i = 0; i < 60 && !done; i++) {
+     await page.waitForTimeout(500);
+     events.push(...(await page.events()));   // each event is returned once
+     sent ??= events.find((e) => e.method === "Network.requestWillBeSent" &&
+       (e.params.request.url + e.params.request.postData).includes(id));  // some name it in the body only
+     done = sent && events.find((e) => e.params.requestId === sent.params.requestId &&
+       /loading(Finished|Failed)/.test(e.method));
+   }
+   const reply = done && (await page.cdp("Network.getResponseBody",
+     { requestId: sent.params.requestId }).catch((e) => ({ unavailable: e.message })));
+   await fs.writeFile(`${out}/capture-${Date.now()}.json`, JSON.stringify({
+     outcome: done?.method ?? (sent ? "timed out" : "not seen"),
+     payload: sent?.params.request.postData,
+     reply,
+     events,
+   }), { mode: 0o600 });                 // one file per run; it holds cookies and tokens
+   ```
+
+   Windows ignores `mode`: a capture inherits the folder's permissions. Restrict the folder once,
+   from the repository root, in PowerShell:
+   `icacls scripts\dev\_spike_out /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`
+
+4. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
+   the reply. Vary one input at a time to learn which field carries it.
+5. **Confirm.** Send the same call from gflow on a gflow profile (rung 2). That is the step
+   that shows it works headless, on the account and in the driver gflow uses.
+
+Measured on flow.google.com (2026-12-12, guide v2.2.1): opening the home page sent 12
+`batchexecute` calls including `UpteDb` (the project list), and opening a project sent 10
+including `Zzl0ze` and `HTrJv`. One reply could not be read.
+
+Limits:
+
+- `events()` returns each event once: store the list before the script ends.
+- There is no HAR export. Write the events and bodies to `scripts/dev/_spike_out/` under the
+  repository root, by absolute path: the script does not run in the shell's directory, and
+  `.gitignore` covers only the root folder, so a nested one can be committed.
+- Treat an unreadable reply (`No data found for resource`) as unknown, not as empty.
+- `page.click` refuses a selector that matches several elements: use a snapshot ref.
+- `page.fetch()` runs `window.fetch()` in the page; replaying a Flow call with it is untried.
+- ego lite's sessions are not a gflow profile, and capabilities differ between accounts, so
+  name the account observed.
+- Events carry the signed-in person's cookies and tokens. Work in one task space, save only
+  to the gitignored output folder, and submit nothing billed without being asked to.
 
 ## What a spike must capture
 
