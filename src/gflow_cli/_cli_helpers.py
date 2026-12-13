@@ -69,7 +69,7 @@ from gflow_cli.errors import (
     is_marked_uncharged,
 )
 from gflow_cli.observability import emit_error_event, emit_unhandled_event
-from gflow_cli.tools.runtime import apply_tool, parse_panels_option
+from gflow_cli.tools.runtime import IMAGE_EXTS, apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -1676,3 +1676,20 @@ def same_frame(first: str, second: str) -> bool:
         return os.path.samefile(first, second)
     except (OSError, ValueError):
         return first == second
+
+
+def is_image_file(value: str) -> bool:
+    """True when *value* names an existing image; a prompt too long to stat is not one."""
+    path = Path(value)
+    try:  # ENAMETOOLONG on POSIX < 3.13
+        return path.suffix.lower() in {*IMAGE_EXTS, ".gif"} and path.is_file()
+    except OSError:
+        return False
+
+
+def prompt_not_image(value: str) -> str:
+    """Return *value* as the PROMPT; refuse a file or media id, which would be billed as text."""
+    if is_media_uuid(value) or is_image_file(value):
+        msg = f"PROMPT is missing: {value} is an image, not a prompt."
+        raise click.UsageError(msg)
+    return value
