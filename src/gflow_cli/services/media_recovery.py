@@ -251,18 +251,7 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
         )
         if operation is None or operation.status is not OperationStatus.STARTED:
             return
-        unfinished = store.conn.execute(
-            """
-            SELECT 1
-            FROM operation_assets oa
-            JOIN assets a ON a.id = oa.asset_id
-            WHERE oa.operation_id = ? AND oa.role = 'output'
-              AND a.status != 'MEDIA_GENERATION_STATUS_SUCCESSFUL'
-            LIMIT 1
-            """,
-            (operation.id,),
-        ).fetchone()
-        if unfinished is None:
+        if not repo.has_unfinished_output(operation.id):
             repo.update_operation_status(
                 operation.id,
                 OperationStatus.SUCCEEDED,
