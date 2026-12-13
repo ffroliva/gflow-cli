@@ -356,3 +356,21 @@ def test_auto_size_with_unreadable_dimensions_still_generates(
     assert resp.status_code == 200, resp.text
     assert len(fake_tool.calls[0]["reference_images"]) == 1
     assert fake_tool.calls[0]["aspect"] == "1:1"  # size stays "auto", which maps to square
+
+
+def test_edit_forwards_retiring_model_warning_and_omits_when_absent(
+    client: TestClient, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    files = [("image", ("in.png", _png(8, 8), "image/png"))]
+
+    set_image_tool({"status": "completed", "files": png_files[:1]})
+    plain = _edit(client, files)
+    assert plain.status_code == 200, plain.text
+    assert set(plain.json()) == {"created", "data"}
+
+    warning = {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
+    set_image_tool({"status": "completed", "files": png_files[:1], "warnings": [warning]})
+    warned = _edit(client, files, model="nano-pro")
+    assert warned.status_code == 200, warned.text
+    assert set(warned.json()) == {"created", "data", "warnings"}
+    assert warned.json()["warnings"] == [warning]
