@@ -170,6 +170,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The website has a new design.** The landing page, the documentation and a new cookbook page
   share one look, with a spoken welcome, a playable example clip and its full recipe, and motion
   that turns off when the system asks for reduced motion. The README shows the gflow logo.
+- **Documentation diagrams render, and the dark theme has new colours.** Mermaid diagrams are
+  drawn in the site's style instead of appearing as source, table, callout and menu headers match
+  in light and dark, and dark mode uses deeper blue grounds with the brand blue for lines.
 - **`movie run` no longer reports `charged: "no"` when another scene in the same run may have
   billed.** The raised error reads `charged: "maybe"`, and where it would have said to retry it
   says `next_action: "reconcile"`

@@ -217,7 +217,7 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 | `name` | `str` (`^[a-z0-9-]+$`) | ✅ | Slug; registry key, error token, future filename. |
 | `title` | `str` | ✅ | Human-readable name (Flow card title). |
 | `description` | `str` | ✅ | One-line description (Flow card text). |
-| `category` | `"image" \| "video" \| "both"` | ✅ | Which generation commands the tool applies to. |
+| `category` | `"image"` \| `"video"` \| `"both"` | ✅ | Which generation commands the tool applies to. |
 | `author` | `str` | — | Defaults to `"gflow"`. |
 | `version` | `str` | ✅ | Hand-bumped on any behavior change (paired with `config_hash`, see [PROMPT_EXPANSION.md](PROMPT_EXPANSION.md)). |
 | `requires_env` | `tuple[str, ...]` | — | Env vars the tool needs (e.g. `GFLOW_CLI_LLM_API_KEY`). Informational only — not enforced. |
@@ -241,7 +241,7 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 |---|---|---|---|
 | `name` | `str` | ✅ | Style name, used as `--style <name>` / `:style=<name>`. |
 | `vocabulary` | `str` | ✅ | Guidance text injected into the instruction when this style is selected. |
-| `category` | `"image" \| "video" \| "both"` | `both` | Restricts the style to image/video commands (enables same-named image/video styles). |
+| `category` | `"image"` \| `"video"` \| `"both"` | `both` | Restricts the style to image/video commands (enables same-named image/video styles). |
 
 ---
 

@@ -6,8 +6,10 @@
 :root { --st-bg: #DCEBFE; --st-grid: #B2CEF7; --st-card: #fff; --st-ink: #000; --st-line: #000; --st-chip: #DCEBFE;
   --st-blue: #5294FF; --st-yellow: #FFCB00; --st-green: #00E676; --st-code: #0b0d12;
   --st-display: "Archivo Black", "Arial Black", sans-serif; }
-[data-md-color-scheme="slate"] { --st-bg: #101a2e; --st-grid: #1c2c4a; --st-card: #17233b; --st-ink: #f4f7ff;
-  --st-line: #8CB6F2; --st-chip: #24365c; }
+/* dark is a complementary pair: grounds take the hue opposite the brand yellow, text takes the
+   yellow's own hue, and lines are the brand blue itself */
+[data-md-color-scheme="slate"] { --st-bg: #0b0e19; --st-grid: #181d2f; --st-card: #131626; --st-ink: #f9f5e7;
+  --st-line: #5294FF; --st-chip: #232943; }
 [data-md-color-scheme="default"], [data-md-color-scheme="slate"] {
   --gf-hair: var(--st-line);
   --gf-surface: var(--st-card);
@@ -31,7 +33,7 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-header :focus-visible { outline-color: #000; }
 
 /* header */
-.md-header, .md-header--shadow { background: var(--st-yellow); border-bottom: 3px solid #000; box-shadow: none;
+.md-header, .md-header--shadow { background: var(--st-yellow); border-bottom: 3px solid var(--st-line); box-shadow: none;
   backdrop-filter: none; }
 .md-header__title, .md-header__button, .md-header .md-source { color: #000; }
 .md-header__title { font-family: var(--st-display); font-weight: 400; letter-spacing: 0; }
@@ -64,7 +66,7 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 }
 @media screen and (max-width: 76.234375em) {
   .md-nav--primary .md-nav__title[for="__drawer"] { background: var(--st-yellow); color: #000;
-    border-bottom: 3px solid #000; }
+    border-bottom: 3px solid var(--st-line); font-weight: 400; }
 }
 .md-nav__link--active, .md-nav__item .md-nav__link--active { color: #000; background: var(--st-yellow);
   border-radius: 4px; padding: .15rem .4rem; font-weight: 700; }
@@ -126,8 +128,11 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-typeset__table { padding-bottom: 6px; }
 .md-typeset table:not([class]) { border: 3px solid var(--st-line); border-radius: 6px; box-shadow: 4px 4px 0 #000;
   background: var(--st-card); }
-.md-typeset table:not([class]) th { background: var(--st-green); color: #000; border-bottom: 3px solid #000; }
+.md-typeset table:not([class]) th { background: var(--st-green); color: #000; border-bottom: 3px solid var(--st-line);
+  font: 400 .7rem/1.4 var(--st-display); }
 .md-typeset table:not([class]) td { border-top: 1px solid var(--st-line); }
+/* the header rule is already there: no second line under it */
+.md-typeset table:not([class]) tbody tr:first-child td { border-top: 0; }
 .md-typeset table:not([class]) th code { background: #fff !important; color: #000 !important; border-color: #000; }
 
 /* quotes, notes, disclosures: full borders, never a one-sided bar */
@@ -140,6 +145,32 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-typeset .admonition.warning > .admonition-title, .md-typeset details.warning > summary { background: var(--st-yellow); }
 .md-typeset .admonition > .admonition-title::before, .md-typeset details > summary::before,
 .md-typeset details > summary::after { background-color: #000; }
+
+/* the callout header is a sticker too: display type, a black rule and a boxed glyph */
+.md-typeset .admonition > .admonition-title, .md-typeset details > summary { font: 400 .76rem/1.4 var(--st-display);
+  padding-block: .6rem; padding-left: 2.7rem; border-bottom: 3px solid #000; }
+.md-typeset details:not([open]) > summary { border-bottom: 0; }
+.md-typeset .admonition.warning > .admonition-title, .md-typeset details.warning > summary {
+  border-bottom-color: var(--st-line); }
+.md-typeset .admonition > .admonition-title::before, .md-typeset details > summary::before {
+  -webkit-mask: none; mask: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M12 11v8M12 5h.01'/%3E%3C/svg%3E") center / .7rem no-repeat;
+  box-sizing: border-box; width: 1.35rem; height: 1.35rem; top: calc(50% - .675rem); left: .7rem;
+  border: 2px solid #000; border-radius: 6px; }
+.md-typeset .admonition.warning > .admonition-title::before, .md-typeset details.warning > summary::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M12 5v9M12 19h.01'/%3E%3C/svg%3E"); }
+
+/* a long name in the first column wraps at spaces, never inside a word */
+@media screen and (min-width: 45em) {
+  .md-typeset table:not([class]) td:first-child code { word-break: keep-all; overflow-wrap: normal; }
+}
+
+/* diagrams: the theme reads these variables inside the drawing; the card is ours */
+:root > * { --md-mermaid-font-family: "Segoe UI", system-ui, Arial, sans-serif;
+  --md-mermaid-node-bg-color: var(--st-chip); --md-mermaid-node-fg-color: var(--st-line);
+  --md-mermaid-edge-color: var(--st-line); --md-mermaid-label-bg-color: var(--st-card);
+  --md-mermaid-label-fg-color: var(--st-ink); }
+.md-typeset .mermaid { margin: 1.2em 0; padding: 1rem; overflow-x: auto; background: var(--st-card);
+  border: 3px solid var(--st-line); border-radius: 8px; box-shadow: 4px 4px 0 #000; text-align: center; }
 
 /* footer and back-to-top */
 .md-footer, .md-footer-meta { background: var(--st-card); color: var(--st-ink); }
@@ -155,12 +186,12 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
   letter-spacing: 0; text-transform: none; font-size: .72rem; }
 @media screen and (min-width: 60em) {
   .md-sidebar--secondary .md-nav__title { position: sticky; top: 0; z-index: 2; background: var(--st-yellow); color: #000;
-    border-bottom: 3px solid #000; margin: 0 0 .5rem; padding: .6rem .7rem; }
+    border-bottom: 3px solid var(--st-line); margin: 0 0 .5rem; padding: .6rem .7rem; }
   .md-sidebar .md-sidebar__inner { padding-bottom: .7rem; }
 }
 @media screen and (min-width: 76.25em) {
   .md-sidebar--primary .md-nav--primary > .md-nav__title { position: sticky; top: 0; z-index: 2; height: auto;
-    background: var(--st-yellow); color: #000; border-bottom: 3px solid #000; margin: 0 0 .2rem; padding: .6rem .7rem;
+    background: var(--st-yellow); color: #000; border-bottom: 3px solid var(--st-line); margin: 0 0 .2rem; padding: .6rem .7rem;
     line-height: 1.4; }
 }
 
@@ -178,8 +209,11 @@ html .md-footer-meta.md-typeset a, html .md-footer-meta.md-typeset a:is(:focus, 
 
 /* phone and tablet menu */
 @media screen and (max-width: 76.234375em) {
-  html .md-nav--primary .md-nav__title { background: var(--st-yellow); color: #000; border-bottom: 3px solid #000; box-shadow: none; font-size: .8rem; }
+  html .md-nav--primary .md-nav__title { background: var(--st-yellow); color: #000; border-bottom: 3px solid var(--st-line); box-shadow: none; font-size: .8rem; font-weight: 400; }
   html .md-nav--primary .md-nav__title .md-nav__icon { color: #000; }
+  /* the back arrow is the same boxed button as the header controls */
+  html .md-nav--primary .md-nav__title[for]:not([for="__drawer"]) .md-nav__icon { box-sizing: border-box; width: 1.8rem; height: 1.8rem;
+    padding: .15rem; border: 3px solid #000; border-radius: 6px; background: #fff; box-shadow: 3px 3px 0 #000; }
   html .md-nav--primary .md-nav__item .md-nav__link--active,
   html .md-nav--primary .md-nav__item .md-nav__link--active * { color: #000; }
 }
@@ -240,7 +274,7 @@ html .md-footer__link { flex: 0 1 auto; align-items: center; margin: 0; padding:
   transition: translate .12s, box-shadow .12s; }
 @media screen and (min-width: 45em) { html .md-footer__link { max-width: 48%; } }
 html .md-footer__title .md-ellipsis { white-space: normal; }
-html .md-footer__link--next { margin-inline-start: auto; background: var(--st-yellow); color: #000; border-color: #000; }
+html .md-footer__link--next { margin-inline-start: auto; background: var(--st-yellow); color: #000; border-color: var(--st-line); }
 html .md-footer__link:hover { translate: -2px -2px; box-shadow: 6px 6px 0 #000; }
 html .md-footer__link:active { translate: 2px 2px; box-shadow: 1px 1px 0 #000; }
 html .md-footer__title { margin: 0; padding: 0 .5rem; max-width: none; line-height: 1.35; font: 400 .8rem/1.35 var(--st-display); }
