@@ -416,6 +416,89 @@ class TestImageDimensions:
 
 
 class TestMultiVariantRelocationAndValidation:
+    def test_relocation_checks_output_root_before_making_parent_directories(
+        self, tmp_path: Path
+    ) -> None:
+        import os
+        import subprocess
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        output_root = tmp_path / "output"
+        output_root.mkdir()
+        link = output_root / "escape"
+        link.mkdir()
+        target = link / "nested" / "clip.mp4"
+        paths.validate_output_target(target, 1, output_root=output_root)
+        link.rmdir()
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            if os.name == "nt":
+                junction = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                    capture_output=True,
+                    check=False,
+                )
+                if junction.returncode != 0:
+                    pytest.skip("the OS refused to create a directory symlink or junction")
+            else:
+                pytest.skip("the OS refused to create a directory symlink")
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"clip")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+        )
+
+        with pytest.raises(ConfigurationError, match="outside"):
+            paths.relocate_video_output(item, target, output_root=output_root)
+
+        assert staged.read_bytes() == b"clip"
+        assert list(outside.iterdir()) == []
+
+    def test_failed_cross_device_copy_leaves_no_partial_target_and_keeps_staged_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"complete clip")
+        target = tmp_path / "destination" / "clip.mp4"
+        target.parent.mkdir()
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+        )
+        replace = paths.os.replace
+
+        def cross_device_once(src: str | Path, dst: str | Path) -> None:
+            if Path(src) == staged and Path(dst) == target:
+                raise OSError(errno.EXDEV, "cross-device link")
+            replace(src, dst)
+
+        def partial_copy(src: str | Path, dst: str | Path) -> str:
+            Path(dst).write_bytes(Path(src).read_bytes()[:4])
+            raise OSError("copy interrupted")
+
+        monkeypatch.setattr(paths.os, "replace", cross_device_once)
+        monkeypatch.setattr(paths.os, "rename", cross_device_once)
+        monkeypatch.setattr(paths.shutil, "copy2", partial_copy)
+
+        with pytest.raises(OSError, match="copy interrupted"):
+            paths.relocate_video(item, target)
+
+        assert staged.read_bytes() == b"complete clip"
+        assert not target.exists()
+        assert list(target.parent.iterdir()) == []
+
     def test_failed_video_without_file_ignores_late_directory_target(self, tmp_path: Path) -> None:
         from gflow_cli.api.video import VideoResult, VideoStatus
 
@@ -466,6 +549,118 @@ class TestMultiVariantRelocationAndValidation:
         )
         with pytest.raises(ConfigurationError, match="directory"):
             paths.relocate_video(item, tmp_path / "out_2.mp4")
+
+    def test_relocate_video_overwrites_a_destination_held_open(self, tmp_path: Path) -> None:
+        """Windows refuses to replace a file a player has open; an overwrite still works (#2036)."""
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "clip.mp4"
+        target.write_bytes(b"old clip")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+
+        with target.open("rb"):
+            moved = paths.relocate_video(VideoResult(status=status, local_path=staged), target)
+
+        assert moved.local_path == target
+        assert target.read_bytes() == b"new clip"
+        assert not staged.exists()
+
+    def test_a_refused_staging_copy_leaves_the_destination_untouched(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a refused replace overwrites in place; a refused staging file does not (#2036)."""
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "clip.mp4"
+        target.write_bytes(b"old clip")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+
+        def cross_device(src: object, dst: object) -> None:
+            raise OSError(errno.EXDEV, "cross-device link")
+
+        def denied(**_: object) -> None:
+            raise PermissionError(errno.EACCES, "denied")
+
+        monkeypatch.setattr(paths.os, "replace", cross_device)
+        monkeypatch.setattr(paths.tempfile, "mkstemp", denied)
+
+        with pytest.raises(PermissionError):
+            paths.relocate_video(VideoResult(status=status, local_path=staged), target)
+
+        assert target.read_bytes() == b"old clip"
+        assert staged.read_bytes() == b"new clip"
+
+    @pytest.mark.parametrize("windows", [True, False])
+    def test_a_refused_replace_overwrites_in_place_only_on_windows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+    ) -> None:
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "clip.mp4"
+        target.write_bytes(b"old clip")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        item = VideoResult(status=status, local_path=staged)
+
+        def refused(src: object, dst: object) -> None:
+            raise PermissionError(errno.EACCES, "held open")
+
+        monkeypatch.setattr(paths.os, "replace", refused)
+        monkeypatch.setattr(paths, "_WINDOWS", windows)
+
+        if windows:
+            assert paths.relocate_video(item, target).local_path == target
+            assert target.read_bytes() == b"new clip"
+            assert not staged.exists()
+        else:
+            with pytest.raises(PermissionError):
+                paths.relocate_video(item, target)
+            assert target.read_bytes() == b"old clip"
+            assert staged.exists()
+
+    def test_variants_bound_outside_the_output_root_are_each_undelivered(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        root = tmp_path / "root"
+        root.mkdir()
+        staged = tmp_path / "dl.mp4"
+        staged.write_bytes(b"mp4")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        item = VideoResult(status=status, local_path=staged)
+        result = VideoResult(status=status, local_path=staged, variants=(item,))
+        out = tmp_path / "elsewhere" / "out.mp4"
+
+        variant = paths.relocate_video_variants(result, out, output_root=root).variants[0]
+
+        assert variant.download_error is not None
+        assert not out.parent.exists()
+        assert staged.exists()
+
+    def test_a_list_numbers_past_a_directory_with_the_base_name(self, tmp_path: Path) -> None:
+        """Two or more results never write PATH itself, so a directory there is no bar (#2036)."""
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        (tmp_path / "out.mp4").mkdir()
+        items = []
+        for name in ("a.mp4", "b.mp4"):
+            (tmp_path / name).write_bytes(b"mp4")
+            status = VideoStatus(media_id=name, status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+            items.append(VideoResult(status=status, local_path=tmp_path / name))
+
+        moved = paths.relocate_video_output(items, tmp_path / "out.mp4")
+
+        assert [item.local_path.name for item in moved] == ["out_1.mp4", "out_2.mp4"]
 
     def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
         self, tmp_path: Path
@@ -582,7 +777,7 @@ class TestMultiVariantRelocationAndValidation:
             if breaks == "mkdir":
                 monkeypatch.setattr(Path, "mkdir", vanish_then_fail)
             else:
-                monkeypatch.setattr(paths.shutil, "move", vanish_then_fail)
+                monkeypatch.setattr(paths.os, "replace", vanish_then_fail)
 
         variant = paths.relocate_video_variants(res, tmp_path / "out.mp4").variants[0]
 
