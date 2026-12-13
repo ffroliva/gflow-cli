@@ -480,12 +480,14 @@ async def test_radios_reordered_by_the_click_do_not_read_as_drift(page: Page) ->
     assert await page.evaluate("() => window.__clicks") == 1
 
 
-class _PatchrightTimeoutError(Exception):
-    """Stands in for ``patchright.async_api.TimeoutError`` (a class of its own)."""
-
-
 class _PatchrightError(Exception):
     """Stands in for ``patchright.async_api.Error``."""
+
+
+# Stands in for ``patchright.async_api.TimeoutError``: a class of its own, named
+# ``TimeoutError`` and derived from the engine's ``Error`` as Patchright's is, because
+# ``engine_timeout_errors()`` picks the timeout classes out by name (#1928).
+_PatchrightTimeoutError = type("TimeoutError", (_PatchrightError,), {})
 
 
 @pytest.fixture
