@@ -19,6 +19,7 @@ from gflow_cli.errors import (
     legacy_exit_code_for,
     outcome_members,
 )
+from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker import codec
 
 if TYPE_CHECKING:
@@ -490,7 +491,7 @@ CANCELLED_ERROR: dict[str, Any] = {
 }
 
 
-def _recovery_error(status: str, reason: str) -> dict[str, Any]:
+def _recovery_error(status: str, reason: str, profile_name: str | None = None) -> dict[str, Any]:
     if status == "indeterminate":
         indeterminate_type = "https://gflow-cli.dev/errors/indeterminate-outcome"
         return {
@@ -500,6 +501,7 @@ def _recovery_error(status: str, reason: str) -> dict[str, Any]:
                 f"Task interrupted ({reason}) after submit was attempted; a credit "
                 "may have been spent and the outcome is unknown. NOT retried automatically."
             ),
+            **({"remediation_hint": GEMINI_RECONCILE} if profile_name == GEMINI_PROFILE else {}),
             "reason": reason,
             "docs": cli_docs_pointer(indeterminate_type),
             **outcome_members("maybe", "reconcile"),
@@ -533,8 +535,12 @@ def mark_interrupted(
     classify through :func:`classify_interrupted`.
     """
     status = classify_interrupted(checkpoint)
+    task = repo.get_task(task_id)
     repo.update_task_status(
-        task_id, status=status, error=_recovery_error(status, reason), only_from=only_from
+        task_id,
+        status=status,
+        error=_recovery_error(status, reason, task.profile_name if task else None),
+        only_from=only_from,
     )
     return status
 
@@ -598,7 +604,8 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
     """
     with store.transaction(immediate=True):
         row = store.conn.execute(
-            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+            "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
+            (task_id,),
         ).fetchone()
         if row is None or row["status"] != "processing":
             return None
@@ -607,6 +614,11 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
         store.conn.execute(
             "UPDATE generation_queue SET status = ?, error_json = ?, updated_at = ? "
             "WHERE task_id = ?",
-            (status, json.dumps(_recovery_error(status, "daemon restart")), _utc_now(), task_id),
+            (
+                status,
+                json.dumps(_recovery_error(status, "daemon restart", row["profile_name"])),
+                _utc_now(),
+                task_id,
+            ),
         )
     return status

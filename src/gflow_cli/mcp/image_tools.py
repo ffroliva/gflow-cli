@@ -132,7 +132,8 @@ def _optional_image_fields(
         "(browser_visibility overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
         "to warnings, a saved image off the requested aspect, identical to a reference or under "
-        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved "
+        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds "
+        "model_retiring (with retires_on), and a new project Flow saved "
         "under another title adds project_title_unconfirmed."
     ),
 )

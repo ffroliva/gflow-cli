@@ -8,6 +8,7 @@ records that run as succeeded, as it does a partial Flow run.
 
 from __future__ import annotations
 
+import os
 import tempfile
 import uuid
 from dataclasses import dataclass, replace
@@ -113,7 +114,13 @@ async def generate_api_images(
     model = API_MODELS.get(request.model)
     if model is None:
         raise _refusal(f"The model {request.model.value} is not available through the API.")
-    recorder = OperationRecorder.open(settings)
+    try:
+        recorder = OperationRecorder.open(settings)
+    except Exception as exc:
+        raise _refusal(
+            f"The local catalog could not be opened ({type(exc).__name__}).",
+            hint="Restore access to the local catalog, then run the command again.",
+        ) from None
     try:
         ordered = (*request.refs, *request.ref_paths) if references is None else references
         refs = _resolve_references(request, ordered, recorder.repository, settings)
@@ -242,7 +249,12 @@ async def _call(
             raise
     call = replace(call, references=refs.images, previous_interaction_id=None)
     observe(GenerationCheckpoint(phase="submit_attempted"))
-    return call, await provider.generate(call)
+    try:
+        return call, await provider.generate(call)
+    except GFlowError as exc:
+        if exc.charged == "no" and not billed_before:
+            observe(GenerationCheckpoint(phase="submit_refused"))
+        raise
 
 
 def _generated(request: GenerateImageRequest, result: ImageResult) -> GeneratedImage:
@@ -308,6 +320,8 @@ def _probe_writable(settings: Settings, target: Path) -> None:
         return
     directory = target.parent
     try:
+        if target.exists() and not os.access(target, os.W_OK):
+            raise OSError("output file is not writable")
         directory.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryFile(dir=directory):
             pass
@@ -485,8 +499,11 @@ def _read_references(files: list[Path]) -> tuple[ReferenceImage, ...]:
             raise _refusal(f"The reference file {path} cannot be read.") from None
     if total > _MAX_REFERENCE_BYTES:
         raise _refusal(f"The references total {total} bytes; the limit is 14 MB.")
-    mimes = [_mime(path) for path in files]
-    return tuple(ReferenceImage(p.read_bytes(), m) for p, m in zip(files, mimes, strict=True))
+    try:
+        mimes = [_mime(path) for path in files]
+        return tuple(ReferenceImage(p.read_bytes(), m) for p, m in zip(files, mimes, strict=True))
+    except OSError as exc:
+        raise _refusal(f"A reference file cannot be read ({type(exc).__name__}).") from None
 
 
 def _mime(path: Path) -> str:

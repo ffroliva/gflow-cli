@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -20,10 +20,12 @@ from gflow_cli.config import Settings
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import ConfigurationError
+from gflow_cli.mcp import tasks_extension
 from gflow_cli.mcp.tools import task_payload
 from gflow_cli.services.image_ports import GEMINI_PROFILE, ImageResult
+from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker
-from gflow_cli.worker.queue import QueueRepository, abort_task
+from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task
 from tests.mcp.openai_fakes import PNG
 
 
@@ -107,6 +109,61 @@ async def test_worker_api_path_checkpoints_before_each_call_and_records_api_tran
 
 
 @pytest.mark.asyncio
+async def test_mcp_completed_gemini_task_keeps_saved_path_when_catalog_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.data.recorder import OperationRecorder
+
+    settings = _settings(tmp_path)
+    task = _queue_task(settings.resolved_db_path())
+    assert task is not None
+
+    def fail_catalog(self: OperationRecorder, **_kwargs: Any) -> None:
+        raise OSError("catalog unavailable")
+
+    monkeypatch.setattr(OperationRecorder, "add_api_image", fail_catalog)
+    monkeypatch.setattr("gflow_cli.worker.api_image_task.get_settings", lambda: settings)
+    monkeypatch.setattr(
+        "gflow_cli.worker.api_image_task.gemini_image_provider",
+        lambda _: _FakeProvider(
+            [ImageResult(PNG, "image/png", "interaction-1", {})],
+            settings.resolved_db_path(),
+            task.task_id,
+        ),
+    )
+    worker = FlowWorker(GEMINI_PROFILE, str(settings.resolved_db_path()))
+    try:
+        await worker.run_task(task)
+        completed = worker.repo.get_task(task.task_id)
+        assert completed is not None and completed.status == "completed"
+        reply = task_payload(GEMINI_PROFILE, task.task_id, settings.resolved_db_path())
+        saved_path = next(
+            warning["path"]
+            for warning in completed.checkpoint["result_warnings"]
+            if warning.get("type") == "catalog_not_updated"
+        )
+        assert reply["files"] == [saved_path]
+    finally:
+        worker.close()
+
+
+@pytest.mark.asyncio
+async def test_task_lock_creation_oserror_is_recorded_uncharged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class BrokenLease:
+        def try_acquire(self) -> bool:
+            raise OSError("lock directory unavailable")
+
+    from gflow_cli.worker import api_image_task
+
+    monkeypatch.setattr(api_image_task, "task_lease", lambda *_args: BrokenLease())
+    _provider, row = await _run_with(tmp_path, monkeypatch, [])
+    assert row is not None and row.status == "failed"
+    assert row.error is not None and row.error["charged"] == "no"
+
+
+@pytest.mark.asyncio
 async def test_cancel_during_api_call_is_indeterminate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,6 +192,10 @@ async def test_cancel_during_api_call_is_indeterminate(
         row = worker.repo.get_task(task.task_id)
         assert row is not None and row.status == "indeterminate"
         assert row.error is not None and row.error["charged"] == "maybe"
+        reply = task_payload(GEMINI_PROFILE, task.task_id, settings.resolved_db_path())
+        guidance = str(reply["error"])
+        assert "Google AI Studio" in guidance and "usage" in guidance
+        assert "Flow project" not in guidance
         # The row is settled, as on a `gflow serve` shutdown: no lock file is left behind.
         from gflow_cli.worker.api_image_task import task_lease
 
@@ -697,3 +758,35 @@ async def test_row_settled_by_recovery_after_its_claim_is_never_sent(
     # The recovery's own record stays, and says why the job stopped and what to do next.
     assert (row.error["reason"], row.error["next_action"]) == ("daemon restart", "retry")
     assert "before any submit" in row.error["detail"]
+
+
+def test_one_unrecorded_image_is_listed_beside_the_catalogued_ones() -> None:
+    """One of several catalog writes fails: every paid file is still reported."""
+    asset = SimpleNamespace(flow_media_id="m1", local_files=[SimpleNamespace(path="a.png")])
+    checkpoint = {
+        "phase": "completed",
+        "result_warnings": [{"type": "catalog_not_updated", "path": "b.png"}],
+    }
+    files, _fallback = codec.partition_output_files([asset], checkpoint)
+    assert files == ["a.png", "b.png"]
+
+
+@pytest.mark.parametrize("status", ["indeterminate", "abandoned"])
+def test_task_status_message_of_a_gemini_job_names_the_api_key_not_flow(status: str) -> None:
+    task = SimpleNamespace(
+        task_type="t2i", status=status, profile_name=GEMINI_PROFILE, payload={}, error=None
+    )
+    message = tasks_extension._status_message(cast(QueueTask, task))
+    assert message is not None
+    assert "Google AI Studio" in message
+    assert "Flow" not in message
+
+
+def test_a_gemini_task_carries_no_flow_retirement_warning() -> None:
+    """Flow retiring a model says nothing about the same model in the Gemini API."""
+    payload = {"model": "GEM_PIX_2", "prompt": "p", "count": 1}
+    flow = SimpleNamespace(task_type="t2i", profile_name="default", payload=payload)
+    gemini = SimpleNamespace(task_type="t2i", profile_name=GEMINI_PROFILE, payload=payload)
+
+    assert codec._retirement_warnings(cast(QueueTask, flow))  # the control: Flow still warns
+    assert codec._retirement_warnings(cast(QueueTask, gemini)) == []

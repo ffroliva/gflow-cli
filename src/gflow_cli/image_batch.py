@@ -10,6 +10,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
+from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -59,6 +61,7 @@ from gflow_cli.errors import (
     exit_code_for,
     legacy_exit_code_for,
 )
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import cloud_info_from_path
 
 if TYPE_CHECKING:
@@ -1512,6 +1515,10 @@ async def run_manifest_image_batch(
 
         # Build per-prompt requests.
         requests = [_to_request(item) for item in prompts]
+        # This path drives the transport itself, past the client's own warning.
+        resolution = resolve_local_catalog(profile_dir)
+        for model in dict.fromkeys(request.model for request in requests):
+            warn_if_retiring(model, today=date.today(), resolution=resolution)
 
         # Single delegation — transport handles editor/listener/jitter logic.
         batch_start = time.monotonic()

@@ -73,7 +73,7 @@ styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
-(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+(the date Flow retires a model, or null) and `provenance` (`live` from Flow's
 `HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
@@ -150,7 +150,7 @@ styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
-(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+(the date Flow retires a model, or null) and `provenance` (`live` from Flow's
 `HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 

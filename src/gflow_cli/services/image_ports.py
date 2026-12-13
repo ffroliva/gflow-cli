@@ -10,6 +10,8 @@ from typing import Protocol
 # Catalog profile of Gemini API generations. The dot keeps rename and auto-naming from
 # producing it; `gflow auth login` and `ProfileLease` refuse it.
 GEMINI_PROFILE = "gemini.api"
+#: What a caller does after a Gemini run whose outcome is unknown.
+GEMINI_RECONCILE = "Check the usage of this API key in Google AI Studio."
 
 
 def is_reserved_profile_dir(profile_dir: Path) -> bool:

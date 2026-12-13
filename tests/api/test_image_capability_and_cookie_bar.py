@@ -117,6 +117,7 @@ async def test_client_does_not_retry_typed_selector_drift():
 
     transport = _SelectorDriftImageTransport()
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport  # type: ignore[assignment]
 
     with pytest.raises(UiSelectorDriftError):
@@ -256,6 +257,7 @@ def _drive_client(transport: Any):
     from gflow_cli.api.client import FlowApiClient
 
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport  # type: ignore[assignment]
     return client
 

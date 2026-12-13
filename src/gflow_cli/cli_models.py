@@ -59,6 +59,16 @@ def build_catalog(
 ) -> dict[str, Any]:
     """Assemble the image + video model/aspect catalog (pure, no I/O)."""
     resolved = resolution or model_catalog.CatalogResolution.static()
+
+    def retirement(m: video_api.VideoModel | image_api.Model) -> dict[str, str | None]:
+        day = resolved.retires_on(m)
+        source, observed_at = resolved.model_provenance(m)
+        return {
+            "retires_on": day.isoformat() if day else None,
+            "retires_on_source": source.value,
+            "retires_on_observed_at": observed_at,
+        }
+
     image_models = [
         {
             "name": m.value,
@@ -68,6 +78,7 @@ def build_catalog(
             "ref_cap": image_api.reference_cap_for(m),
             "default": m is image_api.Model.NARWHAL,
             "providers": ["flow", "gemini"] if m in API_MODELS else ["flow"],
+            **retirement(m),
         }
         for m in image_api.Model
     ]
@@ -76,8 +87,6 @@ def build_catalog(
     ]
     video_models: list[dict[str, Any]] = []
     for m in video_api.VideoModel:
-        day = resolved.retires_on(m)
-        source, observed_at = resolved.model_provenance(m)
         video_models.append(
             {
                 "name": m.value,
@@ -87,9 +96,7 @@ def build_catalog(
                 "max_duration": video_api.max_duration_for(m),
                 "durations": list(video_api.duration_choices_for(m)),
                 # #1375: the day Flow retires this model (ISO date), or null, plus provenance.
-                "retires_on": day.isoformat() if day else None,
-                "retires_on_source": source.value,
-                "retires_on_observed_at": observed_at,
+                **retirement(m),
             }
         )
     # Only aspects the `--aspect` Choice accepts (see _VIDEO_CLI_ASPECTS).
@@ -334,20 +341,20 @@ def _render_catalog(catalog: dict[str, Any]) -> None:
             table.add_column("Flow name")
         table.add_column("aliases", overflow="fold")
         table.add_column("ref cap", justify="right")
-        if kind == "image":
-            table.add_column("providers")
         if kind == "video":
             table.add_column("max dur (s)", justify="right")
-            table.add_column("retires on", no_wrap=True)
+        table.add_column("retires on", no_wrap=True)
         for m in section["models"]:
             row = [m["name"], ", ".join(m["aliases"]), str(m["ref_cap"])]
             if kind == "image":
                 row.insert(1, m["label"])
-                row.append(_cell(m["providers"]))
             if kind == "video":
-                row += [str(m["max_duration"]), _cell(m["retires_on"])]
-            table.add_row(*row)
+                row.append(str(m["max_duration"]))
+            table.add_row(*row, _cell(m["retires_on"]))
         console.print(table)
+        if kind == "image":  # a column would not fit an 80-column terminal
+            names = [m["name"] for m in section["models"] if "gemini" in m["providers"]]
+            console.print(f"  also through --provider gemini: {', '.join(names)}")
         ratios = ", ".join(a["ratio"] for a in section["aspects"])
         console.print(f"  aspects: {ratios}\n")
     provenance = catalog.get("provenance")

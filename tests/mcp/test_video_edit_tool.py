@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -627,6 +628,88 @@ async def test_mcp_edit_video_forwards_count_and_refuses_existing_clip(tmp_path:
         assert refused["error"]["charged"] == "no"
         assert "count 2" in refused["error"]["detail"]
         run_mock.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_single_clip_edit_creates_nothing_through_a_link_leaving_the_output_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2036: the parent can become a link after the preflight accepted the path."""
+    out, outside = tmp_path / "out", tmp_path / "outside"
+    out.mkdir()
+    outside.mkdir()
+    clip, dl = tmp_path / "in.mp4", tmp_path / "dl.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    dl.write_bytes(_MP4_BYTES)
+    db_path = tmp_path / "gflow.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out))
+    reset_settings()
+
+    def link_out_of_the_root() -> None:
+        link = out / "sub"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                capture_output=True,
+                check=True,
+            )
+
+    class _FakeClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _FakeClient:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            link_out_of_the_root()
+            return VideoResult(
+                status=VideoStatus(media_id=_MID, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=dl,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-link",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "lantern glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "model": "omni-1.2",
+                    "output_file": str(out / "sub" / "new" / "edited.mp4"),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-link", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _FakeClient):
+                await worker.process_task(task)
+            done = worker.repo.get_task("edit-link")
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+    assert done is not None
+    assert done.status == "failed"
+    assert done.error is not None
+    assert "outside the configured output directory" in str(done.error)
+    assert done.error["charged"] == "yes"
+    assert list(outside.iterdir()) == []
 
 
 @pytest.mark.asyncio

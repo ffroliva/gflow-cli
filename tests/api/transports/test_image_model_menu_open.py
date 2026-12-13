@@ -13,7 +13,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.video import VideoModel
-from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
 
 
 def _pane_with_picker(text: str) -> tuple[Any, Any]:
@@ -69,3 +69,30 @@ async def test_a_browser_closed_while_the_image_model_menu_opens_is_not_drift() 
     with pytest.raises(PlaywrightError) as ei:
         await MigratedComposer()._select_image_model(page, pane, ImageModel.NARWHAL)  # noqa: SLF001
     assert ei.value is closed  # travels unchanged, so the session maps it to a closed browser
+
+
+def _page_offering(*names: str) -> Any:
+    page = MagicMock()
+    page.locator.return_value.first.wait_for = AsyncMock()
+    page.locator.return_value.all_text_contents = AsyncMock(return_value=list(names))
+    page.keyboard.press = AsyncMock()
+    return page
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "offered", "leaving"),
+    [
+        (ImageModel.GEM_PIX_2, "Nano Banana 2.1", True),
+        (ImageModel.NARWHAL, "Nano Banana Pro", False),
+    ],
+)
+async def test_a_retiring_image_model_the_menu_lacks_is_refused_naming_its_date(
+    model: ImageModel, offered: str, leaving: bool
+) -> None:
+    """#2048: as the video refusal already does (#1375)."""
+    pane, _button = _pane_with_picker("arrow_drop_downSomething else")
+    with pytest.raises(ConfigurationError) as ei:
+        await MigratedComposer()._select_image_model(_page_offering(offered), pane, model)  # noqa: SLF001
+    assert ("Flow listed it as leaving on 2026-12-22" in ei.value.detail) is leaving
+    assert "matched 0 entries" in ei.value.detail

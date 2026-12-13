@@ -225,6 +225,46 @@ async def test_data_download_copies_gemini_image_to_requested_output_dir(
     assert result.path == output / f"{_GEMINI_MEDIA_ID}.jpg"
     assert result.path.read_bytes() == image.read_bytes()
     assert result.bytes == len(b"local image bytes")
+    with DataStore.open(catalog) as store:
+        copied = DataRepository(store).get_asset_by_flow_media_id("gemini.api", _GEMINI_MEDIA_ID)
+    assert copied is not None
+    assert any(local.path == result.path for local in copied.local_files)
+
+
+@pytest.mark.asyncio
+async def test_failed_gemini_local_copy_is_typed_and_uncharged(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services import media_recovery
+
+    image = tmp_path / "gemini.jpg"
+    image.write_bytes(b"local image bytes")
+    with DataStore.open(catalog) as store:
+        repo = DataRepository(store)
+        asset = repo.get_asset_by_flow_media_id("gemini.api", _GEMINI_MEDIA_ID)
+        assert asset is not None
+        repo.upsert_local_file(
+            LocalFileRecord(
+                id="gemini-local-copy-fail",
+                profile_name="gemini.api",
+                asset_id=asset.id,
+                path=image,
+                media_type="image/jpeg",
+                bytes=image.stat().st_size,
+                sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
+            )
+        )
+
+    def fail_copy(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(media_recovery.shutil, "copy2", fail_copy)
+    with pytest.raises(GFlowError) as caught:
+        await media_recovery.download_media(
+            media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=tmp_path / "downloads"
+        )
+    assert caught.value.charged == "no"
 
 
 @pytest.mark.asyncio
@@ -258,8 +298,9 @@ async def test_data_download_without_output_dir_returns_stored_gemini_path(
     assert not (tmp_path / "default-output").exists()
 
 
+@pytest.mark.parametrize("media_id", [_GEMINI_MEDIA_ID, _GEMINI_MEDIA_ID.upper()])
 def test_media_trash_cli_project_without_profile_refuses_gemini_id(
-    catalog: Path, monkeypatch: pytest.MonkeyPatch
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, media_id: str
 ) -> None:
     from unittest.mock import AsyncMock
 
@@ -270,7 +311,7 @@ def test_media_trash_cli_project_without_profile_refuses_gemini_id(
     monkeypatch.setattr(flow_wire, "direct_trash_media", AsyncMock())
     result = CliRunner().invoke(
         main,
-        ["media", "trash", _GEMINI_MEDIA_ID, "--project", _FLOW_PROJECT_ID, "--yes"],
+        ["media", "trash", media_id, "--project", _FLOW_PROJECT_ID, "--yes"],
     )
 
     assert result.exit_code == 11, result.output
@@ -848,3 +889,37 @@ async def test_queued_movie_run_rechecks_gemini_refs(
         )
 
     assert movie_world == []
+
+
+@pytest.mark.asyncio
+async def test_a_copy_the_catalog_cannot_record_is_still_delivered(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import media_recovery
+
+    image = tmp_path / "gemini.jpg"
+    image.write_bytes(b"local image bytes")
+    with DataStore.open(catalog) as store:
+        repo = DataRepository(store)
+        asset = repo.get_asset_by_flow_media_id("gemini.api", _GEMINI_MEDIA_ID)
+        assert asset is not None
+        repo.upsert_local_file(
+            LocalFileRecord(
+                id="gemini-local-unrecorded",
+                profile_name="gemini.api",
+                asset_id=asset.id,
+                path=image,
+                media_type="image/jpeg",
+                bytes=image.stat().st_size,
+                sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
+            )
+        )
+
+    def locked(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("database is locked")
+
+    monkeypatch.setattr(DataRepository, "upsert_local_file", locked)
+    result = await media_recovery.download_media(
+        media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=tmp_path / "downloads"
+    )
+    assert result.path.read_bytes() == b"local image bytes"

@@ -10,6 +10,7 @@ import base64
 import copy
 import json
 import logging
+import math
 import subprocess
 import sys
 from collections.abc import Callable
@@ -461,6 +462,20 @@ async def test_rate_limit_passes_on_retry_after() -> None:
     assert error.to_problem_details().get("retry_after") == 17.0
 
 
+@pytest.mark.parametrize("value", ["NaN", "inf", "-inf"])
+async def test_non_finite_retry_after_is_omitted_from_error_json(value: str) -> None:
+    error = await _failure(_reply(429, _429, {"retry-after": value}))
+    retry_after = error.to_problem_details().get("retry_after")
+    assert retry_after is None or math.isfinite(retry_after)
+
+
+async def test_model_output_non_image_block_does_not_become_image() -> None:
+    body = copy.deepcopy(_OK)
+    body["steps"][1]["content"] = [{"type": "text", "data": base64.b64encode(_IMAGE).decode()}]
+    error = await _failure(_reply(200, body))
+    assert isinstance(error, WireFormatError)
+
+
 def _chain(error: BaseException) -> list[BaseException]:
     seen: list[BaseException] = []
     todo: list[BaseException | None] = [error]
@@ -615,3 +630,10 @@ def test_the_adapter_loads_no_flow_transport_or_browser() -> None:
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+async def test_an_image_block_that_is_not_an_image_is_skipped() -> None:
+    body = _image_block(data=base64.b64encode(b"hello").decode())
+    body["steps"][1]["content"].append(copy.deepcopy(_OK)["steps"][1]["content"][0])
+    result = await _provider(_reply(200, body)).generate(_CALL)
+    assert result.data == _IMAGE

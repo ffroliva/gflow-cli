@@ -989,13 +989,27 @@ def _edit_request_check(
     return check
 
 
+def _lost_reply_keys(
+    request: EditVideoRequest,
+    workflow_id: str,
+    reference_ids: tuple[str, ...],
+    clip_editor: bool,
+) -> dict[str, Any]:
+    """How to find the clips if the submit reply is lost (#2041). A local run's uploads are
+    its own, so any clip naming one is its clip. An existing clip is shared with other
+    edits of it, so its edit is matched by that version, the prompt and the click time."""
+    if clip_editor:
+        return {"adopt_ids": (), "adopt_edit_of": workflow_id, "adopt_prompt": request.prompt}
+    return {"adopt_ids": reference_ids or (workflow_id,)}
+
+
 async def _click_and_observe(  # noqa: PLR0913
     composer: MigratedComposer,
     page: Page,
     request: EditVideoRequest,
     *,
     check: Callable[[str, str], GFlowError | None],
-    adopt_ids: Any,
+    adopt: dict[str, Any],
     project_id: str,
     clip_editor: bool,
     poll_timeout_s: float,
@@ -1010,7 +1024,7 @@ async def _click_and_observe(  # noqa: PLR0913
         "submit_rpcs": (EDIT_SUBMIT_RPC,),
         "submit_selector": CLIP_EDITOR_SUBMIT if clip_editor else None,
         "request_check": check,
-        "adopt_ids": adopt_ids,
+        **adopt,
         "before_click": before_click,
     }
     if request.count > 1:
@@ -1053,9 +1067,7 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
                 page,
                 request,
                 check=_edit_request_check(request, workflow_id, reference_ids, clip_editor),
-                # Not the clip uploaded in this run: its own record names it, so a lost
-                # reply would adopt the source as the edit. The reference ids are unique.
-                adopt_ids=reference_ids,
+                adopt=_lost_reply_keys(request, workflow_id, reference_ids, clip_editor),
                 project_id=project_id,
                 clip_editor=clip_editor,
                 poll_timeout_s=poll_timeout_s,

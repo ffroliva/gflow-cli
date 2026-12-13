@@ -11,6 +11,7 @@ Spends no credits — the generation it retrieves has already been billed.
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 import shutil
 import uuid
 from dataclasses import dataclass
@@ -264,6 +265,25 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
             )
 
 
+def _record_copy(asset: AssetLookup, path: Path) -> None:
+    """Catalog the copied image. A fault warns: the copy is already on disk."""
+    try:
+        with DataStore.open(get_settings().resolved_db_path()) as store:
+            DataRepository(store).upsert_local_file(
+                LocalFileRecord(
+                    id=str(uuid.uuid4()),
+                    profile_name=asset.profile_name,
+                    asset_id=asset.id,
+                    path=path,
+                    media_type=mimetypes.guess_type(path.name)[0],
+                    bytes=path.stat().st_size,
+                    sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                )
+            )
+    except Exception as exc:  # noqa: BLE001 - the catalog is secondary to the delivered copy
+        log.warning("media.copy_not_recorded", error_class=type(exc).__name__, local_path=str(path))
+
+
 def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> DownloadedMedia:
     """A Gemini image exists only where it was saved; nothing is fetched or generated."""
     files = asset.local_files if asset.kind is AssetKind.IMAGE else ()
@@ -282,11 +302,22 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
             route=_ROUTE,
         )
     if out_dir is not None:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        target = out_dir / f"{media_id}{path.suffix}"
-        if path.resolve() != target.resolve():
-            shutil.copy2(path, target)
-        path = target
+        source_path = path
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            target = out_dir / f"{media_id}{path.suffix}"
+            if path.resolve() != target.resolve():
+                shutil.copy2(path, target)
+            path = target
+        except OSError as exc:
+            raise ConfigurationError(
+                detail=f"The local Gemini image copy failed ({type(exc).__name__}).",
+                route=_ROUTE,
+                charged="no",
+                next_action="retry",
+            ) from None
+        if path.resolve() != source_path.resolve():
+            _record_copy(asset, path)
     return DownloadedMedia(
         media_id=media_id,
         workflow_id="",

@@ -121,6 +121,19 @@ async def test_a_wait_false_job_runs_to_completion(db: DataStore, wired: dict[st
     assert reply["task_id"] not in tasks_extension.DETACHED
 
 
+async def test_a_real_image_call_replies_with_the_retirement_warning(
+    wired: dict[str, Any],
+) -> None:
+    """#2048: the model the tool queues is the one the reply's warning is read from."""
+    reply = await image_tools.gflow_generate_image(prompt="a lighthouse", model="nano-pro")
+
+    assert {
+        "type": "model_retiring",
+        "model": "GEM_PIX_2",
+        "retires_on": "2026-12-22",
+    } in reply["warnings"], reply
+
+
 async def test_unknown_migrated_character_keeps_typed_mcp_error(wired: dict[str, Any]) -> None:
     client = wired["client"]
     characters = [{"entityId": "another", "entityInfo": {"displayName": "CatalogOnly"}}]

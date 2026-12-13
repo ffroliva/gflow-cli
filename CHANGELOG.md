@@ -24,16 +24,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   80, and history records it as succeeded, as it does a partial Flow run. An interrupted run is
   recorded as failed, and `gflow data errors prune` keeps a failed Gemini API run that saved an
   image.
+- **A warning when the image model you use is being retired
+  ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires Nano Banana Pro on
+  2026-12-22. `image` commands, `gflow run` and `image batch` with `--model nano-pro` now log
+  `model.retiring` with the date, and the MCP image reply carries a `model_retiring` warning, as
+  video models already do. Nothing is refused and no default changes. The built-in date is
+  replaced by Flow's live one when `gflow models` or `gflow doctor` read it in the last 24 hours.
+  `gflow doctor` now compares image models' dates with Flow's, as it does for video models, and
+  flow.google.com's refusal of an image model its menu no longer lists names the date.
+  `character create` (labs saga) and movie characters on `nanopro` log it too, and `gflow models`
+  and `gflow_list_models` now give each image model the same `retires_on` fields as a video model.
+  The `gflow_movie_run` task reply carries the warning for the manifest's models, and the
+  OpenAI-compatible endpoint of `gflow serve` returns a top-level `warnings` array when the image
+  tool reports a model retirement or a problem with a saved image.
 - **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
   getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
   the MCP resource `gflow://docs`.
 
 ### Fixed
 
+- **Queued video tasks check `out_file` against the output directory on every path.** A
+  text-, image- or reference-to-video task checks it again before the generation is submitted,
+  and a single-clip edit no longer creates directories through a link that leads out of the
+  output directory ([#2036](https://github.com/ffroliva/gflow-cli/issues/2036)).
+- **`video edit` follows its clips when Flow's submit reply cannot be read.** A local-file edit
+  without `--ref`, and every edit of an existing clip, ended as "outcome unknown" with no clip
+  ids, although Flow may have accepted and billed the submit. A local-file edit is now followed
+  by the clip it uploaded. An edit of an existing clip is found by the version it edited, its
+  prompt and the time of the click, and only when exactly one clip matches. No second submit is
+  sent ([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)).
 - **A refused image submit no longer waits out its budget.** On accounts that submit images on
-  Flow's status call, a refusal with a reason gflow does not recognise was ignored until the run
-  timed out. The run now ends at once, names Flow's reason and asks you to check the project before
-  retrying (#2059).
+  Flow's status call, a refusal with a `PUBLIC_ERROR` reason gflow does not recognise was ignored
+  until the run timed out. A run that sent one submit now ends at once, names Flow's reason and asks
+  you to check the project before retrying (#2059). A refused submit reply also no longer counts as
+  an accepted one, so a status poll cannot hand you an older run's image.
 - **`video edit` of an existing clip works again on flow.google.com.** The clip editor
   shows its model as a fixed label when it offers no choice, and its price only while the
   submit button is hovered; the command exited 23 before submitting. A model the label does
@@ -46,6 +70,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   succeeds; refused paths no longer create directories through a link outside the configured
   output root. On Windows, a destination another program holds open cannot be replaced, so it
   is overwritten in place, as before.
+- **An image model the account may not use is a refusal, not a lost reply (#2055).** Flow answers
+  an image submit with `PUBLIC_ERROR_MODEL_ACCESS_DENIED`; gflow reported exit 6 and
+  `charged: maybe`, which asked the caller to reconcile a request Flow had refused. It is now
+  `model-access-denied`, exit 11, `charged: no`. A reply that also carries a generation record
+  stays ambiguous, and the upscale routes keep exit 22. During character creation, where an
+  earlier step may already have made something, it stays `maybe` / `reconcile`. The
+  OpenAI-compatible endpoint answers 400 `invalid_value`.
 - **`gflow data download` settles the recovered catalog record ([#2034](https://github.com/ffroliva/gflow-cli/issues/2034)).** A successful recovery marks the video asset successful and completes its started operation. A failed download leaves the catalog status unchanged.
 - **Flow's per-model daily quota is now its own error, `model-quota-reached` (exit 47)
   ([#1999](https://github.com/ffroliva/gflow-cli/issues/1999)).** When Flow refused an image

@@ -165,6 +165,24 @@ class ModelModeIncompatibilityError(ConfigurationError):
     )
 
 
+class ModelAccessDeniedError(ConfigurationError):
+    """Flow refused a submit because the account may not use the model (#2055).
+
+    A named refusal (``PUBLIC_ERROR_MODEL_ACCESS_DENIED``) with nothing generated. Raised
+    bare, like ``ModelQuotaReachedError``: wrapped as an ambiguous send outcome, the caller
+    would be told to reconcile a request Flow refused.
+    """
+
+    problem_type = "https://gflow-cli.dev/errors/model-access-denied"
+    charged = "no"
+    next_action = "fix_input"
+    title = "Flow does not let this account use the model"
+    _default_remediation = (
+        "Choose another image model (`--model`, or the MCP `model` argument), "
+        "for example `nano2`. `gflow models list` shows the models."
+    )
+
+
 class VideoModelSelectionError(ConfigurationError):
     """Raised when the requested video model could not be selected in Flow's UI
     for an i2v generation (issue #125).

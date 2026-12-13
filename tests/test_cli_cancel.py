@@ -240,3 +240,31 @@ def test_cancel_after_submit_refused_reports_cancelled_with_no_charge(db: Path) 
     assert doc["previous_state"] == "processing"
     assert doc["charged"] == "no"
     assert _status(db, "refused") == "cancelled"
+
+
+def test_an_abandoned_gemini_job_is_not_sent_to_a_flow_project(db: Path) -> None:
+    with DataStore.open(db) as store:
+        store.conn.execute(
+            "INSERT INTO profiles (name, first_seen_at) VALUES ('gemini.api', CURRENT_TIMESTAMP)"
+        )
+        repo = QueueRepository(store)
+        repo.enqueue_task(
+            task_id="g",
+            profile_name="gemini.api",
+            task_type="t2i",
+            payload={"prompt": "p", "aspect": "1:1", "count": 1},
+        )
+        repo.claim_task("g", "worker")
+        repo.update_checkpoint(
+            "g", claimant="worker", phase="submit_attempted", may_have_spent=True
+        )
+
+    plain = CliRunner().invoke(main, ["cancel", "g"]).stdout
+    code, doc = _run("g")
+
+    assert code == _ABANDON_EXIT
+    error = doc["error"]
+    assert isinstance(error, dict)
+    for text in (" ".join(plain.split()), str(error["remediation_hint"]), str(error["detail"])):
+        assert "Flow" not in text
+    assert "Google AI Studio" in str(error["remediation_hint"])

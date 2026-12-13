@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetLookup
 from gflow_cli.data.repository import DataRepository
@@ -16,7 +17,7 @@ from gflow_cli.services.image_ports import GEMINI_PROFILE
 
 def refuse_provider_media(media_ids: Sequence[str], *, route: str) -> None:
     """Reject IDs whose catalog matches all belong to the Gemini API provider."""
-    ids = {media_id.strip() for media_id in media_ids if media_id and media_id.strip()}
+    ids = {_normalize_media_id(media_id) for media_id in media_ids if media_id and media_id.strip()}
     if not ids:
         return
     db = get_settings().resolved_db_path()
@@ -33,8 +34,17 @@ def refuse_provider_media(media_ids: Sequence[str], *, route: str) -> None:
 
 def refuse_provider_matches(matches: Sequence[AssetLookup], media_id: str, *, route: str) -> None:
     """The same refusal from a caller's own lookup, so the catalog is not read twice."""
+    normalized = _normalize_media_id(media_id)
     if matches and all(match.profile_name == GEMINI_PROFILE for match in matches):
-        refuse_provider_asset(GEMINI_PROFILE, media_id, route=route)
+        refuse_provider_asset(GEMINI_PROFILE, normalized, route=route)
+    elif not matches and normalized != media_id.strip():
+        refuse_provider_media([normalized], route=route)
+
+
+def _normalize_media_id(media_id: str) -> str:
+    """UUID hex is case-insensitive; catalog slugs remain case-sensitive."""
+    clean_id = media_id.strip()
+    return clean_id.lower() if is_media_uuid(clean_id) else clean_id
 
 
 def refuse_provider_asset(profile_name: str, media_id: str, *, route: str) -> None:

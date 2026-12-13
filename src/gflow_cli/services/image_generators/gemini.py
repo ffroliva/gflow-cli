@@ -33,6 +33,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WireFormatError,
 )
+from gflow_cli.paths import extension_from_magic
 from gflow_cli.redaction import redact_prompt, redact_sensitive_text
 from gflow_cli.services.image_ports import ImageCall, ImageProvider, ImageResult
 
@@ -347,7 +348,7 @@ def _image(body: dict[str, Any]) -> tuple[bytes, str] | None:
                 data = base64.b64decode(_text(block.get("data")), validate=True)
             except ValueError:
                 continue
-            if data:
+            if extension_from_magic(data[:12]):  # not every "image" block holds one
                 return data, _text(block.get("mime_type")) or "image/jpeg"
     return None
 

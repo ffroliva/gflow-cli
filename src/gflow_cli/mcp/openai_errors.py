@@ -61,6 +61,7 @@ _TIMEOUT = OpenAIError(504, "server_error", "generation_timeout")
 BY_GFLOW_TYPE: dict[str, OpenAIError] = {
     _ERRORS + "content-policy": _CONTENT_POLICY,
     _ERRORS + "bad-parameter": _INVALID_VALUE,
+    _ERRORS + "model-access-denied": _INVALID_VALUE,
     _ERRORS + "reference-not-found": _INVALID_VALUE,
     _ERRORS + "rate-limit": _RATE_LIMITED,
     _ERRORS + "insufficient-credits": OpenAIError(429, "rate_limit_error", "insufficient_quota"),

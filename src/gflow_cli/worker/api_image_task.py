@@ -58,6 +58,12 @@ async def run_api_image_task(worker: FlowWorker, task: QueueTask) -> None:
             )
     except Exception as exc:  # nothing was sent: the row is failed, never left processing
         logger.exception("Task lease failed", task_id=task.task_id, exc_info=exc)
+        if isinstance(exc, OSError):
+            exc = ProfileLockedError(
+                detail=f"task lock could not be created ({type(exc).__name__}); nothing was sent",
+                charged="no",
+                next_action="retry",
+            )
         worker.repo.update_task_status(
             task.task_id, status="failed", error=error_payload_for(exc), only_from=_UNSETTLED
         )

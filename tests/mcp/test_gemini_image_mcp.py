@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -11,6 +12,14 @@ from gflow_cli.mcp import image_tools, tasks_extension, tools
 from gflow_cli.services.image_ports import GEMINI_PROFILE, ImageResult
 from gflow_cli.worker.queue import QueueRepository
 from tests.mcp.openai_fakes import PNG
+
+
+def test_gemini_docs_limit_prequeue_validation_to_local_and_catalogued_inputs() -> None:
+    docs = Path("docs/MCP.md").read_text(encoding="utf-8")
+    section = docs.split("### Gemini API images", maxsplit=1)[1].split("\n---", maxsplit=1)[0]
+    section = " ".join(section.split())
+    assert "local paths or catalogued media ids" in section
+    assert "an unknown id fails after queueing" in section
 
 
 @pytest.mark.asyncio

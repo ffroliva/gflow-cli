@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import struct
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -326,6 +327,26 @@ def test_reference_checks(settings: Settings, tmp_path: Path) -> None:
         _request(model=Model.HARBOR_SEAL, ref_paths=(gif, gif, gif, gif))
 
 
+def test_unreadable_reference_is_an_uncharged_typed_refusal(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = tmp_path / "private.png"
+    ref.write_bytes(_png())
+    real_open = Path.open
+
+    def unreadable(path: Path, *args: Any, **kwargs: Any):
+        if path == ref:
+            raise PermissionError("denied")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", unreadable)
+    provider = FakeProvider()
+    with pytest.raises(ConfigurationError) as caught:
+        _run(provider, _request(ref_paths=(ref,)), settings)
+    assert caught.value.charged == "no"
+    assert provider.calls == []
+
+
 def test_total_reference_size_is_checked_before_any_read(
     settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -429,6 +450,29 @@ def test_catalog_reference_404_without_a_local_copy_raises(
     assert len(provider.calls) == 1
 
 
+def test_gone_interaction_then_uncharged_fallback_refusal_is_pre_submit_failure(
+    settings: Settings, tmp_path: Path
+) -> None:
+    media = _gemini_asset(settings, tmp_path)
+    gone = _error(ConfigurationError, "no", status=404)
+    refused = _error(RateLimitError, "no", status=429)
+    seen: list[GenerationCheckpoint] = []
+    with pytest.raises(RateLimitError) as caught:
+        _run(
+            FakeProvider(script=[gone, refused]),
+            _request(refs=(ImageRef(name=media),)),
+            settings,
+            observe=seen.append,
+        )
+    assert caught.value is refused
+    assert [cp.phase for cp in seen] == [
+        "submit_attempted",
+        "submit_refused",
+        "submit_attempted",
+        "submit_refused",
+    ]
+
+
 def test_catalog_reference_refusals(settings: Settings, tmp_path: Path) -> None:
     _catalog_asset(settings, tmp_path, media_id="flow-nofile", with_file=False)
     _catalog_asset(settings, tmp_path, media_id="vid-1", kind=AssetKind.VIDEO)
@@ -503,6 +547,34 @@ def test_output_file_and_out_paths(settings: Settings, tmp_path: Path) -> None:
     outcome = _run(FakeProvider(), _request(), settings, out=tmp_path / "dir")
     [path] = outcome.saved_paths
     assert path == tmp_path / "dir" / f"{outcome.images[0].media_name}_1.png"
+
+
+def test_read_only_existing_output_file_is_refused_before_call(
+    settings: Settings, tmp_path: Path
+) -> None:
+    output_file = tmp_path / "readonly.png"
+    output_file.write_bytes(b"existing")
+    output_file.chmod(0o444)
+    provider = FakeProvider()
+    with pytest.raises(ConfigurationError) as caught:
+        _run(provider, _request(), settings, output_file=output_file)
+    assert caught.value.charged == "no"
+    assert provider.calls == []
+
+
+def test_catalog_open_failure_is_refused_before_provider_call(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        OperationRecorder,
+        "open",
+        classmethod(lambda _cls, _settings: (_ for _ in ()).throw(OSError("catalog failed"))),
+    )
+    provider = FakeProvider()
+    with pytest.raises(ConfigurationError) as caught:
+        _run(provider, _request(), settings)
+    assert caught.value.charged == "no"
+    assert provider.calls == []
 
 
 def test_redacted_history_keeps_no_prompt(settings: Settings) -> None:
@@ -998,3 +1070,20 @@ def test_an_escaped_at_sign_reaches_the_provider_as_one_at_sign(settings: Settin
     provider = FakeProvider()
     _run(provider, _request(prompt="badge for @@nasa"), settings)
     assert provider.calls[0].prompt == "badge for @nasa"
+
+
+def test_an_output_file_without_write_access_is_refused_before_call(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file another user owns has write bits and still cannot be overwritten."""
+    output_file = tmp_path / "theirs.png"
+    output_file.write_bytes(b"existing")
+    real_access = os.access
+    monkeypatch.setattr(
+        os, "access", lambda p, mode: False if Path(p) == output_file else real_access(p, mode)
+    )
+    provider = FakeProvider()
+    with pytest.raises(ConfigurationError) as caught:
+        _run(provider, _request(), settings, output_file=output_file)
+    assert caught.value.charged == "no"
+    assert provider.calls == []
