@@ -168,7 +168,11 @@ class SubmitAttempt:
                 response = await self._open(client, request)
             except _CONNECT_ERRORS as exc:
                 raise not_sent(f"connect:{type(exc).__name__}") from exc
-        outcome = classify_reply(rpcid, response.status_code, response.text)
+        try:
+            outcome = classify_reply(rpcid, response.status_code, response.text)
+        except GFlowError:  # a typed refusal is a rejected reply too
+            flow_wire.forget_tokens(self._profile_dir)
+            raise
         if isinstance(outcome, Accepted):
             return response
         flow_wire.forget_tokens(self._profile_dir)

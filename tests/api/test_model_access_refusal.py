@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from gflow_cli.api import flow_wire
 from gflow_cli.api.submit_policy import Indeterminate, classify_reply
 from gflow_cli.api.transports._mc_refusal import _submit_refusal  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
@@ -91,6 +92,28 @@ def test_on_a_status_reply_a_record_of_another_image_does_not_hide_it() -> None:
     err = _submit_refusal(body, ("Z9cAtf",), generation_record_exempts=False)
 
     assert isinstance(err, ModelAccessDeniedError)
+
+
+def test_a_denial_on_a_failed_http_reply_stays_indeterminate() -> None:
+    """Only a 200 reply says nothing was charged."""
+    assert isinstance(classify_reply("ogiZ0b", 500, _reply("ogiZ0b", DENIED)), Indeterminate)
+
+
+@pytest.mark.asyncio
+async def test_a_raised_refusal_drops_the_cached_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dropped: list[Path] = []
+    monkeypatch.setattr(flow_wire, "forget_tokens", dropped.append)
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, text=_reply("ogiZ0b", DENIED)))
+    request = _post_request("ogiZ0b", "/project/p", _TOKENS, {"cookie": "SID=x"}, "f.req=x")
+    attempt = SubmitAttempt(_SPEC, tmp_path, FakeTokenSource())
+    async with _client(transport) as client:
+        with pytest.raises(ModelAccessDeniedError):
+            async with attempt:
+                await attempt.send(client, request)
+
+    assert dropped == [tmp_path]
 
 
 @pytest.mark.parametrize("rpcid", ["SPrCad", "p0UkFb"])

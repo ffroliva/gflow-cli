@@ -256,13 +256,14 @@ def classify_reply(
     _raise_content_refusal(rpcid, matching_errors)
     if matching_errors and not has_generation_record(raw_body, rpcid):  # made media outranks it
         _raise_quota_refusal(rpcid, matching_errors)
-        if denied := model_access_refusal(matching_errors):
-            raise denied
 
     if status != 200:
         return Indeterminate(rpcid=rpcid, cause=f"HTTP {status}", status=status)
 
     if matching_errors:
+        denied = model_access_refusal(matching_errors)
+        if denied and not has_generation_record(raw_body, rpcid):
+            raise denied
         return _classify_rpc_errors(rpcid, raw_body, matching_errors)
 
     if not _has_rpc_frame(raw_body, rpcid):
