@@ -598,6 +598,28 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
     return err
 
 
+def _publish(source: Path, target: Path) -> None:
+    """Move ``source`` onto ``target`` so a partial file never takes its name."""
+    # Use an atomic rename when possible. Across mounts, publish only after the
+    # complete copy is staged beside the destination (#1114, #2036).
+    try:
+        os.replace(source, target)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".gflow-", suffix=".tmp", dir=target.parent
+        )
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        try:
+            shutil.copy2(source, temporary)
+            os.replace(temporary, target)
+            source.unlink()
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) -> Any:
     """Move ``item.local_path`` to ``target``; ``item`` unchanged when there is no file."""
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
@@ -612,24 +634,15 @@ def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) 
             raise _post_submit_delivery_error(item, exc) from exc
         raise
     if local_p != target:
-        # Use an atomic rename when possible. Across mounts, publish only after the
-        # complete copy is staged beside the destination (#1114, #2036).
         try:
-            os.replace(local_p, target)
-        except OSError as exc:
-            if exc.errno != errno.EXDEV:
+            _publish(local_p, target)
+        except PermissionError:
+            # Windows: a player holding the old file open blocks a replace, not an overwrite.
+            # shortcut: not atomic, and only when the replace is refused.
+            if not target.is_file():
                 raise
-            descriptor, temporary_name = tempfile.mkstemp(
-                prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
-            )
-            os.close(descriptor)
-            temporary = Path(temporary_name)
-            try:
-                shutil.copy2(local_p, temporary)
-                os.replace(temporary, target)
-                local_p.unlink()
-            finally:
-                temporary.unlink(missing_ok=True)
+            shutil.copy2(local_p, target)
+            local_p.unlink()
         return replace(item, local_path=target)
     return item
 
@@ -723,25 +736,23 @@ def relocate_video_variants(
         return relocate_video_output(result, output_file, output_root=output_root)
     verified = tuple(_verify_staged_variant(item) for item in variants)
     if output_file is not None:
+        mkdir_error: OSError | None = None
         try:
             ensure_output_parent(output_file, output_root=output_root)
         except ConfigurationError:
-            relocated = tuple(
-                _relocate_one_variant(item, i, output_file, output_root=output_root)
-                for i, item in enumerate(verified, start=1)
-            )
+            pass  # each variant's own relocation refuses it, with its delivery error
         except OSError as exc:
-            relocated = tuple(
-                _undelivered(item, f"failed to create output directory {output_file.parent}", exc)
-                if item.status.succeeded and getattr(item, "download_error", None) is None
-                else item
-                for item in verified
+            mkdir_error = exc
+        relocated = tuple(
+            _relocate_one_variant(item, i, output_file, output_root=output_root)
+            if mkdir_error is None
+            else _undelivered(
+                item, f"failed to create output directory {output_file.parent}", mkdir_error
             )
-        else:
-            relocated = tuple(
-                _relocate_one_variant(item, i, output_file, output_root=output_root)
-                for i, item in enumerate(verified, start=1)
-            )
+            if item.status.succeeded and getattr(item, "download_error", None) is None
+            else item
+            for i, item in enumerate(verified, start=1)
+        )
     else:
         relocated = verified
     primary = next(

@@ -550,6 +550,23 @@ class TestMultiVariantRelocationAndValidation:
         with pytest.raises(ConfigurationError, match="directory"):
             paths.relocate_video(item, tmp_path / "out_2.mp4")
 
+    def test_relocate_video_overwrites_a_destination_held_open(self, tmp_path: Path) -> None:
+        """Windows refuses to replace a file a player has open; an overwrite still works (#2036)."""
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "clip.mp4"
+        target.write_bytes(b"old clip")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+
+        with target.open("rb"):
+            moved = paths.relocate_video(VideoResult(status=status, local_path=staged), target)
+
+        assert moved.local_path == target
+        assert target.read_bytes() == b"new clip"
+        assert not staged.exists()
+
     def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
         self, tmp_path: Path
     ) -> None:

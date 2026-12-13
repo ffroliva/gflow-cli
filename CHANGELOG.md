@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks output confinement before creating parent directories** (#2036). Partial copies are
   staged beside the destination and published with an atomic replace only after the copy
   succeeds; refused paths no longer create directories through a link outside the configured
-  output root.
+  output root. On Windows, a destination another program holds open cannot be replaced, so it
+  is overwritten in place, as before.
 - **Flow's per-model daily quota is now its own error, `model-quota-reached` (exit 47)
   ([#1999](https://github.com/ffroliva/gflow-cli/issues/1999)).** When Flow refused an image
   because the model's daily limit was used up (`PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*`,
