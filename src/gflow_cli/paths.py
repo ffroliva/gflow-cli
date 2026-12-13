@@ -19,9 +19,11 @@ These are the defaults — overridable per-process via env vars
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
+import tempfile
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -604,8 +606,24 @@ def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) 
             raise _post_submit_delivery_error(item, exc) from exc
         raise
     if local_p != target:
-        # shutil.move, not Path.replace: a rename across mounts raises EXDEV (#1114).
-        shutil.move(local_p, target)
+        # Use an atomic rename when possible. Across mounts, publish only after the
+        # complete copy is staged beside the destination (#1114, #2036).
+        try:
+            os.replace(local_p, target)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            descriptor, temporary_name = tempfile.mkstemp(
+                prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+            )
+            os.close(descriptor)
+            temporary = Path(temporary_name)
+            try:
+                shutil.copy2(local_p, temporary)
+                os.replace(temporary, target)
+                local_p.unlink()
+            finally:
+                temporary.unlink(missing_ok=True)
         return replace(item, local_path=target)
     return item
 

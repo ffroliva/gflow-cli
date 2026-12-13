@@ -416,6 +416,43 @@ class TestImageDimensions:
 
 
 class TestMultiVariantRelocationAndValidation:
+    def test_failed_cross_device_copy_leaves_no_partial_target_and_keeps_staged_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"complete clip")
+        target = tmp_path / "destination" / "clip.mp4"
+        target.parent.mkdir()
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+        )
+        replace = paths.os.replace
+
+        def cross_device_once(src: str | Path, dst: str | Path) -> None:
+            if Path(src) == staged and Path(dst) == target:
+                raise OSError(errno.EXDEV, "cross-device link")
+            replace(src, dst)
+
+        def partial_copy(src: str | Path, dst: str | Path) -> str:
+            Path(dst).write_bytes(Path(src).read_bytes()[:4])
+            raise OSError("copy interrupted")
+
+        monkeypatch.setattr(paths.os, "replace", cross_device_once)
+        monkeypatch.setattr(paths.os, "rename", cross_device_once)
+        monkeypatch.setattr(paths.shutil, "copy2", partial_copy)
+
+        with pytest.raises(OSError, match="copy interrupted"):
+            paths.relocate_video(item, target)
+
+        assert staged.read_bytes() == b"complete clip"
+        assert not target.exists()
+        assert list(target.parent.iterdir()) == []
+
     def test_failed_video_without_file_ignores_late_directory_target(self, tmp_path: Path) -> None:
         from gflow_cli.api.video import VideoResult, VideoStatus
 
@@ -582,7 +619,7 @@ class TestMultiVariantRelocationAndValidation:
             if breaks == "mkdir":
                 monkeypatch.setattr(Path, "mkdir", vanish_then_fail)
             else:
-                monkeypatch.setattr(paths.shutil, "move", vanish_then_fail)
+                monkeypatch.setattr(paths.os, "replace", vanish_then_fail)
 
         variant = paths.relocate_video_variants(res, tmp_path / "out.mp4").variants[0]
 
