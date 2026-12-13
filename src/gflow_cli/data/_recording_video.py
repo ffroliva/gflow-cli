@@ -91,7 +91,8 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
 def _mark_completed_download_assets(
     repo: DataRepository, profile_name: str, exc: BaseException
 ) -> None:
-    if not isinstance(exc, MediaDownloadError) and not getattr(exc, "completed_media_ids", None):
+    # completed_media_ids alone can mean "accepted" only, so other errors need proof (#1948).
+    if not isinstance(exc, MediaDownloadError) and not getattr(exc, "clip_on_disk", False):
         return
     completed_ids: list[str] = [
         str(mid) for mid in (getattr(exc, "completed_media_ids", None) or ()) if mid

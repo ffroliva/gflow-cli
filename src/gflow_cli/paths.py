@@ -577,6 +577,7 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
     )
     if media_id:
         err.completed_media_ids = [str(media_id)]
+        err.clip_on_disk = local_p is not None
     return err
 
 
