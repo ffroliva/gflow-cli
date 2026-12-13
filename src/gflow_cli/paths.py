@@ -554,6 +554,12 @@ def _check_output_target(target: Path, *, output_root: Path | None = None) -> No
     _check_output_ancestors(target.parent)
 
 
+def ensure_output_parent(target: Path, *, output_root: Path | None = None) -> None:
+    """Check an output target before creating its parent directories."""
+    _check_output_target(target, output_root=output_root)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+
 def validate_numbered_output_files(
     output_file: Path, count: int, *, output_root: Path | None = None
 ) -> None:
@@ -636,9 +642,17 @@ def relocate_video_output(
         return result
     if not isinstance(result, (list, tuple)) and getattr(result, "local_path", None) is None:
         return result  # nothing to move: keep the result's own failure, make no directory
+    from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
     try:
-        output_file.parent.mkdir(parents=True, exist_ok=True)
+        ensure_output_parent(output_file, output_root=output_root)
     except OSError as exc:
+        if not isinstance(result, (list, tuple)) and getattr(
+            getattr(result, "status", None), "media_id", None
+        ):
+            raise _post_submit_delivery_error(result, exc) from exc
+        raise
+    except ConfigurationError as exc:
         if not isinstance(result, (list, tuple)) and getattr(
             getattr(result, "status", None), "media_id", None
         ):
@@ -708,13 +722,20 @@ def relocate_video_variants(
     result: Any, output_file: Path | None, *, output_root: Path | None = None
 ) -> Any:
     """Apply ``--out-file`` across single- or multi-variant ``VideoResult``s (numbered)."""
+    from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
     variants = cast("tuple[Any, ...]", getattr(result, "variants", ()))
     if not variants:
         return relocate_video_output(result, output_file, output_root=output_root)
     verified = tuple(_verify_staged_variant(item) for item in variants)
     if output_file is not None:
         try:
-            output_file.parent.mkdir(parents=True, exist_ok=True)
+            ensure_output_parent(output_file, output_root=output_root)
+        except ConfigurationError:
+            relocated = tuple(
+                _relocate_one_variant(item, i, output_file, output_root=output_root)
+                for i, item in enumerate(verified, start=1)
+            )
         except OSError as exc:
             relocated = tuple(
                 _undelivered(item, f"failed to create output directory {output_file.parent}", exc)

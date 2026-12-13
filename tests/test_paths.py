@@ -416,6 +416,52 @@ class TestImageDimensions:
 
 
 class TestMultiVariantRelocationAndValidation:
+    def test_relocation_checks_output_root_before_making_parent_directories(
+        self, tmp_path: Path
+    ) -> None:
+        import os
+        import subprocess
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        output_root = tmp_path / "output"
+        output_root.mkdir()
+        link = output_root / "escape"
+        link.mkdir()
+        target = link / "nested" / "clip.mp4"
+        paths.validate_output_target(target, 1, output_root=output_root)
+        link.rmdir()
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            if os.name == "nt":
+                junction = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                    capture_output=True,
+                    check=False,
+                )
+                if junction.returncode != 0:
+                    pytest.skip("the OS refused to create a directory symlink or junction")
+            else:
+                pytest.skip("the OS refused to create a directory symlink")
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"clip")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+        )
+
+        with pytest.raises(ConfigurationError, match="outside"):
+            paths.relocate_video_output(item, target, output_root=output_root)
+
+        assert staged.read_bytes() == b"clip"
+        assert list(outside.iterdir()) == []
+
     def test_failed_cross_device_copy_leaves_no_partial_target_and_keeps_staged_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
