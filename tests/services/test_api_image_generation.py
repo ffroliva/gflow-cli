@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import struct
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -1187,3 +1188,43 @@ def test_a_name_that_already_fits_the_declared_type_is_kept(
     provider = FakeProvider([ImageResult(b"not-a-known-magic", "image/jpeg", "int-1", {})])
     _run(provider, _request(), settings, output_file=tmp_path / "hero.jpeg")
     assert [p.name for p in tmp_path.glob("hero.*")] == ["hero.jpeg"]
+
+
+def _dangling_link_unseen_by_is_symlink(
+    link: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link to nothing that ``is_symlink`` does not report: on Windows, a junction."""
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    try:
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(gone), str(link))
+        else:
+            link.symlink_to(gone)
+            monkeypatch.setattr(Path, "is_symlink", lambda _self: False)
+    except OSError:
+        pytest.skip("links are not permitted here")
+    gone.rmdir()
+
+
+def test_a_dangling_junction_destination_is_refused_before_the_call(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dangling_link_unseen_by_is_symlink(tmp_path / "hero.png", tmp_path, monkeypatch)
+    provider = FakeProvider()
+    with pytest.raises(GFlowError) as caught:
+        _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
+    assert (caught.value.charged, provider.calls) == ("no", [])
+
+
+def test_a_declared_suffix_never_takes_a_dangling_junction(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    _dangling_link_unseen_by_is_symlink(work / "hero.bmp", tmp_path, monkeypatch)
+    provider = FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-1", {})])
+    outcome = _run(provider, _request(), settings, output_file=work / "hero.png")
+    assert (outcome.error, (work / "hero.png").read_bytes()) == (None, b"not-a-known-magic")
