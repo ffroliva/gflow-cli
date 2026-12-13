@@ -307,7 +307,8 @@ async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
             # Unknown bytes: name the file by the type the provider declared.
             declared = path.with_suffix(mimetypes.guess_extension(result.mime_type) or path.suffix)
             # The preflight could not know this name: take it only when nothing is there.
-            if settings.storage_uri or not (declared.exists() or declared.is_symlink()):
+            # lexists: a dangling Windows junction is neither a symlink nor existing.
+            if settings.storage_uri or not os.path.lexists(declared):
                 path = declared
         await write_asset_async(path, result.data, charged="yes", next_action="reconcile")
     except Exception as exc:  # noqa: BLE001 - every fault here comes after a billed image
@@ -346,8 +347,8 @@ def _probe_writable(settings: Settings, target: Path) -> None:
         # The saved name takes the extension of the bytes that come back.
         # A symlink could carry the image out of this directory; a pipe would block the write.
         for path in sorted({target, *(adjust_key_extension(target, head) for head in _HEADS)}):
-            if path.is_symlink() or (
-                path.exists() and not (path.is_file() and os.access(path, os.W_OK))
+            if os.path.lexists(path) and (
+                path.is_symlink() or not (path.is_file() and os.access(path, os.W_OK))
             ):
                 raise OSError(errno.EACCES, f"{path.name} is not a writable file")
         directory.mkdir(parents=True, exist_ok=True)
