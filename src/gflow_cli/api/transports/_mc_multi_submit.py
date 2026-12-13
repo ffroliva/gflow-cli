@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import contextlib
 import time
 from dataclasses import dataclass, field, replace
@@ -815,7 +816,7 @@ class VideoSubmitSession:
                 # Raised at the drain, as an async callback's error is.
                 except Exception as exc:  # noqa: BLE001
                     maybe = _fail_started(exc)
-                if asyncio.iscoroutine(maybe):
+                if inspect.isawaitable(maybe):
                     self.started_tasks.add(asyncio.create_task(_await_started(maybe)))
         if not self.partial_seen.done() and self.multi_watch.ordered:
             self.partial_seen.set_result(None)

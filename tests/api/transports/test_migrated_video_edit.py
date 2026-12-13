@@ -2333,6 +2333,41 @@ async def test_failed_started_callback_waits_for_siblings_before_raising() -> No
     assert sibling_finished.is_set()
 
 
+@pytest.mark.asyncio
+async def test_failed_future_started_callback_surfaces_from_multi_submit() -> None:
+    page = _SubmitPage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+    comp._read_listing = AsyncMock(return_value=None)
+
+    def on_started(_started: VideoStarted) -> asyncio.Future[None]:
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        future.set_exception(RuntimeError("future callback failed"))
+        return future
+
+    async def click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            req = _FakeReq("jIps6", _edit_body(refs=()))
+            await page.emit_request(req)
+            await page.emit_response(
+                _FakeResp("jIps6", _reply("jIps6", [_wire_record(1, status=3)]), req=req)
+            )
+
+        asyncio.create_task(drive())
+
+    comp._click = AsyncMock(side_effect=click)
+    with pytest.raises(RuntimeError, match="future callback failed"):
+        await _observe_many(
+            comp,
+            page,
+            expected_count=1,
+            poll_timeout_s=1.0,
+            on_started=on_started,
+            project_id=_PID,
+            submit_rpcs=("jIps6",),
+        )
+
+
 def test_record_failed_operation_promotes_only_completed_download_media_ids(
     tmp_path: Path,
 ) -> None:
