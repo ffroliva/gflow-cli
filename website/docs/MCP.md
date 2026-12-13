@@ -673,6 +673,12 @@ return fewer images than `n`; the response is then still 200 with the images pro
 (they are billed), and the `x-gflow-images-returned` header, present on every 200,
 carries the count, so `data` stays in OpenAI's schema.
 
+A 200 also carries a top-level `warnings` array when the image tool has one to report:
+`model_retiring` (the model and its `retires_on` date), `images_missing`, `aspect_mismatch`,
+`echoed_reference` or `tiny_file`, with the same fields as the MCP reply. The key is absent
+when there is nothing to report. The OpenAI Python SDK accepts it and keeps it in
+`model_extra`.
+
 `GET /v1/models` lists the five names `model` accepts, one per Flow image model, so a
 client that lists models before it generates (Open WebUI, LibreChat) can pick one:
 `nano2`, `nano-pro`, `nano2-lite`, `nano3`, `image4`, each as OpenAI's model object with
