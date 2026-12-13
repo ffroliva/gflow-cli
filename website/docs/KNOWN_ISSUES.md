@@ -18,6 +18,14 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ## Open
 
+### Flow retires Nano Banana Pro on 2026-12-22
+
+- **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` (`nanopro`) on `image` commands, `gflow run` and `image batch`; the same model over MCP.
+- **Tracked:** [#2048](https://github.com/ffroliva/gflow-cli/issues/2048)
+- **Cause:** Flow's model catalog dates the `nano_banana_pro` family to 2026-12-22 (read 2026-12-13). gflow warns (`model.retiring` on stderr; a `warnings` entry over MCP) and still runs the request.
+- **Limits:** `character create --model nanopro` and movie characters do not warn yet. What Flow does with the model after the date is unobserved.
+- **Workaround:** use `nano2` (the default) or `nano3`.
+
 ### Flow retires Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality on 2026-12-07
 
 - **Status:** Open until Flow removes the models · **Severity:** Medium (a run on a retired model stops before submit, charged nothing) · **Affected:** `--model omni-flash`, `veo-fast` and `veo-quality` on the CLI; the same models over MCP (`model`) and in movie manifests. Since v0.116.0 the short spellings `omni` and `flash` resolve to Omni 1.2 Flash (#1379).

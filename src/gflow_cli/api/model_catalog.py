@@ -466,8 +466,8 @@ def _mapped_keys() -> dict[str, str]:
 _GRACE = timedelta(days=1)
 
 
-def retirement_due(model: VideoModel, *, today: date) -> bool:
-    """Whether ``model``'s retirement is due: from one day before its date in :data:`RETIRES_ON`.
+def retirement_due(model: VideoModel | ImageModel, *, today: date) -> bool:
+    """Whether ``model``'s retirement is due: from one day before :func:`retires_on`.
 
     The day of grace is because Flow's date has no zone and ``today`` is local or UTC.
     """
@@ -478,8 +478,8 @@ def retirement_due(model: VideoModel, *, today: date) -> bool:
 class Drift(StrEnum):
     """What one catalog difference means for ``gflow doctor``. Only ``BREAK`` warns (exit 33)."""
 
-    ADDED = "added"  # news with no mapping: a new family or key, a video date new/later/withdrawn
-    RETIRED = "retired"  # a mapped video family gone from one day before its retirement date
+    ADDED = "added"  # news with no mapping: a new family or key, a date new/later/withdrawn
+    RETIRED = "retired"  # a mapped family gone from one day before its retirement date
     IGNORED = "ignored"  # a family gflow deliberately does not use changed
     PRICE = "price"  # a tracked key's credit cost changed (#1555): Flow's own quote still caps
     BREAK = "break"  # a mapped family, key or date changed before it was due to
@@ -505,18 +505,21 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     """Every way ``families`` differ from gflow's mapping, each sorted into a :class:`Drift`.
 
     Empty when they agree. ``BREAK``: no families at all, a mapped family or image wire key
-    gone (a video family only before one day short of its date in :data:`RETIRES_ON`: Flow's
-    date has no zone and ``today`` is local), or a mapped video family's retirement date
-    moved earlier. Everything else is information: an added family or key, a video date
-    that is new, later or withdrawn, a scheduled retirement, a change to an
-    :data:`IGNORED_FAMILIES` entry, a changed or unreadable credit price line (``PRICE``).
+    gone (a family only before one day short of its :func:`retires_on` date: Flow's date has
+    no zone and ``today`` is local), or a mapped family's retirement date moved earlier.
+    Everything else is information: an added family or key, a date that is new, later or
+    withdrawn, a scheduled retirement, a change to an :data:`IGNORED_FAMILIES` entry, a
+    changed or unreadable credit price line (``PRICE``).
     """
     if not families:
         line = "Flow's catalog reply held no model families (its format changed)"
         return [Difference(Drift.BREAK, line)]
     by_key = {family.key: family for family in families}
     mapped = _mapped_keys()
-    video = {key: model for model, key in FAMILY_KEY.items()}
+    models: dict[str, VideoModel | ImageModel] = {
+        key: model for model, (key, _) in IMAGE_FAMILY.items()
+    }
+    models |= {key: model for model, key in FAMILY_KEY.items()}
     diffs = [
         Difference(
             Drift.ADDED, f"added family {family.key} ({family.display_name}): not mapped in gflow"
@@ -533,7 +536,7 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     ]
     for key, model in mapped.items():
         if key not in by_key:
-            due = key in video and retirement_due(video[key], today=today)
+            due = key in models and retirement_due(models[key], today=today)
             kind = Drift.RETIRED if due else Drift.BREAK
             diffs.append(Difference(kind, f"removed family {key}: gflow maps {model}"))
     diffs += [
@@ -549,10 +552,10 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
         if key in by_key and wire not in by_key[key].usages
     ]
     for family in families:
-        was = retires_on(video[family.key]) if family.key in video else None
+        was = retires_on(models[family.key]) if family.key in models else None
         if was == family.retires_on:
             continue
-        if family.key in video:
+        if family.key in models:
             earlier = was is not None and family.retires_on is not None and family.retires_on < was
             kind = Drift.BREAK if earlier else Drift.ADDED
         else:

@@ -280,16 +280,34 @@ def test_a_mapped_video_familys_date_moved_earlier_is_a_break() -> None:
 
 @pytest.mark.parametrize(
     ("key", "kind"),
-    [("veo_4", "added"), ("nano_banana_pro", "added"), ("gemini_tts", "ignored")],
+    [("veo_4", "added"), ("harbor_seal", "added"), ("gemini_tts", "ignored")],
 )
 def test_a_date_on_a_new_image_or_ignored_family_is_not_a_break(key: str, kind: str) -> None:
-    """RETIRES_ON covers gflow's video models only; a date elsewhere is news, never exit 33."""
+    """gflow carries no date for these families, so one is news, never exit 33."""
     when = date(2027, 3, 1)
     others = [f for f in _baseline() if f.key != key]
     usages = next((f.usages for f in _baseline() if f.key == key), ())
     diffs = _classify([*others, _family(key, usages=usages, when=when)])
     assert (kind, f"{key}: new retirement date {when}") in diffs
     assert all(k != "break" for k, _ in diffs)
+
+
+def test_an_image_date_moved_earlier_is_a_break() -> None:
+    families = [
+        replace(f, retires_on=date(2026, 12, 15)) if f.key == "nano_banana_pro" else f
+        for f in _baseline()
+    ]
+    assert _classify(families) == [
+        ("break", "nano_banana_pro: retirement date moved 2026-12-22 -> 2026-12-15")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("day", "kind"), [(date(2026, 12, 20), "break"), (date(2026, 12, 22), "retired")]
+)
+def test_an_image_family_dropped_on_its_date_is_retired_as_scheduled(day: date, kind: str) -> None:
+    families = [f for f in _baseline() if f.key != "nano_banana_pro"]
+    assert [k for k, _ in _classify(families, today=day)] == [kind]
 
 
 def test_an_empty_catalog_is_a_break() -> None:
