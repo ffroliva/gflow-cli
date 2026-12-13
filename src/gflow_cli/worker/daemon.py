@@ -101,7 +101,7 @@ def _checked_video_request(
 ) -> GenerateVideoRequest:
     """The request to submit; ``out_file`` is checked first, so a refusal is never billed."""
     if output_file_val := payload.get("output_file"):
-        validate_output_target(Path(output_file_val), 1, output_root=out_dir)
+        validate_output_target(Path(output_file_val), req.count, output_root=out_dir)
     return _apply_configured_video_cap(req, settings)
 
 
