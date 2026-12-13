@@ -21,6 +21,7 @@ from gflow_cli.api.transports._mc_common import IMAGE_STATUS_SUBMIT_RPC, SubmitW
 from gflow_cli.api.transports._mc_submit_observe import status_reply_images
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import (
+    GFlowError,
     ModelQuotaReachedError,
     TransportTimeoutError,
     WafRejectionError,
@@ -480,3 +481,20 @@ async def test_a_refusal_read_before_the_accepted_reply_of_two_submits_keeps_the
     images = await MigratedComposer().submit_images_and_observe(page, _request())
 
     assert images[0].media_name == MEDIA
+
+
+async def test_a_refusal_that_does_not_end_the_run_is_not_an_accepted_submit(
+    short_budget: None,
+) -> None:
+    """No reply has named this run's image, so a poll's record may be an older run's."""
+    page = _page(_refusal_reply("Z9cAtf", UNKNOWN), _status("ifx_done"))
+    send = page._fire_submit
+
+    def send_two() -> None:
+        page._fire_request(_batch_url("Z9cAtf"))
+        send()
+
+    page._fire_submit = send_two
+
+    with pytest.raises(GFlowError):
+        await MigratedComposer().submit_images_and_observe(page, _request())

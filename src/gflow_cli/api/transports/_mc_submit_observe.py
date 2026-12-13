@@ -59,6 +59,7 @@ from gflow_cli.api.transports._mc_mention import MentionMixin
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
+    RpcError,
     generation_record,
     image_records,
     parse_frames,
@@ -491,12 +492,26 @@ def _status_records(
     return records
 
 
+def _public_reason(err: RpcError) -> str | None:
+    """Flow's reason code: error details also carry free text, only PUBLIC_ERROR is a reason."""
+    return next((r for r in err.reasons if _REASON_RE.fullmatch(r)), None)
+
+
+def _refuses_submit(text: str) -> bool:
+    """A submit reply that only refuses; it must not count as the accepted one (#2059)."""
+    return any(
+        err.rpcid == IMAGE_STATUS_SUBMIT_RPC and _public_reason(err) for err in rpc_errors(text)
+    ) and not any(
+        rpcid == IMAGE_STATUS_SUBMIT_RPC and payload is not None
+        for rpcid, payload in parse_frames(text)
+    )
+
+
 def _raise_unknown_submit_refusal(text: str) -> None:
     """An unrecognised reason on the run's only submit ends the run (#2059). On a poll, after
     an accepted submit or with several submits, it does not: a later poll can carry the image."""
     for err in rpc_errors(text):
-        # Error details also carry free text; only a PUBLIC_ERROR code is Flow's reason.
-        reason = next((r for r in err.reasons if _REASON_RE.fullmatch(r)), None)
+        reason = _public_reason(err)
         if err.rpcid == IMAGE_STATUS_SUBMIT_RPC and reason:
             raise WireFormatError(
                 detail=f"Flow refused the image request: {reason} (gRPC {err.code})",
@@ -641,7 +656,8 @@ class _StatusWire:
             elif IMAGE_STATUS_SUBMIT_RPC in rpcids:  # #1075: read the image off the grid
                 self.body_lost.set_result(None)
             return  # an unreadable poll: a later status reply carries the image again
-        self._take(records, _UUID_RE.findall(text) if IMAGE_STATUS_SUBMIT_RPC in rpcids else None)
+        is_submit = IMAGE_STATUS_SUBMIT_RPC in rpcids and not _refuses_submit(text)
+        self._take(records, _UUID_RE.findall(text) if is_submit else None)
         if len(self.images) >= self.request.count and not result.done():
             log.info("migrated.image_from_status_reply", count=len(self.images))
             result.set_result(list(self.images.values())[: self.request.count])
