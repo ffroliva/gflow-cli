@@ -141,7 +141,7 @@ h3 { font-size: 18px; line-height: 1.25; }
 .dot:nth-child(2) { background: var(--blue); } .dot:nth-child(3) { background: var(--green); }
 .term-title { margin-left: 6px; }
 .term-body { padding: 16px 18px; font: 14px/1.7 var(--mono); min-height: 176px; overflow-wrap: anywhere; }
-.ln { display: block; } .out { color: #a9bbdc; } .prompt { color: var(--yellow); } .ok { color: var(--green); }
+.ln { display: block; white-space: pre-wrap; } .out { color: #a9bbdc; } .prompt { color: var(--yellow); } .ok { color: var(--green); }
 .cursor { display: inline-block; width: 8px; height: 1.1em; vertical-align: -2px; background: var(--green);
   animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -314,7 +314,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
     </div>
 
     <div class="cta-row">
-      <span class="install"><span><span class="p">$</span> uv tool install gflow-cli</span><button id="copy" aria-label="Copy install command">Copy</button></span>
+      <span class="install on-color"><span><span class="p">$</span> uv tool install gflow-cli</span><button id="copy" aria-label="Copy install command">Copy</button></span>
       <a class="btn" href="docs/installation/">Get started <svg class="go" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12h15M12.5 5.5L19 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
       <a class="btn line" href="https://www.youtube.com/shorts/SyJb2jfLMrw"><svg class="" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg> Watch the demo</a>
     </div>
@@ -403,7 +403,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
         <span class="btn line" aria-hidden="true">Open</span>
       </a>
       <div class="cta-row">
-        <span class="install"><span><span class="p">$</span> uv tool install gflow-cli</span><button id="copy2" aria-label="Copy install command">Copy</button></span>
+        <span class="install on-color"><span><span class="p">$</span> uv tool install gflow-cli</span><button id="copy2" aria-label="Copy install command">Copy</button></span>
         <a class="btn" href="docs/">Read the docs <svg class="go" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12h15M12.5 5.5L19 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
       </div>
     </div>
@@ -489,6 +489,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
     try{
       if(!ctx){ ctx=new AudioContext(); an=ctx.createAnalyser(); an.fftSize=256; an.smoothingTimeConstant=.55;
         data=new Uint8Array(an.frequencyBinCount); ctx.createMediaElementSource(a).connect(an); an.connect(ctx.destination); }
+      if(navigator.audioSession) navigator.audioSession.type='playback';
       ctx.resume();
     }catch(e){ an=null; }
   }
@@ -501,6 +502,7 @@ document.querySelectorAll('.player').forEach(function(p){
   var v=p.querySelector('video'), b=p.querySelector('.big-play');
   v.controls=false; b.hidden=false;
   b.onclick=function(){ p.classList.add('started'); v.controls=true; v.play(); v.focus(); };
+  v.onclick=function(){ if(!p.classList.contains('started')) b.onclick(); };
 });// Entrance motion, once per thing. What is on screen starts before the first paint;
 // what is below the fold waits out of sight until it is scrolled to, so nothing blinks.
 (() => {
