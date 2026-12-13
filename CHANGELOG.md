@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Queued video tasks check `out_file` against the output directory on every path.** A
+  text-, image- or reference-to-video task checks it again before the generation is submitted,
+  and a single-clip edit no longer creates directories through a link that leads out of the
+  output directory ([#2036](https://github.com/ffroliva/gflow-cli/issues/2036)).
 - **`video edit` follows its clips when Flow's submit reply cannot be read.** A local-file edit
   without `--ref`, and every edit of an existing clip, ended as "outcome unknown" with no clip
   ids, although Flow may have accepted and billed the submit. A local-file edit is now followed

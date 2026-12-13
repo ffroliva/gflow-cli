@@ -96,6 +96,13 @@ def _apply_configured_video_cap(
     return replace(request, max_credits=effective) if effective != request.max_credits else request
 
 
+def _check_video_out_file(payload: dict[str, Any], out_dir: Path) -> None:
+    """Refuse a bad ``out_file`` before the submit, so the refusal is never billed."""
+    if output_file_val := payload.get("output_file"):
+        # 1, whatever the request's count: a queued video saves one clip, to PATH itself.
+        validate_output_target(Path(output_file_val), 1, output_root=out_dir)
+
+
 def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None) -> Any:
     """``settings`` with one job's ``browser_visibility`` (an MCP parameter) applied.
 
@@ -737,12 +744,12 @@ class FlowWorker:
                 )
                 project_id = task.payload.get("project_id")
 
-                recorder = OperationRecorder(
-                    DataRepository(self.db), prompt_mode=settings.history_prompts
-                )
                 # Non-optional alias for the closure below (`recorder` is
                 # declared Optional at method scope for the #341 failure funnel).
-                video_recorder = recorder
+                video_recorder = recorder = OperationRecorder(
+                    DataRepository(self.db), prompt_mode=settings.history_prompts
+                )
+                _check_video_out_file(task.payload, out_dir)  # after both, so it is recorded
                 visibility = await video_client_visibility(
                     settings,
                     profile_dir,
@@ -1306,5 +1313,5 @@ class FlowWorker:
             project_id=checkpoint_project_id[0],
             result_warnings=pre_submit_warnings,
             prompt_mode=settings.history_prompts,
-            output_root=out_dir if req.count > 1 else None,
+            output_root=out_dir,
         )
