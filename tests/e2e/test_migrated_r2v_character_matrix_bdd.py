@@ -32,6 +32,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
+from tests.e2e.conftest import missing_fixture
 
 scenarios("../features/migrated_r2v_character_matrix.feature")
 
@@ -42,7 +43,7 @@ _PROMPT_NO_REF = "{names} on a jetty at dusk"
 def _env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        pytest.skip(f"{name} must be set (see the module docstring)")
+        missing_fixture(f"{name} must be set (see the module docstring)")
     return value
 
 

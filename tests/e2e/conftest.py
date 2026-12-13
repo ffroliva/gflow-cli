@@ -47,7 +47,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import ParamSpec, cast
+from typing import NoReturn, ParamSpec, cast
 
 import pytest
 
@@ -187,7 +187,7 @@ def e2e_profile_dir(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """
     name = os.environ.get(_E2E_PROFILE_ENV, "").strip()
     if not name:
-        pytest.skip(
+        missing_fixture(
             f"E2E tests require {_E2E_PROFILE_ENV} — set it to a logged-in "
             "profile name and re-run with -m e2e"
         )
@@ -203,7 +203,7 @@ def e2e_profile_dir(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         candidate = real_settings.profile_subdir(name)
 
     if not candidate.exists():
-        pytest.skip(
+        missing_fixture(
             f"Profile directory not found: {candidate}. "
             f"Run `gflow auth login --profile {name}` to create it."
         )
@@ -239,6 +239,16 @@ def e2e_nosession_profile() -> Iterator[Path]:
         shutil.rmtree(path, ignore_errors=True)
 
 
+def missing_fixture(reason: str) -> NoReturn:
+    """Skip for a missing fixture env; fail when the run was told to spend credits.
+
+    A skip exits 0, so a paid run that never reached its test would read as a pass.
+    """
+    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") == "1":
+        pytest.fail(reason, pytrace=False)
+    pytest.skip(reason)
+
+
 @pytest.fixture
 def e2e_env(tmp_path: Path) -> Iterator[RedactedEnv]:
     """Build an isolated subprocess environment: temp DB + temp output dir + active profile.
@@ -256,7 +266,7 @@ def e2e_env(tmp_path: Path) -> Iterator[RedactedEnv]:
     """
     name = os.environ.get(_E2E_PROFILE_ENV, "").strip()
     if not name:
-        pytest.skip(
+        missing_fixture(
             f"E2E subprocess tests require {_E2E_PROFILE_ENV} — "
             "set it to a logged-in Chromium profile name and re-run with -m e2e"
         )

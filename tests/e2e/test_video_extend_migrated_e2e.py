@@ -68,6 +68,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
 )
 from tests.e2e._visibility import expected_visibility
+from tests.e2e.conftest import missing_fixture
 
 pytestmark = pytest.mark.e2e
 
@@ -80,7 +81,7 @@ _SUBMIT_WAIT_S = 60.0
 def _env(name: str, default: str | None = None) -> str:
     value = os.environ.get(name, "").strip() or default
     if not value:
-        pytest.skip(f"{name} must be set (see module doc)")
+        missing_fixture(f"{name} must be set (see module doc)")
     return value
 
 

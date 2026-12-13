@@ -22,6 +22,7 @@ from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.cli import main
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import expected_visibility
+from tests.e2e.conftest import missing_fixture
 
 scenarios("../features/credit_cap_refusal.feature")
 
@@ -48,7 +49,7 @@ def _live_classic_project(
 ) -> None:
     project = os.environ.get(_PROJECT_ENV, "").strip()
     if not project:
-        pytest.skip(f"set {_PROJECT_ENV} to an existing flow.google.com project")
+        missing_fixture(f"set {_PROJECT_ENV} to an existing flow.google.com project")
     profile = e2e_profile_dir.name.removeprefix("profile_")
     world.update(project=project, profile=profile, profile_dir=e2e_profile_dir, env=e2e_env)
 

@@ -33,6 +33,7 @@ from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
+from tests.e2e.conftest import missing_fixture
 
 scenarios("../features/migrated_r2v_character.feature")
 
@@ -42,7 +43,7 @@ _PROMPT = "{name} walks along a jetty at dusk, holding the blue card from the re
 def _env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        pytest.skip(f"{name} must be set (see the module docstring)")
+        missing_fixture(f"{name} must be set (see the module docstring)")
     return value
 
 
