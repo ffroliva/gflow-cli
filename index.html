@@ -454,9 +454,10 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
   }
   function wireCopy(id){
     var b=document.getElementById(id); if(!b) return;
+    var label=b.textContent, say=function(s){ b.textContent=s; setTimeout(function(){b.textContent=label;},1400); };
     b.addEventListener('click', function(){
-      var t='uv tool install gflow-cli';
-      if(navigator.clipboard){ navigator.clipboard.writeText(t).then(function(){ var o=b.textContent; b.textContent='Copied'; setTimeout(function(){b.textContent=o;},1400); }); }
+      if(!navigator.clipboard) return say('Copy failed');
+      navigator.clipboard.writeText('uv tool install gflow-cli').then(function(){say('Copied');},function(){say('Copy failed');});
     });
   }
   wireCopy('copy'); wireCopy('copy2');
@@ -482,7 +483,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
     raf=requestAnimationFrame(draw);
   }
   // Safari only lets sound through an AudioContext that a click created or resumed.
-  // If Web Audio is missing or refuses, the message still plays; only the bars stay still.
+  // If Web Audio is missing or refuses, the message still plays; the waveform stays still.
   function wire(){
     try{
       if(!ctx){ ctx=new AudioContext(); an=ctx.createAnalyser(); an.fftSize=256; an.smoothingTimeConstant=.55;

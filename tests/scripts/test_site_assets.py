@@ -16,12 +16,11 @@ DOWNLOADED = set(re.findall(r"-o _site/(assets/\S+)", WORKFLOW))
 @pytest.fixture(scope="module")
 def tracked() -> set[str]:
     """CI publishes a checkout, so a file that is only on disk is a broken link on the site."""
-    try:
-        listing = subprocess.run(
-            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
-        )
-    except (OSError, subprocess.CalledProcessError):
+    if not (ROOT / ".git").exists():
         pytest.skip("needs a git checkout")
+    listing = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
     return set(listing.stdout.split("\n"))
 
 
