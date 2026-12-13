@@ -444,6 +444,13 @@ a chain) reads `charged: "maybe"` or `"yes"` with `next_action: "reconcile"`: fo
 `charged` and `next_action` fields. Flow resets each
 model's limit, and a refused request does not count against it ([Flow help](https://support.google.com/flow/answer/16729550)). Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has separate 1K and 2K limits. The same refusal can occur on video submits, `image layers`, `image svg`, and character creation, so choosing another image model is not general advice. It is a different limit from credits (`insufficient-credits`, exit 37). gflow reads it from the submit reply (direct `ogiZ0b` and the UI-observed `ogiZ0b` and `Z9cAtf` replies) on `flow.google.com`; a refusal Flow shows only as a card in the project grid, with no reply gflow can read, still ends as a timeout (exit 9, `charged: "maybe"`). An `ogiZ0b` submit reply that carries both the quota frame and a generation record is not a quota refusal: the UI route returns the images, and a direct submit reports an indeterminate outcome (exit 6, `charged: "maybe"`, `next_action: "reconcile"`). Another refusal in the same reply (for example, unusual activity) still applies. A status reply that carries both is still exit 47, with `charged: "maybe"` and `next_action: "reconcile"`.
 
+An image generation (`t2i` / `i2i`) refused this way also carries `resets_at` (ISO 8601, UTC), and
+the hint names it, when gflow's catalog holds an open window for that model's limit on the profile.
+It is an estimate, computed as [`gflow data usage`](USAGE.md#gflow-data-usage) computes it:
+generations made outside gflow can move it. Nano Banana 3 at 1K and 2K is counted together, so
+its estimate can be earlier than the real reset. The field is omitted when there is no open window
+or the catalog cannot be read, and on video, layer, SVG and character refusals.
+
 ### Provider credits
 
 `provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,

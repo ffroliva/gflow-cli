@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hint names the model and says Flow resets each quota pool 24 hours after its first
   generation. Nano Banana 2.1 and 2 Lite share a pool; Nano Banana 3 has separate 1K and 2K
   pools. The refusal can also affect video submits, image layers and svg, and character create.
+  An image refusal also carries `resets_at`, an estimate from gflow's own catalog, when it
+  holds an open window for that limit ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
+  Nano Banana 3 at 1K and 2K is counted together, so its estimate can be earlier than the real
+  reset.
   CLI, MCP and the OpenAI-compatible route (429 `insufficient_quota`) read the refusal from the direct `ogiZ0b` reply and from the replies
   the UI route observes. A refusal that Flow shows only as a card in the project grid, with no
   reply gflow can read, still ends as a timeout (exit 9).

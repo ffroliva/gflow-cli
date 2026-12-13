@@ -48,6 +48,7 @@ class ProblemDetails(TypedDict, total=False):
     charged: Charged  # gflow extension (#1201) — always present
     next_action: NextAction  # gflow extension (#1201) — always present, agrees with retryable
     operation_id: str  # gflow extension (#1201) — local job / media id, when one exists
+    resets_at: str  # gflow extension (#2000) — estimated quota reset, ISO 8601
     retry_after: float  # gflow extension (#1201) — seconds, with next_action retry_after
     completed_media_ids: list[str]  # Media Flow completed or accepted before failure (#1201).
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
