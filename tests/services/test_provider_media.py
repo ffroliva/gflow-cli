@@ -1015,24 +1015,33 @@ async def test_gemini_copy_that_cannot_be_read_back_is_uncharged(
 
 
 @pytest.mark.asyncio
-async def test_gemini_copy_never_follows_a_symlink_inside_a_directory_target(
-    catalog: Path, tmp_path: Path
+@pytest.mark.parametrize("kind", ["link_to_directory", "link_loop", "link_inside_directory"])
+async def test_gemini_copy_never_writes_through_a_link_at_the_target(
+    catalog: Path, tmp_path: Path, kind: str
 ) -> None:
     from gflow_cli.errors import GFlowError
     from gflow_cli.services.media_recovery import download_media
 
     image = _stored_gemini_image(catalog, tmp_path)
-    outside = tmp_path / "outside.txt"
-    outside.write_bytes(b"keep")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / image.name).write_bytes(b"keep")
     target = tmp_path / "downloads" / f"{_GEMINI_MEDIA_ID}.jpg"
-    target.mkdir(parents=True)
+    target.parent.mkdir()
     try:
-        (target / image.name).symlink_to(outside)
+        if kind == "link_inside_directory":
+            target.mkdir()
+            (target / image.name).symlink_to(outside / image.name)
+        else:
+            target.symlink_to(
+                outside if kind == "link_to_directory" else target, target_is_directory=True
+            )
     except OSError:
         pytest.skip("symlinks are not permitted here")
     with pytest.raises(GFlowError) as caught:
         await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=target.parent)
-    assert (caught.value.charged, outside.read_bytes()) == ("no", b"keep")
+    assert (caught.value.charged, (outside / image.name).read_bytes()) == ("no", b"keep")
+    assert caught.value.next_action == "fix_input"
 
 
 @pytest.mark.asyncio

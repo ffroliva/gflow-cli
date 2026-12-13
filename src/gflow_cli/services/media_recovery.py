@@ -306,23 +306,22 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
         if out_dir is not None:
             out_dir.mkdir(parents=True, exist_ok=True)
             target = out_dir / f"{media_id}{path.suffix}"
+            # copy2 into a directory writes a child of it. Checked before resolve().
+            if target.is_symlink() or (target.is_dir() and (target / path.name).is_symlink()):
+                raise ConfigurationError(
+                    detail=f"{target.name} is or holds a symbolic link; the image was not copied.",
+                    route=_ROUTE,
+                    charged="no",
+                    next_action="fix_input",
+                )
             if path.resolve() != target.resolve():
-                # copy2 into a directory writes a child of it.
-                written = target / path.name if target.is_dir() else target
-                if written.is_symlink():
-                    raise ConfigurationError(
-                        detail=f"{written.name} is a symbolic link; the image was not copied.",
-                        route=_ROUTE,
-                        charged="no",
-                        next_action="fix_input",
-                    )
                 path = Path(shutil.copy2(path, target))
             else:
                 path = target
         size = path.stat().st_size
     except OSError as exc:
         raise ConfigurationError(
-            detail=f"The local Gemini image copy failed ({type(exc).__name__}).",
+            detail=f"The local Gemini image could not be read or copied ({type(exc).__name__}).",
             route=_ROUTE,
             charged="no",
             next_action="retry",
