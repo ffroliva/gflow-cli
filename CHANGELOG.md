@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not name is refused with exit 11. The edited mp4 is saved as `<media_id>_edit-<tag>.mp4`:
   Flow keeps the source's media id, and the source clip's file is not replaced
   ([#1996](https://github.com/ffroliva/gflow-cli/issues/1996)).
+- **Video `--out-file` relocation preserves staged clips when a cross-filesystem copy fails and
+  checks output confinement before creating parent directories** (#2036). Partial copies are
+  staged beside the destination and published with an atomic replace only after the copy
+  succeeds; refused paths no longer create directories through a link outside the configured
+  output root. On Windows, a destination another program holds open cannot be replaced, so it
+  is overwritten in place, as before.
 - **`gflow data download` settles the recovered catalog record ([#2034](https://github.com/ffroliva/gflow-cli/issues/2034)).** A successful recovery marks the video asset successful and completes its started operation. A failed download leaves the catalog status unchanged.
 - **Flow's per-model daily quota is now its own error, `model-quota-reached` (exit 47)
   ([#1999](https://github.com/ffroliva/gflow-cli/issues/1999)).** When Flow refused an image

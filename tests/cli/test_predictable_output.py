@@ -365,13 +365,18 @@ class TestPredictableOutputFlag:
         from gflow_cli.api.video import VideoResult, VideoStatus
         from gflow_cli.paths import relocate_video_output
 
-        def cross_device(src: object, dst: object, *a: object, **k: object) -> None:
-            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        real_replace = os.replace
+
+        def cross_device(src: object, dst: object, *a: object, **k: object) -> object:
+            if Path(src) == src_file and Path(dst) == out_file:
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return real_replace(src, dst, *a, **k)
 
         monkeypatch.setattr(os, "rename", cross_device)
         monkeypatch.setattr(os, "replace", cross_device)
 
         src = tmp_path / "tmp" / "media.mp4"
+        src_file = src
         src.parent.mkdir()
         src.write_bytes(b"clip")
         res = VideoResult(
