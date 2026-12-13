@@ -222,7 +222,7 @@ def test_cancel_after_submit_refused_reports_cancelled_with_no_charge(db: Path) 
                 catalog_operation_id=catalog_operation_id,
             )
 
-        observer = worker._checkpoint_observer(
+        observer = worker.checkpoint_observer(
             "refused",
             claimant="worker",
             project_id=project_holder,

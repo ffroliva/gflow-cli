@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Requests to the configured LLM endpoint (prompt tools, transcription, Gemini speech) carry
+  identification headers: `User-Agent: gflow-cli/<version>`, `x-goog-api-client` on Google's
+  endpoint, and `HTTP-Referer` and `X-Title` on OpenRouter, which uses them to list the
+  applications that call it.
+- **Gemini API image provider.** `gflow image t2i` and `i2i` take `--provider gemini`, and
+  `gflow_generate_image` takes `provider="gemini"`, to generate through Google's paid Gemini API
+  with the user's own `GFLOW_CLI_GEMINI_MEDIA_API_KEY`. The default stays Flow. Google stores
+  each request unless `GFLOW_CLI_GEMINI_STORE=false`. `gflow doctor` gains the offline
+  `env.gemini_api` check (key set or not, interaction storage), and a Gemini key with no Flow
+  profile no longer exits 33. `gflow models` lists each image model's `providers`, the
+  `generate.image` capability note names the Gemini models, and `gflow data usage` does not count
+  Gemini API images against Flow's limits. A run with `-n` that fails after a saved image exits
+  80, and history records it as succeeded, as it does a partial Flow run. An interrupted run is
+  recorded as failed, and `gflow data errors prune` keeps a failed Gemini API run that saved an
+  image.
 - **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
   getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
   the MCP resource `gflow://docs`.

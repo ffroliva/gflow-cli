@@ -11,6 +11,7 @@ import httpx
 import pytest
 import structlog
 
+from gflow_cli import __version__
 from gflow_cli.errors import ConfigurationError, NetworkError, TransportTimeoutError
 from gflow_cli.services.speech_ports import SynthesisRequest
 from gflow_cli.services.speech_synthesizers import (
@@ -145,7 +146,10 @@ def test_gemini_uses_dedicated_key_and_parses_audio(monkeypatch: pytest.MonkeyPa
         SynthesisRequest("private text", "Algieba")
     )
     assert result.audio_bytes == b"wav"
-    assert captured["headers"]["x-goog-api-key"] == "private-key"
+    assert captured["headers"] == {
+        "x-goog-api-key": "private-key",
+        "x-goog-api-client": f"gflow-cli/{__version__}",
+    }
     assert "private text" not in json.dumps(captured["headers"])
     assert (
         captured["json"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"][

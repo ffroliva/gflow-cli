@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """``POST /v1/images/generations`` on ``gflow serve`` (#1365, images half).
 
-The route is an adapter over ``tools.gflow_generate_image``, so the tool is faked here and
+The route is an adapter over ``image_tools.gflow_generate_image``, so the tool is faked here and
 the tests pin the adapter: request validation, the size→aspect mapping, the translation of
 gflow's problem details into OpenAI's error object, and the guardrails the route must not
 bypass (token, rebinding, cross-site requests, no-spend).
@@ -26,7 +26,7 @@ from starlette.testclient import TestClient
 
 from gflow_cli.config import reset_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.mcp import openai_api, openai_errors
+from gflow_cli.mcp import image_tools, openai_api, openai_errors
 from gflow_cli.mcp import tools as mcp_tools
 from gflow_cli.mcp.server import build_app
 from gflow_cli.worker.queue import QueueRepository
@@ -841,7 +841,7 @@ def test_requests_are_counted_under_their_own_telemetry_client(
         seen.append(mcp_tools.telemetry_client.get())
         return await fake(**kwargs)
 
-    monkeypatch.setattr(mcp_tools, "gflow_generate_image", spy)
+    monkeypatch.setattr(image_tools, "gflow_generate_image", spy)
     assert client.post(PATH, json={"prompt": "x"}).status_code == 200
 
     assert seen == ["openai-http"]

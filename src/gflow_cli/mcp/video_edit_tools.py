@@ -23,6 +23,7 @@ from gflow_cli.mcp.video_extend_tools import (
     _resolve_ordered_references,  # pyright: ignore[reportPrivateUsage]
     _validate_extend_source,  # pyright: ignore[reportPrivateUsage]
 )
+from gflow_cli.services.provider_media import refuse_provider_media
 
 log = structlog.get_logger()
 
@@ -217,6 +218,8 @@ async def gflow_edit_video(  # noqa: PLR0913
         return pre_err
     assert checked is not None
     source_frag, opts, output = checked
+    if (source_media_id := source_frag.get("source_media_id")) is not None:
+        refuse_provider_media([source_media_id], route="mcp.video.edit")
     # The CLI's and the worker's refusals, before the queue (charged no).
     refuse_references_on_existing_clip(source_frag.get("source_media_id"), reference_images or [])
     refuse_count_on_existing_clip(source_frag.get("source_media_id"), count)

@@ -257,3 +257,23 @@ class TestBatchexecuteSecrets:
         token_no_ts = "AFfakeXSRF1fake-2fake34fakefake:12345"
         text = f"reference {token_no_ts} in response"
         assert redact_error_detail(text) == text
+
+
+def test_an_api_key_shape_inside_a_longer_token_does_not_cut_it() -> None:
+    inner = "AIza" + "x" * 35
+    token = "0cAF" + "a" * 60 + inner + "b" * 60
+    assert redact_error_detail(f"refused {token} here") == "refused <redacted:token> here"
+
+
+def test_google_api_keys_are_redacted() -> None:
+    """A Google API key (``AIza`` and 35 key chars) is removed wherever it appears."""
+    key = "AIza" + "SyD-fake_" + "x" * 26  # built here, so no scanner reads a literal key
+    for text in (
+        f"key {key} was refused",
+        f"https://generativelanguage.googleapis.com/v1beta/models?key={key}",
+        f'{{"x-goog-api-key": "{key}"}}',
+        f"url ?key%3D{key}&alt=json",  # URL-encoded inside an error
+    ):
+        out = redact_error_detail(text)
+        assert key not in out and "AIza" not in out, out
+    assert redact_error_detail("AIzaShort stays") == "AIzaShort stays"

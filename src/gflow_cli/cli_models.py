@@ -24,6 +24,7 @@ from gflow_cli.api import model_catalog
 from gflow_cli.api import video as video_api
 from gflow_cli.docs_catalog import closest_matches
 from gflow_cli.image_batch import ALLOWED_MODELS as _IMAGE_CLI_MODELS
+from gflow_cli.services.api_image_generation import API_MODELS
 from gflow_cli.services.model_catalog import resolve_catalog
 
 console = Console()
@@ -66,6 +67,7 @@ def build_catalog(
             "aliases": [a for a in _IMAGE_CLI_MODELS if image_api.Model.from_cli(a) is m],
             "ref_cap": image_api.reference_cap_for(m),
             "default": m is image_api.Model.NARWHAL,
+            "providers": ["flow", "gemini"] if m in API_MODELS else ["flow"],
         }
         for m in image_api.Model
     ]
@@ -294,6 +296,7 @@ _LABELS = {
     "aliases": "aliases",
     "ref_cap": "ref cap",
     "default": "default",
+    "providers": "providers",
     "max_duration": "max dur (s)",
     "durations": "durations (s)",
     "retires_on": "retires on",
@@ -331,6 +334,8 @@ def _render_catalog(catalog: dict[str, Any]) -> None:
             table.add_column("Flow name")
         table.add_column("aliases", overflow="fold")
         table.add_column("ref cap", justify="right")
+        if kind == "image":
+            table.add_column("providers")
         if kind == "video":
             table.add_column("max dur (s)", justify="right")
             table.add_column("retires on", no_wrap=True)
@@ -338,6 +343,7 @@ def _render_catalog(catalog: dict[str, Any]) -> None:
             row = [m["name"], ", ".join(m["aliases"]), str(m["ref_cap"])]
             if kind == "image":
                 row.insert(1, m["label"])
+                row.append(_cell(m["providers"]))
             if kind == "video":
                 row += [str(m["max_duration"]), _cell(m["retires_on"])]
             table.add_row(*row)

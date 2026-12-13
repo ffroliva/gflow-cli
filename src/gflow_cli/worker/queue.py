@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
+import structlog
+
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
@@ -20,10 +22,12 @@ from gflow_cli.errors import (
 from gflow_cli.worker import codec
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from gflow_cli.data.store import DataStore
+    from gflow_cli.profile_lease import ProfileLease
 
+logger = structlog.get_logger()
 # Version of the persisted checkpoint document (its own small versioned dict,
 # deliberately NOT merged with the api.dto GenerationCheckpoint DTO).
 CHECKPOINT_SCHEMA_VERSION = 1
@@ -325,6 +329,7 @@ class QueueRepository:
         phase: str,
         may_have_spent: bool,
         project_id: str | None = None,
+        media_ids: Sequence[str] = (),
         result_warnings: Sequence[dict[str, Any]] = (),
     ) -> bool:
         """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
@@ -340,6 +345,7 @@ class QueueRepository:
             phase=phase,
             may_have_spent=may_have_spent,
             project_id=project_id,
+            media_ids=media_ids,
             result_warnings=result_warnings,
         )
         with self._store.transaction(immediate=True):
@@ -537,6 +543,7 @@ def recover_processing(
     repo: QueueRepository,
     profile_name: str,
     client: object | None = None,
+    lease: Callable[[str], ProfileLease] | None = None,
 ) -> dict[str, int]:
     """Startup crash recovery: move every ``processing`` row for the profile to a
     truthful terminal state based on its checkpoint, instead of blanket-failing.
@@ -551,11 +558,32 @@ def recover_processing(
     ``remote_started`` task is left ``indeterminate`` and ``client`` is unused;
     it is here so the no-resubmit contract stays testable (``submit_count == 0``)
     and so D3/D4's live reconciler has its seam.
+
+    ``lease`` maps a task id to the lease its running job holds: a row whose lease is
+    taken is left alone, because another process is still running it, and so is one whose
+    lease raises (logged), so a lock error never stops ``gflow serve`` from starting. A
+    lease taken here has its lock file removed once the row is settled.
     """
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
     for task in repo.get_processing_tasks(profile_name):
-        status = _settle_if_processing(repo.store, task.task_id)
+        held = None
+        if lease is not None:
+            try:
+                held = lease(task.task_id)
+                if not held.try_acquire():
+                    continue
+            except Exception as exc:  # the next start settles it; startup goes on
+                logger.warning("task_lease_unavailable", task_id=task.task_id, exc_info=exc)
+                continue
+        try:
+            status = _settle_if_processing(repo.store, task.task_id)
+        except BaseException:  # the row may still be processing: keep its lock file
+            if held is not None:
+                held.release()
+            raise
+        if held is not None:  # the row is terminal now; its lock file has no use
+            held.release_and_remove()
         if status is not None:
             counts[status] += 1
     return counts

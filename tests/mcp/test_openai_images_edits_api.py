@@ -70,7 +70,7 @@ def recording_tool(
 ) -> _RecordingTool:
     set_image_tool({})  # clears GFLOW_MCP_NO_SPEND the same way
     fake = _RecordingTool({"status": "completed", "files": png_files[:1]})
-    monkeypatch.setattr("gflow_cli.mcp.tools.gflow_generate_image", fake)
+    monkeypatch.setattr("gflow_cli.mcp.image_tools.gflow_generate_image", fake)
     return fake
 
 

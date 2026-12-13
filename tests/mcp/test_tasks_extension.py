@@ -193,7 +193,7 @@ async def test_tasks_cancel_is_an_empty_ack_on_the_wire(
 async def test_mcp_generate_image_non_blocking(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from gflow_cli.mcp.tools import gflow_generate_image
+    from gflow_cli.mcp.image_tools import gflow_generate_image
 
     monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
     (tmp_path / "home" / "profile_default").mkdir(parents=True, exist_ok=True)

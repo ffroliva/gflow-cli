@@ -444,3 +444,31 @@ def test_show_validates_the_id_before_any_catalog_read(monkeypatch: pytest.Monke
 def test_models_table_shows_retirement_provenance() -> None:
     out = _invoke("list").output
     assert "retirement dates: static" in out
+
+
+_IMAGE_PROVIDERS = {
+    "IMAGEN_3_5": ["flow"],
+    "NARWHAL": ["flow", "gemini"],
+    "BELUGA_THINKING_MED": ["flow", "gemini"],
+    "GEM_PIX_2": ["flow", "gemini"],
+    "HARBOR_SEAL": ["flow", "gemini"],
+}
+
+
+def test_image_models_name_the_providers_that_serve_them() -> None:
+    from gflow_cli.mcp.tools import gflow_list_models
+
+    for catalog in (build_catalog(), asyncio.run(gflow_list_models())):
+        providers = {m["name"]: m["providers"] for m in catalog["image"]["models"]}
+        assert providers == _IMAGE_PROVIDERS
+
+
+def test_models_table_and_show_name_the_gemini_provider() -> None:
+    from gflow_cli.cli import main
+
+    env = {"COLUMNS": "200"}
+    for args in (["models", "list"], ["models", "show", "nano2"]):
+        result = CliRunner().invoke(main, args, env=env)
+        assert result.exit_code == 0, result.output
+        assert "providers" in result.output
+        assert "flow, gemini" in result.output

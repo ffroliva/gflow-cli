@@ -363,6 +363,13 @@ class AssetsRepo(RepositoryBase):
             return None
         return self._hydrate_asset_lookup(row)
 
+    def get_asset_model(self, asset_id: str) -> str | None:
+        """The ``assets.model`` of one catalog id, or ``None``."""
+        row = self._store.conn.execute(
+            "SELECT model FROM assets WHERE id = ?", (asset_id,)
+        ).fetchone()
+        return None if row is None else row["model"]
+
     def get_operation_output_assets(
         self,
         profile_name: str,

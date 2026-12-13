@@ -800,6 +800,8 @@ Arguments:
   PROMPT                    Text prompt. Repeat for multi-prompt mode.
 
 Options:
+  --provider [flow|gemini]  Gemini is billed to your API key.  [default: flow]
+                            See "Images through the Gemini API".
   --prompts-file FILE       UTF-8 text file: one prompt per non-empty line;
                             whole-line # comments skipped.
   --stdin                   Read prompts from stdin using the same format.
@@ -966,6 +968,8 @@ Arguments:
 
 Options:
   --ref PATH_OR_UUID        Reference image. Repeat for multiple. [required]
+  --provider [flow|gemini]  Gemini is billed to your API key.  [default: flow]
+                            See "Images through the Gemini API".
   --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
                             Image model alias.                [default: nano2]
   --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
@@ -1109,6 +1113,69 @@ attaches an arbitrary **image** (`referenceImages`), not a saved identity, and c
 be combined with a `@Name` for "this identity, in this look".
 
 See [REFERENCE_STRATEGIES.md](REFERENCE_STRATEGIES.md) for the full decision guide.
+
+## Images through the Gemini API
+
+`gflow image t2i`, `gflow image i2i` and `gflow image generate` take `--provider flow|gemini`.
+The default is `flow`. `--provider gemini` calls Google's paid Gemini API with the user's own
+key. It needs no `gflow auth login`, profile or browser. No setting changes the default, so API
+money is spent only when a command names the provider. `image batch`, `gflow run`, video
+commands and the OpenAI-compatible endpoint of `gflow serve` do not take it.
+
+```bash
+gflow config set GFLOW_CLI_GEMINI_MEDIA_API_KEY        # hidden prompt, or --stdin
+gflow image t2i "a red bicycle" --provider gemini --aspect 16:9
+gflow image i2i "make the bicycle blue" --provider gemini --ref bicycle.jpg
+```
+
+**Billing.** Google bills each call to the Google Cloud project of that key. No Flow credits are
+used. `-n N` makes N separate billed calls, one after another; each image is saved and recorded
+before the next call, and the run stops at the first failure.
+
+| `--model` | Gemini API model | Most `--ref` images |
+|---|---|---|
+| `nano2` | `gemini-nano-banana-2.1` | 10 |
+| `nano3` | `gemini-nano-banana-3` | 14 |
+| `nano-pro` | `gemini-3-pro-image` | 10 |
+| `nano2-lite` | `gemini-3.1-flash-lite-image` | 3 |
+
+The `image4` / `imagen4` aliases are refused. Every `--aspect` value is accepted and the size is always 1K.
+`--out` and `--out-file` behave as for Flow, and the extension follows the returned bytes (usually
+JPEG). `--json` adds `"provider": "gemini"`, with `"route": "api"` and `"project_id": null`.
+
+**References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
+in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
+copy is sent. When the only reference is an image the Gemini API made with the same model and
+stored, and storage is still on, gflow sends the earlier interaction id instead of the file. This
+saves the upload but is billed the same as sending the image (measured: 1140 input tokens against
+1133). If Google no longer has that interaction (HTTP 404), gflow sends the local copy once.
+
+**Storage and privacy.** Storage is on by default: Google keeps each interaction, including the
+prompt, the reference images and the result, for 55 days on the paid tier (configurable in AI
+Studio to 7, 14, 28 or 55 days) and 1 day on the free tier.
+`GFLOW_CLI_HISTORY_PROMPTS=redacted` affects the local history only and does not limit what
+Google stores. To turn storage off for later requests:
+
+```bash
+gflow config set GFLOW_CLI_GEMINI_STORE false
+```
+
+**Flow-only features.** Projects, characters, instruction cards and scenes belong to Flow. With
+`--provider gemini` the following stop the command with exit 11 before any network call:
+`--profile`, `--project`, `--project-name`, `--reference-entity`, `--reference-entity-name`,
+`@Name` mentions, `--instruction`, `--ui-mode`, `--thinking-level`, `--transport`, `--tool`,
+`--browser-visibility`, several prompts, `--prompts-file` and `--stdin`. A project set in the
+configuration is ignored.
+
+**Media ids.** Gemini images are recorded in the local catalog under the reserved profile name
+`gemini.api`. Their ids work with `gflow image i2i --provider gemini --ref ID` and with the local
+catalog commands, such as `gflow data media ID` (without `--check`). Flow commands refuse them
+before any upload or submit: Flow `image i2i`, `image upscale`, `image layers`, `image svg`,
+`instructions`, `video i2v` frames, `video extend`, `video edit`, `video upscale`,
+`media trash`, `media restore` and `data media --check`.
+
+Errors, `charged` values and partial results are listed in
+[ERRORS](ERRORS.md#gemini-api-images).
 
 ## `gflow image batch`
 
@@ -2434,7 +2501,8 @@ For full schema details and JOIN semantics, see [`docs/DATA_LAYER.md § Querying
 
 `gflow data errors export` writes every recorded failed operation as JSONL, newest first
 (`--profile`, `--older-than 90d`, `--out-file FILE`; stdout by default). Archive with it, then
-reclaim the space with `gflow data errors prune`.
+reclaim the space with `gflow data errors prune`. Prune keeps a failed Gemini API operation that
+saved an image.
 
 ```bash
 gflow data errors export --older-than 90d --out-file failures.jsonl
@@ -2830,7 +2898,8 @@ limit as `resets_at`.
 
 This is not Flow's quota. Flow reports no count, and the command prints no limit or remaining
 figure, because limits depend on the Google AI plan. Generations made in the web app or on
-another machine are missing, so counts are a minimum and reset times are estimates. Nano Banana
+another machine are missing, so counts are a minimum and reset times are estimates. Images made with
+`--provider gemini` use no Flow limit and are not counted. Nano Banana
 3 has separate 1K and 2K limits, which are counted together. Character images (`character
 create --face-prompt`/`--body-prompt`), image upscales, `image layers` and
 `image svg` are not counted.
@@ -2946,7 +3015,7 @@ Options:
   --profile NAME          Profile for --composer (default: the default profile).
 ```
 
-Fourteen checks run on every invocation:
+Fifteen checks run on every invocation:
 
 | Check id | Detects | Suggested remediation |
 |---|---|---|
@@ -2959,8 +3028,9 @@ Fourteen checks run on every invocation:
 | `queue.stuck_processing` | Queue tasks claimed as `processing` for over 24h | `gflow data prune --dry-run` |
 | `env.deprecated_vars` | Deprecated env vars still set (`GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`, `GEMINI_API_KEY`, `GFLOW_CLI_HEADLESS` — its successor is `GFLOW_CLI_BROWSER_VISIBILITY`, and `false` now maps to `auto`), or `GFLOW_CLI_DB_PATH` disagreeing with the resolved settings path | Unset the variable / switch to its successor |
 | `env.unknown_keys` | A `GFLOW_*` or `FLOW_CLI_*` key in `<home>/.env` or `./.env` that nothing reads (a misspelling, a removed setting, or `GFLOW_CLI_HOME` inside `<home>/.env`, which has no effect because the home is resolved before that file is read); the finding names the key and file, never the value, and exits `33` | Correct or remove the key in that file (`gflow config unset`); `gflow config list --all` lists the keys gflow reads |
-| `env.browsers_missing` | Playwright Chromium is not installed | `playwright install chromium` |
-| `auth.files_present` | No auth profiles, or profiles without saved cookies | `gflow auth login` |
+| `env.browsers_missing` | Playwright Chromium is not installed (only `info` with a Gemini API key and no Flow profile: a `--provider gemini` image run needs no browser) | `playwright install chromium` |
+| `auth.files_present` | No auth profiles, or profiles without saved cookies. With `GFLOW_CLI_GEMINI_MEDIA_API_KEY` set and no profile, the finding is `info` only, because image generation through the Gemini API needs none | `gflow auth login` |
+| `env.gemini_api` | Reports, offline, whether `GFLOW_CLI_GEMINI_MEDIA_API_KEY` is set and whether Gemini interaction storage (`GFLOW_CLI_GEMINI_STORE`) is on; never the key, and never changes the exit code | [Images through the Gemini API](#images-through-the-gemini-api) |
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |
 | `auth.wire_read` | Whether the default profile's direct (browser-free) credits read works: `status=accepted build=<Flow build>` passes; any other status (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, `no_profile`, …) is info only and never changes the exit code, because credits then read through the browser. `account_mismatch` is the exception: a failed `gflow auth login --account` marked the profile, every command refuses it, and the finding warns (exit 33). One of the two network checks: one GET and one POST to flow.google.com, nothing with `GFLOW_CLI_WIRE_READS=0` | The finding's own hint (e.g. close Chrome on the profile, or `gflow auth login`) ([CONFIGURATION](CONFIGURATION.md#gflow_cli_wire_reads)) |
 | `models.catalog_drift` | Whether Flow's model catalog (`HTrJv`, read directly with no browser, zero credits) still matches gflow's model list ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)): a mapped family Flow no longer lists before the retirement date gflow carries for it, an image model key Flow dropped, or a changed retirement date on a mapped video family is a `warn` naming each difference (exit `33`), as is a reply with no model families; a family, image key or retirement date Flow added that gflow does not carry, a retiring family gone on or after its date, a change to a family gflow ignores (upscalers, text-to-speech), or a changed or unreadable credit cost on a tracked usage key (`credit cost of KEY (tier N) changed WAS -> NOW` or `... unreadable`; tiers 1-2 were measured equal to Flow's quote, tier 3 is copied from the catalog and unmeasured; [#1555](https://github.com/ffroliva/gflow-cli/issues/1555); `--max-credits` still caps by Flow's own quote) is `info` only (the finding still names it) unless a warning is also present; `N families, all mapped` passes. When the catalog cannot be read (direct reads off, a proxy, no profile, a signed-out or throttled session, a reply that cannot be decoded, or an unexpected read error) the check is `info` and starts with `skipped` | `gflow update --check`: a newer gflow may know the new models |
@@ -3218,7 +3288,9 @@ Per model the catalog reports: `name`, `label` (image models: the name Flow's
 model menu shows, read on English accounts, such as `Nano Banana Pro`; display
 only), the CLI aliases the matching generation command's `--model` choice
 actually accepts, `ref_cap` (max reference images),
-plus `default` (image models) and `max_duration` (video models). Because it is
+plus `default` and `providers` (image models) and `max_duration` (video models). `providers`
+lists what serves the model: `flow`, and `gemini` for the models `image t2i` / `i2i` also take with
+[`--provider gemini`](#images-through-the-gemini-api) (`nano2`, `nano3`, `nano-pro`, `nano2-lite`). Because it is
 built from the same `Model` / `VideoModel` enums + alias maps the generation
 commands use, any alias it prints is guaranteed to be accepted back by
 `--model` — a UI populating its model picker from `gflow models --json` can

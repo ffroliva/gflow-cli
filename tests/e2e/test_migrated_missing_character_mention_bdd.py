@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 from tests.e2e._redacted_env import RedactedEnv
 
 scenarios("../features/migrated_missing_character_mention.feature")
@@ -91,7 +91,7 @@ def _cli_refused(world: dict[str, Any], name: str) -> None:
 def _mcp(world: dict[str, Any], prompt: str, e2e_profile_dir: Path) -> None:
     del e2e_profile_dir  # fixture selects the real authenticated gflow home
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt=prompt,
             aspect="16:9",
             profile=os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),

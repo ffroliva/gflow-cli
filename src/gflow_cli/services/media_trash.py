@@ -268,6 +268,9 @@ async def set_archived_media_service(
             ),
         )
     clean_id = target_id.strip()
+    from gflow_cli.services.provider_media import refuse_provider_media
+
+    refuse_provider_media([clean_id], route=resolved_route)
     settings = get_settings()
 
     media_id, resolved_project_id, workflow_id, profile_name, wire_id = _resolve_target_info(

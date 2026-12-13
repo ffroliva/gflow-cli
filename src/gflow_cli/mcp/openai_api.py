@@ -1,7 +1,7 @@
 """OpenAI-compatible ``/v1/images/generations``, ``/v1/images/edits`` and ``GET /v1/models``.
 
 An adapter, not a second generation path: the route validates the OpenAI request, calls
-``tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
+``image_tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
 profile resolution, the rate limiter, the ``_guarded`` funnel and the queue, so this door
 spends exactly what the MCP door spends. ``build_app`` mounts it inside the daemon-token
 middleware; failures are translated by :mod:`gflow_cli.mcp.openai_errors`.
@@ -403,11 +403,11 @@ async def _images_response(result: dict[str, Any]) -> JSONResponse:
 
 
 async def _generate(req: ImageRequest, **references: list[str]) -> JSONResponse:
-    from gflow_cli.mcp import tools
+    from gflow_cli.mcp import image_tools, tools
 
     token = tools.telemetry_client.set(TELEMETRY_CLIENT)
     try:
-        result = await tools.gflow_generate_image(
+        result = await image_tools.gflow_generate_image(
             prompt=req.prompt,
             model=req.model,
             aspect=req.aspect,

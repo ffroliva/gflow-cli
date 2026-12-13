@@ -62,7 +62,7 @@ def _observer(flow_worker: FlowWorker) -> Callable[[GenerationCheckpoint], None]
             "job", claimant=_CLAIMANT, phase=phase, may_have_spent=may_have_spent
         )
 
-    return flow_worker._checkpoint_observer(  # pyright: ignore[reportPrivateUsage]
+    return flow_worker.checkpoint_observer(
         "job", claimant=_CLAIMANT, project_id=["proj"], save_checkpoint=save_checkpoint
     )
 

@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import httpx
 
+from gflow_cli import __version__
 from gflow_cli.api._retry import parse_retry_after
 from gflow_cli.api.character import VOICES
 from gflow_cli.errors import (
@@ -41,7 +42,10 @@ class GeminiTtsSynthesizer:
             with httpx.Client(follow_redirects=False, timeout=_HTTP_TIMEOUT) as client:
                 response = client.post(
                     f"{_BASE_URL}/models/{self.model}:generateContent",
-                    headers={"x-goog-api-key": cast(str, self.api_key)},
+                    headers={
+                        "x-goog-api-key": cast(str, self.api_key),
+                        "x-goog-api-client": f"gflow-cli/{__version__}",
+                    },
                     json={
                         "contents": [{"parts": [{"text": request.text}]}],
                         "generationConfig": {

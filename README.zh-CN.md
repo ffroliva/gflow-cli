@@ -343,7 +343,7 @@ gflow auth login --browser chrome
 
 ### 需要 Gemini 或 Vertex AI 的 API 密钥吗？
 
-不需要。gflow-cli 使用的是你 Google 账号的 Flow 访问权限和 Flow 积分，而不是按量计费的 API。
+不需要。gflow-cli 默认使用你 Google 账号的 Flow 访问权限和 Flow 积分，而不是按量计费的 API。也可以选择 [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api)，使用你自己的 Gemini API 密钥，费用由 Google 收取。
 
 ### 需要付费吗？
 
