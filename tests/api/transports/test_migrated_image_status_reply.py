@@ -382,7 +382,7 @@ def _refusal_reply(rpcid: str, reason: str | None) -> tuple[str, str]:
     return _batch_url(rpcid), ")]}'\n\n10\n" + json.dumps(frame) + "\n"
 
 
-UNKNOWN = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
+UNKNOWN = "PUBLIC_ERROR_A_REASON_GFLOW_DOES_NOT_KNOW"
 
 
 @pytest.mark.parametrize(
