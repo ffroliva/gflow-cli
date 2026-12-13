@@ -7,12 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.118.0] — 2026-12-13
+
 ### Added
 
-- Requests to the configured LLM endpoint (prompt tools, transcription, Gemini speech) carry
-  identification headers: `User-Agent: gflow-cli/<version>`, `x-goog-api-client` on Google's
-  endpoint, and `HTTP-Referer` and `X-Title` on OpenRouter, which uses them to list the
-  applications that call it.
+- Requests to the configured LLM endpoint (prompt tools, transcription) carry identification
+  headers: `User-Agent: gflow-cli/<version>`, `x-goog-api-client` on Google's endpoint, and
+  `HTTP-Referer` and `X-Title` on OpenRouter, which uses them to list the applications that
+  call it. Gemini speech sends `x-goog-api-client`.
 - **Gemini API image provider.** `gflow image t2i` and `i2i` take `--provider gemini`, and
   `gflow_generate_image` takes `provider="gemini"`, to generate through Google's paid Gemini API
   with the user's own `GFLOW_CLI_GEMINI_MEDIA_API_KEY`. The default stays Flow. Google stores
@@ -40,6 +42,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
   getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
   the MCP resource `gflow://docs`.
+- **`gflow data usage`: images per Flow daily-limit window
+  ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).** Lists, per profile and limit
+  pool, the images gflow generated in the current 24-hour window, the first use and the estimated
+  reset, from the local catalog. It is not Flow's quota: Flow reports no count, so generations
+  made outside gflow are missing and no limit is printed. MCP twin: `gflow_image_usage`.
+- **`gflow video edit --count` / MCP `gflow_edit_video(count=1..4)` multi-clip video editing with partial-failure resilience ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)).** Local-file `video edit` now accepts `--count` / `-n` (`1–4`, default `1`), binds the `x1`..`x4` radio in Main Composer Ingredients settings, validates one `jIps6` submission with exactly `N` entries before sending, observes up to `N` variant records via the shared video submit session (`submit_and_observe_many`), and downloads every succeeded variant even when Flow drops or stalls individual clips (`--out-file` writes numbered `_1`..`_N` files when `count > 1`; partial batches exit `80`, report `Saved X/N clip(s):` and non-terminal `outcome unknown` clips in table/JSON, and add `partial: true`, `requested`, `returned`, `failed_count`, optional `pending_count`, `missing_media_ids`, `charged: "yes"`, `next_action: "reconcile"`, `retryable: false`, `local_paths`, `media_ids`, and ordered `results[]`; MCP persists per-variant outcomes atomically with completion and returns ordered `results[]`, delivered paths in `files`, kept paths for failed relocations in `fallback_files`, and the same partial envelope). Single-clip (`count=1`) outputs are unchanged; `count > 1` on an existing `source_media_id` refuses pre-submit (`exit 36`, `charged: no`) because the Clip Editor has no count control.
+
+- **`gflow auth open`: open an existing profile's browser for one-time manual steps
+  ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs
+  [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).** Opens a headed browser on
+  an existing profile with its saved browser strategy, proxy, and Linux/macOS keychain flags
+  and keeps it open until the browser window closes or `Ctrl-C` is pressed, holding the
+  profile lock for the whole session so other commands (including `gflow serve` and
+  `gflow mcp run`) cannot contend for it. Accepts `--profile`, `--browser auto|chrome|internal`
+  (refusing a silent Chrome-to-bundled downgrade, and saving the Chrome strategy once Chrome
+  opens an internal profile), and `--url` (`https://` only). CLI-only, with no MCP twin.
+  Updates the video upload-consent manual fallback, the credits `/about` landing hint, and
+  the `gflow doctor --composer` unknown-composer hint to point to `gflow auth open` ahead of
+  launching Chrome manually with `--user-data-dir`.
+
+- **A Turkish README, [`README.tr.md`](README.tr.md)
+  ([#1541](https://github.com/ffroliva/gflow-cli/pull/1541)).** Contributed by
+  [@Burakceliks](https://github.com/Burakceliks). The README count and browser-mode tests cover it.
+
+- **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
+  Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
+
+- **Flow's 9 additional image aspect ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`,
+  `2:3`, `4:5`) across CLI, batch/run, MCP, model catalog, and OpenAI HTTP endpoints
+  ([#1967](https://github.com/ffroliva/gflow-cli/issues/1967)).** Expands `Aspect` and
+  `ALLOWED_ASPECT_RATIOS` to all 14 ratios offered by Flow's `flow.google.com` aspect dropdown
+  (`button.aspect-ratio-menu-trigger`) while keeping direct HTTP (`ogiZ0b`) and `image svg`
+  (`NY6MHc`) strictly on the 5 measured wire ratios (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`).
+  The 9 additional ratios route through Flow's UI dropdown using locale-invariant `W:H` token
+  matching, and fail cleanly pre-submit (`ConfigurationError`, exit 11, `charged: no`,
+  `retryable: false`) on non-dropdown surfaces (legacy 5-radio settings pane, agent-only
+  composer, and `labs.google` classic/agentic drivers). Tightens the saved-image
+  `aspect_mismatch` check tolerance from 10 % to 5 % so adjacent ratios (`4:5` vs `3:4`, `5:4`
+  vs `4:3`) are detected. OpenAI `/v1/images/generations` and `/v1/images/edits` accept all 14
+  as explicit ratio strings in `size`; a `WIDTHxHEIGHT` size still maps to the nearest of the
+  five classic ratios. **Verification:** offline unit/integration suites and hermetic
+  real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`). All nine new ratios, one
+  image-to-image run and one MCP run were confirmed live on an account served the dropdown.
+
+### Changed
+
+- **The website has a new design.** The landing page, the documentation and a new cookbook page
+  share one look, with a spoken welcome, a playable example clip and its full recipe, and motion
+  that turns off when the system asks for reduced motion. The README shows the gflow logo.
+- **Documentation diagrams render, and the dark theme has new colours.** Mermaid diagrams are
+  drawn in the site's style instead of appearing as source, table, callout and menu headers match
+  in light and dark, and dark mode uses deeper blue grounds with the brand blue for lines.
+- **`movie run` no longer reports `charged: "no"` when another scene in the same run may have
+  billed.** The raised error reads `charged: "maybe"`, and where it would have said to retry it
+  says `next_action: "reconcile"`
+  ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)).
+- **A `movie run` scene that failed with an untyped error before anything was sent is recorded as
+  failed, not `submitting`** (#1968), so a resume generates it.
+
+- **The README, documentation site and package description name the project `gflow (gflow-cli)`,
+  and the READMEs show the Trendshift repository badge.** The package, command and import names
+  are unchanged.
+
+- **`DataStore.open()` caches packaged SQL migrations and reads `schema_migrations` once when up to date.**
+  Packaged `.sql` migration files are read and hashed once per process instead of on every
+  catalog open or schema inspection, and `DataStore.apply_migrations()` reads `version` and
+  `checksum` from `schema_migrations` in a single query when nothing is pending.
 
 ### Fixed
 
@@ -118,79 +187,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still times out now lists every id of each batch and names the unwatched RPCs that carried a
   video model key or one of the run's media ids. Whether batching is the cause of the report in
   #1990 is not confirmed.
-
-### Added
-
-- **`gflow data usage`: images per Flow daily-limit window
-  ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).** Lists, per profile and limit
-  pool, the images gflow generated in the current 24-hour window, the first use and the estimated
-  reset, from the local catalog. It is not Flow's quota: Flow reports no count, so generations
-  made outside gflow are missing and no limit is printed. MCP twin: `gflow_image_usage`.
-- **`gflow video edit --count` / MCP `gflow_edit_video(count=1..4)` multi-clip video editing with partial-failure resilience ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)).** Local-file `video edit` now accepts `--count` / `-n` (`1–4`, default `1`), binds the `x1`..`x4` radio in Main Composer Ingredients settings, validates one `jIps6` submission with exactly `N` entries before sending, observes up to `N` variant records via the shared video submit session (`submit_and_observe_many`), and downloads every succeeded variant even when Flow drops or stalls individual clips (`--out-file` writes numbered `_1`..`_N` files when `count > 1`; partial batches exit `80`, report `Saved X/N clip(s):` and non-terminal `outcome unknown` clips in table/JSON, and add `partial: true`, `requested`, `returned`, `failed_count`, optional `pending_count`, `missing_media_ids`, `charged: "yes"`, `next_action: "reconcile"`, `retryable: false`, `local_paths`, `media_ids`, and ordered `results[]`; MCP persists per-variant outcomes atomically with completion and returns ordered `results[]`, delivered paths in `files`, kept paths for failed relocations in `fallback_files`, and the same partial envelope). Single-clip (`count=1`) outputs are unchanged; `count > 1` on an existing `source_media_id` refuses pre-submit (`exit 36`, `charged: no`) because the Clip Editor has no count control.
-
-- **`gflow auth open`: open an existing profile's browser for one-time manual steps
-  ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs
-  [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).** Opens a headed browser on
-  an existing profile with its saved browser strategy, proxy, and Linux/macOS keychain flags
-  and keeps it open until the browser window closes or `Ctrl-C` is pressed, holding the
-  profile lock for the whole session so other commands (including `gflow serve` and
-  `gflow mcp run`) cannot contend for it. Accepts `--profile`, `--browser auto|chrome|internal`
-  (refusing a silent Chrome-to-bundled downgrade, and saving the Chrome strategy once Chrome
-  opens an internal profile), and `--url` (`https://` only). CLI-only, with no MCP twin.
-  Updates the video upload-consent manual fallback, the credits `/about` landing hint, and
-  the `gflow doctor --composer` unknown-composer hint to point to `gflow auth open` ahead of
-  launching Chrome manually with `--user-data-dir`.
-
-- **A Turkish README, [`README.tr.md`](README.tr.md)
-  ([#1541](https://github.com/ffroliva/gflow-cli/pull/1541)).** Contributed by
-  [@Burakceliks](https://github.com/Burakceliks). The README count and browser-mode tests cover it.
-
-- **Four `creative-director` image styles: `poster`, `diorama`, `character-sheet` and `mockup`.**
-  Use them as `--tool creative-director:style=poster`; MCP tools take the same value.
-
-- **Flow's 9 additional image aspect ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`,
-  `2:3`, `4:5`) across CLI, batch/run, MCP, model catalog, and OpenAI HTTP endpoints
-  ([#1967](https://github.com/ffroliva/gflow-cli/issues/1967)).** Expands `Aspect` and
-  `ALLOWED_ASPECT_RATIOS` to all 14 ratios offered by Flow's `flow.google.com` aspect dropdown
-  (`button.aspect-ratio-menu-trigger`) while keeping direct HTTP (`ogiZ0b`) and `image svg`
-  (`NY6MHc`) strictly on the 5 measured wire ratios (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`).
-  The 9 additional ratios route through Flow's UI dropdown using locale-invariant `W:H` token
-  matching, and fail cleanly pre-submit (`ConfigurationError`, exit 11, `charged: no`,
-  `retryable: false`) on non-dropdown surfaces (legacy 5-radio settings pane, agent-only
-  composer, and `labs.google` classic/agentic drivers). Tightens the saved-image
-  `aspect_mismatch` check tolerance from 10 % to 5 % so adjacent ratios (`4:5` vs `3:4`, `5:4`
-  vs `4:3`) are detected. OpenAI `/v1/images/generations` and `/v1/images/edits` accept all 14
-  as explicit ratio strings in `size`; a `WIDTHxHEIGHT` size still maps to the nearest of the
-  five classic ratios. **Verification:** offline unit/integration suites and hermetic
-  real-Chromium BDD e2e (`tests/e2e/test_image_aspect_dropdown_bdd.py`). All nine new ratios, one
-  image-to-image run and one MCP run were confirmed live on an account served the dropdown.
-
-### Changed
-
-- **The website has a new design.** The landing page, the documentation and a new cookbook page
-  share one look, with a spoken welcome, a playable example clip and its full recipe, and motion
-  that turns off when the system asks for reduced motion. The README shows the gflow logo.
-- **Documentation diagrams render, and the dark theme has new colours.** Mermaid diagrams are
-  drawn in the site's style instead of appearing as source, table, callout and menu headers match
-  in light and dark, and dark mode uses deeper blue grounds with the brand blue for lines.
-- **`movie run` no longer reports `charged: "no"` when another scene in the same run may have
-  billed.** The raised error reads `charged: "maybe"`, and where it would have said to retry it
-  says `next_action: "reconcile"`
-  ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)).
-- **A `movie run` scene that failed with an untyped error before anything was sent is recorded as
-  failed, not `submitting`** (#1968), so a resume generates it.
-
-- **The README, documentation site and package description name the project `gflow (gflow-cli)`,
-  and the READMEs show the Trendshift repository badge.** The package, command and import names
-  are unchanged.
-
-- **`DataStore.open()` caches packaged SQL migrations and reads `schema_migrations` once when up to date.**
-  Packaged `.sql` migration files are read and hashed once per process instead of on every
-  catalog open or schema inspection, and `DataStore.apply_migrations()` reads `version` and
-  `checksum` from `schema_migrations` in a single query when nothing is pending.
-
-### Fixed
-
 - **Type remaining browser-engine timeouts and pre-write navigation errors
   ([#1928](https://github.com/ffroliva/gflow-cli/issues/1928)).** `migrated_composer.rename_project`,
   `ensure_editor`, and non-timeout navigation failures before Create (such as
@@ -1926,6 +1922,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
 - **Locale-invariant count selector for settings pane on flow.google.com ([#1312](https://github.com/ffroliva/gflow-cli/issues/1312), [#1315](https://github.com/ffroliva/gflow-cli/pull/1315)).**
   On non-English accounts (such as German `hl=de`), Google Flow translates count toggle button labels to `1-mal`, `2-mal`, `3-mal`, `4-mal` (or in other locales `1 vez`, `1 fois`, bare `1`, `1x`). `_select` previously used `_exact("x1")`, which matched 0 radios and aborted with `UiSelectorDriftError` (exit 23). `_count` now anchors on the numeric count token while refusing adjacent duration (`4s`, `10s`), resolution (`4K`, `480p`), and aspect (`16:9`) sibling radios.
 
+
 ## [0.100.0] — 2026-11-15
 
 ### Added
@@ -3221,6 +3218,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
 
 ## [0.82.1] — 2026-10-02
 
+
 ### Fixed
 
 - **A video's Flow workflow id is recorded in the catalog (#898).** It was written as
@@ -3278,6 +3276,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   generations in the local catalog.** They recorded failures only. A referencing row is
   recorded as image-to-image with its parent as the input.
 
+
 ### Fixed
 
 - **Manifest references are refused instead of silently ignored (#913).** A
@@ -3316,6 +3315,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   Transitive only — via `requests` and, with the `s3` extra, `botocore`. No gflow
   code imports it directly.
 
+
 ### Fixed
 
 - **Windows profile write-denial is distinguished from browser contention.** When
@@ -3347,6 +3347,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   to Google's internal `HARBOR_SEAL` wire model for `gflow image t2i`, `i2i`, and `batch`. Its I2I reference
   cap starts at 3 because it has not been measured yet, and its daily quota is
   unmeasured too ([spike](docs/superpowers/spikes/2026-09-11-nano2-lite-capability.md)).
+
 
 ### Fixed
 
@@ -3399,6 +3400,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   hand, and none of the profiles here is in that state now.
 
 ## [0.79.1] — 2026-09-22
+
 
 ### Fixed
 
@@ -3518,6 +3520,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   is refused immediately with exit 11 rather than opening a browser
   ([#877](https://github.com/ffroliva/gflow-cli/issues/877)).
 
+
 ### Fixed
 
 - **Auth errors on aisandbox routes no longer blame a cookie they never read
@@ -3619,6 +3622,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   each raising typed `UiSelectorDriftError` with bounded redacted diagnostics
   instead of bare Playwright timeouts.
 
+
 ### Fixed
 
 - **The Frames picker could not bind the frame it had just uploaded.** On
@@ -3689,6 +3693,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   `labs.google` kill-switch behavior is unchanged.
 
 ## [0.77.1] — 2026-09-17
+
 
 ### Fixed
 
@@ -3762,6 +3767,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   ([#848](https://github.com/ffroliva/gflow-cli/issues/848))
 
 ## [0.77.0] — 2026-09-16
+
 
 ### Fixed
 
@@ -3847,6 +3853,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   ([#841](https://github.com/ffroliva/gflow-cli/issues/841))
 
 ## [0.76.0] — 2026-09-16
+
 
 ### Fixed
 
@@ -3990,6 +3997,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   or otherwise connected to Google LLC" — only the word "unofficial" left its first sentence.
   It was leading with a negative in the one line PyPI shows in search results.
 
+
 ### Fixed
 
 - **The Codex and ChatGPT-desktop plugin manifests shipped every skill in `skills/`**, including
@@ -4052,6 +4060,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   this failure must add `25`. Nothing else moved: a trigger missing from the DOM is still
   exit 23. See the `### Fixed` entry below for why
   ([#799](https://github.com/ffroliva/gflow-cli/issues/799)).
+
 
 ### Fixed
 
@@ -4130,6 +4139,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   still has no driver for that composer; #799 stays open for it.
 ## [0.73.2] — 2026-09-12
 
+
 ### Fixed
 
 - **A missing browser-strategy marker no longer reports as a network problem (#796).**
@@ -4182,6 +4192,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
 
 ## [0.73.1] — 2026-09-11
 
+
 ### Fixed
 
 - **Google's cookie-consent bar no longer blocks generation on `flow.google.com`.**
@@ -4221,6 +4232,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
     `raise_if_known_landing`) route through it rather than stripping inline.
   - The landing is still named — knowing *where* the session stopped is the whole
     value of the message; only the credentials are gone.
+
 
 ### Fixed
 - **A click that never lands now says what was true instead of nothing at all**
@@ -4416,6 +4428,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   and nothing to choose.**
   ([spike](docs/superpowers/spikes/2026-09-08-g12-blocks-webdriver-not-playwright.md))
 
+
 ### Fixed
 
 - **The second image in one session no longer falls back to the labs reCAPTCHA mint**
@@ -4468,6 +4481,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   installed on any platform gflow supports.
 
 ## [0.71.1] — 2026-09-08
+
 
 ### Fixed
 
@@ -4565,6 +4579,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   way to find.
 
 ## [0.71.0] — 2026-09-07
+
 
 ### Fixed
 
@@ -4821,6 +4836,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
 
 ## [0.70.0] — 2026-09-06
 
+
 ### Fixed
 
 - **`-o <existing directory>` no longer costs you a clip.** `--output` on `video t2v` / `i2v` /
@@ -5058,6 +5074,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   bug is fixed with it: float accumulation made `1.0 - 0.3 + 0.1` fall short of the `>= 0.8`
   PASS threshold, so a task at exactly the threshold graded PARTIAL while printing "0.80".
 
+
 ### Fixed
 
 - **Moved accounts: `image t2i` / `i2i` (and `upscale`, `extend`) now exit 36, not a
@@ -5154,6 +5171,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   gains a matching *Lifecycle* checklist; the quality-gate list is now identical to
   AGENTS.md's (it had drifted to six of nine commands).
 
+
 ### Fixed
 
 - **Migrated host: `video t2v` no longer fails on the submit-enable race (#670,
@@ -5215,6 +5233,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   instantly at the CLI edge — a deliberate trade, since a static per-model table
   cannot express a per-account capability.
 
+
 ### Fixed
 
 - **`--model` on the migrated host selected the model and then lost the settings pane**
@@ -5227,6 +5246,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   value against the supported set regardless of model, like the CLI's choice list.
 
 ## [0.66.3] — 2026-09-03
+
 
 ### Fixed
 
@@ -5263,6 +5283,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   once per process.
 
 ## [0.66.2] — 2026-09-03
+
 
 ### Fixed
 
@@ -5311,6 +5332,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
 
 ## [0.66.1] — 2026-09-03
 
+
 ### Fixed
 
 - **A migrated-origin run spent ~36 s discovering a failure knowable in microseconds
@@ -5342,6 +5364,7 @@ its wire map and measurements. gflow-cli re-derived every shape from its own cap
   Flow. Where Flow does state the locale in the URL, that stays authoritative.
 
 ## [0.66.0] — 2026-09-03
+
 
 ### Fixed
 
@@ -5388,6 +5411,7 @@ completed exit 0, proving no regression. See
 [docs/LIVE_VERIFICATION_v0.66.0.md](docs/LIVE_VERIFICATION_v0.66.0.md).
 
 ## [0.65.0] — 2026-09-02
+
 
 ### Fixed
 
@@ -5524,6 +5548,7 @@ completed exit 0, proving no regression. See
   Automating the mechanically checkable part is tracked in
   [#628](https://github.com/ffroliva/gflow-cli/issues/628).
 
+
 ### Fixed
 
 - **`AGENTS.md`'s Impeccable Routine was missing `generate_website_docs.py --check`**,
@@ -5568,6 +5593,7 @@ completed exit 0, proving no regression. See
     completed segments preserved and is never auto-retried.
   - `1:1` is refused up front — Flow publishes no square extend model.
 
+
 ### Fixed
 
 - **Ctrl+C during a billed run said nothing.** `run_with_handlers` exited 130
@@ -5598,6 +5624,7 @@ completed exit 0, proving no regression. See
   than a silent branch switch.
 
 ## [0.62.1] — 2026-08-30
+
 
 ### Fixed
 
@@ -5665,6 +5692,7 @@ completed exit 0, proving no regression. See
   instructions, which are agentic-only and still force it). The image **batch**
   path carried its own inline mode resolution and so kept binding `auto`; it now
   routes through the same policy as the single-prompt path.
+
 
 ### Fixed
 
@@ -5786,6 +5814,7 @@ completed exit 0, proving no regression. See
   no-redirect observation is therefore **provisional** until a second run agrees;
   a transient timeout costs one extra probe instead of a lasting defect.
 
+
 ### Fixed
 
 - **A NULL `model` / `aspect` / `project_id` no longer reads back as the string
@@ -5799,6 +5828,7 @@ completed exit 0, proving no regression. See
   output carries `null`.
 
 ## [0.61.0] — 2026-08-27
+
 
 ### Fixed
 
@@ -5929,6 +5959,7 @@ completed exit 0, proving no regression. See
   origin-less mutation still returns 200 — so this is consistency and
   defence-in-depth, not a fix for any observed failure.
 
+
 ### Fixed
 
 - **Content-policy 400s are no longer misclassified as `WireFormatError`
@@ -6026,6 +6057,7 @@ completed exit 0, proving no regression. See
 
 ## [0.58.0] — 2026-08-16
 
+
 ### Fixed
 
 - **R2V named remote references (`ref_names`) work again after Flow's picker
@@ -6069,6 +6101,7 @@ completed exit 0, proving no regression. See
   prompt-hint hypothesis.
 
 ## [0.57.1] — 2026-08-14
+
 
 ### Fixed
 
@@ -6173,6 +6206,7 @@ completed exit 0, proving no regression. See
   (`gflow://docs/known-issues/{slug}`) serves a single issue's full text,
   capped at 16 KB. No unbounded read path remains.
 
+
 ### Fixed
 
 - **MCP response-contract breaches (#498).** Both generate tools now refuse
@@ -6229,6 +6263,7 @@ completed exit 0, proving no regression. See
 
 - **Chromium downgrade guard for persisted profiles (#477).** Opening a profile with an older Chromium major version than last wrote it triggers Chromium's downgrade cleanup, which can shred the newer session store and surface as a mystery post-upgrade logout. Every bundled-Chromium open of a persisted profile (generation client, UI-automation transport, the experimental transports, headless verification probe) now compares the profile's `Last Version` against the active engine's bundled Chromium (`playwright`, or `patchright` when selected) and refuses on a major-version downgrade (`ProfileEngineDowngradeError`, exit 11; the fail-closed verification probe reports it as a verification failure) with an error naming both versions and the remedy. Best-effort: `chrome`-strategy profiles and unknown/unparseable versions skip the check; same-major build rollbacks are allowed; `gflow auth login` stays unguarded as the recovery path.
 
+
 ### Fixed
 
 - **Mode-switch drift errors now name the right evidence (#493).** An external
@@ -6259,6 +6294,7 @@ completed exit 0, proving no regression. See
 
 - **`gflow auth status` now proves the Flow session and exits 0/1 (#471).** The command previously only checked that the profile directory and cookies file exist — it could report OK on a dead session. It now runs the fast `verify_flow_profile` probe (cookie snapshot + Flow session endpoint; no browser, no credits) and exits 0 only on a verified session, printing the verified account email; any other outcome exits 1 with a `gflow auth login` remediation hint. Fail-closed: an unreachable endpoint is a failure, never an OK.
 
+
 ### Fixed
 
 - **Removed the false "requires a Google AI Ultra or Pro subscription" claim across all docs.** Any Google account with Flow access can use gflow-cli — a paid plan only affects credit allowances and tier-gated features (e.g. 4K upscale stays Ultra-only). Swept README, AGENTS.md, DISCLAIMER.md, USER_GUIDE, CONFIGURATION, AUTHENTICATION, DEBUGGING, the medium tutorial, and the gflow-cli skill; factual tier-gating notes are unchanged.
@@ -6276,6 +6312,7 @@ completed exit 0, proving no regression. See
 
 - **Clearer close-the-browser guidance in `gflow auth login` (#470).** Reworded the final passive-capture step in `real_chrome.py` from the abrupt "CLOSE THE BROWSER" command into plain-language guidance: closing the Chrome window is how you signal you're done, after which gflow verifies the Flow session automatically. No behavior change — the manual close stays required on the real-Chrome path, because Chrome holds an exclusive lock on its cookie store while running (verified empirically), so gflow cannot auto-detect completion there without breaking the zero-automation-surface stealth model.
 - **Overlay/watermark detection hardened to pure structural selectors.** Council-review cleanup of `ui_automation.py`: enforced 100% language-agnostic structural anchors, removed text-label hacks and dead aliases, and fixed a stale test assertion — strengthens the #403 release-modal dismissal across localized profiles.
+
 
 ### Fixed
 
@@ -6297,6 +6334,7 @@ completed exit 0, proving no regression. See
 
 - **Driver interaction delay humanization (#315).** Added `_jitter_ms` timing entropy helper to `ui_automation.py` to randomize Playwright interaction wait durations around base values, mitigating anti-automation fingerprinting without degrading batch throughput.
 
+
 ### Fixed
 
 - **Flow release overlay detection for visible watermark toggle modal (#403).** Added locale-invariant structural anchors (`a[href*='changelog']`, `[role='dialog']:has(a[href*='changelog']) button`) and a 9-locale cascade (EN, PT, ES, DE, FR, IT, JA, ZH, KO) to `TOP_BANNER_SELECTORS` and `OVERLAY_CLOSE_BUTTON_SELECTORS` in `ui_automation.py` to reliably detect and dismiss release-note modals across localized profiles.
@@ -6309,6 +6347,7 @@ completed exit 0, proving no regression. See
   **Correction (#913):** this never worked. The fields were parsed and silently ignored,
   and the sorting was never called; see the `[Unreleased]` Fixed entry for #913.
 - **Character entity provenance recording and video CLI flag parity (#402).** Added `--reference-entity` and `--reference-entity-name` CLI options to `gflow video` commands (`t2v`, `i2v`, `r2v`) and verified character provenance recording in `operations.metadata_json`.
+
 
 ### Fixed
 
@@ -6363,6 +6402,7 @@ completed exit 0, proving no regression. See
   cannot red-light the batch, and security updates stay ungrouped so an
   advisory fix still opens immediately.
 
+
 ### Fixed
 
 - **Dependabot PRs land labelled again.** `dependabot.yml` asked for
@@ -6396,6 +6436,7 @@ completed exit 0, proving no regression. See
 - **Adopted MCP 2026-07-28 Tasks extension (SEP-2663) (#409).** Added `TasksExtension` subclass serving `tasks/get` and `tasks/cancel`. Generation tools (`gflow_generate_image`, `gflow_generate_video`) support non-blocking task handle responses (`wait=False`).
 - **Hardened CLI and MCP `-o`/`--output` path routing (#414, #415).** Custom output paths land generated assets at target locations with automatic parent directory creation, S3 cloud storage relative path preservation, and multi-count stem suffixes (`_1`, `_2`).
 
+
 ### Fixed
 
 - **PR triage notification resilience (#428).** Fallback alerts via Telegram on missing credentials or auth failure.
@@ -6413,6 +6454,7 @@ completed exit 0, proving no regression. See
   first+last as "coming soon"), and `chain` still rejects omni-flash
   (single-clip proof does not cover N seeded links). New credit-free recon
   spike: `scripts/dev/spike_omni_flash_i2v_ui_recon.py`.
+
 
 ### Fixed
 
@@ -6466,6 +6508,7 @@ completed exit 0, proving no regression. See
 
 ## [0.47.0] — 2026-08-01
 
+
 ### Fixed
 
 - **Entity attachments left no trace in the catalog, making character provenance
@@ -6507,6 +6550,7 @@ completed exit 0, proving no regression. See
   pinned by a regression test.
 
 ## [0.46.1] — 2026-07-31
+
 
 ### Fixed
 
@@ -6557,6 +6601,7 @@ completed exit 0, proving no regression. See
   `GFLOW_CLI_GEMINI_MODEL` had in fact never had a live code path — its only
   reader was an uncalled helper — despite being documented as a global override.
 
+
 ### Fixed
 
 - **`reverse-engineer` no longer expands a file path as if it were a prompt (#387).**
@@ -6577,6 +6622,7 @@ completed exit 0, proving no regression. See
   prompts and base64 image bytes were sent.
 
 ## [0.45.0] — 2026-07-28
+
 
 ### Fixed
 
@@ -6683,6 +6729,7 @@ completed exit 0, proving no regression. See
   automatic/background pruning — deletion is always an explicit operator
   action. Both honor `--profile` and the exit-16 `DataStoreError` convention.
 
+
 ### Fixed
 
 - **`gflow character create` safely activates the current Create-Body
@@ -6757,6 +6804,7 @@ completed exit 0, proving no regression. See
   `github.com/ffroliva/gflow-cli` and the APP_AUTHOR path are trap-free by
   construction, so the guard needs no allow-list.
 
+
 ### Fixed
 
 - **Incident-capture hardening from the max-effort review** (14 confirmed
@@ -6818,6 +6866,7 @@ completed exit 0, proving no regression. See
   set + `resolve_transport_name()` helper in `api/transports`.
 
 ## [0.42.0] — 2026-07-21
+
 
 ### Fixed
 
@@ -6991,6 +7040,7 @@ completed exit 0, proving no regression. See
 
 ## [0.38.1] — 2026-07-17
 
+
 ### Fixed
 
 - **Agentic-pin recovery: opt-in reload after a real toggle-off** (#338): when a REAL
@@ -7036,6 +7086,7 @@ completed exit 0, proving no regression. See
 
 ## [0.37.0] — 2026-07-17
 
+
 ### Fixed
 
 - **Agentic image count enforcement** (#313): in the agentic (conversational) Flow UI cohort, the requested image count (`-n`) is now reliably enforced via the Agent settings panel, reworked to reuse classic mode's robust count-tab primitives (a stale sticky default there could previously override the natural-language directive). Covered by a live regression test.
@@ -7057,6 +7108,7 @@ completed exit 0, proving no regression. See
 - **`GFLOW_CLI_DEBUG_TRACEBACK`:** prints the real exception message + traceback for unhandled errors — to the console and, under `--json`, into the payload's `error.detail`/`error.traceback` fields — instead of the generic placeholder. The structured telemetry event stays SHA-256-hashed unconditionally either way; this only changes what the operator/caller sees (#316).
 - **`llm-council` skill:** `/gflow:llm-council` composes with `pr-council-review`, adding `codex`/`gemini` (opt-in `agy`) as independent external reviewers alongside the internal Claude-subagent council for high-stakes reviews (#320).
 
+
 ### Fixed
 
 - **Reference entity smuggling:** a poisoned character entity (from a `gflow character create` that failed mid-workflow, e.g. the body-triptych step) could leak its `referenceEntities` into unrelated `gflow image i2i` calls in the same project workspace, even when the caller never passed `--reference-entity`. The UI-automation interceptor now strips unrequested `referenceEntities` before submit (#312).
@@ -7075,6 +7127,7 @@ completed exit 0, proving no regression. See
 - **Agent-Agnostic Skills:** Refactored six command protocols and relocated them to the `skills/` directory to ensure they are accessible by any developer or AI coding agent regardless of the tool being used (#305).
 - **Security Updates:** Bumped the `pillow` dependency to `>=12.3.0` to address 5 CVEs (PYSEC-2026-2253..2257) (#306).
 - **Ruff Dependency:** Updated the dev-dependency `ruff` from `0.15.20` to `0.15.21` (#304).
+
 
 ### Fixed
 
@@ -7101,6 +7154,7 @@ completed exit 0, proving no regression. See
 
 - **Default image-batch jitter lowered from 3–7 s to 0.5–1.5 s (#241).** The default is deliberately minimal — enough to break a perfectly uniform burst signature without wasting wall-clock. Widen (`--jitter 10-30` / `GFLOW_CLI_JITTER_RANGE=10-30`) when runs start hitting WAF 403s, then dial back once the score decays.
 
+
 ### Fixed
 
 - **`gflow video i2v <media-uuid>` now reaches assets deep in a crowded project's virtualised media grid (#287 — primary fix, part 1: scroll on the RIGHT node, progress-bounded).** The live repro: `TransportTimeoutError` ("Start frame asset ... could not be located in the media picker") on a ~100+-asset project for an asset that WAS in the project and in the local catalog, while the same command worked from a small scratch project. `_select_existing_asset`'s scroll fallback had a fixed budget (12 scrolls x 500 px), capping the reachable depth of the react-virtuoso grid regardless of grid size — and the round-6 audit exposed a second layer: the scroll was a blind hover+wheel over the dialog, but react-virtuoso scrolls its OWN container, so a wheel over the wrong node is a silent no-op that looks exactly like "end of grid". The scroll (shared with `_find_picker_entity_tile` via `_scroll_picker_grid_until_rendered`) now drives the dialog's ACTUAL scrollable element via JS (`[data-virtuoso-scroller]` preferred, then the first overflow container; hover+wheel kept as fallback when the probe fails), and is bounded by evidence of progress: it keeps scrolling while the set of rendered tile identifiers still changes between scrolls — depth proportional to grid size — stops after 3 consecutive no-progress scrolls, retains the legacy 12-scroll budget when the DOM probe yields no evidence, and caps at a 200-scroll hard ceiling. Every scroll probe event reports WHICH node moved (tag + class) and its scrollTop before/after, so a wrong-node no-op (frozen scrollTop) is visible in telemetry. The not-found contract is unchanged: same `TransportTimeoutError` naming the slot and UUID (#287).
@@ -7109,6 +7163,7 @@ completed exit 0, proving no regression. See
 - **Every picker-lookup decision point now emits structured telemetry, and each failure mode leaves a bounded DOM dump (#287 diagnosis).** The first live verification failed with zero events from the new code paths, making the failing layer indistinguishable (search tiers vs progress probe vs tile matcher vs wrong library project) — this telemetry is what confirmed the root cause in round 2. New `ui_automation_video.*` events: `picker_project_selector_absent` / `picker_project_already_active` / `picker_project_menu_opened` (opened + method: click/hover/keyboard) / `picker_project_menu_populated` (element count after the population poll) / `picker_project_switched` (matched_by: href/id/name) / `picker_project_switch_miss` (menu_opened, menu_elements, candidate count, dump path) / `picker_project_sync_skipped` / `picker_project_name_override` / `picker_project_name_resolved` / `picker_project_name_unresolved` (both name events carry the raw tab title) / `picker_project_menu_scroll_probe` (per menu scroll: rendered item count + new-item delta) / `picker_project_menu_scroll_done` (reason: found / stall / no_menu / ceiling) (project alignment), `picker_search_tier` (term, found, rendered-tile count) and `picker_search_unavailable`, `picker_scroll_probe` (per scroll: rendered-tile count + new-tile delta, plus WHICH node was scrolled — tag + class — and its scrollTop before/after, so a wrong-node no-op scroll with a frozen scrollTop is visible) and `picker_scroll_done` (termination reason: found / stall / legacy_budget / ceiling, total attempts), and `existing_asset_not_found` (media id, project id, screenshot + dump paths). On a final not-found, `_capture_picker_dom_dump` writes `debug_picker_dom_<uuid8>.json` to the out-dir — tile count, the first 3 tiles' outerHTML truncated to 500 chars (enough to see which attribute carries the media identity in a given cohort), the dialog's aria/role/data attributes, the project-selector candidates' outerHTML, and whether the target project id appears in the dialog at all — plus a `debug_picker_miss_<uuid8>.png` screenshot. On a project-switch miss, the OPEN portal's raw innerHTML (bounded to 4000 chars) plus its child-element count and tag histogram are written to `debug_picker_project_menu_<uuid8>.json` and summarized on the event — round 2's closed-trigger dump and round 3's role-filtered item list both left the menu structure invisible; raw markup can't be blinded by role assumptions. All dumps follow the 0.32.1 None-on-capture-failure contract (never report a file that was not written) (#287).
 
 ## [0.32.1] — 2026-07-11
+
 
 ### Fixed
 
@@ -7128,12 +7183,14 @@ completed exit 0, proving no regression. See
 
 - **`gflow video i2v` accepts an in-project asset media UUID for `--initial-frame` / `--end-frame` (and the positional IMAGE).** A UUID-shaped value selects the already-existing Flow asset in place via the same `_select_existing_asset` picker the image `--ref` flow uses (#282 scroll/search fixes included) instead of forcing a duplicate local-file upload — the duplicate-asset pileup and per-run re-upload from the 2026-07-11 chalkboard pilot. Pair with `--project` so the asset's project is the one generated in; a UUID that can't be located in the picker fails with `TransportTimeoutError` (exit 9) naming the slot and UUID (#287).
 
+
 ### Fixed
 
 - **A Flow upload-endpoint rejection is now a typed error instead of "Unexpected error." (exit 1).** An `uploadImage` 4xx during frame/reference attach (observed live: one JPEG rejected with HTTP 400 while byte-identical-format siblings uploaded fine) raised a bare `RuntimeError` that fell through to the generic handler with no hint the *input image* was refused. It now raises the new `MediaUploadRejectedError` (**exit code 27**, RFC 9457 type `media-upload-rejected`) with a re-encode remediation hint (`ffmpeg -q:v 2 -map_metadata -1`) (#287).
 - **An explicit `--duration` that cannot be applied now fails fast instead of silently producing a clip of Flow's default length.** When the video settings panel's duration tab probe missed (observed 3/3 on a live 2026-07-11 Frames-submode run: `--duration 4` returned an 8-second clip and the JSON result reported success), `_select_video_duration` demoted the failure to a warning and generation continued on Flow's default. Duration is a contract parameter — downstream timeline math sizes cuts from the requested value — so a probe miss with an explicit `--duration` now raises `UiSelectorDriftError` (**exit code 23**, the #183 selector-drift semantics) with a `debug_no_duration_tab.png` viewport screenshot and an omit-`--duration` remediation hint. Omitting `--duration` is unaffected. Root cause confirmed live 2026-07-11: the duration control is absent from the affected cohort's settings popover (#288, #289).
 
 ## [0.31.0] — 2026-07-10
+
 
 ### Fixed
 
@@ -7148,6 +7205,7 @@ completed exit 0, proving no regression. See
 ### Added
 
 - **MCP `gflow_generate_video` model/duration/count parameters (CLI↔MCP parity):** agents can now select the Veo model (`veo_lite`/`veo_fast`/`veo_quality`/`omni_flash`, aliases accepted), clip duration, and batch count through MCP, matching the CLI `gflow video` flags. An unknown model is rejected up front with a 400 instead of failing deep in the worker; an omitted model still lets the transport apply its i2v veo-lite default (issue #125). Co-authored-by C1ph3r404 (from the closed PR #258). Note: the pre-existing transport-level i2v veo-lite default already protected the MCP path, so this is parity + agent control, not a new credit guard.
+
 
 ### Fixed
 
@@ -7184,6 +7242,7 @@ completed exit 0, proving no regression. See
   reference image assets. Persistent CRUD (`gflow instructions`) and movie-manifest wiring are
   planned follow-ups.
 
+
 ### Fixed
 
 - **Instructions were silently inert (agentic transport).** Two root causes, both found via a
@@ -7198,6 +7257,7 @@ completed exit 0, proving no regression. See
   emitted (instructions only apply on agentic sessions).
 
 ## [0.27.1] — 2026-07-07
+
 
 ### Fixed
 
@@ -7250,6 +7310,7 @@ completed exit 0, proving no regression. See
   #253/#255.)
 
 ## [0.25.0] — 2026-07-06
+
 
 ### Fixed
 
@@ -7313,6 +7374,7 @@ completed exit 0, proving no regression. See
   long browser timeout. (Contributed by @C1ph3r404; the attach mechanism was
   reworked during maintainer live-verification — see Fixed below.)
 
+
 ### Fixed
 
 - **Removed a shadowed duplicate `Settings.daemon_token` field definition (#243)**: the
@@ -7369,6 +7431,7 @@ completed exit 0, proving no regression. See
   history recording. The `tools` parameter (e.g. `creative-director`) is now applied to
   expand the prompt before generation (it was previously accepted but never applied), and
   reference images are supported across the image (`i2i`) and video (`i2v` / `r2v`) tools.
+
 
 ### Fixed
 
@@ -7467,6 +7530,7 @@ completed exit 0, proving no regression. See
 - **MCP over HTTP/SSE** (`gflow serve`): serves the same MCP server over Server-Sent Events — stream at `/sse`, POST messages to `/messages/`. Binds `127.0.0.1:8000` by default; non-loopback binds require `GFLOW_DAEMON_TOKEN`. Foundation for the forthcoming Gflow Studio Web UI and REST `/api/v1` surface.
 - **Daemon & generation-queue scaffolding** (internal foundation): a FastAPI lifespan daemon, a `FlowWorker` background processor, and a SQLite-backed generation queue (`QueueRepository` + migration `0007_queue`, swept to `failed` on restart). Lays the groundwork for queued asynchronous generation; not yet wired into a user command (`gflow serve` currently runs the MCP/SSE server only).
 
+
 ### Fixed
 
 - **Security — `cryptography` advisory** ([GHSA-537c-gmf6-5ccf](https://github.com/advisories/GHSA-537c-gmf6-5ccf)): bumped the locked `cryptography` from 48.0.0 to 49.0.0 (transitive dependency).
@@ -7477,6 +7541,7 @@ completed exit 0, proving no regression. See
 - **Code health**: SonarCloud cleanup sweep across the CLI, API, transport drivers, and movie/manifest layers (cognitive-complexity, duplicate-literal, and unused-argument refactors) with no behavioral change.
 
 ## [0.20.1] — 2026-06-16
+
 
 ### Fixed
 
@@ -7507,6 +7572,7 @@ completed exit 0, proving no regression. See
   the package installed now fails with a clear `pip install patchright`
   remediation hint instead of a raw `ImportError` hashed to a generic exit 1.
 
+
 ### Fixed
 
 - An invalid `GFLOW_CLI_*` enum value (e.g. a typo'd `GFLOW_CLI_BROWSER_ENGINE`,
@@ -7525,6 +7591,7 @@ completed exit 0, proving no regression. See
   probes: mode-switch trigger, Image/Video mode tabs, and video sub-mode tabs, in both the
   image and video transports.
 
+
 ### Fixed
 
 - `gflow image` commands (`t2i` / `i2i` / `upscale` / `upload`) now plumb their output
@@ -7538,6 +7605,7 @@ completed exit 0, proving no regression. See
 
 - Added `verify_flow_profile` in `gflow_cli.auth.verification` using `browser_cookie3` and `httpx` to verify sessions directly from the Chrome cookie store (fast path), with a marker-gated Playwright fallback for encrypted/locked stores. `RealChromeStrategy` now writes the Chrome marker before verification (the fallback reads it) and, on failure, rolls back only a speculative write — a marker that legitimately pre-existed (a previously-verified chrome profile) survives a transient probe failure, and an interrupted verification never leaves an unverified profile claiming the chrome strategy. Cookie extraction is centralised in the new `gflow_cli.auth.cookies` module.
 
+
 ### Fixed
 
 - `gflow_cli.auth.cookies._get_chrome_cookies3` now catches `RuntimeError` (Windows DPAPI failure — `RuntimeError('Failed to decrypt the cipher text with DPAPI')`) in addition to `browser_cookie3.BrowserCookieError`, and re-raises both as `PermissionError` so the Playwright fallback is triggered instead of propagating an unhandled exception.
@@ -7548,6 +7616,7 @@ completed exit 0, proving no regression. See
 - Entity-attach `WireFormatError` failures (exit 7) now carry a remediation hint pointing at Flow's new full-page media-library UI rollout ([#174](https://github.com/ffroliva/gflow-cli/issues/174)) — affected accounts can stage entities via the include action but the submit never carries `referenceEntities`; the error now explains how to tell which UI an account has and where to follow the fix, instead of the generic file-a-bug hint. Both backstops also emit an `entity_attach_context` discovery field (`video`/`image`) for drift telemetry. New KNOWN_ISSUES entry documents the rollout
 
 ## [0.16.0] — 2026-06-12
+
 
 ### Fixed
 
@@ -7568,6 +7637,7 @@ completed exit 0, proving no regression. See
 
 - `scripts/diag/` directory — documented home for investigation scripts that require a live authenticated profile; includes `memory_profile.py` (Chrome process-tree RSS profiler for issue #155), `capture_flow_traffic.py`, and `recaptcha_mint.py` (both moved from `scripts/` root via git mv, history preserved)
 
+
 ### Fixed
 
 - Video status poll now raises `AuthExpiredError` (exit 3) immediately on HTTP 401 from `batchCheckAsyncVideoGenerationStatus` instead of silently timing out after 600 s with a bare `TimeoutError` (exit 1) — session expiry is now detected mid-workflow, not only at login time (issue #156)
@@ -7586,6 +7656,7 @@ completed exit 0, proving no regression. See
   reference cap. `--project` / `--reference-entity` are single-prompt only; for a pure
   character reference use `t2i` (`i2i` still needs a `--ref`). See `docs/USAGE.md` →
   "Character-consistent images (entity references)".
+
 
 ### Fixed
 
@@ -7624,6 +7695,7 @@ completed exit 0, proving no regression. See
   mechanism, and the best-effort consistency model.
 - Dev utilities: `scripts/dev/make_project.py` (create a Flow project) and
   `scripts/dev/patch_character.py` (rename / set voice + personality on an entity).
+
 
 ### Fixed
 
@@ -7675,6 +7747,7 @@ completed exit 0, proving no regression. See
   `DeprecationWarning`; will be removed in a future minor release). The positional
   `IMAGE` argument remains supported for back-compatibility.
 
+
 ### Fixed
 
 - **Character editor 404 on non-English locales (#153).** `gflow character`'s
@@ -7686,6 +7759,7 @@ completed exit 0, proving no regression. See
   locale.
 
 ## [0.12.0] — 2026-06-03
+
 
 ### Fixed
 
@@ -7785,6 +7859,7 @@ completed exit 0, proving no regression. See
   (and `--duration 10`) remain valid for `gflow video t2v` and `gflow video r2v`.
   See issue #125.
 
+
 ### Fixed
 
 - **`gflow video i2v` silently produced text-to-video output, ignoring the
@@ -7833,6 +7908,7 @@ completed exit 0, proving no regression. See
   already locks the SPA to English, so the override was a no-op.
 
 ## [0.10.0] — 2026-05-29
+
 
 ### Fixed
 
@@ -7980,6 +8056,7 @@ completed exit 0, proving no regression. See
   cost sub-marker, and self-tests for the auto-marker conftest hook.
 - `docs/E2E_TESTING.md` — comprehensive e2e strategy and layer reference document.
 
+
 ### Fixed
 
 - Structlog logs are now routed to stderr (via
@@ -8030,6 +8107,7 @@ completed exit 0, proving no regression. See
   Chromium launch arg is retained only to stabilise `IMAGE_MODEL_OPTION_SELECTORS`
   (English product names); its removal is tracked as issue #24 Phase 5 (#94).
 
+
 ### Fixed
 
 - Bare `pytest` no longer collects live/e2e tests by default. The project-wide
@@ -8074,6 +8152,7 @@ completed exit 0, proving no regression. See
   guess and prints the list of candidate profiles, each annotated with
   its `kind`). Closes
   [#87](https://github.com/ffroliva/gflow-cli/issues/87).
+
 
 ### Fixed
 
@@ -8153,6 +8232,7 @@ completed exit 0, proving no regression. See
   still enforced in `GenerateVideoRequest.__post_init__` when the model is
   known; the constant is only the absolute upper bound. Anyone pinning to the
   old value of 3 should re-check against the per-model caps.
+
 
 ### Fixed
 
@@ -8307,6 +8387,7 @@ completed exit 0, proving no regression. See
   [#24](https://github.com/ffroliva/gflow-cli/issues/24); `ONBOARDING_SELECTORS`
   still localized text — see KNOWN_ISSUES.
 
+
 ### Fixed
 
 - `gflow image t2i` and `gflow image batch` now explicitly select Image
@@ -8384,6 +8465,7 @@ completed exit 0, proving no regression. See
 
 - The 401-dead HTTP video API path (`FlowApiClient.generate_video`, `get_video_status`) — retired in favour of the new UI-automation transport (`VideoGenerationMixin` in `api/transports/ui_automation_video.py`).
 
+
 ### Fixed
 
 - `gflow auth login` now verifies a real Flow app session before reporting
@@ -8414,6 +8496,7 @@ completed exit 0, proving no regression. See
 > generation, restores a green CI pipeline (the test job had been hanging
 > indefinitely), and clears every open SonarCloud issue so the project's
 > Quality Gate passes.
+
 
 ### Fixed
 
@@ -8487,6 +8570,7 @@ completed exit 0, proving no regression. See
 > was `headless=True`; reCAPTCHA Enterprise immediately rejects headless
 > Chromium.
 
+
 ### Fixed
 
 - **`headless` default changed `True` → `False`** in `config.py` and
@@ -8525,6 +8609,7 @@ completed exit 0, proving no regression. See
   orchestrator — now accepts a swappable worker callback, allowing for uniform
   video and image batch handling in the future.
 
+
 ### Fixed
 
 - Removed ~80 lines of duplicate validation logic from `cli_run.py`.
@@ -8548,6 +8633,7 @@ completed exit 0, proving no regression. See
 - **Broad `GFlowError` catch** in `auth_login` CLI command — previously only
   caught `ConfigurationError`; now looks up any `GFlowError` subclass in
   `EXIT_CODE_MAP` and exits with the correct code plus a `remediation_hint`.
+
 
 ### Fixed
 
@@ -8580,6 +8666,7 @@ completed exit 0, proving no regression. See
   as an explicit fallback strategy.
 - **`AuthStrategyFactory`** — routes `auto`/`chrome`/`internal` to the
   appropriate strategy based on system state.
+
 
 ### Fixed
 
@@ -8626,6 +8713,7 @@ completed exit 0, proving no regression. See
   memory exhaustion when piping large or infinite streams.
 - **`examples/multi_prompt_t2i.py` + `examples/sample_prompts.txt`** — 
   runnable template for the new shell-multi-prompt surface.
+
 
 ### Fixed
 
@@ -8704,6 +8792,7 @@ completed exit 0, proving no regression. See
   `_send_prompt` failures are now **viewport-only**
   (`full_page=False`) and emit a `WARNING` log line noting the file
   may contain identifying information from the authenticated session.
+
 
 ### Fixed
 
@@ -9032,7 +9121,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...HEAD
+[0.118.0]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/ffroliva/gflow-cli/compare/v0.114.0...v0.115.0
