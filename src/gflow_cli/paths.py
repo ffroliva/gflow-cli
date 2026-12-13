@@ -598,12 +598,24 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
     return err
 
 
+def _replace(source: Path, target: Path) -> None:
+    """``os.replace``, overwriting in place when Windows refuses to replace a held-open file."""
+    try:
+        os.replace(source, target)
+    except PermissionError:
+        if os.name != "nt" or not target.is_file():
+            raise
+        # shortcut: not atomic; reached only when the atomic publish is refused.
+        shutil.copy2(source, target)
+        source.unlink()
+
+
 def _publish(source: Path, target: Path) -> None:
     """Move ``source`` onto ``target`` so a partial file never takes its name."""
     # Use an atomic rename when possible. Across mounts, publish only after the
     # complete copy is staged beside the destination (#1114, #2036).
     try:
-        os.replace(source, target)
+        _replace(source, target)
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
@@ -614,7 +626,7 @@ def _publish(source: Path, target: Path) -> None:
         temporary = Path(temporary_name)
         try:
             shutil.copy2(source, temporary)
-            os.replace(temporary, target)
+            _replace(temporary, target)
             source.unlink()
         finally:
             temporary.unlink(missing_ok=True)
@@ -634,15 +646,7 @@ def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) 
             raise _post_submit_delivery_error(item, exc) from exc
         raise
     if local_p != target:
-        try:
-            _publish(local_p, target)
-        except PermissionError:
-            # Windows: a player holding the old file open blocks a replace, not an overwrite.
-            # shortcut: not atomic; reached only when the atomic publish is refused.
-            if not target.is_file():
-                raise
-            shutil.copy2(local_p, target)
-            local_p.unlink()
+        _publish(local_p, target)
         return replace(item, local_path=target)
     return item
 

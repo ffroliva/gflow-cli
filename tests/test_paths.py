@@ -567,6 +567,35 @@ class TestMultiVariantRelocationAndValidation:
         assert target.read_bytes() == b"new clip"
         assert not staged.exists()
 
+    def test_a_refused_staging_copy_leaves_the_destination_untouched(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a refused replace overwrites in place; a refused staging file does not (#2036)."""
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "clip.mp4"
+        target.write_bytes(b"old clip")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+
+        def cross_device(src: object, dst: object) -> None:
+            raise OSError(errno.EXDEV, "cross-device link")
+
+        def denied(**_: object) -> None:
+            raise PermissionError(errno.EACCES, "denied")
+
+        monkeypatch.setattr(paths.os, "replace", cross_device)
+        monkeypatch.setattr(paths.tempfile, "mkstemp", denied)
+
+        with pytest.raises(PermissionError):
+            paths.relocate_video(VideoResult(status=status, local_path=staged), target)
+
+        assert target.read_bytes() == b"old clip"
+        assert staged.read_bytes() == b"new clip"
+
     def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
         self, tmp_path: Path
     ) -> None:
