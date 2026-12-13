@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flow's status call, a refusal with a `PUBLIC_ERROR` reason gflow does not recognise was ignored
   until the run timed out. A run that sent one submit now ends at once, names Flow's reason and asks
   you to check the project before retrying (#2059). A refused submit reply also no longer counts as
-  an accepted one, so a status poll cannot hand you an older run's image.
+  an accepted one, so a status poll cannot hand you an older run's image. In a run that sent more
+  than one submit, a refusal reads as possibly billed.
 - **`video edit` of an existing clip works again on flow.google.com.** The clip editor
   shows its model as a fixed label when it offers no choice, and its price only while the
   submit button is hovered; the command exited 23 before submitting. A model the label does
