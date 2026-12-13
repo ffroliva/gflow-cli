@@ -211,6 +211,10 @@ def test_i2v_refuses_an_image_where_the_prompt_should_be(sandbox: Sandbox) -> No
     prompted = sandbox.run("video", "i2v", "a slow pan", *flags, expect=2)
     assert "PROMPT is missing" not in prompted.stderr
 
+    for command in (("video", "t2v"), ("image", "t2i")):
+        other = sandbox.run(*command, "positional.png", "--profile", "missing", expect=2)
+        assert "PROMPT is missing: positional.png" in other.stderr, command
+
 
 def test_unset_removes_an_unknown_key(sandbox: Sandbox) -> None:
     """#1735 item 4: the key `list` reports under unknown can be removed by `unset`."""

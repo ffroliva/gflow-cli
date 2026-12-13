@@ -44,6 +44,7 @@ from gflow_cli._cli_helpers import (
     out_file_option,
     output_format_option,
     print_result_warnings,
+    refuse_image_prompts,
     run_with_handlers,
     safe_path_text,
     slugify_project_name,
@@ -680,7 +681,7 @@ _ui_mode_option = click.option(
     ),
 )
 @browser_visibility_option()
-@click.argument("prompts", nargs=-1, required=False)
+@click.argument("prompts", nargs=-1, required=False, callback=refuse_image_prompts)
 @click.option(
     "--prompts-file",
     "prompts_file",
@@ -1561,7 +1562,7 @@ def batch(
     ),
 )
 @browser_visibility_option()
-@click.argument("prompt")
+@click.argument("prompt", callback=refuse_image_prompts)
 @click.option(
     "--ref",
     "refs",
