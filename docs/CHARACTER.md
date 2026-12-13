@@ -123,21 +123,21 @@ sequenceDiagram
   participant API as aisandbox-pa (Bearer REST)
   participant UI as Flow character editor (UI passive-capture, reCAPTCHA)
   CLI->>SAGA: create(project, name, face_prompt, [body_prompt, voice, personality])
-  SAGA->>BFF: client.create_entity(projectId)         %% free REST
+  SAGA->>BFF: client.create_entity(projectId) (free REST)
   BFF-->>SAGA: entityId (entityType=CHARACTER)
-  SAGA->>REC: record_character_started(entityId)      %% persist-before-spend gate
-  SAGA->>UI: generate_character_image(slot 0=face)    %% credit; navigates /fx/{locale}/…/character/{entityId}
+  SAGA->>REC: record_character_started(entityId) (persist-before-spend gate)
+  SAGA->>UI: generate_character_image(slot 0=face) (credit, navigates /fx/{locale}/…/character/{entityId})
   UI-->>SAGA: media[mediaId], workflows[workflowId, parentEntityId]
-  Note over SAGA: GUARD — reject if workflows[0].parentEntityId != entityId (WireFormatError)
-  SAGA->>API: commit_workflow(wf0, primaryMediaId=m0) %% PATCH flowWorkflows — free REST
+  Note over SAGA: GUARD — reject if<br/>workflows[0].parentEntityId<br/>!= entityId<br/>(WireFormatError)
+  SAGA->>API: commit_workflow(wf0, primaryMediaId=m0) (PATCH flowWorkflows — free REST)
   SAGA->>REC: record_character_partial(face slot)
   opt body_prompt given
-    SAGA->>UI: generate_character_image(slot 1=body; imageInputs REFERENCE=face)  %% credit, SEQUENTIAL
+    SAGA->>UI: generate_character_image(slot 1=body, imageInputs REFERENCE=face) (credit, SEQUENTIAL)
     UI-->>SAGA: media, workflow (parentEntityId guard re-checked)
     SAGA->>API: commit_workflow(wf1, primaryMediaId=m1)
     SAGA->>REC: record_character_partial(body slot)
   end
-  SAGA->>API: patch_entity {displayName, characterInfo{personalityNotes, audioReferences, imageReferences}}  %% free REST
+  SAGA->>API: patch_entity {displayName, characterInfo{personalityNotes, audioReferences, imageReferences}} (free REST)
   API-->>SAGA: persisted entity
   SAGA->>REC: record_character_completed(SUCCEEDED)
   SAGA-->>CLI: CharacterCreateResult {entityId, workflowIds, voice, personality}
@@ -155,7 +155,7 @@ sequenceDiagram
   participant CLI as gflow
   participant GEN as Flow gen (reCAPTCHA)
   participant API as aisandbox-pa
-  CLI->>GEN: video:batchAsyncGenerateVideoReferenceImages\n requests[].referenceEntities:[{entityId}]
+  CLI->>GEN: video:batchAsyncGenerateVideoReferenceImages<br/> requests[].referenceEntities:[{entityId}]
   GEN-->>CLI: { workflows[], media[], remainingCredits }
   loop until done
     CLI->>API: video:batchCheckAsyncVideoGenerationStatus
