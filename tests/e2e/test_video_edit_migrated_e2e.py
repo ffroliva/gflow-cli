@@ -266,6 +266,9 @@ def test_e2e_one_paid_edit_of_a_project_clip(e2e_env: dict[str, str]) -> None:
     assert proc.returncode == 0, proc.stderr[-800:]
     payload = json.loads(proc.stdout)
     assert Path(payload["local_path"]).read_bytes()[4:8] == b"ftyp", payload
+    # Flow keeps the source's id, so the edit must not take the source clip's file name.
+    assert payload["media_id"] == media, payload
+    assert Path(payload["local_path"]).stem.startswith(f"{media}_edit-"), payload
     with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
         row = DataRepository(store).get_asset_by_flow_media_id(
             e2e_env["GFLOW_CLI_PROFILE"], payload["media_id"]

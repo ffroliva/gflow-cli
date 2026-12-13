@@ -605,6 +605,39 @@ async def test_the_composer_run_receives_the_running_profile_dir(
     assert harness["run_video"][0][1]["profile_dir"] == Path("profiles/other")
 
 
+async def test_an_edit_under_the_source_id_leaves_the_source_file(
+    harness: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Flow keeps the source's media id for an edit of an existing clip (#1996)."""
+    from gflow_cli.api.video import EditVideoRequest
+
+    source_id = "0b3f5a8e-1c2d-4e6f-9a7b-8c9d0e1f2a3b"
+    saved: dict[str, Path] = {}
+
+    async def _run_video_edit(_p: Any, _request: Any, **kw: Any) -> VideoResult:
+        saved["kept_id"] = await kw["save"](source_id, b"edited")
+        saved["new_id"] = await kw["save"]("m-other", b"edited")
+        return _result()
+
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_video_edit.run_video_edit", _run_video_edit
+    )
+    harness["page"].url = _MIGRATED
+    source_file = tmp_path / f"{source_id}.mp4"
+    source_file.write_bytes(b"source")
+
+    await harness["transport"].edit_video(
+        request=EditVideoRequest(prompt="make it dusk", source_media_id=source_id),
+        project_id="p1",
+        out_dir=tmp_path,
+    )
+
+    assert source_file.read_bytes() == b"source"
+    assert saved["kept_id"].name.startswith(f"{source_id}_edit-")
+    assert saved["kept_id"].read_bytes() == b"edited"
+    assert saved["new_id"].name == "m-other.mp4"
+
+
 async def test_the_edit_run_receives_the_running_profile_dir(
     harness: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

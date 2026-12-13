@@ -1523,6 +1523,9 @@ gflow video edit 11111111-2222-3333-4444-555555555555 "add light drifting snow" 
   --project <project-id> --max-credits 15 --json
 ```
 
+Flow keeps the source clip's media id when it edits an existing clip. The edited mp4 is saved as
+`<media_id>_edit-<tag>.mp4`, so the source clip's file is not replaced.
+
 A local file is uploaded with Flow's toolbar uploader and attached in the main composer's
 Ingredients mode; a media UUID is edited in the clip editor. Uploaded clips and references are
 attached through the `@` picker under a run-unique name once Flow has processed them (up to
