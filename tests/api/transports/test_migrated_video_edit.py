@@ -638,6 +638,7 @@ async def test_a_selected_model_the_trigger_does_not_confirm_is_refused(
         edit_mod, "_open_clip_editor_model_menu", AsyncMock(return_value=(trigger, items))
     )
     page = MagicMock(keyboard=MagicMock(press=AsyncMock()), wait_for_timeout=AsyncMock())
+    page.locator.return_value.count = AsyncMock(return_value=1)  # a menu, not a chip
     with pytest.raises(UiSelectorDriftError, match="shows model"):
         await edit_mod._select_clip_editor_model(page, VideoModel.OMNI_1_2_FLASH)
 
