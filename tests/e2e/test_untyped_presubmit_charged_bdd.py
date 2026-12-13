@@ -30,7 +30,7 @@ from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.transports.migrated_composer import MigratedComposer, SubmitWatch
 from gflow_cli.errors import BrowserSessionClosedError, nothing_submitted
 from gflow_cli.mcp.tools import _masked_unexpected_dict  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.worker.daemon import error_payload_for
 
 scenarios("../features/untyped_presubmit_charged_e2e.feature")
 
@@ -136,7 +136,7 @@ def _envelopes(world: dict[str, Any], charged: str, capsys: pytest.CaptureFixtur
     envelopes = {
         "cli": _cli_envelope(error, capsys),
         "mcp": _masked_unexpected_dict(error),
-        "worker": _error_payload_for(error),
+        "worker": error_payload_for(error),
     }
     for name, body in envelopes.items():
         got = (body["charged"], body["next_action"], body["retryable"])

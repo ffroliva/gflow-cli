@@ -292,7 +292,8 @@ class ModelQuotaReachedError(GFlowError):
 
 
 class ProviderCreditsError(InsufficientCreditsError):
-    """A third-party audio provider refused a request because the account's quota is spent.
+    """A third-party provider (audio, Gemini API images) refused a request because the
+    account's quota is spent.
 
     Shares exit 37 with its parent: the caller's branch is the same, top up or wait. Only
     the title and remediation differ, because no Flow credit is involved (#1797).

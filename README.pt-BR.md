@@ -299,7 +299,7 @@ Não. Outros projetos usam esse nome, incluindo pacotes Node.js no npm e no JSR.
 
 ### Preciso de uma chave de API do Gemini ou do Vertex AI?
 
-Não. O gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso.
+Não. Por padrão, o gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso. Opcionalmente, [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) usa a sua própria chave da API do Gemini, cobrada pelo Google.
 
 ### Custa alguma coisa?
 

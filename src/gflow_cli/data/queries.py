@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from gflow_cli.data.image_usage import ImageEvent
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError
+from gflow_cli.services.image_ports import GEMINI_PROFILE
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -750,6 +751,8 @@ _IMAGE_EVENTS_SQL = """
      WHERE o.mode IN ('t2i', 'i2i')
        AND o.model IS NOT NULL
        AND (:profile IS NULL OR o.profile_name = :profile)
+       -- Gemini API images use no Flow daily limit.
+       AND o.profile_name != :gemini
      GROUP BY o.id
 """
 
@@ -760,7 +763,8 @@ def image_events(*, db_path: Path, profile: str | None) -> list[ImageEvent]:
         return []
     with DataStore.open_readonly(db_path) as store:
         try:
-            rows = store.conn.execute(_IMAGE_EVENTS_SQL, {"profile": profile}).fetchall()
+            params = {"profile": profile, "gemini": GEMINI_PROFILE}
+            rows = store.conn.execute(_IMAGE_EVENTS_SQL, params).fetchall()
         except sqlite3.Error as exc:
             msg = f"Catalog query failed: {exc}"
             raise DataStoreError(msg) from exc

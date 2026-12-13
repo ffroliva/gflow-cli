@@ -61,6 +61,8 @@ _SPECS: tuple[KeySpec, ...] = (
     _s("llm_base_url", url=True),
     _s("llm_api_key", sensitive=True),
     _s("gemini_tts_api_key", sensitive=True),
+    _s("gemini_media_api_key", sensitive=True),
+    _s("gemini_store"),
     _s("llm_model"),
     _s("llm_timeout"),
     _s("llm_max_total_seconds"),

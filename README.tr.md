@@ -301,7 +301,7 @@ Hayır. npm ve JSR'deki Node.js paketleri dahil başka projeler de bu adı kulla
 
 ### Gemini veya Vertex AI API anahtarına ihtiyacım var mı?
 
-Hayır. gflow-cli kullandıkça öde API'sini değil, Google hesabınızın Flow erişimini ve Flow kredilerini kullanır.
+Hayır. gflow-cli varsayılan olarak kullandıkça öde API'sini değil, Google hesabınızın Flow erişimini ve Flow kredilerini kullanır. İsteğe bağlı olarak [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) kendi Gemini API anahtarınızı kullanır; ücreti Google faturalandırır.
 
 ### Ücretli mi?
 

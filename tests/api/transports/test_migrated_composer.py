@@ -4484,7 +4484,7 @@ async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
     from gflow_cli.api.transports.migrated_composer import run_images
     from gflow_cli.errors import is_marked_uncharged
     from gflow_cli.mcp import openai_errors, tools
-    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.worker.daemon import error_payload_for
 
     page = _image_page()
 
@@ -4534,7 +4534,7 @@ async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
     assert mcp_err["retryable"] is False
 
     # Worker boundary
-    worker_err = _error_payload_for(exc)
+    worker_err = error_payload_for(exc)
     assert worker_err["charged"] == expected_charged
     assert worker_err["next_action"] == "none"
     assert worker_err["retryable"] is False

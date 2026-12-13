@@ -28,6 +28,7 @@ from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
 
@@ -133,7 +134,7 @@ def _cli_t2i(world: dict[str, Any], e2e_env: RedactedEnv, tmp_path: Path) -> Non
 @when("the MCP tool gflow_generate_image runs with aspect 1:1 and count 1")
 def _mcp_t2i(world: dict[str, Any]) -> None:
     world["mcp"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt=_PROMPT,
             aspect="1:1",
             count=1,

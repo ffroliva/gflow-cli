@@ -29,7 +29,7 @@ import pytest
 from gflow_cli._cli_helpers import safe_path_text
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.profile_store import ProfileMeta
+from gflow_cli.profile_store import NoProfilesError, ProfileMeta
 from gflow_cli.services.config_store import env_paths
 from gflow_cli.services.doctor import DoctorReport, Finding, run_all
 from tests.fixtures.doctor_env import CHECK_IDS
@@ -203,6 +203,25 @@ def test_any_warn_or_fail_flips_overall_status(tmp_path: Path, healthy_doctor_en
         _insert_asset(store.conn, display_name=None)
     report = run_all(db, get_settings())
     assert report.overall_status == "issues"
+
+
+def test_gemini_api_assets_never_count_as_missing_a_display_name(
+    tmp_path: Path, healthy_doctor_env: None
+) -> None:
+    # The API gives no name and `data sync --names` cannot fetch one.
+    db = _new_db(tmp_path)
+    with DataStore.open(db) as store:
+        store.conn.execute(
+            "INSERT INTO profiles(name, first_seen_at) VALUES ('gemini.api', ?)", (_ts(_NOW),)
+        )
+        _insert_asset(store.conn, display_name=None, profile="gemini.api")
+        flow_id = _insert_asset(store.conn, display_name=None)
+    [finding] = [
+        f for f in run_all(db, get_settings()).findings if f.check == "catalog.display_name_missing"
+    ]
+    assert finding.summary == "1 asset(s) have no display name"
+    assert flow_id in str(finding)
+    assert "gemini.api" not in str(finding)
 
 
 # ---------------------------------------------------------------------------
@@ -481,6 +500,18 @@ def test_browsers_missing_flags_when_no_chromium(
     flagged = _flagged(run_all(_clean_db(tmp_path), get_settings()), "env.browsers_missing")
     assert flagged
     assert flagged[0].severity == "warn"
+
+
+def test_browsers_missing_still_warns_with_a_key_and_a_flow_profile(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "fake-gemini-key-value")
+    reset_settings()
+    monkeypatch.setattr("gflow_cli.browser_manager.installed_chromium_version", lambda *_args: None)
+    flagged = _flagged(run_all(_clean_db(tmp_path), get_settings()), "env.browsers_missing")
+    assert [f.severity for f in flagged] == ["warn"]
 
 
 def test_auth_files_present_flags_profile_without_cookies(
@@ -822,3 +853,83 @@ def test_dangling_symlink_at_db_path_still_fails_db_checks(
     for check_id in _DB_REQUIRED_CHECK_IDS:
         assert by_check[check_id].severity == "fail", (check_id, by_check[check_id])
     assert report.overall_status == "issues"
+
+
+# ---------------------------------------------------------------------------
+# env.gemini_api and the Gemini-only user
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("store", "expected"), [("1", "interaction storage on"), ("0", "interaction storage off")]
+)
+def test_gemini_finding_reports_key_and_storage_never_the_value(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    store: str,
+    expected: str,
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "fake-gemini-key-value")
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_STORE", store)
+    reset_settings()
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    (finding,) = [f for f in report.findings if f.check == "env.gemini_api"]
+    assert finding.severity == "info"
+    assert "key set" in finding.summary
+    assert expected in finding.summary
+    assert "fake-gemini-key-value" not in str(report)
+    assert report.overall_status == "ok"
+
+
+def test_gemini_finding_with_no_key_passes(
+    tmp_path: Path, healthy_doctor_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "")
+    reset_settings()
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    (finding,) = [f for f in report.findings if f.check == "env.gemini_api"]
+    assert finding.severity == "pass"
+    assert "no key" in finding.summary
+    assert report.overall_status == "ok"
+
+
+@pytest.mark.parametrize(
+    ("key", "severity", "status"),
+    [("fake-gemini-key-value", "info", "ok"), ("", "warn", "issues")],
+)
+def test_no_flow_profile_warns_only_without_a_gemini_key(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    severity: str,
+    status: str,
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", key)
+    reset_settings()
+    monkeypatch.setattr("gflow_cli.profile_store.list_profiles", list)
+
+    def no_profile(_flag: str | None) -> str:
+        raise NoProfilesError
+
+    monkeypatch.setattr("gflow_cli.profile_store.resolve_profile", no_profile)
+    monkeypatch.setattr("gflow_cli.browser_manager.installed_chromium_version", lambda *_args: None)
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    (finding,) = [f for f in report.findings if f.check == "auth.files_present"]
+    assert finding.severity == severity
+    # A Gemini image run starts no browser, so Chromium follows the profile check.
+    (browsers,) = [f for f in report.findings if f.check == "env.browsers_missing"]
+    assert browsers.severity == severity
+    assert ("only Flow" in browsers.summary) == bool(key)
+    # The exit code follows overall_status: "ok" is 0, "issues" is 33.
+    assert report.overall_status == status
+    if key:
+        bad = [f for f in report.findings if f.severity in ("warn", "fail")]
+        assert not any("gflow auth login" in f.remediation for f in bad)

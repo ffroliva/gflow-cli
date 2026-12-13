@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 
 from .test_image_uuid_ref_e2e import _run_gflow
 
@@ -47,7 +47,7 @@ def test_e2e_mcp_image_into_a_missing_project_is_a_configuration_error(
     reset_settings()
 
     result = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="a paper boat",
             profile=e2e_env["GFLOW_CLI_PROFILE"],
             project=_NO_SUCH_PROJECT,

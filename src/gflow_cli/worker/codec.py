@@ -55,6 +55,7 @@ from gflow_cli.config import UiMode
 from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.errors import ConfigurationError, QueueSchemaError, outcome_members
 from gflow_cli.movie_manifest import MovieManifest
+from gflow_cli.services.image_ports import GEMINI_PROFILE
 from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
@@ -392,6 +393,14 @@ def partition_output_files(
             if lf.path is not None
         )
     )
+    # A saved image whose catalog write failed is still on disk; its warning names the path.
+    warned: object = cp.get("result_warnings")
+    for item in cast(_JsonList, warned) if isinstance(warned, list) else []:
+        warning = cast(_JsonObject, item) if isinstance(item, dict) else {}
+        path = warning.get("path")
+        if warning.get("type") == "catalog_not_updated" and isinstance(path, str):
+            delivered.append(path)
+    delivered = list(dict.fromkeys(delivered))
     delivered_set = set(delivered)
     fallback = list(
         dict.fromkeys(
@@ -599,6 +608,8 @@ def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
     """
     warnings: list[dict[str, Any]] = []
     for model in _task_models(task):
+        if task.profile_name == GEMINI_PROFILE:  # Flow's retirement dates, not the API's
+            break
         when = retires_on_local(model, profile_name=task.profile_name)
         if when is not None:
             warnings.append(

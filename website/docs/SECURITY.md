@@ -15,7 +15,7 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 | Console/JSON output under `GFLOW_CLI_DEBUG_TRACEBACK` (opt-in, off by default) | Raw exception text may echo tokens/cookies present in error state, especially if piped to a shared/persistent system (CI logs, aggregators) | Medium–High (depends on destination) |
 | Generated outputs (`$GFLOW_CLI_OUTPUT_DIR/...`) | Unwanted disclosure | Medium (depends on content) |
 | Local database (`$GFLOW_CLI_HOME/gflow.db`) | Disclosure of prompt history and asset provenance | Low–Medium (depends on prompt content; use `GFLOW_CLI_HISTORY_PROMPTS=redacted` to reduce) |
-| `.env` file with `GFLOW_CLI_LLM_API_KEY` | Theft → API quota theft, billing | Medium |
+| `.env` file with `GFLOW_CLI_LLM_API_KEY`, `GFLOW_CLI_GEMINI_TTS_API_KEY` or `GFLOW_CLI_GEMINI_MEDIA_API_KEY` | Theft → API quota theft, billing | Medium (High for a key with paid image access) |
 | Project-internal logs | Leaking prompts / asset IDs | Low |
 
 ## What we don't do
@@ -41,14 +41,19 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 - **Sensitivity:** Low. The email is already visible to any process that can read Chromium cookies; it is not a credential. No passwords, tokens, or session artefacts are stored in this file.
 - **Access:** Same OS file permissions as the profile dir (`chmod 0700` on POSIX). Visible only to the current user.
 
-### Gemini API key (future official provider, planned v0.5+)
+### Gemini API keys
 
-Not used by v0.4.0a2's reverse-engineered Flow provider. Documented here in advance of `GFLOW_CLI_PROVIDER=official`.
-
-- **Location:** `$GFLOW_CLI_LLM_API_KEY` env var, optionally loaded from a `.env` file in the directory where you invoke `gflow` or from `$GFLOW_CLI_HOME/.env` (CWD wins on conflicts; see [CONFIGURATION.md](CONFIGURATION.md#env-loading)). Treat BOTH locations as secret-bearing files: keep `$GFLOW_CLI_HOME/.env` user-readable only and out of shared images/backups.
-- **In memory:** Held only in the `Settings` dataclass, never logged.
-- **In transit:** Sent only to `generativelanguage.googleapis.com` over HTTPS.
-- **Rotate:** Set a new value in `.env`, restart the CLI. No persistence beyond the env var.
+- **Keys:** `GFLOW_CLI_GEMINI_MEDIA_API_KEY` pays for `--provider gemini` images;
+  `GFLOW_CLI_GEMINI_TTS_API_KEY` is for speech; `GFLOW_CLI_LLM_API_KEY` is for the prompt tools.
+- **Location:** environment variable, optionally loaded from a `.env` file in the directory where
+  `gflow` runs or from `$GFLOW_CLI_HOME/.env` (the former wins; see
+  [CONFIGURATION.md](CONFIGURATION.md#env-loading)). Treat both files as secrets.
+- **In memory:** held in the settings object, never logged, and removed from Gemini API error text.
+- **In transit:** HTTPS only. The media key is sent only to `generativelanguage.googleapis.com`;
+  the LLM key is sent to the endpoint set in `GFLOW_CLI_LLM_BASE_URL`.
+- **Stored by Google:** with `GFLOW_CLI_GEMINI_STORE` on (the default), Google keeps each image
+  request and its result. See [USAGE.md](USAGE.md#images-through-the-gemini-api).
+- **Rotate:** set a new value in `.env` and restart the CLI.
 
 ### Operational logs
 

@@ -53,6 +53,7 @@ from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import ConfigurationError, DataStoreError, FlowHostMigratedError
 from gflow_cli.paths import validate_output_target
+from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
 console = Console()
@@ -83,6 +84,8 @@ async def _edit_and_report(
     project_id: str | None,
     project_name: str | None,
 ) -> None:
+    if request.source_media_id is not None:
+        refuse_provider_media([request.source_media_id], route="video.edit")
     settings = get_settings()
     is_json = as_json or output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value

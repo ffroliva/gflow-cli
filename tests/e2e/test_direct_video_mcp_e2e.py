@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from gflow_cli.config import get_settings, reset_settings
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY, expected_visibility
 
@@ -84,7 +85,7 @@ def _written(path: str) -> Path:
 @pytest.mark.e2e_image
 def test_mcp_image_auto_goes_direct_headless(mcp_env: str) -> None:
     result = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="a paper boat on a pond",
             aspect="16:9",
             profile=mcp_env,
@@ -107,7 +108,7 @@ def test_mcp_image_dropdown_aspect_returns_that_shape(mcp_env: str) -> None:
     from PIL import Image
 
     result = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="a paper boat on a pond",
             aspect="4:5",
             profile=mcp_env,

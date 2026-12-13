@@ -426,6 +426,8 @@ gflow data errors prune --older-than 90d
   deletion is always a deliberate age choice; on `export` it is optional
   (default: all failures).
 - `--profile NAME` scopes either command to one profile.
+- `prune` keeps a failed Gemini API operation that saved an image (also in `--dry-run`), so the
+  image keeps its prompt.
 - `export` writes JSONL to `--out-file FILE`, or to stdout when omitted —
   reusing the same serialization as `data list errors --json`.
 - Deletion errors map to **exit 16** (`DataStoreError`), consistent with the

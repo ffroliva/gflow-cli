@@ -156,7 +156,7 @@ def test_openai_tool_failure_forwards_uncharged_from_mcp_and_worker_1968(marked:
 
     from gflow_cli.errors import nothing_submitted
     from gflow_cli.mcp import openai_errors, tools
-    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.worker.daemon import error_payload_for
 
     try:
         if marked:
@@ -169,7 +169,7 @@ def test_openai_tool_failure_forwards_uncharged_from_mcp_and_worker_1968(marked:
     expected_charged = "no" if marked else "maybe"
     for envelope in (
         {"status": "error", "task_id": "t-1", "error": tools._masked_unexpected_dict(caught)},  # pyright: ignore[reportPrivateUsage]
-        {"status": "failed", "task_id": "t-2", "error": _error_payload_for(caught)},
+        {"status": "failed", "task_id": "t-2", "error": error_payload_for(caught)},
     ):
         resp = openai_errors.tool_failure(envelope)
         assert resp.status_code == 500

@@ -462,7 +462,8 @@ or the catalog cannot be read, and on video, layer, SVG and character refusals.
 ### Provider credits
 
 `provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,
-such as ElevenLabs for `gflow audio generate`, refused a request because that account's quota is
+such as ElevenLabs for `gflow audio generate` or the Gemini API for
+`--provider gemini`, refused a request because that account's quota is
 spent. No Flow credit is involved, and `gflow credits` does not show the balance: top up the
 provider account or wait for its allowance to reset. Sounds already made are kept, and running
 the plan again generates only the rest. It shares exit 37 with `insufficient-credits` because the
@@ -505,6 +506,47 @@ HTTP `status`: no HTTP call failed.
 
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row
 disagrees with what the code emits.
+
+## Gemini API images
+
+`gflow image t2i` and `image i2i` with `--provider gemini`
+([USAGE](USAGE.md#images-through-the-gemini-api)) report `route` `gemini:interactions`. gflow
+does not retry a request. The one exception is a stored-interaction edit answered with HTTP 404,
+which is sent once more with the image itself. Exit codes below are the default mode's.
+
+| Outcome | Class (exit) | `charged` | `next_action` |
+|---|---|---|---|
+| No key, or a key that cannot be sent | `ConfigurationError` (11) | `no` | `fix_input` |
+| Flow-only option, unusable reference or output location | `ConfigurationError` (11) | `no` | `fix_input` |
+| HTTP 401, 403, or 400 `API_KEY_INVALID` | `ConfigurationError` (11) | `no` | `fix_input` |
+| HTTP 402 (prepayment or credit) | `ProviderCreditsError` (37) | `no` | `fix_input` |
+| HTTP 429 | `RateLimitError` (4), with `retry_after` when sent | `no` | `retry_after` |
+| Other HTTP 400, 404 | `ConfigurationError` (11) | `no` | `fix_input` |
+| HTTP 500, 501, 502, 503 | `NetworkError` (6) | `no` | `retry` |
+| HTTP 499, 504 | `TransportTimeoutError` (9) | `maybe` | `reconcile` |
+| Connection failed before the request was sent | `NetworkError` (6) | `no` | `retry` |
+| Timeout or drop after the request was sent | `TransportTimeoutError` (9) | `maybe` | `reconcile` |
+| Blocked, or no image produced | `ContentPolicyError` (5) | `maybe` | `fix_input` |
+| Any other reply without a readable image | `WireFormatError` (7) | `maybe` | `reconcile` |
+| Image returned but not saved | `ConfigurationError` (11), names the interaction id | `yes` | `reconcile` |
+
+With `reconcile`, check the usage of the key in Google AI Studio before running the command
+again. A run interrupted by Ctrl-C or a process shutdown is recorded as failed, also when images
+were saved before: the record says that the call in flight may have been charged, or names the
+interaction whose image was not saved. `gflow data errors prune` keeps such a record when it saved
+an image. `gflow cancel` stops a queued job before its next call, so that run is recorded like any
+other partial run.
+
+**Partial result.** With `-n` above 1, a failure after at least one saved image exits **80**. The
+error is the failing call's own, with `charged: "yes"`. Advice to retry becomes `reconcile`:
+the hint asks only for the missing images when the failed call was not billed; otherwise it says
+to check the key's usage, because asking again could pay twice. Other advice, such as
+`fix_input`, stays. An error gflow did not expect keeps the saved images and says `reconcile`.
+History records a run that fails after a saved image as succeeded, with no error, as it does a
+partial Flow run; the saved images stay usable by media id. An interrupted run is the exception
+described above.
+The `--json` result carries `partial`, `requested`, `returned`, `error`, `charged` and
+`next_action`, and no `missing_media_ids`.
 
 ## Partial image results
 

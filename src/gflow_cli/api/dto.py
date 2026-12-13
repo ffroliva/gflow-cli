@@ -252,7 +252,9 @@ class GeneratedImage:
 
     @property
     def route(self) -> str:
-        """``"direct"`` when the image came over direct HTTP, else ``"ui"``."""
+        """``"api"`` from an API provider, ``"direct"`` over direct HTTP, else ``"ui"``."""
+        if self.transport == "gemini_api":
+            return "api"
         return "direct" if self.transport == "direct_http" else "ui"
 
     @property

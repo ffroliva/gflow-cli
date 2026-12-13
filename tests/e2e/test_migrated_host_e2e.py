@@ -38,6 +38,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
 )
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
 
 pytestmark = pytest.mark.e2e
@@ -767,7 +768,7 @@ async def test_e2e_mcp_unported_image_form_is_refused_by_name(
     mints = _spy_on_client_mint(monkeypatch)
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
 
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="a red cube",
         model="imagen4",
         profile=profile,
@@ -795,7 +796,7 @@ async def test_e2e_mcp_i2i_runs_on_the_migrated_host(
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
     reference = _write_reference(tmp_path / "migrated-mcp-i2i.png")
 
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="turn the gradient reference into a folded-paper landscape",
         model="nano-pro",
         aspect="16:9",
@@ -821,7 +822,7 @@ async def test_e2e_mcp_t2i_reports_the_seed_flow_used(
     del e2e_profile_dir
     project = _project_id()
     _set_flow_host(monkeypatch, None)
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="a single smooth grey pebble on white sand",
         profile=os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),
         project=project,
@@ -884,7 +885,7 @@ async def test_e2e_mcp_t2i_accepts_the_nano2_lite_alias(
     del e2e_profile_dir
     project = _project_id()
     _set_flow_host(monkeypatch, None)
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="a teal origami crane on a wooden table",
         model="nano2-lite",
         aspect="16:9",
@@ -946,7 +947,7 @@ async def test_e2e_mcp_t2i_accepts_the_nano3_alias(
     del e2e_profile_dir
     project = _project_id()
     _set_flow_host(monkeypatch, None)
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="a teal origami crane on a wooden table",
         model="nano3",
         aspect="16:9",
@@ -974,7 +975,7 @@ async def test_e2e_mcp_t2i_accepts_the_nano2_1_alias(
     del e2e_profile_dir
     project = _project_id()
     _set_flow_host(monkeypatch, None)
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="a teal origami crane on a wooden table",
         model="nano2.1",
         aspect="16:9",

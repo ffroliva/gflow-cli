@@ -77,6 +77,11 @@ from gflow_cli.api.image_upscale import TargetResolution, UpsampleImageRequest
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
+from gflow_cli.cli_image_gemini import (
+    provider_option,
+    refuse_gemini_options,
+    run_gemini_image,
+)
 from gflow_cli.cli_image_layers import layers, svg
 from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
 from gflow_cli.cli_image_upload import upload
@@ -141,6 +146,7 @@ from gflow_cli.refresh_resolver import (
     _build_name_resolver as _build_name_resolver,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.refresh_resolver import wire_refresh_resolver as wire_refresh_resolver
+from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import cloud_info_from_path
 
@@ -582,6 +588,7 @@ async def _run_upscale(
     transport: str | None = None,
     as_json: bool = False,
 ) -> None:
+    refuse_provider_media([media_id], route="image.upscale")
     settings = get_settings()
     output_root = out_dir if out_dir is not None else settings.output_dir
     out_path = output_root / "images" / date.today().isoformat() / f"{media_id}_{scale_label}.png"
@@ -705,6 +712,7 @@ _ui_mode_option = click.option(
     help="In multi-prompt mode, continue after per-prompt failures or stop at the first failure.",
 )
 @_jitter_option
+@provider_option()
 @click.option(
     "--model",
     default=_DEFAULT_MODEL,
@@ -772,6 +780,7 @@ def t2i(  # NOSONAR
     jitter_spec: str | None,
     ui_mode: str | None,
     thinking_level: str | None,
+    provider: str,
     model: str,
     aspect: str,
     count: int,
@@ -791,6 +800,40 @@ def t2i(  # NOSONAR
     """Generate image(s) from one or more text prompts."""
     is_multi_prompt = len(prompts) > 1 or prompts_file is not None or read_stdin
     _validate_t2i_input(prompts, prompts_file, read_stdin)
+    if provider.lower() == "gemini":
+        refuse_gemini_options(
+            profile=profile,
+            project=project_id,
+            project_name=project_name,
+            reference_entity=reference_entities,
+            reference_entity_name=reference_entity_names,
+            instruction=instructions,
+            ui_mode=ui_mode,
+            thinking_level=thinking_level,
+            transport=transport,
+            tool=tool_specs,
+            prompts_file=prompts_file,
+            stdin=read_stdin,
+            prompts=is_multi_prompt,
+        )
+        if not prompts:
+            raise click.UsageError("Provide one prompt for Gemini image generation.")
+        run_gemini_image(
+            command="image t2i",
+            request=lambda: GenerateImageRequest(
+                prompt=prompts[0],
+                aspect=Aspect.from_cli(aspect),
+                model=Model.from_cli(model),
+                count=count,
+            ),
+            count=count,
+            out=out,
+            output_file=output_file,
+            as_json=as_json,
+            output_format=output_format,
+        )
+        return
+
     validate_t2i_flags(
         is_multi_prompt=is_multi_prompt,
         output_file=output_file,
@@ -1574,6 +1617,7 @@ def batch(
         "For text-only generation, use `gflow image t2i` instead."
     ),
 )
+@provider_option()
 @click.option(
     "--model",
     default=_DEFAULT_MODEL,
@@ -1652,6 +1696,7 @@ def i2i(  # NOSONAR
     instructions: tuple[str, ...],
     ui_mode: str | None,
     thinking_level: str | None,
+    provider: str,
     output_format: str = "table",
 ) -> None:
     """Generate image(s) from PROMPT + reference image(s) (image-to-image)."""
@@ -1675,6 +1720,38 @@ def i2i(  # NOSONAR
     if n_refs > cap:
         msg = f"{model_enum.value} accepts at most {cap} reference item(s); got {n_refs}"
         raise click.UsageError(msg)
+
+    if provider.lower() == "gemini":
+        refuse_gemini_options(
+            profile=profile,
+            project=project_id,
+            project_name=project_name,
+            reference_entity=reference_entities,
+            reference_entity_name=reference_entity_names,
+            instruction=instructions,
+            ui_mode=ui_mode,
+            thinking_level=thinking_level,
+            transport=transport,
+            tool=tool_specs,
+        )
+        run_gemini_image(
+            command="image i2i",
+            request=lambda: GenerateImageRequest(
+                prompt=prompt,
+                aspect=Aspect.from_cli(aspect),
+                model=model_enum,
+                count=count,
+                refs=tuple(ref for ref in classified_refs if isinstance(ref, ImageRef)),
+                ref_paths=tuple(ref for ref in classified_refs if isinstance(ref, Path)),
+            ),
+            count=count,
+            out=out,
+            output_file=output_file,
+            as_json=as_json,
+            output_format=output_format,
+            references=classified_refs,
+        )
+        return
 
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
@@ -1752,6 +1829,10 @@ async def _run_i2i(
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
 ) -> None:
+    refuse_provider_media(
+        [ref.name for ref in params.classified_refs if isinstance(ref, ImageRef)],
+        route="image.i2i",
+    )
     settings = get_settings()
     recorder = OperationRecorder.open(settings)
     req: GenerateImageRequest | None = None
@@ -1775,16 +1856,9 @@ async def _run_i2i(
                 client, project_id=project_id, title=effective_title, as_json=quiet_output
             )
 
-            # Local-file refs are attached through the editor's media dialog by the
-            # ui_automation transport (the REST uploadImage path 401s — see #15/#39).
-            # Already-uploaded UUID refs go on `refs`: the transport binds them by
-            # SELECTING the existing Flow asset in the reference picker (no duplicate
-            # upload — v0.26.0, `_attach_image_uuid_refs`), falling back to uploading
-            # the asset's local file, and failing loud if neither is possible. A UUID
-            # ref is never silently dropped.
-            #
-            # That upload fallback only exists if the ref CARRIES a local file, and
-            # a bare `--ref <uuid>` has none until the catalog supplies it (#393).
+            # Local paths attach through the editor dialog; REST uploadImage returns 401 (#15/#39).
+            # UUID refs select existing Flow assets, falling back to verified catalog files;
+            # a bare UUID has no fallback until the catalog supplies it (#393).
             uuid_refs_initial = _enrich_uuid_refs(
                 [r for r in params.classified_refs if isinstance(r, ImageRef)],
                 profile_name,

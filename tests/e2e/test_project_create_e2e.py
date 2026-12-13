@@ -40,6 +40,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
 )
 from gflow_cli.json_output import error_payload
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
 
 pytestmark = pytest.mark.e2e
@@ -193,7 +194,7 @@ def test_cli_image_t2i_without_a_project_at_three_four(e2e_env: dict[str, str]) 
 @pytest.mark.e2e_image
 async def test_mcp_image_without_a_project(e2e_profile_dir: Path, auto_host: None) -> None:
     del e2e_profile_dir  # fixture selects the real authenticated gflow home
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="a teal origami crane on a wooden table",
         profile=os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),
         wait=True,
