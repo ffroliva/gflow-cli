@@ -473,9 +473,13 @@ async def test_saga_resume_warns_and_completes_when_saved_slot_image_is_gone_or_
         if fault == "deleted":
             saved_face.unlink()
         else:
+            real_is_file = Path.is_file
 
             def _denied(self: Path) -> bool:
-                raise PermissionError(13, "Access is denied")
+                # Only the saved image: coverage and pytest probe files through Path too.
+                if self == saved_face:
+                    raise PermissionError(13, "Access is denied")
+                return real_is_file(self)
 
             monkeypatch.setattr(Path, "is_file", _denied)
         client2 = MagicMock()
