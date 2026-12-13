@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -227,7 +228,8 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
     """
     settings = get_settings()
     with DataStore.open(settings.resolved_db_path()) as store:
-        DataRepository(store).upsert_local_file(
+        repo = DataRepository(store)
+        repo.upsert_local_file(
             LocalFileRecord(
                 id=str(uuid.uuid4()),
                 profile_name=asset.profile_name,
@@ -238,6 +240,36 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
             )
         )
+        if asset.status in {"pending", "MEDIA_GENERATION_STATUS_ACTIVE"}:
+            repo.update_asset_status(
+                asset.profile_name,
+                asset.flow_media_id,
+                "MEDIA_GENERATION_STATUS_SUCCESSFUL",
+            )
+        operation = repo.get_operation_for_output_asset(
+            asset.profile_name, asset.flow_media_id, None
+        )
+        if operation is None or operation.status is not OperationStatus.STARTED:
+            return
+        unfinished = store.conn.execute(
+            """
+            SELECT 1
+            FROM operation_assets oa
+            JOIN assets a ON a.id = oa.asset_id
+            WHERE oa.operation_id = ? AND oa.role = 'output'
+              AND a.status != 'MEDIA_GENERATION_STATUS_SUCCESSFUL'
+            LIMIT 1
+            """,
+            (operation.id,),
+        ).fetchone()
+        if unfinished is None:
+            repo.update_operation_status(
+                operation.id,
+                OperationStatus.SUCCEEDED,
+                datetime.now(UTC).isoformat(),
+                None,
+                None,
+            )
 
 
 async def download_media(

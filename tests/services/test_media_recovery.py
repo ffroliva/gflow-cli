@@ -219,6 +219,20 @@ class TestDownloadMedia:
         written.parent.mkdir(parents=True)
         written.write_bytes(MP4)
 
+        # Model the orphan state: Flow finished, but persistence stopped after STARTED.
+        with DataStore.open(catalog) as store:
+            store.conn.execute(
+                "UPDATE assets SET status = 'pending' WHERE flow_media_id = ?",
+                ("vid-media-alice-0",),
+            )
+            store.conn.execute(
+                "UPDATE operations SET status = 'started', completed_at = NULL "
+                "WHERE id = (SELECT oa.operation_id FROM operation_assets oa "
+                "JOIN assets a ON a.id = oa.asset_id WHERE a.flow_media_id = ?)",
+                ("vid-media-alice-0",),
+            )
+            store.conn.commit()
+
         class _Client:
             page = object()
 
@@ -254,9 +268,15 @@ class TestDownloadMedia:
 
         # The catalog write is the half that stops `data list` reporting copy_count: 0.
         with DataStore.open(catalog) as store:
-            after = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+            repo = DataRepository(store)
+            after = repo.get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+            operation = repo.get_operation_for_output_asset("alice", "vid-media-alice-0", None)
         assert after is not None
         assert written in [f.path for f in after.local_files]
+        assert after.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        assert operation is not None
+        assert operation.status.value == "succeeded"
+        assert operation.completed_at is not None
 
     @pytest.mark.asyncio
     async def test_a_failed_download_is_an_uncharged_retry_1810(
@@ -275,12 +295,20 @@ class TestDownloadMedia:
         monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
         monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _not_an_mp4)
 
+        with DataStore.open(catalog) as store:
+            before = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+        assert before is not None
+
         with pytest.raises(WireFormatError) as exc:
             await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
 
         problem = exc.value.to_problem_details()
         assert (problem["charged"], problem["next_action"]) == ("no", "retry")
         assert "simpler prompt" not in problem.get("remediation_hint", "")
+        with DataStore.open(catalog) as store:
+            after = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+        assert after is not None
+        assert (after.status, after.local_files) == (before.status, before.local_files)
 
 
 class _Client:
