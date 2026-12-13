@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -18,9 +19,10 @@ from gflow_cli.errors import (
     outcome_members,
 )
 from gflow_cli.worker import codec
+from gflow_cli.worker.task_lock import TaskLock, try_task_lock
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
 
     from gflow_cli.data.store import DataStore
 
@@ -195,7 +197,40 @@ class QueueRepository:
         row was rejected as invalid.
         """
         with self._store.transaction(immediate=True):
-            row = self._store.conn.execute(
+            row = self._select_next_pending(profile_name)
+            if row is None:
+                return None
+            return self._claim_row(row, claimant)
+
+    @contextmanager
+    def hold_next_pending(self, profile_name: str, claimant: str) -> Generator[QueueTask | None]:
+        """Claim the oldest pending task while holding its per-task kernel lock (#2050).
+
+        The lock is acquired inside the ``BEGIN IMMEDIATE`` transaction before
+        the row becomes visible as ``processing``, so startup recovery in
+        another process never observes a live claimed row without its lock.
+        """
+        lease: TaskLock | None = None
+        task: QueueTask | None = None
+        try:
+            with self._store.transaction(immediate=True):
+                row = self._select_next_pending(profile_name)
+                if row is not None:
+                    lease = TaskLock.try_acquire(self._store.path, row["task_id"])
+                    if lease is not None:
+                        task = self._claim_row(row, claimant)
+                        if task is None:
+                            lease.release()
+                            lease = None
+            yield task
+        finally:
+            if lease is not None:
+                lease.release()
+
+    def _select_next_pending(self, profile_name: str) -> sqlite3.Row | None:
+        return cast(
+            "sqlite3.Row | None",
+            self._store.conn.execute(
                 f"""
                 SELECT {_TASK_COLUMNS} FROM generation_queue
                 WHERE profile_name = ? AND status = 'pending'
@@ -203,10 +238,8 @@ class QueueRepository:
                 LIMIT 1
                 """,  # noqa: S608 - constants and ? placeholders only, values stay bound
                 (profile_name,),
-            ).fetchone()
-            if row is None:
-                return None
-            return self._claim_row(row, claimant)
+            ).fetchone(),
+        )
 
     def claim_task(self, task_id: str, claimant: str) -> QueueTask | None:
         """Atomically claim one specific task by id — same transaction and
@@ -382,14 +415,26 @@ class QueueRepository:
                                       THEN status ELSE ? END,
                         flow_media_id = COALESCE(?, flow_media_id),
                         error_json = CASE WHEN status IN ('cancelled', 'abandoned')
-                                          THEN error_json ELSE COALESCE(?, error_json) END,
+                                          THEN error_json
+                                          WHEN ? = 'completed'
+                                          THEN NULL
+                                          ELSE COALESCE(?, error_json) END,
                         checkpoint_json = CASE WHEN status IN ('cancelled', 'abandoned')
                                                THEN checkpoint_json
                                                ELSE COALESCE(?, checkpoint_json) END,
                         updated_at = ?
                     WHERE task_id = ?"""  # noqa: S608 - constants and ? placeholders only, values stay bound
                     + guard,
-                    (status, flow_media_id, error_str, checkpoint_str, now, task_id, *only_from),
+                    (
+                        status,
+                        flow_media_id,
+                        status,
+                        error_str,
+                        checkpoint_str,
+                        now,
+                        task_id,
+                        *only_from,
+                    ),
                 )
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="queue.update_task_status") from exc
@@ -564,21 +609,31 @@ def recover_processing(
 def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
     """Settle one interrupted row from the row as it reads inside the write; ``None`` if left.
 
-    A worker in another process may still be running the job. Between the listing and
-    here it can pass its submit gate or finish, so a status decided from the listing
-    could say "nothing spent" for a billed job, or overwrite a completed one.
+    Probes the per-task kernel lock first (#2050): if another live process is
+    still running the job, the lock is held and the row is left alone. Even when
+    the lock is acquired, the row is re-read inside ``BEGIN IMMEDIATE`` so a
+    status decided from an earlier listing can never overwrite a completed or
+    aborted job.
     """
-    with store.transaction(immediate=True):
-        row = store.conn.execute(
-            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
-        ).fetchone()
-        if row is None or row["status"] != "processing":
+    with try_task_lock(store.path, task_id) as lock:
+        if lock is None:
             return None
-        checkpoint = json.loads(row["checkpoint_json"]) if row["checkpoint_json"] else None
-        status = classify_interrupted(checkpoint)
-        store.conn.execute(
-            "UPDATE generation_queue SET status = ?, error_json = ?, updated_at = ? "
-            "WHERE task_id = ?",
-            (status, json.dumps(_recovery_error(status, "daemon restart")), _utc_now(), task_id),
-        )
-    return status
+        with store.transaction(immediate=True):
+            row = store.conn.execute(
+                "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None or row["status"] != "processing":
+                return None
+            checkpoint = json.loads(row["checkpoint_json"]) if row["checkpoint_json"] else None
+            status = classify_interrupted(checkpoint)
+            store.conn.execute(
+                "UPDATE generation_queue SET status = ?, error_json = ?, updated_at = ? "
+                "WHERE task_id = ?",
+                (
+                    status,
+                    json.dumps(_recovery_error(status, "daemon restart")),
+                    _utc_now(),
+                    task_id,
+                ),
+            )
+        return status

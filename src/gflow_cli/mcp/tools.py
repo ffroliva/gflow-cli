@@ -97,6 +97,7 @@ from gflow_cli.storage import refuse_cloud_storage_for_local_file
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, run_counted, with_browser_visibility
 from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
+from gflow_cli.worker.task_lock import try_task_lock
 
 log = structlog.get_logger()
 
@@ -447,13 +448,16 @@ async def _execute_claimed(profile: str, task_id: str, db_path: Path) -> None:
     read-back reports it.
     """
     async with _profile_lock(profile):
-        worker = FlowWorker(profile_name=profile, db_path=str(db_path))
-        try:
-            claimed = worker.repo.claim_task(task_id, claimant=f"mcp:{profile}")
-            if claimed is not None:
-                await worker.process_task(claimed)  # scoped by the wrapper or _run_detached
-        finally:
-            worker.close()
+        with try_task_lock(db_path, task_id) as lock:
+            if lock is None:
+                return
+            worker = FlowWorker(profile_name=profile, db_path=str(db_path))
+            try:
+                claimed = worker.repo.claim_task(task_id, claimant=f"mcp:{profile}")
+                if claimed is not None:
+                    await worker.process_task(claimed)  # scoped by the wrapper or _run_detached
+            finally:
+                worker.close()
 
 
 async def _run_detached(profile: str, task_id: str, db_path: Path) -> None:

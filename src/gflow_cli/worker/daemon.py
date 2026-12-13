@@ -378,16 +378,14 @@ class FlowWorker:
         claimant = f"worker:{self.profile_name}:{os.getpid()}"
         while not self._stop:
             try:
-                # Atomic claim (C3/C4): pending -> processing in one
-                # BEGIN IMMEDIATE txn, so the MCP direct-exec path and this
-                # poll loop can never both take the same row. An invalid
-                # payload is failed inside the claim (no browser) and returns
-                # None here — same as an empty queue.
-                task = self.repo.claim_next_pending(self.profile_name, claimant)
-                if task:
-                    await self.run_task(task)
-                else:
-                    await asyncio.sleep(1)
+                # Atomic claim (C3/C4) + per-task kernel lock (#2050): holds the
+                # lock from inside BEGIN IMMEDIATE until the task settles, so
+                # startup recovery in another process leaves live jobs alone.
+                with self.repo.hold_next_pending(self.profile_name, claimant) as task:
+                    if task:
+                        await self.run_task(task)
+                        continue
+                await asyncio.sleep(1)
             except asyncio.CancelledError:
                 # Cooperative cancellation: log, then re-raise so the framework
                 # (and the daemon lifespan awaiting this task) sees the worker
