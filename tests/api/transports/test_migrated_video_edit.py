@@ -94,6 +94,7 @@ class _Page:
 
     def __init__(self) -> None:
         self.keyboard = MagicMock(insert_text=AsyncMock(), press=AsyncMock(), type=AsyncMock())
+        self.mouse = MagicMock(move=AsyncMock())
         self.routes: list[Any] = []
 
     def on(self, *_a: Any) -> None:

@@ -675,6 +675,7 @@ async def _read_label(page: Page, selector: str) -> int | None:
 async def _read_clip_editor_quote(page: Page) -> int | None:
     """Flow's price for the typed prompt, which the editor shows while submit is hovered."""
     try:
+        await page.mouse.move(0, 0)  # a pointer left on the button reopens no tooltip
         await page.locator(CLIP_EDITOR_SUBMIT).first.hover(timeout=2000)
     except PlaywrightError:
         return None

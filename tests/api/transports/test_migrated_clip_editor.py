@@ -64,3 +64,16 @@ async def test_no_quote_anywhere_reads_as_unknown(page: Page) -> None:
     await page.set_content(FIXED_MODEL.replace('onmouseenter="quote()"', ""))
 
     assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+async def test_a_tooltip_missed_on_the_first_hover_opens_on_the_next_read(page: Page) -> None:
+    # The pointer must leave the button, or a second hover fires no mouseenter.
+    await page.set_content(
+        FIXED_MODEL.replace(
+            'onmouseenter="quote()"', 'onmouseenter="if (window.seen) quote(); window.seen = 1"'
+        )
+    )
+    assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
+
+    assert await ve._read_clip_editor_quote(page) == 8  # pyright: ignore[reportPrivateUsage]

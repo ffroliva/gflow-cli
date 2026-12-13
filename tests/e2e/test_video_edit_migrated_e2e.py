@@ -248,7 +248,21 @@ def test_e2e_one_paid_edit_of_a_project_clip(e2e_env: dict[str, str]) -> None:
     from .test_image_uuid_ref_e2e import _run_gflow
 
     project, media = _ids()
-    proc = _run_gflow(["video", "edit", media, _PROMPT, "--project", project, "--json"], e2e_env)
+    # Capped, so the price tooltip is open when submit is clicked.
+    proc = _run_gflow(
+        [
+            "video",
+            "edit",
+            media,
+            _PROMPT,
+            "--project",
+            project,
+            "--max-credits",
+            str(_paid_cap()),
+            "--json",
+        ],
+        e2e_env,
+    )
     assert proc.returncode == 0, proc.stderr[-800:]
     payload = json.loads(proc.stdout)
     assert Path(payload["local_path"]).read_bytes()[4:8] == b"ftyp", payload
