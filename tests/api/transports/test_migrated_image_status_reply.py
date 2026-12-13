@@ -21,7 +21,6 @@ from gflow_cli.api.transports._mc_common import IMAGE_STATUS_SUBMIT_RPC, SubmitW
 from gflow_cli.api.transports._mc_submit_observe import status_reply_images
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import (
-    GFlowError,
     ModelQuotaReachedError,
     TransportTimeoutError,
     WafRejectionError,
@@ -467,9 +466,7 @@ async def test_an_unknown_reason_after_an_accepted_submit_keeps_the_image() -> N
     assert images[0].media_name == MEDIA
 
 
-async def test_a_refusal_read_before_the_accepted_reply_of_two_submits_keeps_the_image() -> None:
-    """Replies are read in no fixed order, so with two submits one refusal is not the verdict."""
-    page = _page(_refusal_reply("Z9cAtf", UNKNOWN), _z9_reply(PROJECT), _status("ifx_done"))
+def _send_two_submits(page: FakePage) -> None:
     send = page._fire_submit
 
     def send_two() -> None:
@@ -477,6 +474,12 @@ async def test_a_refusal_read_before_the_accepted_reply_of_two_submits_keeps_the
         send()
 
     page._fire_submit = send_two
+
+
+async def test_a_refusal_read_before_the_accepted_reply_of_two_submits_keeps_the_image() -> None:
+    """Replies are read in no fixed order, so with two submits one refusal is not the verdict."""
+    page = _page(_refusal_reply("Z9cAtf", UNKNOWN), _z9_reply(PROJECT), _status("ifx_done"))
+    _send_two_submits(page)
 
     images = await MigratedComposer().submit_images_and_observe(page, _request())
 
@@ -488,13 +491,20 @@ async def test_a_refusal_that_does_not_end_the_run_is_not_an_accepted_submit(
 ) -> None:
     """No reply has named this run's image, so a poll's record may be an older run's."""
     page = _page(_refusal_reply("Z9cAtf", UNKNOWN), _status("ifx_done"))
-    send = page._fire_submit
+    _send_two_submits(page)
 
-    def send_two() -> None:
-        page._fire_request(_batch_url("Z9cAtf"))
-        send()
-
-    page._fire_submit = send_two
-
-    with pytest.raises(GFlowError):
+    with pytest.raises(TransportTimeoutError):
         await MigratedComposer().submit_images_and_observe(page, _request())
+
+
+async def test_a_refusal_with_two_submits_never_claims_nothing_was_charged(
+    short_budget: None,
+) -> None:
+    """The other submit may still be billed."""
+    page = _page(_refusal_reply("Z9cAtf", "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED"))
+    _send_two_submits(page)
+
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert raised.value.charged == "maybe"

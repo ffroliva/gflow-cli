@@ -623,8 +623,9 @@ class _StatusWire:
                 self.images.setdefault(record.image.media_name, record.image)
 
     def _mark_refusal_if_accepted(self, error: GFlowError) -> None:
-        """No later refusal can claim uncharged after this watcher saw acceptance."""
-        if self.submit_reply_read or self.images:
+        """No later refusal can claim uncharged after this watcher saw acceptance, nor while
+        another submit of this run may still be billed."""
+        if self.submit_reply_read or self.images or self.submits > 1:
             mark_possibly_billed(error)
 
     async def on_response(self, response: Any) -> None:
