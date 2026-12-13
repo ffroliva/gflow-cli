@@ -25,9 +25,14 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ServerCancelUnavailableError, TaskNotFoundError
+from gflow_cli.errors import TaskNotFoundError
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
-from gflow_cli.worker.queue import AbortOutcome, QueueRepository, abort_task
+from gflow_cli.worker.queue import (
+    AbortOutcome,
+    QueueRepository,
+    abandon_error,
+    abort_task,
+)
 
 _console = Console()
 
@@ -93,17 +98,7 @@ def _abandoned(
     *,
     gemini: bool,
 ) -> None:
-    service = "the Gemini API" if gemini else "Flow"
-    exc = ServerCancelUnavailableError(
-        detail=f"A gflow worker had already submitted job {task_id} to {service}.",
-        remediation_hint=(
-            "A gflow worker had already submitted this job, and the request cannot be recalled: "
-            f"it may still run and be charged. {GEMINI_RECONCILE}"
-            if gemini
-            else None
-        ),
-        operation_id=task_id,
-    )
+    exc = abandon_error(f"job {task_id}", task_id, gemini=gemini)
     if as_json:
         json_output.emit(
             {

@@ -21,7 +21,6 @@ Internal API (test-only):
 
 from __future__ import annotations
 
-import math
 import random
 from typing import TYPE_CHECKING, Any, cast
 
@@ -84,7 +83,7 @@ def parse_retry_after(response: Any) -> float | None:
         seconds = float(raw)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(seconds):
+    if not seconds >= 0:  # NaN and negative numbers are not delays
         return None
     return min(seconds, RETRY_AFTER_CAP_SECONDS)
 

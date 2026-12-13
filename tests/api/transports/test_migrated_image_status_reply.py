@@ -507,4 +507,4 @@ async def test_a_refusal_with_two_submits_never_claims_nothing_was_charged(
     with pytest.raises(ModelQuotaReachedError) as raised:
         await MigratedComposer().submit_images_and_observe(page, _request())
 
-    assert raised.value.charged == "maybe"
+    assert (raised.value.charged, raised.value.next_action) == ("maybe", "reconcile")

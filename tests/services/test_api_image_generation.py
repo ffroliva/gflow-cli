@@ -29,6 +29,7 @@ from gflow_cli.data.models import AssetKind, AssetRecord, LocalFileRecord
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.errors import (
     ConfigurationError,
+    DataStoreError,
     GFlowError,
     NetworkError,
     RateLimitError,
@@ -547,19 +548,6 @@ def test_output_file_and_out_paths(settings: Settings, tmp_path: Path) -> None:
     outcome = _run(FakeProvider(), _request(), settings, out=tmp_path / "dir")
     [path] = outcome.saved_paths
     assert path == tmp_path / "dir" / f"{outcome.images[0].media_name}_1.png"
-
-
-def test_read_only_existing_output_file_is_refused_before_call(
-    settings: Settings, tmp_path: Path
-) -> None:
-    output_file = tmp_path / "readonly.png"
-    output_file.write_bytes(b"existing")
-    output_file.chmod(0o444)
-    provider = FakeProvider()
-    with pytest.raises(ConfigurationError) as caught:
-        _run(provider, _request(), settings, output_file=output_file)
-    assert caught.value.charged == "no"
-    assert provider.calls == []
 
 
 def test_catalog_open_failure_is_refused_before_provider_call(
@@ -1085,5 +1073,35 @@ def test_an_output_file_without_write_access_is_refused_before_call(
     provider = FakeProvider()
     with pytest.raises(ConfigurationError) as caught:
         _run(provider, _request(), settings, output_file=output_file)
+    assert caught.value.charged == "no"
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize(
+    ("blocker", "count"), [("hero_2.png", 2), ("hero.jpg", 1), ("hero.png", 1)]
+)
+def test_a_directory_where_an_image_would_be_saved_is_refused_before_call(
+    settings: Settings, tmp_path: Path, blocker: str, count: int
+) -> None:
+    """A numbered name, or the name after the extension is corrected, must take a file."""
+    (tmp_path / blocker).mkdir()
+    provider = FakeProvider()
+    with pytest.raises(ConfigurationError) as caught:
+        _run(provider, _request(), settings, count=count, output_file=tmp_path / "hero.png")
+    assert caught.value.charged == "no"
+    assert blocker in caught.value.detail
+    assert provider.calls == []
+
+
+def test_a_run_the_catalog_cannot_start_is_refused_before_call(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def locked(*_a: Any, **_k: Any) -> str:
+        raise DataStoreError(detail="database is locked")
+
+    monkeypatch.setattr(OperationRecorder, "start_api_image", locked)
+    provider = FakeProvider()
+    with pytest.raises(ConfigurationError) as caught:
+        _run(provider, _request(), settings)
     assert caught.value.charged == "no"
     assert provider.calls == []

@@ -433,6 +433,24 @@ class AbortOutcome:
     state: str  # status after it
 
 
+def abandon_error(subject: str, task_id: str, *, gemini: bool) -> ServerCancelUnavailableError:
+    """The record of a job aborted after its submit, worded for the service that has it."""
+    service = "the Gemini API" if gemini else "Flow"
+    exc = ServerCancelUnavailableError(
+        detail=f"A gflow worker had already submitted {subject} to {service}.",
+        operation_id=task_id,
+        remediation_hint=(
+            "A gflow worker had already submitted this job, and the request cannot be "
+            f"recalled: it may still run and be charged. {GEMINI_RECONCILE}"
+            if gemini
+            else None
+        ),
+    )
+    if gemini:
+        exc.title = "A submitted generation cannot be cancelled"
+    return exc
+
+
 def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     """Abort a job locally (``gflow cancel`` and MCP ``tasks/cancel``); ``None`` if unknown.
 
@@ -450,7 +468,8 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     store = repo.store
     with store.transaction(immediate=True):
         row = store.conn.execute(
-            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+            "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
+            (task_id,),
         ).fetchone()
         if row is None:
             return None
@@ -461,10 +480,7 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
         if previous == "processing" and classify_interrupted(checkpoint) != "failed":
             state = "abandoned"
             error = _abort_record(
-                ServerCancelUnavailableError(
-                    detail="A gflow worker had already submitted it to Flow.",
-                    operation_id=task_id,
-                )
+                abandon_error("it", task_id, gemini=row["profile_name"] == GEMINI_PROFILE)
             )
         else:
             state = "cancelled"

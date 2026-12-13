@@ -923,3 +923,36 @@ async def test_a_copy_the_catalog_cannot_record_is_still_delivered(
         media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=tmp_path / "downloads"
     )
     assert result.path.read_bytes() == b"local image bytes"
+
+
+@pytest.mark.asyncio
+async def test_a_copy_into_a_directory_named_like_the_file_reports_the_file(
+    catalog: Path, tmp_path: Path
+) -> None:
+    from gflow_cli.services import media_recovery
+
+    image = tmp_path / "gemini.jpg"
+    image.write_bytes(b"\xff\xd8\xff local image bytes")
+    with DataStore.open(catalog) as store:
+        repo = DataRepository(store)
+        asset = repo.get_asset_by_flow_media_id("gemini.api", _GEMINI_MEDIA_ID)
+        assert asset is not None
+        repo.upsert_local_file(
+            LocalFileRecord(
+                id="gemini-local-into-dir",
+                profile_name="gemini.api",
+                asset_id=asset.id,
+                path=image,
+                media_type="image/jpeg",
+                bytes=image.stat().st_size,
+                sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
+            )
+        )
+    out = tmp_path / "dl"
+    (out / f"{_GEMINI_MEDIA_ID}.jpg").mkdir(parents=True)
+
+    result = await media_recovery.download_media(
+        media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=out
+    )
+
+    assert result.path.is_file()

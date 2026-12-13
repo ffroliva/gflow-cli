@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.api.image import Model
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 from gflow_cli.services.model_catalog import retires_on_local
 from tests.e2e.conftest import RedactedEnv, skip_if_nano_pro_unavailable, until_retired
 
@@ -74,7 +74,7 @@ def test_e2e_cli_image_warns_on_stderr_and_keeps_json_stdout_clean(
 async def test_e2e_mcp_image_reply_carries_the_retirement_warning(e2e_profile_dir: Path) -> None:
     del e2e_profile_dir  # resolves and checks the profile; the tool takes it by name
 
-    result = await mcp_tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt=_PROMPT,
         model="nano-pro",
         profile=os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),

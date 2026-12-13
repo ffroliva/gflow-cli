@@ -107,6 +107,10 @@ def _optional_image_fields(
     description=(
         "Generate an image using Google Flow's image models or the configured Gemini API key; "
         f"{_GEMINI_BILLING}. "
+        "With provider='gemini': nano2, nano2-lite, nano-pro or nano3 (not image4); a media id "
+        "of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; "
+        "after a partial run status is 'failed' and error.files lists the saved images, so do "
+        "not request them again. The account, UUID and browser rules below are Flow's. "
         "Produces 1-4 images from a text prompt. out_file must resolve inside the configured "
         "output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, "
         "nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). "

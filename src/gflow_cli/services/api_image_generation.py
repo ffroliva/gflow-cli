@@ -8,6 +8,7 @@ records that run as succeeded, as it does a partial Flow run.
 
 from __future__ import annotations
 
+import errno
 import os
 import tempfile
 import uuid
@@ -128,14 +129,21 @@ async def generate_api_images(
         def target(index: int, media_id: str) -> Path:
             return _target(settings, out, output_file, index, count, media_id)
 
-        _probe_writable(settings, target(1, "probe"))
-        op_id = recorder.start_api_image(
-            profile_dir=settings.profile_subdir(GEMINI_PROFILE),
-            command=command,
-            mode=OperationKind.I2I if refs.files or refs.asset_ids else OperationKind.T2I,
-            request=request,
-            input_asset_ids=refs.asset_ids,
-        )
+        for index in range(1, count + 1):
+            _probe_writable(settings, target(index, "probe"))
+        try:
+            op_id = recorder.start_api_image(
+                profile_dir=settings.profile_subdir(GEMINI_PROFILE),
+                command=command,
+                mode=OperationKind.I2I if refs.files or refs.asset_ids else OperationKind.T2I,
+                request=request,
+                input_asset_ids=refs.asset_ids,
+            )
+        except Exception as exc:
+            raise _refusal(
+                f"The local catalog could not record the run ({type(exc).__name__}).",
+                hint="Restore access to the local catalog, then run the command again.",
+            ) from None
         return await _run(
             provider, request, model, refs, count, target, recorder, op_id, settings, observe
         )
@@ -320,8 +328,10 @@ def _probe_writable(settings: Settings, target: Path) -> None:
         return
     directory = target.parent
     try:
-        if target.exists() and not os.access(target, os.W_OK):
-            raise OSError("output file is not writable")
+        # The saved name takes the extension of the bytes that come back.
+        for path in (target, *(target.with_suffix(s) for s in (".jpg", ".png", ".webp"))):
+            if path.is_dir() or (path.exists() and not os.access(path, os.W_OK)):
+                raise OSError(errno.EACCES, f"{path.name} is not a writable file")
         directory.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryFile(dir=directory):
             pass

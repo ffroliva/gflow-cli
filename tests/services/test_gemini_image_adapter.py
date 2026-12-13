@@ -10,7 +10,6 @@ import base64
 import copy
 import json
 import logging
-import math
 import subprocess
 import sys
 from collections.abc import Callable
@@ -195,9 +194,12 @@ async def test_each_alias_names_its_api_model(alias: str, model: str) -> None:
     assert json.loads(requests[0].content)["model"] == model
 
 
+_PNG_REF = b"\x89PNG\r\n\x1a\nreference"
+
+
 async def test_success_reads_model_output_image() -> None:
     body = copy.deepcopy(_OK)
-    other = {"type": "image", "mime_type": "image/png", "data": base64.b64encode(b"ref").decode()}
+    other = {"type": "image", "mime_type": "image/png", "data": base64.b64encode(_PNG_REF).decode()}
     body["steps"].insert(0, {"type": "user_input", "content": [other]})
     result = await _provider(_reply(200, body)).generate(_CALL)
     assert result.data == _IMAGE
@@ -462,11 +464,16 @@ async def test_rate_limit_passes_on_retry_after() -> None:
     assert error.to_problem_details().get("retry_after") == 17.0
 
 
-@pytest.mark.parametrize("value", ["NaN", "inf", "-inf"])
-async def test_non_finite_retry_after_is_omitted_from_error_json(value: str) -> None:
+@pytest.mark.parametrize("value", ["NaN", "-inf", "-5"])
+async def test_a_retry_after_that_is_not_a_delay_is_omitted(value: str) -> None:
     error = await _failure(_reply(429, _429, {"retry-after": value}))
-    retry_after = error.to_problem_details().get("retry_after")
-    assert retry_after is None or math.isfinite(retry_after)
+    assert "retry_after" not in error.to_problem_details()
+
+
+@pytest.mark.parametrize("value", ["inf", "9" * 309])
+async def test_an_overflowing_retry_after_keeps_the_cap(value: str) -> None:
+    error = await _failure(_reply(429, _429, {"retry-after": value}))
+    assert error.to_problem_details().get("retry_after") == 60.0
 
 
 async def test_model_output_non_image_block_does_not_become_image() -> None:

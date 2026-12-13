@@ -355,6 +355,7 @@ def _render_catalog(catalog: dict[str, Any]) -> None:
         if kind == "image":  # a column would not fit an 80-column terminal
             names = [m["name"] for m in section["models"] if "gemini" in m["providers"]]
             console.print(f"  also through --provider gemini: {', '.join(names)}")
+            console.print("  retirement dates are Flow's")
         ratios = ", ".join(a["ratio"] for a in section["aspects"])
         console.print(f"  aspects: {ratios}\n")
     provenance = catalog.get("provenance")

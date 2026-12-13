@@ -51,8 +51,8 @@ async def generate_gemini_image(
         "tools": tools,
         "@Name mentions": parse_mentions(prompt),
         "profile": profile != "default",
-        "project": project,
-        "project_name": project_name,
+        "project": project is not None,
+        "project_name": project_name is not None,
         "browser_visibility": browser_visibility,
     }
     refused = [name for name, value in values.items() if value]

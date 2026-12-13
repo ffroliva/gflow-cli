@@ -307,8 +307,9 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
             out_dir.mkdir(parents=True, exist_ok=True)
             target = out_dir / f"{media_id}{path.suffix}"
             if path.resolve() != target.resolve():
-                shutil.copy2(path, target)
-            path = target
+                path = Path(shutil.copy2(path, target))
+            else:
+                path = target
         except OSError as exc:
             raise ConfigurationError(
                 detail=f"The local Gemini image copy failed ({type(exc).__name__}).",

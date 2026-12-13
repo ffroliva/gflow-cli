@@ -268,3 +268,8 @@ def test_an_abandoned_gemini_job_is_not_sent_to_a_flow_project(db: Path) -> None
     for text in (" ".join(plain.split()), str(error["remediation_hint"]), str(error["detail"])):
         assert "Flow" not in text
     assert "Google AI Studio" in str(error["remediation_hint"])
+    with DataStore.open(db) as store:
+        task = QueueRepository(store).get_task("g")
+    assert task is not None and task.error is not None
+    for record in (error, task.error):
+        assert "Flow" not in f"{record['title']} {record['detail']} {record['remediation_hint']}"

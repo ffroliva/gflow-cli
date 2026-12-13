@@ -57,7 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flow's status call, a refusal with a `PUBLIC_ERROR` reason gflow does not recognise was ignored
   until the run timed out. A run that sent one submit now ends at once, names Flow's reason and asks
   you to check the project before retrying (#2059). A refused submit reply also no longer counts as
-  an accepted one, so a status poll cannot hand you an older run's image.
+  an accepted one, so a status poll cannot hand you an older run's image. In a run that sent more
+  than one submit, a recognised refusal reads as possibly billed, and an unrecognised one still waits
+  out the budget.
 - **`video edit` of an existing clip works again on flow.google.com.** The clip editor
   shows its model as a fixed label when it offers no choice, and its price only while the
   submit button is hovered; the command exited 23 before submitting. A model the label does
@@ -83,7 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because the model's daily limit was used up (`PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*`,
   seen with `--model nano3`), gflow reported a network failure that might have been charged
   (exit 6, `next_action: "reconcile"`) and sent the user to look for an image that does not
-  exist. It now reports `charged: "no"`, `next_action: "wait"` and `retryable: false`, and the
+  exist. A refused submit now reports `charged: "no"`, `next_action: "wait"` and `retryable: false`
+  (a run that sent more than one `Z9cAtf` submit reads `"maybe"` and `"reconcile"`), and the
   hint names the model and says Flow resets each quota pool 24 hours after its first
   generation. Nano Banana 2.1 and 2 Lite share a pool; Nano Banana 3 has separate 1K and 2K
   pools. The refusal can also affect video submits, image layers and svg, and character create.

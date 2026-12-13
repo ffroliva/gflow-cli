@@ -12,7 +12,7 @@ from rich.console import Console
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import OutputFormat, print_result_warnings, run_with_handlers
-from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE, GenerateImageRequest
 from gflow_cli.config import get_settings
 from gflow_cli.errors import ConfigurationError, GFlowError
 from gflow_cli.services.api_image_generation import generate_api_images
@@ -204,7 +204,7 @@ def _render_partial(
         )
         if error.remediation_hint:
             click.echo(error.remediation_hint, err=True)
-    sys.exit(80)
+    sys.exit(PARTIAL_RESULT_EXIT_CODE)
 
 
 def _render_success(
