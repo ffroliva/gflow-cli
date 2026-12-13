@@ -81,4 +81,7 @@ Run on 2026-12-13, CLI from the release tree's `.venv`.
 
 ## Post-tag evidence
 
-Filled after publication.
+- Signed tag `v0.118.0` on `dc6fc864` (SSH signature present).
+- Release workflow run `49176574026`: `build-and-publish` success, `mcp-registry / publish` success.
+- PyPI: `gflow-cli` 0.118.0, wheel and sdist (https://pypi.org/project/gflow-cli/0.118.0/).
+- GitHub Release: https://github.com/ffroliva/gflow-cli/releases/tag/v0.118.0.
