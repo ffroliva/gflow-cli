@@ -150,6 +150,8 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-typeset .admonition > .admonition-title, .md-typeset details > summary { font: 400 .76rem/1.4 var(--st-display);
   padding-block: .6rem; padding-left: 2.7rem; border-bottom: 3px solid #000; }
 .md-typeset details:not([open]) > summary { border-bottom: 0; }
+.md-typeset .admonition.warning > .admonition-title, .md-typeset details.warning > summary {
+  border-bottom-color: var(--st-line); }
 .md-typeset .admonition > .admonition-title::before, .md-typeset details > summary::before {
   -webkit-mask: none; mask: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M12 11v8M12 5h.01'/%3E%3C/svg%3E") center / .7rem no-repeat;
   box-sizing: border-box; width: 1.35rem; height: 1.35rem; top: calc(50% - .675rem); left: .7rem;
