@@ -67,9 +67,11 @@ from gflow_cli.errors import (
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
 from gflow_cli.paths import (
+    ensure_output_parent,
     extend_output_path,
     image_output_path,
     numbered_path,
+    relocate_video_output,
     validate_output_target,
 )
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
@@ -181,17 +183,14 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
     }
 
 
-def _relocate_video_output_file(result: VideoResult, output_file_val: str | None) -> VideoResult:
+def _relocate_video_output_file(
+    result: VideoResult, output_file_val: str | None, *, output_root: Path | None = None
+) -> VideoResult:
     """Move a downloaded video into caller-requested ``output_file`` across mounts."""
     if output_file_val and result.local_path and result.local_path.exists():
         output_file = Path(output_file_val)
-        output_file.parent.mkdir(parents=True, exist_ok=True)
-        if result.local_path != output_file:
-            import shutil
-
-            # Not Path.replace: a rename across mounts raises EXDEV (#1114).
-            shutil.move(result.local_path, output_file)
-            return replace(result, local_path=output_file)
+        relocated = relocate_video_output(result, output_file, output_root=output_root)
+        return cast("VideoResult", relocated)
     return result
 
 
@@ -800,7 +799,7 @@ class FlowWorker:
                         )
                         flow_media_id = result.status.media_id
                         result = _relocate_video_output_file(
-                            result, task.payload.get("output_file")
+                            result, task.payload.get("output_file"), output_root=out_dir
                         )
 
                     try:
@@ -1135,7 +1134,7 @@ class FlowWorker:
             else extend_output_path(out_dir, media_id=path_key)
         )
         if output_file_val:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_output_parent(out_path, output_root=out_dir)
 
         visibility = ui_surface_visibility(settings, "video extend", transport=transport)
         async with FlowApiClient(
