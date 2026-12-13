@@ -115,6 +115,6 @@ def test_every_prompt_argument_refuses_an_image() -> None:
     unchecked = [
         path
         for path, argument in found
-        if path not in _CHECKED_ELSEWHERE and argument.callback is None
+        if path not in _CHECKED_ELSEWHERE and argument.callback is not refuse_image_prompts
     ]
     assert unchecked == [], "add callback=refuse_image_prompts to these PROMPT arguments"
