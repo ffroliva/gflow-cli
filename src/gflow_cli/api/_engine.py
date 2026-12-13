@@ -227,20 +227,12 @@ def retryable_engine_errors() -> tuple[type[BaseException], ...]:
 
 
 def engine_timeout_errors() -> tuple[type[BaseException], ...]:
-    """Just the ``TimeoutError`` classes of every installed engine.
+    """Timeout error classes across installed engines (Playwright and optional Patchright).
 
-    Patchright's ``TimeoutError`` is a distinct class from playwright's, so a handler that
-    must reinterpret a timeout (and let a closed-page ``Error`` travel unchanged) needs both.
+    Both engines define a distinct ``TimeoutError`` class; catching only
+    ``playwright.async_api.TimeoutError`` lets Patchright timeouts escape untyped (#1928).
     """
-    from playwright.async_api import TimeoutError as PwTimeout
-
-    errs: list[type[BaseException]] = [PwTimeout]
-    try:
-        mod = importlib.import_module("patchright.async_api")
-    except ImportError:
-        return tuple(errs)
-    errs.append(cast("type[BaseException]", mod.TimeoutError))
-    return tuple(errs)
+    return tuple(cls for cls in retryable_engine_errors() if cls.__name__ == "TimeoutError")
 
 
 def log_engine_selected(engine: BrowserEngine | str) -> None:

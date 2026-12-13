@@ -7,7 +7,7 @@
   "homepage": "https://ffroliva.github.io/gflow-cli/",
   "icon": "🎬",
   "category": "media-generate",
-  "description": "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude Code, Claude Desktop, Cursor, Codex or the terminal, on your own Google account's Flow credits.",
+  "description": "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana images from Claude Code, Claude Desktop, Cursor, Codex or the terminal, on your own Google account's Flow credits.",
   "tags": [
     "google-flow",
     "veo",

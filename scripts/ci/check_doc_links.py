@@ -14,10 +14,13 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Files we audit for this release. Add new entries when new docs land.
 FILES: tuple[str, ...] = (
     "README.md",
+    "README.tr.md",
+    "README.ja.md",
     "README.zh-CN.md",
     "README.pt-BR.md",
     "AGENTS.md",
@@ -46,12 +49,18 @@ FILES: tuple[str, ...] = (
     "docs/CHARACTER.md",
     "docs/REFERENCE_STRATEGIES.md",
     "docs/MOVIE.md",
+    "docs/IMAGE_TO_VIDEO.md",
+    "docs/QUICKSTART_ZH.md",
     "docs/ASSET_TAGGING_RECON.md",
     "docs/LIVE_VERIFICATION_v0.27.1.md",
 )
 
 # [text](target) — non-greedy text, balanced target (no nested parens).
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+
+
+#: Pages of the published site are built from ``website/docs``, so a link there is checkable.
+SITE_DOCS = "https://ffroliva.github.io/gflow-cli/docs/"
 
 
 def is_external(target: str) -> bool:
@@ -65,6 +74,11 @@ def check_file(path: Path, repo_root: Path) -> list[tuple[int, str, str]]:
     for lineno, line in enumerate(text.splitlines(), 1):
         for match in LINK_RE.finditer(line):
             target = match.group(1).strip()
+            if target.startswith(SITE_DOCS):
+                page = urlsplit(target.removeprefix(SITE_DOCS)).path.strip("/")
+                if page and not (repo_root / "website" / "docs" / f"{page}.md").exists():
+                    broken.append((lineno, target, "no such page on the documentation site"))
+                continue
             if is_external(target):
                 continue
             # Strip an anchor fragment.

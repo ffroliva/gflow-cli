@@ -898,14 +898,18 @@ async def count_visible(page: Any, selector: str) -> tuple[int, Any]:
 _LEGACY_IMAGE_ASPECTS = "16:9, 9:16, 1:1, 4:3, 3:4"
 
 
-def unsupported_image_aspect_error(aspect: Aspect, *, surface: str) -> ConfigurationError:
+def unsupported_image_aspect_error(
+    aspect: Aspect, *, surface: str, remedy: str | None = None
+) -> ConfigurationError:
     """Pre-submit refusal (exit 11) when a Flow surface only offers the 5 legacy ratios."""
     token = ASPECT_TO_CLI.get(aspect, str(aspect))
     offered = _LEGACY_IMAGE_ASPECTS
     return ConfigurationError(
         detail=f"image aspect {token!r} is not offered on {surface}; offered: {offered}",
         remediation_hint=(
-            f"Choose one of {offered}, or use an account served Flow's aspect dropdown; "
+            f"Choose one of {offered}, or {remedy}."
+            if remedy
+            else f"Choose one of {offered}, or use an account served Flow's aspect dropdown; "
             "GFLOW_CLI_FLOW_HOST must be auto or flow.google.com, not labs.google."
         ),
         charged="no",

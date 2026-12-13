@@ -1119,3 +1119,14 @@ def test_open_closes_connection_on_post_connect_oserror_and_base_exception(
         _assert_closed_on_failure(
             monkeypatch, ro_db, lambda: DataStore.open_readonly(ro_db), KeyboardInterrupt
         )
+
+
+def test_newer_schema_error_says_to_restart_after_an_upgrade(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        store.apply_migrations()
+        store.conn.execute(
+            "INSERT INTO schema_migrations (version, filename, checksum, applied_at) "
+            "VALUES ('999', '999_later.sql', 'x', 'now')"
+        )
+        with pytest.raises(DataMigrationError, match="restart this process"):
+            store.apply_migrations()

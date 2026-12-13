@@ -5,25 +5,34 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from gflow_cli.errors import RETRY_ACTIONS, CreditCapExceededError, GFlowError
+from gflow_cli.errors import (
+    RETRY_ACTIONS,
+    CreditCapExceededError,
+    GFlowError,
+    clear_uncharged,
+)
 
 _INTEGER = re.compile(r"(?<!\d)\d+(?!\d)")
 
 
 def mark_prior_work_billed(exc: Exception, prior_work_billed: bool) -> Exception:
     """Preserve actionable failure advice while reporting confirmed earlier spend."""
-    if prior_work_billed and isinstance(exc, GFlowError):
-        next_action = exc.resolved_next_action()
-        if exc.charged != "yes":
-            exc.charged = "yes"
-        if isinstance(exc, CreditCapExceededError):
-            return exc
-        if next_action in RETRY_ACTIONS:
-            exc.next_action = "reconcile"
-            exc.retryable = False
-            exc.remediation_hint = (
-                "This command already billed Flow for earlier work; check Flow before re-running."
-            )
+    if not prior_work_billed:
+        return exc
+    if not isinstance(exc, GFlowError):
+        clear_uncharged(exc)
+        return exc
+    next_action = exc.resolved_next_action()
+    if exc.charged != "yes":
+        exc.charged = "yes"
+    if isinstance(exc, CreditCapExceededError):
+        return exc
+    if next_action in RETRY_ACTIONS:
+        exc.next_action = "reconcile"
+        exc.retryable = False
+        exc.remediation_hint = (
+            "This command already billed Flow for earlier work; check Flow before re-running."
+        )
     return exc
 
 

@@ -28,9 +28,11 @@ from gflow_cli._cli_helpers import (
     no_max_credits_option,
     out_file_option,
     output_format_option,
+    prompt_not_image,
     reported_on_failure,
     resolve_max_credits,
     run_with_handlers,
+    same_frame,
     set_interrupt_context,
     slugify_project_name,
     spends_credits,
@@ -1367,24 +1369,22 @@ def _resolve_i2v_args(
     prompt: str | None,
     initial_frame: str | None,
 ) -> tuple[str, str]:
-    """Resolve the (frame, prompt) pair from i2v's positional/flag arguments.
-
-    Click fills positional arguments left-to-right (greedy). When --initial-frame
-    is used without a positional IMAGE, the sole remaining positional (the PROMPT
-    text) lands in the ``image`` slot and ``prompt`` is None. This helper detects
-    the swap and returns ``(resolved_frame, resolved_prompt)``; the frame value is
-    validated (existing file OR media UUID, #287) by :func:`_classify_frame`.
-    """
+    """Resolve i2v's (frame, prompt). With --initial-frame and no IMAGE, Click puts the
+    PROMPT in ``image``. The frame is validated by :func:`_classify_frame` (#287)."""
     if initial_frame is not None and prompt is None and image is not None:
-        return initial_frame, image
+        return initial_frame, prompt_not_image(image)
 
     if prompt is not None:
+        if initial_frame and image and not same_frame(image, initial_frame):
+            click.echo(
+                f"Warning: ignoring {image}; using --initial-frame {initial_frame}.", err=True
+            )
         resolved_image = initial_frame if initial_frame is not None else image
         if resolved_image is None:
             raise click.UsageError(
                 "Provide an initial frame via --initial-frame or as the first positional argument."
             )
-        return resolved_image, prompt
+        return resolved_image, prompt_not_image(prompt)
 
     raise click.UsageError(
         "Missing arguments. Provide PROMPT and an initial frame"
