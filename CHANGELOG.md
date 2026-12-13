@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A warning when the image model you use is being retired
+  ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires Nano Banana Pro on
+  2026-12-22. `image` commands, `gflow run` and `image batch` with `--model nanopro` now log
+  `model.retiring` with the date, and the MCP image reply carries a `model_retiring` warning, as
+  video models already do. Nothing is refused and no default changes. The built-in date is
+  replaced by Flow's live one when `gflow models` or `gflow doctor` read it in the last 24 hours.
 - **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
   getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
   the MCP resource `gflow://docs`.

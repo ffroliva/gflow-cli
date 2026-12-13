@@ -1195,6 +1195,12 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > `veo-lite` or `omni-1.2` instead. A run with no `--model` on t2v or r2v uses Flow's current
 > default, which gflow cannot read yet, so it is not warned about.
 >
+> **Image models ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires
+> `nano-pro` (Nano Banana Pro) on 2026-12-22. An `image` command, `gflow run` or `image batch`
+> that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry) and still
+> runs. The date is Flow's: it says nothing about another provider that serves the same model.
+> `gflow models` does not list a date for image models.
+>
 > **`--duration` support across models**: Flow's settings
 > popover is model- and cohort-conditional: `omni-flash` renders a `4s/6s/8s/10s` row,
 > while Veo 3.1 models accept `4s/6s/8s` where the current Flow account/cohort exposes

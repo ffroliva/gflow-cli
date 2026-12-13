@@ -540,21 +540,23 @@ def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
 
 
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
-    """#1375: the warning for a video task on a model Flow is retiring, else ``[]``.
+    """#1375, #2048: the warning for a task on a model Flow is retiring, else ``[]``.
 
     Read from the queued payload's ``model``, the value the worker generated with. The date
     comes from the local catalog snapshot when the reply is built, so ``wait=true`` and
     ``tasks/get`` agree unless the snapshot expires or is refreshed between the two calls.
     """
-    alias = (
-        task.payload.get("model")
-        if task.task_type in (_VIDEO_TASK_TYPES | _VIDEO_EDIT_TASK_TYPES)
-        else None
-    )
+    if task.task_type in (_VIDEO_TASK_TYPES | _VIDEO_EDIT_TASK_TYPES):
+        parse = VideoModel.from_cli
+    elif task.task_type in _IMAGE_TASK_TYPES and task.payload.get("provider", "flow") == "flow":
+        parse = ImageModel.from_cli  # the dates are Flow's; another provider has its own
+    else:
+        return []
+    alias = task.payload.get("model")
     if not isinstance(alias, str):  # absent, or a hand-edited row; the reply must still go out
         return []
     try:
-        model = VideoModel.from_cli(alias) if alias else None
+        model = parse(alias) if alias else None
     except ValueError:  # a row an older gflow queued; the reply must still go out
         return []
     when = retires_on_local(model, profile_name=task.profile_name) if model else None

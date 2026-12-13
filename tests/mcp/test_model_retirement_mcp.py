@@ -136,3 +136,45 @@ def test_task_payload_uses_local_snapshot_without_network(
 
     withdrawn_store = _store(tmp_path / "w", "veo-quality")
     assert "warnings" not in task_payload("p", "t1", withdrawn_store.path)
+
+
+_IMAGE_RETIRING = {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
+
+
+def _image_store(tmp_path: Path, payload: dict[str, Any]) -> DataStore:
+    store = DataStore.open(tmp_path / "q.db")
+    store.conn.execute(
+        "INSERT OR IGNORE INTO profiles (name, first_seen_at) VALUES ('p', CURRENT_TIMESTAMP)"
+    )
+    repo = QueueRepository(store)
+    repo.enqueue_task(task_id="i1", profile_name="p", task_type="t2i", payload=payload)
+    repo.update_task_status("i1", "completed", error=None)
+    return store
+
+
+def test_an_image_job_on_a_retiring_model_warns(tmp_path: Path) -> None:
+    store = _image_store(tmp_path, {"prompt": "x", "model": "nano-pro"})
+    assert task_payload("p", "i1", store.path)["warnings"] == [_IMAGE_RETIRING]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"prompt": "x", "model": "nano2"},
+        {"prompt": "x", "model": "a-model-gflow-no-longer-knows"},
+        {"prompt": "x"},
+        # Flow's date is Flow's: another provider serves the model on its own schedule.
+        {"prompt": "x", "model": "nano-pro", "provider": "gemini"},
+    ],
+    ids=["staying", "unknown", "default", "other-provider"],
+)
+def test_no_image_warning_when_flow_is_not_retiring_the_model(
+    tmp_path: Path, payload: dict[str, Any]
+) -> None:
+    store = _image_store(tmp_path, payload)
+    assert "warnings" not in task_payload("p", "i1", store.path)
+
+
+def test_the_image_tool_description_names_the_warning() -> None:
+    tools = server._tool_manager._tools  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    assert "model_retiring" in (tools["gflow_generate_image"].description or "")

@@ -10,11 +10,18 @@ dates are asserted: the usage slots (cost, duration, limits) rest on one capture
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 
+from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.model_catalog import (
+    CatalogResolution,
+    CatalogSnapshot,
+    CatalogSource,
+    FamilySnapshot,
+)
 from gflow_cli.api.video import VideoModel
 from tests._catalog_costs import recorded_families
 
@@ -402,3 +409,20 @@ def test_snapshot_family_without_retires_on_key_is_invalid() -> None:
     base = {"schema": 1, "observed_at": "2026-12-03T21:00:00Z"}
     assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra"}]}) is None
     assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra", "retires_on": None}]})
+
+
+@pytest.mark.parametrize(
+    ("live", "expected"),
+    [(date(2027, 1, 5), date(2027, 1, 5)), (None, None)],
+    ids=["moved", "withdrawn"],
+)
+def test_an_image_models_live_date_wins_over_the_built_in_one(
+    live: date | None, expected: date | None
+) -> None:
+    snapshot = CatalogSnapshot(
+        observed_at=datetime(2026, 12, 13, tzinfo=UTC),
+        families=(FamilySnapshot("nano_banana_pro", live),),
+    )
+    resolution = CatalogResolution(CatalogSource.LIVE, snapshot.observed_at, snapshot)
+    assert resolution.retires_on(ImageModel.GEM_PIX_2) == expected
+    assert CatalogResolution.static().retires_on(ImageModel.GEM_PIX_2) == date(2026, 12, 22)

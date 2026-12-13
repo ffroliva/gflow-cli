@@ -669,6 +669,10 @@ class GenerationSurface(WorkspaceSurface):
             raise RuntimeError(
                 msg,
             )
+        # Flow's date, so it is read on Flow's path: another provider never comes through here.
+        warn_if_retiring(
+            req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
+        )
         page_owned_fn = getattr(self.transport, "uses_page_owned_image_recaptcha", None)
         page_owned = callable(page_owned_fn) and bool(page_owned_fn())
         if page_owned:

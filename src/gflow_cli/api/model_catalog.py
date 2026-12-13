@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, cast
 
 import structlog
 
+from gflow_cli.api.image import MODEL_LABELS
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import VideoModel
 
@@ -54,6 +55,12 @@ RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
         VideoModel.VEO_3_1_FAST: date(2026, 12, 7),
         VideoModel.VEO_3_1_QUALITY: date(2026, 12, 7),
     }
+)
+
+#: The same for image models (catalog read 2026-12-13, #2048). Kept apart: the recorded-catalog
+#: and drift checks compare :data:`RETIRES_ON` with video families only.
+IMAGE_RETIRES_ON: Mapping[ImageModel, date] = MappingProxyType(
+    {ImageModel.GEM_PIX_2: date(2026, 12, 22)}
 )
 
 #: gflow's video model -> the family key Flow's catalog names it by (``HTrJv`` index 3).
@@ -134,9 +141,14 @@ _DATE_SLOT = 6
 _COST_SLOT = 4  # in a usage entry: [[tier, [[null, credits]]], ...]
 
 
-def retires_on(model: VideoModel) -> date | None:
-    """The day Flow retires ``model``, or ``None`` when it has not said it will."""
-    return RETIRES_ON.get(model)
+def retires_on(model: VideoModel | ImageModel) -> date | None:
+    """The day Flow retires ``model``, or ``None`` when it has not said it will.
+
+    Flow's date only: another provider serving the same model retires it on its own schedule.
+    """
+    if isinstance(model, VideoModel):
+        return RETIRES_ON.get(model)
+    return IMAGE_RETIRES_ON.get(model)
 
 
 @dataclass(frozen=True)
@@ -280,10 +292,13 @@ class CatalogResolution:
     def static(cls) -> CatalogResolution:
         return cls(source=CatalogSource.STATIC, observed_at=None, snapshot=None)
 
-    def _family_for(self, model: VideoModel) -> FamilySnapshot | None:
+    def _family_for(self, model: VideoModel | ImageModel) -> FamilySnapshot | None:
         if self.snapshot is None:
             return None
-        family_key = FAMILY_KEY.get(model)
+        if isinstance(model, VideoModel):
+            family_key = FAMILY_KEY.get(model)
+        else:
+            family_key = IMAGE_FAMILY.get(model, (None, ""))[0]
         if family_key is None:
             return None
         for family in self.snapshot.families:
@@ -291,11 +306,11 @@ class CatalogResolution:
                 return family
         return None
 
-    def retires_on(self, model: VideoModel) -> date | None:
+    def retires_on(self, model: VideoModel | ImageModel) -> date | None:
         family = self._family_for(model)
         if family is not None:
             return family.retires_on
-        return RETIRES_ON.get(model)
+        return retires_on(model)
 
     def model_provenance(self, model: VideoModel) -> tuple[CatalogSource, str | None]:
         if self._family_for(model) is not None and self.observed_at is not None:
@@ -313,13 +328,13 @@ class CatalogResolution:
 class RetirementNotice:
     """A selected model Flow has said it will retire. ``past``: the day has come."""
 
-    model: VideoModel
+    model: VideoModel | ImageModel
     retires_on: date
     past: bool
 
 
 def warn_if_retiring(
-    model: VideoModel,
+    model: VideoModel | ImageModel,
     *,
     today: date,
     resolution: CatalogResolution | None = None,
@@ -333,11 +348,14 @@ def warn_if_retiring(
     if when is None:
         return None
     notice = RetirementNotice(model=model, retires_on=when, past=today >= when)
+    # An image model's value is Flow's wire name, so also give the name a person knows.
+    label = {} if isinstance(model, VideoModel) else {"label": MODEL_LABELS[model]}
     log.warning(
         "model.retiring",
         model=model.value,
         retires_on=when.isoformat(),
         past=notice.past,
+        **label,
     )
     return notice
 
