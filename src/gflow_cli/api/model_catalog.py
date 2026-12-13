@@ -10,7 +10,8 @@ those only the cost slot is read: its tier 1 and 2 credits per output equal Flow
 quote for every setting measured on 2026-12-04; tier 3 is unmeasured (:data:`CREDIT_COSTS`,
 #1555).
 
-gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
+gflow carries the static fallback dates (:data:`RETIRES_ON`, :data:`IMAGE_RETIRES_ON`), parses
+live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
 provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
 read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
@@ -35,6 +36,7 @@ from typing import TYPE_CHECKING, cast
 
 import structlog
 
+from gflow_cli.api.image import MODEL_LABELS
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import VideoModel
 
@@ -54,6 +56,11 @@ RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
         VideoModel.VEO_3_1_FAST: date(2026, 12, 7),
         VideoModel.VEO_3_1_QUALITY: date(2026, 12, 7),
     }
+)
+
+#: The same for image models (catalog read 2026-12-13, #2048).
+IMAGE_RETIRES_ON: Mapping[ImageModel, date] = MappingProxyType(
+    {ImageModel.GEM_PIX_2: date(2026, 12, 22)}
 )
 
 #: gflow's video model -> the family key Flow's catalog names it by (``HTrJv`` index 3).
@@ -134,9 +141,14 @@ _DATE_SLOT = 6
 _COST_SLOT = 4  # in a usage entry: [[tier, [[null, credits]]], ...]
 
 
-def retires_on(model: VideoModel) -> date | None:
-    """The day Flow retires ``model``, or ``None`` when it has not said it will."""
-    return RETIRES_ON.get(model)
+def retires_on(model: VideoModel | ImageModel) -> date | None:
+    """The day Flow retires ``model``, or ``None`` when it has not said it will.
+
+    Flow's date only: another provider serving the same model retires it on its own schedule.
+    """
+    if isinstance(model, VideoModel):
+        return RETIRES_ON.get(model)
+    return IMAGE_RETIRES_ON.get(model)
 
 
 @dataclass(frozen=True)
@@ -280,10 +292,13 @@ class CatalogResolution:
     def static(cls) -> CatalogResolution:
         return cls(source=CatalogSource.STATIC, observed_at=None, snapshot=None)
 
-    def _family_for(self, model: VideoModel) -> FamilySnapshot | None:
+    def _family_for(self, model: VideoModel | ImageModel) -> FamilySnapshot | None:
         if self.snapshot is None:
             return None
-        family_key = FAMILY_KEY.get(model)
+        if isinstance(model, VideoModel):
+            family_key = FAMILY_KEY.get(model)
+        else:
+            family_key = IMAGE_FAMILY.get(model, (None, ""))[0]
         if family_key is None:
             return None
         for family in self.snapshot.families:
@@ -291,13 +306,13 @@ class CatalogResolution:
                 return family
         return None
 
-    def retires_on(self, model: VideoModel) -> date | None:
+    def retires_on(self, model: VideoModel | ImageModel) -> date | None:
         family = self._family_for(model)
         if family is not None:
             return family.retires_on
-        return RETIRES_ON.get(model)
+        return retires_on(model)
 
-    def model_provenance(self, model: VideoModel) -> tuple[CatalogSource, str | None]:
+    def model_provenance(self, model: VideoModel | ImageModel) -> tuple[CatalogSource, str | None]:
         if self._family_for(model) is not None and self.observed_at is not None:
             return (self.source, format_utc(self.observed_at))
         return (CatalogSource.STATIC, None)
@@ -313,13 +328,13 @@ class CatalogResolution:
 class RetirementNotice:
     """A selected model Flow has said it will retire. ``past``: the day has come."""
 
-    model: VideoModel
+    model: VideoModel | ImageModel
     retires_on: date
     past: bool
 
 
 def warn_if_retiring(
-    model: VideoModel,
+    model: VideoModel | ImageModel,
     *,
     today: date,
     resolution: CatalogResolution | None = None,
@@ -333,11 +348,14 @@ def warn_if_retiring(
     if when is None:
         return None
     notice = RetirementNotice(model=model, retires_on=when, past=today >= when)
+    # An image model's value is Flow's wire name, so also give the name a person knows.
+    label = {} if isinstance(model, VideoModel) else {"label": MODEL_LABELS[model]}
     log.warning(
         "model.retiring",
         model=model.value,
         retires_on=when.isoformat(),
         past=notice.past,
+        **label,
     )
     return notice
 
@@ -448,8 +466,8 @@ def _mapped_keys() -> dict[str, str]:
 _GRACE = timedelta(days=1)
 
 
-def retirement_due(model: VideoModel, *, today: date) -> bool:
-    """Whether ``model``'s retirement is due: from one day before its date in :data:`RETIRES_ON`.
+def retirement_due(model: VideoModel | ImageModel, *, today: date) -> bool:
+    """Whether ``model``'s retirement is due: from one day before :func:`retires_on`.
 
     The day of grace is because Flow's date has no zone and ``today`` is local or UTC.
     """
@@ -460,8 +478,8 @@ def retirement_due(model: VideoModel, *, today: date) -> bool:
 class Drift(StrEnum):
     """What one catalog difference means for ``gflow doctor``. Only ``BREAK`` warns (exit 33)."""
 
-    ADDED = "added"  # news with no mapping: a new family or key, a video date new/later/withdrawn
-    RETIRED = "retired"  # a mapped video family gone from one day before its retirement date
+    ADDED = "added"  # news with no mapping: a new family or key, a date new/later/withdrawn
+    RETIRED = "retired"  # a mapped family gone from one day before its retirement date
     IGNORED = "ignored"  # a family gflow deliberately does not use changed
     PRICE = "price"  # a tracked key's credit cost changed (#1555): Flow's own quote still caps
     BREAK = "break"  # a mapped family, key or date changed before it was due to
@@ -487,18 +505,21 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     """Every way ``families`` differ from gflow's mapping, each sorted into a :class:`Drift`.
 
     Empty when they agree. ``BREAK``: no families at all, a mapped family or image wire key
-    gone (a video family only before one day short of its date in :data:`RETIRES_ON`: Flow's
-    date has no zone and ``today`` is local), or a mapped video family's retirement date
-    moved earlier. Everything else is information: an added family or key, a video date
-    that is new, later or withdrawn, a scheduled retirement, a change to an
-    :data:`IGNORED_FAMILIES` entry, a changed or unreadable credit price line (``PRICE``).
+    gone (a family only before one day short of its :func:`retires_on` date: Flow's date has
+    no zone and ``today`` is local), or a mapped family's retirement date moved earlier.
+    Everything else is information: an added family or key, a date that is new, later or
+    withdrawn, a scheduled retirement, a change to an :data:`IGNORED_FAMILIES` entry, a
+    changed or unreadable credit price line (``PRICE``).
     """
     if not families:
         line = "Flow's catalog reply held no model families (its format changed)"
         return [Difference(Drift.BREAK, line)]
     by_key = {family.key: family for family in families}
     mapped = _mapped_keys()
-    video = {key: model for model, key in FAMILY_KEY.items()}
+    models: dict[str, VideoModel | ImageModel] = {
+        key: model for model, (key, _) in IMAGE_FAMILY.items()
+    }
+    models |= {key: model for model, key in FAMILY_KEY.items()}
     diffs = [
         Difference(
             Drift.ADDED, f"added family {family.key} ({family.display_name}): not mapped in gflow"
@@ -515,7 +536,7 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     ]
     for key, model in mapped.items():
         if key not in by_key:
-            due = key in video and retirement_due(video[key], today=today)
+            due = key in models and retirement_due(models[key], today=today)
             kind = Drift.RETIRED if due else Drift.BREAK
             diffs.append(Difference(kind, f"removed family {key}: gflow maps {model}"))
     diffs += [
@@ -531,10 +552,11 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
         if key in by_key and wire not in by_key[key].usages
     ]
     for family in families:
-        was = retires_on(video[family.key]) if family.key in video else None
-        if was == family.retires_on:
+        was = retires_on(models[family.key]) if family.key in models else None
+        unreadable = family.retires_on is None and not family.date_readable  # not a withdrawal
+        if was == family.retires_on or unreadable:
             continue
-        if family.key in video:
+        if family.key in models:
             earlier = was is not None and family.retires_on is not None and family.retires_on < was
             kind = Drift.BREAK if earlier else Drift.ADDED
         else:

@@ -1195,6 +1195,12 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > `veo-lite` or `omni-1.2` instead. A run with no `--model` on t2v or r2v uses Flow's current
 > default, which gflow cannot read yet, so it is not warned about.
 >
+> **Image models ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires
+> `nano-pro` (Nano Banana Pro) on 2026-12-22. An `image` command, `gflow run` or `image batch`
+> that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry). gflow does
+> not refuse the run; Flow may. The date is Flow's own, and `gflow models` shows it in the
+> `retires on` column for image models too.
+>
 > **`--duration` support across models**: Flow's settings
 > popover is model- and cohort-conditional: `omni-flash` renders a `4s/6s/8s/10s` row,
 > while Veo 3.1 models accept `4s/6s/8s` where the current Flow account/cohort exposes
@@ -2967,7 +2973,7 @@ Fourteen checks run on every invocation:
 | `auth.files_present` | No auth profiles, or profiles without saved cookies | `gflow auth login` |
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |
 | `auth.wire_read` | Whether the default profile's direct (browser-free) credits read works: `status=accepted build=<Flow build>` passes; any other status (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, `no_profile`, …) is info only and never changes the exit code, because credits then read through the browser. `account_mismatch` is the exception: a failed `gflow auth login --account` marked the profile, every command refuses it, and the finding warns (exit 33). One of the two network checks: one GET and one POST to flow.google.com, nothing with `GFLOW_CLI_WIRE_READS=0` | The finding's own hint (e.g. close Chrome on the profile, or `gflow auth login`) ([CONFIGURATION](CONFIGURATION.md#gflow_cli_wire_reads)) |
-| `models.catalog_drift` | Whether Flow's model catalog (`HTrJv`, read directly with no browser, zero credits) still matches gflow's model list ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)): a mapped family Flow no longer lists before the retirement date gflow carries for it, an image model key Flow dropped, or a changed retirement date on a mapped video family is a `warn` naming each difference (exit `33`), as is a reply with no model families; a family, image key or retirement date Flow added that gflow does not carry, a retiring family gone on or after its date, a change to a family gflow ignores (upscalers, text-to-speech), or a changed or unreadable credit cost on a tracked usage key (`credit cost of KEY (tier N) changed WAS -> NOW` or `... unreadable`; tiers 1-2 were measured equal to Flow's quote, tier 3 is copied from the catalog and unmeasured; [#1555](https://github.com/ffroliva/gflow-cli/issues/1555); `--max-credits` still caps by Flow's own quote) is `info` only (the finding still names it) unless a warning is also present; `N families, all mapped` passes. When the catalog cannot be read (direct reads off, a proxy, no profile, a signed-out or throttled session, a reply that cannot be decoded, or an unexpected read error) the check is `info` and starts with `skipped` | `gflow update --check`: a newer gflow may know the new models |
+| `models.catalog_drift` | Whether Flow's model catalog (`HTrJv`, read directly with no browser, zero credits) still matches gflow's model list ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)): a mapped family Flow no longer lists before the retirement date gflow carries for it, an image model key Flow dropped, or a retirement date moved earlier on a mapped video or image family is a `warn` naming each difference (exit `33`), as is a reply with no model families; a family, image key or retirement date Flow added that gflow does not carry, a retiring family gone on or after its date, a change to a family gflow ignores (upscalers, text-to-speech), or a changed or unreadable credit cost on a tracked usage key (`credit cost of KEY (tier N) changed WAS -> NOW` or `... unreadable`; tiers 1-2 were measured equal to Flow's quote, tier 3 is copied from the catalog and unmeasured; [#1555](https://github.com/ffroliva/gflow-cli/issues/1555); `--max-credits` still caps by Flow's own quote) is `info` only (the finding still names it) unless a warning is also present; `N families, all mapped` passes. When the catalog cannot be read (direct reads off, a proxy, no profile, a signed-out or throttled session, a reply that cannot be decoded, or an unexpected read error) the check is `info` and starts with `skipped` | `gflow update --check`: a newer gflow may know the new models |
 
 **`--composer PROJECT_ID` (opt-in, [#1386](https://github.com/ffroliva/gflow-cli/issues/1386)).**
 Adds one check, `composer.served`, that opens the project on flow.google.com in the profile's
@@ -3251,9 +3257,9 @@ resolves (`omni-flash`, `Omni Flash`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
 the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
-adds 10), next to `max_duration`, `retires_on` (the ISO date Flow retires the
-model or `null`; the table shows it as the `retires on` column), and per-model
-retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
+adds 10), next to `max_duration`. Image and video entries carry `retires_on` (the
+ISO date Flow retires the model or `null`; the table shows it as the `retires on`
+column) and per-model retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
 `retires_on_observed_at`: UTC ISO-8601 timestamp or `null`). The top-level JSON
 object carries `provenance: {"source": "live" | "static", "observed_at": ...}`
 ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).

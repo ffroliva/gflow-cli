@@ -1035,7 +1035,8 @@ def _build_video_media_inputs(
         "(browser_visibility overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
         "to warnings, a saved image off the requested aspect, identical to a reference or under "
-        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved "
+        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds "
+        "model_retiring (with retires_on), and a new project Flow saved "
         "under another title adds project_title_unconfirmed."
     ),
 )
@@ -1603,7 +1604,7 @@ async def gflow_list_tools() -> dict[str, Any]:
     name="gflow_list_models",
     description=(
         "List the image and video models the generate tools accept: name, Flow's menu label "
-        "(image), aliases, reference cap, max duration, retires_on (video; ISO date or null), "
+        "(image), aliases, reference cap, max duration, retires_on (ISO date or null), "
         "retires_on_source/retires_on_observed_at and catalog provenance (live vs static, "
         "observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog "
         "(or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; "

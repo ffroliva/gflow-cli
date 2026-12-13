@@ -53,6 +53,7 @@ from typing import ParamSpec, cast
 import pytest
 
 from gflow_cli import paths
+from gflow_cli.api.image import Model
 from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings, reset_settings
@@ -320,7 +321,7 @@ def skip_on_migrated_host(
     return wrapper
 
 
-def until_retired(model: VideoModel) -> pytest.MarkDecorator:
+def until_retired(model: VideoModel | Model) -> pytest.MarkDecorator:
     """Run a test that depends on ``model`` only while Flow still offers it (#1375).
 
     From the day Flow listed it as leaving, it skips with a reason naming that date, so a

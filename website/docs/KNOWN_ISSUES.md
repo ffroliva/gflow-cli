@@ -18,6 +18,15 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ## Open
 
+### Flow retires Nano Banana Pro on 2026-12-22
+
+- **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` on `image` commands, `gflow run` and `image batch`; `model` `nano-pro` over MCP; `character create --model nanopro` with `GFLOW_CLI_FLOW_HOST=labs.google`, and a movie character on `nanopro`.
+- **Tracked:** [#2048](https://github.com/ffroliva/gflow-cli/issues/2048)
+- **Cause:** Flow's model catalog dates the `nano_banana_pro` family to 2026-12-22 (read 2026-12-13). gflow warns (`model.retiring` on stderr; a `warnings` entry over MCP, including the `gflow_movie_run` task reply, and a top-level `warnings` array from the OpenAI-compatible endpoint of `gflow serve`) and does not refuse the run itself. Once flow.google.com's menu stops listing the model, the run stops before submit and the message names the date.
+- **Account refusals:** independently of the date, Flow can refuse this model for an account (no plan entitlement, or a spent daily allowance). On 2026-12-13 two maintainer accounts got `PUBLIC_ERROR_MODEL_ACCESS_DENIED` on submit, which gflow reports as `model-access-denied` (exit 11, `charged: no`), and one of them no longer had it in the composer's menu; `nano2` worked.
+- **Limits:** On flow.google.com, `character create --model nanopro` is already refused as not ported ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)). The character paths are covered by offline tests only. What Flow does with the model after the date is unobserved.
+- **Workaround:** use `nano2` (the default) or `nano3`.
+
 ### Flow retires Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality on 2026-12-07
 
 - **Status:** Open until Flow removes the models · **Severity:** Medium (a run on a retired model stops before submit, charged nothing) · **Affected:** `--model omni-flash`, `veo-fast` and `veo-quality` on the CLI; the same models over MCP (`model`) and in movie manifests. Since v0.116.0 the short spellings `omni` and `flash` resolve to Omni 1.2 Flash (#1379).

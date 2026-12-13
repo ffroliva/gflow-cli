@@ -32,7 +32,7 @@
     "_require_chips_kept": "function (self, page: 'Page', before: 'int', name: 'str', *, chip: 'str' = '.mention-chip') -> 'list[dict[str, str]]' sha=18be561e181e6d10",
     "_select": "function (self, page: 'Page', pane: 'Any', *, axis: 'str', lig: 'str | None' = None, text: 'str | None' = None) -> 'None' sha=95d9ffbc598b1403",
     "_select_image_aspect": "function (self, page: 'Page', pane: 'Any', aspect: 'ImageAspect') -> 'None' sha=bc8d48d7202bfc01",
-    "_select_image_model": "function (self, page: 'Page', pane: 'Any', model: 'ImageModel') -> 'None' sha=6b8e594c756f6357",
+    "_select_image_model": "function (self, page: 'Page', pane: 'Any', model: 'ImageModel') -> 'None' sha=bb7bc208cbdfa817",
     "_select_image_thinking_level": "function (self, page: 'Page', pane: 'Any', thinking_level: 'ThinkingLevel') -> 'None' sha=edf13347feaab03d",
     "_select_model": "function (self, page: 'Page', pane: 'Any', model: 'VideoModel') -> 'None' sha=54cfb9803eefcddd",
     "_select_omni12_duration": "function (self, page: 'Page', pane: 'Any', seconds: 'int') -> 'None' sha=042db2293fea092d",

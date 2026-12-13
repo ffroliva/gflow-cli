@@ -10,11 +10,18 @@ dates are asserted: the usage slots (cost, duration, limits) rest on one capture
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 
+from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.model_catalog import (
+    CatalogResolution,
+    CatalogSnapshot,
+    CatalogSource,
+    FamilySnapshot,
+)
 from gflow_cli.api.video import VideoModel
 from tests._catalog_costs import recorded_families
 
@@ -45,11 +52,18 @@ def test_every_video_model_maps_to_a_family_in_the_recorded_catalog() -> None:
 
 def test_static_dates_match_the_recorded_catalog() -> None:
     """A refreshed fixture whose date moved fails here until retires_on is updated."""
-    from gflow_cli.api.model_catalog import FAMILY_KEY, parse_htrjv_families, retires_on
+    from gflow_cli.api.model_catalog import (
+        FAMILY_KEY,
+        IMAGE_FAMILY,
+        parse_htrjv_families,
+        retires_on,
+    )
 
     by_key = {family.key: family for family in parse_htrjv_families(_recorded())}
     for model in VideoModel:
         assert by_key[FAMILY_KEY[model]].retires_on == retires_on(model), model
+    for model, (key, _wire) in IMAGE_FAMILY.items():
+        assert by_key[key].retires_on == retires_on(model), model
 
 
 def test_the_recorded_catalog_parses_into_families() -> None:
@@ -273,16 +287,42 @@ def test_a_mapped_video_familys_date_moved_earlier_is_a_break() -> None:
 
 @pytest.mark.parametrize(
     ("key", "kind"),
-    [("veo_4", "added"), ("nano_banana_pro", "added"), ("gemini_tts", "ignored")],
+    [("veo_4", "added"), ("harbor_seal", "added"), ("gemini_tts", "ignored")],
 )
 def test_a_date_on_a_new_image_or_ignored_family_is_not_a_break(key: str, kind: str) -> None:
-    """RETIRES_ON covers gflow's video models only; a date elsewhere is news, never exit 33."""
+    """gflow carries no date for these families, so one is news, never exit 33."""
     when = date(2027, 3, 1)
     others = [f for f in _baseline() if f.key != key]
     usages = next((f.usages for f in _baseline() if f.key == key), ())
     diffs = _classify([*others, _family(key, usages=usages, when=when)])
     assert (kind, f"{key}: new retirement date {when}") in diffs
     assert all(k != "break" for k, _ in diffs)
+
+
+def test_an_image_date_moved_earlier_is_a_break() -> None:
+    families = [
+        replace(f, retires_on=date(2026, 12, 15)) if f.key == "nano_banana_pro" else f
+        for f in _baseline()
+    ]
+    assert _classify(families) == [
+        ("break", "nano_banana_pro: retirement date moved 2026-12-22 -> 2026-12-15")
+    ]
+
+
+def test_an_unreadable_date_slot_is_not_a_withdrawn_date() -> None:
+    families = [
+        replace(f, retires_on=None, date_readable=False) if f.key == "nano_banana_pro" else f
+        for f in _baseline()
+    ]
+    assert _classify(families) == []
+
+
+@pytest.mark.parametrize(
+    ("day", "kind"), [(date(2026, 12, 20), "break"), (date(2026, 12, 22), "retired")]
+)
+def test_an_image_family_dropped_on_its_date_is_retired_as_scheduled(day: date, kind: str) -> None:
+    families = [f for f in _baseline() if f.key != "nano_banana_pro"]
+    assert [k for k, _ in _classify(families, today=day)] == [kind]
 
 
 def test_an_empty_catalog_is_a_break() -> None:
@@ -402,3 +442,20 @@ def test_snapshot_family_without_retires_on_key_is_invalid() -> None:
     base = {"schema": 1, "observed_at": "2026-12-03T21:00:00Z"}
     assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra"}]}) is None
     assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra", "retires_on": None}]})
+
+
+@pytest.mark.parametrize(
+    ("live", "expected"),
+    [(date(2027, 1, 5), date(2027, 1, 5)), (None, None)],
+    ids=["moved", "withdrawn"],
+)
+def test_an_image_models_live_date_wins_over_the_built_in_one(
+    live: date | None, expected: date | None
+) -> None:
+    snapshot = CatalogSnapshot(
+        observed_at=datetime(2026, 12, 13, tzinfo=UTC),
+        families=(FamilySnapshot("nano_banana_pro", live),),
+    )
+    resolution = CatalogResolution(CatalogSource.LIVE, snapshot.observed_at, snapshot)
+    assert resolution.retires_on(ImageModel.GEM_PIX_2) == expected
+    assert CatalogResolution.static().retires_on(ImageModel.GEM_PIX_2) == date(2026, 12, 22)

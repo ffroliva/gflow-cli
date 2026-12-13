@@ -55,6 +55,21 @@ def test_catalog_video_entries_carry_retires_on() -> None:
         )
 
 
+def test_catalog_image_entries_carry_retires_on() -> None:
+    """#2048: image entries carry the same three retirement keys as video ones."""
+    by_name = {m["name"]: m for m in build_catalog()["image"]["models"]}
+    assert by_name["GEM_PIX_2"]["retires_on"] == "2026-12-22"
+    assert by_name["NARWHAL"]["retires_on"] is None
+    for entry in by_name.values():
+        assert entry["retires_on_source"] == "static"
+        assert entry["retires_on_observed_at"] is None
+
+
+def test_the_image_table_and_show_say_retires_on() -> None:
+    assert "2026-12-22" in _invoke("list").output
+    assert "2026-12-22" in _invoke("show", "nano-pro").output
+
+
 def test_models_table_renders_without_json() -> None:
     runner = CliRunner()
     from gflow_cli.cli import main
@@ -369,6 +384,9 @@ def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
             entry[6] = [2026, 12, 19]
         elif entry[3] == "veo_3_1_quality":
             entry[6] = None
+        elif entry[3] == "nano_banana_pro":
+            entry += [None] * (7 - len(entry))
+            entry[6] = [2026, 12, 30]
         moved.append(entry)
 
     pdir = get_settings().profile_subdir("denon")
@@ -399,6 +417,8 @@ def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
     assert by_vid["veo_3_1_fast"]["retires_on_observed_at"] == "2026-12-03T21:30:00Z"
     assert by_vid["veo_3_1_quality"]["retires_on"] is None
     assert by_vid["omni_flash"]["retires_on"] == "2026-12-07"
+    pro = {m["name"]: m for m in data["image"]["models"]}["GEM_PIX_2"]
+    assert (pro["retires_on"], pro["retires_on_source"]) == ("2026-12-30", "live")
     assert seen == [pdir]
 
     # `show --json` matches `list --json` and reuses the fresh snapshot (no second wire call).
