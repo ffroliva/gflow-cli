@@ -956,3 +956,59 @@ async def test_a_copy_into_a_directory_named_like_the_file_reports_the_file(
     )
 
     assert result.path.is_file()
+
+
+def _stored_gemini_image(catalog: Path, tmp_path: Path) -> Path:
+    image = tmp_path / "gemini.jpg"
+    image.write_bytes(b"local image bytes")
+    with DataStore.open(catalog) as store:
+        repo = DataRepository(store)
+        asset = repo.get_asset_by_flow_media_id("gemini.api", _GEMINI_MEDIA_ID)
+        assert asset is not None
+        repo.upsert_local_file(
+            LocalFileRecord(
+                id="gemini-local-guard",
+                profile_name="gemini.api",
+                asset_id=asset.id,
+                path=image,
+                media_type="image/jpeg",
+                bytes=image.stat().st_size,
+                sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
+            )
+        )
+    return image
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_never_writes_through_a_symlink(catalog: Path, tmp_path: Path) -> None:
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services.media_recovery import download_media
+
+    _stored_gemini_image(catalog, tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    output = tmp_path / "downloads"
+    output.mkdir()
+    try:
+        (output / f"{_GEMINI_MEDIA_ID}.jpg").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    with pytest.raises(GFlowError) as caught:
+        await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=output)
+    assert (caught.value.charged, outside.read_bytes()) == ("no", b"keep")
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_that_cannot_be_read_back_is_uncharged(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services import media_recovery
+
+    _stored_gemini_image(catalog, tmp_path)
+    monkeypatch.setattr(media_recovery.shutil, "copy2", lambda _s, _t: tmp_path / "vanished.jpg")
+    with pytest.raises(GFlowError) as caught:
+        await media_recovery.download_media(
+            media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=tmp_path / "downloads"
+        )
+    assert caught.value.charged == "no"

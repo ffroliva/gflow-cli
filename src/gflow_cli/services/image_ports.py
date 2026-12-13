@@ -11,7 +11,7 @@ from typing import Protocol
 # producing it; `gflow auth login` and `ProfileLease` refuse it.
 GEMINI_PROFILE = "gemini.api"
 #: What a caller does after a Gemini run whose outcome is unknown.
-GEMINI_RECONCILE = "Check the usage of this API key in Google AI Studio."
+GEMINI_RECONCILE = "Check the output directory and the usage of this API key in Google AI Studio."
 
 
 def is_reserved_profile_dir(profile_dir: Path) -> bool:

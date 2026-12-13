@@ -393,3 +393,13 @@ async def test_gemini_params_preserve_flow_tool_context_keys(
 def test_gemini_provider_schema_publishes_the_enum(mcp_server: Any) -> None:
     tool = mcp_server._tool_manager._tools["gflow_generate_image"]
     assert tool.parameters["properties"]["provider"]["enum"] == ["flow", "gemini"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["ui_mode", "thinking_level", "browser_visibility"])
+async def test_gemini_refuses_an_explicitly_empty_flow_option(name: str) -> None:
+    result = await image_tools.gflow_generate_image(
+        prompt="a red boat", provider="gemini", **{name: ""}
+    )
+
+    assert result["error"]["detail"] == f"The Gemini API provider does not support {name}."

@@ -46,14 +46,14 @@ async def generate_gemini_image(
         "reference_entities": reference_entities,
         "reference_entity_names": reference_entity_names,
         "instructions": instructions,
-        "ui_mode": ui_mode,
-        "thinking_level": thinking_level,
+        "ui_mode": ui_mode is not None,
+        "thinking_level": thinking_level is not None,
         "tools": tools,
         "@Name mentions": parse_mentions(prompt),
         "profile": profile != "default",
         "project": project is not None,
         "project_name": project_name is not None,
-        "browser_visibility": browser_visibility,
+        "browser_visibility": browser_visibility is not None,
     }
     refused = [name for name, value in values.items() if value]
     if refused:

@@ -954,10 +954,10 @@ def test_a_failure_after_the_call_is_charged_yes(
 ) -> None:
     import gflow_cli.services.api_image_generation as use_case
 
-    def broken(*_: Any) -> Path:
+    async def broken(*_: Any, **__: Any) -> None:
         raise RuntimeError("backend unreachable")
 
-    monkeypatch.setattr(use_case, "adjust_key_extension", broken)
+    monkeypatch.setattr(use_case, "write_asset_async", broken)
     with pytest.raises(ConfigurationError) as info:
         _run(FakeProvider(script=[_result(interaction="int-5")]), _request(), settings)
     assert info.value.charged == "yes"
@@ -1117,3 +1117,38 @@ def test_an_unrecognised_image_takes_the_declared_suffix(
     provider = FakeProvider([ImageResult(b"not-a-known-magic", mime, "int-1", {})])
     _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
     assert [p.name for p in tmp_path.glob("hero*")] == [f"hero{suffix}"]
+
+
+def test_a_name_the_writer_cannot_select_does_not_block_the_run(
+    settings: Settings, tmp_path: Path
+) -> None:
+    (tmp_path / "hero.jpg").mkdir()  # a .jpeg request never becomes .jpg
+    _run(FakeProvider(), _request(), settings, output_file=tmp_path / "hero.jpeg")
+
+
+def test_a_symlinked_destination_is_refused_before_the_call(
+    settings: Settings, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    work = tmp_path / "work"
+    work.mkdir()
+    try:
+        (work / "hero.jpg").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    provider = FakeProvider()
+    with pytest.raises(GFlowError) as caught:
+        _run(provider, _request(), settings, output_file=work / "hero.png")
+    assert (caught.value.charged, provider.calls, outside.read_bytes()) == ("no", [], b"keep")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="named pipes are POSIX")
+def test_a_named_pipe_destination_is_refused_before_the_call(
+    settings: Settings, tmp_path: Path
+) -> None:
+    os.mkfifo(tmp_path / "hero.png")  # pyright: ignore[reportAttributeAccessIssue]
+    provider = FakeProvider()
+    with pytest.raises(GFlowError) as caught:
+        _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
+    assert (caught.value.charged, provider.calls) == ("no", [])

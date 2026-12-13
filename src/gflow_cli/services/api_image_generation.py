@@ -322,6 +322,10 @@ async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
     return path
 
 
+# The first bytes of each format the writer renames a file for.
+_HEADS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF89a", b"RIFF\x00\x00\x00\x00WEBP")
+
+
 def _probe_writable(settings: Settings, target: Path) -> None:
     """Fail before any call when the output location cannot take a file."""
     if settings.storage_uri:
@@ -333,8 +337,11 @@ def _probe_writable(settings: Settings, target: Path) -> None:
     directory = target.parent
     try:
         # The saved name takes the extension of the bytes that come back.
-        for path in (target, *(target.with_suffix(s) for s in (".jpg", ".png", ".webp"))):
-            if path.is_dir() or (path.exists() and not os.access(path, os.W_OK)):
+        # A symlink could carry the image out of this directory; a pipe would block the write.
+        for path in sorted({target, *(adjust_key_extension(target, head) for head in _HEADS)}):
+            if path.is_symlink() or (
+                path.exists() and not (path.is_file() and os.access(path, os.W_OK))
+            ):
                 raise OSError(errno.EACCES, f"{path.name} is not a writable file")
         directory.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryFile(dir=directory):

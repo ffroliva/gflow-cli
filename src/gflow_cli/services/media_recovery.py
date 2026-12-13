@@ -301,15 +301,24 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
             ),
             route=_ROUTE,
         )
+    size: int | None = None
     if out_dir is not None:
         source_path = path
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
             target = out_dir / f"{media_id}{path.suffix}"
             if path.resolve() != target.resolve():
+                if target.is_symlink():
+                    raise ConfigurationError(
+                        detail=f"{target.name} is a symbolic link; the image was not copied.",
+                        route=_ROUTE,
+                        charged="no",
+                        next_action="fix_input",
+                    )
                 path = Path(shutil.copy2(path, target))
             else:
                 path = target
+            size = path.stat().st_size
         except OSError as exc:
             raise ConfigurationError(
                 detail=f"The local Gemini image copy failed ({type(exc).__name__}).",
@@ -325,7 +334,7 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
         profile_name=asset.profile_name,
         project_id="",
         path=path,
-        bytes=path.stat().st_size,
+        bytes=path.stat().st_size if size is None else size,
     )
 
 
