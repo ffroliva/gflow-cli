@@ -346,7 +346,7 @@ _ASB_URL = re.compile(r"https://lh3\.googleusercontent\.com/asb/[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
-_REASON_RE = re.compile(r"[A-Z][A-Z0-9_]{2,99}")
+_REASON_RE = re.compile(r"PUBLIC_ERROR_[A-Z0-9_]{1,80}")
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
 
@@ -491,7 +491,7 @@ def _raise_unknown_submit_refusal(text: str) -> None:
     """An unrecognised reason on the submit still ends the run; on a poll it does not,
     because a later poll can carry the image (#2059)."""
     for err in rpc_errors(text):
-        # Error details also carry free text; only an UPPER_SNAKE code is the reason.
+        # Error details also carry free text; only a PUBLIC_ERROR code is Flow's reason.
         reason = next((r for r in err.reasons if _REASON_RE.fullmatch(r)), None)
         if err.rpcid == IMAGE_STATUS_SUBMIT_RPC and reason:
             raise WireFormatError(

@@ -441,10 +441,11 @@ async def test_an_unknown_reason_beside_a_status_payload_leaves_the_run_waiting(
     assert images[0].media_name == MEDIA
 
 
-async def test_the_error_names_the_reason_and_not_the_text_flow_sends_before_it() -> None:
+@pytest.mark.parametrize("text", ["Not available.", "UNAVAILABLE"])
+async def test_the_error_names_the_reason_and_not_the_text_flow_sends_before_it(text: str) -> None:
     url, body = _refusal_reply("Z9cAtf", UNKNOWN)
     rows = json.loads(body.split("\n")[3])
-    message = ["type.googleapis.com/google.rpc.LocalizedMessage", ["en", "Not available."]]
+    message = ["type.googleapis.com/google.rpc.LocalizedMessage", ["en", text]]
     rows[0][5][2].insert(0, message)
     page = _page((url, ")]}'\n\n10\n" + json.dumps(rows) + "\n"))
 
