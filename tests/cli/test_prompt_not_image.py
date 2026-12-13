@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli._cli_helpers import refuse_image_prompts
 from gflow_cli.cli import main
 
 MEDIA_ID = "550e8400-e29b-41d4-a716-446655440000"
@@ -35,6 +37,10 @@ def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]) -> st
         ["image", "i2i", "--ref", "ref.png", "hero.png"],
         ["video", "generate", MEDIA_ID],
         ["image", "generate", MEDIA_ID],
+        ["video", "extend", MEDIA_ID, "hero.png"],
+        ["video", "extend", MEDIA_ID, "keep walking", "hero.png"],
+        ["video", "edit", "clip.mp4", "hero.png"],
+        ["image", "svg", "hero.png"],
     ],
     ids=lambda args: " ".join(args),
 )
@@ -76,3 +82,9 @@ def test_the_refusal_is_a_json_error_under_json(
 ) -> None:
     error = json.loads(_run(tmp_path, monkeypatch, args))["error"]
     assert "PROMPT is missing" in error["detail"]
+
+
+def test_tab_completion_is_not_refused() -> None:
+    ctx = click.Context(main, resilient_parsing=True)
+    argument = click.Argument(["prompt"])
+    assert refuse_image_prompts(ctx, argument, MEDIA_ID) == MEDIA_ID

@@ -2391,7 +2391,7 @@ async def _extend_session(  # noqa: PLR0913
 )
 @browser_visibility_option()
 @click.argument("source")
-@click.argument("prompts", nargs=-1, required=True)
+@click.argument("prompts", nargs=-1, required=True, callback=refuse_image_prompts)
 @click.option(
     "--aspect",
     default=None,

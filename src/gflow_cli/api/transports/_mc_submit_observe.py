@@ -14,19 +14,16 @@ import re
 import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlsplit
 
 import structlog
 
 from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, mark_possibly_billed
-from gflow_cli.api.submit_policy import add_detail as _add_detail
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ABORTED_BEFORE_SEND,
-    BATCHEXECUTE_GLOB,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
     IMAGE_REPLY_BUDGET_S,
@@ -36,7 +33,6 @@ from gflow_cli.api.transports._mc_common import (
     LISTING_READ_BUDGET_S,
     LISTING_RPC,
     MIGRATED_PROJECT_URL,
-    MODEL_KEY,
     RESULT_URL_GRACE_S,
     STATUS_RPCS,
     SUBMIT_BUTTON,
@@ -45,9 +41,6 @@ from gflow_cli.api.transports._mc_common import (
     SUBMIT_REPLY_BUDGET_S,
     SUBMIT_RPCS,
     VISIBLE_OVERLAY,
-    _at,
-    _ClipByPrompt,
-    _frames,
     _grid_images,
     _guard_image_submit,
     _image_body_problem,
@@ -58,12 +51,8 @@ from gflow_cli.api.transports._mc_common import (
     _recover_images,
     _submit_body_problem,
     _submit_refusal,
-    batch_rpcids,
-    body_rpcid,
-    body_without_prompt,
     carries_rpc,
     request_body,
-    url_rpcid,
     url_rpcids,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
@@ -71,13 +60,11 @@ from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
     generation_record,
-    generation_records_carrying,
     image_records,
     parse_frames,
 )
 from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
-    FlowHostMigratedError,
     GFlowError,
     TransportTimeoutError,
     UiSelectorDriftError,
@@ -86,7 +73,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator, Sequence
+    from collections.abc import Awaitable, Callable, Generator, Sequence
 
     from playwright.async_api import Locator, Page
 
@@ -120,18 +107,18 @@ class _VerdictTracker:
     def __init__(self, *, guarded: bool) -> None:
         self._guarded = guarded
         self._verdicts: list[tuple[Any, GFlowError]] = []
-        self._judged: dict[Any, bool] = {}  # request -> aborted
+        self._judged: dict[int, tuple[Any, bool]] = {}  # id(request) -> (request, aborted)
         self._changed = asyncio.Event()
 
     def record(self, request: Any, verdict: GFlowError) -> None:
         self._verdicts.append((request, verdict))
 
     def judged(self, request: Any, *, aborted: bool) -> None:
-        self._judged[request] = aborted
+        self._judged[id(request)] = (request, aborted)
         self._changed.set()
 
     def _awaiting_guard(self) -> bool:
-        return self._guarded and any(req not in self._judged for req, _ in self._verdicts)
+        return self._guarded and any(id(req) not in self._judged for req, _ in self._verdicts)
 
     async def raise_unguarded(
         self, *, completed_media_ids: Sequence[str] = (), recover_hint: str = ""
@@ -143,14 +130,9 @@ class _VerdictTracker:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._changed.wait(), remaining)
         for request, verdict in self._verdicts:
-            if not self._judged.get(request, False):
+            if not self._judged.get(id(request), (request, False))[1]:
                 _note_finished(verdict, completed_media_ids, recover_hint)
                 raise verdict
-
-
-#: Added to a request-check verdict only once the guard's abort is confirmed (#1529): the
-#: same verdict is raised as possibly billed when its request left unguarded.
-ABORTED_NOTE = "aborted before it left the browser, so Flow billed nothing"
 
 
 async def _raise_if_refused(
@@ -308,19 +290,6 @@ ABORT_UNCONFIRMED = (
 )
 
 
-async def _abort_refused(route: Any, route_error: asyncio.Future[Any], refusal: GFlowError) -> None:
-    """Record ``refusal`` BEFORE awaiting ``route.abort()`` (#1529): a reply budget running
-    out during that round trip must read the refusal, not "outcome unknown". If the abort
-    fails, the request may have left, so the recorded refusal stops saying "unbilled"."""
-    if not route_error.done():
-        route_error.set_result(refusal)
-    try:
-        await route.abort()
-    except Exception:
-        _unconfirmed(route_error)
-        raise
-
-
 def _unconfirmed(route_error: asyncio.Future[Any]) -> None:
     """A route that failed to settle may have let its request out: the recorded refusal
     no longer proves nothing was billed."""
@@ -328,86 +297,6 @@ def _unconfirmed(route_error: asyncio.Future[Any]) -> None:
         recorded: GFlowError = route_error.result()
         recorded.charged, recorded.next_action, recorded.retryable = "maybe", "reconcile", False
         recorded.remediation_hint = ABORT_UNCONFIRMED
-
-
-async def _aborted_by_check(
-    route: Any,
-    request_check: Callable[[str, str], GFlowError | None] | None,
-    rpcid: str | None,
-    body: str,
-    route_error: asyncio.Future[GFlowError],
-    *,
-    on_aborted: Callable[[], None] | None = None,
-) -> bool:
-    """Abort a request ``request_check`` refuses, in the browser, and record it unsent.
-
-    The guard judges here, before the request leaves (#1320): the request listener only
-    records the same verdict as a backstop, because ending the wait from that event
-    would unroute this guard before it runs."""
-    verdict = request_check(rpcid, body) if request_check and rpcid else None
-    if verdict is None:
-        return False
-    if on_aborted is not None:
-        on_aborted()  # before the await: a settling run must not see it as unjudged
-    verdict.charged = "no"
-    # A host refusal (exit 36: e.g. an aspect the source clip does not have) is not
-    # changed by a re-run; every other refused request is retried as before.
-    if not isinstance(verdict, FlowHostMigratedError):
-        verdict.next_action, verdict.retryable = "retry", True
-    await _abort_refused(route, route_error, verdict)
-    _add_detail(verdict, ABORTED_NOTE)
-    log.warning("migrated.request_refused_before_send", rpc=rpcid)
-    return True
-
-
-def _submits_in(url: str, body: str, rpcs: Sequence[str]) -> list[str]:
-    """Every rpc of ``rpcs`` a request carries, in every ``rpcids=`` entry and ``f.req``
-    frame: a batch such as ``rpcids=uwAyfb,fZytfe`` carries its submit second (#1529)."""
-    return [r for r in _sent_rpcids(url, body) if r in rpcs]
-
-
-def _sent_rpcids(url: str, body: str) -> list[str]:
-    sent = dict.fromkeys([*batch_rpcids(url_rpcids(url), body), body_rpcid(body) or ""])
-    return [r for r in sent if r]
-
-
-@dataclass
-class _RpcLog:
-    """What a video submit wait saw, for the message of a timeout (#639, #1990)."""
-
-    needles: tuple[str | None, ...]  # this run's media ids
-    prompt: str | None
-    seen: set[str] = field(default_factory=set[str])
-    #: Unwatched rpcs whose frame holds a video model key or one of ``needles``, with
-    #: which of the two. Never adopted: a third submit rpc is measured, then added by name.
-    carriers: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
-
-    def note_unwatched(self, body: str, submit_rpcs: Collection[str]) -> None:
-        for frame in _frames(body):
-            rpcid, inner = str(_at(frame, 0)), str(_at(frame, 1))
-            held = {"upload"} if any(n and n in inner for n in self.needles) else set[str]()
-            if MODEL_KEY.search(body_without_prompt(inner, self.prompt)):
-                held.add("model key")
-            if held and rpcid not in STATUS_RPCS and rpcid not in submit_rpcs:
-                self.carriers.setdefault(rpcid, set()).update(held)
-
-    def describe(self) -> str:
-        seen = ", ".join(sorted(self.seen)) or "none"
-        if not self.carriers:
-            return seen
-        held = ", ".join(f"{r} ({' + '.join(sorted(h))})" for r, h in sorted(self.carriers.items()))
-        return f"{seen}; unwatched rpcs carrying this run: {held}"
-
-
-def _first_problem(
-    submits: Sequence[str], problem_of: Callable[[str], str | None], *, default: str | None
-) -> tuple[str | None, str | None]:
-    """(problem, rpcid) of the first submit frame ``problem_of`` refuses, else
-    ``(None, default)``: every submit frame of a batch is checked, not only the first (#1529)."""
-    for rpcid in submits:
-        if problem := problem_of(rpcid):
-            return problem, rpcid
-    return None, default
 
 
 def _aborted_before_send(problem: str, rpcid: str) -> WireFormatError:
@@ -805,7 +694,16 @@ class SubmitObserveMixin(MentionMixin):
         )
         log.info("migrated.prompt_typed", chars=len(prompt))
 
-    async def submit_and_observe(
+    async def _observe_video_submits(self, **kwargs: Any) -> list[GenerationRecord]:
+        from gflow_cli.api.transports._mc_multi_submit import (  # noqa: PLC0415
+            SubmitConfig,
+            VideoSubmitSession,
+        )
+
+        cfg = SubmitConfig(composer=self, **kwargs)
+        return await VideoSubmitSession(cfg).run()
+
+    async def submit_and_observe(  # noqa: PLR0913
         self,
         page: Page,
         *,
@@ -825,452 +723,63 @@ class SubmitObserveMixin(MentionMixin):
     ) -> GenerationRecord:
         """Click submit, then read the page's own submit / ``jwpduf`` / ``as29s``
         replies until the record is terminal. Fires ``on_started`` as soon as the
-        submit reply names the media id — before the poll, as the labs path does.
+        submit reply names the media id — before the poll, as the labs path does."""
+        records = await self._observe_video_submits(
+            page=page,
+            poll_timeout_s=poll_timeout_s,
+            on_started=on_started,
+            project_id=project_id,
+            expect_media_id=expect_media_id,
+            expect_end_media_id=expect_end_media_id,
+            expect_reference_ids=expect_reference_ids,
+            submit_rpcs=submit_rpcs,
+            submit_selector=submit_selector,
+            request_check=request_check,
+            adopt_ids=adopt_ids,
+            adopt_prompt=adopt_prompt,
+            expect_prompt=expect_prompt,
+            before_click=before_click,
+            expected_count=1,
+            multi=False,
+            enable_budget_s=SUBMIT_ENABLE_BUDGET_S,
+            reply_budget_s=SUBMIT_REPLY_BUDGET_S,
+            body_problem_fn=_submit_body_problem,
+        )
+        return records[0]
 
-        ``submit_rpcs``, ``submit_selector`` and ``request_check`` let another surface
-        reuse this observer (extend: ``fZytfe``, the editor's own submit button, and a
-        verdict on every outgoing ``batchexecute`` request that fails the run at once).
-
-        ``expect_media_id`` (i2v) and ``expect_reference_ids`` (r2v) inspect the
-        submit *request* the app sends: its body must carry those ids and the
-        matching model key, else the run is a :class:`WireFormatError` — the
-        generation the user asked for is not the one Flow is billing. A bound end
-        frame (``expect_end_media_id``) switches the submit to the interpolation
-        rpc (``nprQif``), whose name travels in the ``f.req`` body rather than the
-        URL; that body must carry the interpolation key and both frame ids.
-
-        ``adopt_ids`` are media ids this run uploaded. When Chrome loses the submit reply
-        body (#1112), the status poll whose record carries one of them is adopted as the
-        submit; each upload is a run-unique copy (18 of 18 distinct reference ids in the
-        2026-10-27 spike), so an older clip does not carry it.
-
-        ``adopt_prompt`` does the same job when nothing was uploaded (t2v, one clip, #1141):
-        see :class:`_ClipByPrompt`. A caller that passes neither keeps the immediate exit 9."""
-        loop = asyncio.get_running_loop()
-        submitted: asyncio.Future[GenerationRecord] = loop.create_future()
-        route_error: asyncio.Future[GFlowError] = loop.create_future()
-        verdicts = _VerdictTracker(guarded=True)  # the batchexecute guard below sees every submit
-        submit_left = asyncio.Event()  # a submit of this run passed the guard: Flow may bill it
-        submit_refused = asyncio.Event()  # a refused request carried a submit (#1529)
-        # (request, rpcid) of each submit sent, to place a reply that names no rpcid.
-        submit_requests: list[tuple[Any, str]] = []
-        submit_key: dict[str, str] = {}
-        clicked_at = 0.0
-        by_prompt: _ClipByPrompt | None = None
-        # Set when a candidate finishes: the listing does not name a clip still generating
-        # (measured 2026-11-05, answered in 3 s without it, twice).
-        candidate_seen: asyncio.Future[None] = loop.create_future()
-
-        ids = (expect_media_id, expect_end_media_id, *expect_reference_ids, *adopt_ids)
-        rpc_log = _RpcLog(ids, adopt_prompt or expect_prompt)
-
-        def on_request(request: Any) -> None:
-            url = str(getattr(request, "url", ""))
-            if "batchexecute" not in url:
-                return
-            # The URL `rpcids` param is the normal carrier and is tried first. The
-            # body fallback exists because the interpolation submit has been reported
-            # without that param; on the account measured 2026-09-17 it DID carry it
-            # (`nprQif` in the URL, key `omni_flash_i2v_8s_first_last`), so treat the
-            # body as a second carrier rather than the rule — cohorts differ here.
-            body = request_body(request)
-            # Every rpc of a batch, as the route guard reads it: a submit can ride second
-            # (#1990). Recorded here too, so a timeout shows what went out (#639).
-            rpcids = _sent_rpcids(url, body)
-            rpc_log.seen.update(rpcids)
-            if not rpcids:
-                return
-            if request_check is not None:
-                verdict = request_check(rpcids[0], body)
-                if verdict is not None:
-                    # The guard below judges first and aborts; ending the wait here would
-                    # unroute it before it runs (#1320). Kept as the backstop for a request
-                    # no guard saw, raised once the run settles.
-                    verdicts.record(request, verdict)
-                    return
-            rpc_log.note_unwatched(body, submit_rpcs)
-            rpcid = next((r for r in rpcids if r in submit_rpcs), None)
-            if rpcid is not None:
-                submit_requests.append((request, rpcid))
-                # The prompt comes first in the body, and a prompt can read like a key.
-                if key := MODEL_KEY.search(body_without_prompt(body, adopt_prompt)):
-                    submit_key["key"] = key.group(0)
-                try:
-                    problem = _submit_body_problem(
-                        rpcid,
-                        body,
-                        expect_media_id=expect_media_id,
-                        expect_end_media_id=expect_end_media_id,
-                        expect_reference_ids=expect_reference_ids,
-                        prompt=expect_prompt,
-                    )
-                except Exception:  # noqa: BLE001 - a listener must not raise; the route
-                    return  # guard runs the same check and aborts the submit on failure
-                # Recorded, not raised: this event fires before the route guard, which
-                # aborts the same request unsent and names it so. A problem only the
-                # observer saw means the route missed it and Flow got the request.
-                if problem is not None:
-                    err = WireFormatError(detail=problem, route=f"batchexecute:{rpcid}")
-                    verdicts.record(request, err)
-                return
-            # An unwatched rpcid is RECORDED (`rpc_log`, above) but never
-            # adopted as our submit. Adopting by body content was tried and removed:
-            # the predicate available here (`_i2v_body_problem`) requires `_i2v_` in
-            # the key, which `veo_3_1_interpolation_lite` does not contain — so it
-            # could never fire for the veo start+end case it was written for — while
-            # for the omni `*_i2v_*_first_last` key it matched broadly enough that any
-            # future rpc echoing composer state would be adopted, and a parse failure
-            # on an adopted id calls `submitted.set_exception` (fatal) rather than
-            # `continue`. That trades a named timeout for a hard failure on an
-            # already-billed run. Both submit rpcids we have measured — `eb1hJf`
-            # (start only) and `nprQif` (start+end, 2026-09-17) — are in SUBMIT_RPCS,
-            # so nothing needs adopting; a third one should be measured and added by
-            # name, not guessed at from a body.
-
-        # ``terminal``: failed, or done WITH the signed URL. ``done_no_url``: the
-        # first status-3 record that has no URL yet (a poll beats the result RPC).
-        terminal: asyncio.Future[GenerationRecord] = loop.create_future()
-        done_no_url: asyncio.Future[GenerationRecord] = loop.create_future()
-        workflow: dict[str, str] = {}
-        status_watch = _StatusWatch(terminal, done_no_url, workflow)
-        # The submit rpc whose reply body was lost, while a status poll may still name it.
-        lost: dict[str, str] = {}
-
-        _settle = status_watch.settle
-
-        def _adopt(rid: str, payload: Any) -> None:
-            carrying = generation_records_carrying(rid, payload, adopt_ids)
-            matches = {r.workflow_id: r for r in carrying}
-            if len(matches) > 1:
-                ids = ", ".join(sorted(r.media_id for r in matches.values()))
-                log.warning("migrated.video_recovery_ambiguous", rpc=rid, media_ids=ids)
-                submitted.set_exception(
-                    _outcome_unknown(
-                        f"migrated host: the {lost['rpc']} submit reply body was lost and "
-                        f"{len(matches)} clips carry this run's upload ({ids})"
-                    )
-                )
-            elif matches:
-                (rec,) = matches.values()
-                _accept(rid, rec)
-
-        def _accept(rid: str, rec: GenerationRecord) -> None:
-            workflow["id"] = rec.workflow_id
-            log.info(
-                "migrated.video_adopted_from_listing"
-                if rid == LISTING_RPC
-                else "migrated.video_adopted_from_status",
-                rpc=rid,
-                workflow_id=rec.workflow_id,
-                media_id=rec.media_id,
-                status=rec.status,
-            )
-            submitted.set_result(rec)
-            if rid == LISTING_RPC and (rec.is_done or rec.is_failed):
-                status_watch.settle_from_listing(rec)  # no signed URL follows a listing
-            else:
-                _settle(rec)
-
-        def _note_poll(rid: str, payload: Any) -> None:
-            assert by_prompt is not None  # noqa: S101 - set in the same branch as `lost`
-            refusal = by_prompt.note_poll(rid, payload)
-            if refusal is not None:
-                submitted.set_exception(refusal)
-            elif not candidate_seen.done() and any(
-                not rec.is_running for rec in by_prompt.candidates.values()
-            ):
-                candidate_seen.set_result(None)
-
-        def _decide_by_prompt(listing: Any | None) -> None:
-            assert by_prompt is not None  # noqa: S101 - set in the same branch as `lost`
-            try:
-                _accept(LISTING_RPC, by_prompt.decide(listing))
-            except TransportTimeoutError as refusal:
-                submitted.set_exception(refusal)
-
-        async def on_response(response: Any) -> None:
-            url = str(getattr(response, "url", ""))
-            if "batchexecute" not in url:
-                return
-            rpcids = url_rpcids(url)
-            rpc_log.seen.update(rpcids)
-            # No URL id falls through on purpose: the interpolation reply is a
-            # bare `batchexecute` with no `rpcids` param, and `parse_frames` recovers
-            # its id from the frame itself (measured 2026-09-17).
-            if rpcids and {*submit_rpcs, *STATUS_RPCS}.isdisjoint(rpcids):
-                return
-            try:
-                text = await response.text()
-            except Exception:  # noqa: BLE001 - an aborted/streamed body is not our frame
-                # #1009/#1010: Chrome can drop a reply body. On the submit reply that
-                # loses the workflow id, so no status reply can settle the run either.
-                # nprQif answers on a bare URL: tie it to the submit by its request.
-                sent = getattr(response, "request", None)
-                sub = next(
-                    (r for r in rpcids if r in submit_rpcs),
-                    next((r for q, r in submit_requests if q is sent), None),
-                )
-                status_watch.note_unreadable(next((r for r in rpcids if r in STATUS_RPCS), None))
-                if sub is None or submitted.done():
-                    return
-                if adopt_prompt is not None and project_id and "key" in submit_key:
-                    nonlocal by_prompt
-                    by_prompt = _ClipByPrompt(
-                        project_id, adopt_prompt, submit_key["key"], clicked_at
-                    )
-                if adopt_ids or by_prompt is not None:
-                    lost["rpc"] = sub
-                    log.warning(
-                        "migrated.video_submit_reply_lost",
-                        rpc=sub,
-                        note="submit reply lost; following the clip in the project, no re-submit",
-                    )
-                else:
-                    submitted.set_exception(
-                        _outcome_unknown(
-                            f"migrated host: the {sub} submit reply arrived but its "
-                            "body was unreadable"
-                        )
-                    )
-                return
-            refusal = _submit_refusal(text, submit_rpcs)
-            # An envelope arriving after an accepted submit is ignored: that run's outcome
-            # is already decided, and it now belongs to the terminal wait.
-            if refusal is not None and not submitted.done():
-                submitted.set_exception(refusal)
-                return
-            for rid, payload in parse_frames(text):
-                # Record the id the FRAME names, not just the URL's. The interpolation
-                # reply arrives on a bare `batchexecute` with no `rpcids` param, so a
-                # URL-only diagnostic reports "rpcs seen: none" for the very reply shape
-                # whose absence it is trying to explain (#639).
-                rpc_log.seen.add(rid)
-                if rid in submit_rpcs and not submitted.done():
-                    try:
-                        rec = generation_record(rid, payload)
-                    except WireFormatError as exc:
-                        submitted.set_exception(exc)
-                        return
-                    workflow["id"] = rec.workflow_id
-                    log.info(
-                        "migrated.submit_observed",
-                        rpc=rid,
-                        workflow_id=rec.workflow_id,
-                        media_id=rec.media_id,
-                        status=rec.status,
-                    )
-                    submitted.set_result(rec)
-                    _settle(rec)
-                elif rid in STATUS_RPCS and lost and not workflow and not submitted.done():
-                    if by_prompt is not None:
-                        _note_poll(rid, payload)
-                    else:
-                        _adopt(rid, payload)
-                elif rid in STATUS_RPCS and workflow:
-                    status_watch.note_frame(rid, payload)
-
-        page.on("response", on_response)
-
-        async def guard(route: Any, request: Any) -> None:
-            """Abort a wrong submit BEFORE it leaves the browser (#1178): the observer
-            above only sees a request already on its way to Flow, which bills it."""
-            url = str(getattr(request, "url", ""))
-            # The URL alone first: a body that cannot be read still names its submit.
-            submits = _submits_in(url, "", submit_rpcs)
-            rpcid: str | None = submits[0] if submits else None
-
-            def refused_here() -> None:
-                verdicts.judged(request, aborted=True)
-                if submits:
-                    submit_refused.set()
-
-            try:
-                body = request_body(request)
-                submits = _submits_in(url, body, submit_rpcs)
-                if await _aborted_by_check(
-                    route,
-                    request_check,
-                    url_rpcid(url) or body_rpcid(body),
-                    body,
-                    route_error,
-                    on_aborted=refused_here,
-                ):
-                    return
-                problem, rpcid = _first_problem(
-                    submits,
-                    lambda sub: _submit_body_problem(
-                        sub,
-                        body,
-                        expect_media_id=expect_media_id,
-                        expect_end_media_id=expect_end_media_id,
-                        expect_reference_ids=expect_reference_ids,
-                        prompt=expect_prompt,
-                    ),
-                    default=rpcid,
-                )
-            except Exception as exc:  # noqa: BLE001 - an unsettled route hangs the page
-                problem = (
-                    f"migrated host: the {rpcid} submit could not be checked ({type(exc).__name__})"
-                    if submits
-                    else None
-                )
-            # Judged before the await, so a run settling meanwhile reads the right verdict.
-            if problem is None:
-                verdicts.judged(request, aborted=False)
-                if submits:
-                    submit_left.set()
-                # fallback, not continue_: an outer guard (extend) must still see it.
-                await route.fallback()
-                return
-            refused_here()
-            await _abort_refused(route, route_error, _aborted_before_send(problem, str(rpcid)))
-            log.warning("migrated.submit_refused_before_send", rpc=rpcid)
-
-        # Both are ALWAYS armed, t2v included: a stale End chip makes the app submit
-        # `nprQif` on a run that asked for no end frame. The route guard is where refusing
-        # is free (the request never leaves); the observer is the backstop for a request
-        # the route never saw, whose verdict lands once the run settles or times out.
-        # Gating on `expect_media_id` once left `_r2v_body_problem` unreached live.
-        page.on("request", on_request)
-        try:
-            await page.route(BATCHEXECUTE_GLOB, guard)
-            submit = (
-                page.locator(submit_selector).first
-                if submit_selector
-                else page.locator("button").filter(has=_ligature(page, "arrow_forward")).first
-            )
-            await self._await_submit_enabled(
-                page,
-                submit,
-                missing=(
-                    "migrated host: the submit button "
-                    f"({submit_selector or 'arrow_forward'}) is missing "
-                    "after the prompt was typed (host=migrated)"
-                ),
-                disabled=(
-                    "migrated host: the submit button "
-                    f"({submit_selector or 'arrow_forward'}) stayed disabled for "
-                    f"{SUBMIT_ENABLE_BUDGET_S:.0f}s after the prompt was typed (host=migrated)"
-                ),
-            )
-            deadline = time.monotonic() + poll_timeout_s
-            clicked_at = time.time()
-            # The credit-spending click: a bare timeout here leaves "did it submit?"
-            # unanswerable, which is the worst place in this driver to lose attribution.
-            # #1761: from here on, Flow may have accepted the submit.
-            with _closed_after_click(page, before_click) as closed:
-                await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
-                log.info("migrated.submit_clicked")
-                budget = min(SUBMIT_REPLY_BUDGET_S, poll_timeout_s)
-                await _wait_for_outcome(
-                    {submitted, candidate_seen, closed},
-                    route_error,
-                    submit_left,
-                    budget,
-                    submit_refused,
-                )
-                if by_prompt is not None and by_prompt.candidates and not submitted.done():
-                    await _wait_for_outcome(
-                        {submitted, candidate_seen, closed},
-                        route_error,
-                        submit_left,
-                        deadline - time.monotonic(),
-                        submit_refused,
-                    )
-                refused = _refused(route_error, submit_left)
-                if lost and not submitted.done() and not refused and project_id:
-                    # No poll named it (their bodies can be lost too): the project listing,
-                    # read in a tab opened only now, after the upload's file chooser is done.
-                    listing = await self._read_listing(
-                        page,
-                        project_id,
-                        budget_s=max(0.0, min(LISTING_READ_BUDGET_S, deadline - time.monotonic())),
-                    )
-                    if by_prompt is not None and not submitted.done():
-                        _decide_by_prompt(listing)
-                    elif listing is not None and not submitted.done():
-                        _adopt(LISTING_RPC, listing)
-                if lost and not submitted.done() and not refused:
-                    # The clip is being made; a status poll may still name it before the deadline.
-                    await _wait_for_outcome(
-                        {submitted, closed},
-                        route_error,
-                        submit_left,
-                        deadline - time.monotonic(),
-                        submit_refused,
-                    )
-                # The request is inspected before its reply lands, so a wrong body is
-                # named as such and not as whatever the reply then says (#1320).
-                await _raise_if_ended(route_error, verdicts, submit_left, closed, (submitted,))
-                if not submitted.done() and lost:
-                    where = (
-                        MIGRATED_PROJECT_URL.format(project_id=project_id) if project_id else "Flow"
-                    )
-                    raise _outcome_unknown(
-                        f"migrated host: the {lost['rpc']} submit reply arrived but its body was "
-                        f"unreadable, and no status reply named a clip carrying this run's upload "
-                        f"within {poll_timeout_s:.0f}s; it may still finish in {where}"
-                    )
-                if not submitted.done():
-                    raise _outcome_unknown(
-                        f"migrated host: no {'/'.join(submit_rpcs)} reply within "
-                        f"{budget:.0f}s of clicking submit (rpcs seen: {rpc_log.describe()})"
-                    )
-            try:
-                final = await _finish_submitted(
-                    self,
-                    page,
-                    first=submitted.result(),
-                    project_id=project_id,
-                    on_started=on_started,
-                    status_watch=status_watch,
-                    deadline=deadline,
-                )
-            except Exception as exc:
-                # A stray submit that left during the wait outranks how the wait ended;
-                # either error names the run's own clip, which Flow may still finish and
-                # bill (#1529).
-                accepted = [submitted.result().media_id]
-                await _raise_if_refused(
-                    route_error,
-                    verdicts,
-                    submit_left,
-                    accepted=accepted,
-                    recover_hint=CLIP_RECOVER_HINT,
-                )
-                if isinstance(exc, GFlowError):
-                    _note_finished(exc, accepted, CLIP_RECOVER_HINT)
-                raise
-            # Listeners stay armed through the terminal wait; raise any unguarded verdict
-            # recorded there so a late bad submit is not silently dropped (#1518), naming
-            # the clip that finished so it can still be downloaded.
-            await _raise_if_refused(
-                route_error,
-                verdicts,
-                submit_left,
-                accepted=[final.media_id] if final.is_done else [],
-                recover_hint=CLIP_RECOVER_HINT,
-            )
-            log.info(
-                "migrated.result",
-                status=final.status,
-                done=final.is_done,
-                url_host=urlsplit(final.video_url).hostname if final.video_url else None,
-                bytes=final.size_bytes,
-            )
-            return final
-        finally:
-            # A submit reply that failed to parse sets an exception on `submitted`;
-            # when the body assertion raised first, nobody read it, and asyncio would
-            # log "Future exception was never retrieved" at GC. Consume it.
-            if submitted.done() and not submitted.cancelled():
-                submitted.exception()
-            page.remove_listener("response", on_response)
-            page.remove_listener("request", on_request)
-            try:
-                await page.unroute(BATCHEXECUTE_GLOB, guard)
-            except Exception as exc:  # noqa: BLE001 - must not mask the real outcome
-                log.debug("migrated.submit_unroute_failed", error=type(exc).__name__)
+    async def submit_and_observe_many(  # noqa: PLR0913
+        self,
+        page: Page,
+        *,
+        expected_count: int,
+        poll_timeout_s: float,
+        on_started: VideoStartedCallback | None,
+        project_id: str | None,
+        submit_rpcs: tuple[str, ...] = SUBMIT_RPCS,
+        submit_selector: str | None = None,
+        request_check: Callable[[str, str], GFlowError | None] | None = None,
+        entry_counter: Callable[[Sequence[str], str], int] | None = None,
+        adopt_ids: tuple[str, ...] = (),
+        before_click: Callable[[], None] | None = None,
+    ) -> list[GenerationRecord]:
+        """Submit once and observe 1..``expected_count`` concurrent generation records."""
+        return await self._observe_video_submits(
+            page=page,
+            poll_timeout_s=poll_timeout_s,
+            on_started=on_started,
+            project_id=project_id,
+            submit_rpcs=submit_rpcs,
+            submit_selector=submit_selector,
+            request_check=request_check,
+            adopt_ids=adopt_ids,
+            before_click=before_click,
+            expected_count=expected_count,
+            entry_counter=entry_counter,
+            multi=True,
+            enable_budget_s=SUBMIT_ENABLE_BUDGET_S,
+            reply_budget_s=SUBMIT_REPLY_BUDGET_S,
+            body_problem_fn=_submit_body_problem,
+        )
 
     async def _read_listing(self, page: Page, project_id: str, *, budget_s: float) -> Any | None:
         """The project's ``Zzl0ze`` payload; see :func:`read_project_listing`."""
@@ -1724,7 +1233,7 @@ class _ListingRecovery:
             self.status_watch.settle_from_listing(rec)
 
 
-async def _finish_submitted(
+async def _finish_submitted(  # pyright: ignore[reportUnusedFunction]
     composer: SubmitObserveMixin,
     page: Page,
     *,
@@ -1766,6 +1275,33 @@ async def _finish_submitted(
     )
 
 
+_LISTING_TAB_CLOSE_BUDGET_S = 5.0
+
+
+async def _open_listing_tab(
+    page: Page, project_id: str, *, end: float, on_response: Callable[[Any], Awaitable[None]]
+) -> Page | None:
+    remaining = end - time.monotonic()
+    if remaining <= 0:
+        return None
+    tab = await asyncio.wait_for(page.context.new_page(), timeout=remaining)
+    try:
+        tab.on("response", on_response)
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return tab
+        await tab.goto(
+            MIGRATED_PROJECT_URL.format(project_id=project_id),
+            wait_until="domcontentloaded",
+            timeout=remaining * 1000,
+        )
+        return tab
+    except BaseException:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(tab.close(), timeout=_LISTING_TAB_CLOSE_BUDGET_S)
+        raise
+
+
 async def read_project_listing(page: Page, project_id: str, *, budget_s: float) -> Any | None:
     """The project's ``Zzl0ze`` payload, read in a second tab; ``None`` if none came.
 
@@ -1794,13 +1330,9 @@ async def read_project_listing(page: Page, project_id: str, *, budget_s: float) 
     end = time.monotonic() + budget_s
     tab: Page | None = None
     try:
-        tab = await page.context.new_page()
-        tab.on("response", on_response)
-        await tab.goto(
-            MIGRATED_PROJECT_URL.format(project_id=project_id),
-            wait_until="domcontentloaded",
-            timeout=budget_s * 1000,
-        )
+        tab = await _open_listing_tab(page, project_id, end=end, on_response=on_response)
+        if tab is None:
+            return None
         return await asyncio.wait_for(got, max(0.0, end - time.monotonic()))
     # Engine TimeoutErrors are not the builtin one. Any failure here leaves the
     # caller's exit 9, which names the project; this runs after Flow has billed.
@@ -1811,5 +1343,5 @@ async def read_project_listing(page: Page, project_id: str, *, budget_s: float) 
         return None
     finally:
         if tab is not None:
-            with contextlib.suppress(*engine_errors):
-                await tab.close()
+            with contextlib.suppress(TimeoutError, *engine_errors):
+                await asyncio.wait_for(tab.close(), timeout=_LISTING_TAB_CLOSE_BUDGET_S)

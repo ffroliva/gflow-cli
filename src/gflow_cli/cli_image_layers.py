@@ -20,6 +20,7 @@ from gflow_cli._cli_helpers import (
     default_project,
     output_format_option,
     print_result_warnings,
+    refuse_image_prompts,
     reported_on_failure,
     run_with_handlers,
     safe_path_text,
@@ -151,7 +152,7 @@ def layers(  # noqa: PLR0913
         "  gflow image svg 'Separate iris and lashes' --image ./eye.png --embed --json\n"
     ),
 )
-@click.argument("prompt")
+@click.argument("prompt", callback=refuse_image_prompts)
 @click.option(
     "--aspect",
     type=click.Choice(_ASPECT_CHOICES),

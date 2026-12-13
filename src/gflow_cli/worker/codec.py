@@ -52,10 +52,12 @@ from gflow_cli.api.video import Tier as VideoTier
 from gflow_cli.api.video_extend import MigratedExtendRequest
 from gflow_cli.config import UiMode
 from gflow_cli.data.redaction import redact_error_detail
-from gflow_cli.errors import QueueSchemaError
+from gflow_cli.errors import QueueSchemaError, outcome_members
 from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from gflow_cli.worker.queue import QueueTask
 
 __all__ = [
@@ -70,6 +72,7 @@ __all__ = [
     "build_video_request",
     "decode_payload",
     "encode_payload",
+    "partition_output_files",
     "task_partial",
     "task_warnings",
 ]
@@ -95,6 +98,9 @@ _KNOWN_SCHEMA_VERSIONS = (0, CURRENT_SCHEMA_VERSION)
 # RFC 9457 `route` stamped on every QueueSchemaError raised from this codec.
 _CODEC_ROUTE = "worker.queue.codec"
 _BAD_MAX_CREDITS = "max_credits must be a non-negative integer"
+
+_JsonObject = dict[str, object]
+_JsonList = list[object]
 
 
 @dataclass(frozen=True)
@@ -353,8 +359,128 @@ def task_warnings(task: QueueTask) -> dict[str, Any]:
     return {"warnings": warnings} if warnings else {}
 
 
+def partition_output_files(
+    output_assets: Sequence[Any], checkpoint: Any, *, requested: int = 1
+) -> tuple[list[str], list[str]]:
+    """Split local asset paths into delivered ``files`` and ``fallback_files`` from checkpoint."""
+    cp = cast(_JsonObject, checkpoint) if isinstance(checkpoint, dict) else {}
+    if requested > 1 and cp.get("phase") != "completed":
+        unverified = list(
+            dict.fromkeys(
+                str(lf.path)
+                for out in output_assets
+                for lf in out.local_files
+                if lf.path is not None
+            )
+        )
+        return [], unverified
+    raw_missing: object = cp.get("missing_media_ids", []) if cp else []
+    missing_ids = (
+        {str(m) for m in cast(_JsonList, raw_missing)}
+        if isinstance(raw_missing, list)
+        else set[str]()
+    )
+    delivered = list(
+        dict.fromkeys(
+            str(lf.path)
+            for out in output_assets
+            if out.flow_media_id not in missing_ids
+            for lf in out.local_files
+            if lf.path is not None
+        )
+    )
+    delivered_set = set(delivered)
+    fallback = list(
+        dict.fromkeys(
+            str(lf.path)
+            for out in output_assets
+            if out.flow_media_id in missing_ids
+            for lf in out.local_files
+            if lf.path is not None and str(lf.path) not in delivered_set
+        )
+    )
+    return delivered, fallback
+
+
+def _str_id_list(raw: object) -> list[str]:
+    return [str(m) for m in cast(_JsonList, raw)] if isinstance(raw, list) else []
+
+
+def _unverified_edit_partial(requested: int, cp: dict[str, object] | None) -> dict[str, Any]:
+    if requested <= 1:
+        return {}
+    started_ids = _str_id_list(cp.get("media_ids")) if cp is not None else []
+    return {
+        "partial": True,
+        "requested": requested,
+        "returned": 0,
+        "missing_media_ids": started_ids,
+        **outcome_members("maybe", "reconcile"),
+    }
+
+
+def _edit_variant_fields(
+    variant_results: list[dict[str, Any]], requested: int, returned: int
+) -> dict[str, Any]:
+    if not variant_results:
+        return {}
+    pending_count = sum(1 for item in variant_results if item.get("outcome") == "unknown")
+    failed_count = sum(1 for item in variant_results if item.get("outcome") == "failed")
+    fields: dict[str, Any] = {
+        "requested": requested,
+        "returned": returned,
+        "failed_count": failed_count,
+        "results": variant_results,
+    }
+    if pending_count:
+        fields["pending_count"] = pending_count
+    return fields
+
+
+def _video_edit_task_partial(task: QueueTask) -> dict[str, Any]:
+    """Partial/per-variant members for a completed ``video edit`` task."""
+    checkpoint: object = task.checkpoint
+    raw_req: object = task.payload.get("count", 1)
+    requested = raw_req if type(raw_req) is int else 1
+    cp = cast(_JsonObject, checkpoint) if isinstance(checkpoint, dict) else None
+    if cp is None or (requested > 1 and cp.get("phase") != "completed"):
+        return _unverified_edit_partial(requested, cp)
+    raw_variants = cp.get("variant_results")
+    variant_results = (
+        [
+            dict(cast("dict[str, Any]", item))
+            for item in cast(_JsonList, raw_variants)
+            if isinstance(item, dict)
+        ]
+        if isinstance(raw_variants, list)
+        else []
+    )
+    media_ids = _str_id_list(cp.get("media_ids"))
+    missing_ids = _str_id_list(cp.get("missing_media_ids", []))
+    if media_ids:
+        returned = max(0, len(media_ids) - len(missing_ids))
+    elif variant_results:
+        returned = sum(1 for item in variant_results if item.get("succeeded") is True)
+    else:
+        return {}
+    if not variant_results and not missing_ids and returned >= requested:
+        return {}
+    fields = _edit_variant_fields(variant_results, requested, returned)
+    if missing_ids or returned < requested:
+        fields.update(
+            {
+                "partial": True,
+                "requested": requested,
+                "returned": returned,
+                "missing_media_ids": missing_ids,
+                **outcome_members("yes", "reconcile"),
+            }
+        )
+    return fields
+
+
 def task_partial(task: QueueTask) -> dict[str, Any]:
-    """#1477: the partial-result members of a completed image task, else ``{}``.
+    """#1477: the partial-result members of a completed multi-output task, else ``{}``.
 
     Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
     ``tasks/get`` say the same thing. A movie task's members are its run's result (#1459).
@@ -365,17 +491,19 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
         return {"status": "completed"} | movie_task_reply(
             task.payload, finished=True, task_id=task.task_id
         )
+    if task.task_type in _VIDEO_EDIT_TASK_TYPES:
+        return _video_edit_task_partial(task)
     checkpoint: object = task.checkpoint
     requested: object = task.payload.get("count", 1)
     # isinstance: a hand-edited row; the reply must still go out
     if not isinstance(checkpoint, dict) or type(requested) is not int:
         return {}
-    cp = cast("dict[str, object]", checkpoint)
+    cp = cast(_JsonObject, checkpoint)
     missing, media_ids = cp.get("missing_media_ids"), cp.get("media_ids")
     if not isinstance(missing, list) or not isinstance(media_ids, list):
         return {}
-    missing_ids = [str(m) for m in cast("list[object]", missing)]
-    returned = len(cast("list[object]", media_ids)) - len(missing_ids)
+    missing_ids = [str(m) for m in cast(_JsonList, missing)]
+    returned = len(cast(_JsonList, media_ids)) - len(missing_ids)
     return partial_result_fields(requested, returned, missing_ids)
 
 
@@ -392,23 +520,23 @@ def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:
     # isinstance: a hand-edited row; the reply must still go out
     if not isinstance(checkpoint, dict) or type(requested) is not int:
         return []
-    media_ids: object = cast("dict[str, object]", checkpoint).get("media_ids")
+    media_ids: object = cast(_JsonObject, checkpoint).get("media_ids")
     if not isinstance(media_ids, list) or not media_ids:
         return []
-    return images_missing_warning(requested, len(cast("list[object]", media_ids)))
+    return images_missing_warning(requested, len(cast(_JsonList, media_ids)))
 
 
 def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
     """Warnings the worker wrote into the completion checkpoint."""
     checkpoint: object = task.checkpoint
     found = (
-        cast("dict[str, object]", checkpoint).get("result_warnings")
+        cast(_JsonObject, checkpoint).get("result_warnings")
         if isinstance(checkpoint, dict)
         else None
     )
     if not isinstance(found, list):  # absent, or a hand-edited row; the reply must still go out
         return []
-    return [cast("dict[str, Any]", w) for w in cast("list[object]", found) if isinstance(w, dict)]
+    return [cast("dict[str, Any]", w) for w in cast(_JsonList, found) if isinstance(w, dict)]
 
 
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
@@ -610,6 +738,7 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
     raw_max_credits = _optional_int(payload, "max_credits")
     if raw_max_credits is not None and raw_max_credits < 0:
         raise ValueError(_BAD_MAX_CREDITS)
+    raw_count = _optional_int(payload, "count")
     raw_refs = payload.get("reference_images", [])
     if not isinstance(raw_refs, list) or not all(
         isinstance(p, str) for p in cast("list[Any]", raw_refs)
@@ -624,5 +753,6 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
         model=VideoModel.from_cli(model_val) or EDIT_DEFAULT_MODEL,
         aspect=VideoAspect.from_cli(aspect_val) if aspect_val else None,
         resolution=_optional_str(payload, "resolution"),
+        count=raw_count if raw_count is not None else 1,
         max_credits=raw_max_credits,
     )

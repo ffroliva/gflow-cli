@@ -514,6 +514,13 @@ exits with that error's code, as before. A clip stored in cloud storage (`GFLOW_
 without a check. See [MOVIE.md](MOVIE.md)
 ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 
+`video edit` with `--count` above 1 also exits **80** when at least one edited clip was
+saved and other variants failed, timed out before reaching a terminal status, or failed
+relocation ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)); `--json` carries the
+same `partial`, `requested`, `returned`, and `missing_media_ids` fields with `charged: "yes"`,
+`next_action: "reconcile"`, and `retryable: false`, plus per-variant `results[]`
+(`outcome: "unknown"` when a timed-out variant is still rendering).
+
 ## Exit codes: the stable core (opt-in in this release)
 
 In this release, gflow introduces a stable exit-code core. The default remains today's
