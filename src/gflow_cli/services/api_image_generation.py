@@ -301,7 +301,10 @@ async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
         path = adjust_key_extension(_flow_session.write_target(settings, path), result.data)
         if extension_from_magic(result.data[:12]) is None and result.mime_type.startswith("image/"):
             # Unknown bytes: name the file by the type the provider declared.
-            path = path.with_suffix(mimetypes.guess_extension(result.mime_type) or path.suffix)
+            declared = path.with_suffix(mimetypes.guess_extension(result.mime_type) or path.suffix)
+            # The preflight could not know this name; keep the requested one when it is taken.
+            if settings.storage_uri or not _blocked(declared):
+                path = declared
         await write_asset_async(path, result.data, charged="yes", next_action="reconcile")
     except Exception as exc:  # noqa: BLE001 - every fault here comes after a billed image
         said = exc.detail if isinstance(exc, ConfigurationError) else type(exc).__name__
@@ -326,6 +329,13 @@ async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
 _HEADS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF89a", b"RIFF\x00\x00\x00\x00WEBP")
 
 
+def _blocked(path: Path) -> bool:
+    """A symlink could carry the image elsewhere; a directory or a pipe cannot take it."""
+    return path.is_symlink() or (
+        path.exists() and not (path.is_file() and os.access(path, os.W_OK))
+    )
+
+
 def _probe_writable(settings: Settings, target: Path) -> None:
     """Fail before any call when the output location cannot take a file."""
     if settings.storage_uri:
@@ -337,11 +347,8 @@ def _probe_writable(settings: Settings, target: Path) -> None:
     directory = target.parent
     try:
         # The saved name takes the extension of the bytes that come back.
-        # A symlink could carry the image out of this directory; a pipe would block the write.
         for path in sorted({target, *(adjust_key_extension(target, head) for head in _HEADS)}):
-            if path.is_symlink() or (
-                path.exists() and not (path.is_file() and os.access(path, os.W_OK))
-            ):
+            if _blocked(path):
                 raise OSError(errno.EACCES, f"{path.name} is not a writable file")
         directory.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryFile(dir=directory):

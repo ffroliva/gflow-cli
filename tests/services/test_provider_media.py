@@ -1012,3 +1012,38 @@ async def test_gemini_copy_that_cannot_be_read_back_is_uncharged(
             media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=tmp_path / "downloads"
         )
     assert caught.value.charged == "no"
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_never_follows_a_symlink_inside_a_directory_target(
+    catalog: Path, tmp_path: Path
+) -> None:
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services.media_recovery import download_media
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    target = tmp_path / "downloads" / f"{_GEMINI_MEDIA_ID}.jpg"
+    target.mkdir(parents=True)
+    try:
+        (target / image.name).symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    with pytest.raises(GFlowError) as caught:
+        await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=target.parent)
+    assert (caught.value.charged, outside.read_bytes()) == ("no", b"keep")
+
+
+@pytest.mark.asyncio
+async def test_a_stored_gemini_image_that_vanishes_is_uncharged(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services import media_recovery
+
+    _stored_gemini_image(catalog, tmp_path)
+    monkeypatch.setattr(media_recovery, "verified_local_path", lambda _f: tmp_path / "vanished.jpg")
+    with pytest.raises(GFlowError) as caught:
+        await media_recovery.download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=None)
+    assert caught.value.charged == "no"
