@@ -114,7 +114,8 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-typeset .highlight pre, .md-typeset .highlight code { margin: 0; border-radius: 0; }
 .md-typeset > pre > code { border-radius: 8px; }
 .md-typeset :not(pre):not(.md-code__content) > code { background: var(--st-chip) !important;
-  color: var(--st-ink) !important; }
+  color: var(--st-ink) !important; border: 1.5px solid var(--st-ink); border-radius: 4px; padding: .06em .34em;
+  font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .md-code__nav { background: var(--st-code); }
 /* phones: the copy button sits flush with the edge, so a long command cannot show on both sides of it */
 @media screen and (max-width: 44.9375em) { html .md-typeset .md-code__nav { right: 0; padding-right: .5rem; } }
@@ -127,7 +128,7 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
   background: var(--st-card); }
 .md-typeset table:not([class]) th { background: var(--st-green); color: #000; border-bottom: 3px solid #000; }
 .md-typeset table:not([class]) td { border-top: 1px solid var(--st-line); }
-.md-typeset table:not([class]) th code { background: #fff !important; color: #000 !important; }
+.md-typeset table:not([class]) th code { background: #fff !important; color: #000 !important; border-color: #000; }
 
 /* quotes, notes, disclosures: full borders, never a one-sided bar */
 [dir] .md-typeset blockquote { color: var(--st-ink); background: var(--st-chip); border: 2px solid var(--st-line);
