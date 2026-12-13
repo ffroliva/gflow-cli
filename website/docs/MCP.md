@@ -373,8 +373,8 @@ submit reply, or a generation that is not terminal in time, is `retryable: false
 Flow may already have made and billed it. An unreadable reply on a video run that uploaded a
 file (`reference_images`, `initial_frame` or `end_frame`) is followed to its clip instead and completes
 normally ([#1112](https://github.com/ffroliva/gflow-cli/issues/1112)). So is a video edit
-([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)): a local-file edit is followed by the
-file it uploaded, and an edit of an existing clip by the version it edited and its prompt. So is a one-clip
+([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)): a local-file edit is followed by its
+`reference_images` uploads, or by the video it uploaded when there are none, and an edit of an existing clip by the version it edited and its prompt. So is a one-clip
 text-to-video run, found by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)). Text-to-video with `count`
 above 1, a character-only run, or a clip the project listing cannot name exactly once still gets
 the `retryable: false` error. Likewise a failed download of a finished

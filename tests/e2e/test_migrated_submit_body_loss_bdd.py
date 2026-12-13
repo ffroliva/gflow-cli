@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,7 @@ from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import migrated_composer as mc
 from gflow_cli.api.transports.migrated_video_edit import EDIT_SUBMIT_RPC
 
+from .test_video_edit_migrated_e2e import _decoded_edits
 from .test_video_extend_migrated_e2e import _ids
 
 scenarios("../features/migrated_submit_body_loss.feature")
@@ -67,14 +69,18 @@ def world(e2e_profile_dir: Path) -> dict[str, Any]:
 
 
 def _lose_first_body(
-    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, rpcids: tuple[str, ...]
+    world: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    rpcids: tuple[str, ...],
+    matches: Callable[[Response], bool] | None = None,
 ) -> None:
     real_text = Response.text
 
     async def text(self: Response) -> str:
-        if mc.url_rpcid(self.url) in rpcids:
+        target = matches(self) if matches else mc.url_rpcid(self.url) in rpcids
+        if target:
             world["replies"] = world.get("replies", 0) + 1
-        if mc.url_rpcid(self.url) in rpcids and not world["lost"]:
+        if target and not world["lost"]:
             world["lost"] += 1
             raise PlaywrightError(LOST_BODY)
         return await real_text(self)
@@ -310,11 +316,32 @@ def _clip_on_disk(world: dict[str, Any]) -> None:
     assert files and all(p.stat().st_size > 100_000 for p in files), files
 
 
+def _count_edit_requests(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count submit requests, the billed act, on the client the CLI opens itself."""
+    real_enter = FlowApiClient.__aenter__
+
+    def count(req: Any) -> None:
+        if _decoded_edits(req):
+            world["submits"] += 1
+
+    async def counted(self: FlowApiClient) -> FlowApiClient:
+        client = await real_enter(self)
+        assert client._context is not None  # noqa: SLF001
+        client._context.on("request", count)  # noqa: SLF001
+        return client
+
+    monkeypatch.setattr(FlowApiClient, "__aenter__", counted)
+
+
 @given("a video edit submit whose reply body Chrome cannot return")
 def _armed_edit(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO", "") != "1":
         pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to spend credits on the lost edit reply e2e")
-    _lose_first_body(world, monkeypatch, (EDIT_SUBMIT_RPC,))
+    # Matched on the request body: a submit URL does not always carry ``rpcids``.
+    _lose_first_body(
+        world, monkeypatch, (EDIT_SUBMIT_RPC,), lambda r: bool(_decoded_edits(r.request))
+    )
+    _count_edit_requests(world, monkeypatch)
 
 
 @when("the CLI edits an existing clip")
@@ -348,6 +375,7 @@ def _cli_edit(world: dict[str, Any], tmp_path: Path, real_home: Path) -> None:
 
 @then("the edit is saved beside its source")
 def _edit_saved(world: dict[str, Any]) -> None:
+    _assert_one_submit(world)
     files = list(world["out"].glob("*.mp4"))
     assert len(files) == 1, files
     assert files[0].name.startswith(f"{world['media']}_edit-"), files[0].name

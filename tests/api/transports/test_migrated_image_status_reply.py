@@ -8,6 +8,7 @@ pinned in ``test_migrated_composer.py`` and must keep working beside this one.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,12 @@ from gflow_cli.api.transports import _mc_submit_observe
 from gflow_cli.api.transports._mc_common import IMAGE_STATUS_SUBMIT_RPC, SubmitWatch
 from gflow_cli.api.transports._mc_submit_observe import status_reply_images
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
-from gflow_cli.errors import TransportTimeoutError, WafRejectionError, WireFormatError
+from gflow_cli.errors import (
+    ModelQuotaReachedError,
+    TransportTimeoutError,
+    WafRejectionError,
+    WireFormatError,
+)
 from tests.api.transports.test_migrated_composer import (
     LOST_BODY,
     FakePage,
@@ -366,3 +372,95 @@ def test_a_record_without_a_size_does_not_take_an_idless_neighbors_size() -> Non
     images = status_reply_images(_frame("iFxMud", body), _request(count=2))
 
     assert [(i.fife_url, i.dimensions) for i in images] == [(ASB + "1=s0", (0, 0))]
+
+
+def _refusal_reply(rpcid: str, reason: str | None) -> tuple[str, str]:
+    """A null payload with a gRPC status, and Flow's ErrorInfo reason when it gives one."""
+    info = [["type.googleapis.com/google.rpc.ErrorInfo", [reason]]]
+    status = [5] if reason is None else [8, None, info]
+    frame = [["wrb.fr", rpcid, None, None, None, status]]
+    return _batch_url(rpcid), ")]}'\n\n10\n" + json.dumps(frame) + "\n"
+
+
+UNKNOWN = "PUBLIC_ERROR_A_REASON_GFLOW_DOES_NOT_KNOW"
+
+
+@pytest.mark.parametrize(
+    ("rpcids", "charged"),
+    [(("Z9cAtf",), "no"), (("Z9cAtf", "iFxMud"), "maybe")],
+    ids=["on-the-submit", "on-a-status-poll"],
+)
+async def test_a_daily_limit_alone_on_the_status_wire_ends_the_run(
+    short_budget: None, rpcids: tuple[str, ...], charged: str
+) -> None:
+    *accepted, refused = rpcids
+    reason = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED"
+    replies = [_z9_reply(PROJECT) for _ in accepted] + [_refusal_reply(refused, reason)]
+
+    with pytest.raises(ModelQuotaReachedError) as raised:
+        await MigratedComposer().submit_images_and_observe(_page(*replies), _request())
+
+    assert raised.value.charged == charged
+
+
+async def test_an_unknown_reason_on_the_status_submit_ends_the_run_at_once() -> None:
+    page = _page(_refusal_reply("Z9cAtf", UNKNOWN))
+    run = MigratedComposer().submit_images_and_observe(page, _request())
+
+    with pytest.raises(WireFormatError) as raised:
+        await asyncio.wait_for(run, timeout=5)  # the reply budget is minutes
+
+    assert UNKNOWN in raised.value.detail
+    assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [_refusal_reply("Z9cAtf", None), _refusal_reply("iFxMud", UNKNOWN)],
+    ids=["bare-status-on-the-submit", "unknown-reason-on-a-poll"],
+)
+async def test_an_error_that_is_not_the_submits_verdict_leaves_the_run_waiting(
+    reply: tuple[str, str],
+) -> None:
+    """A bare status is not a refusal (#723), and a later poll can still carry the image."""
+    page = _page(reply, _z9_reply(PROJECT), _status("ifx_done"))
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA
+
+
+async def test_an_unknown_reason_beside_a_status_payload_leaves_the_run_waiting() -> None:
+    url, body = _refusal_reply("Z9cAtf", UNKNOWN)
+    accepted = ["wrb.fr", "Z9cAtf", json.dumps(FIXTURE["z9_submitted"]), None, None, None]
+    rows = [*json.loads(body.split("\n")[3]), accepted]
+    page = _page((url, ")]}'\n\n10\n" + json.dumps(rows) + "\n"), _status("ifx_done"))
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA
+
+
+@pytest.mark.parametrize("text", ["Not available.", "UNAVAILABLE"])
+async def test_the_error_names_the_reason_and_not_the_text_flow_sends_before_it(text: str) -> None:
+    url, body = _refusal_reply("Z9cAtf", UNKNOWN)
+    rows = json.loads(body.split("\n")[3])
+    message = ["type.googleapis.com/google.rpc.LocalizedMessage", ["en", text]]
+    rows[0][5][2].insert(0, message)
+    page = _page((url, ")]}'\n\n10\n" + json.dumps(rows) + "\n"))
+
+    with pytest.raises(WireFormatError) as raised:
+        await asyncio.wait_for(
+            MigratedComposer().submit_images_and_observe(page, _request()), timeout=5
+        )
+
+    assert f"image request: {UNKNOWN} (gRPC 8)" in raised.value.detail
+
+
+async def test_an_unknown_reason_after_an_accepted_submit_keeps_the_image() -> None:
+    """A second submit reply is not the run's verdict: a later poll still carries the image."""
+    page = _page(_z9_reply(PROJECT), _refusal_reply("Z9cAtf", UNKNOWN), _status("ifx_done"))
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA
