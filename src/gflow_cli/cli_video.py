@@ -29,6 +29,7 @@ from gflow_cli._cli_helpers import (
     out_file_option,
     output_format_option,
     prompt_not_image,
+    refuse_image_prompts,
     reported_on_failure,
     resolve_max_credits,
     run_with_handlers,
@@ -1255,7 +1256,7 @@ def assemble(
     ),
 )
 @browser_visibility_option()
-@click.argument("prompt")
+@click.argument("prompt", callback=refuse_image_prompts)
 @click.option(
     "--aspect",
     default="9:16",
@@ -1369,8 +1370,7 @@ def _resolve_i2v_args(
     prompt: str | None,
     initial_frame: str | None,
 ) -> tuple[str, str]:
-    """Resolve i2v's (frame, prompt). With --initial-frame and no IMAGE, Click puts the
-    PROMPT in ``image``. The frame is validated by :func:`_classify_frame` (#287)."""
+    """Resolve i2v's (frame, prompt); with --initial-frame alone, ``image`` is the PROMPT."""
     if initial_frame is not None and prompt is None and image is not None:
         return initial_frame, prompt_not_image(image)
 
@@ -1637,7 +1637,7 @@ def i2v(  # NOSONAR
     ),
 )
 @browser_visibility_option()
-@click.argument("prompt")
+@click.argument("prompt", callback=refuse_image_prompts)
 @click.option(
     "--ref",
     "refs",
@@ -2391,7 +2391,7 @@ async def _extend_session(  # noqa: PLR0913
 )
 @browser_visibility_option()
 @click.argument("source")
-@click.argument("prompts", nargs=-1, required=True)
+@click.argument("prompts", nargs=-1, required=True, callback=refuse_image_prompts)
 @click.option(
     "--aspect",
     default=None,

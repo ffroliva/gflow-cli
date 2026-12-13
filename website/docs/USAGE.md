@@ -1391,7 +1391,7 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
-When a positional image and `--initial-frame` name different images (files or media IDs), `--initial-frame` wins and gflow warns on stderr which image it ignored. With `--initial-frame`, a lone positional argument is the PROMPT. An image file or media ID where the PROMPT belongs stops with exit 2 before anything is billed.
+When a positional image and `--initial-frame` name different images (files or media IDs), `--initial-frame` wins and gflow warns on stderr which image it ignored. With `--initial-frame`, a lone positional argument is the PROMPT. An image file or media ID where the PROMPT belongs stops with exit 2 before anything is sent; `video t2v`, `video r2v`, `video extend`, `video edit`, `image t2i`, `image i2i` and `image svg` apply the same rule.
 
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
