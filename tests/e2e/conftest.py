@@ -429,9 +429,12 @@ _ABOUT_SKIP_REASON = (
 #: A skip reason that says a fixture of the run is missing. Account capabilities, opt-ins
 #: and missing local catalog data are not fixtures, and stay skips.
 _MISSING_FIXTURE = re.compile(
-    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|CHARACTER|CAST|STORAGE_URI)"
-    r"|(?i:profile dir(?:ectory)? not found)"
+    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|EXTEND_SOURCE_FILE|CHARACTER|CHARACTER_ID"
+    r"|CAST|STORAGE_URI|MEDIA_ID|SYNC_PROJECT|RPC_IMAGE|SCENE_PROJECT_ID|SCENE_WORKFLOW_ID)\b"
+    r"|(?i:profile(?: dir(?:ectory)?)? not found)"
 )
+#: A skip that asks for another tier's opt-in is not a missing fixture, whatever it names.
+_OPT_IN = re.compile(r"GFLOW_CLI_E2E_RUN_[A-Z_]+=1")
 
 
 @pytest.hookimpl(wrapper=True)
@@ -473,6 +476,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  
         and report.skipped
         and isinstance(report.longrepr, tuple)
         and _MISSING_FIXTURE.search(report.longrepr[2])
+        and not _OPT_IN.search(report.longrepr[2])
     ):
         report.outcome = "failed"
         report.longrepr = f"paid run, missing fixture. {report.longrepr[2]}"

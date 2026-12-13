@@ -35,6 +35,18 @@ def test_profile_directory():
     pytest.skip("profile dir not found: C:/x/profile_y")
 
 
+def test_profile_without_session():
+    pytest.skip("profile not found: C:/x/profile_y. Run `gflow auth login`")
+
+
+def test_opt_in_that_names_a_fixture():
+    pytest.skip("set GFLOW_CLI_E2E_RUN_CHARACTER=1, then GFLOW_CLI_E2E_CHARACTER_PROJECT")
+
+
+def test_other_fixture_variable():
+    pytest.skip("GFLOW_CLI_E2E_MEDIA_ID and GFLOW_CLI_E2E_PROJECT must be set")
+
+
 def test_account_capability():
     pytest.skip("Flow does not offer 1080p video export on this account's plan")
 
@@ -44,22 +56,31 @@ def test_opt_in():
 """
 
 
-@pytest.mark.parametrize(
-    ("run_video", "outcomes"),
-    [
-        ("1", {"errors": 1, "failed": 2, "skipped": 2}),
-        ("0", {"skipped": 5}),
-    ],
-)
+_FIXTURE_SKIPS = {
+    "test_fixture_env_in_setup",
+    "test_fixture_env_in_the_test",
+    "test_profile_directory",
+    "test_profile_without_session",
+    "test_other_fixture_variable",
+}
+_OTHER_SKIPS = {"test_account_capability", "test_opt_in_that_names_a_fixture", "test_opt_in"}
+
+
+@pytest.mark.parametrize(("run_video", "failing"), [("1", _FIXTURE_SKIPS), ("0", set())])
 def test_only_a_paid_run_fails_on_a_missing_fixture(
     pytester: pytest.Pytester,
     monkeypatch: pytest.MonkeyPatch,
     run_video: str,
-    outcomes: dict[str, int],
+    failing: set[str],
 ) -> None:
     monkeypatch.setenv("GFLOW_CLI_E2E_RUN_VIDEO", run_video)
     pytester.syspathinsert(_ROOT)
     pytester.makeconftest("from tests.e2e.conftest import pytest_runtest_makereport")
     pytester.makepyfile(_TESTS)
 
-    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(**outcomes)
+    _, skipped, failed = pytester.inline_run("-p", "no:cacheprovider").listoutcomes()
+
+    assert {report.nodeid.rpartition("::")[2] for report in failed} == failing
+    assert {report.nodeid.rpartition("::")[2] for report in skipped} == (
+        _FIXTURE_SKIPS | _OTHER_SKIPS
+    ) - failing
