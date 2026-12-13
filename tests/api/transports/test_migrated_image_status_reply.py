@@ -8,6 +8,7 @@ pinned in ``test_migrated_composer.py`` and must keep working beside this one.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -402,13 +403,12 @@ async def test_a_daily_limit_alone_on_the_status_wire_ends_the_run(
     assert raised.value.charged == charged
 
 
-async def test_an_unknown_reason_on_the_status_submit_ends_the_run_at_once(
-    short_budget: None,
-) -> None:
+async def test_an_unknown_reason_on_the_status_submit_ends_the_run_at_once() -> None:
     page = _page(_refusal_reply("Z9cAtf", UNKNOWN))
+    run = MigratedComposer().submit_images_and_observe(page, _request())
 
     with pytest.raises(WireFormatError) as raised:
-        await MigratedComposer().submit_images_and_observe(page, _request())
+        await asyncio.wait_for(run, timeout=5)  # the reply budget is minutes
 
     assert UNKNOWN in raised.value.detail
     assert (raised.value.charged, raised.value.resolved_next_action()) == ("maybe", "reconcile")
@@ -439,3 +439,18 @@ async def test_an_unknown_reason_beside_a_status_payload_leaves_the_run_waiting(
     images = await MigratedComposer().submit_images_and_observe(page, _request())
 
     assert images[0].media_name == MEDIA
+
+
+async def test_the_error_names_the_reason_and_not_the_text_flow_sends_before_it() -> None:
+    url, body = _refusal_reply("Z9cAtf", UNKNOWN)
+    rows = json.loads(body.split("\n")[3])
+    message = ["type.googleapis.com/google.rpc.LocalizedMessage", ["en", "Not available."]]
+    rows[0][5][2].insert(0, message)
+    page = _page((url, ")]}'\n\n10\n" + json.dumps(rows) + "\n"))
+
+    with pytest.raises(WireFormatError) as raised:
+        await asyncio.wait_for(
+            MigratedComposer().submit_images_and_observe(page, _request()), timeout=5
+        )
+
+    assert f"image request: {UNKNOWN} (gRPC 8)" in raised.value.detail
