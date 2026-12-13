@@ -337,7 +337,12 @@ def _body(response: httpx.Response) -> dict[str, Any]:
 
 
 def _image(body: dict[str, Any]) -> tuple[bytes, str] | None:
-    """The first image of the model's output; a ``user_input`` step holds the references."""
+    """The first image of the model's output; a ``user_input`` step holds the references.
+
+    A block whose bytes are a known image format wins. Otherwise the first non-empty one is
+    returned: the call is billed, so an unrecognised format is saved rather than dropped.
+    """
+    unrecognised: tuple[bytes, str] | None = None
     for step in map(_dict, _list(body.get("steps"))):
         if step.get("type") != "model_output":
             continue
@@ -348,9 +353,13 @@ def _image(body: dict[str, Any]) -> tuple[bytes, str] | None:
                 data = base64.b64decode(_text(block.get("data")), validate=True)
             except ValueError:
                 continue
-            if extension_from_magic(data[:12]):  # not every "image" block holds one
-                return data, _text(block.get("mime_type")) or "image/jpeg"
-    return None
+            if not data:
+                continue
+            found = data, _text(block.get("mime_type")) or "image/jpeg"
+            if extension_from_magic(data[:12]):
+                return found
+            unrecognised = unrecognised or found
+    return unrecognised
 
 
 def _usage(body: dict[str, Any]) -> dict[str, int]:

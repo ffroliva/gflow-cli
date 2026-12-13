@@ -369,15 +369,18 @@ class QueueRepository:
         error: dict[str, Any] | None = None,
         only_from: tuple[str, ...] = (),
         checkpoint: dict[str, Any] | None = None,
+        gemini_error: dict[str, Any] | None = None,
     ) -> None:
         """Set a task's status; with ``only_from``, only while it is still in one of those.
 
         A row a local abort settled (``cancelled`` / ``abandoned``, #1198) keeps its status
         and record: SEP-2663 keeps a cancelled task cancelled even if its execution
         finishes. A worker's ``flow_media_id`` still lands, for reconcile (#1199).
+        ``gemini_error`` replaces ``error`` on a Gemini row, decided inside the write.
         """
         now = _utc_now()
         error_str = json.dumps(error) if error is not None else None
+        gemini_str = json.dumps(gemini_error) if gemini_error is not None else None
         checkpoint_str = json.dumps(checkpoint) if checkpoint is not None else None
         guard = f" AND status IN ({','.join('?' * len(only_from))})" if only_from else ""
         try:
@@ -389,14 +392,26 @@ class QueueRepository:
                                       THEN status ELSE ? END,
                         flow_media_id = COALESCE(?, flow_media_id),
                         error_json = CASE WHEN status IN ('cancelled', 'abandoned')
-                                          THEN error_json ELSE COALESCE(?, error_json) END,
+                                          THEN error_json
+                                          ELSE COALESCE(CASE WHEN profile_name = ? THEN ? END,
+                                                        ?, error_json) END,
                         checkpoint_json = CASE WHEN status IN ('cancelled', 'abandoned')
                                                THEN checkpoint_json
                                                ELSE COALESCE(?, checkpoint_json) END,
                         updated_at = ?
                     WHERE task_id = ?"""  # noqa: S608 - constants and ? placeholders only, values stay bound
                     + guard,
-                    (status, flow_media_id, error_str, checkpoint_str, now, task_id, *only_from),
+                    (
+                        status,
+                        flow_media_id,
+                        GEMINI_PROFILE,
+                        gemini_str,
+                        error_str,
+                        checkpoint_str,
+                        now,
+                        task_id,
+                        *only_from,
+                    ),
                 )
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="queue.update_task_status") from exc
@@ -535,11 +550,11 @@ def mark_interrupted(
     classify through :func:`classify_interrupted`.
     """
     status = classify_interrupted(checkpoint)
-    task = repo.get_task(task_id)
     repo.update_task_status(
         task_id,
         status=status,
-        error=_recovery_error(status, reason, task.profile_name if task else None),
+        error=_recovery_error(status, reason),
+        gemini_error=_recovery_error(status, reason, GEMINI_PROFILE),
         only_from=only_from,
     )
     return status

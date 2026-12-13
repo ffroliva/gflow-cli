@@ -637,3 +637,11 @@ async def test_an_image_block_that_is_not_an_image_is_skipped() -> None:
     body["steps"][1]["content"].append(copy.deepcopy(_OK)["steps"][1]["content"][0])
     result = await _provider(_reply(200, body)).generate(_CALL)
     assert result.data == _IMAGE
+
+
+async def test_an_image_in_an_unrecognised_format_is_still_returned() -> None:
+    """The call is billed: a format gflow cannot name is saved, not thrown away."""
+    other = b"\x00\x00\x00\x1cftypavif and the rest"
+    body = _image_block(data=base64.b64encode(other).decode(), mime_type="image/avif")
+    result = await _provider(_reply(200, body)).generate(_CALL)
+    assert result.data == other
