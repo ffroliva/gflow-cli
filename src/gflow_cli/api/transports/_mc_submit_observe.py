@@ -737,6 +737,7 @@ class SubmitObserveMixin(MentionMixin):
         request_check: Callable[[str, str], GFlowError | None] | None = None,
         adopt_ids: tuple[str, ...] = (),
         adopt_prompt: str | None = None,
+        adopt_edit_of: str | None = None,
         expect_prompt: str | None = None,
         before_click: Callable[[], None] | None = None,
     ) -> GenerationRecord:
@@ -756,6 +757,7 @@ class SubmitObserveMixin(MentionMixin):
             request_check=request_check,
             adopt_ids=adopt_ids,
             adopt_prompt=adopt_prompt,
+            adopt_edit_of=adopt_edit_of,
             expect_prompt=expect_prompt,
             before_click=before_click,
             expected_count=1,
