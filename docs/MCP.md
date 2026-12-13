@@ -733,7 +733,7 @@ know. The mapping (`src/gflow_cli/mcp/openai_errors.py`):
 | gflow problem | HTTP | `type` | `code` |
 |---|---|---|---|
 | `content-policy` | 400 | `invalid_request_error` | `content_policy_violation` |
-| `bad-parameter`, `reference-not-found` | 400 | `invalid_request_error` | `invalid_value` |
+| `bad-parameter`, `reference-not-found`, `model-access-denied` | 400 | `invalid_request_error` | `invalid_value` |
 | `rate-limit`, a 429, `status: rate_limited` | 429 | `rate_limit_error` | `rate_limit_exceeded` |
 | `insufficient-credits`, `model-quota-reached` | 429 | `rate_limit_error` | `insufficient_quota` |
 | `auth-expired`, `auth-missing`, `aisandbox-auth`, `auth-browser-rejected`, any other 401/403 from Flow | 502 | `server_error` | `upstream_auth_failed` |

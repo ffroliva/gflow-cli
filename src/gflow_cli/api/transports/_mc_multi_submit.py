@@ -33,12 +33,12 @@ from gflow_cli.api.transports._mc_common import (
     _ligature,
     _outcome_unknown,
     _submit_body_problem,
-    _submit_refusal,
     batch_rpcids,
     body_rpcid,
     body_without_prompt,
     request_body,
 )
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     STATUS_RUNNING,
     GenerationRecord,
