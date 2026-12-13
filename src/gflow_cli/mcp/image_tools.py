@@ -242,7 +242,7 @@ async def gflow_generate_image(
         and 'retryable' are added (#1477).
         On failure, 'status' is 'failed' or 'error' with an RFC 9457 'error' dict; when
         Flow made media before the failure, 'flow_media_id' and 'flow_project_id' name it.
-        With provider 'gemini', a completed and catalogued result has 'route' 'api',
+        With provider 'gemini', a completed result has 'route' 'api',
         'visibility' null, 'retried' false and 'provider' 'gemini'; a run that saved only some
         images is 'failed' with the saved paths in 'error.files'.
     """

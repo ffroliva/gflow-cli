@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -114,8 +114,9 @@ def test_gemini_i2i_is_queued_without_flow_reference_resolution(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("catalogued", [True, False])
 async def test_gemini_wait_false_task_reaches_completed_status(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, catalogued: bool
 ) -> None:
     settings = Settings(
         _env_file=None,
@@ -133,6 +134,11 @@ async def test_gemini_wait_false_task_reaches_completed_status(
     monkeypatch.setattr(
         "gflow_cli.worker.api_image_task.gemini_image_provider", lambda _: Provider()
     )
+    if not catalogued:  # a failed catalog write leaves a completed run with no asset row
+        monkeypatch.setattr(
+            "gflow_cli.data.recorder.OperationRecorder.add_api_image",
+            Mock(side_effect=RuntimeError("catalog down")),
+        )
     reply = await image_tools.gflow_generate_image(
         prompt="a red boat", provider="gemini", wait=False
     )

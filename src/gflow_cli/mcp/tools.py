@@ -492,7 +492,7 @@ def _completed_outputs(
     """Project id, workflow id, seed, every local file and the path fields of a completed
     task (#1469)."""
     if not task.flow_media_id:
-        return None, None, None, [], _path_fields(None)
+        return None, None, None, [], _path_fields(None, task.payload.get("provider"))
     repo = DataRepository(store)
     cp = task.checkpoint if isinstance(task.checkpoint, dict) else {}
     output_assets = _task_output_assets(repo, profile, task.flow_media_id, task.task_type, cp)
@@ -505,7 +505,7 @@ def _completed_outputs(
     files, fallback = codec.partition_output_files(
         output_assets, cp, requested=raw_req if type(raw_req) is int else 1
     )
-    extra = _path_fields(asset)
+    extra = _path_fields(asset, task.payload.get("provider"))
     if fallback:
         extra["fallback_files"] = fallback
     if asset is None:
