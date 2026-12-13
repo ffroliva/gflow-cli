@@ -1045,6 +1045,61 @@ async def test_gemini_copy_never_writes_through_a_link_at_the_target(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["to_directory", "dangling", "dangling_inside_directory"])
+async def test_gemini_copy_never_writes_through_a_junction(
+    catalog: Path, tmp_path: Path, kind: str
+) -> None:
+    """A Windows junction is not a symbolic link to ``is_symlink``."""
+    _winapi = pytest.importorskip("_winapi")
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services.media_recovery import download_media
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / image.name).write_bytes(b"keep")
+    target = tmp_path / "downloads" / f"{_GEMINI_MEDIA_ID}.jpg"
+    target.parent.mkdir()
+    link = target
+    if kind == "dangling_inside_directory":
+        target.mkdir()
+        link = target / image.name
+    destination = outside if kind == "to_directory" else tmp_path / "missing"
+    destination.mkdir(exist_ok=True)
+    _winapi.CreateJunction(str(destination), str(link))
+    if kind != "to_directory":
+        destination.rmdir()
+    with pytest.raises(GFlowError) as caught:
+        await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=target.parent)
+    assert (caught.value.charged, caught.value.next_action) == ("no", "fix_input")
+    assert (outside / image.name).read_bytes() == b"keep"
+    assert kind == "to_directory" or not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_refuses_a_link_that_is_symlink_does_not_report(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The junction case on every platform: only resolving the target can see it."""
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services.media_recovery import download_media
+
+    _stored_gemini_image(catalog, tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    output = tmp_path / "downloads"
+    output.mkdir()
+    try:
+        (output / f"{_GEMINI_MEDIA_ID}.jpg").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    monkeypatch.setattr(Path, "is_symlink", lambda _self: False)
+    with pytest.raises(GFlowError) as caught:
+        await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=output)
+    assert (caught.value.charged, outside.read_bytes()) == ("no", b"keep")
+
+
+@pytest.mark.asyncio
 async def test_a_stored_gemini_image_that_vanishes_is_uncharged(
     catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

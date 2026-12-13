@@ -306,10 +306,16 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
         if out_dir is not None:
             out_dir.mkdir(parents=True, exist_ok=True)
             target = out_dir / f"{media_id}{path.suffix}"
-            # copy2 into a directory writes a child of it. Checked before resolve().
-            if target.is_symlink() or (target.is_dir() and (target / path.name).is_symlink()):
+            # copy2 into a directory writes a child of it. A Windows junction is not a
+            # symbolic link to is_symlink, so the destination is also compared resolved.
+            written = target / path.name if target.is_dir() else target
+            if (
+                target.is_symlink()
+                or written.is_symlink()
+                or written.resolve() != out_dir.resolve() / written.relative_to(out_dir)
+            ):
                 raise ConfigurationError(
-                    detail=f"{target.name} is or holds a symbolic link; the image was not copied.",
+                    detail=f"{target.name} is or holds a link; the image was not copied.",
                     route=_ROUTE,
                     charged="no",
                     next_action="fix_input",
