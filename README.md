@@ -1,5 +1,9 @@
 <!-- mcp-name: io.github.ffroliva/gflow-cli -->
 
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli): Google Flow MCP server and CLI (Veo 3.1, Omni, Nano Banana)
 
 **English** | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/main/README.tr.md) | [Português (Brasil)](https://github.com/ffroliva/gflow-cli/blob/main/README.pt-BR.md) | [日本語](https://github.com/ffroliva/gflow-cli/blob/develop/README.ja.md) · **[Documentation](https://ffroliva.github.io/gflow-cli/docs/)**

@@ -1,0 +1,259 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The paper plane clip · gflow cookbook</title><meta name="description" content="A worked gflow-cli recipe: turn one still picture into a 4-second Google Flow video with gflow video i2v. First frame, prompt, command and credit cost."><link rel="canonical" href="https://ffroliva.github.io/gflow-cli/cookbook.html"><meta property="og:type" content="article"><meta property="og:url" content="https://ffroliva.github.io/gflow-cli/cookbook.html"><meta property="og:title" content="The paper plane clip: a gflow image-to-video recipe"><meta property="og:description" content="A worked gflow-cli recipe: turn one still picture into a 4-second Google Flow video with gflow video i2v. First frame, prompt, command and credit cost."><meta property="og:image" content="https://ffroliva.github.io/gflow-cli/og-image.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#FFCB00"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="preload" href="assets/fonts/archivo-black-400-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-48.png" sizes="48x48" type="image/png"><style>@font-face { font-family: "Archivo Black"; font-weight: 400; font-display: swap;
+  src: url("assets/fonts/archivo-black-400-latin.woff2") format("woff2"); }
+
+:root {
+  --blue: #5294FF; --yellow: #FFCB00; --green: #00E676; --code: #0b0d12;
+  --paper: #DCEBFE; --grid: #B2CEF7; --card: #fff; --text: #000; --line: #000; --drop: #000;
+  --bw: 3px; --r: 8px; --r-s: 6px; --sh: 6px 6px 0 var(--drop); --sh-s: 4px 4px 0 var(--drop);
+  --display: "Archivo Black", "Arial Black", sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #101a2e; --grid: #1c2c4a; --card: #17233b; --text: #f4f7ff; --line: #8CB6F2; }
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--line); background-clip: padding-box; border: 3px solid transparent; border-radius: 99px; }
+  ::-webkit-scrollbar-button { display: none; }
+  .code::-webkit-scrollbar-thumb { background-color: var(--blue); }
+}
+body { font: 17px/1.6 "Segoe UI", system-ui, sans-serif; color: var(--text); caret-color: var(--blue);
+  background: var(--paper) linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 36px 36px; overflow-x: clip; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 36px 36px; }
+::selection { background: var(--yellow); color: #000; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.on-color :focus-visible, .on-color:focus-visible { outline-color: #000; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+img, svg, video { max-width: 100%; }
+.wrap { width: min(1200px, 100%); margin: 0 auto; padding-inline: clamp(16px, 4vw, 48px); }
+
+h1, h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1.12; text-wrap: balance; }
+h2 { font-size: clamp(26px, 3.2vw, 38px); }
+h3 { font-size: 18px; line-height: 1.25; }
+
+/* sticker: the one card shape */
+.s { background: var(--card); border: var(--bw) solid var(--line); border-radius: var(--r); box-shadow: var(--sh); }
+
+/* buttons */
+.btn, button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px;
+  padding: 8px 20px; border: var(--bw) solid #000; border-radius: var(--r); background: var(--yellow); color: #000;
+  box-shadow: 4px 4px 0 var(--drop); font: 400 15px var(--display); text-decoration: none; cursor: pointer;
+  transition: transform .12s ease-out, box-shadow .12s ease-out; }
+.btn:hover, button:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--drop); }
+.btn:active, button:active { transform: translate(4px, 4px); box-shadow: none; }
+.btn.line { background: #fff; }
+.go { transition: translate .12s ease-out; } .btn:hover .go, .btn:focus-visible .go { translate: 4px 0; }
+
+/* header */
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding-block: 24px; }
+.brand { display: inline-flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 18px 6px 14px;
+  background: var(--yellow); color: #000; border: var(--bw) solid #000; border-radius: var(--r);
+  box-shadow: var(--sh-s); font: 400 26px var(--display); text-decoration: none; rotate: -1.5deg; }
+.topnav { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.topnav nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; }
+.topnav nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
+  border: 2px solid transparent; border-radius: var(--r-s); font-weight: 700; font-size: 15px; text-decoration: none; }
+.topnav nav a:hover { background: var(--yellow); border-color: #000; color: #000; }
+
+/* dark code surface */
+.code, .term { background: var(--code); color: #fff; border: var(--bw) solid var(--line); border-radius: var(--r);
+  box-shadow: var(--sh-s); }
+.code { padding: 16px 18px; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+ }
+.term { overflow: hidden; }
+.term-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--yellow); color: #000;
+  border-bottom: var(--bw) solid #000; font: 13px var(--mono); }
+.dot { width: 12px; height: 12px; border: 2px solid #000; border-radius: 50%; background: #fff; }
+.dot:nth-child(2) { background: var(--blue); } .dot:nth-child(3) { background: var(--green); }
+.term-title { margin-left: 6px; }
+.term-body { padding: 16px 18px; font: 14px/1.7 var(--mono); min-height: 176px; overflow-wrap: anywhere; }
+.ln { display: block; } .out { color: #a9bbdc; } .prompt { color: var(--yellow); } .ok { color: var(--green); }
+.cursor { display: inline-block; width: 8px; height: 1.1em; vertical-align: -2px; background: var(--green);
+  animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* hero */
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 40px; align-items: start;
+  padding-bottom: 32px; }
+.hero h1 { font-size: clamp(32px, 4.4vw, 52px); }
+.hero h1 br { display: none; }
+.hero .amber { display: block; margin-top: 18px; padding: 12px 18px; font-size: .58em; line-height: 1.3; color: #000;
+  background: var(--yellow); border: var(--bw) solid #000; border-radius: var(--r); box-shadow: var(--sh); rotate: -1deg; }
+.lede { max-width: 62ch; margin: 26px 0; }
+.cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 26px; }
+.install { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 14px; min-height: 48px; padding: 6px 6px 6px 16px;
+  background: var(--green); color: #000; border: var(--bw) solid #000; border-radius: var(--r); box-shadow: var(--sh-s);
+  font: 700 14px var(--mono); }
+.install button { min-height: 36px; padding: 2px 14px; background: #fff; box-shadow: none; font-size: 13px; }
+.install button:hover { transform: none; box-shadow: none; background: var(--yellow); }
+.badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 22px; }
+.badges a { display: inline-flex; align-items: center; min-height: 28px; }
+
+.stickers { display: grid; gap: 28px; }
+.media { padding: 10px; }
+.speech { rotate: .7deg; } .image { rotate: -1deg; } .video { rotate: .7deg; }
+.inner { padding: 14px; border: var(--bw) solid #000; border-radius: var(--r-s); color: #000; }
+.speech .inner { background: var(--yellow); } .image .inner { background: var(--blue); } .video .inner { background: var(--green); }
+.row { display: flex; align-items: center; gap: 14px; }
+.play { flex: none; width: 64px; height: 64px; padding: 0; border-radius: 50%; background: var(--green); }
+.play svg { width: 26px; height: 26px; }
+.play .stop, .playing .play .go-icon { display: none; } .playing .play .stop { display: block; }
+.wave { flex: 1; min-width: 0; padding: 6px 8px; background: #fff; border: var(--bw) solid #000; border-radius: var(--r-s);
+  line-height: 0; }
+.head { display: none; } .playing .head { display: inline; }
+.strip { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; margin-top: 12px;
+  padding: 4px 14px; background: #fff; border: var(--bw) solid #000; border-radius: var(--r-s); font: 700 14px var(--mono); }
+.strip a { display: inline-flex; align-items: center; min-height: 36px; }
+.speech summary { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; cursor: pointer;
+  list-style: none; font-size: 15px; font-weight: 700; }
+.speech summary::-webkit-details-marker { display: none; }
+.speech summary::before { content: ""; border: 6px solid transparent; border-left: 9px solid #000; border-right: 0;
+  transition: rotate .15s ease-out; }
+.speech details[open] summary::before { rotate: 90deg; }
+.speech details p { font-size: 15px; padding-bottom: 4px; }
+.frame, .player { border: var(--bw) solid #000; border-radius: var(--r-s); overflow: hidden; line-height: 0; background: #fff; }
+.frame svg { display: block; width: 100%; height: auto; }
+.player { position: relative; }
+.player video { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.big-play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; padding: 0; border-radius: 50%; }
+.big-play:hover { transform: scale(1.06); }
+.big-play:active { transform: scale(.96); }
+.big-play svg { width: 30px; height: 30px; }
+.started .big-play { display: none; }
+
+/* sections */
+section { padding-block: 48px; scroll-margin-top: 16px; }
+.sec-head { margin-bottom: 28px; }
+.sec-head > h2, h2.sec-head { display: inline-block; padding: 10px 18px; background: var(--card); border: var(--bw) solid var(--line);
+  border-radius: var(--r); box-shadow: var(--sh-s); }
+.sec-head > p { max-width: 68ch; margin-top: 18px; }
+.drive { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 32px; align-items: center; }
+.steps { list-style: none; display: grid; gap: 16px; margin-top: 26px; }
+.steps li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; background: var(--card);
+  border: var(--bw) solid var(--line); border-radius: var(--r); box-shadow: var(--sh-s); }
+.steps .n { flex: none; display: grid; place-items: center; width: 40px; height: 40px; background: var(--blue); color: #000;
+  border: var(--bw) solid #000; border-radius: var(--r-s); font: 400 15px var(--display); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 24px; }
+.cell { display: flex; flex-direction: column; gap: 10px; padding: 18px; background: var(--card);
+  border: var(--bw) solid var(--line); border-radius: var(--r); box-shadow: var(--sh-s); }
+.cell p { font-size: 15px; line-height: 1.55; }
+.cell code { order: 3; align-self: flex-start; margin-top: auto; padding: 3px 8px; background: var(--paper);
+  border: 2px solid var(--line); border-radius: var(--r-s); font: 13px var(--mono); overflow-wrap: anywhere; }
+#faq .grid { grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); }
+.honest .wrap { max-width: 1200px; }
+.honest h2.sec-head { background: var(--yellow); color: #000; border-color: #000; }
+.honest ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px; }
+.honest li { padding: 14px 18px; background: var(--card); border: var(--bw) solid var(--line); border-radius: var(--r); }
+.demo-card { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 22px; text-decoration: none;
+  background: var(--card); border: var(--bw) solid var(--line); border-radius: var(--r); box-shadow: var(--sh);
+  transition: transform .12s ease-out, box-shadow .12s ease-out; }
+.demo-card:hover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--drop); }
+.demo-card .dot-play { flex: none; display: grid; place-items: center; width: 64px; height: 64px; background: var(--green);
+  border: var(--bw) solid #000; border-radius: 50%; }
+.demo-card .t { flex: 1 1 240px; } .demo-card .t b { font: 400 20px var(--display); }
+
+footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-top: var(--bw) solid var(--line); }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+.foot .brand { font-size: 18px; min-height: 44px; }
+.foot nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.foot nav a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.foot .fine { flex-basis: 100%; font-size: 14px; }
+
+/* cookbook */
+.recipe { width: min(860px, 100%); }
+.recipe h1 { font-size: clamp(30px, 4.4vw, 46px); }
+.recipe > .intro { margin: 12px 0 32px; }
+.recipe .s.step { padding: 22px; margin-bottom: 28px; }
+.recipe h2 { font-size: 22px; margin-bottom: 14px; }
+.recipe .step p { max-width: 68ch; margin-bottom: 14px; }
+.recipe .code { margin-bottom: 14px; }
+.recipe .still { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.recipe .frame, .recipe .player { margin-bottom: 18px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin-top: 18px; }
+.facts dt { font-weight: 700; } .facts code { font: 14px var(--mono); overflow-wrap: anywhere; }
+
+@media (max-width: 960px) { .hero, .drive { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .topnav nav { width: 100%; justify-content: space-between; }
+  .topnav nav a { padding: 0 8px; }
+  .speech, .image, .video, .brand, .hero .amber { rotate: none; }
+  .recipe .s.step { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+.cell h3 { text-wrap: wrap; }
+@media (max-width: 560px) {
+  .topnav, .topnav nav, .topnav > .btn { width: 100%; }
+  .topnav > .btn { justify-content: center; }
+  .topnav nav a { flex: 1 1 auto; justify-content: center; }
+  .install { width: 100%; justify-content: space-between; gap: 8px; padding-left: 12px; font-size: 13px; }
+}
+
+.foot nav a { gap: 8px; }
+
+/* motion: things land on the board once. Only translate, rotate and scale move, so hover still works,
+   and nothing is hidden unless its animation is about to run. */
+@media (prefers-reduced-motion: no-preference) {
+  body { overflow-x: clip; }
+  .enter { animation: rise .55s cubic-bezier(.22, 1, .36, 1) var(--wait, 0s) backwards; }
+  .enter.slide { animation-name: slide; }
+  .enter.from-right { animation-name: from-right; }
+  .enter.stamp { animation-name: stamp; animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); }
+  .enter.speech .wave > * { animation: wave-once .65s cubic-bezier(.22, 1, .36, 1) calc(var(--wait, 0s) + .35s) backwards; }
+  .enter.speech .play { animation: invite .9s ease-out 1.2s 2; }
+  .brand:hover svg { animation: wiggle .5s ease-in-out; }
+}
+@keyframes rise { from { opacity: 0; translate: 0 48px; } }
+@keyframes slide { from { translate: 0 24px; } }
+@keyframes from-right { from { opacity: 0; translate: 64px 0; } }
+@keyframes stamp { from { opacity: 0; scale: 1.2; rotate: -5deg; } }
+@keyframes wave-once { from { scale: 1 .3; } 45% { scale: 1 1; } 75% { scale: 1 .6; } }
+@keyframes invite { 50% { scale: 1.12; } }
+@keyframes wiggle { 25% { rotate: -12deg; } 60% { rotate: 9deg; } }
+@media screen and (prefers-reduced-motion: no-preference) { .wait { opacity: 0; } }
+.frame img.still { display: block; width: 100%; height: auto; }
+</style><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoObject","name":"The paper plane clip","description":"A worked gflow-cli recipe: turn one still picture into a 4-second Google Flow video with gflow video i2v. First frame, prompt, command and credit cost.","thumbnailUrl":"https://ffroliva.github.io/gflow-cli/assets/flight-poster.png","contentUrl":"https://ffroliva.github.io/gflow-cli/assets/flight.mp4","uploadDate":"2026-12-13","duration":"PT4S"}</script></head><body><header class="wrap top"><a class="brand on-color" href="./" aria-label="Back to the gflow home page"><svg class="" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 12H5M11.5 5.5L5 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg><svg width="32" height="32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34"><rect x="2" y="2" width="30" height="30" rx="5" fill="#5294FF" stroke="#000" stroke-width="3.5"/><path d="M9 12 L16 17 L9 22" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="18" y1="22" x2="25" y2="22" stroke="#000" stroke-width="3.5" stroke-linecap="round"/></svg><span>gflow</span></a><div class="topnav"><nav class="s" aria-label="Main"><a href="./#drive">Agent-driven</a><a href="./#features">Features</a><a href="./#faq">FAQ</a><a href="cookbook.html">Cookbook</a><a href="docs/">Docs</a></nav><a class="btn line" href="https://github.com/ffroliva/gflow-cli"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27s-1.36.09-2 .27c-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8"/></svg>Star on GitHub <svg class="" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.1 1.2 6-5.4-3.1-5.4 3.1 1.2-6L3.3 9.3l6.1-.7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></header><main class="wrap recipe">
+<h1>The paper plane clip</h1>
+<p class="intro">One picture becomes a 4-second video, with one command.</p>
+<section class="s step"><h2>What you get</h2><div class="player on-color"><video preload="metadata" playsinline poster="assets/flight-poster.png" src="assets/flight.mp4" aria-label="A yellow folded paper plane flies over layered paper hills"></video><button class="big-play" type="button" aria-label="Play the paper plane clip"><svg class="" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><p>Generation is not deterministic: your clip will differ from this one.</p></section>
+<section class="s step"><h2>Ingredients</h2>
+ <div class="frame"><img class="still" src="assets/first-frame.jpg" width="1376" height="768" alt="The first frame: a yellow folded paper plane on cut-paper hills, with a dashed trail"></div>
+ <a class="btn" href="assets/first-frame.jpg" download>Download the first frame</a>
+ <dl class="facts"><dt>Model</dt><dd>Omni 1.2 Flash</dd><dt>Length</dt><dd>4 seconds, 16:9</dd>
+ <dt>Cost</dt><dd>4 Flow credits, as quoted on 13 December 2026</dd><dt>Tool</dt><dd><code>uv tool install gflow-cli</code></dd></dl></section>
+<section class="s step"><h2>1. Once per account</h2>
+ <p>Sign in. Then open Flow with that profile, upload any image by hand and accept the one-time "Rights to use this image" dialog. gflow does not accept it for you: it affirms that you hold the rights to what you upload.</p>
+ <div class="code">gflow auth login --browser chrome
+gflow auth open</div></section>
+<section class="s step"><h2>2. Make the picture</h2><p>Nano Banana images spend no credits; they count against a daily limit.</p><div class="code">gflow image t2i "Cut-paper craft scene, layered coloured card stock with visible paper grain, crisp cut edges and soft drop shadows between layers: one bright yellow folded paper airplane flying left to right across a cobalt blue sky, rolling bright green paper hills below, three small white paper clouds, a dashed flight trail made of tiny white paper strips curving behind the plane. Limited palette of blue, yellow, green and white. Studio lighting, straight-on view, simple clean composition with open sky, no text, no people." --aspect 16:9 --count 2</div><button type="button" class="copy" data-cmd="gflow image t2i &quot;Cut-paper craft scene, layered coloured card stock with visible paper grain, crisp cut edges and soft drop shadows between layers: one bright yellow folded paper airplane flying left to right across a cobalt blue sky, rolling bright green paper hills below, three small white paper clouds, a dashed flight trail made of tiny white paper strips curving behind the plane. Limited palette of blue, yellow, green and white. Studio lighting, straight-on view, simple clean composition with open sky, no text, no people.&quot; --aspect 16:9 --count 2">Copy command</button><p><br>Save the one you like as <code>first-frame.jpg</code>, or use the download above.</p></section>
+<section class="s step"><h2>3. The motion prompt</h2><div class="code">Cut-paper stop-motion animation, locked-off camera. The yellow folded paper airplane flies on the spot in the right half of the frame, bobbing and banking gently, while the white paper clouds drift slowly to the left and the layered green paper hills slide slowly left, so the plane feels like it is flying forward. The dashed white paper trail flows along behind the plane. Same layered card look with soft drop shadows, no new objects, no text. Sound: soft paper rustle, a light whoosh and a cheerful marimba.</div><button type="button" class="copy" data-cmd="Cut-paper stop-motion animation, locked-off camera. The yellow folded paper airplane flies on the spot in the right half of the frame, bobbing and banking gently, while the white paper clouds drift slowly to the left and the layered green paper hills slide slowly left, so the plane feels like it is flying forward. The dashed white paper trail flows along behind the plane. Same layered card look with soft drop shadows, no new objects, no text. Sound: soft paper rustle, a light whoosh and a cheerful marimba.">Copy prompt</button></section>
+<section class="s step"><h2>4. Cook it</h2><div class="code">gflow video i2v --initial-frame first-frame.jpg "Cut-paper stop-motion animation, locked-off camera. The yellow folded paper airplane flies on the spot in the right half of the frame, bobbing and banking gently, while the white paper clouds drift slowly to the left and the layered green paper hills slide slowly left, so the plane feels like it is flying forward. The dashed white paper trail flows along behind the plane. Same layered card look with soft drop shadows, no new objects, no text. Sound: soft paper rustle, a light whoosh and a cheerful marimba." --model omni-1.2-flash --duration 4 --aspect 16:9 --max-credits 4 --out-file flight.mp4</div><button type="button" class="copy" data-cmd="gflow video i2v --initial-frame first-frame.jpg &quot;Cut-paper stop-motion animation, locked-off camera. The yellow folded paper airplane flies on the spot in the right half of the frame, bobbing and banking gently, while the white paper clouds drift slowly to the left and the layered green paper hills slide slowly left, so the plane feels like it is flying forward. The dashed white paper trail flows along behind the plane. Same layered card look with soft drop shadows, no new objects, no text. Sound: soft paper rustle, a light whoosh and a cheerful marimba.&quot; --model omni-1.2-flash --duration 4 --aspect 16:9 --max-credits 4 --out-file flight.mp4">Copy command</button>
+ <p><br><code>--max-credits 4</code> makes gflow refuse before submitting if Flow quotes more.</p></section>
+</main><footer>
+  <div class="wrap foot">
+    <span class="brand on-color"><svg width="24" height="24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34"><rect x="2" y="2" width="30" height="30" rx="5" fill="#5294FF" stroke="#000" stroke-width="3.5"/><path d="M9 12 L16 17 L9 22" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="18" y1="22" x2="25" y2="22" stroke="#000" stroke-width="3.5" stroke-linecap="round"/></svg> gflow-cli</span>
+    <nav>
+      <a href="docs/">Docs</a>
+      <a href="https://github.com/ffroliva/gflow-cli"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27s-1.36.09-2 .27c-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8"/></svg>GitHub</a>
+      <a href="https://www.youtube.com/shorts/SyJb2jfLMrw">Demo</a>
+      <a href="https://github.com/ffroliva/gflow-cli/issues">Issues</a>
+    </nav>
+    <p class="fine">Not affiliated with Google · MIT-licensed · your credits, your account, your risk.</p>
+  </div>
+</footer><script>
+document.querySelectorAll('.copy').forEach(function(b){
+  b.onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(b.dataset.cmd).then(function(){
+    var o=b.textContent; b.textContent='Copied'; setTimeout(function(){b.textContent=o},1400); }); };
+});
+document.querySelectorAll('.player').forEach(function(p){
+  var v=p.querySelector('video'), b=p.querySelector('.big-play');
+  b.onclick=function(){ p.classList.add('started'); v.controls=true; v.play(); v.focus(); };
+});</script></body></html>

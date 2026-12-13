@@ -11,6 +11,7 @@ on:
       - "llms.txt"
       - "README.md"
       - "sitemap.xml"
+      - "cookbook.html"
       - "794d0aa51cfb039f0dcadd396703462a.txt"
       - "docs/assets/social/og-image.png"
       - "website/**"
@@ -47,7 +48,8 @@ jobs:
       - name: Assemble site (landing at /, docs at /docs)
         run: |
           mkdir -p _site
-          cp index.html llms.txt sitemap.xml docs/assets/social/og-image.png _site/
+          cp index.html cookbook.html llms.txt sitemap.xml docs/assets/social/og-image.png _site/
+          cp -r website/landing _site/assets
           cp 794d0aa51cfb039f0dcadd396703462a.txt _site/ # IndexNow key, public by design
           tail -n +1 README.md docs/USER_GUIDE.md docs/ERRORS.md > _site/llms-full.txt
           cp -r website/site _site/docs
