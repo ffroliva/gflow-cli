@@ -6,10 +6,15 @@ until the task reaches a terminal state. Startup crash recovery probes the same
 lock non-blockingly and skips any row whose owner is still alive; when a
 process crashes, the OS releases the kernel lock immediately so recovery
 settles the orphaned row on the next start.
+
+Like :class:`gflow_cli.profile_lease.ProfileLease`, ``release()`` unlocks and
+closes the file descriptor without unlinking the lock file so two processes
+can never lock different inodes for the same task.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import sys
@@ -20,15 +25,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gflow_cli.errors import SecurityError
-from gflow_cli.profile_lease import (
-    _lock_nonblocking,  # pyright: ignore[reportPrivateUsage]
-    _unlock,  # pyright: ignore[reportPrivateUsage]
-)
+from gflow_cli.profile_lease import lock_nonblocking, unlock_file
 
 if TYPE_CHECKING:
     from types import TracebackType
 
 __all__ = ["TaskLock", "task_lock_path", "try_task_lock"]
+
+# Documented kernel lock contention errnos across POSIX flock and Windows
+# msvcrt.locking. Any other OSError (e.g. EFBIG, ENOSPC, EIO) propagates so
+# callers never misclassify an I/O failure as a live task lock.
+_CONTENTION_ERRNOS: frozenset[int] = frozenset(
+    e
+    for e in (
+        errno.EACCES,
+        errno.EAGAIN,
+        getattr(errno, "EWOULDBLOCK", errno.EAGAIN),
+        getattr(errno, "EDEADLOCK", errno.EACCES),
+    )
+)
 
 # Process-local guard mirroring ProfileLease: guarantees same-process callers
 # (e.g. an in-process recovery probe while an async task runs) observe lock
@@ -55,30 +70,32 @@ def _open_and_lock(lock_path: Path) -> int | None:
         )
 
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    try:
-        fd = os.open(lock_path, flags, 0o600)
-    except PermissionError as exc:
-        # On Windows a concurrent release unlinking the file leaves a brief
-        # delete-pending window (ERROR_ACCESS_DENIED); treat it as contended.
-        if sys.platform == "win32" and getattr(exc, "winerror", None) == 5:
-            return None
-        raise
-
+    fd = os.open(lock_path, flags, 0o600)
     try:
         os.lseek(fd, 0, os.SEEK_SET)
         if os.fstat(fd).st_size == 0:
             # Windows msvcrt.locking requires byte 0 to exist.
             os.write(fd, b"\0")
             os.lseek(fd, 0, os.SEEK_SET)
-        _lock_nonblocking(fd)
-    except OSError:
+        try:
+            lock_nonblocking(fd)
+        except OSError as exc:
+            if exc.errno in _CONTENTION_ERRNOS:
+                os.close(fd)
+                return None
+            raise
+    except BaseException:
         os.close(fd)
-        return None
+        raise
     return fd
 
 
 class TaskLock:
     """Non-blocking exclusive lock for a single queue task across processes."""
+
+    #: Mirrors ProfileLease: release() unlocks and closes without unlinking so
+    #: concurrent openers always converge on the same inode.
+    release_does_not_unlink_lock_file: bool = True
 
     def __init__(self, lock_path: Path, fd: int) -> None:
         self.lock_path = lock_path
@@ -107,19 +124,15 @@ class TaskLock:
         return cls(lock_path, fd)
 
     def release(self) -> None:
-        """Release the kernel lock, remove the lock file best-effort, and unregister."""
+        """Release the kernel lock and unregister without unlinking the lock file."""
         if self._fd is None:
             return
         fd, self._fd = self._fd, None
         try:
             try:
-                _unlock(fd)
+                unlock_file(fd)
             finally:
                 os.close(fd)
-            try:
-                self.lock_path.unlink(missing_ok=True)
-            except OSError:
-                pass
         finally:
             with _active_guard:
                 _active_locks.discard(self.lock_path)

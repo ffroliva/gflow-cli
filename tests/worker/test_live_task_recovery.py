@@ -331,9 +331,31 @@ def test_recovery_settles_dead_row_while_skipping_live_row(db: DataStore) -> Non
         assert live is not None and live.status == "processing"
         assert dead is not None and dead.status == "failed"
 
-    # Both lock files are cleaned up on release.
-    assert not task_lock_path(db.path, "t-live").exists()
-    assert not task_lock_path(db.path, "t-dead").exists()
+    # Lock files remain named after release (avoiding POSIX unlink/inode races)
+    # and can immediately be re-acquired by subsequent callers.
+    assert task_lock_path(db.path, "t-live").exists()
+    assert task_lock_path(db.path, "t-dead").exists()
+    with try_task_lock(db.path, "t-live") as reacquired:
+        assert reacquired is not None
+
+
+def test_task_lock_propagates_non_contention_oserror(db: DataStore) -> None:
+    """Non-contention I/O failures (e.g. EFBIG on sentinel write) propagate and release state."""
+    import errno
+    import os
+
+    from gflow_cli.worker.task_lock import TaskLock, try_task_lock
+
+    with (
+        patch.object(os, "write", side_effect=OSError(errno.EFBIG, "file too large")),
+        pytest.raises(OSError) as exc_info,
+    ):
+        TaskLock.try_acquire(db.path, "t-efbig")
+    assert exc_info.value.errno == errno.EFBIG
+
+    # The in-process registry must not stay poisoned after an I/O failure.
+    with try_task_lock(db.path, "t-efbig") as lock:
+        assert lock is not None
 
 
 _LIVE_HOLDER_CHILD = """\

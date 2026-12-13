@@ -62,7 +62,7 @@ else:
 if TYPE_CHECKING:
     from types import TracebackType
 
-__all__ = ["OwnerMetadata", "ProfileLease"]
+__all__ = ["OwnerMetadata", "ProfileLease", "lock_nonblocking", "unlock_file"]
 
 # ponytail: best-effort process-start proxy (no psutil dependency). Captured
 # once at first import of this module in the CURRENT process — not the true
@@ -209,7 +209,7 @@ def _retry_delay(deadline: float | None) -> float | None:
     return min(_WAIT_POLL_SECONDS, remaining)
 
 
-def _lock_nonblocking(fd: int) -> None:
+def lock_nonblocking(fd: int) -> None:
     """Acquire the kernel advisory lock on byte 0; raises OSError on contention."""
     if sys.platform == "win32":
         os.lseek(fd, 0, os.SEEK_SET)
@@ -218,12 +218,18 @@ def _lock_nonblocking(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def _unlock(fd: int) -> None:
+def unlock_file(fd: int) -> None:
+    """Release the kernel advisory lock on byte 0."""
     if sys.platform == "win32":
         os.lseek(fd, 0, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
     else:
         fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+# Legacy private aliases retained for any existing internal tests.
+_lock_nonblocking = lock_nonblocking
+_unlock = unlock_file
 
 
 class ProfileLease:
