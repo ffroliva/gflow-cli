@@ -94,6 +94,7 @@ class _Page:
 
     def __init__(self) -> None:
         self.keyboard = MagicMock(insert_text=AsyncMock(), press=AsyncMock(), type=AsyncMock())
+        self.mouse = MagicMock(move=AsyncMock())
         self.routes: list[Any] = []
 
     def on(self, *_a: Any) -> None:
@@ -402,7 +403,7 @@ async def test_no_quote_is_read_without_a_cap(files: dict[str, Path], composer: 
 
 
 @pytest.mark.asyncio
-async def test_the_clip_editor_quote_is_read_from_the_prompt_box_with_menus_closed(
+async def test_the_clip_editor_quote_is_read_while_submit_is_hovered(
     files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     read: list[str] = []
@@ -411,12 +412,26 @@ async def test_the_clip_editor_quote_is_read_from_the_prompt_box_with_menus_clos
         read.append(selector)
         return 7
 
+    hovered: list[str] = []
+    real_locator = _Page.locator
+
+    def locator(self: _Page, selector: str) -> Any:
+        found = real_locator(self, selector)
+
+        async def hover(**_kw: Any) -> None:
+            hovered.append(selector)
+
+        found.hover = hover
+        return found
+
+    monkeypatch.setattr(_Page, "locator", locator)
     monkeypatch.setattr(edit_mod, "_read_label", label)
     monkeypatch.setattr(edit_mod, "_stable_quote", ORIGINAL_STABLE_QUOTE)
     monkeypatch.setattr(edit_mod, "QUOTE_SETTLE_S", 0.0)
     res = await _run(EditVideoRequest(prompt="g", source_media_id=_MID, max_credits=9))
     assert res.quoted_credits == 7
     assert set(read) == {edit_mod.CLIP_EDITOR_CREDIT_LABEL}
+    assert edit_mod.CLIP_EDITOR_SUBMIT in hovered
 
 
 # --- the jIps6 request check ----------------------------------------------------------
@@ -638,6 +653,7 @@ async def test_a_selected_model_the_trigger_does_not_confirm_is_refused(
         edit_mod, "_open_clip_editor_model_menu", AsyncMock(return_value=(trigger, items))
     )
     page = MagicMock(keyboard=MagicMock(press=AsyncMock()), wait_for_timeout=AsyncMock())
+    page.locator.return_value.count = AsyncMock(return_value=1)  # a menu, not a chip
     with pytest.raises(UiSelectorDriftError, match="shows model"):
         await edit_mod._select_clip_editor_model(page, VideoModel.OMNI_1_2_FLASH)
 

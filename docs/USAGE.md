@@ -1523,6 +1523,9 @@ gflow video edit 11111111-2222-3333-4444-555555555555 "add light drifting snow" 
   --project <project-id> --max-credits 15 --json
 ```
 
+Flow keeps the source clip's media id when it edits an existing clip. The edited mp4 is saved as
+`<media_id>_edit-<tag>.mp4`, so the source clip's file is not replaced.
+
 A local file is uploaded with Flow's toolbar uploader and attached in the main composer's
 Ingredients mode; a media UUID is edited in the clip editor. Uploaded clips and references are
 attached through the `@` picker under a run-unique name once Flow has processed them (up to
@@ -1544,11 +1547,11 @@ exits 23 before the submit.
 |---|---|
 | `SOURCE` | A Flow media UUID (a clip in the project) or a local `.mp4`/`.m4v`/`.mov`/`.3gp`/`.avi` file of up to 1 GB |
 | `--ref PATH` | Local file SOURCE only: local reference image, repeatable, up to 5, attached in order (Flow drops references past 5 on `jIps6`). With a media UUID, `--ref` exits 11 (not ported yet); run `gflow data download MEDIA_ID --out DIR` and pass the downloaded file as SOURCE |
-| `--model` | `omni-1.2` (default), `omni-1.2-flash` or `omni-flash`; Flow edits with Omni models only |
+| `--model` | `omni-1.2` (default), `omni-1.2-flash` or `omni-flash`; Flow edits with Omni models only. On an existing clip the editor may offer no model choice and show one model; another model is then refused (exit 11, nothing submitted) |
 | `--aspect 9:16\|16:9` | Local file only: output aspect; omitted, Flow's current setting is kept. A clip is edited in its own aspect; a different `--aspect` exits 36 before the submit |
 | `--resolution 360p\|720p` | Omitted, Flow's current setting is kept. `360p` needs a local file (the clip editor has no 360p toggle, exit 36 before any click) |
 | `--count N` / `-n` | Local file only (`1–4`, default `1`): number of edited clip variants to generate in one submit ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)). When some requested clips fail, time out before terminal status (`outcome: "unknown"`), or fail relocation while at least one succeeds, the command still downloads succeeded clips, prints `Saved X/N clip(s):` (`--out-file` numbers files `_1`..`_N`), adds `partial: true`, `requested`, `returned`, `failed_count`, optional `pending_count`, `missing_media_ids`, `charged: "yes"`, `next_action: "reconcile"`, `results[]`, `local_paths`, and `media_ids` in `--json` (`request.count` is emitted for multi-variant edits and omitted for default `count=1`), and exits **80**; fails (exit 1) when 0 variants are delivered. `count > 1` with a media UUID exits 36 before any upload |
-| `--max-credits N` | Refuse (exit 45, `charged: no`) unless Flow's pre-submit quote is readable and at most `N`. It is read once the settings (`x1`..`x4` quote scaling was measured on the main generation composer in [docs/superpowers/spikes/2026-11-20-credit-quote-before-submit.md](superpowers/spikes/2026-11-20-credit-quote-before-submit.md)), the clip, and the references are in place, and only after it has held one value for 3 seconds. Editing an existing clip (a media UUID) under a cap currently refuses (exit 45): the clip editor's quote label is not measured yet, so its quote reads as unavailable; edit without a cap, or download the clip and edit the file. Default: `GFLOW_CLI_MAX_CREDITS`; `--no-max-credits` ignores it |
+| `--max-credits N` | Refuse (exit 45, `charged: no`) unless Flow's pre-submit quote is readable and at most `N`. It is read once the settings (`x1`..`x4` quote scaling was measured on the main generation composer in [docs/superpowers/spikes/2026-11-20-credit-quote-before-submit.md](superpowers/spikes/2026-11-20-credit-quote-before-submit.md)), the clip, and the references are in place, and only after it has held one value for 3 seconds. On an existing clip (a media UUID) Flow may show the price only while the submit button is hovered, and it is read there. Default: `GFLOW_CLI_MAX_CREDITS`; `--no-max-credits` ignores it |
 | `--project ID` | The project owning a `MEDIA_ID` (else the catalog's record, else `GFLOW_CLI_PROJECT`); optional for a local file |
 | `--project-name NAME` | Local file: the name of the project created when none is given |
 | `--tool NAME` | Prompt tool applied before submission (as on `video t2v`) |
