@@ -25,8 +25,6 @@ import pytest
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.config import reset_settings
 
-from .conftest import missing_fixture
-
 pytestmark = pytest.mark.e2e
 
 _PROMPT = "the camera keeps drifting forward, same light"
@@ -35,7 +33,7 @@ _PROMPT = "the camera keeps drifting forward, same light"
 def _env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        missing_fixture(f"{name} must be set (see module doc)")
+        pytest.skip(f"{name} must be set (see module doc)")
     return value
 
 

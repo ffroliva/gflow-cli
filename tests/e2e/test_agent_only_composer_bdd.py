@@ -30,7 +30,6 @@ from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
-from tests.e2e.conftest import missing_fixture
 
 scenarios("../features/agent_only_composer_live.feature")
 
@@ -99,7 +98,7 @@ async def _composer_kind(profile_dir: Path, project: str) -> str:
 def _agent_only_project(world: dict[str, Any], e2e_profile_dir: Path) -> None:
     project = os.environ.get(_PROJECT_ENV, "").strip()
     if not project:
-        missing_fixture(f"{_PROJECT_ENV} must name an existing Flow project id (see module doc)")
+        pytest.skip(f"{_PROJECT_ENV} must name an existing Flow project id (see module doc)")
     if asyncio.run(_composer_kind(e2e_profile_dir, project)) != "agent_only":
         pytest.skip("this project renders the classic composer; #799 needs an agent-only account")
     world["project"] = project

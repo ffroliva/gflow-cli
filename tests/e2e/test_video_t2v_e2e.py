@@ -24,8 +24,6 @@ from structlog.testing import capture_logs
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoResult, VideoStatus
 
-from .conftest import missing_fixture
-
 # ---------------------------------------------------------------------------
 # Module-level marker — every test in this file is e2e (opt-in only)
 # ---------------------------------------------------------------------------
@@ -143,7 +141,7 @@ async def test_t2v_without_out_dir_saves_under_tmp(
         pytest.skip("spends Veo credits — set GFLOW_CLI_E2E_RUN_VIDEO=1 (owner consent)")
     project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     if not project:
-        missing_fixture("GFLOW_CLI_E2E_PROJECT must be set")
+        pytest.skip("GFLOW_CLI_E2E_PROJECT must be set")
     from gflow_cli.api.client import FlowApiClient
 
     monkeypatch.chdir(tmp_path)
@@ -187,7 +185,7 @@ async def test_t2v_on_flow_google_com_uploads_to_the_configured_storage_uri(
     project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     storage_uri = os.environ.get("GFLOW_CLI_E2E_STORAGE_URI", "").strip()
     if not project or not storage_uri:
-        missing_fixture("GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_STORAGE_URI must be set")
+        pytest.skip("GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_STORAGE_URI must be set")
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.config import reset_settings
     from gflow_cli.storage import is_cloud_path

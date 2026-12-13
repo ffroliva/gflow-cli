@@ -35,8 +35,6 @@ from gflow_cli.cli import main
 from gflow_cli.mcp import tools as mcp_tools
 from gflow_cli.services import model_catalog as svc
 
-from .conftest import missing_fixture
-
 # The video tier, though it spends nothing: capped at 1 credit, and submits are aborted.
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_video]
 
@@ -61,7 +59,7 @@ def running(e2e_profile_dir: Path, e2e_env: dict[str, str]) -> Iterator[dict[str
         pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 (capped at 1 credit; submits are aborted)")
     project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     if not project:
-        missing_fixture("set GFLOW_CLI_E2E_PROJECT to an existing flow.google.com project")
+        pytest.skip("set GFLOW_CLI_E2E_PROJECT to an existing flow.google.com project")
     path = e2e_profile_dir / svc.SNAPSHOT_FILENAME
     saved = path.read_bytes() if path.exists() else None
     snapshot = CatalogSnapshot(

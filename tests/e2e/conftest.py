@@ -38,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,7 +48,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import NoReturn, ParamSpec, cast
+from typing import ParamSpec, cast
 
 import pytest
 
@@ -187,7 +188,7 @@ def e2e_profile_dir(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """
     name = os.environ.get(_E2E_PROFILE_ENV, "").strip()
     if not name:
-        missing_fixture(
+        pytest.skip(
             f"E2E tests require {_E2E_PROFILE_ENV} — set it to a logged-in "
             "profile name and re-run with -m e2e"
         )
@@ -203,7 +204,7 @@ def e2e_profile_dir(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         candidate = real_settings.profile_subdir(name)
 
     if not candidate.exists():
-        missing_fixture(
+        pytest.skip(
             f"Profile directory not found: {candidate}. "
             f"Run `gflow auth login --profile {name}` to create it."
         )
@@ -239,16 +240,6 @@ def e2e_nosession_profile() -> Iterator[Path]:
         shutil.rmtree(path, ignore_errors=True)
 
 
-def missing_fixture(reason: str) -> NoReturn:
-    """Skip for a missing fixture env; fail when the run was told to spend credits.
-
-    A skip exits 0, so a paid run that never reached its test would read as a pass.
-    """
-    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") == "1":
-        pytest.fail(reason, pytrace=False)
-    pytest.skip(reason)
-
-
 @pytest.fixture
 def e2e_env(tmp_path: Path) -> Iterator[RedactedEnv]:
     """Build an isolated subprocess environment: temp DB + temp output dir + active profile.
@@ -266,7 +257,7 @@ def e2e_env(tmp_path: Path) -> Iterator[RedactedEnv]:
     """
     name = os.environ.get(_E2E_PROFILE_ENV, "").strip()
     if not name:
-        missing_fixture(
+        pytest.skip(
             f"E2E subprocess tests require {_E2E_PROFILE_ENV} — "
             "set it to a logged-in Chromium profile name and re-run with -m e2e"
         )
@@ -435,9 +426,20 @@ _ABOUT_SKIP_REASON = (
 )
 
 
+#: A skip reason that says a fixture of the run is missing. Account capabilities, opt-ins
+#: and missing local catalog data are not fixtures, and stay skips.
+_MISSING_FIXTURE = re.compile(
+    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|CHARACTER|CAST|STORAGE_URI)"
+    r"|(?i:profile dir(?:ectory)? not found)"
+)
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  # type: ignore[no-untyped-def]
     """Report an /about-landing failure as a SKIP, so the canary stops crying wolf.
+
+    In a paid run (``GFLOW_CLI_E2E_RUN_VIDEO=1``) a skip for a missing fixture is reported
+    as a failure instead: a skip exits 0, so the run would read as a pass.
 
     Nine of the thirteen standing failures in #559 were this one condition: the
     canary's account is in the `/about` state, so every browser-driving e2e fails
@@ -466,6 +468,14 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  
     unexplained failure is worth less than one that stays red for two.
     """
     report = yield
+    if (
+        os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") == "1"
+        and report.skipped
+        and isinstance(report.longrepr, tuple)
+        and _MISSING_FIXTURE.search(report.longrepr[2])
+    ):
+        report.outcome = "failed"
+        report.longrepr = f"paid run, missing fixture. {report.longrepr[2]}"
     if report.when == "call" and report.failed and ABOUT_LANDING_MARKER in str(report.longrepr):
         report.outcome = "skipped"
         report.longrepr = (str(item.path), 0, f"Skipped: {_ABOUT_SKIP_REASON}")

@@ -19,8 +19,6 @@ import pytest
 
 from gflow_cli.config import reset_settings
 
-from .conftest import missing_fixture
-
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_video]
 
 _MANIFEST = """\
@@ -64,7 +62,7 @@ async def test_a_two_scene_movie_runs_and_a_second_call_submits_nothing(
     cap = int(os.environ.get("GFLOW_CLI_E2E_MOVIE_MAX_CREDITS", "30"))
     project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     if not project:
-        missing_fixture("set GFLOW_CLI_E2E_PROJECT to a Flow project id on the e2e profile")
+        pytest.skip("set GFLOW_CLI_E2E_PROJECT to a Flow project id on the e2e profile")
     manifest = _MANIFEST.format(project=project)
 
     first = await movie_tools.gflow_movie_run(

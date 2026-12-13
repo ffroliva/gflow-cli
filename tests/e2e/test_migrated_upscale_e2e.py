@@ -29,7 +29,6 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_images, list_videos
 from gflow_cli.errors import UpscaleUnavailableError
 from tests.e2e._visibility import OUTER_VISIBILITY, expected_visibility
-from tests.e2e.conftest import missing_fixture
 
 pytestmark = [pytest.mark.e2e]
 
@@ -128,7 +127,7 @@ async def test_migrated_image_upscale_2k_e2e(
     """Live proof: 2K image upscale on flow.google.com via SPrCad wire ($0)."""
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
 
     db_path = get_settings().resolved_db_path()
     rows = list_images(db_path=db_path, profile=profile, limit=20, offset=0)
@@ -195,7 +194,7 @@ async def test_mcp_upscale_image_2k_e2e(
 
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
     rows = list_images(
         db_path=get_settings().resolved_db_path(), profile=profile, limit=20, offset=0
     )
@@ -234,7 +233,7 @@ async def test_migrated_video_upscale_1080p_e2e(
         pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to include the 1080p video export e2e")
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
 
     db_path = get_settings().resolved_db_path()
     rows = list_videos(db_path=db_path, profile=profile, limit=100, offset=0)
@@ -280,7 +279,7 @@ async def test_migrated_video_export_270p_gif_e2e(
         pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to include the 270p GIF export e2e")
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
 
     db_path = get_settings().resolved_db_path()
     usable = [
@@ -323,7 +322,7 @@ async def test_mcp_video_upscale_720p_runs_headless_e2e(
         pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to include the 720p export e2e")
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
     rows = [
         r
         for r in list_videos(
@@ -381,7 +380,7 @@ async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
 
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
     rows = list_videos(
         db_path=get_settings().resolved_db_path(), profile=profile, limit=200, offset=0
     )
@@ -455,7 +454,7 @@ async def test_mcp_video_upscale_default_scale_on_a_lite_clip_e2e(
 
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
-        missing_fixture("GFLOW_CLI_E2E_PROFILE required")
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
     rows = list_videos(
         db_path=get_settings().resolved_db_path(), profile=profile, limit=100, offset=0
     )

@@ -34,7 +34,6 @@ import pytest
 
 from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
 from tests.e2e._visibility import OUTER_VISIBILITY, expected_visibility
-from tests.e2e.conftest import missing_fixture
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -154,7 +153,7 @@ def test_bare_t2v_veo_selection_falls_back_ui(e2e_env: RedactedEnv, tmp_path: Pa
     """
     selected = os.environ.get(_SELECTED_MODEL_ENV, "")
     if not selected or selected == "omni_1_2_flash":
-        missing_fixture(
+        pytest.skip(
             f"set {_SELECTED_MODEL_ENV} to the profile's selected model after selecting one "
             "other than Omni 1.2 Flash (e.g. veo_3_1_lite) in its Flow composer"
         )
