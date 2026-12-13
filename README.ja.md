@@ -1,8 +1,12 @@
 <!-- mcp-name: io.github.ffroliva/gflow-cli -->
 
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli)：Google Flow の MCP サーバーとコマンドラインツール（Veo 3.1、Omni、Nano Banana）
 
-[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/main/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
+[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
 
 > **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
 

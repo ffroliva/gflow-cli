@@ -12,6 +12,8 @@ site_dir: site
 
 theme:
   name: material
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
   language: en
   # System fonts only — no Google Fonts fetch (matches the site identity, works offline).
   font: false
@@ -42,6 +44,10 @@ theme:
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/brand.css
+
+extra_javascript:
+  - javascripts/brand.js
 
 markdown_extensions:
   - admonition
