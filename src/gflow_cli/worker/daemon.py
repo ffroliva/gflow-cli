@@ -223,8 +223,16 @@ def _finalize_multi_edit_checkpoint(  # noqa: PLR0913
     if not delivered:
         dl_err = next((v.download_error for v in relocated.variants if v.download_error), None)
         if dl_err is not None:
+            running = ", ".join(
+                v.status.media_id
+                for v in relocated.variants
+                if v.status.media_id and not v.status.is_terminal
+            )
+            still = f"; still rendering and possibly billed: {running}" if running else ""
             exc = ConfigurationError(
-                detail=f"Video edit delivery failed after Flow completed generation: {dl_err}",
+                detail=(
+                    f"Video edit delivery failed after Flow completed generation: {dl_err}{still}"
+                ),
                 charged="yes",
                 next_action="reconcile",
             )

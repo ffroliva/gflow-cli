@@ -1458,7 +1458,9 @@ async def finish_video_results(  # noqa: PLR0913
         if dl_exc is not None:
             download_errors.append(dl_exc)
     delivered = any(r.status.succeeded and r.download_error is None for r in results)
-    if download_errors and not delivered:
+    # A raised error would drop the id of a clip still rendering, so that run returns instead.
+    settled = all(r.is_done or r.is_failed for r in records)
+    if download_errors and not delivered and settled:
         exc = download_errors[0]
         completed = [r.media_id for r in records if r.is_done]
         if quoted_credits is not None:

@@ -1017,6 +1017,28 @@ async def test_finish_video_results_tolerates_partial_download_error_and_raises_
 
 
 @pytest.mark.asyncio
+async def test_a_failed_download_beside_a_rendering_clip_still_returns_both_ids() -> None:
+    done = GenerationRecord("1" * 8 + "-wf", _PID, "1" * 8 + "-md", 3, video_url="https://x/1.mp4")
+    running = GenerationRecord("2" * 8 + "-wf", _PID, "2" * 8 + "-md", 6)
+    composer = MagicMock()
+    composer.download = AsyncMock(side_effect=RuntimeError("down"))
+
+    res = await multi_mod.finish_video_results(
+        composer,
+        _Page(),  # type: ignore[arg-type]
+        [done, running],
+        project_id=_PID,
+        quoted_credits=20,
+        save=AsyncMock(),
+        download=True,
+    )
+
+    assert [v.status.media_id for v in res.variants] == [done.media_id, running.media_id]
+    assert res.variants[0].download_error is not None
+    assert not res.variants[1].status.is_terminal
+
+
+@pytest.mark.asyncio
 async def test_multi_submit_four_records_and_partial_failure_settles() -> None:
     page = _SubmitPage()
     composer_mock = MagicMock()
@@ -1249,7 +1271,7 @@ async def test_multi_submit_requires_one_exact_count_post_and_refuses_retries() 
     body_4 = _freq("jIps6", [[entry] * 4])
 
     async def run_case(
-        request_bodies: list[str], *, expected_aborts: int, expected_count: int = 2
+        request_bodies: list[str], aborted: list[bool], expected_count: int = 2
     ) -> None:
         page = _SubmitPage()
         comp = MagicMock()
@@ -1288,15 +1310,15 @@ async def test_multi_submit_requires_one_exact_count_post_and_refuses_retries() 
         except (WireFormatError, TransportTimeoutError):
             pass
         await asyncio.sleep(0)
-        assert sum(route.aborted for route in routes) == expected_aborts
-        assert sum(route.fell_back for route in routes) == len(routes) - expected_aborts
+        assert [route.aborted for route in routes] == aborted
+        assert [route.fell_back for route in routes] == [not a for a in aborted]
 
     # A one-entry request is refused; two entries must travel in the same POST.
-    await run_case([body_1], expected_aborts=1)
+    await run_case([body_1], [True])
     # A complete later POST cannot retry after an earlier refusal.
-    await run_case([_freq("jIps6", [["wrong"]]), body_2], expected_aborts=2)
+    await run_case([_freq("jIps6", [["wrong"]]), body_2], [True, True])
     # The run is one-shot even after a valid submit has already left.
-    await run_case([body_4, body_4], expected_aborts=1, expected_count=4)
+    await run_case([body_4, body_4], [False, True], expected_count=4)
 
 
 @pytest.mark.asyncio
@@ -2264,7 +2286,7 @@ async def test_a_failing_started_callback_still_reports_every_clip_and_is_raised
     submit = _reply("jIps6", [_wire_record(i, status=3, url=f"https://x/{i}.mp4") for i in (1, 2)])
     with pytest.raises(RuntimeError, match="recorder down"):
         await _observe_two(_SubmitPage(), [submit], on_started=on_started)
-    assert len(seen) == 2
+    assert sorted(seen) == [_wire_record(i, status=3)[2] for i in (1, 2)]
 
 
 # --- the post-attach settings pass: Flow renders no model picker once a clip is attached ---

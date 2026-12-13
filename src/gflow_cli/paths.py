@@ -525,8 +525,16 @@ def _check_output_ancestors(parent: Path) -> None:
 
 def _check_output_target(target: Path, *, output_root: Path | None = None) -> None:
     if output_root is not None:
-        base = output_root.resolve()
-        resolved = target.resolve()
+        try:
+            base = output_root.resolve()
+            resolved = target.resolve()
+        except (OSError, RuntimeError) as exc:  # a symlink loop is a RuntimeError before 3.13
+            from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+
+            raise ConfigurationError(
+                detail=f"Output '{target}' cannot be resolved: {exc}",
+                next_action="fix_input",
+            ) from exc
         if not resolved.is_relative_to(base) or resolved == base:
             from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
@@ -567,7 +575,7 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
 
     local_p = getattr(item, "local_path", None)
     media_id = getattr(getattr(item, "status", None), "media_id", None)
-    on_disk = local_p is not None and local_p.exists()
+    on_disk = local_p is not None and local_p.is_file()
     kept = f" (file kept at {local_p})" if on_disk else ""
     detail = getattr(exc, "detail", str(exc))
     err = ConfigurationError(
@@ -608,6 +616,8 @@ def relocate_video_output(
     """Apply ``--out-file`` to one result or a list: one file keeps PATH, several are numbered."""
     if output_file is None:
         return result
+    if not isinstance(result, (list, tuple)) and getattr(result, "local_path", None) is None:
+        return result  # nothing to move: keep the result's own failure, make no directory
     try:
         output_file.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -632,13 +642,24 @@ def _verify_staged_variant(item: Any) -> Any:
     if not item.status.succeeded or getattr(item, "download_error", None) is not None:
         return item
     local_p: Path | None = getattr(item, "local_path", None)
-    if local_p is not None and not local_p.exists():
+    if local_p is not None and not local_p.is_file():
         return replace(
             item,
             local_path=None,
             download_error=f"downloaded clip missing before relocation (expected {local_p})",
         )
     return item
+
+
+def _undelivered(item: Any, what: str, cause: Exception | None = None) -> Any:
+    """Mark ``item`` not saved, claiming its staged file only if that file is still there."""
+    local_p: Path | None = item.local_path
+    on_disk = local_p is not None and local_p.is_file()
+    kept = f" (file kept at {local_p})" if on_disk else ""
+    tail = f": {cause}" if cause else ""
+    return replace(
+        item, local_path=local_p if on_disk else None, download_error=f"{what}{kept}{tail}"
+    )
 
 
 def _relocate_one_variant(
@@ -657,12 +678,12 @@ def _relocate_one_variant(
         )
     target = numbered_path(output_file, index)
     try:
-        return relocate_video(checked, target, output_root=output_root)
+        moved = relocate_video(checked, target, output_root=output_root)
     except (OSError, ConfigurationError) as exc:
-        return replace(
-            checked,
-            download_error=f"failed to move clip to {target} (file kept at {local_p}): {exc}",
-        )
+        return _undelivered(checked, f"failed to move clip to {target}", exc)
+    if not moved.local_path.is_file():
+        return _undelivered(moved, "downloaded clip missing after relocation")
+    return moved
 
 
 def relocate_video_variants(
@@ -678,13 +699,7 @@ def relocate_video_variants(
             output_file.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             relocated = tuple(
-                replace(
-                    item,
-                    download_error=(
-                        f"failed to create output directory {output_file.parent} "
-                        f"(file kept at {item.local_path}): {exc}"
-                    ),
-                )
+                _undelivered(item, f"failed to create output directory {output_file.parent}", exc)
                 if item.status.succeeded and getattr(item, "download_error", None) is None
                 else item
                 for item in verified
