@@ -19,6 +19,7 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 - **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` (`nanopro`) on `image` commands, `gflow run` and `image batch`; the same model over MCP.
 - **Tracked:** [#2048](https://github.com/ffroliva/gflow-cli/issues/2048)
 - **Cause:** Flow's model catalog dates the `nano_banana_pro` family to 2026-12-22 (read 2026-12-13). gflow warns (`model.retiring` on stderr; a `warnings` entry over MCP) and still runs the request.
+- **Observed before the date (2026-12-13):** two maintainer accounts could not generate with it. Flow refused the submit with `PUBLIC_ERROR_MODEL_ACCESS_DENIED`, which gflow reports as a network failure (exit 6), and on one the composer's model menu did not list it (exit 11, naming the models offered). `nano2` worked. Whether the cause is the plan, a limit or an early withdrawal is unknown.
 - **Limits:** `character create --model nanopro` and movie characters do not warn yet. What Flow does with the model after the date is unobserved.
 - **Workaround:** use `nano2` (the default) or `nano3`.
 
