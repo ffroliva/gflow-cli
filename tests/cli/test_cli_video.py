@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -831,6 +832,7 @@ def test_i2v_initial_frame_flag(tmp_path: Path) -> None:
             ["i2v", "--initial-frame", str(start), "slow push-in"],
         )
     assert result.exit_code == 0, result.output
+    assert result.stderr == ""
     assert captured["request"].start_image == start  # type: ignore[attr-defined]
     assert captured["request"].prompt == "slow push-in"  # type: ignore[attr-defined]
 
@@ -858,8 +860,139 @@ def test_i2v_initial_frame_takes_precedence_over_positional(tmp_path: Path) -> N
             ["i2v", str(positional_img), "--initial-frame", str(flag_img), "motion prompt"],
         )
     assert result.exit_code == 0, result.output
+    assert "initial-frame" in result.stderr
+    assert str(flag_img) in result.stderr
+    assert str(positional_img) in result.stderr
     assert captured["request"].start_image == flag_img  # type: ignore[attr-defined]
     assert captured["request"].prompt == "motion prompt"  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("flag", [None, "absolute", "./frame.png"])
+def test_i2v_no_ignored_image_warning_without_distinct_conflicting_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str | None
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    image = tmp_path / "frame.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    async def _capture(request: object, **_kwargs: object) -> None:
+        return None
+
+    args = ["i2v", str(image), "motion prompt"]
+    if flag:
+        args[2:2] = ["--initial-frame", str(image) if flag == "absolute" else flag]
+    runner = CliRunner()
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = runner.invoke(video, args)
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("ignored", ["550e8400-e29b-41d4-a716-446655440000", "loop.png"])
+def test_i2v_warns_for_an_ignored_positional_that_is_not_the_selected_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ignored: str
+) -> None:
+    """A media id is not the local file of that name, and a symlink loop must not stop the run."""
+    monkeypatch.chdir(tmp_path)
+    if ignored == "loop.png":
+        try:
+            Path(ignored).symlink_to(ignored)
+        except OSError:
+            pytest.skip("creating a symlink needs a privilege here")
+        selected = tmp_path / "frame.png"
+    else:
+        selected = tmp_path / ignored
+    selected.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    async def _capture(_request: object, **_kwargs: object) -> None:
+        return None
+
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = CliRunner().invoke(
+            video, ["i2v", ignored, "motion prompt", "--initial-frame", str(selected)]
+        )
+    assert result.exit_code == 0, result.output
+    assert f"Warning: ignoring {ignored};" in result.stderr
+
+
+@pytest.mark.parametrize("case", ["media-id-case", "hard-link", "unreadable-positional"])
+def test_i2v_override_warning_tolerates_case_and_unreadable_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """One media id in two cases is one image; an unreadable ignored argument stops nothing."""
+    selected = tmp_path / "frame.png"
+    selected.write_bytes(b"\x89PNG\r\n\x1a\n")
+    if case == "media-id-case":
+        positional = "550e8400-e29b-41d4-a716-446655440000"
+        flag = positional.upper()
+    elif case == "hard-link":
+        os.link(selected, tmp_path / "alias.png")
+        positional, flag = str(tmp_path / "alias.png"), str(selected)
+    else:
+        positional, flag = "unreadable.png", str(selected)
+
+        def _samefile(_first: str, _second: str) -> bool:
+            raise OSError(6, "invalid handle")
+
+        monkeypatch.setattr(os.path, "samefile", _samefile)
+
+    async def _capture(_request: object, **_kwargs: object) -> None:
+        return None
+
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = CliRunner().invoke(
+            video, ["i2v", positional, "motion prompt", "--initial-frame", flag]
+        )
+    assert result.exit_code == 0, result.output
+    assert ("Warning: ignoring" in result.stderr) is (case == "unreadable-positional")
+
+
+def test_i2v_initial_frame_warning_keeps_json_stdout_clean(tmp_path: Path) -> None:
+    import json
+
+    import click
+
+    flag_img = tmp_path / "start.png"
+    positional_img = tmp_path / "hero.png"
+    flag_img.write_bytes(b"\x89PNG\r\n\x1a\n")
+    positional_img.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    async def _capture(_request: object, **_kwargs: object) -> None:
+        click.echo('{"ok": true}')
+
+    runner = CliRunner()
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = runner.invoke(
+            video,
+            [
+                "i2v",
+                str(positional_img),
+                "--initial-frame",
+                str(flag_img),
+                "motion prompt",
+                "--json",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"ok": True}
+    assert str(flag_img) in result.stderr
+    assert str(positional_img) in result.stderr
 
 
 def test_i2v_project_name_flag_reaches_the_request(tmp_path: Path) -> None:

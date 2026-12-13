@@ -65,13 +65,15 @@ nav:
   - Getting started:
       - Introduction: index.md
       - Onboarding: onboarding.md
-      - Installation: installation.md
+      - 中文快速上手: QUICKSTART_ZH.md
+      - Install the Google Flow CLI: installation.md
       - Authentication: AUTHENTICATION.md
       - Account safety: ACCOUNT_SAFETY.md
       - Browser modes: BROWSER_MODES.md
   - User Guide: USER_GUIDE.md
-  - Command Reference: USAGE.md
+  - Google Flow CLI commands: USAGE.md
   - Features:
+      - Google Flow image to video: IMAGE_TO_VIDEO.md
       - Characters: CHARACTER.md
       - Movie Generation: MOVIE.md
       - Film image recipe: FILM_IMAGE_RECIPE.md
@@ -82,7 +84,7 @@ nav:
   - Agent-driven (MCP):
       - Let your assistant drive it: agents.md
       - Agent Overview: OVERVIEW.md
-      - MCP Server: MCP.md
+      - Google Flow MCP server: MCP.md
       - Error envelope: ERRORS.md
       - Capabilities: CAPABILITIES.md
   - Reference & Internals:
