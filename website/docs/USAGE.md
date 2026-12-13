@@ -1390,6 +1390,8 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
+When a positional image and `--initial-frame` name different images (files or media IDs), `--initial-frame` wins and gflow warns on stderr which image it ignored. With `--initial-frame`, a lone positional argument is the PROMPT. An image file or media ID where the PROMPT belongs stops with exit 2 before anything is billed.
+
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
 [exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
@@ -1529,6 +1531,15 @@ Ingredients mode; a media UUID is edited in the clip editor. Uploaded clips and 
 attached through the `@` picker under a run-unique name once Flow has processed them (up to
 90 seconds each). Flow's one-time "rights to use this
 video" dialog is never accepted for you: accept it once by hand in Flow.
+
+The settings are applied twice for a local file: once before anything is attached, and once
+after, so they are in place as the request will be sent (and so the quote for `--max-credits`
+can be read). On some accounts Flow's settings pane has no model picker once a clip is attached.
+The first pass has already chosen the model, so when the second pass finds no picker button at
+all, gflow logs `migrated_video_edit.model_picker_absent_after_attach` and goes on; the submitted
+`jIps6` is still checked for its model family, and that check is the guard on this path. A picker
+that is present but hidden or misbehaving, or the same missing picker before attaching, still
+exits 23 before the submit.
 
 ### Flags
 

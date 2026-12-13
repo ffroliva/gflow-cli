@@ -1,8 +1,8 @@
 # gflow (gflow-cli): servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
 
-[English](README.md) | [简体中文](README.zh-CN.md) | [Türkçe](README.tr.md) | **Português (Brasil)**
+[English](README.md) | [简体中文](README.zh-CN.md) | [Türkçe](README.tr.md) | **Português (Brasil)** | [日本語](README.ja.md)
 
-> **O gflow (`gflow-cli`) é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana e Imagen, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use o `gflow` como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
+> **O gflow (`gflow-cli`) é um servidor MCP e uma ferramenta de linha de comando de código aberto que automatiza o [Google Flow](https://labs.google/fx/tools/flow).** Com ele, você gera imagens e vídeos com IA no Google Flow: vídeos com Veo 3.1 e Omni, imagens com Nano Banana, a partir do Claude Code, Claude Desktop, Cursor, Codex, VS Code ou do seu terminal, usando os créditos do Flow da sua própria conta Google. Use o `gflow` como CLI do Google Flow ou como servidor MCP do Veo para o seu agente de IA. Instale pelo PyPI com `uv tool install gflow-cli` (MIT, macOS, Windows e Linux).
 
 > Esta é a tradução em português do Brasil do [README.md](README.md). Em caso de divergência, vale a versão em inglês. Comandos, flags, variáveis de ambiente e saídas do programa ficam em inglês. Encontrou um erro de tradução? Abra uma [issue](https://github.com/ffroliva/gflow-cli/issues) ou um pull request.
 
@@ -184,7 +184,7 @@ uv tool run --from gflow-cli playwright install chromium     # só uma vez, ~150
 #   (instalação com --user: py -3.X -m pip install --user --upgrade gflow-cli; veja https://github.com/ffroliva/gflow-cli/blob/main/docs/USAGE.md#gflow-update)
 
 # 2 · Autenticação (só uma vez, abre uma janela real do Chrome)
-# Atrás de um proxy (por exemplo Clash)? Defina antes GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897; mirrors e detalhes: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
+# Atrás de um proxy (por exemplo Clash)? Defina antes GFLOW_CLI_BROWSER_PROXY=http://127.0.0.1:7897; espelhos de pacotes e detalhes: docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror
 gflow auth login --browser chrome
 
 # Confira a sessão (não gasta nada)
@@ -206,7 +206,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
-Os resultados vão para `$GFLOW_CLI_OUTPUT_DIR` (padrão: `gflow-cli` na pasta Downloads da sua plataforma, normalmente `~/Downloads/gflow-cli`), ou você pode enviá-los para S3, MinIO ou Google Cloud Storage com [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md). A primeira chamada leva de 30 a 90 segundos enquanto o Chromium aquece; as seguintes reaproveitam a sessão já aquecida.
+Os resultados vão para `$GFLOW_CLI_OUTPUT_DIR` (padrão: `gflow-cli` na pasta Downloads da sua plataforma, normalmente `~/Downloads/gflow-cli`), ou você pode enviá-los para S3, MinIO ou Google Cloud Storage com [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md). Cada comando que precisa de um navegador abre o seu, então comandos separados não compartilham uma sessão aquecida.
 
 Para salvar um resultado num caminho exato, passe `--out-file PATH` (por exemplo `gflow image t2i "..." --out-file hero.png`). Use `-o/--output` para escolher o formato de saída (`json|table|id`). Argumentos de `-o` que não são formatos falham na hora com exit 2, lembrando você de usar `--out-file`. Veja [USAGE](docs/USAGE.md#gflow-image-t2i).
 
@@ -231,9 +231,9 @@ Para o passo a passo completo de 10 minutos, com solução de problemas e config
 | Tipo | Modelo | Alias | Duração máxima / referências |
 |---|---|---|---|
 | Vídeo | Omni 1.2 Flash | `omni-1.2` | 15 s, 7 imagens de referência |
-| Vídeo | Omni Flash (1.1) | `omni-flash` | 10 s, 7 imagens de referência; o Flow descontinua em 2026-12-07 |
-| Vídeo | Veo 3.1 Quality | `veo-quality` | 8 s; o Flow descontinua em 2026-12-07 |
-| Vídeo | Veo 3.1 Fast | `veo-fast` | 8 s, 3 imagens de referência; o Flow descontinua em 2026-12-07 |
+| Vídeo | Omni Flash (1.1) | `omni-flash` | 10 s, 7 imagens de referência; data de descontinuação informada pelo Flow: 2026-12-07 |
+| Vídeo | Veo 3.1 Quality | `veo-quality` | 8 s; data de descontinuação informada pelo Flow: 2026-12-07 |
+| Vídeo | Veo 3.1 Fast | `veo-fast` | 8 s, 3 imagens de referência; data de descontinuação informada pelo Flow: 2026-12-07 |
 | Vídeo | Veo 3.1 Lite | `veo-lite` | 8 s, 3 imagens de referência |
 | Imagem | Nano Banana 2.1 | `nano2` | 10 imagens de referência |
 | Imagem | Nano Banana Pro | `nano-pro` | 10 imagens de referência |
@@ -241,7 +241,7 @@ Para o passo a passo completo de 10 minutos, com solução de problemas e config
 | Imagem | Nano Banana 3 | `nano3` | 14 imagens de referência |
 | Imagem | Imagen 4 (fora do menu do próprio Flow) | `imagen4` | 3 imagens de referência |
 
-Para os três modelos que o Flow descontinua em 2026-12-07, use `veo-lite` ou `omni-1.2` no lugar ([problema conhecido](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
+Para os três modelos que o Flow lista para descontinuação em 2026-12-07, use `veo-lite` ou `omni-1.2` no lugar ([problema conhecido](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
 
 Vídeo sai em 16:9 e 9:16; imagens em 16:9, 4:3, 1:1, 3:4 e 9:16, além das nove proporções do menu do Flow (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3 e 4:5, no `flow.google.com`). Essas nove proporções são recusadas com código de saída 11 em contas sem esse menu. Quais modelos e durações a sua conta enxerga depende do seu plano do Flow; `gflow capabilities` informa o que esta instalação consegue acionar.
 
@@ -250,7 +250,7 @@ Vídeo sai em 16:9 e 9:16; imagens em 16:9, 4:3, 1:1, 3:4 e 9:16, além das nove
 - **Só vídeo gasta créditos.** Gerar imagens não gasta créditos (conta numa cota diária de imagens), e juntar cenas é gratuito.
 - **Um servidor que não consegue gastar.** `gflow mcp run --no-spend` nunca registra as ferramentas que gastam créditos, então um agente de IA não tem como chamá-las.
 - **Veja o custo antes de gastar em execuções com vários clipes.** `video chain`, `video extend` e `movie run` aceitam `--dry-run` para mostrar o plano sem enviar nada, e `chain` e `extend` pedem confirmação antes de gastar.
-- **Nunca cobra duas vezes.** Uma requisição cobrada é enviada uma vez e nunca é repetida automaticamente, e `gflow run --resume` gera de novo só as linhas que o catálogo local ainda não tem.
+- **Nunca cobra duas vezes.** Uma requisição cobrada é enviada uma vez e nunca é repetida automaticamente, e `gflow run --resume` só pula uma linha quando todos os arquivos que ela gravou ainda existem e batem com o catálogo local; as demais são geradas de novo.
 - **Todo erro diz se você foi cobrado.** Os erros que o gflow gera trazem `charged: yes | no | maybe` e, em quase todos os casos, um `next_action` (`retry`, `reauth`, `reconcile`, `fix_input`), tanto na saída `--json` da CLI quanto nas respostas MCP ([ERRORS](docs/ERRORS.md)). Uma exceção: o erro de confirmação do `media trash` na CLI não tem `next_action` (o equivalente MCP retorna `fix_input`). Uma chamada que o esquema MCP recusa antes de o gflow rodar recebe o erro do próprio SDK do MCP.
 - **Ritmo controlado, sem disfarce.** O gflow espaça os envios, e os comandos que ainda acionam a interface do Flow usam tempos de interação aleatórios. O navegador headless se identifica como `HeadlessChrome`. Ele não faz rotação de IP, não usa proxy a menos que você configure um, e não falsifica fingerprint por padrão ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Falha de forma explícita.** Quando a interface do Flow muda, a execução para com um código de saída próprio (mudança de seletor é exit 23) em vez de tentar adivinhar.

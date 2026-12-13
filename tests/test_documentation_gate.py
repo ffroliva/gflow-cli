@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import runpy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,3 +163,17 @@ def test_council_review_routes_live_behaviour_findings_through_spike() -> None:
     assert "PLAUSIBLE — unmeasured live-behaviour findings" in consensus
     # And the spike skill must name the council as a consumer.
     assert "[`pr-council-review`](../pr-council-review/SKILL.md)" in spike
+
+
+def test_link_check_follows_links_to_the_documentation_site(tmp_path: Path) -> None:
+    check_file = runpy.run_path(str(ROOT / "scripts/ci/check_doc_links.py"))["check_file"]
+    (tmp_path / "website/docs").mkdir(parents=True)
+    (tmp_path / "website/docs/USAGE.md").write_text("", encoding="utf-8")
+    site = "https://ffroliva.github.io/gflow-cli/docs/"
+    page = tmp_path / "README.md"
+    page.write_text(
+        f"[a]({site}USAGE/#x) [b]({site}) [c]({site}GONE/) [d]({site}USAGE?utm=1)\n",
+        encoding="utf-8",
+    )
+
+    assert [target for _, target, _ in check_file(page, tmp_path)] == [f"{site}GONE/"]

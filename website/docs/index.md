@@ -29,7 +29,7 @@ The Flow web UI is designed for interactive use. gflow-cli adds a terminal surfa
 
     ---
 
-    Script Veo and Imagen from the terminal: `gflow image`, `gflow video`, `gflow character`, `gflow movie`, `gflow run`.
+    Script Veo and Nano Banana from the terminal: `gflow image`, `gflow video`, `gflow character`, `gflow movie`, `gflow run`.
 
     [:octicons-arrow-right-24: Onboarding](onboarding.md)
 
