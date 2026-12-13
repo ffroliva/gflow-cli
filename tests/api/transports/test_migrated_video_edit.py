@@ -1569,12 +1569,13 @@ async def test_batched_edit_submit_behind_other_rpc_and_wrong_submit_alongside_e
     comp_bad._await_submit_enabled = AsyncMock()
     comp_bad._read_listing = AsyncMock(return_value=None)
     bad_body = _batch_freq(("jIps6", [[entry]]), ("YhhmEf", ["wrong"]))
+    bad_route_aborted: list[bool] = []
 
     async def click_bad(*_a: Any, **_kw: Any) -> None:
         async def drive() -> None:
             req = _FakeReq("jIps6,YhhmEf", bad_body)
             route = await bad_page.emit_request(req)
-            assert route.aborted is True
+            bad_route_aborted.append(route.aborted)
 
         asyncio.create_task(drive())
 
@@ -1593,6 +1594,8 @@ async def test_batched_edit_submit_behind_other_rpc_and_wrong_submit_alongside_e
             ),
             entry_counter=edit_mod.edit_request_entry_count,
         )
+    await asyncio.sleep(0)
+    assert bad_route_aborted == [True]
 
 
 @pytest.mark.asyncio
