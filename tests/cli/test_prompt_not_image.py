@@ -99,13 +99,12 @@ _CHECKED_ELSEWHERE = {"video i2v", "video generate", "video gen", "image generat
 def _prompt_arguments(
     command: click.Command, path: tuple[str, ...]
 ) -> Iterator[tuple[str, click.Argument]]:
+    for param in command.params:  # a group can take its own PROMPT
+        if isinstance(param, click.Argument) and param.name in {"prompt", "prompts"}:
+            yield " ".join(path), param
     if isinstance(command, click.Group):
         for name, child in command.commands.items():
             yield from _prompt_arguments(child, (*path, name))
-        return
-    for param in command.params:
-        if isinstance(param, click.Argument) and param.name in {"prompt", "prompts"}:
-            yield " ".join(path), param
 
 
 def test_every_prompt_argument_refuses_an_image() -> None:
@@ -118,3 +117,9 @@ def test_every_prompt_argument_refuses_an_image() -> None:
         if path not in _CHECKED_ELSEWHERE and argument.callback is not refuse_image_prompts
     ]
     assert unchecked == [], "add callback=refuse_image_prompts to these PROMPT arguments"
+
+
+def test_the_walk_sees_a_prompt_argument_on_a_group() -> None:
+    group = click.Group("tool", params=[click.Argument(["prompt"])])
+    group.add_command(click.Command("run", params=[click.Argument(["prompts"], nargs=-1)]))
+    assert [path for path, _ in _prompt_arguments(group, ("tool",))] == ["tool", "tool run"]
