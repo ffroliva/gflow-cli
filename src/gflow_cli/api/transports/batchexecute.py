@@ -398,7 +398,8 @@ def generation_records_carrying(
     found: list[GenerationRecord] = []
     for node in _walk_lists(payload):
         request = _at(node, 5, 6, 1)
-        if not _is_record(node) or request is None:
+        # A run's own upload is an id it follows, never the clip made from it.
+        if not _is_record(node) or request is None or node[0] in wanted:
             continue
         if any(s in wanted for s in _strings(request)):
             found.append(generation_record(rpcid, node, workflow_id=node[0]))
@@ -406,18 +407,36 @@ def generation_records_carrying(
 
 
 def generation_records_matching(
-    rpcid: str, payload: Any, *, project_id: str, prompt: str, model_key: str
+    rpcid: str,
+    payload: Any,
+    *,
+    project_id: str,
+    prompt: str,
+    model_key: str,
+    source_workflow_id: str | None = None,
 ) -> list[tuple[GenerationRecord, int | None]]:
     """Every (record, ``created``) of this project with exactly this prompt and model.
 
     Finds a text-to-video clip after its submit reply was lost (#1141): no client id is
     echoed, so these are the only keys. Exact equality on purpose: a substring would match
-    a longer prompt. ``created`` is whole seconds at ``[5][0][0]``."""
+    a longer prompt. ``created`` is whole seconds at ``[5][0][0]``.
+
+    With ``source_workflow_id`` it finds an edit instead (#2041): the request list names the
+    version it edited, and an edit's model slot holds no model key. Flow was seen to pad an
+    edit's prompt with a space, so that prompt is compared stripped."""
     found: list[tuple[GenerationRecord, int | None]] = []
     for node in _walk_lists(payload):
-        if not _is_record(node) or node[1] != project_id or _at(node, 5, 1) != prompt:
+        if not _is_record(node) or node[1] != project_id:
             continue
-        if model_key in _strings(_at(node, 5, 6, 1, 0)):
+        if source_workflow_id is None:
+            matches = _at(node, 5, 1) == prompt and model_key in _strings(_at(node, 5, 6, 1, 0))
+        else:
+            matches = (
+                node[0] != source_workflow_id
+                and str(_at(node, 5, 1) or "").strip() == prompt.strip()
+                and source_workflow_id in _strings(_at(node, 5, 6, 1))
+            )
+        if matches:
             created = _at(node, 5, 0, 0)
             found.append(
                 (

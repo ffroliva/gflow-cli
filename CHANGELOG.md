@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`video edit` follows its clips when Flow's submit reply cannot be read.** A local-file edit
+  without `--ref`, and every edit of an existing clip, ended as "outcome unknown" with no clip
+  ids, although Flow may have accepted and billed the submit. A local-file edit is now followed
+  by the clip it uploaded. An edit of an existing clip is found by the version it edited, its
+  prompt and the time of the click, and only when exactly one clip matches. No second submit is
+  sent ([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)).
 - **A refused image submit no longer waits out its budget.** On accounts that submit images on
   Flow's status call, a refusal with a reason gflow does not recognise was ignored until the run
   timed out. The run now ends at once, names Flow's reason and asks you to check the project before
