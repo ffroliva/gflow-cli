@@ -70,7 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because the model's daily limit was used up (`PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*`,
   seen with `--model nano3`), gflow reported a network failure that might have been charged
   (exit 6, `next_action: "reconcile"`) and sent the user to look for an image that does not
-  exist. It now reports `charged: "no"`, `next_action: "wait"` and `retryable: false`, and the
+  exist. A refused submit now reports `charged: "no"`, `next_action: "wait"` and `retryable: false`
+  (a run that sent more than one `Z9cAtf` submit reads `"maybe"` and `"reconcile"`), and the
   hint names the model and says Flow resets each quota pool 24 hours after its first
   generation. Nano Banana 2.1 and 2 Lite share a pool; Nano Banana 3 has separate 1K and 2K
   pools. The refusal can also affect video submits, image layers and svg, and character create.
