@@ -415,6 +415,18 @@ class TestImageDimensions:
 
 
 class TestMultiVariantRelocationAndValidation:
+    def test_failed_video_without_file_ignores_late_directory_target(self, tmp_path: Path) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        target = tmp_path / "out.mp4"
+        target.mkdir()
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_FAILED"),
+            local_path=None,
+        )
+
+        assert paths.relocate_video(item, target) is item
+
     def test_validate_and_relocate_rejects_directory_target(self, tmp_path: Path) -> None:
         import pytest
 

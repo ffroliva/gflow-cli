@@ -584,15 +584,15 @@ def relocate_video(item: Any, target: Path, *, output_root: Path | None = None) 
     """Move ``item.local_path`` to ``target``; ``item`` unchanged when there is no file."""
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
+    local_p: Path | None = getattr(item, "local_path", None)
+    if local_p is None or not local_p.exists():
+        return item
     try:
         _check_output_target(target, output_root=output_root)
     except ConfigurationError as exc:
         if getattr(getattr(item, "status", None), "media_id", None):
             raise _post_submit_delivery_error(item, exc) from exc
         raise
-    local_p: Path | None = getattr(item, "local_path", None)
-    if local_p is None or not local_p.exists():
-        return item
     if local_p != target:
         # shutil.move, not Path.replace: a rename across mounts raises EXDEV (#1114).
         shutil.move(local_p, target)
