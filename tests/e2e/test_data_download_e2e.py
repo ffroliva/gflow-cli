@@ -134,8 +134,10 @@ async def test_cli_download_settles_an_unfinished_catalog_record(
     from gflow_cli.cli import main
 
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
-    project_id = os.environ["GFLOW_CLI_E2E_PROJECT"].strip()
-    media_id = os.environ["GFLOW_CLI_E2E_EXTEND_MEDIA"].strip()
+    project_id = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    media_id = os.environ.get("GFLOW_CLI_E2E_EXTEND_MEDIA", "").strip()
+    if not project_id or not media_id:
+        pytest.skip("set GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_EXTEND_MEDIA to a finished clip")
     source_db = get_settings().resolved_db_path()
     test_db = tmp_path / "catalog.db"
     with sqlite3.connect(source_db) as source, sqlite3.connect(test_db) as target:
