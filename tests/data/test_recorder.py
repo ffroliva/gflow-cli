@@ -413,6 +413,42 @@ def test_record_started_video_persists_pending_media_and_operation(tmp_path: Pat
         assert row["flow_operation_id"] == "operation-video-1"
 
 
+def test_record_failed_delivery_error_settles_proven_completed_asset(tmp_path: Path) -> None:
+    from gflow_cli.data.models import OperationKind
+    from gflow_cli.errors import ConfigurationError
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        request = GenerateVideoRequest(
+            prompt="video prompt", mode=Mode.T2V, aspect=VideoAspect.PORTRAIT
+        )
+        recorder.record_started_video(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            request=request,
+            started=VideoStarted(media_id="media-delivery", project_id="flow-project"),
+        )
+        error = ConfigurationError(detail="target became a directory", next_action="reconcile")
+        error.completed_media_ids = ["media-delivery"]
+
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            command="video t2v",
+            mode=OperationKind.T2V,
+            request=request,
+            flow_project_id="flow-project",
+            flow_media_ids=["media-delivery"],
+            exc=error,
+        )
+
+        asset = recorder.repository.get_asset_by_flow_media_id("default", "media-delivery")
+        assert asset is not None
+        assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        operation = store.conn.execute("SELECT status FROM operations").fetchone()
+        assert operation["status"] == "failed"
+
+
 def test_record_completed_video_stores_empty_ids_as_null_on_a_new_asset(tmp_path: Path) -> None:
     """No row from submit time: an empty project / workflow id is stored as NULL, not ""."""
     saved = tmp_path / "video.mp4"

@@ -91,13 +91,14 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
 def _mark_completed_download_assets(
     repo: DataRepository, profile_name: str, exc: BaseException
 ) -> None:
-    if not isinstance(exc, MediaDownloadError):
+    if not isinstance(exc, MediaDownloadError) and not getattr(exc, "completed_media_ids", None):
         return
     completed_ids: list[str] = [
         str(mid) for mid in (getattr(exc, "completed_media_ids", None) or ()) if mid
     ]
-    if exc.media_id and exc.media_id not in completed_ids:
-        completed_ids.append(exc.media_id)
+    media_id = getattr(exc, "media_id", None)
+    if media_id and media_id not in completed_ids:
+        completed_ids.append(media_id)
     for media_id in completed_ids:
         # #896 / #1948: Flow said DONE and billed; only the transfer failed. Without this the asset
         # reads "pending" forever and nothing distinguishes it from a failed generation. Same
