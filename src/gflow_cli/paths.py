@@ -598,12 +598,15 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
     return err
 
 
+_WINDOWS = os.name == "nt"  # a name of its own: tests cannot patch os.name, pathlib reads it
+
+
 def _replace(source: Path, target: Path) -> None:
     """``os.replace``, overwriting in place when Windows refuses to replace a held-open file."""
     try:
         os.replace(source, target)
     except PermissionError:
-        if os.name != "nt" or not target.is_file():
+        if not _WINDOWS or not target.is_file():
             raise
         # shortcut: not atomic; reached only when the atomic publish is refused.
         shutil.copy2(source, target)

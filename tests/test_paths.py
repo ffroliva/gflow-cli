@@ -596,6 +596,57 @@ class TestMultiVariantRelocationAndValidation:
         assert target.read_bytes() == b"old clip"
         assert staged.read_bytes() == b"new clip"
 
+    @pytest.mark.parametrize("windows", [True, False])
+    def test_a_refused_replace_overwrites_in_place_only_on_windows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+    ) -> None:
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "clip.mp4"
+        target.write_bytes(b"old clip")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        item = VideoResult(status=status, local_path=staged)
+
+        def refused(src: object, dst: object) -> None:
+            raise PermissionError(errno.EACCES, "held open")
+
+        monkeypatch.setattr(paths.os, "replace", refused)
+        monkeypatch.setattr(paths, "_WINDOWS", windows)
+
+        if windows:
+            assert paths.relocate_video(item, target).local_path == target
+            assert target.read_bytes() == b"new clip"
+            assert not staged.exists()
+        else:
+            with pytest.raises(PermissionError):
+                paths.relocate_video(item, target)
+            assert target.read_bytes() == b"old clip"
+            assert staged.exists()
+
+    def test_variants_bound_outside_the_output_root_are_each_undelivered(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        root = tmp_path / "root"
+        root.mkdir()
+        staged = tmp_path / "dl.mp4"
+        staged.write_bytes(b"mp4")
+        status = VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        item = VideoResult(status=status, local_path=staged)
+        result = VideoResult(status=status, local_path=staged, variants=(item,))
+        out = tmp_path / "elsewhere" / "out.mp4"
+
+        variant = paths.relocate_video_variants(result, out, output_root=root).variants[0]
+
+        assert variant.download_error is not None
+        assert not out.parent.exists()
+        assert staged.exists()
+
     def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
         self, tmp_path: Path
     ) -> None:
