@@ -1152,3 +1152,38 @@ def test_a_named_pipe_destination_is_refused_before_the_call(
     with pytest.raises(GFlowError) as caught:
         _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
     assert (caught.value.charged, provider.calls) == ("no", [])
+
+
+def test_a_declared_suffix_never_writes_through_a_symlink(
+    settings: Settings, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    work = tmp_path / "work"
+    work.mkdir()
+    try:
+        (work / "hero.bmp").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    provider = FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-1", {})])
+    outcome = _run(provider, _request(), settings, output_file=work / "hero.png")
+    assert outside.read_bytes() == b"keep"
+    assert (outcome.error, (work / "hero.png").read_bytes()) == (None, b"not-a-known-magic")
+
+
+def test_a_declared_suffix_never_replaces_an_existing_file(
+    settings: Settings, tmp_path: Path
+) -> None:
+    (tmp_path / "hero.bmp").write_bytes(b"mine")
+    provider = FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-1", {})])
+    outcome = _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
+    assert (outcome.error, (tmp_path / "hero.bmp").read_bytes()) == (None, b"mine")
+    assert (tmp_path / "hero.png").read_bytes() == b"not-a-known-magic"
+
+
+def test_a_name_that_already_fits_the_declared_type_is_kept(
+    settings: Settings, tmp_path: Path
+) -> None:
+    provider = FakeProvider([ImageResult(b"not-a-known-magic", "image/jpeg", "int-1", {})])
+    _run(provider, _request(), settings, output_file=tmp_path / "hero.jpeg")
+    assert [p.name for p in tmp_path.glob("hero.*")] == ["hero.jpeg"]

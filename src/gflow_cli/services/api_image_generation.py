@@ -299,9 +299,16 @@ def _target(
 async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
     try:
         path = adjust_key_extension(_flow_session.write_target(settings, path), result.data)
-        if extension_from_magic(result.data[:12]) is None and result.mime_type.startswith("image/"):
+        if (
+            extension_from_magic(result.data[:12]) is None
+            and result.mime_type.startswith("image/")
+            and mimetypes.guess_type(path.name)[0] != result.mime_type
+        ):
             # Unknown bytes: name the file by the type the provider declared.
-            path = path.with_suffix(mimetypes.guess_extension(result.mime_type) or path.suffix)
+            declared = path.with_suffix(mimetypes.guess_extension(result.mime_type) or path.suffix)
+            # The preflight could not know this name: take it only when nothing is there.
+            if settings.storage_uri or not (declared.exists() or declared.is_symlink()):
+                path = declared
         await write_asset_async(path, result.data, charged="yes", next_action="reconcile")
     except Exception as exc:  # noqa: BLE001 - every fault here comes after a billed image
         said = exc.detail if isinstance(exc, ConfigurationError) else type(exc).__name__
