@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from gflow_cli import paths
 
@@ -410,3 +413,233 @@ class TestImageDimensions:
         # WebP VP8X: truncated (< 30 bytes)
         trunc_vp8x = b"RIFF\x20\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00"
         assert paths.image_dimensions(trunc_vp8x) is None
+
+
+class TestMultiVariantRelocationAndValidation:
+    def test_failed_video_without_file_ignores_late_directory_target(self, tmp_path: Path) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        target = tmp_path / "out.mp4"
+        target.mkdir()
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_FAILED"),
+            local_path=None,
+        )
+
+        assert paths.relocate_video(item, target) is item
+
+    def test_delivery_error_claims_a_clip_on_disk_only_when_the_file_is_there(
+        self, tmp_path: Path
+    ) -> None:
+        import pytest
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        blocker = tmp_path / "blocker"
+        blocker.write_bytes(b"not a directory")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=tmp_path / "gone.mp4",
+        )
+
+        with pytest.raises(ConfigurationError) as raised:
+            paths.relocate_video_output(item, blocker / "out.mp4")
+
+        assert not raised.value.clip_on_disk
+
+    def test_validate_and_relocate_rejects_directory_target(self, tmp_path: Path) -> None:
+        import pytest
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        (tmp_path / "out_2.mp4").mkdir()
+        with pytest.raises(ConfigurationError, match="directory"):
+            paths.validate_numbered_output_files(tmp_path / "out.mp4", 2)
+
+        dl = tmp_path / "clip.mp4"
+        dl.write_bytes(b"mp4")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl,
+        )
+        with pytest.raises(ConfigurationError, match="directory"):
+            paths.relocate_video(item, tmp_path / "out_2.mp4")
+
+    def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        dl1 = tmp_path / "dl1.mp4"
+        dl2 = tmp_path / "dl2.mp4"
+        dl1.write_bytes(b"mp4-1")
+        dl2.write_bytes(b"mp4-2")
+        (tmp_path / "out_2.mp4").mkdir()  # triggers move refusal on variant 2 only
+        v1 = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl1,
+        )
+        v2 = VideoResult(
+            status=VideoStatus(media_id="m2", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl2,
+        )
+        res = VideoResult(status=v1.status, local_path=dl1, variants=(v1, v2))
+        relocated = paths.relocate_video_variants(res, tmp_path / "out.mp4")
+        assert relocated.variants[0].local_path == tmp_path / "out_1.mp4"
+        assert (tmp_path / "out_1.mp4").is_file()
+        assert relocated.variants[0].download_error is None
+        assert relocated.variants[1].local_path == dl2  # kept recoverable on disk
+        assert relocated.variants[1].download_error is not None
+        assert "directory" in relocated.variants[1].download_error
+
+    @pytest.mark.parametrize("count", [1, 2])
+    def test_validate_output_target_rejects_regular_file_ancestor(
+        self, tmp_path: Path, count: int
+    ) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        blocker = tmp_path / "file_parent"
+        blocker.write_bytes(b"occupied")
+        with pytest.raises(ConfigurationError, match="not a directory"):
+            paths.validate_output_target(blocker / "nested" / "clip.mp4", count)
+
+    def test_relocate_video_and_output_post_submit_errors_carry_reconcile_metadata(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        dl = tmp_path / "dl.mp4"
+        dl.write_bytes(b"mp4")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl,
+        )
+        (tmp_path / "dest_dir.mp4").mkdir()
+        with pytest.raises(ConfigurationError) as exc_dir:
+            paths.relocate_video(item, tmp_path / "dest_dir.mp4")
+        assert exc_dir.value.charged == "yes"
+        assert exc_dir.value.next_action == "reconcile"
+        assert exc_dir.value.retryable is False
+        assert exc_dir.value.completed_media_ids == ["m1"]
+
+        blocker = tmp_path / "file_parent"
+        blocker.write_bytes(b"occupied")
+        with pytest.raises(ConfigurationError) as exc_parent:
+            paths.relocate_video_output(item, blocker / "out.mp4")
+        assert exc_parent.value.charged == "yes"
+        assert exc_parent.value.next_action == "reconcile"
+        assert exc_parent.value.retryable is False
+        assert exc_parent.value.completed_media_ids == ["m1"]
+        assert str(dl) in exc_parent.value.detail
+
+    @pytest.mark.parametrize("count", [1, 2])
+    def test_validate_output_target_rejects_dangling_symlink_ancestor(
+        self, tmp_path: Path, count: int
+    ) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        dangling = tmp_path / "missing_parent"
+        try:
+            dangling.symlink_to(tmp_path / "does_not_exist")
+        except OSError:
+            pytest.skip("symlinks are not available")
+        with pytest.raises(ConfigurationError, match="broken symlink"):
+            paths.validate_output_target(dangling / "nested" / "clip.mp4", count)
+
+    @pytest.mark.parametrize("breaks", ["before-move", "during-move", "mkdir", "directory"])
+    def test_a_variant_without_a_staged_file_is_never_saved_or_called_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, breaks: str
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        dl = tmp_path / "dl.mp4"
+        dl.write_bytes(b"mp4")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl,
+        )
+        res = VideoResult(status=item.status, local_path=dl, variants=(item,))
+        if breaks == "before-move":
+            real = paths.relocate_video
+
+            def vanish_then_move(*args: Any, **kwargs: Any) -> Any:
+                dl.unlink()
+                return real(*args, **kwargs)
+
+            monkeypatch.setattr(paths, "relocate_video", vanish_then_move)
+        elif breaks == "directory":
+            dl.unlink()
+            dl.mkdir()
+        else:
+
+            def vanish_then_fail(*_args: Any, **_kwargs: Any) -> None:
+                dl.unlink()
+                raise OSError("disk gone")
+
+            if breaks == "mkdir":
+                monkeypatch.setattr(Path, "mkdir", vanish_then_fail)
+            else:
+                monkeypatch.setattr(paths.shutil, "move", vanish_then_fail)
+
+        variant = paths.relocate_video_variants(res, tmp_path / "out.mp4").variants[0]
+
+        assert variant.local_path is None
+        assert variant.download_error is not None
+        assert "file kept at" not in variant.download_error
+
+    def test_a_failed_result_without_a_file_makes_no_output_directory(self, tmp_path: Path) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        blocker = tmp_path / "blocker"
+        blocker.write_bytes(b"not a directory")
+        failed = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_FAILED"),
+            local_path=None,
+        )
+
+        assert paths.relocate_video_output(failed, blocker / "out.mp4") is failed
+
+    def test_an_output_path_that_cannot_be_resolved_is_a_configuration_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        real = Path.resolve
+
+        def loop(self: Path, *args: Any, **kwargs: Any) -> Path:
+            if self.name == "loop.mp4":
+                raise RuntimeError("Symlink loop")
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", loop)
+
+        with pytest.raises(ConfigurationError, match="cannot be resolved"):
+            paths.validate_output_target(tmp_path / "loop.mp4", 1, output_root=tmp_path)
+
+    def test_relocate_video_variants_marks_missing_staged_file_without_blocking_sibling(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        dl1 = tmp_path / "dl1.mp4"
+        dl1.write_bytes(b"mp4-1")
+        gone = tmp_path / "gone.mp4"  # disappeared before relocation
+        v1 = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=dl1,
+        )
+        v2 = VideoResult(
+            status=VideoStatus(media_id="m2", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=gone,
+        )
+        res = VideoResult(status=v1.status, local_path=dl1, variants=(v1, v2))
+        relocated = paths.relocate_video_variants(res, tmp_path / "out.mp4")
+        assert relocated.variants[0].local_path == tmp_path / "out_1.mp4"
+        assert (tmp_path / "out_1.mp4").is_file()
+        assert relocated.variants[0].download_error is None
+        assert relocated.variants[1].local_path is None
+        assert relocated.variants[1].download_error is not None
+        assert str(gone) in relocated.variants[1].download_error

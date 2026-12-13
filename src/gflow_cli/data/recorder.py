@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from gflow_cli.data.models import (
     OperationKind,
@@ -8,17 +8,17 @@ from gflow_cli.data.models import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import MediaAttributionError
+from gflow_cli.errors import DataStoreError, MediaAttributionError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from structlog.typing import FilteringBoundLogger
 
     from gflow_cli.api.dto import GeneratedImage, ProjectInfo
     from gflow_cli.api.image import GenerateImageRequest
-    from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest
+    from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult
     from gflow_cli.config import Settings
     from gflow_cli.errors import DataIntegrityError
 
@@ -191,3 +191,58 @@ class OperationRecorder(ImageRecordingMixin, VideoRecordingMixin, CharacterRecor
         recorder = cls(DataRepository(store), prompt_mode=settings.history_prompts)
         recorder._owns_store = True
         return recorder
+
+
+def _record_one_completed_video(
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    request: Any,
+    item: VideoResult,
+    resolve_cloud: Callable[[Path], Any],
+    on_error: Callable[[DataStoreError, VideoResult], None],
+) -> None:
+    try:
+        recorder.record_completed_video(
+            profile_name=profile_name,
+            _profile_dir=profile_dir,
+            request=cast("GenerateVideoRequest | EditVideoRequest", request),
+            result=item,
+            cloud_storage_info=(
+                resolve_cloud(item.local_path) if item.local_path is not None else None
+            ),
+        )
+    except DataStoreError as exc:
+        on_error(exc, item)
+
+
+def relocate_and_record_completed_video(  # noqa: PLR0913
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    request: Any,
+    result: VideoResult,
+    output_file: Path | None,
+    on_error: Callable[[DataStoreError, VideoResult], None],
+    cloud_info_fn: Callable[[Path], Any] | None = None,
+    output_root: Path | None = None,
+) -> VideoResult:
+    """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
+    from gflow_cli.paths import relocate_video_variants
+    from gflow_cli.storage import cloud_info_from_path
+
+    resolve_cloud = cloud_info_fn or cloud_info_from_path
+    relocated: VideoResult = relocate_video_variants(result, output_file, output_root=output_root)
+    for item in relocated.variants or (relocated,):
+        _record_one_completed_video(
+            recorder,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            request=request,
+            item=item,
+            resolve_cloud=resolve_cloud,
+            on_error=on_error,
+        )
+    return relocated

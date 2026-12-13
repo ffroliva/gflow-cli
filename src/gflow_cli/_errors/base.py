@@ -73,6 +73,7 @@ class GFlowError(Exception):
     title: str = "Error"
     _default_remediation: str = ""
     completed_media_ids: list[str]  # Set by raise sites with evidence of accepted media.
+    clip_on_disk: bool  # Set when delivery failed after the download: the clip is done (#1948).
     #: Set post-raise by the incident capture boundary (diagnostics design).
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).
