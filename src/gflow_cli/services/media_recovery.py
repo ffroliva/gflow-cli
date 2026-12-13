@@ -240,24 +240,17 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
             )
         )
-        if asset.status in {"pending", "MEDIA_GENERATION_STATUS_ACTIVE"}:
-            repo.update_asset_status(
-                asset.profile_name,
-                asset.flow_media_id,
-                "MEDIA_GENERATION_STATUS_SUCCESSFUL",
-            )
+        # Flow returned the whole clip, so it is finished whatever the catalog still says.
+        repo.update_asset_status(
+            asset.profile_name, asset.flow_media_id, "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        )
         operation = repo.get_operation_for_output_asset(
             asset.profile_name, asset.flow_media_id, None
         )
-        if operation is None or operation.status is not OperationStatus.STARTED:
-            return
-        if not repo.has_unfinished_output(operation.id):
+        # A video operation links one output, so this clip is all it was waiting for.
+        if operation is not None and operation.status is OperationStatus.STARTED:
             repo.update_operation_status(
-                operation.id,
-                OperationStatus.SUCCEEDED,
-                datetime.now(UTC).isoformat(),
-                None,
-                None,
+                operation.id, OperationStatus.SUCCEEDED, datetime.now(UTC).isoformat(), None, None
             )
 
 

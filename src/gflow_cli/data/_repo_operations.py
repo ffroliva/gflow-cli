@@ -189,21 +189,6 @@ class OperationsRepo(RepositoryBase):
                 ),
             )
 
-    def has_unfinished_output(self, operation_id: str) -> bool:
-        """True while any output of the operation is not recorded as successful."""
-        row = self._store.conn.execute(
-            """
-            SELECT 1
-            FROM operation_assets oa
-            JOIN assets a ON a.id = oa.asset_id
-            WHERE oa.operation_id = ? AND oa.role = 'output'
-              AND a.status != 'MEDIA_GENERATION_STATUS_SUCCESSFUL'
-            LIMIT 1
-            """,
-            (operation_id,),
-        ).fetchone()
-        return row is not None
-
     def get_operation_for_output_asset(
         self,
         profile_name: str,

@@ -123,34 +123,16 @@ class TestRecordLocalFile:
 
 
 class TestSettleOnRecovery:
-    def test_an_operation_stays_open_while_a_sibling_output_is_unfinished_2034(
-        self, catalog: Path, tmp_path: Path
+    # Every non-terminal status the recorder writes: a timed-out variant is PENDING (#2034).
+    @pytest.mark.parametrize(
+        "status", ["pending", "MEDIA_GENERATION_STATUS_PENDING", "MEDIA_GENERATION_STATUS_ACTIVE"]
+    )
+    def test_an_unfinished_asset_is_settled_2034(
+        self, catalog: Path, tmp_path: Path, status: str
     ) -> None:
         media_id = "vid-media-alice-0"
-        with DataStore.open(catalog) as store:
-            store.conn.execute(
-                "UPDATE assets SET status = 'pending' WHERE flow_media_id = ?", (media_id,)
-            )
-            operation_id = store.conn.execute(
-                "SELECT oa.operation_id FROM operation_assets oa JOIN assets a ON a.id = "
-                "oa.asset_id WHERE a.flow_media_id = ? AND oa.role = 'output'",
-                (media_id,),
-            ).fetchone()[0]
-            store.conn.execute(
-                "UPDATE operations SET status = 'started', completed_at = NULL WHERE id = ?",
-                (operation_id,),
-            )
-            store.conn.execute(
-                "INSERT INTO assets (id, profile_name, flow_project_id, flow_media_id, kind,"
-                " status, created_at) VALUES ('sib', 'alice', 'flow-proj-alice-000',"
-                " 'vid-sibling', 'video', 'pending', '2026-01-01T00:00:00+00:00')"
-            )
-            store.conn.execute(
-                "INSERT INTO operation_assets (operation_id, asset_id, role, position)"
-                " VALUES (?, 'sib', 'output', 1)",
-                (operation_id,),
-            )
-            store.conn.commit()
+        _set_asset_status(catalog, status, media_id)
+        _set_operation_status(catalog, "started")
         clip = tmp_path / "clip.mp4"
         clip.write_bytes(MP4)
 
@@ -158,9 +140,12 @@ class TestSettleOnRecovery:
 
         with DataStore.open(catalog) as store:
             repo = DataRepository(store)
+            asset = repo.get_asset_by_flow_media_id("alice", media_id)
             operation = repo.get_operation_for_output_asset("alice", media_id, None)
+        assert asset is not None
+        assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
         assert operation is not None
-        assert operation.status.value == "started"
+        assert operation.status.value == "succeeded"
 
 
 class TestDownloadMedia:
