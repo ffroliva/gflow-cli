@@ -16,7 +16,7 @@ from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.errors import WafRejectionError
 
 if TYPE_CHECKING:
-    from gflow_cli.errors import Charged, NextAction
+    from gflow_cli.errors import Charged, GFlowError, NextAction
 
 __all__ = [
     "UpscaleFailureOutcome",
@@ -55,6 +55,12 @@ def _hint(charged: Charged, next_action: NextAction) -> str:
         "Flow's bot check refused this request as unusual activity; whether this request "
         f"spends credits has not been measured. Wait for {_COOLDOWN} before running it again."
     )
+
+
+def restate_hint(error: GFlowError) -> None:
+    """Replace an unusual-activity "nothing was charged" hint once the charge is unknown."""
+    if error.charged != "no" and error.remediation_hint == _hint("no", "wait"):
+        error.remediation_hint = _hint(error.charged, "reconcile")
 
 
 def unusual_activity_refusal(

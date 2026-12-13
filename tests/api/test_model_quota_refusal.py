@@ -409,6 +409,8 @@ async def test_any_later_status_refusal_after_acceptance_is_possibly_billed(
         )
 
     assert raised.value.charged == "maybe"
+    assert "nothing was charged" not in raised.value.remediation_hint
+    assert "may already have accepted" in raised.value.remediation_hint
 
 
 @pytest.mark.parametrize(

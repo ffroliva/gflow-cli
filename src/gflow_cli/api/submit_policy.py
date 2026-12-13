@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from gflow_cli.api.refusal import restate_hint
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     RpcError,
@@ -126,6 +127,7 @@ def mark_possibly_billed(error: GFlowError) -> None:
     error.retryable = False
     if error.next_action not in USER_ACTIONS:
         error.next_action = "reconcile"
+    restate_hint(error)
 
 
 @contextmanager
