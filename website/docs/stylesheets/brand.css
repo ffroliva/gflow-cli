@@ -116,6 +116,8 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-typeset :not(pre):not(.md-code__content) > code { background: var(--st-chip) !important;
   color: var(--st-ink) !important; }
 .md-code__nav { background: var(--st-code); }
+/* phones: the copy button sits flush with the edge, so a long command cannot show on both sides of it */
+@media screen and (max-width: 44.9375em) { html .md-typeset .md-code__nav { right: 0; padding-right: .5rem; } }
 .md-clipboard, .md-code__nav .md-clipboard { color: #c9d4ee; }
 .md-clipboard:hover, .md-code__nav .md-clipboard:hover { color: var(--st-yellow); }
 

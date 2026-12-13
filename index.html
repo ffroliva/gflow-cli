@@ -250,8 +250,6 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
 @media (max-width: 960px) { .hero, .drive { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) {
   body { font-size: 16px; }
-  .topnav nav { width: 100%; justify-content: space-between; }
-  .topnav nav a { padding: 0 8px; }
   .speech, .image, .video, .brand, .hero .amber { rotate: none; }
   .recipe .s.step { padding: 16px; }
 }
@@ -260,11 +258,18 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
 }
 .cell h3 { text-wrap: wrap; }
 @media (max-width: 560px) {
-  .topnav, .topnav nav, .topnav > .btn { width: 100%; }
-  .topnav > .btn { justify-content: center; }
-  .topnav nav a { flex: 1 1 auto; justify-content: center; }
+  /* brand and star button share a row; the five links take one row below */
+  .top { padding-block: 14px; gap: 10px; }
+  .brand { min-height: 48px; font-size: 22px; padding: 4px 12px 4px 10px; gap: 8px; }
+  .topnav { display: contents; }
+  .topnav > .btn { min-height: 44px; padding: 0 12px; font-size: 14px; }
+  .topnav > .btn .long, .topnav > .btn > svg:last-child { display: none; }
+  .topnav nav { order: 1; width: 100%; justify-content: space-between; gap: 0; }
+  .topnav nav a { flex: 1 1 auto; justify-content: center; padding: 0 2px; font-size: 14px; white-space: nowrap; }
+  .install button { min-height: 44px; }
   .install { width: 100%; justify-content: space-between; gap: 8px; padding-left: 12px; font-size: 13px; }
 }
+@media (max-width: 380px) { .topnav nav a { font-size: 13px; } }
 
 .foot nav a { gap: 8px; }
 
@@ -290,7 +295,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
 @media screen and (prefers-reduced-motion: no-preference) { .wait { opacity: 0; } }
 .frame img.still { display: block; width: 100%; height: auto; }
 </style>
-<meta name="theme-color" content="#FFCB00"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="preload" href="assets/fonts/archivo-black-400-latin.woff2" as="font" type="font/woff2" crossorigin></head><body><header class="wrap top"><a class="brand on-color" href="./"><svg width="32" height="32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34"><rect x="2" y="2" width="30" height="30" rx="5" fill="#5294FF" stroke="#000" stroke-width="3.5"/><path d="M9 12 L16 17 L9 22" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="18" y1="22" x2="25" y2="22" stroke="#000" stroke-width="3.5" stroke-linecap="round"/></svg><span>gflow</span></a><div class="topnav"><nav class="s" aria-label="Main"><a href="#drive">Agent-driven</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="cookbook.html">Cookbook</a><a href="docs/">Docs</a></nav><a class="btn line" href="https://github.com/ffroliva/gflow-cli"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27s-1.36.09-2 .27c-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8"/></svg>Star on GitHub <svg class="" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.1 1.2 6-5.4-3.1-5.4 3.1 1.2-6L3.3 9.3l6.1-.7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></header><main>
+<meta name="theme-color" content="#FFCB00"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="preload" href="assets/fonts/archivo-black-400-latin.woff2" as="font" type="font/woff2" crossorigin></head><body><header class="wrap top"><a class="brand on-color" href="./"><svg width="32" height="32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34"><rect x="2" y="2" width="30" height="30" rx="5" fill="#5294FF" stroke="#000" stroke-width="3.5"/><path d="M9 12 L16 17 L9 22" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="18" y1="22" x2="25" y2="22" stroke="#000" stroke-width="3.5" stroke-linecap="round"/></svg><span>gflow</span></a><div class="topnav"><nav class="s" aria-label="Main"><a href="#drive">Agent-driven</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="cookbook.html">Cookbook</a><a href="docs/">Docs</a></nav><a class="btn line" href="https://github.com/ffroliva/gflow-cli" aria-label="Star on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27s-1.36.09-2 .27c-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8"/></svg><span>Star<span class="long"> on GitHub</span></span> <svg class="" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.1 1.2 6-5.4-3.1-5.4 3.1 1.2-6L3.3 9.3l6.1-.7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></header><main>
   <div class="wrap hero"><div>
     <h1>The MCP server and CLI for Google Flow.<br><span class="amber">Drive it from your terminal, or let your AI assistant drive it.</span></h1>
     <p class="lede">gflow-cli is an open-source MCP server and command-line tool for Google Flow, in beta: generate Veo 3.1 and Omni video and Nano Banana images instead of clicking through the web UI. Point Claude Code, Cursor, Codex, or VS Code at it and the agent picks the models, prompt tooling, and settings for you.</p>
