@@ -1105,3 +1105,15 @@ def test_a_run_the_catalog_cannot_start_is_refused_before_call(
         _run(provider, _request(), settings)
     assert caught.value.charged == "no"
     assert provider.calls == []
+
+
+@pytest.mark.parametrize(
+    ("mime", "suffix"),
+    [("image/avif", ".avif"), ("image/x-unheard-of", ".png"), ("text/html", ".png")],
+)
+def test_an_unrecognised_image_takes_the_declared_suffix(
+    settings: Settings, tmp_path: Path, mime: str, suffix: str
+) -> None:
+    provider = FakeProvider([ImageResult(b"not-a-known-magic", mime, "int-1", {})])
+    _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
+    assert [p.name for p in tmp_path.glob("hero*")] == [f"hero{suffix}"]
