@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   succeeds; refused paths no longer create directories through a link outside the configured
   output root. On Windows, a destination another program holds open cannot be replaced, so it
   is overwritten in place, as before.
+- **`gflow data download` settles the recovered catalog record ([#2034](https://github.com/ffroliva/gflow-cli/issues/2034)).** A successful recovery marks the video asset successful and completes its started operation. A failed download leaves the catalog status unchanged.
 - **Flow's per-model daily quota is now its own error, `model-quota-reached` (exit 47)
   ([#1999](https://github.com/ffroliva/gflow-cli/issues/1999)).** When Flow refused an image
   because the model's daily limit was used up (`PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*`,
