@@ -236,12 +236,12 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 | 動画 | Veo 3.1 Fast | `veo-fast` | 8 秒、参照画像 3 枚。Flow が示す提供終了日は 2026-12-07 です |
 | 動画 | Veo 3.1 Lite | `veo-lite` | 8 秒、参照画像 3 枚 |
 | 画像 | Nano Banana 2.1 | `nano2` | 参照画像 10 枚 |
-| 画像 | Nano Banana Pro | `nano-pro` | 参照画像 10 枚 |
+| 画像 | Nano Banana Pro | `nano-pro` | 参照画像 10 枚。Flow が示す提供終了日は 2026-12-22 です |
 | 画像 | Nano Banana 2 Lite | `nano2-lite` | 参照画像 3 枚 |
 | 画像 | Nano Banana 3 | `nano3` | 参照画像 14 枚 |
 | 画像 | Imagen 4（Flow 自体のメニューにはありません） | `imagen4` | 参照画像 3 枚 |
 
-Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
+Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。Nano Banana Pro の代わりには `nano2` または `nano3` を使ってください。
 
 動画は 16:9 と 9:16、画像は 16:9、4:3、1:1、3:4、9:16 に加えて、Flow のアスペクト比ドロップダウンの 9 つの比率（`flow.google.com` の 8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5）に対応しています。アカウントで表示されるモデルと長さは Flow のプランによって異なります。このインストールで操作できる機能は `gflow capabilities` で確認できます。
 

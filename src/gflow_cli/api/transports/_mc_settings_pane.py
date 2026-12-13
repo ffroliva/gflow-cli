@@ -706,7 +706,7 @@ class SettingsPaneMixin(EditorGateMixin):
                     f"'{model.value}' — a gap in gflow's table, not a reading of Flow's menu"
                 ),
                 remediation_hint=(
-                    "Use nano2 or nano-pro. GFLOW_CLI_FLOW_HOST=labs.google only "
+                    "Use nano2 or nano3. GFLOW_CLI_FLOW_HOST=labs.google only "
                     "helps if Flow still serves you labs."
                 ),
             )
@@ -732,10 +732,13 @@ class SettingsPaneMixin(EditorGateMixin):
         hits = matcher.hits(offered)
         if len(hits) != 1:
             await page.keyboard.press("Escape")
+            # #2048: as the video refusal does; only a menu without the model can mean that.
+            when = None if hits else retires_on_local(model, profile_dir=self._profile_dir)
+            leaving = f"; Flow listed it as leaving on {when.isoformat()}" if when else ""
             raise ConfigurationError(
                 detail=(
                     f"image model '{model.value}' matched {len(hits)} entries on the migrated "
-                    f"host; offered: {', '.join(offered)}"
+                    f"host{leaving}; offered: {', '.join(offered)}"
                 ),
                 remediation_hint="Choose one offered image model or omit --model.",
             )

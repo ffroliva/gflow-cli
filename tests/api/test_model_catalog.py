@@ -52,11 +52,18 @@ def test_every_video_model_maps_to_a_family_in_the_recorded_catalog() -> None:
 
 def test_static_dates_match_the_recorded_catalog() -> None:
     """A refreshed fixture whose date moved fails here until retires_on is updated."""
-    from gflow_cli.api.model_catalog import FAMILY_KEY, parse_htrjv_families, retires_on
+    from gflow_cli.api.model_catalog import (
+        FAMILY_KEY,
+        IMAGE_FAMILY,
+        parse_htrjv_families,
+        retires_on,
+    )
 
     by_key = {family.key: family for family in parse_htrjv_families(_recorded())}
     for model in VideoModel:
         assert by_key[FAMILY_KEY[model]].retires_on == retires_on(model), model
+    for model, (key, _wire) in IMAGE_FAMILY.items():
+        assert by_key[key].retires_on == retires_on(model), model
 
 
 def test_the_recorded_catalog_parses_into_families() -> None:

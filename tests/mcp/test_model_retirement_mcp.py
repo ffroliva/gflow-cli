@@ -164,7 +164,7 @@ def test_an_image_job_on_a_retiring_model_warns(tmp_path: Path) -> None:
         {"prompt": "x", "model": "a-model-gflow-no-longer-knows"},
         {"prompt": "x"},
         # Flow's date is Flow's: another provider serves the model on its own schedule.
-        {"prompt": "x", "model": "nano-pro", "provider": "gemini"},
+        {"prompt": "x", "model": "nano-pro", "provider": "another"},
     ],
     ids=["staying", "unknown", "default", "other-provider"],
 )

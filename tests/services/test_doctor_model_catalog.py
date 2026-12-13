@@ -310,4 +310,5 @@ def test_successful_catalog_check_updates_local_snapshot(read: _Read) -> None:
     snap = svc.load_snapshot(pdir)
     assert snap is not None
     # Only the families whose date slot is present and readable are kept.
-    assert {f.key for f in snap.families} == {"abra", "veo_3_1_fast", "veo_3_1_quality"}
+    dated = {"abra", "veo_3_1_fast", "veo_3_1_quality", "nano_banana_pro"}
+    assert {f.key for f in snap.families} == dated

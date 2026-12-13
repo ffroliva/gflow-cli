@@ -20,11 +20,11 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ### Flow retires Nano Banana Pro on 2026-12-22
 
-- **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` (`nanopro`) on `image` commands, `gflow run` and `image batch`; the same model over MCP.
+- **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` on `image` commands, `gflow run` and `image batch`; `model` `nano-pro` over MCP.
 - **Tracked:** [#2048](https://github.com/ffroliva/gflow-cli/issues/2048)
-- **Cause:** Flow's model catalog dates the `nano_banana_pro` family to 2026-12-22 (read 2026-12-13). gflow warns (`model.retiring` on stderr; a `warnings` entry over MCP) and still runs the request.
-- **Observed before the date (2026-12-13):** two maintainer accounts could not generate with it. Flow refused the submit with `PUBLIC_ERROR_MODEL_ACCESS_DENIED`, which gflow reports as a network failure (exit 6), and on one the composer's model menu did not list it (exit 11, naming the models offered). `nano2` worked. Whether the cause is the plan, a limit or an early withdrawal is unknown.
-- **Limits:** `character create --model nanopro` and movie characters do not warn yet. What Flow does with the model after the date is unobserved.
+- **Cause:** Flow's model catalog dates the `nano_banana_pro` family to 2026-12-22 (read 2026-12-13). gflow warns (`model.retiring` on stderr; a `warnings` entry over MCP) and does not refuse the run itself. Once flow.google.com's menu stops listing the model, the run stops before submit and the message names the date.
+- **Account refusals:** independently of the date, Flow can refuse this model for an account (no plan entitlement, or a spent daily allowance). On 2026-12-13 two maintainer accounts got `PUBLIC_ERROR_MODEL_ACCESS_DENIED` on submit, which gflow reports as a network failure (exit 6), and one of them no longer had it in the composer's menu; `nano2` worked.
+- **Limits:** `character create --model nanopro`, movie characters and the OpenAI-compatible endpoint of `gflow serve` do not report the warning. What Flow does with the model after the date is unobserved.
 - **Workaround:** use `nano2` (the default) or `nano3`.
 
 ### Flow retires Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality on 2026-12-07

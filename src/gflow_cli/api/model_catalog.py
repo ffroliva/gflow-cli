@@ -10,7 +10,8 @@ those only the cost slot is read: its tier 1 and 2 credits per output equal Flow
 quote for every setting measured on 2026-12-04; tier 3 is unmeasured (:data:`CREDIT_COSTS`,
 #1555).
 
-gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
+gflow carries the static fallback dates (:data:`RETIRES_ON`, :data:`IMAGE_RETIRES_ON`), parses
+live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
 provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
 read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
@@ -57,8 +58,7 @@ RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
     }
 )
 
-#: The same for image models (catalog read 2026-12-13, #2048). Kept apart: the recorded-catalog
-#: and drift checks compare :data:`RETIRES_ON` with video families only.
+#: The same for image models (catalog read 2026-12-13, #2048).
 IMAGE_RETIRES_ON: Mapping[ImageModel, date] = MappingProxyType(
     {ImageModel.GEM_PIX_2: date(2026, 12, 22)}
 )

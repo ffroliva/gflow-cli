@@ -36,7 +36,9 @@ def recorded_families() -> list[Any]:
     """The fixture's family entries, each tracked usage entry carrying gflow's cost slot, and
     each family dated since the recording carrying its date slot."""
     families: list[Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))["families"]
+    # Only where the entry has no date slot, so a re-recorded date is still compared.
     dated = [
-        [*f[:4], None, None, _LATER_DATES[f[3]]] if f[3] in _LATER_DATES else f for f in families
+        [*f, None, None, _LATER_DATES[f[3]]] if f[3] in _LATER_DATES and len(f) == 4 else f
+        for f in families
     ]
     return _with_costs(dated)

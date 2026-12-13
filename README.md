@@ -241,12 +241,12 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 | Video | Veo 3.1 Fast | `veo-fast` | 8 s, 3 reference images; Flow's listed retirement date: 2026-12-07 |
 | Video | Veo 3.1 Lite | `veo-lite` | 8 s, 3 reference images |
 | Image | Nano Banana 2.1 | `nano2` | 10 reference images |
-| Image | Nano Banana Pro | `nano-pro` | 10 reference images |
+| Image | Nano Banana Pro | `nano-pro` | 10 reference images; Flow's listed retirement date: 2026-12-22 |
 | Image | Nano Banana 2 Lite | `nano2-lite` | 3 reference images |
 | Image | Nano Banana 3 | `nano3` | 14 reference images |
 | Image | Imagen 4 (not in Flow's own menu) | `imagen4` | 3 reference images |
 
-For the three models Flow lists as retiring on 2026-12-07, use `veo-lite` or `omni-1.2` instead ([known issue](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
+For the three models Flow lists as retiring on 2026-12-07, use `veo-lite` or `omni-1.2` instead ([known issue](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)). For Nano Banana Pro, use `nano2` or `nano3`.
 
 Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4, 9:16 plus Flow's 9 aspect-dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5 on `flow.google.com`). Which models and durations your account sees depends on your Flow plan; `gflow capabilities` reports what this install can drive.
 
