@@ -647,6 +647,21 @@ class TestMultiVariantRelocationAndValidation:
         assert not out.parent.exists()
         assert staged.exists()
 
+    def test_a_list_numbers_past_a_directory_with_the_base_name(self, tmp_path: Path) -> None:
+        """Two or more results never write PATH itself, so a directory there is no bar (#2036)."""
+        from gflow_cli.api.video import VideoResult, VideoStatus
+
+        (tmp_path / "out.mp4").mkdir()
+        items = []
+        for name in ("a.mp4", "b.mp4"):
+            (tmp_path / name).write_bytes(b"mp4")
+            status = VideoStatus(media_id=name, status="MEDIA_GENERATION_STATUS_SUCCESSFUL")
+            items.append(VideoResult(status=status, local_path=tmp_path / name))
+
+        moved = paths.relocate_video_output(items, tmp_path / "out.mp4")
+
+        assert [item.local_path.name for item in moved] == ["out_1.mp4", "out_2.mp4"]
+
     def test_relocate_video_variants_keeps_succeeded_and_marks_move_error(
         self, tmp_path: Path
     ) -> None:

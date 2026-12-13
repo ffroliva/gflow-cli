@@ -664,8 +664,11 @@ def relocate_video_output(
         return result  # nothing to move: keep the result's own failure, make no directory
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
+    first = output_file
+    if isinstance(result, (list, tuple)) and len(cast("list[Any]", result)) > 1:
+        first = numbered_path(output_file, 1)  # PATH itself is not written
     try:
-        ensure_output_parent(output_file, output_root=output_root)
+        ensure_output_parent(first, output_root=output_root)
     except (OSError, ConfigurationError) as exc:
         if not isinstance(result, (list, tuple)) and getattr(
             getattr(result, "status", None), "media_id", None
