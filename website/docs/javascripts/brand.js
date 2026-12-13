@@ -4,7 +4,9 @@ document$.subscribe(() => {
   // the theme's search dialog ships without an accessible name
   document.querySelector(".md-search")?.setAttribute("aria-label", "Search");
   for (const card of document.querySelectorAll(".md-sidebar__scrollwrap")) {
-    const fit = () => card.style.height && card.style.setProperty("--st-fit", card.style.height);
+    const fit = () => card.style.height
+      ? card.style.setProperty("--st-fit", card.style.height)
+      : card.style.removeProperty("--st-fit");
     new MutationObserver(fit).observe(card, { attributes: true, attributeFilter: ["style"] });
     fit();
   }

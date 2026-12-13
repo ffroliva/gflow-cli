@@ -190,6 +190,7 @@ h3 { font-size: 18px; line-height: 1.25; }
 .player { position: relative; }
 .player video { display: block; width: 100%; aspect-ratio: 16 / 9; }
 .big-play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; padding: 0; border-radius: 50%; }
+.big-play[hidden] { display: none; }
 .big-play:hover { transform: scale(1.06); }
 .big-play:active { transform: scale(.96); }
 .big-play svg { width: 30px; height: 30px; }
@@ -222,7 +223,7 @@ section { padding-block: 48px; scroll-margin-top: 16px; }
   background: var(--card); border: var(--bw) solid var(--line); border-radius: var(--r); box-shadow: var(--sh);
   transition: transform .12s ease-out, box-shadow .12s ease-out; }
 .demo-card:hover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--drop); }
-.demo-card .dot-play { flex: none; display: grid; place-items: center; width: 64px; height: 64px; background: var(--green);
+.demo-card .dot-play { color: #000; flex: none; display: grid; place-items: center; width: 64px; height: 64px; background: var(--green);
   border: var(--bw) solid #000; border-radius: 50%; }
 .demo-card .t { flex: 1 1 240px; } .demo-card .t b { font: 400 20px var(--display); }
 
@@ -324,7 +325,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
  <details><summary>Read the welcome</summary><p>Hi! Good to see you here. Have you tried gflow? It's amazing. Give it to your agent. Magic will happen! Looking forward to hearing from you.</p></details>
 </div><audio id="hello" preload="none" src="assets/welcome.mp3"></audio></article>
 <article class="s media image"><div class="inner"><div class="frame"><img class="still" src="assets/still.webp" width="1040" height="580" alt="A yellow folded paper plane over cut-paper hills, made with gflow image t2i"></div><div class="strip"><span>gflow image t2i</span><span>IMAGE</span></div></div></article>
-<article class="s media video"><div class="inner"><div class="player on-color"><video preload="metadata" playsinline poster="assets/flight-poster.webp" src="assets/flight.mp4" aria-label="A yellow folded paper plane flies over layered paper hills"></video><button class="big-play" type="button" aria-label="Play the paper plane clip"><svg class="" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="strip on-color"><span>gflow video i2v</span><a href="cookbook.html">See the recipe</a></div></div></article>
+<article class="s media video"><div class="inner"><div class="player on-color"><video preload="metadata" controls playsinline poster="assets/flight-poster.webp" src="assets/flight.mp4" aria-label="A yellow folded paper plane flies over layered paper hills"></video><button class="big-play" type="button" hidden aria-label="Play the paper plane clip"><svg class="" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="strip on-color"><span>gflow video i2v</span><a href="cookbook.html">See the recipe</a></div></div></article>
 </div>
   </div>
 
@@ -379,7 +380,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
       <ul>
         <li><span><strong>Not affiliated with Google.</strong> gflow-cli is an independent project. Flow, Veo, and Imagen are Google's.</span></li>
         <li><span><strong>Reverse-engineered.</strong> It drives Flow's private interfaces, so Google can change them without notice. Every release since v0.54.0 is live-verified against real Flow.</span></li>
-        <li><span><strong>Runs a headed browser on your own Flow session.</strong> Treat it as your own account risk.</span></li>
+        <li><span><strong>Runs a browser on your own Flow session.</strong> Treat it as your own account risk.</span></li>
         <li><span><strong>Needs a Google account with Flow access.</strong> Every video generation bills your own account's Flow credits; images spend none but count against a daily image quota.</span></li>
       </ul>
     </div>
@@ -476,18 +477,22 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
     raf=requestAnimationFrame(draw);
   }
   // Safari only lets sound through an AudioContext that a click created or resumed.
+  // If Web Audio is missing or refuses, the message still plays; only the bars stay still.
   function wire(){
-    if(!ctx){ ctx=new AudioContext(); an=ctx.createAnalyser(); an.fftSize=256; an.smoothingTimeConstant=.55;
-      data=new Uint8Array(an.frequencyBinCount); ctx.createMediaElementSource(a).connect(an); an.connect(ctx.destination); }
-    ctx.resume();
+    try{
+      if(!ctx){ ctx=new AudioContext(); an=ctx.createAnalyser(); an.fftSize=256; an.smoothingTimeConstant=.55;
+        data=new Uint8Array(an.frequencyBinCount); ctx.createMediaElementSource(a).connect(an); an.connect(ctx.destination); }
+      ctx.resume();
+    }catch(e){ an=null; }
   }
   p.onclick=function(){ if(a.paused){ wire(); a.currentTime=0; set(true); a.play().catch(function(){ set(false); }); }
     else { a.pause(); set(false); } };
   a.onended=function(){ set(false); };
-  a.addEventListener('playing',function(){ cancelAnimationFrame(raf); draw(); });
+  a.addEventListener('playing',function(){ cancelAnimationFrame(raf); if(an) draw(); });
 })();
 document.querySelectorAll('.player').forEach(function(p){
   var v=p.querySelector('video'), b=p.querySelector('.big-play');
+  v.controls=false; b.hidden=false;
   b.onclick=function(){ p.classList.add('started'); v.controls=true; v.play(); v.focus(); };
 });// Entrance motion, once per thing. What is on screen starts before the first paint;
 // what is below the fold waits out of sight until it is scrolled to, so nothing blinks.

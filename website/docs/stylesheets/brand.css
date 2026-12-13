@@ -1,4 +1,5 @@
-/* Sticker Sheet brand for the MkDocs portal (preview). Same tokens as sticker.css. */
+/* Sticker Sheet brand for the documentation portal; the landing page uses the same colours.
+   Loaded after extra.css and overrides its colours and fonts. */
 @font-face { font-family: "Archivo Black"; font-weight: 400; font-display: swap;
   src: url("../assets/fonts/archivo-black-400-latin.woff2") format("woff2"); }
 
@@ -52,9 +53,11 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
   .md-sidebar--secondary .md-sidebar__scrollwrap { background: var(--st-card); border: 3px solid var(--st-line);
     border-radius: 8px; box-shadow: 4px 4px 0 #000; }
   .md-sidebar--secondary .md-nav__title { background: var(--st-card); box-shadow: none; margin: 0; padding: .6rem .6rem .4rem; }
-  .md-sidebar__scrollwrap { height: auto !important; max-height: var(--st-fit, calc(100vh - 6.4rem)); margin: 0 .3rem; }
+  .md-sidebar--secondary .md-sidebar__scrollwrap { height: auto !important; max-height: var(--st-fit, calc(100vh - 6.4rem)); margin: 0 .3rem; }
 }
 @media screen and (min-width: 76.25em) {
+  /* below this width the primary sidebar is the drawer, which must keep its full height */
+  .md-sidebar--primary .md-sidebar__scrollwrap { height: auto !important; max-height: var(--st-fit, calc(100vh - 6.4rem)); margin: 0 .3rem; }
   .md-sidebar--primary .md-sidebar__scrollwrap { background: var(--st-card); border: 3px solid var(--st-line);
     border-radius: 8px; box-shadow: 4px 4px 0 #000; }
   .md-sidebar--primary .md-nav__title { background: var(--st-card); box-shadow: none; }
@@ -125,7 +128,7 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 .md-typeset table:not([class]) th code { background: #fff !important; color: #000 !important; }
 
 /* quotes, notes, disclosures: full borders, never a one-sided bar */
-.md-typeset blockquote { color: var(--st-ink); background: var(--st-chip); border: 2px solid var(--st-line);
+[dir] .md-typeset blockquote { color: var(--st-ink); background: var(--st-chip); border: 2px solid var(--st-line);
   border-radius: 8px; padding: .1rem .8rem; }
 .md-typeset .admonition, .md-typeset details { background: var(--st-card); color: var(--st-ink);
   border: 3px solid var(--st-line); border-radius: 8px; box-shadow: 4px 4px 0 #000; }
@@ -229,9 +232,11 @@ html .md-footer-meta.md-typeset a, html .md-footer-meta.md-typeset a:is(:focus, 
 
 /* footer: previous and next as cards, one tidy line underneath */
 html .md-footer__inner { overflow: visible; gap: 16px; padding: 1.1rem .8rem .9rem; }
-html .md-footer__link { flex: 0 1 auto; align-items: center; margin: 0; padding: .35rem .5rem; max-width: 48%; opacity: 1;
+html .md-footer__link { flex: 0 1 auto; align-items: center; margin: 0; padding: .35rem .5rem; opacity: 1;
   border: 3px solid var(--st-line); border-radius: 8px; box-shadow: 4px 4px 0 #000; background: var(--st-card); color: var(--st-ink);
   transition: translate .12s, box-shadow .12s; }
+@media screen and (min-width: 45em) { html .md-footer__link { max-width: 48%; } }
+html .md-footer__title .md-ellipsis { white-space: normal; }
 html .md-footer__link--next { margin-inline-start: auto; background: var(--st-yellow); color: #000; border-color: #000; }
 html .md-footer__link:hover { translate: -2px -2px; box-shadow: 6px 6px 0 #000; }
 html .md-footer__link:active { translate: 2px 2px; box-shadow: 1px 1px 0 #000; }
