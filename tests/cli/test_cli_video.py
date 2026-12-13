@@ -923,7 +923,7 @@ def test_i2v_warns_for_an_ignored_positional_that_is_not_the_selected_file(
     assert f"Warning: ignoring {ignored};" in result.stderr
 
 
-@pytest.mark.parametrize("case", ["media-id-case", "unreadable-positional"])
+@pytest.mark.parametrize("case", ["media-id-case", "hard-link", "unreadable-positional"])
 def test_i2v_override_warning_tolerates_case_and_unreadable_arguments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
@@ -933,16 +933,16 @@ def test_i2v_override_warning_tolerates_case_and_unreadable_arguments(
     if case == "media-id-case":
         positional = "550e8400-e29b-41d4-a716-446655440000"
         flag = positional.upper()
+    elif case == "hard-link":
+        os.link(selected, tmp_path / "alias.png")
+        positional, flag = str(tmp_path / "alias.png"), str(selected)
     else:
         positional, flag = "unreadable.png", str(selected)
-        real = os.path.realpath
 
-        def _realpath(path: object, *args: object, **kwargs: object) -> str:
-            if str(path) == positional:
-                raise OSError(6, "invalid handle")
-            return real(path, *args, **kwargs)  # type: ignore[call-overload]
+        def _samefile(_first: str, _second: str) -> bool:
+            raise OSError(6, "invalid handle")
 
-        monkeypatch.setattr(os.path, "realpath", _realpath)
+        monkeypatch.setattr(os.path, "samefile", _samefile)
 
     async def _capture(_request: object, **_kwargs: object) -> None:
         return None

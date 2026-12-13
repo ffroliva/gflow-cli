@@ -1673,6 +1673,6 @@ def same_frame(first: str, second: str) -> bool:
     if is_media_uuid(first) or is_media_uuid(second):
         return first.lower() == second.lower()
     try:
-        return os.path.realpath(first) == os.path.realpath(second)
+        return os.path.samefile(first, second)
     except (OSError, ValueError):
         return first == second
