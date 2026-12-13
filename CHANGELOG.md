@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pools. The refusal can also affect video submits, image layers and svg, and character create.
   An image refusal also carries `resets_at`, an estimate from gflow's own catalog, when it
   holds an open window for that limit ([#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
+  A multi-prompt `image t2i` or `gflow run` row reports it inside the row's error text.
   Nano Banana 3 at 1K and 2K is counted together, so its estimate can be earlier than the real
   reset.
   CLI, MCP and the OpenAI-compatible route (429 `insufficient_quota`) read the refusal from the direct `ogiZ0b` reply and from the replies

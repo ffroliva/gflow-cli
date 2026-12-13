@@ -53,6 +53,7 @@ from gflow_cli.errors import (
     DataStoreError,
     GFlowError,
     MediaAttributionError,
+    ModelQuotaReachedError,
     RpcResponseUnavailableError,
     active_exit_code,
     exit_code_for,
@@ -555,6 +556,14 @@ def planned_row_route(item: BatchPromptItem, transport: str | None) -> Route:
     return image_route(_to_request(item), transport=transport)
 
 
+def _row_error(exc: GFlowError) -> str:
+    """A failed row keeps one string, so a quota reset estimate goes in it (#2000)."""
+    error = f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, ModelQuotaReachedError) and exc.resets_at:
+        error += f" (estimated reset: {exc.resets_at})"
+    return error
+
+
 async def run_one_image_prompt(
     *,
     client: Any,
@@ -633,7 +642,7 @@ async def run_one_image_prompt(
             index=idx,
             prompt=item,
             status="fail",
-            error=f"{type(exc).__name__}: {exc}",
+            error=_row_error(exc),
             exit_code=legacy_exit_code_for(exc),
         )
 
