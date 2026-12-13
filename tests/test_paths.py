@@ -427,6 +427,26 @@ class TestMultiVariantRelocationAndValidation:
 
         assert paths.relocate_video(item, target) is item
 
+    def test_delivery_error_claims_a_clip_on_disk_only_when_the_file_is_there(
+        self, tmp_path: Path
+    ) -> None:
+        import pytest
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        blocker = tmp_path / "blocker"
+        blocker.write_bytes(b"not a directory")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=tmp_path / "gone.mp4",
+        )
+
+        with pytest.raises(ConfigurationError) as raised:
+            paths.relocate_video_output(item, blocker / "out.mp4")
+
+        assert not raised.value.clip_on_disk
+
     def test_validate_and_relocate_rejects_directory_target(self, tmp_path: Path) -> None:
         import pytest
 

@@ -1333,7 +1333,7 @@ async def test_one_submit_reply_with_fewer_records_keeps_partial_result() -> Non
         entry_counter=edit_mod.edit_request_entry_count,
         adopt_ids=(_REF1,),
     )
-    assert len(records) == 1
+    assert [r.media_id for r in records] == ["1" * 8 + "-7777-7777-7777-777777777777"]
 
 
 @pytest.mark.asyncio

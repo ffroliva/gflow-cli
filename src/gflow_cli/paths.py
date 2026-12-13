@@ -567,7 +567,8 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
 
     local_p = getattr(item, "local_path", None)
     media_id = getattr(getattr(item, "status", None), "media_id", None)
-    kept = f" (file kept at {local_p})" if local_p is not None else ""
+    on_disk = local_p is not None and local_p.exists()
+    kept = f" (file kept at {local_p})" if on_disk else ""
     detail = getattr(exc, "detail", str(exc))
     err = ConfigurationError(
         detail=f"{detail}{kept}",
@@ -577,7 +578,7 @@ def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError
     )
     if media_id:
         err.completed_media_ids = [str(media_id)]
-        err.clip_on_disk = local_p is not None
+        err.clip_on_disk = on_disk
     return err
 
 
