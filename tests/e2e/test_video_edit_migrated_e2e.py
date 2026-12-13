@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,7 @@ def test_e2e_cli_edit_with_a_zero_cap_is_exit_45_and_nothing_is_submitted(
     assert proc.returncode == 45, proc.stderr[-800:]
     error = json.loads(proc.stdout)["error"]
     assert error["charged"] == "no", error
+    assert re.search(r"Flow quoted [1-9]\d* credits", error["detail"]), error
     assert "migrated.submit_clicked" not in _events(proc.stderr)
 
 
@@ -145,6 +147,7 @@ async def test_e2e_mcp_edit_with_a_zero_cap_is_refused_before_any_submit(
     assert result["status"] == "failed", result
     assert result["error"]["exit_code"] == 45, result
     assert result["error"]["charged"] == "no", result
+    assert re.search(r"Flow quoted [1-9]\d* credits", result["error"]["detail"]), result
     assert submits == []
 
 

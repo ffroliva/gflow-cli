@@ -1139,7 +1139,6 @@ async def run_video_edit(  # noqa: PLR0913
 
 
 __all__ = [
-    "CLIP_EDITOR_MODEL_CHIP",
     "CLIP_EDITOR_MODEL_TRIGGER",
     "CLIP_EDITOR_PROMPT",
     "CLIP_EDITOR_SUBMIT",
