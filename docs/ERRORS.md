@@ -385,6 +385,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/data-migration` | `DataMigrationError` | 16 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/data-store` | `DataStoreError` | 16 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/model-mode-incompatibility` | `ModelModeIncompatibilityError` | 17 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/model-access-denied` | `ModelAccessDeniedError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-model-selection` | `VideoModelSelectionError` | 18 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/scene-concat` | `SceneConcatError` | 19 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-assembly` | `VideoAssemblyError` | 1 | `no` | `fix_input` |
@@ -413,6 +414,11 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/upload-consent-required` | `UploadConsentRequiredError` | 46 | `no` | `consent` |
 | `https://gflow-cli.dev/errors/model-quota-reached` | `ModelQuotaReachedError` | 47 | `no` | `wait` |
+
+`model-access-denied` (exit 11) means Flow refused an image submit because the account may not
+use the model (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`, #2055). Nothing was generated: pass another
+`--model`, for example `nano2`. The upscale routes report the same reason as
+`upscale-unavailable` (exit 22).
 
 Two video model errors stop a request before submission.
 

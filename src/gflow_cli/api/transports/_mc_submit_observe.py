@@ -50,13 +50,13 @@ from gflow_cli.api.transports._mc_common import (
     _raise_if_out_of_credits,
     _recover_images,
     _submit_body_problem,
-    _submit_refusal,
     carries_rpc,
     request_body,
     url_rpcids,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
     generation_record,

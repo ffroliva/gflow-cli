@@ -33,6 +33,7 @@ from gflow_cli._errors.base import (
 from gflow_cli._errors.config import (
     BrowserEngineUnavailableError,
     ConfigurationError,
+    ModelAccessDeniedError,
     ModelModeIncompatibilityError,
     OwnerEvidence,
     ProfileAccessError,
@@ -160,6 +161,7 @@ __all__ = [
     "MediaUploadRejectedError",
     "ReferenceNotFoundError",
     "MentionIndexUnavailableError",
+    "ModelAccessDeniedError",
     "ModelModeIncompatibilityError",
     "ModelQuotaReachedError",
     "MediaDownloadError",
