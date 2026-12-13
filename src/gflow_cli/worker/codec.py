@@ -24,6 +24,7 @@ so the two can never drift apart.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -52,7 +53,8 @@ from gflow_cli.api.video import Tier as VideoTier
 from gflow_cli.api.video_extend import MigratedExtendRequest
 from gflow_cli.config import UiMode
 from gflow_cli.data.redaction import redact_error_detail
-from gflow_cli.errors import QueueSchemaError, outcome_members
+from gflow_cli.errors import ConfigurationError, QueueSchemaError, outcome_members
+from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
@@ -347,16 +349,17 @@ def task_warnings(task: QueueTask) -> dict[str, Any]:
     A movie task that did not complete adds its scenes (#1459): which were billed, which
     are on disk, which never started.
     """
-    if task.task_type in _MOVIE_TASK_TYPES and task.status != "completed":
-        from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
-
-        return movie_task_reply(task.payload, finished=False)
     warnings = [
         *_retirement_warnings(task),
         *_missing_image_warnings(task),
         *_result_check_warnings(task),
     ]
-    return {"warnings": warnings} if warnings else {}
+    extra: dict[str, Any] = {"warnings": warnings} if warnings else {}
+    if task.task_type in _MOVIE_TASK_TYPES and task.status != "completed":
+        from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
+
+        return movie_task_reply(task.payload, finished=False) | extra
+    return extra
 
 
 def partition_output_files(
@@ -539,13 +542,37 @@ def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
     return [cast("dict[str, Any]", w) for w in cast(_JsonList, found) if isinstance(w, dict)]
 
 
-def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
-    """#1375, #2048: the warning for a task on a model Flow is retiring, else ``[]``.
+def _parse_manifest_models(manifest: MovieManifest) -> list[VideoModel | ImageModel]:
+    """Distinct models a movie manifest uses (entity character images, then scene videos)."""
+    models: dict[VideoModel | ImageModel, None] = {}
+    for char in manifest.characters.values():
+        if char.identity == "entity":
+            with contextlib.suppress(ValueError):
+                models[ImageModel.from_cli(char.model)] = None
+    for scene in manifest.scenes:
+        if scene.model:
+            with contextlib.suppress(ValueError):
+                if (model := VideoModel.from_cli(scene.model)) is not None:
+                    models[model] = None
+    return list(models)
 
-    Read from the queued payload's ``model``, the value the worker generated with. The date
-    comes from the local catalog snapshot when the reply is built, so ``wait=true`` and
-    ``tasks/get`` agree unless the snapshot expires or is refreshed between the two calls.
-    """
+
+def _movie_manifest_models(payload: dict[str, Any]) -> list[VideoModel | ImageModel]:
+    """Models from the movie manifest in ``payload``; an unreadable manifest yields ``[]``."""
+    raw_path = payload.get("manifest_path")
+    if not isinstance(raw_path, str) or not raw_path:
+        return []
+    try:
+        manifest = MovieManifest.from_toml_path(Path(raw_path))
+    except (ConfigurationError, OSError, ValueError):
+        return []
+    return _parse_manifest_models(manifest)
+
+
+def _task_models(task: QueueTask) -> list[VideoModel | ImageModel]:
+    """Distinct models ``task`` generates with, from its payload or movie manifest."""
+    if task.task_type in _MOVIE_TASK_TYPES:
+        return _movie_manifest_models(task.payload)
     if task.task_type in (_VIDEO_TASK_TYPES | _VIDEO_EDIT_TASK_TYPES):
         parse = VideoModel.from_cli
     elif task.task_type in _IMAGE_TASK_TYPES and task.payload.get("provider", "flow") == "flow":
@@ -553,16 +580,31 @@ def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
     else:
         return []
     alias = task.payload.get("model")
-    if not isinstance(alias, str):  # absent, or a hand-edited row; the reply must still go out
+    if not isinstance(alias, str) or not alias:  # absent or hand-edited; reply still goes out
         return []
     try:
-        model = parse(alias) if alias else None
+        model = parse(alias)
     except ValueError:  # a row an older gflow queued; the reply must still go out
         return []
-    when = retires_on_local(model, profile_name=task.profile_name) if model else None
-    if model is None or when is None:
-        return []
-    return [{"type": "model_retiring", "model": model.value, "retires_on": when.isoformat()}]
+    return [model] if model is not None else []
+
+
+def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
+    """#1375, #2048: warnings for every retiring model ``task`` uses, else ``[]``.
+
+    Read from the queued payload's ``model`` (or a movie manifest's entity characters and
+    scenes). Dates come from the local catalog snapshot when the reply is built, so
+    ``wait=true`` and ``tasks/get`` agree unless the snapshot expires or is refreshed between
+    the two calls.
+    """
+    warnings: list[dict[str, Any]] = []
+    for model in _task_models(task):
+        when = retires_on_local(model, profile_name=task.profile_name)
+        if when is not None:
+            warnings.append(
+                {"type": "model_retiring", "model": model.value, "retires_on": when.isoformat()}
+            )
+    return warnings
 
 
 def _frame_in_project(payload: dict[str, Any], ref_id: str | None, key: str) -> bool:
