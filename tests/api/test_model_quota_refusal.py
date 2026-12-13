@@ -14,7 +14,12 @@ import httpx
 import pytest
 
 from gflow_cli.api.image import GenerateImageRequest
-from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, classify_reply
+from gflow_cli.api.submit_policy import (
+    DirectAttemptEnded,
+    Indeterminate,
+    RefusedNotBilled,
+    classify_reply,
+)
 from gflow_cli.api.transports import _mc_submit_observe
 from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images, status_reply_images
@@ -404,6 +409,22 @@ async def test_any_later_status_refusal_after_acceptance_is_possibly_billed(
         )
 
     assert raised.value.charged == "maybe"
+    assert "nothing was charged" not in raised.value.remediation_hint
+    assert "may already have accepted" in raised.value.remediation_hint
+
+
+@pytest.mark.parametrize(
+    ("record_rpc", "outcome"),
+    [("ogiZ0b", Indeterminate), ("otherRpc", RefusedNotBilled)],
+)
+def test_only_the_refused_rpcs_record_keeps_unusual_activity_from_being_resent(
+    record_rpc: str, outcome: type
+) -> None:
+    refused = json.loads(_reply("ogiZ0b", "PUBLIC_ERROR_UNUSUAL_ACTIVITY").split("\n", 1)[1])[0]
+    record = ["wrb.fr", record_rpc, json.dumps(_table_record()), None, None, None, "generic"]
+    body = f")]}}'\n{json.dumps([refused, record])}\n"
+
+    assert isinstance(classify_reply("ogiZ0b", 200, body), outcome)
 
 
 @pytest.mark.parametrize(
