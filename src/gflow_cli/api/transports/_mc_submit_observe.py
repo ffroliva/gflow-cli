@@ -452,22 +452,35 @@ def _status_frame_images(
 def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
+    A refusal stands even beside a status payload (the reply does not say whose it is until the
+    run is settled): the error then reads as possibly billed, so the user checks the project.
+
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
+
+    shortcut: A status reply that is partly refused returns no images even if some finished,
+    because the reader cannot know whose they are before the run settles. Upgrade by moving this
+    decision into the watcher when such a reply is captured.
     """
-    refusal = _submit_refusal(text, (IMAGE_STATUS_SUBMIT_RPC,))
-    if refusal is not None:
-        raise refusal
-    refusal = _submit_refusal(text, (IMAGE_STATUS_RPC,))
-    if refusal is not None:
-        mark_possibly_billed(refusal)  # the Z9cAtf submit was already accepted
-        raise refusal
-    return [
-        _StatusRecord(rpcid, image, project)
+    frames = [
+        (rpcid, payload)
         for rpcid, payload in parse_frames(text)
-        if rpcid in _STATUS_IMAGE_RPCS
+        if rpcid in _STATUS_IMAGE_RPCS and payload is not None
+    ]
+    records = [
+        _StatusRecord(rpcid, image, project)
+        for rpcid, payload in frames
         for image, project in _status_frame_images(payload, request)
     ]
+    for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
+        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts_quota=False)
+        if refusal is None:
+            continue
+        # An iFxMud refusal follows an accepted Z9cAtf submit; any status payload counts.
+        if rpcid == IMAGE_STATUS_RPC or frames:
+            mark_possibly_billed(refusal)
+        raise refusal
+    return records
 
 
 def status_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
@@ -567,6 +580,11 @@ class _StatusWire:
             if self._is_this_runs(record):
                 self.images.setdefault(record.image.media_name, record.image)
 
+    def _mark_refusal_if_accepted(self, error: GFlowError) -> None:
+        """No later refusal can claim uncharged after this watcher saw acceptance."""
+        if self.submit_reply_read or self.images:
+            mark_possibly_billed(error)
+
     async def on_response(self, response: Any) -> None:
         result = self.result
         if result.done() or self.body_lost.done() or not self.submit_seen.is_set():
@@ -586,6 +604,7 @@ class _StatusWire:
             if result.done() or self.body_lost.done():
                 return  # the other wire settled the run while this body was read
             if isinstance(exc, GFlowError):
+                self._mark_refusal_if_accepted(exc)
                 result.set_exception(exc)
             elif IMAGE_STATUS_SUBMIT_RPC in rpcids:  # #1075: read the image off the grid
                 self.body_lost.set_result(None)

@@ -416,6 +416,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/upload-consent-required` | `UploadConsentRequiredError` | 46 | `no` | `consent` |
+| `https://gflow-cli.dev/errors/model-quota-reached` | `ModelQuotaReachedError` | 47 | `no` | `wait` |
 
 Two video model errors stop a request before submission.
 
@@ -432,6 +433,16 @@ Two video model errors stop a request before submission.
   supported country; a Google AI or qualifying Workspace plan is needed only for some
   features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
   and open https://flow.google.com on this account to confirm.
+
+`model-quota-reached` (exit 47) means Flow refused a generation because its model quota pool is
+used up (Flow's `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*` reply, e.g. `--model nano3` after
+its limit is spent, [#1999](https://github.com/ffroliva/gflow-cli/issues/1999)). A
+refused submit is a definite answer: no image was made, nothing was charged (`charged: "no"`,
+`next_action: "wait"`, `retryable: false`), and there is nothing to look for in the project. A
+quota refusal that arrives after Flow accepted work (an `iFxMud` status reply, or a later link of
+a chain) reads `charged: "maybe"` or `"yes"` with `next_action: "reconcile"`: follow the error's
+`charged` and `next_action` fields. Flow resets each
+model's limit, and a refused request does not count against it ([Flow help](https://support.google.com/flow/answer/16729550)). Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has separate 1K and 2K limits. The same refusal can occur on video submits, `image layers`, `image svg`, and character creation, so choosing another image model is not general advice. It is a different limit from credits (`insufficient-credits`, exit 37). gflow reads it from the submit reply (direct `ogiZ0b` and the UI-observed `ogiZ0b` and `Z9cAtf` replies) on `flow.google.com`; a refusal Flow shows only as a card in the project grid, with no reply gflow can read, still ends as a timeout (exit 9, `charged: "maybe"`). An `ogiZ0b` submit reply that carries both the quota frame and a generation record is not a quota refusal: the UI route returns the images, and a direct submit reports an indeterminate outcome (exit 6, `charged: "maybe"`, `next_action: "reconcile"`). Another refusal in the same reply (for example, unusual activity) still applies. A status reply that carries both is still exit 47, with `charged: "maybe"` and `next_action: "reconcile"`.
 
 ### Provider credits
 
@@ -554,6 +565,7 @@ Specific error causes move into the 40–63 range. Codes 10–39 remain unchange
 | `10–39` | `10–39` | Specific causes (WAF, config, data store, credits, etc.; unchanged). `22` stays `22` for both `UpscaleUnavailableError` and `ServerCancelUnavailableError` (`gflow cancel` on a submitted job, #1198) |
 | `45` | `45` | `CreditCapExceededError` (Flow's pre-submit quote is unreadable or exceeds `--max-credits`, #1355; same code in both modes) |
 | `46` | `46` | `UploadConsentRequiredError` (Flow's upload-rights confirmation is open and no upload request left the page, #1496; same code in both modes) |
+| `47` | `47` | `ModelQuotaReachedError` (Flow's per-model quota pool is used up, #1999; same code in both modes) |
 | `130` | `130` | Interrupted by user (unchanged) |
 
 In the shared `--json` error envelope (and MCP queued failures), `exit_code` reports the

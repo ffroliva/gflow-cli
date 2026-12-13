@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from gflow_cli._errors.base import Charged, GFlowError, NextAction, ProblemDetails
 
 
@@ -203,6 +205,76 @@ class InsufficientCreditsError(GFlowError):
         "Image generation (`gflow image`) draws on a separate daily quota and may still "
         "work. This is not a gflow-cli bug and does not need a report."
     )
+
+
+#: Prefix of Flow's ErrorInfo reasons for a spent per-model daily limit, e.g.
+#: ``PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`` (#1999).
+MODEL_QUOTA_REASON_PREFIX = "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED"
+
+
+def model_quota_reason(reasons: tuple[str, ...] | list[str]) -> str | None:
+    """Return Flow's per-model quota reason, if the error frame carries one."""
+    return next(
+        (reason for reason in reasons if reason.startswith(MODEL_QUOTA_REASON_PREFIX)), None
+    )
+
+
+class ModelQuotaReachedError(GFlowError):
+    """Flow refused a generation because its model quota pool is used up (#1999).
+
+    A definite answer, not a lost reply: no generation is made and Flow does not count a failed
+    generation against the limit (https://support.google.com/flow/answer/16729550), so
+    nothing was charged and a re-run before the reset only meets the same refusal. It used
+    to surface as a maybe-charged network error (exit 6, ``reconcile``), which sent users
+    to look in the project for an image that does not exist.
+
+    Raised bare, like :class:`ContentPolicyError`: wrapped as an ambiguous send outcome, the
+    retry loop would mark it maybe-charged.
+    """
+
+    problem_type = "https://gflow-cli.dev/errors/model-quota-reached"
+    charged = "no"
+    next_action = "wait"
+    title = "Flow's daily limit for this model is reached"
+    model: str | None = None
+
+    def __init__(self, detail: str = "", **kwargs: Any) -> None:
+        super().__init__(detail, **kwargs)
+        self._quota_hint_default = "remediation_hint" not in kwargs
+
+    @property
+    def remediation_hint(self) -> str:
+        if getattr(self, "_quota_hint_default", False):
+            return self._hint(self.model, self.charged)
+        return self._remediation_hint
+
+    @remediation_hint.setter
+    def remediation_hint(self, value: str) -> None:
+        self._quota_hint_default = False  # a caller's recovery text replaces the default
+        self._remediation_hint = value
+
+    @staticmethod
+    def _hint(model: str | None, charged: Charged) -> str:
+        which = f"the {model} model" if model else "this model"
+        if charged == "no":
+            return (
+                f"Flow's daily limit for {which} is used up, so nothing was generated and "
+                "nothing was charged. Flow resets each model's limit 24 hours after the first "
+                "generation in that limit, and a refused request does not count against it. "
+                "Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has "
+                "separate 1K and 2K limits. The same refusal can occur on video submits, "
+                "image layers, image svg, and character creation. Wait for the relevant "
+                "limit to reset."
+            )
+        return (
+            f"Flow's daily limit for {which} is used up, but this reply does not establish "
+            "whether a generation was made or charged. Check the project before retrying."
+        )
+
+    def with_model(self, model: str) -> ModelQuotaReachedError:
+        """Name the refused model in the hint, once the caller that knows it catches this."""
+        self.model = model
+        return self
 
 
 class ProviderCreditsError(InsufficientCreditsError):

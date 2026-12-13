@@ -27,7 +27,7 @@ from gflow_cli.api.dto import (
     GenerationCheckpoint,
     GenerationCheckpointObserver,
 )
-from gflow_cli.api.image import IMAGES_MISSING_HINT
+from gflow_cli.api.image import IMAGES_MISSING_HINT, MODEL_LABELS
 from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.recaptcha import TokenMinter
 from gflow_cli.api.transports._common import (
@@ -47,6 +47,7 @@ from gflow_cli.errors import (
     ContentPolicyError,
     FlowApiError,
     FlowHostMigratedError,
+    ModelQuotaReachedError,
     NetworkError,
     TransportTimeoutError,
     WireFormatError,
@@ -135,27 +136,32 @@ async def _submit_images(
     on_checkpoint: GenerationCheckpointObserver | None,
     name_resolver: Callable[[str], str | None] | None,
 ) -> list[GeneratedImage]:
-    """Send the image request: through the refusal retry loop when the transport can."""
-    # A class-level lookup: a mock transport answers every instance attribute.
-    if hasattr(type(surface.transport), "generate_images_ui"):
-        return await surface._images_through_retry(  # pyright: ignore[reportPrivateUsage]
+    """Send the image request, naming the refused model when Flow reports its quota (#1999)."""
+
+    try:
+        # A class-level lookup: a mock transport answers every instance attribute.
+        if hasattr(type(surface.transport), "generate_images_ui"):
+            return await surface._images_through_retry(  # pyright: ignore[reportPrivateUsage]
+                project_id=project_id,
+                request=request,
+                on_checkpoint=on_checkpoint,
+                name_resolver=name_resolver,
+            )
+        if on_checkpoint is not None:
+            on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+        # Passed only when set: duck-typed transports that predate #546 keep working.
+        resolver_kw: dict[str, Any] = (
+            {} if name_resolver is None else {"name_resolver": name_resolver}
+        )
+        images = await cast("FlowTransportStrategy", surface.transport).generate_images(
             project_id=project_id,
             request=request,
-            on_checkpoint=on_checkpoint,
-            name_resolver=name_resolver,
+            **resolver_kw,
         )
-    if on_checkpoint is not None:
-        on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
-    # Kwarg passed only when set: keeps duck-typed fakes/transports that
-    # predate #546 working, while the Protocol documents the seam.
-    resolver_kw: dict[str, Any] = {} if name_resolver is None else {"name_resolver": name_resolver}
-    # _drive_images_generation refused a missing transport before the mint.
-    images = await cast("FlowTransportStrategy", surface.transport).generate_images(
-        project_id=project_id,
-        request=request,
-        **resolver_kw,
-    )
-    return [surface._observed(i, retried=False) for i in images]  # pyright: ignore[reportPrivateUsage]
+        return [surface._observed(i, retried=False) for i in images]  # pyright: ignore[reportPrivateUsage]
+    except ModelQuotaReachedError as exc:
+        exc.with_model(MODEL_LABELS.get(request.model, request.model.value))
+        raise
 
 
 def _relay_remote_started(

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from gflow_cli.api.refusal import restate_hint
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     RpcError,
@@ -24,8 +25,10 @@ from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
     ContentPolicyError,
     GFlowError,
+    ModelQuotaReachedError,
     WireFormatError,
     clear_uncharged,
+    model_quota_reason,
 )
 
 if TYPE_CHECKING:
@@ -124,6 +127,7 @@ def mark_possibly_billed(error: GFlowError) -> None:
     error.retryable = False
     if error.next_action not in USER_ACTIONS:
         error.next_action = "reconcile"
+    restate_hint(error)
 
 
 @contextmanager
@@ -206,11 +210,14 @@ def launch_visibility(setting: VisibilitySetting) -> BrowserVisibility:
     return BrowserVisibility.HEADLESS
 
 
-def _has_generation_record(body: str) -> bool:
-    """Determine whether the response envelope contains any generation record."""
+def has_generation_record(body: str, rpcid: str) -> bool:
+    """Determine whether the response envelope contains any generation record.
+
+    Only frames matching the RPC that owns the refusal are inspected.
+    """
     frames = parse_frames(body)
     for frame_rpcid, payload in frames:
-        if payload is None:
+        if payload is None or frame_rpcid != rpcid:
             continue
         if find_record(payload) is not None:
             return True
@@ -241,6 +248,8 @@ def classify_reply(
     raw_body = body or ""
     matching_errors = [err for err in rpc_errors(raw_body) if err.rpcid == rpcid]
     _raise_content_refusal(rpcid, matching_errors)
+    if matching_errors and not has_generation_record(raw_body, rpcid):  # made media outranks it
+        _raise_quota_refusal(rpcid, matching_errors)
 
     if status != 200:
         return Indeterminate(rpcid=rpcid, cause=f"HTTP {status}", status=status)
@@ -274,11 +283,23 @@ def _raise_content_refusal(rpcid: str, errors: list[RpcError]) -> None:
             )
 
 
+def _raise_quota_refusal(rpcid: str, errors: list[RpcError]) -> None:
+    """Raise ``ModelQuotaReachedError`` for a spent per-model daily limit (#1999): a
+    definite refusal Flow does not bill, not an ambiguous reply."""
+    for err in errors:
+        reason = model_quota_reason(err.reasons)
+        if reason is not None:
+            raise ModelQuotaReachedError(
+                detail=f"Flow refused the submit: {reason} (gRPC {err.code})",
+                route=f"batchexecute:{rpcid}",
+            )
+
+
 def _classify_rpc_errors(rpcid: str, raw_body: str, errors: list[RpcError]) -> SubmitOutcome:
     """An HTTP 200 reply carrying error frames for ``rpcid``: refused only when unambiguous."""
     err = errors[0]
     if len(errors) == 1 and UNUSUAL_ACTIVITY_REASON in err.reasons:
-        if _has_generation_record(raw_body):
+        if has_generation_record(raw_body, rpcid):
             return Indeterminate(
                 rpcid=rpcid,
                 cause="refusal error frame accompanied by generation record",

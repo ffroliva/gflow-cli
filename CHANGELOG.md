@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Flow's per-model daily quota is now its own error, `model-quota-reached` (exit 47)
+  ([#1999](https://github.com/ffroliva/gflow-cli/issues/1999)).** When Flow refused an image
+  because the model's daily limit was used up (`PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*`,
+  seen with `--model nano3`), gflow reported a network failure that might have been charged
+  (exit 6, `next_action: "reconcile"`) and sent the user to look for an image that does not
+  exist. It now reports `charged: "no"`, `next_action: "wait"` and `retryable: false`, and the
+  hint names the model and says Flow resets each quota pool 24 hours after its first
+  generation. Nano Banana 2.1 and 2 Lite share a pool; Nano Banana 3 has separate 1K and 2K
+  pools. The refusal can also affect video submits, image layers and svg, and character create.
+  CLI, MCP and the OpenAI-compatible route (429 `insufficient_quota`) read the refusal from the direct `ogiZ0b` reply and from the replies
+  the UI route observes. A refusal that Flow shows only as a card in the project grid, with no
+  reply gflow can read, still ends as a timeout (exit 9).
 - **A submit that was refused but whose abort is not confirmed is no longer reported as uncharged ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)).** When Flow's frontend request is held back and the browser does not confirm the abort within a few seconds, the run now reports `charged: maybe` with `next_action: reconcile`, not a retry-safe refusal. This applies to every command that submits through the same observer on flow.google.com.
 - **The generate commands stop with exit 2 when an image is where the PROMPT should be.** With the prompt forgotten, `video i2v`, `video t2v`, `video r2v`, `video extend`, `video edit`, `image t2i`, `image i2i` and `image svg` sent the image's file name or media ID as the prompt, and video runs were billed. A PROMPT that is exactly an existing image's path, or a media ID, is now refused. `video generate` already refused an image file there and now refuses `.gif` and media IDs too; `image generate` now refuses both.
 - **`video i2v` warns on stderr when `--initial-frame` overrides a different positional image** (#2025).
