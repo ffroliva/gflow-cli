@@ -477,7 +477,7 @@ def _status_records(
         for image, project in _status_frame_images(payload, request)
     ]
     for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
-        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts_quota=False)
+        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts=False)
         if refusal is None:
             continue
         # An iFxMud refusal follows an accepted Z9cAtf submit; any status payload counts.

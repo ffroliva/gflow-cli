@@ -44,7 +44,7 @@ def _unusual_activity_submit(
 
 
 def _submit_refusal(  # pyright: ignore[reportUnusedFunction] - the submit paths import it
-    text: str, rpcids: tuple[str, ...], *, generation_record_exempts_quota: bool = True
+    text: str, rpcids: tuple[str, ...], *, generation_record_exempts: bool = True
 ) -> (
     WafRejectionError | ContentPolicyError | ModelQuotaReachedError | ModelAccessDeniedError | None
 ):
@@ -66,15 +66,14 @@ def _submit_refusal(  # pyright: ignore[reportUnusedFunction] - the submit paths
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             return _unusual_activity_submit(text, err.rpcid, err.code, route)
         quota = model_quota_reason(err.reasons)
-        # #1999: only a submit record can suppress quota; status refusals always apply.
-        if quota is not None and (
-            not generation_record_exempts_quota or not has_generation_record(text, err.rpcid)
-        ):
+        # #1999: only a submit record can suppress these; status refusals always apply.
+        exempt = generation_record_exempts and has_generation_record(text, err.rpcid)
+        if quota is not None and not exempt:
             return ModelQuotaReachedError(
                 detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route
             )
         denied = model_access_refusal([err])
-        if denied is not None and not has_generation_record(text, err.rpcid):
+        if denied is not None and not exempt:
             return denied
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.

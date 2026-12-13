@@ -85,6 +85,14 @@ def test_a_generation_record_beside_the_frame_stays_indeterminate() -> None:
     assert _submit_refusal(body, ("ogiZ0b",)) is None
 
 
+def test_on_a_status_reply_a_record_of_another_image_does_not_hide_it() -> None:
+    body = _envelope_with_error_and_record("Z9cAtf", DENIED)
+
+    err = _submit_refusal(body, ("Z9cAtf",), generation_record_exempts=False)
+
+    assert isinstance(err, ModelAccessDeniedError)
+
+
 @pytest.mark.parametrize("rpcid", ["SPrCad", "p0UkFb"])
 def test_upscale_submits_keep_their_own_reading_of_the_reason(rpcid: str) -> None:
     """Exit 22 on the upscale routes is decided downstream of ``Indeterminate.reasons``."""
