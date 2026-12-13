@@ -35,8 +35,14 @@ from gflow_cli.api.submit_policy import (
     note_finished,
     starts_exceed,
 )
-from gflow_cli.api.transports._mc_common import _submit_refusal
-from gflow_cli.errors import ContentPolicyError, GFlowError, ModelQuotaReachedError, NetworkError
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
+from gflow_cli.errors import (
+    ContentPolicyError,
+    GFlowError,
+    ModelAccessDeniedError,
+    ModelQuotaReachedError,
+    NetworkError,
+)
 from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
@@ -100,8 +106,8 @@ class SubmitAttempt:
     ) -> None:
         if not self.sent or not isinstance(exc, Exception):
             return  # pre-send failures, cancellation and success pass through unchanged
-        if isinstance(exc, ContentPolicyError | ModelQuotaReachedError):
-            return  # Flow named a refusal (content, spent model limit); it is final and not resent
+        if isinstance(exc, ContentPolicyError | ModelQuotaReachedError | ModelAccessDeniedError):
+            return  # Flow named a refusal (content, model limit or access); final, never resent
         if isinstance(exc, DirectAttemptEnded) and not isinstance(exc.outcome, NotSent):
             self._name_accepted(exc.error)
             return
@@ -162,7 +168,11 @@ class SubmitAttempt:
                 response = await self._open(client, request)
             except _CONNECT_ERRORS as exc:
                 raise not_sent(f"connect:{type(exc).__name__}") from exc
-        outcome = classify_reply(rpcid, response.status_code, response.text)
+        try:
+            outcome = classify_reply(rpcid, response.status_code, response.text)
+        except GFlowError:  # a typed refusal is a rejected reply too
+            flow_wire.forget_tokens(self._profile_dir)
+            raise
         if isinstance(outcome, Accepted):
             return response
         flow_wire.forget_tokens(self._profile_dir)

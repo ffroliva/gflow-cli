@@ -25,6 +25,7 @@ from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
     ContentPolicyError,
     GFlowError,
+    ModelAccessDeniedError,
     ModelQuotaReachedError,
     WireFormatError,
     clear_uncharged,
@@ -41,6 +42,11 @@ START_RATE_WINDOW_S: float = 120.0
 
 #: Wall-clock threshold in seconds beyond which an idle page must re-arm before minting.
 REARM_GAP_SECONDS: float = 600.0
+
+#: Image RPCs: direct HTTP sends ``ogiZ0b``; some accounts' UI sends ``Z9cAtf`` and reads the
+#: outcome on ``iFxMud`` (#1954).
+_IMAGE_RPCS = ("ogiZ0b", "Z9cAtf", "iFxMud")
+_MODEL_ACCESS_DENIED = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
 
 
 class BrowserVisibility(StrEnum):
@@ -255,6 +261,9 @@ def classify_reply(
         return Indeterminate(rpcid=rpcid, cause=f"HTTP {status}", status=status)
 
     if matching_errors:
+        denied = model_access_refusal(matching_errors)
+        if denied and not has_generation_record(raw_body, rpcid):
+            raise denied
         return _classify_rpc_errors(rpcid, raw_body, matching_errors)
 
     if not _has_rpc_frame(raw_body, rpcid):
@@ -281,6 +290,20 @@ def _raise_content_refusal(rpcid: str, errors: list[RpcError]) -> None:
                 detail=f"Flow refused the submit: {safety} (gRPC {err.code})",
                 route=f"batchexecute:{rpcid}",
             )
+
+
+def model_access_refusal(errors: list[RpcError]) -> ModelAccessDeniedError | None:
+    """The typed refusal for an image model this account may not use (#2055), or ``None``.
+
+    Image generation only: the upscale routes read the same reason as "not offered" (exit 22).
+    """
+    for err in errors:
+        if err.rpcid in _IMAGE_RPCS and _MODEL_ACCESS_DENIED in err.reasons:
+            return ModelAccessDeniedError(
+                detail=f"Flow refused the submit: {_MODEL_ACCESS_DENIED} (gRPC {err.code})",
+                route=f"batchexecute:{err.rpcid}",
+            )
+    return None
 
 
 def _raise_quota_refusal(rpcid: str, errors: list[RpcError]) -> None:

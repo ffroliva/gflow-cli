@@ -309,6 +309,12 @@ MAPPING_ROWS = [
         "content_policy_violation",
     ),
     (
+        {"type": ERRORS + "model-access-denied", "detail": "not for this account"},
+        400,
+        "invalid_request_error",
+        "invalid_value",
+    ),
+    (
         {"type": ERRORS + "bad-parameter", "status": 400, "detail": "bad"},
         400,
         "invalid_request_error",

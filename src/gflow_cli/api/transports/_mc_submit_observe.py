@@ -50,13 +50,13 @@ from gflow_cli.api.transports._mc_common import (
     _raise_if_out_of_credits,
     _recover_images,
     _submit_body_problem,
-    _submit_refusal,
     carries_rpc,
     request_body,
     url_rpcids,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
     RpcError,
@@ -480,7 +480,7 @@ def _status_records(
         for image, project in _status_frame_images(payload, request)
     ]
     for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
-        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts_quota=False)
+        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts=False)
         if refusal is None:
             continue
         # An iFxMud refusal follows an accepted Z9cAtf submit; any status payload counts.
@@ -786,6 +786,7 @@ class SubmitObserveMixin(MentionMixin):
         request_check: Callable[[str, str], GFlowError | None] | None = None,
         adopt_ids: tuple[str, ...] = (),
         adopt_prompt: str | None = None,
+        adopt_edit_of: str | None = None,
         expect_prompt: str | None = None,
         before_click: Callable[[], None] | None = None,
     ) -> GenerationRecord:
@@ -805,6 +806,7 @@ class SubmitObserveMixin(MentionMixin):
             request_check=request_check,
             adopt_ids=adopt_ids,
             adopt_prompt=adopt_prompt,
+            adopt_edit_of=adopt_edit_of,
             expect_prompt=expect_prompt,
             before_click=before_click,
             expected_count=1,

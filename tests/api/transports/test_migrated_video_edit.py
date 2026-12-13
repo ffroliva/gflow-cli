@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from gflow_cli.api.transports.batchexecute import (
     STATUS_RUNNING,
     STATUS_SUBMITTED,
     GenerationRecord,
+    generation_records_carrying,
 )
 from gflow_cli.api.transports.migrated_extend import SourceClip
 from gflow_cli.api.video import (
@@ -154,7 +156,8 @@ def composer(monkeypatch: pytest.MonkeyPatch, files: dict[str, Path]) -> MagicMo
 
     async def submit(_page: Any, **kwargs: Any) -> GenerationRecord:
         # The edit request the page sends carries exactly the references this run attached.
-        body = _edit_body(refs=tuple(kwargs["adopt_ids"]))
+        # With no reference, a local run follows its uploaded source instead (#2041).
+        body = _edit_body(refs=tuple(i for i in kwargs["adopt_ids"] if i != _WF))
         assert kwargs["request_check"]("jIps6", body) is None
         kwargs["on_started"](VideoStarted(media_id=_MID, project_id=_PID, workflow_id="w"))
         return _done_record()
@@ -819,6 +822,8 @@ def _wire_record(
     url: str | None = None,
     error_pair: list[Any] | None = None,
     carry_ref: str | None = None,
+    created: int | None = None,
+    prompt: str | None = None,
 ) -> list[Any]:
     wf = f"{idx}" * 8 + "-6666-6666-6666-666666666666"
     mid = f"{idx}" * 8 + "-7777-7777-7777-777777777777"
@@ -826,6 +831,8 @@ def _wire_record(
     details: list[Any] = [None] * 14
     details[6] = [None, [[None, carry_ref]]] if carry_ref else None
     details[8] = status_cell
+    details[0] = [created] if created is not None else None
+    details[1] = prompt
     details[13] = len(_MP4_BYTES) if status == 3 else None
     tail = [[None] * 8 + [url]] if url is not None else None
     return [wf, _PID, mid, None, None, details, None, tail]
@@ -2482,3 +2489,173 @@ async def test_the_model_picker_is_absent_only_when_no_button_matches(
     assert await _mc_common._model_picker_absent(MagicMock(), pane) is absent  # noqa: SLF001
     # Same selector as the visible-picker check: never the image aspect dropdown trigger.
     assert pane.locator.call_args.args[0] == "button:not(.aspect-ratio-menu-trigger)"
+
+
+@pytest.mark.asyncio
+async def test_an_existing_clip_edit_is_followed_by_its_source_and_prompt(
+    composer: MagicMock,
+) -> None:
+    await _run(EditVideoRequest(prompt="g", source_media_id=_MID))
+
+    kwargs = composer.submit_and_observe.await_args.kwargs
+    assert kwargs["adopt_edit_of"] == _WF
+    assert kwargs["adopt_prompt"] == "g"
+    assert kwargs["adopt_ids"] == ()
+
+
+@pytest.mark.asyncio
+async def test_a_local_edit_without_references_is_followed_by_its_uploaded_source(
+    files: dict[str, Path], composer: MagicMock
+) -> None:
+    class _NoRefPage(_Page):
+        def locator(self, sel: str) -> _Loc:
+            empty = (edit_mod.CHIP_CONTAINER_SELECTOR, edit_mod.MAIN_MENTION_CHIP_SELECTOR)
+            return _Loc(0 if sel in empty else 1)
+
+    await _run(EditVideoRequest(prompt="g", source_video=files["clip"]), _NoRefPage())
+
+    kwargs = composer.submit_and_observe.await_args.kwargs
+    assert kwargs["adopt_ids"] == (_WF,)
+    assert "adopt_edit_of" not in kwargs
+
+
+async def _lose_the_edit_reply(
+    records: list[list[Any]], *, poll: list[Any] | None = None
+) -> GenerationRecord:
+    """Submit an existing-clip edit whose reply body is gone; the listing holds ``records``."""
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    composer_mock._read_listing = AsyncMock(return_value=[None, None, records])
+    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            req = _FakeReq("jIps6", body)
+            await page.emit_request(req)
+            await page.emit_response(_FakeResp("jIps6", None, req=req))
+            if poll is not None:
+                await page.emit_response(_FakeResp("jwpduf", _reply("jwpduf", [poll])))
+
+        asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    composer_mock._await_terminal = AsyncMock(side_effect=lambda done, *_a, **_kw: done.result())
+    return await _observe_one(
+        composer_mock,
+        page,
+        poll_timeout_s=0.2,
+        on_started=None,
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+        adopt_prompt="make it dusk",
+        adopt_edit_of=_WF,
+    )
+
+
+def _edit_record(
+    idx: int, *, age_s: int = 0, source: str = _WF, prompt: str = "make it dusk"
+) -> list[Any]:
+    return _wire_record(
+        idx,
+        status=3,
+        url="https://x/edit.mp4",
+        carry_ref=source,
+        created=int(time.time()) - age_s,
+        prompt=prompt,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_lost_edit_reply_adopts_the_new_edit_of_the_source() -> None:
+    record = await _lose_the_edit_reply(
+        [
+            _edit_record(1, age_s=3600),
+            _edit_record(2, prompt=" make it dusk "),
+            _edit_record(4, source="9" * 8 + "-6666-6666-6666-666666666666"),
+        ]
+    )
+
+    assert record.workflow_id.startswith("2" * 8)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param(lambda: [], id="nothing-listed"),
+        pytest.param(lambda: [_edit_record(1, age_s=3600)], id="only-an-older-edit"),
+        pytest.param(lambda: [_edit_record(1), _edit_record(2)], id="two-new-edits"),
+        pytest.param(lambda: [_edit_record(1, prompt="other")], id="another-prompt"),
+    ],
+)
+async def test_a_lost_edit_reply_names_no_clip_it_cannot_tell_apart(records: Any) -> None:
+    with pytest.raises(TransportTimeoutError):
+        await _lose_the_edit_reply(records())
+
+
+@pytest.mark.asyncio
+async def test_two_edits_it_cannot_tell_apart_are_named_by_version() -> None:
+    """Edits of one clip share its media id, so only the workflow ids tell them apart."""
+    records = [_edit_record(1), _edit_record(2)]
+    records[1][2] = records[0][2]
+    with pytest.raises(TransportTimeoutError) as refused:
+        await _lose_the_edit_reply(records)
+    for record in records:
+        assert record[0] in str(refused.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_lost_edit_reply_is_followed_from_a_running_poll() -> None:
+    running = _wire_record(
+        2, status=STATUS_RUNNING, carry_ref=_WF, created=int(time.time()), prompt="make it dusk"
+    )
+    record = await _lose_the_edit_reply([_edit_record(2)], poll=running)
+    assert record.workflow_id.startswith("2" * 8)
+    assert record.is_done
+
+
+@pytest.mark.asyncio
+async def test_a_lost_reply_of_a_two_clip_local_edit_adopts_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.03)
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    listed = [_wire_record(i, status=3, url=f"https://x/{i}.mp4", carry_ref=_WF) for i in (1, 2)]
+    composer_mock._read_listing = AsyncMock(return_value=[None, None, listed])
+    body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            for _ in (1, 2):
+                req = _FakeReq("jIps6", body)
+                await page.emit_request(req)
+                await page.emit_response(_FakeResp("jIps6", None, req=req))
+            await page.emit_response(_FakeResp("as29s", _reply("as29s", listed)))
+
+        asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    recs = await _observe_many(
+        composer_mock,
+        page,  # type: ignore[arg-type]
+        expected_count=2,
+        poll_timeout_s=2.0,
+        on_started=None,
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+        adopt_ids=(_WF,),
+    )
+    assert sorted(r.video_url for r in recs) == ["https://x/1.mp4", "https://x/2.mp4"]
+
+
+def test_a_record_never_counts_as_carrying_itself() -> None:
+    """The uploaded source is the adopt id of a local run: it must not be taken for the edit."""
+    source = _wire_record(3, status=3, carry_ref="3" * 8 + "-6666-6666-6666-666666666666")
+    edit = _wire_record(5, status=3, carry_ref=source[0])
+
+    found = generation_records_carrying("Zzl0ze", [source, edit], (source[0],))
+
+    assert [r.workflow_id for r in found] == [edit[0]]

@@ -17,6 +17,7 @@ from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, mark_possibly_billed
 from gflow_cli.api.submit_policy import add_detail as _add_detail
 from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports import _mc_submit_observe as _obs
+from gflow_cli.api.transports._mc_clip_by_prompt import _ClipByPrompt
 from gflow_cli.api.transports._mc_common import (
     BATCHEXECUTE_GLOB,
     LISTING_RPC,
@@ -28,17 +29,16 @@ from gflow_cli.api.transports._mc_common import (
     SUBMIT_REPLY_BUDGET_S,
     SUBMIT_RPCS,
     _at,
-    _ClipByPrompt,
     _frames,
     _ligature,
     _outcome_unknown,
     _submit_body_problem,
-    _submit_refusal,
     batch_rpcids,
     body_rpcid,
     body_without_prompt,
     request_body,
 )
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     STATUS_RUNNING,
     GenerationRecord,
@@ -513,6 +513,8 @@ class SubmitConfig:
     request_check: Callable[[str, str], GFlowError | None] | None = None
     adopt_ids: tuple[str, ...] = ()
     adopt_prompt: str | None = None
+    #: With ``adopt_prompt``: the workflow a clip-editor edit was submitted against (#2041).
+    adopt_edit_of: str | None = None
     expect_prompt: str | None = None
     before_click: Callable[[], None] | None = None
     expected_count: int = 1
@@ -873,7 +875,8 @@ class VideoSubmitSession:
     # #1009/#1010: Chrome can drop a reply body. On the submit reply that loses the workflow id,
     # so no status reply can settle the run either. The run then follows the clip by the media
     # ids it uploaded (adopt_ids, #1112: each upload is a run-unique copy) or, when nothing was
-    # uploaded, by its prompt (adopt_prompt, #1141: t2v, one clip). Never a second submit.
+    # uploaded, by its prompt (adopt_prompt, #1141: t2v, one clip; adopt_edit_of, #2041: an
+    # existing clip's edit). Never a second submit.
     def _note_unreadable(self, rpcids: Sequence[str], tracked_sub: str | None) -> None:
         sub = next((r for r in rpcids if r in self.cfg.submit_rpcs), tracked_sub)
         status_rpc = next((r for r in rpcids if r in STATUS_RPCS), None)
@@ -907,12 +910,18 @@ class VideoSubmitSession:
         self.status_watch.note_unreadable(status_rpc)
         if sub is None or self.submitted.done():
             return
-        if self.cfg.adopt_prompt is not None and self.cfg.project_id and "key" in self.submit_key:
+        source = self.cfg.adopt_edit_of
+        if (
+            self.cfg.adopt_prompt is not None
+            and self.cfg.project_id
+            and (source is not None or "key" in self.submit_key)
+        ):
             self.by_prompt = _ClipByPrompt(
                 self.cfg.project_id,
                 self.cfg.adopt_prompt,
-                self.submit_key["key"],
+                self.submit_key.get("key", ""),
                 self.clicked_at,
+                source_workflow_id=source,
             )
         if self.cfg.adopt_ids or self.by_prompt is not None:
             self.lost["rpc"] = sub

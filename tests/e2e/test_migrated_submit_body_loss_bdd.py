@@ -23,14 +23,20 @@ counts the submit replies the observer read, so a second submit would show as tw
 **A text-to-video clip is followed too (#1141).** Nothing was uploaded, so it is found by
 prompt and model, and the project listing confirms it is the only one.
 
+**An edit of an existing clip is followed too (#2041).** It is found by the version it edited
+and its prompt, and saved beside the source under a name of its own.
+
 **Cost.** Image: one image of daily quota, zero credits. Video: one Veo lite clip per
-text-to-video row and one r2v clip per surface row.
+text-to-video row, one r2v clip per surface row, and one Omni edit (``--max-credits``, from
+``GFLOW_CLI_E2E_MAX_CREDITS``, default 8). The edit row also needs ``GFLOW_CLI_E2E_PROJECT``
+and ``GFLOW_CLI_E2E_EXTEND_MEDIA``, a clip it may edit.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +49,10 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports.migrated_video_edit import EDIT_SUBMIT_RPC
+
+from .test_video_edit_migrated_e2e import _decoded_edits
+from .test_video_extend_migrated_e2e import _ids
 
 scenarios("../features/migrated_submit_body_loss.feature")
 scenarios("../features/migrated_video_submit_body_loss.feature")
@@ -59,14 +69,18 @@ def world(e2e_profile_dir: Path) -> dict[str, Any]:
 
 
 def _lose_first_body(
-    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, rpcids: tuple[str, ...]
+    world: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    rpcids: tuple[str, ...],
+    matches: Callable[[Response], bool] | None = None,
 ) -> None:
     real_text = Response.text
 
     async def text(self: Response) -> str:
-        if mc.url_rpcid(self.url) in rpcids:
+        target = matches(self) if matches else mc.url_rpcid(self.url) in rpcids
+        if target:
             world["replies"] = world.get("replies", 0) + 1
-        if mc.url_rpcid(self.url) in rpcids and not world["lost"]:
+        if target and not world["lost"]:
             world["lost"] += 1
             raise PlaywrightError(LOST_BODY)
         return await real_text(self)
@@ -300,3 +314,69 @@ def _one_reply(world: dict[str, Any]) -> None:
 def _clip_on_disk(world: dict[str, Any]) -> None:
     files = world.get("files") or list(world["out"].glob("*.mp4"))
     assert files and all(p.stat().st_size > 100_000 for p in files), files
+
+
+def _count_edit_requests(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count submit requests, the billed act, on the client the CLI opens itself."""
+    real_enter = FlowApiClient.__aenter__
+
+    def count(req: Any) -> None:
+        if _decoded_edits(req):
+            world["submits"] += 1
+
+    async def counted(self: FlowApiClient) -> FlowApiClient:
+        client = await real_enter(self)
+        assert client._context is not None  # noqa: SLF001
+        client._context.on("request", count)  # noqa: SLF001
+        return client
+
+    monkeypatch.setattr(FlowApiClient, "__aenter__", counted)
+
+
+@given("a video edit submit whose reply body Chrome cannot return")
+def _armed_edit(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO", "") != "1":
+        pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to spend credits on the lost edit reply e2e")
+    # Matched on the request body: a submit URL does not always carry ``rpcids``.
+    _lose_first_body(
+        world, monkeypatch, (EDIT_SUBMIT_RPC,), lambda r: bool(_decoded_edits(r.request))
+    )
+    _count_edit_requests(world, monkeypatch)
+
+
+@when("the CLI edits an existing clip")
+def _cli_edit(world: dict[str, Any], tmp_path: Path, real_home: Path) -> None:
+    from click.testing import CliRunner
+
+    from gflow_cli.cli_video import video
+
+    del real_home
+    project, media = _ids()
+    out = tmp_path / "edit"
+    world["out"], world["media"] = out, media
+    result = CliRunner().invoke(
+        video,
+        [
+            "edit",
+            media,
+            "make it a snowy winter evening, same framing",
+            "--project",
+            project,
+            "--max-credits",
+            os.environ.get("GFLOW_CLI_E2E_MAX_CREDITS", "8"),
+            "--out-dir",
+            str(out),
+            "--profile",
+            os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+
+
+@then("the edit is saved beside its source")
+def _edit_saved(world: dict[str, Any]) -> None:
+    _assert_one_submit(world)
+    files = list(world["out"].glob("*.mp4"))
+    assert len(files) == 1, files
+    assert files[0].name.startswith(f"{world['media']}_edit-"), files[0].name
+    assert files[0].stat().st_size > 100_000, files[0].stat().st_size

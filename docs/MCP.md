@@ -368,7 +368,9 @@ flow.google.com composer for any `TransportTimeoutError` raised **after the subm
 submit reply, or a generation that is not terminal in time, is `retryable: false`, because
 Flow may already have made and billed it. An unreadable reply on a video run that uploaded a
 file (`reference_images`, `initial_frame` or `end_frame`) is followed to its clip instead and completes
-normally ([#1112](https://github.com/ffroliva/gflow-cli/issues/1112)), and so is a one-clip
+normally ([#1112](https://github.com/ffroliva/gflow-cli/issues/1112)). So is a video edit
+([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)): a local-file edit is followed by its
+`reference_images` uploads, or by the video it uploaded when there are none, and an edit of an existing clip by the version it edited and its prompt. So is a one-clip
 text-to-video run, found by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)). Text-to-video with `count`
 above 1, a character-only run, or a clip the project listing cannot name exactly once still gets
 the `retryable: false` error. Likewise a failed download of a finished
@@ -731,7 +733,7 @@ know. The mapping (`src/gflow_cli/mcp/openai_errors.py`):
 | gflow problem | HTTP | `type` | `code` |
 |---|---|---|---|
 | `content-policy` | 400 | `invalid_request_error` | `content_policy_violation` |
-| `bad-parameter`, `reference-not-found` | 400 | `invalid_request_error` | `invalid_value` |
+| `bad-parameter`, `reference-not-found`, `model-access-denied` | 400 | `invalid_request_error` | `invalid_value` |
 | `rate-limit`, a 429, `status: rate_limited` | 429 | `rate_limit_error` | `rate_limit_exceeded` |
 | `insufficient-credits`, `model-quota-reached` | 429 | `rate_limit_error` | `insufficient_quota` |
 | `auth-expired`, `auth-missing`, `aisandbox-auth`, `auth-browser-rejected`, any other 401/403 from Flow | 502 | `server_error` | `upstream_auth_failed` |
