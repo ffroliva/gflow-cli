@@ -61,7 +61,7 @@ code's output.
 | `schema` | Document version. Bumped only on a breaking shape change. |
 | `adapter` | How gflow reaches Flow. Always `flow-browser` today: a real browser session plus Flow's private API. |
 | `host` | The `GFLOW_CLI_FLOW_HOST` **setting** (`auto`, `flow.google.com` or `labs.google`), not the host Flow serves a profile. Under `auto` the host is chosen per request from what Flow serves, and the document does not check which (see [No call to Flow](#no-call-to-flow)). |
-| `host_observed` | The last Flow host observed serving the resolved profile during an earlier command (`{"host": "flow.google.com" \| "labs.google", "observed_at": "<UTC ISO-8601>", "age_seconds": <int>}`), or `null` when no observation is recorded ([#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). This is a recorded observation with an age, not a guarantee of what Flow will serve next, and capability values are never inferred from it. |
+| `host_observed` | The last Flow host observed serving the resolved profile during an earlier command (`{"host": "flow.google.com"` \| `"labs.google", "observed_at": "<UTC ISO-8601>", "age_seconds": <int>}`), or `null` when no observation is recorded ([#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). This is a recorded observation with an age, not a guarantee of what Flow will serve next, and capability values are never inferred from it. |
 | `capabilities` | One value per key: `yes`, `no`, `partial` or `unknown`. |
 | `notes` | One sentence or two per key. A `partial` always has one, saying what is missing. |
 

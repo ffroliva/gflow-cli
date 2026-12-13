@@ -21,14 +21,11 @@ const DIAGRAM_LOOK = ".node rect,.node polygon,.node circle,.node path,rect.acto
   // sequence diagrams: words in the text colour, arrowheads and note outlines in the line colour
   + ".messageText,.noteText,.noteText tspan{fill:var(--md-mermaid-label-fg-color)!important}.note{stroke:var(--md-mermaid-node-fg-color)!important}"
   + "marker path{fill:var(--md-mermaid-edge-color)!important;stroke:var(--md-mermaid-edge-color)!important}";
-const styled = (library) => {
+let mermaidLibrary;
+Object.defineProperty(window, "mermaid", { configurable: true, get: () => mermaidLibrary, set: (library) => {
   const initialize = library.initialize.bind(library);
   library.initialize = (config) => initialize({ ...config, themeCSS: `${config.themeCSS || ""}${DIAGRAM_LOOK}`,
     sequence: { ...config.sequence, useMaxWidth: false, wrap: true, width: 190, actorMargin: 60,
       actorFontSize: "13px", messageFontSize: "13px", noteFontSize: "13px" } });
-  return library;
-};
-// the theme usually loads the library after this file has run, but a cached copy can already be here
-let mermaidLibrary = window.mermaid && styled(window.mermaid);
-Object.defineProperty(window, "mermaid", { configurable: true, get: () => mermaidLibrary,
-  set: (library) => { mermaidLibrary = styled(library); } });
+  mermaidLibrary = library;
+} });

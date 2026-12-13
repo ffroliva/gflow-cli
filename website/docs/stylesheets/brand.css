@@ -148,7 +148,7 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
 
 /* the callout header is a sticker too: display type, a black rule and a boxed glyph */
 .md-typeset .admonition > .admonition-title, .md-typeset details > summary { font: 400 .76rem/1.4 var(--st-display);
-  padding-block: .6rem; padding-left: 2.7rem; border-bottom: 3px solid var(--st-line); }
+  padding-block: .6rem; padding-left: 2.7rem; border-bottom: 3px solid #000; }
 .md-typeset details:not([open]) > summary { border-bottom: 0; }
 .md-typeset .admonition > .admonition-title::before, .md-typeset details > summary::before {
   -webkit-mask: none; mask: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M12 11v8M12 5h.01'/%3E%3C/svg%3E") center / .7rem no-repeat;
@@ -158,7 +158,9 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M12 5v9M12 19h.01'/%3E%3C/svg%3E"); }
 
 /* a long name in the first column wraps at spaces, never inside a word */
-.md-typeset table:not([class]) td:first-child code { word-break: keep-all; overflow-wrap: normal; }
+@media screen and (min-width: 45em) {
+  .md-typeset table:not([class]) td:first-child code { word-break: keep-all; overflow-wrap: normal; }
+}
 
 /* diagrams: the theme reads these variables inside the drawing; the card is ours */
 :root > * { --md-mermaid-font-family: "Segoe UI", system-ui, Arial, sans-serif;
@@ -223,7 +225,7 @@ html .md-footer-meta.md-typeset a, html .md-footer-meta.md-typeset a:is(:focus, 
 
 /* phone menu contrast */
 @media screen and (max-width: 76.234375em) {
-  html .md-nav--primary .md-nav__source { background: var(--st-blue, #5294ff); color: #000; border-bottom: 3px solid var(--st-line); }
+  html .md-nav--primary .md-nav__source { background: var(--st-blue, #5294ff); color: #000; border-bottom: 3px solid #000; }
   html .md-nav--primary .md-nav__item--active > .md-nav__link,
   html .md-nav--primary .md-nav__item--active > .md-nav__link * { color: var(--st-ink); font-weight: 700; }
   html .md-nav--primary .md-nav__item .md-nav__link--active,

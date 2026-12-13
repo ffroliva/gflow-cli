@@ -63,11 +63,12 @@ def test_the_workflow_publishes_the_pages_and_their_assets() -> None:
 
 def test_docs_diagrams_are_drawn_not_shown_as_source() -> None:
     """Without the fence a diagram reaches the reader as its source, and a sequence diagram with
-    a ``;`` or a note after a message does not parse at all."""
+    a ``;`` or a note after a message does not parse at all;
+    a ``\\n`` is printed as written."""
     pages = (ROOT / "website" / "docs").rglob("*.md")
     text = "".join(page.read_text(encoding="utf-8") for page in pages)
     sequences = re.findall(r"```mermaid\n(sequenceDiagram.*?)```", text, re.S)
     assert sequences, "no sequence diagram found: this test checks nothing"
-    assert [block for block in sequences if re.search(r";|\S +%%", block)] == []
+    assert [block for block in sequences if re.search(r";|\\n|\S +%%", block)] == []
     config = (ROOT / "website" / "mkdocs.yml").read_text(encoding="utf-8")
     assert re.search(r"- name: mermaid\s+class: mermaid\s+format: \S+fence_code_format", config)
