@@ -96,13 +96,11 @@ def _apply_configured_video_cap(
     return replace(request, max_credits=effective) if effective != request.max_credits else request
 
 
-def _checked_video_request(
-    req: GenerateVideoRequest, payload: dict[str, Any], settings: Any, out_dir: Path
-) -> GenerateVideoRequest:
-    """The request to submit; ``out_file`` is checked first, so a refusal is never billed."""
+def _check_video_out_file(payload: dict[str, Any], out_dir: Path) -> None:
+    """Refuse a bad ``out_file`` before the submit, so the refusal is never billed."""
     if output_file_val := payload.get("output_file"):
-        validate_output_target(Path(output_file_val), req.count, output_root=out_dir)
-    return _apply_configured_video_cap(req, settings)
+        # 1, whatever the request's count: a queued video saves one clip, to PATH itself.
+        validate_output_target(Path(output_file_val), 1, output_root=out_dir)
 
 
 def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None) -> Any:
@@ -738,22 +736,20 @@ class FlowWorker:
             elif task.task_type in ("t2v", "i2v", "r2v"):
                 # The configured cap is resolved once, before the route: a capped job takes
                 # the UI route, headless only for an explicit measured key (#1554).
-                req = _checked_video_request(
+                req = _apply_configured_video_cap(
                     cast("GenerateVideoRequest", task.decoded.request)
                     if task.decoded is not None
                     else self._build_video_request(task.payload),
-                    task.payload,
                     settings,
-                    out_dir,
                 )
                 project_id = task.payload.get("project_id")
 
-                recorder = OperationRecorder(
-                    DataRepository(self.db), prompt_mode=settings.history_prompts
-                )
                 # Non-optional alias for the closure below (`recorder` is
                 # declared Optional at method scope for the #341 failure funnel).
-                video_recorder = recorder
+                video_recorder = recorder = OperationRecorder(
+                    DataRepository(self.db), prompt_mode=settings.history_prompts
+                )
+                _check_video_out_file(task.payload, out_dir)  # after both, so it is recorded
                 visibility = await video_client_visibility(
                     settings,
                     profile_dir,

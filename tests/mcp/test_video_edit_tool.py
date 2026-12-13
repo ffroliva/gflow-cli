@@ -706,6 +706,9 @@ async def test_a_single_clip_edit_creates_nothing_through_a_link_leaving_the_out
         reset_settings()
     assert done is not None
     assert done.status == "failed"
+    assert done.error is not None
+    assert "outside the configured output directory" in str(done.error)
+    assert done.error["charged"] == "yes"
     assert list(outside.iterdir()) == []
 
 
