@@ -7,6 +7,7 @@ unrepresentable and retry decisions follow strict account safety constraints.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -24,10 +25,11 @@ from gflow_cli.errors import (
     ContentPolicyError,
     GFlowError,
     WireFormatError,
+    clear_uncharged,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
 
 #: Maximum concurrent direct submit attempts allowed in flight per process and profile.
 MAX_IN_FLIGHT: int = 4
@@ -122,6 +124,23 @@ def mark_possibly_billed(error: GFlowError) -> None:
     error.retryable = False
     if error.next_action not in USER_ACTIONS:
         error.next_action = "reconcile"
+
+
+@contextmanager
+def overruled_by_stray_submit(sent: Callable[[], bool]) -> Generator[None]:
+    """Withdraw a ``charged="no"`` claim raised inside when a submit had already left (#1968).
+
+    A composition region's watch ends before the submit step, whose gates claim "no" again;
+    a stray submit sent while composing overrules them."""
+    try:
+        yield
+    except Exception as exc:
+        if sent():
+            if not isinstance(exc, GFlowError):
+                clear_uncharged(exc)
+            elif exc.charged == "no":
+                mark_possibly_billed(exc)
+        raise
 
 
 def note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:

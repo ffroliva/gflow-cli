@@ -101,6 +101,7 @@ async def _run(
     *,
     progress: Any = None,
     max_credits: int | None = None,
+    continue_on_error: bool = True,
 ) -> movie_run.MovieRunResult:
     async def recover(page: object, **kw: Any) -> RecoveredClip:
         path = Path(kw["out_dir"]) / f"{kw['media_id']}.mp4"
@@ -123,7 +124,7 @@ async def _run(
             profile_name="p",
             profile_dir=tmp_path / "profile",
             out_dir=tmp_path / "out",
-            continue_on_error=True,
+            continue_on_error=continue_on_error,
             progress=progress,
             max_credits=max_credits,
         )
@@ -796,3 +797,182 @@ async def test_create_character_prints_each_result_warning(tmp_path: Path) -> No
     finally:
         movie_run._PROGRESS.reset(token)  # noqa: SLF001
     assert any(unread["message"] in line for line in said), said
+
+
+@pytest.mark.parametrize(
+    "scene2_err",
+    [
+        pytest.param("typed_maybe", id="typed_maybe"),
+        pytest.param("untyped_unmarked", id="untyped_unmarked"),
+    ],
+)
+async def test_continue_on_error_presubmit_untyped_then_unresolved_submit_clears_uncharged_1968(
+    tmp_path: Path, scene2_err: str
+) -> None:
+    """#1968 review: scene 1 pre-submit untyped + scene 2 unresolved submit -> charged='maybe'."""
+    from gflow_cli.errors import (
+        TransportTimeoutError,
+        is_marked_uncharged,
+        nothing_submitted,
+    )
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 1 pre-submit boom")
+    except RuntimeError as exc:
+        scene1_exc = exc
+    assert is_marked_uncharged(scene1_exc) is True
+
+    second: Exception = (
+        TransportTimeoutError("scene 2 unanswered", charged="maybe")
+        if scene2_err == "typed_maybe"
+        else RuntimeError("scene 2 post-submit crash")
+    )
+    client = _Client([scene1_exc, ("unanswered", second)])
+
+    with pytest.raises(RuntimeError) as info:
+        await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
+
+    assert info.value is scene1_exc
+    assert is_marked_uncharged(info.value) is False
+
+
+@pytest.mark.parametrize(
+    ("scene1_kind", "expected_action", "expected_retryable"),
+    [
+        ("retryable_no", "reconcile", False),
+        ("non_retryable_no", "none", False),
+    ],
+)
+async def test_continue_on_error_presubmit_typed_then_unresolved_submit_becomes_maybe_1968(
+    tmp_path: Path,
+    scene1_kind: str,
+    expected_action: str,
+    expected_retryable: bool,
+) -> None:
+    """#1968 review: scene 1 typed charged='no' + scene 2 unresolved submit -> charged='maybe'."""
+    from gflow_cli.errors import FlowAppError, GFlowError, is_retryable
+
+    scene1_exc: GFlowError = (
+        FlowAppError("scene 1 pre-submit blip", charged="no")
+        if scene1_kind == "retryable_no"
+        else UiSelectorDriftError("scene 1 missing button", charged="no")
+    )
+    client = _Client([scene1_exc, ("unanswered", RuntimeError("scene 2 unanswered"))])
+
+    with pytest.raises(GFlowError) as info:
+        await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
+
+    assert info.value is scene1_exc
+    assert info.value.charged == "maybe"
+    assert info.value.resolved_next_action() == expected_action
+    assert is_retryable(info.value) is expected_retryable
+
+
+async def test_continue_on_error_all_presubmit_uncharged_keeps_charged_no_1968(
+    tmp_path: Path,
+) -> None:
+    """#1968 review: when every failed scene is proven uncharged, charged='no' stays intact."""
+    from gflow_cli.errors import FlowAppError, is_marked_uncharged, is_retryable, nothing_submitted
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 1 pre-submit boom")
+    except RuntimeError as exc:
+        untyped_1 = exc
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 2 pre-submit boom")
+    except RuntimeError as exc:
+        untyped_2 = exc
+
+    client_untyped = _Client([untyped_1, UiSelectorDriftError("scene 2 pre-submit", charged="no")])
+    with pytest.raises(RuntimeError) as info_untyped:
+        await _run(
+            tmp_path / "case_a",
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client_untyped,
+        )
+    assert info_untyped.value is untyped_1
+    assert is_marked_uncharged(info_untyped.value) is True
+
+    typed_1 = FlowAppError("scene 1 pre-submit blip", charged="no")
+    client_typed = _Client([typed_1, untyped_2])
+    with pytest.raises(FlowAppError) as info_typed:
+        await _run(
+            tmp_path / "case_b",
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client_typed,
+        )
+    assert info_typed.value is typed_1
+    assert info_typed.value.charged == "no"
+    assert info_typed.value.resolved_next_action() == "retry"
+    assert is_retryable(info_typed.value) is True
+
+
+@pytest.mark.parametrize("stopping", ["cap", "cancel"])
+async def test_a_run_stopping_error_after_an_unresolved_submit_is_not_uncharged_1968(
+    tmp_path: Path, stopping: str
+) -> None:
+    """The reverse order: scene 1 may have billed, then scene 2 stops the whole run."""
+    from gflow_cli.errors import CreditCapExceededError, TaskCancelledError
+
+    error = (
+        CreditCapExceededError(quoted=50, max_credits=10)
+        if stopping == "cap"
+        else TaskCancelledError("cancelled", charged="no")
+    )
+    client = _Client([("unanswered", RuntimeError("scene 1 unanswered")), error])
+
+    with pytest.raises(type(error)) as info:
+        await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
+
+    assert info.value.charged == "maybe"
+    assert "nothing was charged" not in (info.value.remediation_hint or "")
+
+
+async def test_a_billed_scene_then_an_untyped_presubmit_error_is_not_uncharged_1968(
+    tmp_path: Path,
+) -> None:
+    """Fail-fast: scene 1 delivered and billed, so scene 2's mark must not survive."""
+    from gflow_cli.errors import is_marked_uncharged, nothing_submitted
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("scene 2 pre-submit boom")
+    except RuntimeError as exc:
+        second = exc
+    client = _Client(["ok", second])
+
+    with pytest.raises(RuntimeError) as info:
+        await _run(
+            tmp_path,
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client,
+            continue_on_error=False,
+        )
+
+    assert info.value is second
+    assert is_marked_uncharged(info.value) is False
+
+
+async def test_an_untyped_presubmit_error_after_the_checkpoint_frees_the_scene_1968(
+    tmp_path: Path,
+) -> None:
+    """A proven-unsent scene must not stay ``submitting``: a resume would never send it."""
+    from gflow_cli.errors import nothing_submitted
+
+    try:
+        with nothing_submitted():
+            raise RuntimeError("the gate timed out")
+    except RuntimeError as exc:
+        unsent = exc
+    state = MovieState(title="T", project="p")
+
+    with pytest.raises(RuntimeError, match="the gate timed out"):
+        await _run(tmp_path, _manifest("s1"), state, _Client([("unanswered", unsent)]))
+
+    assert state.scenes["s1"].status == "failed"

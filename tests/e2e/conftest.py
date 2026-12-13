@@ -35,6 +35,7 @@ See docs/E2E_TESTING.md for the full layer reference.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import os
 import shutil
@@ -42,7 +43,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -50,6 +51,7 @@ from typing import ParamSpec, cast
 
 import pytest
 
+from gflow_cli import paths
 from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings, reset_settings
@@ -393,7 +395,8 @@ def skip_if_1080p_refused_on_plan(error: object) -> None:
     ``error`` is the problem a ``--json`` run or the MCP tool returned (``None`` on success).
     Only an exit-22 refusal naming the plan skips. ``UNUSUAL_ACTIVITY`` (exit 10) is Flow's
     generic anti-abuse answer, which a headless token also gets on such an account, so it
-    stays a failure: it is not evidence about the plan.
+    is not handled here: alone it is not
+    evidence about the plan (see ``skip_if_refused_and_scale_disabled``).
     """
     if not isinstance(error, dict):
         return
@@ -457,3 +460,71 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  
         report.outcome = "skipped"
         report.longrepr = (str(item.path), 0, f"Skipped: {_ABOUT_SKIP_REASON}")
     return report
+
+
+async def _download_menu(
+    env: Mapping[str, str], project_id: str, media_id: str
+) -> list[tuple[str, bool]]:
+    """``(label, disabled)`` for every item of a clip's download menu. Opens and reads only."""
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.submit_policy import BrowserVisibility
+    from gflow_cli.api.transports import migrated_upscale
+    from gflow_cli.api.transports.migrated_video_upscale import (
+        _MENU_ITEM,  # pyright: ignore[reportPrivateUsage]
+        _open_download_menu,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    home = Path(env["GFLOW_CLI_HOME"]) if env.get("GFLOW_CLI_HOME") else paths.default_home()
+    profile_dir = paths.profile_subdir(home, env["GFLOW_CLI_PROFILE"])
+    # Headless needs no display, and the product drives this menu headless (#1554).
+    async with FlowApiClient(
+        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
+    ) as client:
+        page = await client._checkout_page()  # noqa: SLF001 - e2e reads the live page
+        try:
+            await _open_download_menu(page, project_id=project_id, media_id=media_id)
+            items = page.locator(_MENU_ITEM)
+            await items.first.wait_for(timeout=15_000)
+            await page.wait_for_timeout(2_000)  # Flow enables items as the clip loads
+            return [
+                (
+                    " ".join((await items.nth(i).inner_text()).split()),
+                    await migrated_upscale.is_menu_item_disabled(items.nth(i)),
+                )
+                for i in range(await items.count())
+            ]
+        finally:
+            client._checkin_page(page)  # noqa: SLF001
+
+
+def skip_if_refused_and_scale_disabled(
+    error: object, env: Mapping[str, str], project_id: str, media_id: str, scale: str
+) -> None:
+    """Skip a video upscale refused as unusual activity whose menu lists ``scale`` disabled.
+
+    Flow answers an export the account is not offered with its plan refusal on some runs and
+    with ``UNUSUAL_ACTIVITY`` on others (#559), so the refusal alone proves nothing. The
+    clip's own download menu does: only a listed, disabled item skips. An offered or unlisted
+    scale, any other error, and a menu that cannot be read all stay failures.
+    """
+    if not isinstance(error, dict):
+        return
+    problem = cast("dict[str, object]", error)
+    if not str(problem.get("type", "")).endswith("/waf-rejection"):
+        return
+    from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
+    from gflow_cli.api.transports.migrated_upscale import menu_token_pattern
+
+    if UNUSUAL_ACTIVITY_REASON not in str(problem.get("detail", "")):
+        return  # a plain 403 has the same type
+
+    token = menu_token_pattern(scale)
+    items = asyncio.run(_download_menu(env, project_id, media_id))
+    if all(disabled for _, disabled in items):
+        return  # nothing enabled: the clip is still loading, which says nothing of the plan
+    for label, disabled in items:
+        if disabled and token.search(label):
+            pytest.skip(
+                f"Flow's download menu lists {scale} disabled for clip {media_id[:8]} "
+                f"on this account: {label}"
+            )

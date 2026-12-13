@@ -173,6 +173,7 @@ See [AUTHENTICATION § Commands](AUTHENTICATION.md#commands). In short:
 ```bash
 gflow auth                       # list profiles, or start the first login
 gflow auth login --browser chrome
+gflow auth open [--profile NAME] [--browser auto|chrome|internal] [--url URL]
 gflow auth status [--profile NAME]
 gflow auth renew [--profile NAME | --all] [--json]
 gflow auth list [--json]
@@ -1437,6 +1438,8 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
+When a positional image and `--initial-frame` name different images (files or media IDs), `--initial-frame` wins and gflow warns on stderr which image it ignored.
+
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
 [exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
@@ -1576,6 +1579,15 @@ Ingredients mode; a media UUID is edited in the clip editor. Uploaded clips and 
 attached through the `@` picker under a run-unique name once Flow has processed them (up to
 90 seconds each). Flow's one-time "rights to use this
 video" dialog is never accepted for you: accept it once by hand in Flow.
+
+The settings are applied twice for a local file: once before anything is attached, and once
+after, so they are in place as the request will be sent (and so the quote for `--max-credits`
+can be read). On some accounts Flow's settings pane has no model picker once a clip is attached.
+The first pass has already chosen the model, so when the second pass finds no picker button at
+all, gflow logs `migrated_video_edit.model_picker_absent_after_attach` and goes on; the submitted
+`jIps6` is still checked for its model family, and that check is the guard on this path. A picker
+that is present but hidden or misbehaving, or the same missing picker before attaching, still
+exits 23 before the submit.
 
 ### Flags
 
@@ -2309,7 +2321,16 @@ refuses (#1811). When gflow cannot read a generated slot's media id, the slot sh
 `(not saved)` and the command prints a yellow warning (on stderr with `-o id`); `--json` carries
 it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id", "message"}`, and
 `movie run` prints it under the character. The image is still bound to the character in Flow;
-only gflow's copy of its media id and the local file are missing.
+only gflow's copy of its media id and the local file are missing. When the media id is known
+but no local copy is available (Flow returned no download URL, the download failed, or a saved
+file is gone or unreadable when an interrupted create resumes), the entry is
+`{"type": "character_image_download_failed", "slot", "media_id", "message"}`; open the
+character in Flow to view or save the image.
+
+The flow.google.com editor paths (`--image`, `--face-prompt`) download no file. A media id
+Flow did not report is read back from the character and the project; one that stays unread
+is returned in `warnings` as `character_media_unread`, in `--json` and in the
+`gflow_character_create` reply.
 
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends

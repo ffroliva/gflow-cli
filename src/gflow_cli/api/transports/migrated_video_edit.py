@@ -28,6 +28,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.dto import GenerationCheckpoint
+from gflow_cli.api.submit_policy import overruled_by_stray_submit
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ASPECT_LIGATURE,
@@ -44,6 +45,7 @@ from gflow_cli.api.transports._mc_common import (
     SUBMIT_RPCS,
     VIDEO_MODEL_MENU_MATCHERS,
     SubmitWatch,
+    _model_picker_absent,
     _select_resolution,
 )
 from gflow_cli.api.transports._mc_page_guards import (
@@ -577,14 +579,39 @@ async def _read_label(page: Page, selector: str) -> int | None:
 
 
 async def _apply_main_edit_settings(
-    composer: MigratedComposer, page: Page, request: EditVideoRequest, *, quote: bool
+    composer: MigratedComposer,
+    page: Page,
+    request: EditVideoRequest,
+    *,
+    quote: bool,
+    after_attach: bool = False,
 ) -> int | None:
-    """Apply Main Composer video Ingredients settings; with *quote*, read the settled quote."""
+    """Apply Main Composer video Ingredients settings; with *quote*, read the settled quote.
+
+    *after_attach* is the second pass, run once the source clip and references are attached.
+    On some accounts Flow renders no model picker at that point (nothing matches
+    ``arrow_drop_down`` in the pane), so the model cannot be re-checked there. The first pass
+    has already chosen the model (it reads the picker back only when Flow already had it
+    bound), and the ``jIps6`` request is still checked on the wire for its model family,
+    resolution, aspect and references (:func:`batch_edit_request_problem`): that check is the
+    guard that holds on this path. So a pane with NO picker after attaching is logged and the
+    pass goes on. Every other failure still stops the run: the same drift before attaching, a
+    picker that is present but hidden or misbehaving, and any other refusal.
+    """
     pane = await composer._open_pane(page)
     try:
         await composer._select(page, pane, axis="mode", lig="videocam")
         await composer._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
-        await composer._select_model(page, pane, request.model)
+        try:
+            await composer._select_model(page, pane, request.model)
+        except UiSelectorDriftError:
+            if not after_attach or not await _model_picker_absent(page, pane):
+                raise
+            log.warning(
+                "migrated_video_edit.model_picker_absent_after_attach",
+                model=request.model.value,
+                note="relying on the pre-attach bind and the jIps6 wire check",
+            )
         if request.aspect is not None:
             await composer._select(page, pane, axis="aspect", lig=ASPECT_LIGATURE[request.aspect])
         if request.resolution is not None:
@@ -740,7 +767,7 @@ async def _prepare_local_edit(
     await _require_prompt(page, MAIN_COMPOSER_SELECTOR, request.prompt)
     # Flow locks the duration to the attached clip: price the request as it will be sent.
     quoted = await _apply_main_edit_settings(
-        composer, page, request, quote=request.max_credits is not None
+        composer, page, request, quote=request.max_credits is not None, after_attach=True
     )
     quoted = enforce_credit_cap(quoted=quoted, max_credits=request.max_credits, route=_CAP_ROUTE)
     await _require_chips(page, selector=VIDEO_CHIP_SELECTOR, count=1, what="source video")
@@ -801,6 +828,7 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     download: bool,
     on_started: VideoStartedCallback | None,
     on_checkpoint: GenerationCheckpointObserver | None,
+    watch: SubmitWatch,
 ) -> VideoResult:
     workflow_id, reference_ids, quoted_credits = prepared
     started_ids: list[str] = []
@@ -833,18 +861,21 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
         # Everything before this point is pre-submit (charged "no"); only the click is next.
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
     try:
-        record = await composer.submit_and_observe(
-            page,
-            poll_timeout_s=poll_timeout_s,
-            on_started=note_started,
-            project_id=project_id,
-            submit_rpcs=(EDIT_SUBMIT_RPC,),
-            submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
-            request_check=check,
-            # Not the clip uploaded in this run: its own record names it, so a lost reply
-            # would adopt the source as the edit. The reference ids are run-unique uploads.
-            adopt_ids=reference_ids,
-        )
+        # The early-submit hold ended with preparation; a stray since then overrules a `no`.
+        with overruled_by_stray_submit(watch.seen):
+            record = await composer.submit_and_observe(
+                page,
+                poll_timeout_s=poll_timeout_s,
+                on_started=note_started,
+                project_id=project_id,
+                submit_rpcs=(EDIT_SUBMIT_RPC,),
+                submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
+                request_check=check,
+                # Not the clip uploaded in this run: its own record names it, so a lost reply
+                # would adopt the source as the edit. The reference ids are run-unique uploads.
+                adopt_ids=reference_ids,
+                before_click=watch.close,
+            )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
         raise
@@ -883,33 +914,33 @@ async def run_video_edit(  # noqa: PLR0913
         ref_count=len(request.reference_images),
     )
     prepare = _prepare_clip_editor_edit if clip_editor else _prepare_local_edit
-    async with holding_early_submits(page, rpcs=_EDIT_HELD_RPCS, noun="video edit"):
-        with (
-            SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch,
-            nothing_submitted(sent=watch.seen),
-        ):
-            try:
-                prepared = await prepare(composer, page, request, project_id=project_id)
-            except PlaywrightError as exc:  # incl. a click or wait that timed out
-                raise UiSelectorDriftError(
-                    detail=(
-                        "migrated host: a video edit control did not respond "
-                        f"({type(exc).__name__}) — nothing was submitted (host=migrated)"
-                    ),
-                ) from exc
-    return await _submit_edit_and_finish(
-        composer,
-        page,
-        request,
-        prepared,
-        project_id=project_id,
-        clip_editor=clip_editor,
-        save=save,
-        poll_timeout_s=poll_timeout_s,
-        download=download,
-        on_started=on_started,
-        on_checkpoint=on_checkpoint,
-    )
+    # One watch from before the early-submit hold until the click (before_click closes it).
+    with SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch:
+        async with holding_early_submits(page, rpcs=_EDIT_HELD_RPCS, noun="video edit"):
+            with nothing_submitted(sent=watch.seen):
+                try:
+                    prepared = await prepare(composer, page, request, project_id=project_id)
+                except PlaywrightError as exc:  # incl. a click or wait that timed out
+                    raise UiSelectorDriftError(
+                        detail=(
+                            "migrated host: a video edit control did not respond "
+                            f"({type(exc).__name__}) — nothing was submitted (host=migrated)"
+                        ),
+                    ) from exc
+        return await _submit_edit_and_finish(
+            composer,
+            page,
+            request,
+            prepared,
+            project_id=project_id,
+            clip_editor=clip_editor,
+            save=save,
+            poll_timeout_s=poll_timeout_s,
+            download=download,
+            on_started=on_started,
+            on_checkpoint=on_checkpoint,
+            watch=watch,
+        )
 
 
 __all__ = [

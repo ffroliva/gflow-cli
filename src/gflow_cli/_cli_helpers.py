@@ -59,12 +59,14 @@ from gflow_cli import auth as auth_mod
 from gflow_cli import json_output, profile_store
 from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import UiMode, get_settings, reset_settings
 from gflow_cli.diagnostics import CLI_FLAGS
 from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
+    is_marked_uncharged,
 )
 from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool, parse_panels_option
@@ -1454,6 +1456,7 @@ def run_with_handlers(
                     debug=debug_exc,
                     incident_ref=getattr(e, "incident_ref", None),
                     warnings=getattr(e, "result_warnings", None),
+                    charged="no" if is_marked_uncharged(e) else "maybe",
                 )
             )
             sys.exit(1)
@@ -1663,3 +1666,13 @@ def validate_t2i_flags(
     for bad, msg in multi_only_errors:
         if bad:
             raise click.UsageError(msg)
+
+
+def same_frame(first: str, second: str) -> bool:
+    """True when two frame arguments name one media id or one file."""
+    if is_media_uuid(first) or is_media_uuid(second):
+        return first.lower() == second.lower()
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return first == second

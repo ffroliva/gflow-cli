@@ -657,7 +657,8 @@ class FakePage:
         self._handlers[event].append(handler)
 
     def remove_listener(self, event: str, handler: Any) -> None:
-        self._handlers[event] = [h for h in self._handlers[event] if h is not handler]
+        # By equality, as Playwright does: a bound method is a new object on every access.
+        self._handlers[event] = [h for h in self._handlers[event] if h != handler]
 
     async def route(self, _url: Any, _handler: Any) -> None:
         # Route guards (#913 image, #1178 video) are installed here; this double fires
@@ -4090,7 +4091,10 @@ async def test_the_migrated_reply_reports_no_model_because_it_carries_none() -> 
     assert images[0].model_name_type is None
 
 
-async def test_an_image_submit_missing_its_reference_is_refused_not_reported_as_i2i() -> None:
+@pytest.mark.parametrize("rpcids", ["ogiZ0b", "WuwhI,ogiZ0b"])  # batched: #1990
+async def test_an_image_submit_missing_its_reference_is_refused_not_reported_as_i2i(
+    rpcids: str,
+) -> None:
     """The route-error listener is the only thing between a dropped upload and a
     plausible T2I result handed back as image-to-image. Flow answers 200 either way.
     """
@@ -4100,8 +4104,8 @@ async def test_an_image_submit_missing_its_reference_is_refused_not_reported_as_
     missing = "44444444-4444-4444-8444-444444444444"
     page = FakePage()
     page.dom.prompt = "a blue cup"
-    page.scripted_request = ("ogiZ0b", '[["ogiZ0b", "NARWHAL no-reference-here"]]')
-    page.scripted_responses = [(_batch_url("ogiZ0b"), _image_frame())]
+    page.scripted_request = (rpcids, '[["ogiZ0b", "NARWHAL no-reference-here"]]')
+    page.scripted_responses = [(_batch_url(rpcids), _image_frame())]
 
     with pytest.raises(WireFormatError) as info:
         await MigratedComposer().submit_images_and_observe(
@@ -4463,6 +4467,86 @@ async def test_a_drift_after_the_submit_click_still_reports_maybe_charged() -> N
     assert info.value.charged == "maybe"
 
 
+@pytest.mark.parametrize("stray_submit", [False, True], ids=["no_submit", "stray_submit"])
+async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stray_submit: bool,
+) -> None:
+    """#1968 repro: Playwright TimeoutError inside SubmitWatch + nothing_submitted(sent=watch)."""
+    import json as json_mod
+
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+    from gflow_cli.api.transports.migrated_composer import run_images
+    from gflow_cli.errors import is_marked_uncharged
+    from gflow_cli.mcp import openai_errors, tools
+    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+
+    page = _image_page()
+
+    async def _timeout_select_model(self: Any, target_page: Any, _pane: Any, _model: Any) -> None:
+        if stray_submit:
+            target_page._fire_request(_batch_url("ogiZ0b"))
+            await asyncio.sleep(0)
+        raise PlaywrightTimeoutError("Locator.click: Timeout 4000ms exceeded")
+
+    monkeypatch.setattr(SettingsPaneMixin, "_select_image_model", _timeout_select_model)
+
+    with pytest.raises(PlaywrightTimeoutError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    exc = info.value
+    expected_charged = "maybe" if stray_submit else "no"
+    assert is_marked_uncharged(exc) is (not stray_submit)
+
+    # CLI --json boundary (run in a worker thread so asyncio.run inside run_with_handlers
+    # does not collide with pytest-asyncio's active loop).
+    import structlog.testing
+
+    def _run_cli_boundary() -> int | str | None:
+        async def _reraise() -> None:
+            raise exc
+
+        try:
+            run_with_handlers(_reraise, cli_command="image t2i", as_json=True)
+        except SystemExit as exit_exc:
+            return exit_exc.code
+        return None
+
+    capsys.readouterr()
+    with structlog.testing.capture_logs():
+        exit_code = await asyncio.to_thread(_run_cli_boundary)
+    assert exit_code == 1
+    cli_err = json_mod.loads(capsys.readouterr().out)["error"]
+    assert cli_err["class"] == "UnexpectedError"
+    assert cli_err["charged"] == expected_charged
+    assert cli_err["next_action"] == "none"
+    assert cli_err["retryable"] is False
+
+    # MCP boundary
+    mcp_err = tools._masked_unexpected_dict(exc)  # pyright: ignore[reportPrivateUsage]
+    assert mcp_err["charged"] == expected_charged
+    assert mcp_err["next_action"] == "none"
+    assert mcp_err["retryable"] is False
+
+    # Worker boundary
+    worker_err = _error_payload_for(exc)
+    assert worker_err["charged"] == expected_charged
+    assert worker_err["next_action"] == "none"
+    assert worker_err["retryable"] is False
+
+    # OpenAI HTTP boundary
+    resp = openai_errors.tool_failure({"status": "error", "task_id": "t-1968", "error": mcp_err})
+    http_err = json_mod.loads(bytes(resp.body))["error"]
+    assert http_err["charged"] == expected_charged
+    assert http_err["next_action"] == "none"
+    assert http_err["retryable"] is False
+
+
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(
     tmp_path: Path,
 ) -> None:
@@ -4670,6 +4754,7 @@ async def _observe_t2v(
     tab: ListingTab | None = None,
     key: str | None = T2V_KEY,
     poll_timeout_s: float = 2.0,
+    rpcids: str = "YhhmEf",
 ) -> tuple[Any, int]:
     from types import SimpleNamespace
 
@@ -4677,8 +4762,8 @@ async def _observe_t2v(
 
     page = FakePage()
     page.dom.prompt = T2V_PROMPT
-    page.scripted_request = ("YhhmEf", f"f.req=%5B%22{key}%22%5D" if key else "f.req=%5B%5D")
-    page.scripted_responses = [(_batch_url("YhhmEf"), LOST_BODY), *responses]
+    page.scripted_request = (rpcids, f"f.req=%5B%22{key}%22%5D" if key else "f.req=%5B%5D")
+    page.scripted_responses = [(_batch_url(rpcids), LOST_BODY), *responses]
     tabs = {"n": 0}
     resolved = tab or ListingTab(None)
 
@@ -4705,13 +4790,15 @@ def _listing(*records: list[Any]) -> str:
     return _frame("Zzl0ze", [None, None, None, None, None, None, list(records)])
 
 
-async def test_a_t2v_clip_is_adopted_when_polls_and_listing_agree_1141() -> None:
+@pytest.mark.parametrize("rpcids", ["YhhmEf", "WuwhI,YhhmEf"])  # batched: #1990
+async def test_a_t2v_clip_is_adopted_when_polls_and_listing_agree_1141(rpcids: str) -> None:
     rec, tabs = await _observe_t2v(
         [
             _poll(_t2v_record(2)),
             (_batch_url("as29s"), _frame("as29s", _t2v_record(3, url=VIDEO_URL))),
         ],
         tab=ListingTab(_listing(_t2v_record(2))),
+        rpcids=rpcids,
     )
     assert rec.workflow_id == WF_OURS and rec.is_done and tabs == 1
 
@@ -5290,8 +5377,9 @@ async def test_a_request_check_verdict_is_aborted_by_the_guard_and_reads_unsent(
     assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "retry")
 
 
+@pytest.mark.parametrize("poll", ["jwpduf", "WuwhI,jwpduf"])  # batched: #1990
 async def test_a_lost_terminal_status_poll_recovers_the_finished_clip_from_the_listing_1484(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, poll: str
 ) -> None:
     """#1484: once the clip finishes, Flow's frontend stops polling `jwpduf`. When Chrome
     evicts the terminal `jwpduf` body after a successful submit, waiting out the full
@@ -5305,7 +5393,7 @@ async def test_a_lost_terminal_status_poll_recovers_the_finished_clip_from_the_l
     page.dom.prompt = "a crane"
     page.scripted_responses = [
         (_batch_url("MZZa6b"), _frame("MZZa6b", _ours(2))),
-        (_batch_url("jwpduf"), LOST_BODY),
+        (_batch_url(poll), LOST_BODY),
     ]
     tab = ListingTab(_listing(_ours(3)))
 
@@ -5314,11 +5402,15 @@ async def test_a_lost_terminal_status_poll_recovers_the_finished_clip_from_the_l
 
     page.context = SimpleNamespace(new_page=new_page)  # type: ignore[attr-defined]
     started: list[Any] = []
-    rec = await MigratedComposer().submit_and_observe(
-        page,
-        poll_timeout_s=5.0,
-        on_started=started.append,
-        project_id=PROJ,
+    # Bounded: an unnoticed lost poll is rescued only by the end-of-budget listing read.
+    rec = await asyncio.wait_for(
+        MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=5.0,
+            on_started=started.append,
+            project_id=PROJ,
+        ),
+        timeout=3.0,
     )
     assert rec.workflow_id == WF_OURS and rec.is_done
     assert [(s.media_id, s.workflow_id) for s in started] == [(MEDIA_OURS, WF_OURS)]
@@ -7060,3 +7152,270 @@ async def test_a_successful_image_upload_logs_http_200(tmp_path: Path) -> None:
     event = next(e for e in logs if e["event"] == "migrated.frame_uploaded")
     assert event["media_id"] == media_id
     assert event["status"] == 200
+
+
+@pytest.mark.parametrize("stray", [None, "composing", "at_gate"])
+async def test_a_stray_submit_from_composition_is_remembered_at_the_image_gate_1968(
+    monkeypatch: pytest.MonkeyPatch, stray: str | None
+) -> None:
+    """The submit gate claims ``no`` again; a submit that already left must overrule it."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer, run_images
+    from gflow_cli.errors import is_marked_uncharged
+
+    page = _image_page()
+    send_prompt = MigratedComposer.send_prompt
+
+    async def _prompt_then_stray(self: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        await send_prompt(self, target, *args, **kwargs)
+        if stray == "composing":
+            target._fire_request(_batch_url("ogiZ0b"))
+            await asyncio.sleep(0)
+
+    async def _gate_times_out(*_args: Any) -> None:
+        if stray == "at_gate":  # typed late: it leaves while the gate is being proven
+            page._fire_request(_batch_url("ogiZ0b"))
+            await asyncio.sleep(0)
+        raise RealPlaywrightTimeoutError("Locator.is_enabled: Timeout 4000ms exceeded")
+
+    monkeypatch.setattr(MigratedComposer, "send_prompt", _prompt_then_stray)
+    monkeypatch.setattr(MigratedComposer, "_verify_submit_target", _gate_times_out)
+
+    with pytest.raises(RealPlaywrightTimeoutError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    assert is_marked_uncharged(info.value) is (stray is None)
+
+
+@pytest.mark.parametrize("stray", [None, "composing", "at_gate", "after_click"])
+async def test_a_stray_submit_from_composition_overrules_a_video_no_1968(
+    monkeypatch: pytest.MonkeyPatch, stray: str | None
+) -> None:
+    """The video twin, on a typed error whose class would say ``retry``."""
+    from unittest.mock import MagicMock
+
+    from gflow_cli.errors import FlowAppError
+
+    page = FakePage()
+
+    async def _leave(at: str) -> None:
+        if stray == at:
+            page._fire_request(_batch_url("ogiZ0b"))
+            await asyncio.sleep(0)
+
+    async def _observe(*_args: Any, before_click: Any, **_kwargs: Any) -> Any:
+        await _leave("at_gate")
+        before_click()
+        await _leave("after_click")  # gflow's own submit
+        raise FlowAppError("the submit button went away", charged="no")
+
+    async def _send_prompt(*_args: Any, **_kwargs: Any) -> None:
+        await _leave("composing")
+
+    composer = MagicMock()
+    composer.apply_video_settings = AsyncMock(return_value=None)
+    composer.send_prompt = _send_prompt
+    composer.submit_and_observe = _observe
+    monkeypatch.setattr(
+        migrated_composer,
+        "_prepare_video_composer",
+        AsyncMock(return_value=(PROJ, composer, "classic")),
+    )
+
+    with pytest.raises(FlowAppError) as info:
+        await migrated_composer.run_video(
+            page,
+            GenerateVideoRequest(prompt="a crane"),
+            project_id=PROJ,
+            save=AsyncMock(),
+            poll_timeout_s=2.0,
+            download=True,
+            on_started=None,
+        )
+
+    stray_left = stray in ("composing", "at_gate")
+    expected = ("maybe", "reconcile") if stray_left else ("no", "retry")
+    assert (info.value.charged, info.value.resolved_next_action()) == expected
+
+
+async def test_gflows_own_image_submit_is_not_counted_as_a_stray_1968(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer, run_images
+    from gflow_cli.errors import FlowAppError
+
+    page = _image_page()
+
+    async def _nothing(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _click(*_args: Any, **_kwargs: Any) -> None:
+        page._fire_request(_batch_url("ogiZ0b"))
+        await asyncio.sleep(0)
+        raise FlowAppError("the submit button went away", charged="no")
+
+    monkeypatch.setattr(MigratedComposer, "_pre_submit_gate", _nothing)
+    monkeypatch.setattr(MigratedComposer, "_await_submit_enabled", _nothing)
+    monkeypatch.setattr(MigratedComposer, "_click", _click)
+
+    with pytest.raises(FlowAppError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    assert info.value.charged == "no"
+
+
+@pytest.mark.parametrize("observer", ["images", "video"])
+async def test_the_stray_watch_stops_right_before_the_click_1968(
+    monkeypatch: pytest.MonkeyPatch, observer: str
+) -> None:
+    """Gflow's own submit must not count as a stray, so the watch closes before the click."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    order: list[str] = []
+
+    async def _enabled(*_args: Any, **_kwargs: Any) -> None:
+        order.append("enabled")
+
+    async def _click(*_args: Any, **_kwargs: Any) -> None:
+        order.append("click")
+        raise RuntimeError("stop here")
+
+    async def _gate(*_args: Any) -> Any:
+        return None
+
+    monkeypatch.setattr(MigratedComposer, "_await_submit_enabled", _enabled)
+    monkeypatch.setattr(MigratedComposer, "_click", _click)
+    monkeypatch.setattr(MigratedComposer, "_pre_submit_gate", _gate)
+    composer, page = MigratedComposer(), _image_page()
+
+    with pytest.raises(RuntimeError, match="stop here"):
+        if observer == "images":
+            await composer.submit_images_and_observe(
+                page,
+                GenerateImageRequest(prompt="a blue cup"),
+                before_click=lambda: order.append("before_click"),
+            )
+        else:
+            await composer.submit_and_observe(
+                page,
+                poll_timeout_s=1.0,
+                on_started=None,
+                project_id=PROJ,
+                before_click=lambda: order.append("before_click"),
+            )
+
+    assert order == ["enabled", "before_click", "click"]
+
+
+def _batched_i2v_submit(second: str) -> str:
+    """A ``WuwhI`` frame first, then ``second`` carrying this run's i2v key and upload."""
+    inner = f'[\\"veo_3_1_i2v_lite\\",\\"{MEDIA_UP}\\",\\"{PROJ}\\"]'
+    return f'f.req=[[["WuwhI","[]",null,"generic"],["{second}","{inner}",null,"generic"]]]'
+
+
+async def test_a_submit_batched_behind_another_rpc_is_observed_1990() -> None:
+    """``rpcids=WuwhI,eb1hJf``: the reply is this run's submit reply, not a WuwhI one."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "a crane"
+    page.scripted_request = ("WuwhI,eb1hJf", _batched_i2v_submit("eb1hJf"))
+    page.scripted_responses = [
+        (
+            _batch_url("WuwhI,eb1hJf"),
+            _frame("WuwhI", []) + "\n" + _frame("eb1hJf", [None, 9312, [[MEDIA]], [[_record(6)]]]),
+        ),
+        (_batch_url("as29s"), _frame("as29s", _record(3, VIDEO_URL))),
+    ]
+    record = await MigratedComposer().submit_and_observe(
+        page, poll_timeout_s=2.0, on_started=None, project_id=PROJ, expect_media_id=MEDIA_UP
+    )
+    assert record.is_done
+    assert page.route_outcomes == ["fallback"]
+
+
+async def test_a_timeout_names_the_unwatched_rpc_that_carried_this_run_1990() -> None:
+    """An unknown submit rpc is never adopted, but the timeout says which one it was."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "a crane"
+    page.scripted_request = ("WuwhI,Xnew1", _batched_i2v_submit("Xnew1"))
+    page.scripted_responses = []
+    with pytest.raises(TransportTimeoutError) as ei:
+        await MigratedComposer().submit_and_observe(
+            page, poll_timeout_s=0.3, on_started=None, project_id=PROJ, expect_media_id=MEDIA_UP
+        )
+    assert "rpcs seen: WuwhI, Xnew1" in str(ei.value)
+    assert "unwatched rpcs carrying this run: Xnew1 (model key + upload)" in str(ei.value)
+
+
+async def test_a_timeout_names_a_carrier_batched_beside_a_known_submit_1990() -> None:
+    """The submit got no reply: the frame beside it holding only the end frame is named."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    ids = f'[\\"veo_3_1_i2v_lite\\",\\"{MEDIA_UP}\\",\\"{END_UP}\\",\\"{PROJ}\\"]'
+    frames = f'["eb1hJf","{ids}",null,"generic"],["Xnew1","[\\"{END_UP}\\"]",null,"generic"]'
+    page = RoutingPage()
+    page.dom.prompt = "a crane"
+    page.scripted_request = ("eb1hJf,Xnew1", f"f.req=[[{frames}]]")
+    page.scripted_responses = []
+    with pytest.raises(TransportTimeoutError) as ei:
+        await MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=0.3,
+            on_started=None,
+            project_id=PROJ,
+            expect_media_id=MEDIA_UP,
+            expect_end_media_id=END_UP,
+        )
+    assert "unwatched rpcs carrying this run: Xnew1 (upload)" in str(ei.value)
+    assert "eb1hJf (" not in str(ei.value)  # the known submit is not an unwatched carrier
+
+
+async def test_an_image_submit_batched_behind_another_rpc_is_observed_1990(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``ogiZ0b`` sibling: its reply is read behind ``WuwhI``."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports import _mc_submit_observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 0.3)
+    batched = _batch_url("WuwhI,ogiZ0b")
+    page = FakePage()
+    page.dom.prompt = "a blue cup"
+    page.scripted_responses = [(batched, _frame("WuwhI", []) + "\n" + _image_frame())]
+
+    images = await MigratedComposer().submit_images_and_observe(
+        page, GenerateImageRequest(prompt="a blue cup")
+    )
+
+    assert len(images) == 1
+
+
+async def test_a_wrong_image_submit_behind_another_rpc_is_aborted_before_it_is_sent_1990() -> None:
+    """The reference guard's route and verdict both see ``rpcids=WuwhI,ogiZ0b``."""
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports import _mc_submit_observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "a blue cup"
+    page.scripted_request = ("WuwhI,ogiZ0b", '[["ogiZ0b", "NARWHAL no-reference-here"]]')
+    page.scripted_responses = [(_batch_url("WuwhI,ogiZ0b"), _image_frame())]
+
+    with pytest.raises(WireFormatError) as ei:
+        await MigratedComposer().submit_images_and_observe(
+            page,
+            GenerateImageRequest(prompt="a blue cup"),
+            reference_ids=("44444444-4444-4444-8444-444444444444",),
+        )
+
+    assert page.route_outcomes == ["abort"]
+    assert ei.value.charged == "no"
+    predicate = page.routes[0][0]
+    assert predicate is _mc_submit_observe._is_image_submit  # pyright: ignore[reportPrivateUsage]
+    assert predicate(_batch_url("WuwhI,ogiZ0b"))

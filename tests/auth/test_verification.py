@@ -874,7 +874,7 @@ class TestVerifyFlowSessionEngineDowngrade:
         profile = gflow_home / "profile_default"
         profile.mkdir()
         (profile / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
 
         mock_ap, mock_ctx = _build_verify_mock()
         with (

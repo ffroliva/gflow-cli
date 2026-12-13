@@ -481,3 +481,26 @@ async def test_closed_target_keeps_a_reconcile_by_class_error(
         await client._raise_with_incident(error, phase="poll")
     assert caught.value is error
     assert caught.value.next_action == "reconcile"
+
+
+@pytest.mark.parametrize("sent", [False, True], ids=["presubmit", "sent_true"])
+async def test_target_closed_inside_nothing_submitted_preserves_charged_no_1968(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent: bool
+) -> None:
+    """#1968: a raw TargetClosedError inside nothing_submitted keeps charged='no' when wrapped."""
+    from gflow_cli.errors import nothing_submitted
+
+    client, _ = _client(tmp_path, monkeypatch)
+    try:
+        with nothing_submitted(sent=lambda: sent):
+            raise PwError("Target closed")
+    except PwError as exc:
+        error = exc
+
+    with pytest.raises(BrowserSessionClosedError) as caught:
+        await client._raise_with_incident(error, phase="image_generation")
+
+    envelope = error_payload(caught.value)["error"]
+    assert envelope["charged"] == ("maybe" if sent else "no")
+    assert envelope["next_action"] == "retry"
+    assert envelope["retryable"] is True

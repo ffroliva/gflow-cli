@@ -102,6 +102,8 @@ ROOT_DOC_ALLOWLIST: frozenset[str] = frozenset(
         "KNOWN_ISSUES.md",
         "PLAN.md",
         "README.md",
+        "README.tr.md",
+        "README.ja.md",
         "README.pt-BR.md",
         "README.zh-CN.md",
         "RELEASE.md",
