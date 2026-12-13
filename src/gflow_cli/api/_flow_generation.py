@@ -164,7 +164,12 @@ async def _submit_images(
     except ModelQuotaReachedError as exc:
         exc.with_model(MODEL_LABELS.get(request.model, request.model.value))
         profile = surface.profile_dir.name.removeprefix(PROFILE_DIR_PREFIX)
-        exc.resets_at = await asyncio.to_thread(quota_reset_estimate, profile, request.model.value)
+        exc.resets_at = await asyncio.to_thread(
+            quota_reset_estimate,
+            profile,
+            request.model.value,
+            surface.settings.resolved_db_path(),
+        )
         raise
 
 

@@ -42,10 +42,10 @@ def collect_image_usage(profile: str | None, db_path: Path | None = None) -> dic
     return {"windows": windows, "note": _NOTE}
 
 
-def quota_reset_estimate(profile: str, model: str) -> str | None:
+def quota_reset_estimate(profile: str, model: str, db_path: Path) -> str | None:
     """When ``model``'s open window on ``profile`` ends, by gflow's own catalog, or ``None``."""
     try:
-        windows = collect_image_usage(profile)["windows"]
+        windows = collect_image_usage(profile, db_path)["windows"]
     except Exception:  # an estimate must never replace the quota error it is added to
         log.debug("image_usage.reset_estimate_unavailable", exc_info=True)
         return None

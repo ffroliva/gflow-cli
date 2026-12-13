@@ -257,13 +257,13 @@ class ModelQuotaReachedError(GFlowError):
     @staticmethod
     def _hint(model: str | None, charged: Charged, resets_at: str | None) -> str:
         which = f"the {model} model" if model else "this model"
+        estimate = (
+            f" Estimated reset: {resets_at}, from gflow's own catalog; generations made "
+            "outside gflow can move it."
+            if resets_at
+            else ""
+        )
         if charged == "no":
-            estimate = (
-                f" Estimated reset: {resets_at}, from gflow's own catalog; generations made "
-                "outside gflow can move it."
-                if resets_at
-                else ""
-            )
             return (
                 f"Flow's daily limit for {which} is used up, so nothing was generated and "
                 "nothing was charged. Flow resets each model's limit 24 hours after the first "
@@ -276,6 +276,7 @@ class ModelQuotaReachedError(GFlowError):
         return (
             f"Flow's daily limit for {which} is used up, but this reply does not establish "
             "whether a generation was made or charged. Check the project before retrying."
+            f"{estimate}"
         )
 
     def to_problem_details(self) -> ProblemDetails:
