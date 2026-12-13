@@ -269,6 +269,7 @@ async def test_worker_refuses_an_unsupported_file_before_creating_a_project(
     not_a_video.write_text("plain text, not a container")
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
     monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
     reset_settings()
     created: list[str] = []
 
@@ -335,6 +336,10 @@ async def test_worker_refuses_an_unsupported_file_before_creating_a_project(
         {"project_id": 1},
         {"output_file": {"p": 1}},
         {"prompt": 5},
+        {"count": "4"},
+        {"count": True},
+        {"count": 0},
+        {"count": 5},
     ],
     ids=lambda d: next(iter(d)) + "-" + type(next(iter(d.values()))).__name__,
 )
@@ -384,6 +389,7 @@ async def test_worker_refuses_references_on_an_existing_clip_before_a_project(
     ref.write_bytes(_PNG_BYTES)
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
     monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
     reset_settings()
     opened: list[str] = []
 
@@ -506,6 +512,7 @@ async def test_a_queued_edit_that_fails_before_submit_still_reports_the_tool_fal
     clip.write_bytes(_MP4_BYTES)
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
     monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
     reset_settings()
 
     def _apply(prompt: str, _specs: Any, *, warning_sink: Any = None, **_kw: Any) -> Any:
@@ -580,3 +587,841 @@ async def test_generate_video_refuses_a_clip_reference_naming_gflow_edit_video(
     assert res["error"]["status"] == 400
     assert "gflow_edit_video" in res["error"]["detail"]
     run_mock.assert_not_called()
+
+
+def test_codec_decodes_edit_payload_with_count(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    decoded = codec.decode_payload(
+        "edit",
+        {"schema_version": 1, "prompt": "glow", "source_video": str(clip), "count": 4},
+    )
+    assert isinstance(decoded.request, EditVideoRequest)
+    assert decoded.request.count == 4
+
+
+@pytest.mark.asyncio
+async def test_mcp_edit_video_forwards_count_and_refuses_existing_clip(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    run_mock = AsyncMock(return_value={"status": "completed"})
+    with (
+        patch.object(common, "_resolve_and_validate_profile", return_value="default"),
+        patch("gflow_cli.cli_video_extend.default_project", return_value=_PID),
+        patch.object(common, "_run_generation_task", run_mock),
+    ):
+        res = await edit_tools.gflow_edit_video(
+            source=str(clip), prompt="glow", count=4, project=_PID
+        )
+        assert res["status"] == "completed", res
+        assert res["params"]["count"] == 4
+        assert run_mock.await_args is not None
+        assert run_mock.await_args.kwargs["payload"]["count"] == 4
+
+        run_mock.reset_mock()
+        refused = await edit_tools.gflow_edit_video(
+            source=_MID, prompt="glow", count=2, project=_PID
+        )
+        assert refused["status"] == "error"
+        assert refused["error"]["type"] == "https://gflow-cli.dev/errors/flow-host-migrated"
+        assert refused["error"]["charged"] == "no"
+        assert "count 2" in refused["error"]["detail"]
+        run_mock.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_worker_completes_partial_multi_variant_edit_and_relocates_numbered_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_target = tmp_path / "edited.mp4"
+    dl2 = tmp_path / "tmp_2.mp4"
+    dl4 = tmp_path / "tmp_4.mp4"
+    dl2.write_bytes(_MP4_BYTES)
+    dl4.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **kwargs: Any) -> VideoResult:
+            assert kwargs["req"].count == 4
+            v1 = VideoResult(
+                status=VideoStatus(
+                    media_id="1" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_FAILED",
+                    error_message="safety",
+                ),
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v2 = VideoResult(
+                status=VideoStatus(
+                    media_id="2" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                ),
+                local_path=dl2,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v3 = VideoResult(
+                status=VideoStatus(
+                    media_id="3" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_FAILED",
+                    error_message="dropped",
+                ),
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v4 = VideoResult(
+                status=VideoStatus(
+                    media_id="4" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                ),
+                local_path=dl4,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            return VideoResult(
+                status=v2.status,
+                local_path=dl2,
+                project_id=_PID,
+                workflow_id=_WF,
+                quoted_credits=20,
+                variants=(v1, v2, v3, v4),
+            )
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-multi",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "count": 4,
+                    "output_file": str(out_target),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-multi", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
+                await worker.process_task(task)
+            done = worker.repo.get_task("edit-multi")
+            assert done is not None
+            assert done.status == "completed"
+            assert done.flow_media_id == "2" * 8 + "-2222-2222-2222-222222222222"
+            assert (tmp_path / "edited_2.mp4").is_file()
+            assert (tmp_path / "edited_4.mp4").is_file()
+            assert not (tmp_path / "edited_1.mp4").exists()
+            assert not (tmp_path / "edited_3.mp4").exists()
+            op_counts = worker.db.conn.execute(
+                "SELECT status, COUNT(*) FROM operations WHERE mode = 'edit' "
+                "GROUP BY status ORDER BY status"
+            ).fetchall()
+            assert [tuple(r) for r in op_counts] == [("failed", 2), ("succeeded", 2)]
+            asset_rows = worker.db.conn.execute(
+                "SELECT flow_media_id, status FROM assets ORDER BY flow_media_id"
+            ).fetchall()
+            assert [tuple(r) for r in asset_rows] == [
+                ("1" * 8 + "-2222-2222-2222-222222222222", "MEDIA_GENERATION_STATUS_FAILED"),
+                ("2" * 8 + "-2222-2222-2222-222222222222", "MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                ("3" * 8 + "-2222-2222-2222-222222222222", "MEDIA_GENERATION_STATUS_FAILED"),
+                ("4" * 8 + "-2222-2222-2222-222222222222", "MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            ]
+            reply = common.task_payload("p1", "edit-multi", db_path)
+            assert reply["status"] == "completed"
+            assert reply["files"] == [
+                str(tmp_path / "edited_2.mp4"),
+                str(tmp_path / "edited_4.mp4"),
+            ]
+            assert reply["partial"] is True
+            assert reply["requested"] == 4
+            assert reply["returned"] == 2
+            assert reply["failed_count"] == 2
+            assert [r["outcome"] for r in reply["results"]] == [
+                "failed",
+                "succeeded",
+                "failed",
+                "succeeded",
+            ]
+            assert reply["missing_media_ids"] == [
+                "1" * 8 + "-2222-2222-2222-222222222222",
+                "3" * 8 + "-2222-2222-2222-222222222222",
+            ]
+            assert reply["charged"] == "yes"
+            assert reply["next_action"] == "reconcile"
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_worker_full_multi_variant_edit_returns_all_files_without_partial_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_target = tmp_path / "edited.mp4"
+    dl1 = tmp_path / "tmp_1.mp4"
+    dl2 = tmp_path / "tmp_2.mp4"
+    dl1.write_bytes(_MP4_BYTES)
+    dl2.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **kwargs: Any) -> VideoResult:
+            assert kwargs["req"].count == 2
+            v1 = VideoResult(
+                status=VideoStatus(
+                    media_id="1" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                ),
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v2 = VideoResult(
+                status=VideoStatus(
+                    media_id="2" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                ),
+                local_path=dl2,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            return VideoResult(
+                status=v1.status,
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+                quoted_credits=10,
+                variants=(v1, v2),
+            )
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-full-2",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "count": 2,
+                    "output_file": str(out_target),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-full-2", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
+                await worker.process_task(task)
+            reply = common.task_payload("p1", "edit-full-2", db_path)
+            assert reply["status"] == "completed"
+            assert reply["files"] == [
+                str(tmp_path / "edited_1.mp4"),
+                str(tmp_path / "edited_2.mp4"),
+            ]
+            assert reply["requested"] == 2
+            assert reply["returned"] == 2
+            assert reply["failed_count"] == 0
+            assert [r["outcome"] for r in reply["results"]] == ["succeeded", "succeeded"]
+            assert "partial" not in reply
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+def test_codec_task_partial_flags_short_edit_batch_without_missing_ids() -> None:
+    task = QueueTask(
+        task_id="edit-short",
+        profile_name="p1",
+        task_type="edit",
+        status="completed",
+        payload={"count": 4},
+        checkpoint={
+            "phase": "completed",
+            "media_ids": ["m1", "m2"],
+            "missing_media_ids": [],
+        },
+        created_at="2026-12-10T00:00:00Z",
+    )
+    assert codec.task_partial(task) == {
+        "partial": True,
+        "requested": 4,
+        "returned": 2,
+        "missing_media_ids": [],
+        "charged": "yes",
+        "next_action": "reconcile",
+        "retryable": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_mcp_preflight_refuses_directory_and_symlink_escape_for_numbered_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_dir = tmp_path / "outputs"
+    out_dir.mkdir()
+    outside = tmp_path / "outside.mp4"
+    (out_dir / "escape_2.mp4").symlink_to(outside)
+    (out_dir / "dir_2.mp4").mkdir()
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+    try:
+        res_sym = await edit_tools.gflow_edit_video(
+            source=str(clip), prompt="glow", count=2, out_file="escape.mp4"
+        )
+        assert res_sym["status"] == "error"
+        assert res_sym["error"]["title"] == "Invalid Output"
+
+        res_dir = await edit_tools.gflow_edit_video(
+            source=str(clip), prompt="glow", count=2, out_file="dir.mp4"
+        )
+        assert res_dir["status"] == "error"
+        assert res_dir["error"]["title"] == "Invalid Output"
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_worker_recording_error_and_download_error_mark_partial_and_preserve_asset_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.data import recorder as rec_mod
+    from gflow_cli.errors import DataStoreError
+
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    dl1 = tmp_path / "tmp_1.mp4"
+    dl1.write_bytes(_MP4_BYTES)
+    dl3 = tmp_path / "tmp_3.mp4"
+    dl3.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+
+    m1 = "1" * 8 + "-2222-2222-2222-222222222222"
+    m2 = "2" * 8 + "-2222-2222-2222-222222222222"
+    m3 = "3" * 8 + "-2222-2222-2222-222222222222"
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            v1 = VideoResult(
+                status=VideoStatus(media_id=m1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            # Flow completed m2, but its download failed separately.
+            v2 = VideoResult(
+                status=VideoStatus(media_id=m2, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+                download_error="transfer reset",
+            )
+            # Flow completed & downloaded m3, but DB recording raises DataStoreError.
+            v3 = VideoResult(
+                status=VideoStatus(media_id=m3, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=dl3,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            return VideoResult(
+                status=v1.status,
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+                variants=(v1, v2, v3),
+            )
+
+    orig_record = rec_mod.OperationRecorder.record_completed_video
+
+    def flaky_record(self: Any, **kwargs: Any) -> None:
+        if kwargs["result"].status.media_id == m3:
+            raise DataStoreError(detail="disk full during catalog write")
+        orig_record(self, **kwargs)
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-partial-record",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "count": 3,
+                    "output_file": str(out_dir / "edited.mp4"),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-partial-record", "worker:test")
+            assert task is not None
+            with (
+                patch("gflow_cli.worker.daemon.FlowApiClient", _Client),
+                patch.object(rec_mod.OperationRecorder, "record_completed_video", flaky_record),
+            ):
+                await worker.process_task(task)
+            reply = common.task_payload("p1", "edit-partial-record", db_path)
+            assert reply["status"] == "completed"
+            assert reply["files"] == [str(out_dir / "edited_1.mp4")]
+            assert reply["partial"] is True
+            assert reply["requested"] == 3
+            assert reply["returned"] == 1
+            assert reply["missing_media_ids"] == [m2, m3]
+            m2_asset = DataRepository(worker.db).get_asset_by_flow_media_id("p1", m2)
+            assert m2_asset is not None
+            assert m2_asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+            assert m2_asset.local_files == []
+            m2_op = DataRepository(worker.db).get_operation_for_output_asset(
+                "p1", m2, OperationKind.EDIT
+            )
+            assert m2_op is not None
+            assert m2_op.status == OperationStatus.FAILED
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_mcp_edit_video_validates_count_before_out_file_confinement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(_MP4_BYTES)
+    (out_dir / "edited_1.mp4").symlink_to(outside)
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+    try:
+        res_range = await edit_tools.gflow_edit_video(
+            source=str(clip), prompt="glow", count=99, out_file="edited.mp4"
+        )
+        assert res_range["status"] == "error"
+        assert res_range["error"]["title"] == "Invalid Video Edit Request"
+
+        res_float = await edit_tools.gflow_edit_video(
+            source=str(clip),
+            prompt="glow",
+            count=2.0,  # type: ignore[arg-type]
+            out_file="edited.mp4",
+        )
+        assert res_float["status"] == "error"
+        assert res_float["error"]["title"] == "Invalid Video Edit Request"
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 2])
+async def test_mcp_edit_video_refuses_regular_file_parent_pre_submit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "file_parent").write_bytes(b"occupied")
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+    try:
+        res = await edit_tools.gflow_edit_video(
+            source=str(clip), prompt="glow", count=count, out_file="file_parent/edited.mp4"
+        )
+        assert res["status"] == "error"
+        assert res["error"]["title"] == "Invalid Output"
+        assert res["error"]["charged"] == "no"
+        assert "not a directory" in res["error"]["detail"]
+    finally:
+        reset_settings()
+
+
+def test_record_completed_video_redacts_download_error_and_preserves_non_terminal_started(
+    tmp_path: Path,
+) -> None:
+    from gflow_cli.api.video import VideoStarted
+    from gflow_cli.data.recorder import OperationRecorder
+
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    m_dl = "4" * 8 + "-2222-2222-2222-222222222222"
+    m_live = "5" * 8 + "-2222-2222-2222-222222222222"
+    with DataStore.open(db_path) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("p1", tmp_path / "profile_p1")
+        recorder = OperationRecorder(repo, prompt_mode="redacted")
+        req = EditVideoRequest(prompt="secret prompt", source_video=clip, count=2)
+
+        recorder.record_started_video(
+            profile_name="p1",
+            profile_dir=tmp_path / "profile_p1",
+            request=req,
+            started=VideoStarted(media_id=m_dl, project_id=_PID, workflow_id=_WF),
+        )
+        recorder.record_completed_video(
+            profile_name="p1",
+            _profile_dir=tmp_path / "profile_p1",
+            request=req,
+            result=VideoResult(
+                status=VideoStatus(media_id=m_dl, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+                download_error="private https://signed.invalid/secret.mp4",
+            ),
+        )
+        dl_op = repo.get_operation_for_output_asset("p1", m_dl, OperationKind.EDIT)
+        assert dl_op is not None
+        assert dl_op.status == OperationStatus.FAILED
+        assert dl_op.error_detail is not None
+        assert dl_op.error_detail.startswith("sha256:")
+        assert "secret.mp4" not in dl_op.error_detail
+
+        recorder.record_started_video(
+            profile_name="p1",
+            profile_dir=tmp_path / "profile_p1",
+            request=req,
+            started=VideoStarted(media_id=m_live, project_id=_PID, workflow_id=_WF),
+        )
+        recorder.record_completed_video(
+            profile_name="p1",
+            _profile_dir=tmp_path / "profile_p1",
+            request=req,
+            result=VideoResult(
+                status=VideoStatus(media_id=m_live, status="MEDIA_GENERATION_STATUS_ACTIVE"),
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+            ),
+        )
+        live_op = repo.get_operation_for_output_asset("p1", m_live, OperationKind.EDIT)
+        assert live_op is not None
+        assert live_op.status == OperationStatus.STARTED
+
+
+@pytest.mark.asyncio
+async def test_worker_relocation_failure_exposes_fallback_files_and_non_terminal_raises_reconcile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import FlowApiError
+    from gflow_cli.worker.daemon import _finalize_multi_edit_checkpoint
+
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    dl1 = tmp_path / "tmp_1.mp4"
+    dl2 = tmp_path / "tmp_2.mp4"
+    dl1.write_bytes(_MP4_BYTES)
+    dl2.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+
+    m1 = "1" * 8 + "-2222-2222-2222-222222222222"
+    m2 = "2" * 8 + "-2222-2222-2222-222222222222"
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            # Created after pre-submit check passes to exercise post-submit relocation failure.
+            (out_dir / "edited_2.mp4").mkdir()
+            v1 = VideoResult(
+                status=VideoStatus(media_id=m1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v2 = VideoResult(
+                status=VideoStatus(media_id=m2, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=dl2,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            return VideoResult(
+                status=v1.status,
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+                variants=(v1, v2),
+            )
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-fallback-files",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "count": 2,
+                    "output_file": str(out_dir / "edited.mp4"),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-fallback-files", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
+                await worker.process_task(task)
+            reply = common.task_payload("p1", "edit-fallback-files", db_path)
+            assert reply["status"] == "completed"
+            assert reply["files"] == [str(out_dir / "edited_1.mp4")]
+            assert reply["fallback_files"] == [str(dl2)]
+            assert reply["missing_media_ids"] == [m2]
+            assert reply["partial"] is True
+            assert reply["charged"] == "yes"
+        finally:
+            worker.close()
+
+        non_term = VideoResult(
+            status=VideoStatus(media_id=m1, status="MEDIA_GENERATION_STATUS_ACTIVE"),
+            local_path=None,
+            variants=(
+                VideoResult(
+                    status=VideoStatus(media_id=m1, status="MEDIA_GENERATION_STATUS_ACTIVE"),
+                    local_path=None,
+                ),
+                VideoResult(
+                    status=VideoStatus(media_id=m2, status="MEDIA_GENERATION_STATUS_PENDING"),
+                    local_path=None,
+                ),
+            ),
+        )
+        with pytest.raises(FlowApiError) as exc_info:
+            _finalize_multi_edit_checkpoint(
+                non_term, m1, set(), claimant="worker:test", project_id=_PID
+            )
+        assert exc_info.value.charged == "maybe"
+        assert exc_info.value.next_action == "reconcile"
+        assert exc_info.value.retryable is False
+        assert getattr(exc_info.value, "completed_media_ids", None) == [m1, m2]
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_worker_atomic_checkpoint_commit_failure_does_not_complete_with_stale_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.dto import GenerationCheckpoint
+    from gflow_cli.errors import DataStoreError
+
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    dl1 = tmp_path / "tmp_1.mp4"
+    dl1.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+    m1 = "1" * 8 + "-2222-2222-2222-222222222222"
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **kwargs: Any) -> VideoResult:
+            obs = kwargs.get("on_checkpoint")
+            if obs is not None:
+                obs(GenerationCheckpoint(phase="submit_attempted"))
+                obs(
+                    GenerationCheckpoint(
+                        phase="remote_started",
+                        media_ids=(m1,),
+                        workflow_ids=(_WF,),
+                    )
+                )
+            v1 = VideoResult(
+                status=VideoStatus(media_id=m1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            v2 = VideoResult(
+                status=VideoStatus(
+                    media_id="2" * 8 + "-2222-2222-2222-222222222222",
+                    status="MEDIA_GENERATION_STATUS_FAILED",
+                    error_message="dropped",
+                ),
+                local_path=None,
+                project_id=_PID,
+                workflow_id=_WF,
+            )
+            return VideoResult(
+                status=v1.status,
+                local_path=dl1,
+                project_id=_PID,
+                workflow_id=_WF,
+                variants=(v1, v2),
+            )
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-atomic-fail",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "count": 2,
+                    "output_file": str(out_dir / "edited.mp4"),
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-atomic-fail", "worker:test")
+            assert task is not None
+            orig_update = worker.repo.update_task_status
+
+            def fail_completed(task_id: str, *, status: str, **kwargs: Any) -> None:
+                if status == "completed":
+                    raise DataStoreError(detail="disk full", route="queue.update_task_status")
+                orig_update(task_id, status=status, **kwargs)
+
+            with (
+                patch("gflow_cli.worker.daemon.FlowApiClient", _Client),
+                patch.object(worker.repo, "update_task_status", side_effect=fail_completed),
+            ):
+                await worker.process_task(task)
+            done = worker.repo.get_task("edit-atomic-fail")
+            assert done is not None
+            assert done.status == "failed"
+            assert done.checkpoint is not None
+            assert done.checkpoint["phase"] == "remote_started"
+            reply = common.task_payload("p1", "edit-atomic-fail", db_path)
+            assert reply["status"] == "failed"
+            assert reply["error"]["charged"] == "maybe"
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+def test_codec_task_partial_and_partition_are_conservative_for_unverified_edit_checkpoint(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    staged = tmp_path / "staged.mp4"
+    staged.write_bytes(_MP4_BYTES)
+    asset = SimpleNamespace(
+        flow_media_id="m1",
+        local_files=[SimpleNamespace(path=staged)],
+    )
+    assert codec.partition_output_files([asset], None, requested=3) == ([], [str(staged)])
+    assert codec.partition_output_files([asset], {"phase": "remote_started"}, requested=3) == (
+        [],
+        [str(staged)],
+    )
+
+    for cp in (None, {"phase": "remote_started", "media_ids": ["m1"]}):
+        task = QueueTask(
+            task_id="edit-unverified",
+            profile_name="p1",
+            task_type="edit",
+            status="completed",
+            payload={"count": 3},
+            checkpoint=cp,
+            created_at="2026-12-10T00:00:00Z",
+        )
+        partial = codec.task_partial(task)
+        assert partial["partial"] is True
+        assert partial["requested"] == 3
+        assert partial["returned"] == 0
+        assert partial["charged"] == "maybe"
+        assert partial["next_action"] == "reconcile"
+        assert partial["retryable"] is False

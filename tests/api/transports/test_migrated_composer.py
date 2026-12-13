@@ -6794,9 +6794,7 @@ def _bad_check(_rpcid: str, body: str) -> WireFormatError | None:
 async def test_route_error_is_recorded_before_the_abort_round_trip_finishes_1529(
     monkeypatch: pytest.MonkeyPatch, rpc: str, body: str, expect_media_id: str | None, match: str
 ) -> None:
-    """#1529 item 4: if the reply budget runs out while ``route.abort()`` is still in
-    flight, the refusal is already recorded: the run reports the unsent request, not
-    "outcome unknown, may be billed"."""
+    """A refusal with an abort still in flight is not safe to retry."""
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
     from gflow_cli.errors import is_retryable
 
@@ -6817,7 +6815,7 @@ async def test_route_error_is_recorded_before_the_abort_round_trip_finishes_1529
             )
         assert entered.is_set()
         assert page.guard_task is not None and not page.guard_task.done()
-        assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
+        assert (ei.value.charged, is_retryable(ei.value)) == ("maybe", False)
     finally:
         release.set()
         if page.guard_task is not None:

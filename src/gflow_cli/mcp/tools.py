@@ -73,6 +73,7 @@ from gflow_cli.mcp.generation_params import browser_visibility as _browser_visib
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
 from gflow_cli.mcp.generation_params import profile_error as _profile_error
+from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import (
     validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
@@ -496,28 +497,24 @@ def _completed_outputs(
         return None, None, None, [], _path_fields(None)
     repo = DataRepository(store)
     cp = task.checkpoint if isinstance(task.checkpoint, dict) else {}
-    catalog_op_id = cp.get("catalog_operation_id")
-    output_assets = repo.get_task_output_assets(
-        profile,
-        task.flow_media_id,
-        operation_id=catalog_op_id if isinstance(catalog_op_id, str) else None,
-        mode=task.task_type,
-    )
+    output_assets = _task_output_assets(repo, profile, task.flow_media_id, task.task_type, cp)
     asset = next(
         (out for out in output_assets if out.flow_media_id == task.flow_media_id), None
     ) or repo.get_asset_by_flow_media_id(profile, task.flow_media_id)
     if not output_assets and asset is not None:
         output_assets = [asset]
-    files = list(
-        dict.fromkeys(
-            str(lf.path) for out in output_assets for lf in out.local_files if lf.path is not None
-        )
+    raw_req = task.payload.get("count", 1) if task.task_type == "edit" else 1
+    files, fallback = codec.partition_output_files(
+        output_assets, cp, requested=raw_req if type(raw_req) is int else 1
     )
+    extra = _path_fields(asset)
+    if fallback:
+        extra["fallback_files"] = fallback
     if asset is None:
-        return None, None, None, files, _path_fields(None)
+        return None, None, None, files, extra
     # The catalogued seed (#1013): Flow's own on the classic image paths, the
     # requested one for video, a 0 placeholder on the agentic/agent-only arms.
-    return asset.flow_project_id, asset.flow_workflow_id, asset.seed, files, _path_fields(asset)
+    return asset.flow_project_id, asset.flow_workflow_id, asset.seed, files, extra
 
 
 def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
