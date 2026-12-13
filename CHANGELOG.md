@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `gflow_list_models` now give each image model the same `retires_on` fields as a video model.
   The `gflow_movie_run` task reply carries the warning for the manifest's models, and the
   OpenAI-compatible endpoint of `gflow serve` returns a top-level `warnings` array when the image
-  tool has warnings.
+  tool reports a model retirement or a problem with a saved image.
 - **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
   getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
   the MCP resource `gflow://docs`.
