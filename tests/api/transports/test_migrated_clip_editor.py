@@ -77,3 +77,11 @@ async def test_a_tooltip_missed_on_the_first_hover_opens_on_the_next_read(page: 
     assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
 
     assert await ve._read_clip_editor_quote(page) == 8  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+async def test_a_submit_that_cannot_be_hovered_reads_as_unknown(page: Page) -> None:
+    # Unknown makes a cap refuse, so a missing button must not raise or guess.
+    await page.set_content(FIXED_MODEL.replace("flow-generate-icon-button", "div"))
+
+    assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
