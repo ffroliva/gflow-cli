@@ -1232,6 +1232,35 @@ async def test_a_mint_failure_reaches_an_mcp_caller_as_problem_details(
 
 
 @pytest.mark.asyncio
+async def test_an_output_file_outside_the_output_dir_is_refused_before_generating(
+    temp_db: DataStore, tmp_path: Path
+) -> None:
+    """#2036: the refusal has to come before the billed submit, not at relocation."""
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-outside",
+        profile_name="default",
+        task_type="t2v",
+        payload={
+            "prompt": "p",
+            "aspect": "16:9",
+            "out_dir": str(tmp_path / "root"),
+            "output_file": str(tmp_path / "elsewhere" / "out.mp4"),
+        },
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
+        await worker.process_task(task)
+    updated = repo.get_task("task-outside")
+    assert updated is not None
+    assert updated.status == "failed"
+    fake_client.generate_video.assert_not_called()
+    assert not (tmp_path / "elsewhere").exists()
+    worker.close()
+
+
+@pytest.mark.asyncio
 async def test_worker_relocates_output_file_across_filesystems(
     temp_db: DataStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

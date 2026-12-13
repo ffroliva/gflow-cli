@@ -96,6 +96,15 @@ def _apply_configured_video_cap(
     return replace(request, max_credits=effective) if effective != request.max_credits else request
 
 
+def _checked_video_request(
+    req: GenerateVideoRequest, payload: dict[str, Any], settings: Any, out_dir: Path
+) -> GenerateVideoRequest:
+    """The request to submit; ``out_file`` is checked first, so a refusal is never billed."""
+    if output_file_val := payload.get("output_file"):
+        validate_output_target(Path(output_file_val), 1, output_root=out_dir)
+    return _apply_configured_video_cap(req, settings)
+
+
 def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None) -> Any:
     """``settings`` with one job's ``browser_visibility`` (an MCP parameter) applied.
 
@@ -729,11 +738,13 @@ class FlowWorker:
             elif task.task_type in ("t2v", "i2v", "r2v"):
                 # The configured cap is resolved once, before the route: a capped job takes
                 # the UI route, headless only for an explicit measured key (#1554).
-                req = _apply_configured_video_cap(
+                req = _checked_video_request(
                     cast("GenerateVideoRequest", task.decoded.request)
                     if task.decoded is not None
                     else self._build_video_request(task.payload),
+                    task.payload,
                     settings,
+                    out_dir,
                 )
                 project_id = task.payload.get("project_id")
 
@@ -1306,5 +1317,5 @@ class FlowWorker:
             project_id=checkpoint_project_id[0],
             result_warnings=pre_submit_warnings,
             prompt_mode=settings.history_prompts,
-            output_root=out_dir if req.count > 1 else None,
+            output_root=out_dir,
         )
