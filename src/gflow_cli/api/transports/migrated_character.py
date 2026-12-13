@@ -52,10 +52,12 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports._mc_common import (
     DIALOG,
-    _submit_refusal,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
+from gflow_cli.api.transports._mc_refusal import (
+    _submit_refusal,  # pyright: ignore[reportPrivateUsage]
+)
 from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG, blocked_upload
 from gflow_cli.api.transports._ui_prompt import PromptInputMixin
 from gflow_cli.api.transports.batchexecute import (
@@ -71,6 +73,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     MediaUploadRejectedError,
+    ModelAccessDeniedError,
     ModelQuotaReachedError,
     NetworkError,
     ReferenceNotFoundError,
@@ -536,7 +539,7 @@ def _browser_error(exc: PlaywrightError, when: str) -> GFlowError:
 
 def _unsafe_to_retry(exc: GFlowError, hint: str) -> GFlowError:
     """Mark ``exc`` as one a re-run must not repeat blindly: Flow may hold a character."""
-    if isinstance(exc, ModelQuotaReachedError):
+    if isinstance(exc, ModelQuotaReachedError | ModelAccessDeniedError):
         mark_possibly_billed(exc)
     exc.remediation_hint = f"{hint} {exc.remediation_hint or ''}".strip()
     exc.retryable = False

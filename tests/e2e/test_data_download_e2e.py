@@ -18,10 +18,13 @@ Opt-in: ``-m e2e_data`` with ``GFLOW_CLI_E2E_PROFILE`` set.
 
 from __future__ import annotations
 
+import asyncio
 import os
+import sqlite3
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 from gflow_cli._cli_helpers import client_visibility
 from gflow_cli.config import get_settings
@@ -122,6 +125,56 @@ async def test_download_reports_an_unknown_media_id_as_a_catalog_miss(
             profile=profile,
             out_dir=None,
         )
+
+
+async def test_cli_download_settles_an_unfinished_catalog_record(
+    e2e_profile_dir: Path, real_catalog: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The actual CLI recovers the configured finished clip and settles a disposable catalog."""
+    from gflow_cli.cli import main
+
+    profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+    project_id = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    media_id = os.environ.get("GFLOW_CLI_E2E_EXTEND_MEDIA", "").strip()
+    if not project_id or not media_id:
+        pytest.skip("set GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_EXTEND_MEDIA to a finished clip")
+    source_db = get_settings().resolved_db_path()
+    test_db = tmp_path / "catalog.db"
+    with sqlite3.connect(source_db) as source, sqlite3.connect(test_db) as target:
+        source.backup(target)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(test_db))
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+    with DataStore.open(test_db) as store:
+        repo = DataRepository(store)
+        asset = repo.get_asset_by_flow_media_id(profile, media_id)
+        assert asset is not None, f"{media_id} is not catalogued for {profile}"
+        assert asset.flow_project_id == project_id
+        store.conn.execute("UPDATE assets SET status = 'pending' WHERE id = ?", (asset.id,))
+        operation = repo.get_operation_for_output_asset(profile, media_id, None)
+        assert operation is not None, f"{media_id} has no output operation"
+        store.conn.execute(
+            "UPDATE operations SET status = 'started', completed_at = NULL WHERE id = ?",
+            (operation.id,),
+        )
+        store.conn.commit()
+
+    result = await asyncio.to_thread(
+        CliRunner().invoke,
+        main,
+        ["data", "download", media_id, "--profile", profile, "--out", str(tmp_path)],
+    )
+    assert result.exit_code == 0, result.output
+    with DataStore.open(test_db) as store:
+        repo = DataRepository(store)
+        settled_asset = repo.get_asset_by_flow_media_id(profile, media_id)
+        settled_operation = repo.get_operation_for_output_asset(profile, media_id, None)
+    assert settled_asset is not None
+    assert settled_asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+    assert settled_asset.local_files
+    assert settled_operation is not None
+    assert settled_operation.status.value == "succeeded"
 
 
 async def test_download_recovers_after_the_first_as29s_reply_body_is_evicted_1484(

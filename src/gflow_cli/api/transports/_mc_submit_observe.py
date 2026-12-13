@@ -50,18 +50,19 @@ from gflow_cli.api.transports._mc_common import (
     _raise_if_out_of_credits,
     _recover_images,
     _submit_body_problem,
-    _submit_refusal,
     carries_rpc,
     request_body,
     url_rpcids,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
     generation_record,
     image_records,
     parse_frames,
+    rpc_errors,
 )
 from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
@@ -345,6 +346,7 @@ _ASB_URL = re.compile(r"https://lh3\.googleusercontent\.com/asb/[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+_REASON_RE = re.compile(r"PUBLIC_ERROR_[A-Z0-9_]{1,80}")
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
 
@@ -449,7 +451,9 @@ def _status_frame_images(
     return list(found.values())
 
 
-def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRecord]:
+def _status_records(
+    text: str, request: GenerateImageRequest, accepted: bool = False
+) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
     A refusal stands even beside a status payload (the reply does not say whose it is until the
@@ -473,14 +477,33 @@ def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRec
         for image, project in _status_frame_images(payload, request)
     ]
     for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
-        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts_quota=False)
+        refusal = _submit_refusal(text, (rpcid,), generation_record_exempts=False)
         if refusal is None:
             continue
         # An iFxMud refusal follows an accepted Z9cAtf submit; any status payload counts.
         if rpcid == IMAGE_STATUS_RPC or frames:
             mark_possibly_billed(refusal)
         raise refusal
+    if not frames and not accepted:
+        _raise_unknown_submit_refusal(text)
     return records
+
+
+def _raise_unknown_submit_refusal(text: str) -> None:
+    """An unrecognised reason on the first submit reply ends the run (#2059). On a poll, or
+    after an accepted submit, it does not: a later poll can carry the image."""
+    for err in rpc_errors(text):
+        # Error details also carry free text; only a PUBLIC_ERROR code is Flow's reason.
+        reason = next((r for r in err.reasons if _REASON_RE.fullmatch(r)), None)
+        if err.rpcid == IMAGE_STATUS_SUBMIT_RPC and reason:
+            raise WireFormatError(
+                detail=f"Flow refused the image request: {reason} (gRPC {err.code})",
+                route=f"batchexecute:{err.rpcid}",
+                remediation_hint=(
+                    "Check the project before you retry: Flow may have made the image. "
+                    "Please report the reason at https://github.com/ffroliva/gflow-cli/issues."
+                ),
+            )
 
 
 def status_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
@@ -599,7 +622,7 @@ class _StatusWire:
             return
         try:
             text = await response.text()
-            records = _status_records(text, self.request)
+            records = _status_records(text, self.request, self.submit_reply_read)
         except Exception as exc:  # noqa: BLE001 - delivered through the waiting future
             if result.done() or self.body_lost.done():
                 return  # the other wire settled the run while this body was read
@@ -737,6 +760,7 @@ class SubmitObserveMixin(MentionMixin):
         request_check: Callable[[str, str], GFlowError | None] | None = None,
         adopt_ids: tuple[str, ...] = (),
         adopt_prompt: str | None = None,
+        adopt_edit_of: str | None = None,
         expect_prompt: str | None = None,
         before_click: Callable[[], None] | None = None,
     ) -> GenerationRecord:
@@ -756,6 +780,7 @@ class SubmitObserveMixin(MentionMixin):
             request_check=request_check,
             adopt_ids=adopt_ids,
             adopt_prompt=adopt_prompt,
+            adopt_edit_of=adopt_edit_of,
             expect_prompt=expect_prompt,
             before_click=before_click,
             expected_count=1,

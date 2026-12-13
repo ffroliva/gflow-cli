@@ -12,6 +12,7 @@ import time
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
 import structlog
 
@@ -440,23 +441,28 @@ class FlowNetworkMixin:
             )
         return await self._save_clip(media_id, await resp.body(), out_dir)
 
-    async def _save_clip(self, media_id: str, body: bytes, out_dir: Path | None) -> AnyPath:
+    async def _save_clip(
+        self, media_id: str, body: bytes, out_dir: Path | None, source_media_id: str | None = None
+    ) -> AnyPath:
         """Store a downloaded clip on either host (#1003): under the configured cloud
         ``storage_uri`` when set, otherwise in ``_clip_dir(out_dir)``."""
         from gflow_cli import paths as _paths
 
         # Both branches use the id as a filename; checked here, not upstream (#1004).
         _paths.validate_job_id(media_id)
+        # Flow keeps the source's media id when it edits an existing clip (#1996): a name of
+        # its own keeps the edit from replacing the source clip's file.
+        name = f"{media_id}_edit-{uuid4().hex[:8]}" if media_id == source_media_id else media_id
         storage_uri: str | None = getattr(self, "_storage_uri", None)
         if storage_uri:
             from datetime import date
 
-            key = f"videos/{date.today().isoformat()}/{media_id}.mp4"
+            key = f"videos/{date.today().isoformat()}/{name}.mp4"
             # output_dir fallback only used for key computation when cloud is active
             output_dir = getattr(self, "_output_dir", None) or Path("tmp")
             target: AnyPath = storage_path(storage_uri, output_dir, key)
         else:
-            target = self._clip_dir(out_dir) / f"{media_id}.mp4"
+            target = self._clip_dir(out_dir) / f"{name}.mp4"
         try:
             await write_asset_async(target, body)
         except Exception as exc:

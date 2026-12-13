@@ -1261,7 +1261,12 @@ async def test_worker_relocates_output_file_across_filesystems(
         task_id="task-exdev",
         profile_name="default",
         task_type="t2v",
-        payload={"prompt": "p", "aspect": "16:9", "output_file": str(out_file)},
+        payload={
+            "prompt": "p",
+            "aspect": "16:9",
+            "out_dir": str(tmp_path),
+            "output_file": str(out_file),
+        },
     )
     worker = FlowWorker("default", str(temp_db.path))
     fake_client = FakeFlowApiClient()

@@ -137,9 +137,13 @@ MAIN_CREDIT_LABEL = f"{SETTINGS_PANE} {CREDIT_QUOTE_LABEL}"
 
 CLIP_EDITOR_BOX = "flow-edit-video-prompt-box"
 CLIP_EDITOR_MODEL_TRIGGER = f"{CLIP_EDITOR_BOX} button:has(mat-icon:text-is('arrow_drop_down'))"
-#: The clip editor's own quote, read with every menu closed. Unmeasured: a miss is ``None``,
-#: so an active cap refuses rather than trusting a price shown in an open menu.
-CLIP_EDITOR_CREDIT_LABEL = f"{CLIP_EDITOR_BOX} flow-credit-cost-label"
+#: Shown instead of the menu trigger when the editor offers no model choice (#1996).
+CLIP_EDITOR_MODEL_CHIP = f"{CLIP_EDITOR_BOX} mat-icon.model-chip-icon + span"
+#: The clip editor's own quote: in the prompt box, or in the submit button's tooltip (#1996).
+#: A miss is ``None``, so an active cap refuses.
+CLIP_EDITOR_CREDIT_LABEL = (
+    f"{CLIP_EDITOR_BOX} flow-credit-cost-label, [role='tooltip'] flow-credit-cost-label"
+)
 
 _CAP_ROUTE = "flow.google.com video edit"
 
@@ -668,6 +672,16 @@ async def _read_label(page: Page, selector: str) -> int | None:
         return None
 
 
+async def _read_clip_editor_quote(page: Page) -> int | None:
+    """Flow's price for the typed prompt, which the editor shows while submit is hovered."""
+    try:
+        await page.mouse.move(0, 0)  # a pointer left on the button reopens no tooltip
+        await page.locator(CLIP_EDITOR_SUBMIT).first.hover(timeout=2000)
+    except PlaywrightError:
+        return None
+    return await _read_label(page, CLIP_EDITOR_CREDIT_LABEL)
+
+
 async def _apply_main_edit_settings(
     composer: MigratedComposer,
     page: Page,
@@ -745,12 +759,26 @@ def _model_matcher(model: VideoModel) -> Any:
 
 
 async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
-    """Select *model* in the clip editor's model menu (no-op when it is already shown)."""
+    """Select *model* in the clip editor (no-op when it is already shown).
+
+    The editor shows a menu when it offers a choice of models, and a fixed chip when it
+    does not (#1996); a chip naming another model is refused.
+    """
     matcher = _model_matcher(model)
-    trigger = await _anchor(page, CLIP_EDITOR_MODEL_TRIGGER, named="clip editor model selector")
-    if matcher.matches((await trigger.text_content() or "").strip()):
+    shown = await _anchor(
+        page,
+        f"{CLIP_EDITOR_MODEL_TRIGGER}, {CLIP_EDITOR_MODEL_CHIP}",
+        named="clip editor model selector",
+    )
+    text = (await shown.text_content() or "").strip()
+    if matcher.matches(text):
         return
-    _, items = await _open_clip_editor_model_menu(page)
+    if not await page.locator(CLIP_EDITOR_MODEL_TRIGGER).count():
+        raise ConfigurationError(
+            detail=f"migrated host: the clip editor offers no model choice and shows {text!r}, "
+            f"not {model.value!r}; nothing was submitted (host=migrated)"
+        )
+    trigger, items = await _open_clip_editor_model_menu(page)
     offered = [t.strip() for t in await items.all_text_contents()]
     hits = [i for i, text in enumerate(offered) if matcher.matches(text)]
     if len(hits) != 1:
@@ -898,7 +926,7 @@ async def _prepare_clip_editor_edit(
     # After the model is confirmed and the prompt typed, with every menu closed: the quote
     # prices the request as it will be sent.
     quoted = (
-        await _stable_quote(lambda: _read_label(page, CLIP_EDITOR_CREDIT_LABEL))
+        await _stable_quote(lambda: _read_clip_editor_quote(page))
         if request.max_credits is not None
         else None
     )
@@ -961,13 +989,27 @@ def _edit_request_check(
     return check
 
 
+def _lost_reply_keys(
+    request: EditVideoRequest,
+    workflow_id: str,
+    reference_ids: tuple[str, ...],
+    clip_editor: bool,
+) -> dict[str, Any]:
+    """How to find the clips if the submit reply is lost (#2041). A local run's uploads are
+    its own, so any clip naming one is its clip. An existing clip is shared with other
+    edits of it, so its edit is matched by that version, the prompt and the click time."""
+    if clip_editor:
+        return {"adopt_ids": (), "adopt_edit_of": workflow_id, "adopt_prompt": request.prompt}
+    return {"adopt_ids": reference_ids or (workflow_id,)}
+
+
 async def _click_and_observe(  # noqa: PLR0913
     composer: MigratedComposer,
     page: Page,
     request: EditVideoRequest,
     *,
     check: Callable[[str, str], GFlowError | None],
-    adopt_ids: Any,
+    adopt: dict[str, Any],
     project_id: str,
     clip_editor: bool,
     poll_timeout_s: float,
@@ -982,7 +1024,7 @@ async def _click_and_observe(  # noqa: PLR0913
         "submit_rpcs": (EDIT_SUBMIT_RPC,),
         "submit_selector": CLIP_EDITOR_SUBMIT if clip_editor else None,
         "request_check": check,
-        "adopt_ids": adopt_ids,
+        **adopt,
         "before_click": before_click,
     }
     if request.count > 1:
@@ -1025,9 +1067,7 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
                 page,
                 request,
                 check=_edit_request_check(request, workflow_id, reference_ids, clip_editor),
-                # Not the clip uploaded in this run: its own record names it, so a lost
-                # reply would adopt the source as the edit. The reference ids are unique.
-                adopt_ids=reference_ids,
+                adopt=_lost_reply_keys(request, workflow_id, reference_ids, clip_editor),
                 project_id=project_id,
                 clip_editor=clip_editor,
                 poll_timeout_s=poll_timeout_s,

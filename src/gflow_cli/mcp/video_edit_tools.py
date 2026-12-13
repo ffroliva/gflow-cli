@@ -162,6 +162,8 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) "
         "with a text prompt on flow.google.com, plus 0-5 reference_images and optional count "
         "(1-4 variants in one submit) for a local file only (Omni models only, default omni-1.2). "
+        "On an existing clip Flow may offer no model choice; a model it does not show is "
+        "refused (exit 11, nothing submitted). "
         "max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit "
         "quotes. Local files support optional aspect ('16:9'/'9:16'), resolution "
         "('360p'/'720p'), and count (1-4); existing Flow media UUIDs require project (or a "
