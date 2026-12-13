@@ -16,7 +16,11 @@ from rich.markup import escape
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import OutputFormat, print_result_warnings, safe_path_text
+from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE
 from gflow_cli.api.transports import migrated_extend
+from gflow_cli.data.recorder import (
+    relocate_and_record_completed_video as _relocate_and_record_completed_video,
+)
 from gflow_cli.errors import DataStoreError, FlowApiError, GFlowError
 
 if TYPE_CHECKING:
@@ -46,36 +50,129 @@ _EXTEND_SEGMENT_SECONDS = 8
 _EXTEND_CONTENT_SECONDS = 7
 
 
-def _relocate_and_record_completed_video(
-    recorder: OperationRecorder,
+def _is_variant_delivered(item: VideoResult) -> bool:
+    return item.status.succeeded and item.download_error is None
+
+
+def _variant_reason(item: VideoResult) -> str:
+    if item.download_error is not None:
+        return f"download failed: {item.download_error}"
+    st = item.status
+    if not st.is_terminal:
+        return (
+            f"outcome unknown (still rendering: {st.status}; may still be billed — "
+            f"recover with gflow data download {st.media_id})"
+        )
+    return ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
+
+
+def _print_unobserved(console: Console, short: int) -> None:
+    if short > 0:
+        console.print(
+            f"  [yellow]{short} requested clip(s) were not observed before timeout "
+            "(check Flow before re-running).[/yellow]"
+        )
+
+
+def _emit_multi_table(  # noqa: PLR0913
+    variants: Sequence[VideoResult],
+    succeeded: Sequence[VideoResult],
+    requested: int,
+    noun: str,
+    console: Console,
     *,
-    profile_name: str,
-    profile_dir: Path,
+    warnings: list[dict[str, str]] | None = None,
+) -> None:
+    if not succeeded:
+        console.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
+        for idx, item in enumerate(variants, 1):
+            console.print(f"  [dim][{idx}][/dim] {escape(_variant_reason(item))}")
+        _print_unobserved(console, requested - len(variants))
+        print_result_warnings(console, warnings or [])
+        raise SystemExit(1)
+    console.print(f"[bold green]Saved {len(succeeded)}/{requested} clip(s):[/bold green]")
+    for idx, item in enumerate(variants, 1):
+        if _is_variant_delivered(item):
+            saved = (
+                safe_path_text(item.local_path)
+                if isinstance(item.local_path, Path)
+                else str(item.local_path)
+            )
+            console.print(f"  [{idx}] {escape(saved)}")
+        elif not item.status.is_terminal and item.download_error is None:
+            console.print(f"  [yellow][{idx}] unknown:[/yellow] {escape(_variant_reason(item))}")
+        else:
+            console.print(f"  [yellow][{idx}] failed:[/yellow] {escape(_variant_reason(item))}")
+    _print_unobserved(console, requested - len(variants))
+    print_result_warnings(console, warnings or [])
+
+
+def _emit_multi_id_result(
+    variants: Sequence[VideoResult],
+    succeeded: Sequence[VideoResult],
+    requested: int,
+    noun: str,
+    warnings: list[dict[str, str]] | None,
+) -> None:
+    stderr = Console(stderr=True)
+    print_result_warnings(stderr, warnings or [])
+    if not succeeded:
+        stderr.print(f"[red]{noun} failed (0/{requested} succeeded):[/red]")
+        for idx, item in enumerate(variants, 1):
+            stderr.print(f"  [dim][{idx}][/dim] {escape(_variant_reason(item))}")
+        if len(variants) < requested:
+            short = requested - len(variants)
+            stderr.print(
+                f"  [yellow]{short} requested clip(s) were not observed before timeout "
+                "(check Flow before re-running).[/yellow]"
+            )
+        raise SystemExit(1)
+    for item in succeeded:
+        if item.status.media_id:
+            click.echo(item.status.media_id)
+    if len(succeeded) < requested:
+        missing_ids = [
+            item.status.media_id
+            for item in variants
+            if not _is_variant_delivered(item) and item.status.media_id
+        ]
+        suffix = f"; missing: {', '.join(missing_ids)}" if missing_ids else ""
+        stderr.print(
+            f"[yellow]{noun} partial ({len(succeeded)}/{requested} saved{suffix})[/yellow]"
+        )
+        raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+
+
+def _emit_multi_video_result(  # noqa: PLR0913
+    command: str,
     request: Any,
     result: VideoResult,
-    output_file: Path | None,
-    on_error: Callable[[DataStoreError, VideoResult], None],
-    cloud_info_fn: Callable[[Path], Any] | None = None,
-) -> VideoResult:
-    """Relocate ``result.local_path`` to ``output_file`` and persist the completed catalog row."""
-    from gflow_cli.paths import relocate_video_output
-    from gflow_cli.storage import cloud_info_from_path
-
-    resolve_cloud = cloud_info_fn or cloud_info_from_path
-    relocated = relocate_video_output(result, output_file)
-    try:
-        recorder.record_completed_video(
-            profile_name=profile_name,
-            _profile_dir=profile_dir,
-            request=request,
-            result=relocated,
-            cloud_storage_info=(
-                resolve_cloud(relocated.local_path) if relocated.local_path is not None else None
-            ),
-        )
-    except DataStoreError as exc:
-        on_error(exc, relocated)
-    return relocated
+    output_format: str,
+    is_json: bool,
+    console: Console,
+    *,
+    noun: str,
+    build: Callable[..., dict[str, Any]],
+    warnings: list[dict[str, str]] | None = None,
+) -> None:
+    variants = result.variants
+    requested = max(int(getattr(request, "count", len(variants)) or len(variants)), len(variants))
+    succeeded = [item for item in variants if _is_variant_delivered(item)]
+    is_partial = 0 < len(succeeded) < requested
+    if output_format == OutputFormat.ID.value:
+        _emit_multi_id_result(variants, succeeded, requested, noun, warnings)
+        return
+    if is_json or output_format == OutputFormat.JSON.value:
+        extra = {"warnings": warnings} if warnings else {}
+        json_output.emit(build(command=command, request=request, result=result, **extra))
+        if not succeeded:
+            raise SystemExit(1)
+        if is_partial:
+            raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+        return
+    _emit_multi_table(variants, succeeded, requested, noun, console, warnings=warnings)
+    if is_partial:
+        raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
 
 def _emit_video_result(  # noqa: PLR0913
@@ -90,11 +187,24 @@ def _emit_video_result(  # noqa: PLR0913
     build: Callable[..., dict[str, Any]] = json_output.video_result,
     warnings: list[dict[str, str]] | None = None,
 ) -> None:
-    """Emit a one-clip video result according to format (id, json, or human table).
+    """Emit a single- or multi-clip video result according to format (id, json, or human table).
 
     ``warnings`` (#1804) ride along under ``warnings`` / as console lines; none, no key."""
+    if result.variants:
+        _emit_multi_video_result(
+            command,
+            request,
+            result,
+            output_format,
+            is_json,
+            console,
+            noun=noun,
+            build=build,
+            warnings=warnings,
+        )
+        return
     st = result.status
-    reasons = ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
+    reasons = _variant_reason(result)
     if output_format == OutputFormat.ID.value:
         print_result_warnings(Console(stderr=True), warnings or [])  # stdout stays the id
         if not st.succeeded:

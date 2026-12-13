@@ -337,7 +337,7 @@ async def _model_picker_absent(page: Page, pane: Any) -> bool:
 
     A picker that is present but hidden (#749's agent-mode shape) is *not* absent: that one
     stays a refusal. This tells the "Flow rendered no picker" shape, which a caller that has
-    already bound and read back the model may be able to go on past, from every other drift.
+    already chosen the model may be able to go on past, from every other drift.
     """
     return not await _model_picker_button(page, pane).count()
 
