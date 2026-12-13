@@ -62,6 +62,7 @@ from gflow_cli.api.transports.batchexecute import (
     generation_record,
     image_records,
     parse_frames,
+    rpc_errors,
 )
 from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
@@ -480,7 +481,24 @@ def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRec
         if rpcid == IMAGE_STATUS_RPC or frames:
             mark_possibly_billed(refusal)
         raise refusal
+    if not frames:
+        _raise_unknown_submit_refusal(text)
     return records
+
+
+def _raise_unknown_submit_refusal(text: str) -> None:
+    """An unrecognised reason on the submit still ends the run; on a poll it does not,
+    because a later poll can carry the image (#2059)."""
+    for err in rpc_errors(text):
+        if err.rpcid == IMAGE_STATUS_SUBMIT_RPC and err.reasons:
+            raise WireFormatError(
+                detail=f"Flow refused the image request: {err.reasons[0]} (gRPC {err.code})",
+                route=f"batchexecute:{err.rpcid}",
+                remediation_hint=(
+                    "Check the project before you retry: Flow may have made the image. "
+                    "Please report the reason at https://github.com/ffroliva/gflow-cli/issues."
+                ),
+            )
 
 
 def status_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
