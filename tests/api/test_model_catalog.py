@@ -309,6 +309,14 @@ def test_an_image_date_moved_earlier_is_a_break() -> None:
     ]
 
 
+def test_an_unreadable_date_slot_is_not_a_withdrawn_date() -> None:
+    families = [
+        replace(f, retires_on=None, date_readable=False) if f.key == "nano_banana_pro" else f
+        for f in _baseline()
+    ]
+    assert _classify(families) == []
+
+
 @pytest.mark.parametrize(
     ("day", "kind"), [(date(2026, 12, 20), "break"), (date(2026, 12, 22), "retired")]
 )

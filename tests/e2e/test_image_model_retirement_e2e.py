@@ -19,15 +19,22 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.api.image import Model
-from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.services.model_catalog import retires_on_local
 from tests.e2e.conftest import RedactedEnv, skip_if_nano_pro_unavailable, until_retired
-
-_WHEN = retires_on(Model.GEM_PIX_2)
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_image, until_retired(Model.GEM_PIX_2)]
 
 _PROMPT = "a paper boat on a still pond, soft morning light"
+
+
+def _expected_date() -> str:
+    """The date this profile's runs warn with: its fresh catalog snapshot, else gflow's own."""
+    profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+    when = retires_on_local(Model.GEM_PIX_2, profile_name=profile)
+    if when is None:
+        pytest.skip("Flow's catalog for this profile withdrew the Nano Banana Pro date")
+    return str(when)
 
 
 def test_e2e_cli_image_warns_on_stderr_and_keeps_json_stdout_clean(
@@ -56,7 +63,7 @@ def test_e2e_cli_image_warns_on_stderr_and_keeps_json_stdout_clean(
 
     warning = [line for line in proc.stderr.splitlines() if "model.retiring" in line]
     assert warning, f"no model.retiring on stderr; tail: {proc.stderr[-600:]!r}"
-    assert str(_WHEN) in warning[0]
+    assert _expected_date() in warning[0]
     skip_if_nano_pro_unavailable(proc.returncode != 0, proc.stdout + proc.stderr)
     assert proc.returncode == 0, f"exit {proc.returncode}; stderr tail: {proc.stderr[-600:]!r}"
     data = json.loads(proc.stdout)  # one JSON document: the warning did not reach stdout
@@ -74,9 +81,11 @@ async def test_e2e_mcp_image_reply_carries_the_retirement_warning(e2e_profile_di
         wait=True,
     )
 
-    assert {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": str(_WHEN)} in result[
-        "warnings"
-    ], result
+    assert {
+        "type": "model_retiring",
+        "model": "GEM_PIX_2",
+        "retires_on": _expected_date(),
+    } in result["warnings"], result
     skip_if_nano_pro_unavailable(result["status"] != "completed", json.dumps(result))
     assert result["status"] == "completed", result
     assert result["files"], result

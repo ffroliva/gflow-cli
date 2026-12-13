@@ -553,7 +553,8 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     ]
     for family in families:
         was = retires_on(models[family.key]) if family.key in models else None
-        if was == family.retires_on:
+        unreadable = family.retires_on is None and not family.date_readable  # not a withdrawal
+        if was == family.retires_on or unreadable:
             continue
         if family.key in models:
             earlier = was is not None and family.retires_on is not None and family.retires_on < was
