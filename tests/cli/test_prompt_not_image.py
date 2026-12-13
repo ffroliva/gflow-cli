@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import click
@@ -88,3 +89,32 @@ def test_tab_completion_is_not_refused() -> None:
     ctx = click.Context(main, resilient_parsing=True)
     argument = click.Argument(["prompt"])
     assert refuse_image_prompts(ctx, argument, MEDIA_ID) == MEDIA_ID
+
+
+# `video i2v` checks in its body, where it knows which positional is the PROMPT; the two
+# bridges hand their arguments to a verb listed here, which checks them.
+_CHECKED_ELSEWHERE = {"video i2v", "video generate", "video gen", "image generate", "image gen"}
+
+
+def _prompt_arguments(
+    command: click.Command, path: tuple[str, ...]
+) -> Iterator[tuple[str, click.Argument]]:
+    if isinstance(command, click.Group):
+        for name, child in command.commands.items():
+            yield from _prompt_arguments(child, (*path, name))
+        return
+    for param in command.params:
+        if isinstance(param, click.Argument) and param.name in {"prompt", "prompts"}:
+            yield " ".join(path), param
+
+
+def test_every_prompt_argument_refuses_an_image() -> None:
+    """A new command with a PROMPT argument must not bill a forgotten prompt's file name."""
+    found = list(_prompt_arguments(main, ()))
+    assert len(found) > len(_CHECKED_ELSEWHERE), found
+    unchecked = [
+        path
+        for path, argument in found
+        if path not in _CHECKED_ELSEWHERE and argument.callback is None
+    ]
+    assert unchecked == [], "add callback=refuse_image_prompts to these PROMPT arguments"
