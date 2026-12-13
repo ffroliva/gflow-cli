@@ -186,9 +186,11 @@ async def test_edit_reports_a_title_flow_did_not_keep(
     request.prompt = "make it night"
     request.source_video = None
     request.source_media_id = MEDIA
+    request.count = 1
     request.model.value = "k"
     request.aspect = None
     request.resolution = None
+    request.count = 1
     request.reference_images = ()
 
     await cli_video_edit._edit_and_report(  # pyright: ignore[reportPrivateUsage]
@@ -372,6 +374,7 @@ def test_edit_failing_after_creating_its_project_still_reports_the_title(
     request.prompt = "make it night"
     request.source_video = None
     request.source_media_id = MEDIA
+    request.count = 1
 
     configure_logging()  # logs on stderr, as the CLI sets them up
     with pytest.raises(SystemExit) as exited:

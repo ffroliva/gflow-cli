@@ -24,7 +24,7 @@ from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
-from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
+from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply, has_generation_record
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -63,11 +63,13 @@ from gflow_cli.errors import (
     ConfigurationError,
     ContentPolicyError,
     InsufficientCreditsError,
+    ModelQuotaReachedError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
     WafRejectionError,
     WireFormatError,
+    model_quota_reason,
 )
 
 if TYPE_CHECKING:
@@ -335,7 +337,7 @@ async def _model_picker_absent(page: Page, pane: Any) -> bool:
 
     A picker that is present but hidden (#749's agent-mode shape) is *not* absent: that one
     stays a refusal. This tells the "Flow rendered no picker" shape, which a caller that has
-    already bound and read back the model may be able to go on past, from every other drift.
+    already chosen the model may be able to go on past, from every other drift.
     """
     return not await _model_picker_button(page, pane).count()
 
@@ -934,12 +936,13 @@ async def _recover_images(
 
 def _unusual_activity_submit(
     text: str, rpcid: str, code: int | None, route: str
-) -> WafRejectionError | ContentPolicyError:
+) -> WafRejectionError | ContentPolicyError | ModelQuotaReachedError:
     """The direct path's rule: one refusal frame and no generation record is not billed
     (spike 2026-09-27, #1548); anything else may have been."""
     try:
         outcome = classify_reply(rpcid, 200, text)
-    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+    except (ContentPolicyError, ModelQuotaReachedError) as exc:
+        # A typed refusal beside the unusual-activity reason is more specific.
         return exc
     billed = not isinstance(outcome, RefusedNotBilled)
     return unusual_activity_refusal(
@@ -951,8 +954,8 @@ def _unusual_activity_submit(
 
 
 def _submit_refusal(
-    text: str, rpcids: tuple[str, ...]
-) -> WafRejectionError | ContentPolicyError | None:
+    text: str, rpcids: tuple[str, ...], *, generation_record_exempts_quota: bool = True
+) -> WafRejectionError | ContentPolicyError | ModelQuotaReachedError | None:
     """The typed refusal a submit reply states on the wire, or ``None``.
 
     flow.google.com refuses a submit with HTTP 200 and an error envelope whose payload
@@ -970,6 +973,14 @@ def _submit_refusal(
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             return _unusual_activity_submit(text, err.rpcid, err.code, route)
+        quota = model_quota_reason(err.reasons)
+        # #1999: only a submit record can suppress quota; status refusals always apply.
+        if quota is not None and (
+            not generation_record_exempts_quota or not has_generation_record(text, err.rpcid)
+        ):
+            return ModelQuotaReachedError(
+                detail=f"Flow refused the submit: {quota} (gRPC {err.code})", route=route
+            )
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)

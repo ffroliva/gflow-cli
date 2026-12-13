@@ -50,6 +50,7 @@ def make_checkpoint_document(
     workflow_ids: Sequence[str] = (),
     catalog_operation_id: str | None = None,
     missing_media_ids: Sequence[str] = (),
+    variant_results: Sequence[dict[str, Any]] = (),
     result_warnings: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Build a versioned, redacted checkpoint document for a queue task.
@@ -73,6 +74,8 @@ def make_checkpoint_document(
         doc["catalog_operation_id"] = catalog_operation_id
     if missing_media_ids:  # #1477: images made but not saved (a partial result)
         doc["missing_media_ids"] = list(missing_media_ids)
+    if variant_results:
+        doc["variant_results"] = list(variant_results)
     if result_warnings:  # e.g. saved-file checks or prompt-tool fallback; redacted facts only
         doc["result_warnings"] = list(result_warnings)
     return doc
@@ -269,6 +272,7 @@ class QueueRepository:
         workflow_ids: Sequence[str] = (),
         catalog_operation_id: str | None = None,
         missing_media_ids: Sequence[str] = (),
+        variant_results: Sequence[dict[str, Any]] = (),
         result_warnings: Sequence[dict[str, Any]] = (),
     ) -> None:
         """Build (via :func:`make_checkpoint_document` — the redaction allow-list)
@@ -288,6 +292,7 @@ class QueueRepository:
                 workflow_ids=workflow_ids,
                 catalog_operation_id=catalog_operation_id,
                 missing_media_ids=missing_media_ids,
+                variant_results=variant_results,
                 result_warnings=result_warnings,
             ),
         )
@@ -356,6 +361,7 @@ class QueueRepository:
         flow_media_id: str | None = None,
         error: dict[str, Any] | None = None,
         only_from: tuple[str, ...] = (),
+        checkpoint: dict[str, Any] | None = None,
     ) -> None:
         """Set a task's status; with ``only_from``, only while it is still in one of those.
 
@@ -365,6 +371,7 @@ class QueueRepository:
         """
         now = _utc_now()
         error_str = json.dumps(error) if error is not None else None
+        checkpoint_str = json.dumps(checkpoint) if checkpoint is not None else None
         guard = f" AND status IN ({','.join('?' * len(only_from))})" if only_from else ""
         try:
             with self._store.transaction(immediate=True):
@@ -376,10 +383,13 @@ class QueueRepository:
                         flow_media_id = COALESCE(?, flow_media_id),
                         error_json = CASE WHEN status IN ('cancelled', 'abandoned')
                                           THEN error_json ELSE COALESCE(?, error_json) END,
+                        checkpoint_json = CASE WHEN status IN ('cancelled', 'abandoned')
+                                               THEN checkpoint_json
+                                               ELSE COALESCE(?, checkpoint_json) END,
                         updated_at = ?
                     WHERE task_id = ?"""  # noqa: S608 - constants and ? placeholders only, values stay bound
                     + guard,
-                    (status, flow_media_id, error_str, now, task_id, *only_from),
+                    (status, flow_media_id, error_str, checkpoint_str, now, task_id, *only_from),
                 )
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="queue.update_task_status") from exc
