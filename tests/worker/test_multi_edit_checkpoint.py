@@ -24,5 +24,5 @@ def test_the_delivery_error_names_the_clip_that_is_still_rendering() -> None:
     with pytest.raises(ConfigurationError) as raised:
         _finalize_multi_edit_checkpoint(result, None, set(), claimant="c", project_id="p")
 
-    assert "clip-running" in raised.value.detail
+    assert "still rendering and possibly billed: clip-running" in raised.value.detail
     assert raised.value.completed_media_ids == ["clip-done"]
