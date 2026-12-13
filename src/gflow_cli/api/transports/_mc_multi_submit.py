@@ -409,7 +409,10 @@ async def _drain_started_tasks(tasks: set[asyncio.Task[None]]) -> None:
     while tasks:
         batch = list(tasks)
         tasks.clear()
-        await asyncio.gather(*batch)
+        results = await asyncio.gather(*batch, return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
 
 async def _follow_status_frames(

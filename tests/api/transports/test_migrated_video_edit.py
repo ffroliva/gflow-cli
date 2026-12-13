@@ -2291,6 +2291,48 @@ async def test_failed_async_on_started_surfaces_from_multi_submit() -> None:
         )
 
 
+@pytest.mark.asyncio
+async def test_failed_started_callback_waits_for_siblings_before_raising() -> None:
+    page = _SubmitPage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+    comp._read_listing = AsyncMock(return_value=None)
+    sibling_finished = asyncio.Event()
+
+    async def on_started(started: VideoStarted) -> None:
+        if started.media_id.startswith("1"):
+            raise RuntimeError("first callback failed")
+        await asyncio.sleep(0.02)
+        sibling_finished.set()
+
+    async def click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            req = _FakeReq("jIps6", _edit_body(refs=()))
+            await page.emit_request(req)
+            await page.emit_response(
+                _FakeResp(
+                    "jIps6",
+                    _reply("jIps6", [_wire_record(1, status=3), _wire_record(2, status=3)]),
+                    req=req,
+                )
+            )
+
+        asyncio.create_task(drive())
+
+    comp._click = AsyncMock(side_effect=click)
+    with pytest.raises(RuntimeError, match="first callback failed"):
+        await _observe_many(
+            comp,
+            page,
+            expected_count=2,
+            poll_timeout_s=1.0,
+            on_started=on_started,
+            project_id=_PID,
+            submit_rpcs=("jIps6",),
+        )
+    assert sibling_finished.is_set()
+
+
 def test_record_failed_operation_promotes_only_completed_download_media_ids(
     tmp_path: Path,
 ) -> None:
