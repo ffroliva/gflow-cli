@@ -1246,6 +1246,7 @@ async def test_multi_submit_requires_one_exact_count_post_and_refuses_retries() 
     entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
     body_1 = _freq("jIps6", [[entry]])
     body_2 = _freq("jIps6", [[entry] * 2])
+    body_4 = _freq("jIps6", [[entry] * 4])
 
     async def run_case(
         request_bodies: list[str], *, expected_aborts: int, expected_count: int = 2
@@ -1295,7 +1296,7 @@ async def test_multi_submit_requires_one_exact_count_post_and_refuses_retries() 
     # A complete later POST cannot retry after an earlier refusal.
     await run_case([_freq("jIps6", [["wrong"]]), body_2], expected_aborts=2)
     # The run is one-shot even after a valid submit has already left.
-    await run_case([body_2, body_2], expected_aborts=2, expected_count=4)
+    await run_case([body_4, body_4], expected_aborts=1, expected_count=4)
 
 
 @pytest.mark.asyncio
