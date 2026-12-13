@@ -756,7 +756,7 @@
     },
     {
       "name": "gflow_list_models",
-      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (video; ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
+      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
       "inputSchema": {
         "properties": {
           "profile": {

@@ -312,7 +312,7 @@ class CatalogResolution:
             return family.retires_on
         return retires_on(model)
 
-    def model_provenance(self, model: VideoModel) -> tuple[CatalogSource, str | None]:
+    def model_provenance(self, model: VideoModel | ImageModel) -> tuple[CatalogSource, str | None]:
         if self._family_for(model) is not None and self.observed_at is not None:
             return (self.source, format_utc(self.observed_at))
         return (CatalogSource.STATIC, None)

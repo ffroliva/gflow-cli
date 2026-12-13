@@ -1194,8 +1194,8 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > **Image models ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires
 > `nano-pro` (Nano Banana Pro) on 2026-12-22. An `image` command, `gflow run` or `image batch`
 > that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry). gflow does
-> not refuse the run; Flow may. The date is Flow's own.
-> `gflow models` does not list a date for image models.
+> not refuse the run; Flow may. The date is Flow's own, and `gflow models` shows it in the
+> `retires on` column for image models too.
 >
 > **`--duration` support across models**: Flow's settings
 > popover is model- and cohort-conditional: `omni-flash` renders a `4s/6s/8s/10s` row,
@@ -3248,9 +3248,9 @@ resolves (`omni-flash`, `Omni Flash`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
 the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
-adds 10), next to `max_duration`, `retires_on` (the ISO date Flow retires the
-model or `null`; the table shows it as the `retires on` column), and per-model
-retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
+adds 10), next to `max_duration`. Image and video entries carry `retires_on` (the
+ISO date Flow retires the model or `null`; the table shows it as the `retires on`
+column) and per-model retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
 `retires_on_observed_at`: UTC ISO-8601 timestamp or `null`). The top-level JSON
 object carries `provenance: {"source": "live" | "static", "observed_at": ...}`
 ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).

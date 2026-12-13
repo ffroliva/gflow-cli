@@ -16,11 +16,11 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ### Flow retires Nano Banana Pro on 2026-12-22
 
-- **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` on `image` commands, `gflow run` and `image batch`; `model` `nano-pro` over MCP.
+- **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` on `image` commands, `gflow run` and `image batch`; `model` `nano-pro` over MCP; `character create --model nanopro` with `GFLOW_CLI_FLOW_HOST=labs.google`, and a movie character on `nanopro`.
 - **Tracked:** [#2048](https://github.com/ffroliva/gflow-cli/issues/2048)
 - **Cause:** Flow's model catalog dates the `nano_banana_pro` family to 2026-12-22 (read 2026-12-13). gflow warns (`model.retiring` on stderr; a `warnings` entry over MCP) and does not refuse the run itself. Once flow.google.com's menu stops listing the model, the run stops before submit and the message names the date.
 - **Account refusals:** independently of the date, Flow can refuse this model for an account (no plan entitlement, or a spent daily allowance). On 2026-12-13 two maintainer accounts got `PUBLIC_ERROR_MODEL_ACCESS_DENIED` on submit, which gflow reports as a network failure (exit 6), and one of them no longer had it in the composer's menu; `nano2` worked.
-- **Limits:** `character create --model nanopro`, movie characters and the OpenAI-compatible endpoint of `gflow serve` do not report the warning. What Flow does with the model after the date is unobserved.
+- **Limits:** the OpenAI-compatible endpoint of `gflow serve` does not report the warning; movie characters report it on stderr only, not in the MCP reply. On flow.google.com, `character create --model nanopro` is already refused as not ported ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)). The character paths are covered by offline tests only. What Flow does with the model after the date is unobserved.
 - **Workaround:** use `nano2` (the default) or `nano3`.
 
 ### Flow retires Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality on 2026-12-07
