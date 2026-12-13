@@ -447,8 +447,9 @@ model's limit, and a refused request does not count against it ([Flow help](http
 An image generation (`t2i` / `i2i`) refused this way also carries `resets_at` (ISO 8601, UTC), and
 the hint names it, when gflow's catalog holds an open window for that model's limit on the profile.
 It is an estimate, computed as [`gflow data usage`](USAGE.md#gflow-data-usage) computes it:
-generations made outside gflow can move it. The field is omitted when there is no open window or
-the catalog cannot be read, and on video, layer, SVG and character refusals.
+generations made outside gflow can move it. Nano Banana 3 at 1K and 2K is counted together, so
+its estimate can be earlier than the real reset. The field is omitted when there is no open window
+or the catalog cannot be read, and on video, layer, SVG and character refusals.
 
 ### Provider credits
 
