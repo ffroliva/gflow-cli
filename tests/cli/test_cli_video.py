@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -865,6 +866,71 @@ def test_i2v_initial_frame_takes_precedence_over_positional(tmp_path: Path) -> N
     assert str(positional_img) in result.stderr
     assert captured["request"].start_image == flag_img  # type: ignore[attr-defined]
     assert captured["request"].prompt == "motion prompt"  # type: ignore[attr-defined]
+
+
+def _i2v_with_one_positional(tmp_path: Path, positional: str) -> tuple[Any, list[object]]:
+    (tmp_path / "frame.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    sent: list[object] = []
+
+    async def _capture(request: object, **_kwargs: object) -> None:
+        sent.append(request)
+
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+    ):
+        result = CliRunner().invoke(video, ["i2v", "--initial-frame", "frame.png", positional])
+    return result, sent
+
+
+@pytest.mark.parametrize("image", ["hero.png", "anim.gif", "550e8400-e29b-41d4-a716-446655440000"])
+def test_i2v_refuses_an_image_where_the_prompt_should_be(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, image: str
+) -> None:
+    """A forgotten PROMPT used to bill a clip whose prompt was the file name."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "hero.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "anim.gif").write_bytes(b"GIF89a")
+    result, sent = _i2v_with_one_positional(tmp_path, image)
+    assert result.exit_code == 2, result.output
+    assert f"PROMPT is missing: {image}" in result.stderr
+    assert sent == []
+
+
+def test_i2v_refuses_a_second_image_where_the_prompt_should_be(tmp_path: Path) -> None:
+    """``i2v hero.png frame.png`` names two images and no PROMPT."""
+    for name in ("hero.png", "frame.png"):
+        (tmp_path / name).write_bytes(b"\x89PNG\r\n\x1a\n")
+    with patch("gflow_cli.cli_video._generate_and_report", side_effect=AssertionError("billed")):
+        result = CliRunner().invoke(
+            video, ["i2v", str(tmp_path / "hero.png"), str(tmp_path / "frame.png")]
+        )
+    assert result.exit_code == 2, result.output
+    assert "PROMPT is missing" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "slow pan",
+        "day/night. take v2",
+        "missing.png",
+        "folder.png",
+        "notes.txt",
+        "pan " * 2000 + ".png",
+    ],
+    ids=["words", "slash-and-dot", "no-such-file", "folder", "text-file", "very-long"],
+)
+def test_i2v_keeps_a_prompt_that_is_not_an_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prompt: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "folder.png").mkdir()
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+    result, sent = _i2v_with_one_positional(tmp_path, prompt)
+    assert result.exit_code == 0, result.output
+    assert sent[0].prompt == prompt  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("flag", [None, "absolute", "./frame.png"])
