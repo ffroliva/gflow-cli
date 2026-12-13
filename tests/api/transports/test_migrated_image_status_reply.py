@@ -464,3 +464,19 @@ async def test_an_unknown_reason_after_an_accepted_submit_keeps_the_image() -> N
     images = await MigratedComposer().submit_images_and_observe(page, _request())
 
     assert images[0].media_name == MEDIA
+
+
+async def test_a_refusal_read_before_the_accepted_reply_of_two_submits_keeps_the_image() -> None:
+    """Replies are read in no fixed order, so with two submits one refusal is not the verdict."""
+    page = _page(_refusal_reply("Z9cAtf", UNKNOWN), _z9_reply(PROJECT), _status("ifx_done"))
+    send = page._fire_submit
+
+    def send_two() -> None:
+        page._fire_request(_batch_url("Z9cAtf"))
+        send()
+
+    page._fire_submit = send_two
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA

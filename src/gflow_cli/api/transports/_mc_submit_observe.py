@@ -452,12 +452,14 @@ def _status_frame_images(
 
 
 def _status_records(
-    text: str, request: GenerateImageRequest, accepted: bool = False
+    text: str, request: GenerateImageRequest, undecided: bool = True
 ) -> list[_StatusRecord]:
     """Finished images in a ``Z9cAtf``/``iFxMud`` reply; raises a refusal it states.
 
-    A refusal stands even beside a status payload (the reply does not say whose it is until the
-    run is settled): the error then reads as possibly billed, so the user checks the project.
+    A recognised refusal stands even beside a status payload (the reply does not say whose it is
+    until the run is settled): the error then reads as possibly billed, so the user checks the
+    project. An unrecognised one ends the run only while ``undecided``: no payload in this reply,
+    one submit sent, none accepted.
 
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
@@ -484,14 +486,14 @@ def _status_records(
         if rpcid == IMAGE_STATUS_RPC or frames:
             mark_possibly_billed(refusal)
         raise refusal
-    if not frames and not accepted:
+    if not frames and undecided:
         _raise_unknown_submit_refusal(text)
     return records
 
 
 def _raise_unknown_submit_refusal(text: str) -> None:
-    """An unrecognised reason on the first submit reply ends the run (#2059). On a poll, or
-    after an accepted submit, it does not: a later poll can carry the image."""
+    """An unrecognised reason on the run's only submit ends the run (#2059). On a poll, after
+    an accepted submit or with several submits, it does not: a later poll can carry the image."""
     for err in rpc_errors(text):
         # Error details also carry free text; only a PUBLIC_ERROR code is Flow's reason.
         reason = next((r for r in err.reasons if _REASON_RE.fullmatch(r)), None)
@@ -559,12 +561,14 @@ class _StatusWire:
     submit_ids: set[str] = field(default_factory=set[str])
     projects: set[str] = field(default_factory=set[str])
     submit_reply_read: bool = False
+    submits: int = 0
     seen: dict[str, _StatusRecord] = field(default_factory=dict[str, _StatusRecord])
     images: dict[str, GeneratedImage] = field(default_factory=dict[str, GeneratedImage])
 
     def on_request(self, raw_request: Any) -> None:
         if not carries_rpc(raw_request, frozenset((IMAGE_STATUS_SUBMIT_RPC,))):
             return
+        self.submits += 1
         self.submit_seen.set()
         problem = _status_submit_problem(request_body(raw_request), self.attached)
         # No route guard reads this body: judged here so the run does not wait for one.
@@ -622,7 +626,12 @@ class _StatusWire:
             return
         try:
             text = await response.text()
-            records = _status_records(text, self.request, self.submit_reply_read)
+            # Replies are read in no fixed order, so with several submits an unknown refusal
+            # cannot be told apart from the accepted one's verdict.
+            # shortcut: a run of several submits, all refused, still waits out its budget;
+            # upgrade by matching replies to requests when two submits are measured.
+            undecided = not self.submit_reply_read and self.submits == 1
+            records = _status_records(text, self.request, undecided)
         except Exception as exc:  # noqa: BLE001 - delivered through the waiting future
             if result.done() or self.body_lost.done():
                 return  # the other wire settled the run while this body was read
