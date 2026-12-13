@@ -429,7 +429,7 @@ _ABOUT_SKIP_REASON = (
 #: A skip reason that says a fixture of the run is missing. Account capabilities, opt-ins
 #: and missing local catalog data are not fixtures, and stay skips.
 _MISSING_FIXTURE = re.compile(
-    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|EXTEND_SOURCE_FILE|CHARACTER|CHARACTER_ID"
+    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|EXTEND_SOURCE_FILE|CHARACTER|CHARACTER_ID|CHARACTER_PROJECT"
     r"|CAST|STORAGE_URI|MEDIA_ID|SYNC_PROJECT|RPC_IMAGE|SCENE_PROJECT_ID|SCENE_WORKFLOW_ID)\b"
     r"|(?i:profile(?: dir(?:ectory)?)? not found)"
 )

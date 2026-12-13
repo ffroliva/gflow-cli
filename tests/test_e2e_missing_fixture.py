@@ -47,6 +47,10 @@ def test_other_fixture_variable():
     pytest.skip("GFLOW_CLI_E2E_MEDIA_ID and GFLOW_CLI_E2E_PROJECT must be set")
 
 
+def test_fixture_variable_sharing_a_prefix():
+    pytest.skip("set GFLOW_CLI_E2E_CHARACTER_PROJECT to a project with saved characters")
+
+
 def test_account_capability():
     pytest.skip("Flow does not offer 1080p video export on this account's plan")
 
@@ -62,6 +66,7 @@ _FIXTURE_SKIPS = {
     "test_profile_directory",
     "test_profile_without_session",
     "test_other_fixture_variable",
+    "test_fixture_variable_sharing_a_prefix",
 }
 _OTHER_SKIPS = {"test_account_capability", "test_opt_in_that_names_a_fixture", "test_opt_in"}
 
