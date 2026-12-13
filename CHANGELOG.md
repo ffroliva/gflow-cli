@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`video edit` of an existing clip works again on flow.google.com.** The clip editor
+  shows its model as a fixed label when it offers no choice, and its price only while the
+  submit button is hovered; the command exited 23 before submitting. A model the label does
+  not name is refused with exit 11. The edited mp4 is saved as `<media_id>_edit-<tag>.mp4`:
+  Flow keeps the source's media id, and the source clip's file is not replaced
+  ([#1996](https://github.com/ffroliva/gflow-cli/issues/1996)).
 - **Video `--out-file` relocation preserves staged clips when a cross-filesystem copy fails and
   checks output confinement before creating parent directories** (#2036). Partial copies are
   staged beside the destination and published with an atomic replace only after the copy
