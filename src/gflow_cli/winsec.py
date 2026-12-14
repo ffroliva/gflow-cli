@@ -74,7 +74,8 @@ def create_owner_only_file(path: str) -> None:
     still carries its directory's inherited ACL (issue #1559). The ACL matches what
     :func:`harden_files_once` applies: protected, the user's SID with full control.
     Raises :class:`FileExistsError` when the name exists, a symlink included (never
-    followed), and :class:`OSError` on any other failure. Windows only.
+    followed), and :class:`OSError` on any other failure. Windows only. The new file
+    counts as hardened, so :func:`harden_files_once` runs no ``icacls`` for it.
     """
     if sys.platform != "win32":
         raise OSError("create_owner_only_file is Windows only")
@@ -83,6 +84,7 @@ def create_owner_only_file(path: str) -> None:
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError(f"current user SID unavailable: {type(exc).__name__}") from exc
     _win_owner_only.create(path, sid)
+    _remember_owner_only(path)
 
 
 def restrict_dir_to_current_user(path: Path) -> bool:
@@ -174,6 +176,20 @@ def _regular_file_identity(path: str) -> _FileIdentity | None:
     return (st.st_dev, st.st_ino, birth_ns)
 
 
+def _remember_owner_only(path: str) -> None:
+    """Record a file :func:`create_owner_only_file` just made as already hardened.
+
+    Its DACL is the one :func:`_apply_file_acl` would set, so a later
+    :func:`harden_files_once` skips ``icacls`` for it (issue #2011). The cache is keyed
+    by file identity, so a file replaced since this call is still hardened.
+    """
+    identity = _regular_file_identity(path)
+    if identity is None:
+        return
+    with _file_acl_lock:
+        _file_acl_cache[path] = (identity, True)
+
+
 def _apply_file_acl(path: str, sid: str) -> bool | None:
     try:
         # Fixed System32 binary, argv list, no shell.
@@ -231,7 +247,8 @@ def harden_files_once(paths: Iterable[str]) -> bool:
     Cached per ``(path, st_dev, st_ino, birth_ns)`` so unchanged files hit
     memory only while recreated sidecars or replaced files are hardened again;
     the current user SID is cached process-wide (``whoami /user`` runs at most
-    once per process).
+    once per process). Files made by :func:`create_owner_only_file` are already in
+    the cache, so a database open that creates its sidecars starts no ``icacls``.
     """
     if sys.platform != "win32":
         return False

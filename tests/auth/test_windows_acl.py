@@ -183,3 +183,54 @@ def test_create_owner_only_file_reports_a_missing_sid_as_oserror(
     monkeypatch.setattr(winsec, "_current_user_sid", no_sid)
     with pytest.raises(OSError, match="SID unavailable"):
         winsec.create_owner_only_file("gflow.db-wal")
+
+
+def _pretend_windows_creates(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]]) -> None:
+    """Windows with the native owner-only create stubbed to a plain exclusive create."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(winsec, "_current_user_sid", lambda: "S-1-5-21-1-2-3-1001")
+    monkeypatch.setattr(
+        winsec._win_owner_only,
+        "create",
+        lambda p, _sid: Path(p).open("xb").close(),
+    )
+    monkeypatch.setattr(subprocess, "run", _fake_run_factory(calls))
+
+
+def test_a_file_created_owner_only_needs_no_icacls(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The create already sets the owner-only DACL, so hardening it again is skipped (#2011)."""
+    calls: list[list[str]] = []
+    _pretend_windows_creates(monkeypatch, calls)
+    wal = str(tmp_path / "gflow.db-wal")
+    winsec.create_owner_only_file(wal)
+    assert winsec.harden_files_once((wal,)) is True
+    assert calls == []
+
+
+def test_a_created_file_replaced_later_is_still_hardened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[list[str]] = []
+    _pretend_windows_creates(monkeypatch, calls)
+    wal = tmp_path / "gflow.db-wal"
+    winsec.create_owner_only_file(str(wal))
+    replacement = tmp_path / "other"
+    replacement.write_bytes(b"")
+    replacement.replace(wal)  # another file now holds the name
+    assert winsec.harden_files_once((str(wal),)) is True
+    assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [str(wal)]
+
+
+def test_a_failed_create_is_not_recorded_as_hardened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[list[str]] = []
+    _pretend_windows_creates(monkeypatch, calls)
+    wal = tmp_path / "gflow.db-wal"
+    wal.write_bytes(b"frames")
+    with pytest.raises(FileExistsError):
+        winsec.create_owner_only_file(str(wal))
+    assert winsec.harden_files_once((str(wal),)) is True
+    assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [str(wal)]

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Opening the database on Windows no longer starts `icacls` for files gflow just created
+  ([#2011](https://github.com/ffroliva/gflow-cli/issues/2011)).** The database and its `-wal`
+  and `-shm` files are created with an owner-only ACL already, so passing them to `icacls`
+  again changed nothing. Each reopen in a long-running process (the MCP server, the worker)
+  recreates both sidecars and used to start two `icacls` processes for them; it now starts
+  none. A database or sidecar that gflow did not create, or that was replaced, is still
+  hardened with `icacls`.
+
 ## [0.118.0] — 2026-12-13
 
 ### Added

@@ -349,16 +349,16 @@ def test_a_recreated_db_is_restricted_again(
         return real(args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run)
+    user = _win_current_user()
     db = tmp_path / "gflow.db"
     for _ in range(2):
-        with DataStore.open(db):
-            pass
-        with DataStore.open(db):
-            pass
+        for _ in range(2):
+            with DataStore.open(db):
+                for name in ("gflow.db", "gflow.db-wal", "gflow.db-shm"):
+                    _assert_single_user_acl(db.with_name(name), user)
         db.unlink()
-    assert hardened.count(os.path.normcase(str(db))) == 2
-    assert hardened.count(os.path.normcase(f"{db}-wal")) == 4
-    assert hardened.count(os.path.normcase(f"{db}-shm")) == 4
+    # Every file was created owner-only, so no icacls pass was needed (#2011).
+    assert hardened == []
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
@@ -691,6 +691,43 @@ def test_win32_open_creates_owner_only_then_restricts_around_connect(
     ]
 
 
+def test_win32_reopens_start_no_icacls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each open recreates the sidecars owner-only, so none needs an icacls pass (#2011)."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(winsec, "_current_user_sid", lambda: "S-1-5-21-1-2-3-1001")
+    created: list[str] = []
+    births: dict[str, int] = {}
+
+    def create(path: str, _sid: str) -> None:
+        Path(path).open("xb").close()
+        created.append(os.path.basename(path))
+        births[path] = len(created)
+
+    def identity(path: str) -> tuple[int, int, int] | None:
+        # Windows adds the creation time, which writes leave alone. POSIX has only ctime,
+        # which every SQLite write moves, so count creates instead.
+        if not os.path.isfile(path):
+            return None
+        st = os.lstat(path)
+        return (st.st_dev, st.st_ino, births.get(path, 0))
+
+    monkeypatch.setattr(winsec._win_owner_only, "create", create)
+    monkeypatch.setattr(winsec, "_regular_file_identity", identity)
+    started: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        started.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    db = tmp_path / "gflow.db"
+    for _ in range(3):
+        with DataStore.open(db):
+            pass
+    assert started == []
+    assert created == ["gflow.db", *["gflow.db-wal", "gflow.db-shm"] * 3]
+
+
 def test_win32_db_create_falls_back_to_a_plain_create(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -732,7 +769,7 @@ def test_failed_open_never_deletes_a_sidecar(tmp_path: Path) -> None:
 def test_open_skips_same_identity_and_rehardens_externally_replaced_db(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Repeated open hits ACL cache; an externally replaced DB gets a fresh ACL."""
+    """Files the open created need no icacls; an externally replaced DB gets a fresh ACL."""
     db = tmp_path / "gflow.db"
     real_run = subprocess.run
     hardened: list[str] = []
@@ -745,10 +782,9 @@ def test_open_skips_same_identity_and_rehardens_externally_replaced_db(
     monkeypatch.setattr(subprocess, "run", tracking_run)
 
     with DataStore.open(db):
-        count_after_first = len(hardened)
-        assert count_after_first == 3
+        assert hardened == []  # the db and both sidecars were created owner-only (#2011)
         with DataStore.open(db):
-            assert len(hardened) == count_after_first
+            assert hardened == []
 
     hardened.clear()
     db.unlink()
@@ -762,7 +798,7 @@ def test_open_skips_same_identity_and_rehardens_externally_replaced_db(
 def test_open_runs_whoami_at_most_once_across_reopens(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reopening a closed store re-hardens recreated sidecars but spawns whoami.exe once."""
+    """Reopening a closed store recreates owner-only sidecars with no icacls (#2011)."""
     db = tmp_path / "gflow.db"
     real_run = subprocess.run
     whoami_calls = 0
@@ -784,7 +820,7 @@ def test_open_runs_whoami_at_most_once_across_reopens(
             pass
 
     assert whoami_calls == 1
-    assert icacls_calls > 3
+    assert icacls_calls == 0
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
