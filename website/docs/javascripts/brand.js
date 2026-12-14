@@ -25,6 +25,8 @@ let mermaidLibrary;
 Object.defineProperty(window, "mermaid", { configurable: true, get: () => mermaidLibrary, set: (library) => {
   const initialize = library.initialize.bind(library);
   library.initialize = (config) => initialize({ ...config, themeCSS: `${config.themeCSS || ""}${DIAGRAM_LOOK}`,
+    // narrow layout: a flowchart is shrunk to fit its column, so width costs text size
+    flowchart: { ...config.flowchart, wrappingWidth: 110, nodeSpacing: 12, padding: 6 },
     sequence: { ...config.sequence, useMaxWidth: false, wrap: true, width: 190, actorMargin: 60,
       actorFontSize: "13px", messageFontSize: "13px", noteFontSize: "13px" } });
   mermaidLibrary = library;
