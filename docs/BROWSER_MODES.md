@@ -159,7 +159,10 @@ hidden until it exits; this hands keyboard focus back to the app you were using.
 Chrome is a different process and is not touched. The window can still flash for a fraction
 of a second at launch, and keystrokes typed in that instant can reach it. The page keeps
 rendering while hidden, so Flow sees the same headed browser. A position on a display, such
-as `0,0`, shows the window. Measured on macOS 26.6 with Chrome 159, one display.
+as `0,0`, shows the window. Hiding is best effort: if gflow cannot find the Chrome process or
+cannot start `osascript`, it logs `browser.macos_hide_skipped` and the window stays visible for
+that run, and a helper that fails after starting leaves it visible with no warning. Measured on
+macOS 26.6 with Chrome 159, one display.
 
 ## Limits per command or job
 
@@ -182,8 +185,8 @@ below (the in-flight count, the start history, the armed page) carries from one 
   deprecated `GFLOW_CLI_HEADLESS=false` is `auto` (the old `.env.template` value), not
   `headed`; `gflow doctor` flags it. On macOS also set
   [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](CONFIGURATION.md#gflow_cli_browser_window_position) to
-  a position on a display, such as `0,0`: at the default off-screen position gflow keeps the
-  headed window hidden (see [Platforms](#platforms)).
+  a position on a display, such as `0,0`: at the default off-screen position gflow tries to
+  hide the headed window (see [Platforms](#platforms)).
 - **Kill switch:** `GFLOW_CLI_TRANSPORT=ui_automation` (in the environment or `.env`) sends
   every request through Flow's UI, headed, as before v0.108.0.
 - An explicit `--browser-visibility headless` (or `GFLOW_CLI_BROWSER_VISIBILITY` / the deprecated
