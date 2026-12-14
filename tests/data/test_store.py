@@ -696,23 +696,22 @@ def test_win32_reopens_start_no_icacls(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(winsec, "_current_user_sid", lambda: "S-1-5-21-1-2-3-1001")
     created: list[str] = []
-    births: dict[str, int] = {}
+    births: dict[tuple[int, int], int] = {}
 
-    def create(path: str, _sid: str) -> None:
-        Path(path).open("xb").close()
+    def create(path: str, _sid: str) -> os.stat_result:
+        with Path(path).open("xb") as file:
+            st = os.fstat(file.fileno())
         created.append(os.path.basename(path))
-        births[path] = len(created)
+        births[st.st_dev, st.st_ino] = len(created)
+        return st
 
-    def identity(path: str) -> tuple[int, int, int] | None:
+    def identity(st: os.stat_result) -> tuple[int, int, int]:
         # Windows adds the creation time, which writes leave alone. POSIX has only ctime,
         # which every SQLite write moves, so count creates instead.
-        if not os.path.isfile(path):
-            return None
-        st = os.lstat(path)
-        return (st.st_dev, st.st_ino, births.get(path, 0))
+        return (st.st_dev, st.st_ino, births.get((st.st_dev, st.st_ino), 0))
 
     monkeypatch.setattr(winsec._win_owner_only, "create", create)
-    monkeypatch.setattr(winsec, "_regular_file_identity", identity)
+    monkeypatch.setattr(winsec, "_file_identity", identity)
     started: list[list[str]] = []
 
     def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[bytes]:

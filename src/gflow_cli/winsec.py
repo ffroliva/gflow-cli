@@ -74,8 +74,9 @@ def create_owner_only_file(path: str) -> None:
     still carries its directory's inherited ACL (issue #1559). The ACL matches what
     :func:`harden_files_once` applies: protected, the user's SID with full control.
     Raises :class:`FileExistsError` when the name exists, a symlink included (never
-    followed), and :class:`OSError` on any other failure. Windows only. The new file
-    counts as hardened, so :func:`harden_files_once` runs no ``icacls`` for it.
+    followed), and :class:`OSError` on any other creation failure. Windows only.
+    When the creation handle supplies a file identity, the new file is cached as
+    hardened and :func:`harden_files_once` can skip ``icacls`` for it.
     """
     if sys.platform != "win32":
         raise OSError("create_owner_only_file is Windows only")
@@ -83,8 +84,11 @@ def create_owner_only_file(path: str) -> None:
         sid = _current_user_sid()
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError(f"current user SID unavailable: {type(exc).__name__}") from exc
-    _win_owner_only.create(path, sid)
-    _remember_owner_only(path)
+    created = _win_owner_only.create(path, sid)
+    if created is not None and created.st_ino and stat.S_ISREG(created.st_mode):
+        # Cache only an identity read from the handle that received the owner-only DACL.
+        with _file_acl_lock:
+            _file_acl_cache[path] = (_file_identity(created), True)
 
 
 def restrict_dir_to_current_user(path: Path) -> bool:
@@ -171,23 +175,13 @@ def _regular_file_identity(path: str) -> _FileIdentity | None:
         return None
     if not stat.S_ISREG(st.st_mode):
         return None
+    return _file_identity(st)
+
+
+def _file_identity(st: os.stat_result) -> _FileIdentity:
     # On Windows st_birthtime_ns (3.12+) or st_ctime_ns (3.11) is file creation time.
     birth_ns = int(getattr(st, "st_birthtime_ns", st.st_ctime_ns))
     return (st.st_dev, st.st_ino, birth_ns)
-
-
-def _remember_owner_only(path: str) -> None:
-    """Record a file :func:`create_owner_only_file` just made as already hardened.
-
-    Its DACL is the one :func:`_apply_file_acl` would set, so a later
-    :func:`harden_files_once` skips ``icacls`` for it (issue #2011). The cache is keyed
-    by file identity, so a file replaced since this call is still hardened.
-    """
-    identity = _regular_file_identity(path)
-    if identity is None:
-        return
-    with _file_acl_lock:
-        _file_acl_cache[path] = (identity, True)
 
 
 def _apply_file_acl(path: str, sid: str) -> bool | None:

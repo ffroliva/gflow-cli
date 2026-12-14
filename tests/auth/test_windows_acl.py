@@ -9,6 +9,7 @@ Non-Windows platforms are a documented no-op (mode bits already cover them).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -187,13 +188,14 @@ def test_create_owner_only_file_reports_a_missing_sid_as_oserror(
 
 def _pretend_windows_creates(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]]) -> None:
     """Windows with the native owner-only create stubbed to a plain exclusive create."""
+
+    def create(path: str, _sid: str) -> os.stat_result:
+        with Path(path).open("xb") as file:
+            return os.fstat(file.fileno())
+
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(winsec, "_current_user_sid", lambda: "S-1-5-21-1-2-3-1001")
-    monkeypatch.setattr(
-        winsec._win_owner_only,
-        "create",
-        lambda p, _sid: Path(p).open("xb").close(),
-    )
+    monkeypatch.setattr(winsec._win_owner_only, "create", create)
     monkeypatch.setattr(subprocess, "run", _fake_run_factory(calls))
 
 
@@ -221,6 +223,23 @@ def test_a_created_file_replaced_later_is_still_hardened(
     replacement.replace(wal)  # another file now holds the name
     assert winsec.harden_files_once((str(wal),)) is True
     assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [str(wal)]
+
+
+def test_creation_without_a_file_identity_leaves_hardening_enabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[list[str]] = []
+    _pretend_windows_creates(monkeypatch, calls)
+
+    def create_without_identity(path: str, _sid: str) -> None:
+        with Path(path).open("xb"):
+            pass
+
+    monkeypatch.setattr(winsec._win_owner_only, "create", create_without_identity)
+    wal = str(tmp_path / "gflow.db-wal")
+    winsec.create_owner_only_file(wal)
+    assert winsec.harden_files_once((wal,)) is True
+    assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [wal]
 
 
 def test_a_failed_create_is_not_recorded_as_hardened(
