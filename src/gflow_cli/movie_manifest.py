@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from gflow_cli.api.video import VideoModel, validate_duration_for_model
+from gflow_cli.api.video import VideoModel, is_media_uuid, validate_duration_for_model
 from gflow_cli.composition import (
     FRAMING,
     Character,
@@ -167,6 +167,13 @@ class MovieManifest:
     output_dir: str | None = None
     schema_version: int = 1
     instructions: tuple[ManifestCard, ...] = ()
+
+    def card_refs(self) -> tuple[str, ...]:
+        """Every media id in instruction-card ``ref``, the only field that takes one."""
+        cards = self.instructions + tuple(
+            card for s in self.scenes if s.instructions for card in s.instructions.card
+        )
+        return tuple(ref for card in cards for ref in card.ref if is_media_uuid(ref))
 
     @classmethod
     def from_toml_path(cls, path: Path) -> MovieManifest:

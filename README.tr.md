@@ -1,5 +1,9 @@
 <!-- mcp-name: io.github.ffroliva/gflow-cli -->
 
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli): Google Flow (Veo 3.1, Omni, Nano Banana) için MCP sunucusu ve CLI
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Türkçe** | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md)
@@ -31,7 +35,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.117.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -64,7 +68,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.117.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -88,7 +92,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.117.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -120,7 +124,7 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 | | |
 |---|---|
 | **Nedir?** | Google Flow için hem CLI (`gflow`) hem de MCP sunucusu (`gflow mcp run`, `gflow serve`) olan tek bir Python paketi |
-| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **38 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
+| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **39 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
 | **Terminal yüzeyi** | Çoğu `--json` çıktılı, tipli çıkış kodlarına sahip 70+ komut; `gflow --help --json` ajanlar için tüm ağacı yazdırır |
 | **Video modelleri** | Veo 3.1 Lite, Fast ve Quality; Omni Flash ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
 | **Görsel modelleri** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -264,7 +268,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Yüzeyler | CLI ve MCP sunucusu (38 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
+| Yüzeyler | CLI ve MCP sunucusu (39 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
 | Kurulum | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, ikili dosyalar | klon, `pip install -e`, paketlenmemiş Chrome uzantısı, köprü süreci | npm | git clone, paketlenmemiş uzantıyı yükleme |
 | Resmî MCP Kayıt Defteri | Evet | — | — | — | MCP yok | MCP yok |
 | HTTP üzerinden MCP | Evet (`gflow serve`) | — | — | SSE (kendi `docs/MCP_GUIDE.md` belgesine göre) | MCP yok | MCP yok |
@@ -302,7 +306,7 @@ Hayır. npm ve JSR'deki Node.js paketleri dahil başka projeler de bu adı kulla
 
 ### Gemini veya Vertex AI API anahtarına ihtiyacım var mı?
 
-Hayır. gflow-cli kullandıkça öde API'sini değil, Google hesabınızın Flow erişimini ve Flow kredilerini kullanır.
+Hayır. gflow-cli varsayılan olarak kullandıkça öde API'sini değil, Google hesabınızın Flow erişimini ve Flow kredilerini kullanır. İsteğe bağlı olarak [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) kendi Gemini API anahtarınızı kullanır; ücreti Google faturalandırır.
 
 ### Ücretli mi?
 

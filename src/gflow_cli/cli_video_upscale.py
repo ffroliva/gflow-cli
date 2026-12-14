@@ -23,6 +23,7 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import get_settings
+from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.storage import AnyPath
 
 console = Console()
@@ -116,6 +117,7 @@ async def _run_video_upscale(
     out_dir: Path | None,
     as_json: bool = False,
 ) -> None:
+    refuse_provider_media([media_id], route="video.upscale")
     from datetime import date
 
     settings = get_settings()

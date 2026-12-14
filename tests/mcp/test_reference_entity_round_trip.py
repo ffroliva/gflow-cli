@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
 from gflow_cli.worker import codec
 
@@ -92,7 +93,7 @@ async def test_video_omits_the_keys_when_unused(captured: dict[str, Any]) -> Non
 
 
 async def test_image_reference_entities_reach_the_worker_codec(captured: dict[str, Any]) -> None:
-    await mcp_tools.gflow_generate_image(
+    await image_tools.gflow_generate_image(
         prompt="a cliff at dawn",
         reference_entities=[_ENTITY_A],
         reference_entity_names=["Aldous"],
@@ -107,7 +108,7 @@ async def test_image_reference_entities_reach_the_worker_codec(captured: dict[st
 
 
 async def test_image_omits_the_keys_when_unused(captured: dict[str, Any]) -> None:
-    await mcp_tools.gflow_generate_image(prompt="a cliff at dawn", wait=False)
+    await image_tools.gflow_generate_image(prompt="a cliff at dawn", wait=False)
     payload = captured["payload"]
     assert "reference_entities" not in payload
     assert "reference_entity_names" not in payload
@@ -124,7 +125,9 @@ async def test_ids_alone_round_trip_without_paired_names(
         )
         req: Any = codec.build_video_request(captured["payload"])
     else:
-        await mcp_tools.gflow_generate_image(prompt="p", reference_entities=[_ENTITY_A], wait=False)
+        await image_tools.gflow_generate_image(
+            prompt="p", reference_entities=[_ENTITY_A], wait=False
+        )
         req = codec.build_image_request(captured["payload"])
     assert req.reference_entities == (_ENTITY_A,)
     assert req.reference_entity_names == ()

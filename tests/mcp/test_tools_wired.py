@@ -105,7 +105,7 @@ class TestGenerateImageWired:
     async def test_storyboard_panels_reach_the_worker(
         self, panels: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
         from gflow_cli.tools.expander import ExpansionResult
 
         monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path / "out"))
@@ -132,7 +132,7 @@ class TestGenerateImageWired:
     async def test_invalid_storyboard_panels_are_refused_before_queueing(
         self, panels: object
     ) -> None:
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         with (
             patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
@@ -151,7 +151,7 @@ class TestGenerateImageWired:
     @pytest.mark.asyncio
     async def test_image_t2i_returns_completed(self, temp_db: DataStore, tmp_path: Path) -> None:
         """gflow_generate_image should return status='completed' with the wired path."""
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         with (
             patch(
@@ -195,7 +195,7 @@ class TestGenerateImageWired:
         self, temp_db: DataStore, tmp_path: Path
     ) -> None:
         """#1013: the result carries the catalogued seed Flow chose, never a requested one."""
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         with (
             patch(
@@ -237,7 +237,7 @@ class TestGenerateImageWired:
         self, temp_db: DataStore, tmp_path: Path
     ) -> None:
         """The result always carries the original request params."""
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         with (
             patch(
@@ -284,7 +284,8 @@ class TestGenerateImageWired:
         self, temp_db: DataStore, tmp_path: Path
     ) -> None:
         """#1469: wait=True and task_payload return every image file generated for count > 1."""
-        from gflow_cli.mcp.tools import gflow_generate_image, task_payload
+        from gflow_cli.mcp.image_tools import gflow_generate_image
+        from gflow_cli.mcp.tools import task_payload
 
         fake_client = _FakeFlowApiClient()
         fake_client.generate_images_batch = AsyncMock(
@@ -392,7 +393,7 @@ class TestGenerateImageWired:
         self, temp_db: DataStore, tmp_path: Path
     ) -> None:
         """#1469: when Flow returns fewer than count images, files lists the actual outputs."""
-        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
 
         fake_client = _FakeFlowApiClient()
         fake_client.generate_images_batch = AsyncMock(
@@ -506,7 +507,8 @@ class TestGenerateImageWired:
             OperationRecord,
         )
         from gflow_cli.data.repository import DataRepository
-        from gflow_cli.mcp.tools import gflow_generate_image, task_payload
+        from gflow_cli.mcp.image_tools import gflow_generate_image
+        from gflow_cli.mcp.tools import task_payload
         from gflow_cli.worker.queue import QueueRepository
 
         fake_client = _FakeFlowApiClient()
@@ -618,7 +620,8 @@ class TestGenerateImageWired:
     @pytest.mark.asyncio
     async def test_image_explicit_output_file(self, temp_db: DataStore, tmp_path: Path) -> None:
         """When output is specified, the generated asset lands at the custom path."""
-        from gflow_cli.mcp.tools import _TokenBucket, gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
+        from gflow_cli.mcp.tools import _TokenBucket
 
         custom_output = tmp_path / "out" / "custom_sub" / "hero.png"
         with (
@@ -667,7 +670,8 @@ class TestGenerateImageWired:
     @pytest.mark.asyncio
     async def test_image_rate_limited_bypasses_worker(self, temp_db: DataStore) -> None:
         """Rate-limited calls must not invoke the worker at all."""
-        from gflow_cli.mcp.tools import _TokenBucket, gflow_generate_image
+        from gflow_cli.mcp.image_tools import gflow_generate_image
+        from gflow_cli.mcp.tools import _TokenBucket
 
         exhausted_bucket = _TokenBucket(capacity=0, refill_rate=0.0)
         with (
@@ -1171,6 +1175,7 @@ class TestProjectParam:
 
     @pytest.mark.asyncio
     async def test_image_project_threads_to_payload(self) -> None:
+        from gflow_cli.mcp import image_tools
         from gflow_cli.mcp import tools as tools_mod
 
         captured: dict[str, Any] = {}
@@ -1189,7 +1194,7 @@ class TestProjectParam:
             patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
             patch.object(tools_mod, "_run_generation_task", _fake_run),
         ):
-            result = await tools_mod.gflow_generate_image(prompt="a cat", project="PROJ123")
+            result = await image_tools.gflow_generate_image(prompt="a cat", project="PROJ123")
 
         assert captured["payload"]["project_id"] == "PROJ123"
         assert result["params"]["project"] == "PROJ123"
@@ -1221,6 +1226,7 @@ class TestProjectParam:
 
     @pytest.mark.asyncio
     async def test_image_omitted_project_has_no_project_id(self) -> None:
+        from gflow_cli.mcp import image_tools
         from gflow_cli.mcp import tools as tools_mod
 
         captured: dict[str, Any] = {}
@@ -1239,15 +1245,15 @@ class TestProjectParam:
             patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
             patch.object(tools_mod, "_run_generation_task", _fake_run),
         ):
-            await tools_mod.gflow_generate_image(prompt="a cat")
+            await image_tools.gflow_generate_image(prompt="a cat")
 
         assert "project_id" not in captured["payload"]
 
     @pytest.mark.asyncio
     async def test_image_bad_project_rejected_before_worker(self) -> None:
-        from gflow_cli.mcp import tools as tools_mod
+        from gflow_cli.mcp import image_tools
 
-        result = await tools_mod.gflow_generate_image(prompt="a cat", project="bad/id")
+        result = await image_tools.gflow_generate_image(prompt="a cat", project="bad/id")
         assert result["status"] == "error"
         assert result["error"]["title"] == "Invalid Project Id"
 

@@ -73,6 +73,53 @@ def _sent_text(transport: _RecordingTransport) -> str:
 
 
 class TestExpanderSuccess:
+    def test_request_identifies_selected_llm_host(self) -> None:
+        from unittest.mock import patch
+
+        from gflow_cli.tools import expander as expander_module
+
+        cases = [
+            (
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+                {"User-Agent", "x-goog-api-client"},
+            ),
+            ("https://openrouter.ai/api/v1", {"User-Agent", "HTTP-Referer", "X-Title"}),
+            ("https://openrouter.ai.example.com/v1", {"User-Agent"}),
+            ("https://evil-openrouter.ai/v1", {"User-Agent"}),
+            ("https://other.example/v1", {"User-Agent"}),
+        ]
+        for base_url, expected_headers in cases:
+            captured: dict[str, object] = {}
+
+            class Response:
+                def __enter__(self) -> Response:
+                    return self
+
+                def __exit__(self, *_: object) -> None:
+                    return None
+
+                def read(self) -> bytes:
+                    return b'{"choices":[{"message":{"content":"ok"}}]}'
+
+            def open_request(
+                request: object, timeout: float, *, seen: dict[str, object] = captured
+            ) -> Response:
+                seen["headers"] = request.header_items()  # type: ignore[attr-defined]
+                return Response()
+
+            with patch.object(expander_module, "_build_opener") as opener:
+                opener.return_value.open.side_effect = open_request
+                PromptExpander("key", base_url=base_url).expand("prompt")
+
+            headers = {
+                key.lower(): value
+                for key, value in captured["headers"]  # type: ignore[union-attr]
+            }
+            expected = {name.lower() for name in expected_headers}
+            identifying = {"user-agent", "x-goog-api-client", "http-referer", "x-title"}
+            assert set(headers) & identifying == expected
+            assert headers["user-agent"].startswith("gflow-cli/")
+
     def test_expander_success(self) -> None:
         transport = _RecordingTransport(returns=_choices('  "A fluffy cat drifting in space."  '))
         expander = PromptExpander("key", transport=transport)

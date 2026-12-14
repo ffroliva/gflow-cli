@@ -18,6 +18,7 @@ ffmpeg hard-concat *preview* (no transitions, not a deliverable). A dry-run
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -57,6 +58,7 @@ from gflow_cli.services.movie_run import (
     run_lock,
     run_movie,
 )
+from gflow_cli.services.provider_media import refuse_provider_media
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -255,6 +257,12 @@ def run(
         manifest.check_new_character_names(state.characters)
     except NameRuleError as exc:  # #1808: a character name gflow would create
         raise click.BadParameter(str(exc)) from None
+
+    if refs := manifest.card_refs():
+        run_with_handlers(
+            lambda: asyncio.to_thread(refuse_provider_media, refs, route="movie.run"),
+            cli_command="movie run",
+        )
 
     _print_header(manifest, out_dir=out_dir, dry_run=dry_run)
 

@@ -34,7 +34,7 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 
 from .test_image_uuid_ref_e2e import _run_gflow
 
@@ -113,7 +113,7 @@ def _mcp(world: dict[str, Any], e2e_profile_dir: Path, monkeypatch: pytest.Monke
     monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(world["dir"].parent))
     reset_settings()
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt=_PROMPT,
             model="nano2",
             profile=world["env"]["GFLOW_CLI_PROFILE"],

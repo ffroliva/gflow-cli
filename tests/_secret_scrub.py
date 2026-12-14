@@ -38,6 +38,7 @@ _EXPLICIT_SECRETS: frozenset[str] = frozenset(
         "GFLOW_CI_SESSION_TOKEN",
         "GFLOW_CLI_DAEMON_TOKEN",
         "GFLOW_CLI_GEMINI_API_KEY",
+        "GFLOW_CLI_GEMINI_MEDIA_API_KEY",
         "GFLOW_CLI_GEMINI_TTS_API_KEY",
         "GFLOW_CLI_LLM_API_KEY",
         "GFLOW_DAEMON_TOKEN",

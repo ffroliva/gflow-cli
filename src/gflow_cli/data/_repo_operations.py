@@ -28,6 +28,7 @@ from gflow_cli.data.models import (
     OperationStatus,
 )
 from gflow_cli.errors import DataIntegrityError
+from gflow_cli.services.image_ports import GEMINI_PROFILE
 
 
 class OperationsRepo(RepositoryBase):
@@ -109,11 +110,16 @@ class OperationsRepo(RepositoryBase):
         the ``operations(id)`` foreign key with ``PRAGMA foreign_keys = ON``.
         """
         cutoff = datetime.now(UTC) - older_than
+        # A partial Gemini API run keeps its row: it is what links the billed images to
+        # their prompt.
         rows = self._store.conn.execute(
             "SELECT id, started_at FROM operations"
             " WHERE status = 'failed'"
-            " AND (:profile IS NULL OR profile_name = :profile)",
-            {"profile": profile},
+            " AND (:profile IS NULL OR profile_name = :profile)"
+            " AND NOT (profile_name = :gemini AND EXISTS ("
+            "SELECT 1 FROM operation_assets oa"
+            " WHERE oa.operation_id = operations.id AND oa.role = 'output'))",
+            {"profile": profile, "gemini": GEMINI_PROFILE},
         ).fetchall()
         stale_ids = [
             str(r["id"])

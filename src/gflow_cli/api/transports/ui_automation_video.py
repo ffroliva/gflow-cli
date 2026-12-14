@@ -309,7 +309,11 @@ class VideoGenerationMixin(FrameAttachMixin):
                     page,
                     request,
                     project_id=project_id,
-                    save=partial(self._save_clip, out_dir=out_dir),
+                    save=partial(
+                        self._save_clip,
+                        out_dir=out_dir,
+                        source_media_id=request.source_media_id,
+                    ),
                     poll_timeout_s=poll_timeout_s,
                     download=download,
                     on_started=on_started,

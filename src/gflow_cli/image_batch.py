@@ -10,6 +10,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
+from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -53,11 +55,13 @@ from gflow_cli.errors import (
     DataStoreError,
     GFlowError,
     MediaAttributionError,
+    ModelQuotaReachedError,
     RpcResponseUnavailableError,
     active_exit_code,
     exit_code_for,
     legacy_exit_code_for,
 )
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import cloud_info_from_path
 
 if TYPE_CHECKING:
@@ -555,6 +559,14 @@ def planned_row_route(item: BatchPromptItem, transport: str | None) -> Route:
     return image_route(_to_request(item), transport=transport)
 
 
+def _row_error(exc: GFlowError) -> str:
+    """A failed row keeps one string, so a quota reset estimate goes in it (#2000)."""
+    error = f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, ModelQuotaReachedError) and exc.resets_at:
+        error += f" (estimated reset: {exc.resets_at})"
+    return error
+
+
 async def run_one_image_prompt(
     *,
     client: Any,
@@ -633,7 +645,7 @@ async def run_one_image_prompt(
             index=idx,
             prompt=item,
             status="fail",
-            error=f"{type(exc).__name__}: {exc}",
+            error=_row_error(exc),
             exit_code=legacy_exit_code_for(exc),
         )
 
@@ -1503,6 +1515,10 @@ async def run_manifest_image_batch(
 
         # Build per-prompt requests.
         requests = [_to_request(item) for item in prompts]
+        # This path drives the transport itself, past the client's own warning.
+        resolution = resolve_local_catalog(profile_dir)
+        for model in dict.fromkeys(request.model for request in requests):
+            warn_if_retiring(model, today=date.today(), resolution=resolution)
 
         # Single delegation — transport handles editor/listener/jitter logic.
         batch_start = time.monotonic()

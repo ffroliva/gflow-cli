@@ -25,6 +25,7 @@ nothing here.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -139,3 +140,24 @@ def test_command_without_profile_exits_2_and_lists_bracketed_candidates() -> Non
     assert "alpha[chain]" in out
     assert "beta" in out
     assert "gflow auth use" in out
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["gemini.api", "Gemini.API", "gemini.api.", "gemini.api ", "x/../profile_gemini.api"],
+)
+def test_gemini_api_profile_name_is_not_creatable(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _fake_login(profile: str, browser: str = "auto", headless: bool = False) -> Path:
+        pdir = tmp_path / f"profile_{profile}"
+        pdir.mkdir()
+        return pdir
+
+    monkeypatch.setattr("gflow_cli.auth.login", _fake_login)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+
+    result = CliRunner().invoke(main, ["auth", "login", "--profile", name])
+
+    assert result.exit_code == 11, result.output
+    assert not list(tmp_path.glob("profile_*"))

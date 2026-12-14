@@ -4,8 +4,8 @@ gflow has one error system: RFC 9457 problem details. The OpenAI-compatible faca
 invent a second one; it translates at the edge into the body OpenAI clients parse,
 ``{"error": {"message", "type", "param", "code"}}``, in OpenAI's vocabulary. gflow's own
 facts (``gflow_type``, ``exit_code``, ``charged``, ``retryable``, ``next_action``,
-``operation_id``, ``retry_after``, ``task_id``) ride along as extra keys inside ``error``,
-which OpenAI clients ignore.
+``operation_id``, ``retry_after``, ``resets_at``, ``task_id``) ride along as extra keys inside
+``error``, which OpenAI clients ignore.
 
 Every error response says ``x-should-retry: false`` except the local token-bucket refusal:
 the official SDKs retry 5xx and 429 by default, and a retry of a generation that may have
@@ -23,7 +23,15 @@ from starlette.responses import JSONResponse
 #: Seconds an OpenAI client should wait after a 429: one refill of the token bucket.
 RETRY_AFTER_SECONDS = 20
 
-_FACTS = ("exit_code", "charged", "retryable", "next_action", "operation_id", "retry_after")
+_FACTS = (
+    "exit_code",
+    "charged",
+    "retryable",
+    "next_action",
+    "operation_id",
+    "retry_after",
+    "resets_at",
+)
 _ERRORS = "https://gflow-cli.dev/errors/"
 _RENEW_HINT = " Run 'gflow auth renew' on the machine running gflow serve."
 _MISCONFIGURED_PREFIX = "The gflow serve daemon is misconfigured: "
@@ -53,9 +61,11 @@ _TIMEOUT = OpenAIError(504, "server_error", "generation_timeout")
 BY_GFLOW_TYPE: dict[str, OpenAIError] = {
     _ERRORS + "content-policy": _CONTENT_POLICY,
     _ERRORS + "bad-parameter": _INVALID_VALUE,
+    _ERRORS + "model-access-denied": _INVALID_VALUE,
     _ERRORS + "reference-not-found": _INVALID_VALUE,
     _ERRORS + "rate-limit": _RATE_LIMITED,
     _ERRORS + "insufficient-credits": OpenAIError(429, "rate_limit_error", "insufficient_quota"),
+    _ERRORS + "model-quota-reached": OpenAIError(429, "rate_limit_error", "insufficient_quota"),
     _ERRORS + "auth-expired": _UPSTREAM_AUTH,
     _ERRORS + "auth-missing": _UPSTREAM_AUTH,
     _ERRORS + "aisandbox-auth": _UPSTREAM_AUTH,

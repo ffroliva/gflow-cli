@@ -44,6 +44,7 @@ from gflow_cli.cli_feedback import feedback as _feedback_command
 from gflow_cli.cli_gen import image_gen as _image_gen_command
 from gflow_cli.cli_gen import video_gen as _video_gen_command
 from gflow_cli.cli_image import image as _image_group
+from gflow_cli.cli_image_pptx import pptx as _image_pptx_command
 from gflow_cli.cli_instructions import instructions as _instructions_group
 from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
@@ -301,6 +302,21 @@ def _maybe_rename_first_profile(
     return profiles
 
 
+def _login_profile_name(profile: str | None) -> str:
+    """The profile `auth login` writes to; exits on the name Gemini history is kept under."""
+    from gflow_cli.errors import ConfigurationError, exit_code_for
+    from gflow_cli.services.image_ports import is_reserved_profile_dir
+
+    name = profile or _resolve_or_prompt(default_for_first_run="default")
+    if is_reserved_profile_dir(get_settings().profile_subdir(name)):
+        error = ConfigurationError(
+            detail=f"'{name}' is reserved for Gemini API history. Choose another profile name."
+        )
+        console.print(f"[red]{escape(str(error))}[/red]")
+        sys.exit(exit_code_for(error))
+    return name
+
+
 @spends_credits(False)
 @auth.command("login")
 @click.option(
@@ -325,7 +341,7 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
 
-    name = profile or _resolve_or_prompt(default_for_first_run="default")
+    name = _login_profile_name(profile)
     # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
 
@@ -824,6 +840,7 @@ main.add_command(_movie_group)
 main.add_command(_project_group)
 main.add_command(_video_group)
 main.add_command(_image_group)
+_image_group.add_command(_image_pptx_command)
 main.add_command(_media_group)
 for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen` is an alias
     _video_group.add_command(_video_gen_command, name=_name)

@@ -61,6 +61,7 @@ from gflow_cli.services.catalog_sync import (
     parse_project_contents,
     run_sync,
 )
+from gflow_cli.services.image_usage import collect_image_usage
 from gflow_cli.services.media_recovery import (
     _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
 )
@@ -820,6 +821,40 @@ def stats_cmd(weeks: int, as_json: bool, output_format: str = "table") -> None:
 
 
 # ---------------------------------------------------------------------------
+# `gflow data usage`
+# ---------------------------------------------------------------------------
+
+
+def _emit_image_usage(windows: list[dict[str, Any]]) -> None:
+    if not windows:
+        click.echo("No images generated in a current 24-hour window.")
+        return
+    table = Table("Profile", "Model pool", "Images", "First use (local)", "Resets (local, est.)")
+    for w in windows:
+        local = [
+            datetime.fromisoformat(w[key]).astimezone().strftime("%Y-%m-%d %H:%M")
+            for key in ("first_use", "resets_at")
+        ]
+        table.add_row(escape(w["profile"]), escape(w["pool"]), str(w["images"]), *local)
+    Console().print(table)
+
+
+@spends_credits(False)
+@data.command("usage")
+@_PROFILE_OPT
+@output_format_option(allow_id=False, help="Output format (json|table).")
+@_guard
+def usage_cmd(profile: str | None, as_json: bool, output_format: str = "table") -> None:
+    """Count the images gflow generated per Flow daily limit, with the estimated reset."""
+    payload = collect_image_usage(profile)
+    if as_json or output_format == OutputFormat.JSON.value:
+        click.echo(json.dumps(payload))
+        return
+    _emit_image_usage(payload["windows"])
+    click.echo(payload["note"])
+
+
+# ---------------------------------------------------------------------------
 # `gflow data prune`
 # ---------------------------------------------------------------------------
 
@@ -957,7 +992,8 @@ def errors_prune_cmd(profile: str | None, older_than: str, dry_run: bool) -> Non
 
     No automatic/background pruning: deletion is always a deliberate operator
     action. Archive first with ``gflow data errors export`` if you need the
-    history for offline analysis. ``--older-than`` is required.
+    history for offline analysis. ``--older-than`` is required. A failed Gemini API
+    operation that saved an image is kept.
     """
     delta = _parse_older_than(older_than)
     with DataStore.open(_db_path()) as store:

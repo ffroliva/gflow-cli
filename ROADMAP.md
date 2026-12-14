@@ -68,8 +68,9 @@ MCP twin or a recorded reason it does not.
 
 ## Out of scope
 
-Google's separately billed Gemini / Vertex AI generation APIs. gflow drives Flow, with the
-user's own Google account.
+Vertex AI generation APIs, and Flow-only features (projects, characters, instruction cards,
+scenes) on the separately billed Gemini API. gflow drives Flow with the user's own Google
+account; the Gemini API is an explicit option for `image t2i` and `image i2i` only.
 
 ---
 

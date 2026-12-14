@@ -23,7 +23,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 from tests.e2e._redacted_env import RedactedEnv
 from tests.e2e._visibility import expected_visibility
 
@@ -76,7 +76,7 @@ def _mcp(
         monkeypatch.setenv(key, world["env"][key])
     reset_settings()
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="the same tile, painted green",
             model="nano2",
             reference_images=[str(world["seed_image"])],

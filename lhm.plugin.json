@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.117.0",
+  "version": "0.118.0",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -21,11 +21,21 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995); uncaptioned refs need direct HTTP with nano2 at a classic aspect; UI refuses them. Other UUIDs can only go by id over HTTP: one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved under another title adds project_title_unconfirmed.",
+      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3 (not image4); a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995); uncaptioned refs need direct HTTP with nano2 at a classic aspect; UI refuses them. Other UUIDs can only go by id over HTTP: one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
             "title": "Prompt",
+            "type": "string"
+          },
+          "provider": {
+            "default": "flow",
+            "description": "'flow' (default) generates on the Flow account; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters (profile, project, project_name, reference_entities, reference_entity_names, tools, instructions, ui_mode, thinking_level, browser_visibility, @Name mentions).",
+            "enum": [
+              "flow",
+              "gemini"
+            ],
+            "title": "Provider",
             "type": "string"
           },
           "model": {
@@ -596,7 +606,7 @@
     },
     {
       "name": "gflow_edit_video",
-      "description": "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) with a text prompt on flow.google.com, plus 0-5 reference_images for a local file only (single-clip output; Omni models only, default omni-1.2). max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit quotes. Local files support optional aspect ('16:9'/'9:16') and resolution ('360p'/'720p'); existing Flow media UUIDs require project (or a catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11, not ported yet: download the clip with gflow data download and pass the file). out_file, if given, must resolve inside the configured output directory. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
+      "description": "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) with a text prompt on flow.google.com, plus 0-5 reference_images and optional count (1-4 variants in one submit) for a local file only (Omni models only, default omni-1.2). On an existing clip Flow may offer no model choice; a model it does not show is refused (exit 11, nothing submitted). max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit quotes. Local files support optional aspect ('16:9'/'9:16'), resolution ('360p'/'720p'), and count (1-4); existing Flow media UUIDs require project (or a catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11) or count > 1 (exit 36): download the clip with gflow data download and pass the file. out_file, if given, must resolve inside the configured output directory. Returns local file path(s) in files. Above count 1 it adds ordered results[], requested, returned and failed_count; pending_count, partial, missing_media_ids and fallback_files (a clip left at its download path) appear when they apply; warnings may carry model_retiring or project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "source": {
@@ -650,6 +660,13 @@
             ],
             "default": null,
             "title": "Resolution"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "title": "Count",
+            "type": "integer"
           },
           "max_credits": {
             "anyOf": [
@@ -749,7 +766,7 @@
     },
     {
       "name": "gflow_list_models",
-      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (video; ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
+      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
       "inputSchema": {
         "properties": {
           "profile": {
@@ -914,6 +931,28 @@
           "media_id"
         ],
         "title": "gflow_download_mediaArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_image_usage",
+      "description": "Count the images gflow generated per Flow daily-limit pool in the current 24-hour window, with the first use and the estimated reset. Read from the local catalog only: it is not Flow's quota, states no limit or remaining count, and misses generations made in the web app or on another machine, and character images, image upscales, image layers and image svg. Weekly command totals are gflow_usage_stats.",
+      "inputSchema": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          }
+        },
+        "title": "gflow_image_usageArguments",
         "type": "object"
       }
     },
