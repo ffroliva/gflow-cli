@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Two more browser-engine timeouts are typed
+  ([#2014](https://github.com/ffroliva/gflow-cli/issues/2014)).** In `create_project`, a
+  Playwright or Patchright timeout before Create that is neither the projects-page navigation nor
+  the new-project anchor wait (the dialog dismissal) now exits 9 (`TransportTimeoutError`,
+  `charged="no"`, retryable) after checking for a known landing, instead of escaping as a bare
+  `TimeoutError` (exit 1). On the I2V remote-frame path (a frame attached by display name), a name
+  the picker does not list is `ReferenceNotFoundError` naming what the picker offered, and any
+  other picker timeout, including a frame slot that cannot be clicked, is `TransportTimeoutError`
+  (exit 9, `charged="no"`, retryable), as on the R2V remote-reference path.
 - **`video i2v` warns on stderr when `--initial-frame` overrides a different positional image** (#2025).
 - **`video edit` of a local clip no longer stops at exit 23 when the settings pane has no model picker after the clip is attached ([#1946](https://github.com/ffroliva/gflow-cli/issues/1946)).** The second settings pass, run once the clip and references are attached, re-checked the model and raised `UiSelectorDriftError` ("the model picker (arrow_drop_down) is missing in the settings pane") on an account where Flow renders no picker at that point. A pane with no picker button at all, on that pass only, is now logged (`migrated_video_edit.model_picker_absent_after_attach`) and the pass goes on: the first pass has already chosen the model, and the `jIps6` request is still checked on the wire for its model family, resolution, aspect and references, which is the guard that holds on this path. The same drift before attaching, a picker that is present but hidden or misbehaving, and any other refusal still stop the run. Measured on one `flow.google.com` account on macOS: `tests/e2e/test_video_edit_migrated_e2e.py -k local_file` (`$0`, `jIps6` aborted) fails on `develop` with the exit 23 above and passes with this change; a run with `--max-credits 1` read the quote (9 credits) and stopped at the cap; and one run with `--max-credits 12` was submitted, accepted by Flow and produced its clip for 9 credits. Other accounts are unmeasured.
 - **The "database schema is newer" error says what to do.** A process that keeps running across a

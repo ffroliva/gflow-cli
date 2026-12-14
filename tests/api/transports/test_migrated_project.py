@@ -459,14 +459,18 @@ async def test_create_page_load_timeout_on_a_known_landing_names_the_landing() -
 async def test_a_patchright_anchor_wait_timeout_is_not_reported_as_a_slow_page(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Only the navigation is a retryable timeout; a missing new-project button is not.
+    # The real anchor wait reports a missing new-project button as drift. A raw engine
+    # timeout that still reaches create_project before Create is typed (#2014), but it
+    # is not the projects page failing to load.
     async def anchor_times_out(*_: Any, **__: Any) -> None:
         raise _PatchrightTimeout("Locator.wait_for: Timeout 20000ms exceeded.")
 
     monkeypatch.setattr(mc, "_wait_anchor", anchor_times_out)
 
-    with pytest.raises(_PatchrightTimeout):
+    with pytest.raises(TransportTimeoutError, match="before Create was clicked") as exc:
         await mc.create_project(_page_creating(), "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert "did not load in time" not in exc.value.detail
+    assert exc.value.charged == "no"
 
 
 async def test_create_click_timeout_is_typed_drift_charging_nothing(

@@ -903,9 +903,20 @@ async def create_project(
                 charged="no",
                 retryable=True,
             ) from exc
-        if type(exc).__name__ == "TimeoutError":
-            raise
         await raise_if_known_landing(page, requested=MIGRATED_ROOT_URL, at=_CREATE_PROJECT_AT)
+        if type(exc).__name__ == "TimeoutError":
+            # The navigation and the anchor wait type their own timeouts. Anything else
+            # before Create, such as the dialog dismissal, must not escape bare (#2014).
+            raise TransportTimeoutError(
+                detail=(
+                    f"A browser wait on flow.google.com's projects page timed out before "
+                    f"Create was clicked ({safe_page_url(page.url)}); no project was created."
+                ),
+                route=_CREATE_PROJECT_AT,
+                remediation_hint="Re-run the command; nothing was created or charged.",
+                charged="no",
+                retryable=True,
+            ) from exc
         raise NetworkError(
             detail=(
                 f"Browser error before Flow's Create was clicked "
