@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on no display, gflow now hides that Chrome process for as long as it runs; the page keeps
   rendering, so the browser Flow sees is unchanged. A position on a display (for example
   `0,0`) still shows the window.
+- **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
+  the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
 
 ## [0.118.0] — 2026-12-13
 
