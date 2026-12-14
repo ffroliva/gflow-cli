@@ -21,6 +21,7 @@ from click.testing import CliRunner
 from gflow_cli import cli_capabilities as caps
 from gflow_cli import profile_store as ps
 from gflow_cli.cli import main
+from gflow_cli.services.api_image_generation import API_MODELS
 from tests.mcp._cli_tree import cli_leaves
 
 _ENUM = {"yes", "no", "partial", "unknown"}
@@ -90,6 +91,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "data media": None,
     "data prune": None,
     "data stats": None,
+    "data usage": None,
     "docs": None,
     "doctor": None,
     "feedback": None,  # local issue draft, outside the generation lifecycle (#1803)
@@ -534,3 +536,19 @@ def test_the_migrated_image_note_names_the_prompt_generated_character() -> None:
 
     note = cli_capabilities._MIGRATED_IMAGE  # pyright: ignore[reportPrivateUsage]
     assert "character create --face-prompt" in note and "#1587" in note
+
+
+@pytest.mark.parametrize("flow_host", ["auto", "flow.google.com", "labs.google"])
+def test_generate_image_note_names_the_gemini_api_and_its_models(flow_host: str) -> None:
+    note = caps.build_capabilities(flow_host)["notes"]["generate.image"]
+
+    assert "--provider gemini" in note
+    for model in API_MODELS.values():
+        assert model in note
+    assert "gflow_generate_image" in note
+
+
+def test_no_spend_note_makes_no_gemini_claim() -> None:
+    doc = caps.build_capabilities("auto", no_spend=True)
+
+    assert "gemini" not in doc["notes"]["generate.image"].lower()

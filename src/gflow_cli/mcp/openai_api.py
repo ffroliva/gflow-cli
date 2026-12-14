@@ -1,7 +1,7 @@
 """OpenAI-compatible ``/v1/images/generations``, ``/v1/images/edits`` and ``GET /v1/models``.
 
 An adapter, not a second generation path: the route validates the OpenAI request, calls
-``tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
+``image_tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
 profile resolution, the rate limiter, the ``_guarded`` funnel and the queue, so this door
 spends exactly what the MCP door spends. ``build_app`` mounts it inside the daemon-token
 middleware; failures are translated by :mod:`gflow_cli.mcp.openai_errors`.
@@ -66,6 +66,15 @@ _ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 _BAD_PARAMETER = "https://gflow-cli.dev/errors/bad-parameter"
 #: The telemetry client name these requests are counted under (they carry no MCP session).
 TELEMETRY_CLIENT = "openai-http"
+#: Warning types and keys from ``gflow_generate_image`` safe to expose over HTTP (no local
+#: paths, profile names, or daemon-only internals); anything else is dropped.
+_SAFE_WARNING_KEYS: dict[str, frozenset[str]] = {
+    "model_retiring": frozenset({"type", "model", "retires_on"}),
+    "images_missing": frozenset({"type", "requested", "returned"}),
+    "aspect_mismatch": frozenset({"type", "requested", "width", "height", "media_name"}),
+    "echoed_reference": frozenset({"type", "media_name"}),
+    "tiny_file": frozenset({"type", "bytes", "min_bytes", "media_name"}),
+}
 
 
 @dataclass(frozen=True)
@@ -372,6 +381,23 @@ def _encode(files: list[Path]) -> list[dict[str, str]]:
     return [{"b64_json": base64.b64encode(f.read_bytes()).decode("ascii")} for f in files]
 
 
+def _safe_warnings(result: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = result.get("warnings")
+    if not isinstance(raw, list):
+        return []
+    safe: list[dict[str, Any]] = []
+    for item in cast("list[object]", raw):
+        if not isinstance(item, dict):
+            continue
+        warning = cast("dict[str, Any]", item)
+        kind = warning.get("type")
+        allowed = _SAFE_WARNING_KEYS.get(kind) if isinstance(kind, str) else None
+        if allowed is None:
+            continue
+        safe.append({k: v for k, v in warning.items() if k in allowed})
+    return safe
+
+
 async def _images_response(result: dict[str, Any]) -> JSONResponse:
     files = [Path(str(f)) for f in cast("list[object]", result.get("files") or [])]
     extra = {"charged": "yes", "task_id": result.get("task_id")}
@@ -395,19 +421,22 @@ async def _images_response(result: dict[str, Any]) -> JSONResponse:
             extra=extra,
         )
     log.info("openai_api.images.completed", count=len(data))
+    body: dict[str, Any] = {"created": int(time.time()), "data": data}
+    if warnings := _safe_warnings(result):
+        body["warnings"] = warnings
     # Flow can return fewer images than ``n``; the count rides in a header, not the body.
     return JSONResponse(
-        {"created": int(time.time()), "data": data},
+        body,
         headers={"x-gflow-images-returned": str(len(data))},
     )
 
 
 async def _generate(req: ImageRequest, **references: list[str]) -> JSONResponse:
-    from gflow_cli.mcp import tools
+    from gflow_cli.mcp import image_tools, tools
 
     token = tools.telemetry_client.set(TELEMETRY_CLIENT)
     try:
-        result = await tools.gflow_generate_image(
+        result = await image_tools.gflow_generate_image(
             prompt=req.prompt,
             model=req.model,
             aspect=req.aspect,

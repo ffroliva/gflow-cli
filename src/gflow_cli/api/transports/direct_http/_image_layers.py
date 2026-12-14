@@ -21,7 +21,7 @@ from gflow_cli.api.image_layers import (
     sanitize_layer_filename,
 )
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
-from gflow_cli.api.transports._mc_submit_observe import _submit_refusal
+from gflow_cli.api.transports._mc_refusal import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     _as_list,
     _at,

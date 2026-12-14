@@ -1,6 +1,5 @@
-/* gflow-cli docs — palette kept consistent with the landing page
-   (https://ffroliva.github.io/gflow-cli/). Same amber-on-ink identity, same
-   tokens per scheme, same top-bar treatment (ground color + hairline). */
+/* gflow-cli docs, base rules: type scale, code highlighting and navigation.
+   brand.css, loaded after this file, sets the colours and fonts of the current design. */
 
 :root {
   --gf-mono: ui-monospace, "Cascadia Code", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;

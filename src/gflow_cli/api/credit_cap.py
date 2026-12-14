@@ -15,8 +15,15 @@ from gflow_cli.errors import (
 _INTEGER = re.compile(r"(?<!\d)\d+(?!\d)")
 
 
-def mark_prior_work_billed(exc: Exception, prior_work_billed: bool) -> Exception:
-    """Preserve actionable failure advice while reporting confirmed earlier spend."""
+def mark_prior_work_billed(
+    exc: Exception,
+    prior_work_billed: bool,
+    *,
+    hint: str = "This command already billed Flow for earlier work; check Flow before re-running.",
+) -> Exception:
+    """Preserve actionable failure advice while reporting confirmed earlier spend.
+
+    Retry advice becomes ``reconcile`` with ``hint``: a re-run would pay again."""
     if not prior_work_billed:
         return exc
     if not isinstance(exc, GFlowError):
@@ -30,9 +37,7 @@ def mark_prior_work_billed(exc: Exception, prior_work_billed: bool) -> Exception
     if next_action in RETRY_ACTIONS:
         exc.next_action = "reconcile"
         exc.retryable = False
-        exc.remediation_hint = (
-            "This command already billed Flow for earlier work; check Flow before re-running."
-        )
+        exc.remediation_hint = hint
     return exc
 
 

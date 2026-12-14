@@ -83,6 +83,8 @@ def parse_retry_after(response: Any) -> float | None:
         seconds = float(raw)
     except (TypeError, ValueError):
         return None
+    if not seconds >= 0:  # NaN and negative numbers are not delays
+        return None
     return min(seconds, RETRY_AFTER_CAP_SECONDS)
 
 

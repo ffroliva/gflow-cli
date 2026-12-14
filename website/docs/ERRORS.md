@@ -389,6 +389,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/data-migration` | `DataMigrationError` | 16 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/data-store` | `DataStoreError` | 16 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/model-mode-incompatibility` | `ModelModeIncompatibilityError` | 17 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/model-access-denied` | `ModelAccessDeniedError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-model-selection` | `VideoModelSelectionError` | 18 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/scene-concat` | `SceneConcatError` | 19 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-assembly` | `VideoAssemblyError` | 1 | `no` | `fix_input` |
@@ -416,6 +417,12 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/upload-consent-required` | `UploadConsentRequiredError` | 46 | `no` | `consent` |
+| `https://gflow-cli.dev/errors/model-quota-reached` | `ModelQuotaReachedError` | 47 | `no` | `wait` |
+
+`model-access-denied` (exit 11) means Flow refused an image submit because the account may not
+use the model (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`, #2055). Nothing was generated: pass another
+`--model`, for example `nano2`. The upscale routes report the same reason as
+`upscale-unavailable` (exit 22).
 
 Two video model errors stop a request before submission.
 
@@ -433,10 +440,30 @@ Two video model errors stop a request before submission.
   features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
   and open https://flow.google.com on this account to confirm.
 
+`model-quota-reached` (exit 47) means Flow refused a generation because its model quota pool is
+used up (Flow's `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED*` reply, e.g. `--model nano3` after
+its limit is spent, [#1999](https://github.com/ffroliva/gflow-cli/issues/1999)). A
+refused submit is a definite answer: no image was made, nothing was charged (`charged: "no"`,
+`next_action: "wait"`, `retryable: false`), and there is nothing to look for in the project. A
+quota refusal that arrives after Flow accepted work (an `iFxMud` status reply, or a later link of
+a chain), or while another submit of the run may still be billed (a run that sent more than
+one `Z9cAtf` submit), reads `charged: "maybe"` or `"yes"` with `next_action: "reconcile"`: follow the error's
+`charged` and `next_action` fields. Flow resets each
+model's limit, and a refused request does not count against it ([Flow help](https://support.google.com/flow/answer/16729550)). Nano Banana 2.1 and Nano Banana 2 Lite share one limit; Nano Banana 3 has separate 1K and 2K limits. The same refusal can occur on video submits, `image layers`, `image svg`, and character creation, so choosing another image model is not general advice. It is a different limit from credits (`insufficient-credits`, exit 37). gflow reads it from the submit reply (direct `ogiZ0b` and the UI-observed `ogiZ0b` and `Z9cAtf` replies) on `flow.google.com`; a refusal Flow shows only as a card in the project grid, with no reply gflow can read, still ends as a timeout (exit 9, `charged: "maybe"`). An `ogiZ0b` submit reply that carries both the quota frame and a generation record is not a quota refusal: the UI route returns the images, and a direct submit reports an indeterminate outcome (exit 6, `charged: "maybe"`, `next_action: "reconcile"`). Another refusal in the same reply (for example, unusual activity) still applies. A status reply that carries both is still exit 47, with `charged: "maybe"` and `next_action: "reconcile"`.
+
+An image generation (`t2i` / `i2i`) refused this way also carries `resets_at` (ISO 8601, UTC), and
+the hint names it, when gflow's catalog holds an open window for that model's limit on the profile.
+A multi-prompt `image t2i` or `gflow run` row reports it inside the row's error text.
+It is an estimate, computed as [`gflow data usage`](USAGE.md#gflow-data-usage) computes it:
+generations made outside gflow can move it. Nano Banana 3 at 1K and 2K is counted together, so
+its estimate can be earlier than the real reset. The field is omitted when there is no open window
+or the catalog cannot be read, and on video, layer, SVG and character refusals.
+
 ### Provider credits
 
 `provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,
-such as ElevenLabs for `gflow audio generate`, refused a request because that account's quota is
+such as ElevenLabs for `gflow audio generate` or the Gemini API for
+`--provider gemini`, refused a request because that account's quota is
 spent. No Flow credit is involved, and `gflow credits` does not show the balance: top up the
 provider account or wait for its allowance to reset. Sounds already made are kept, and running
 the plan again generates only the rest. It shares exit 37 with `insufficient-credits` because the
@@ -480,6 +507,47 @@ HTTP `status`: no HTTP call failed.
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row
 disagrees with what the code emits.
 
+## Gemini API images
+
+`gflow image t2i` and `image i2i` with `--provider gemini`
+([USAGE](USAGE.md#images-through-the-gemini-api)) report `route` `gemini:interactions`. gflow
+does not retry a request. The one exception is a stored-interaction edit answered with HTTP 404,
+which is sent once more with the image itself. Exit codes below are the default mode's.
+
+| Outcome | Class (exit) | `charged` | `next_action` |
+|---|---|---|---|
+| No key, or a key that cannot be sent | `ConfigurationError` (11) | `no` | `fix_input` |
+| Flow-only option, unusable reference or output location | `ConfigurationError` (11) | `no` | `fix_input` |
+| HTTP 401, 403, or 400 `API_KEY_INVALID` | `ConfigurationError` (11) | `no` | `fix_input` |
+| HTTP 402 (prepayment or credit) | `ProviderCreditsError` (37) | `no` | `fix_input` |
+| HTTP 429 | `RateLimitError` (4), with `retry_after` when sent | `no` | `retry_after` |
+| Other HTTP 400, 404 | `ConfigurationError` (11) | `no` | `fix_input` |
+| HTTP 500, 501, 502, 503 | `NetworkError` (6) | `no` | `retry` |
+| HTTP 499, 504 | `TransportTimeoutError` (9) | `maybe` | `reconcile` |
+| Connection failed before the request was sent | `NetworkError` (6) | `no` | `retry` |
+| Timeout or drop after the request was sent | `TransportTimeoutError` (9) | `maybe` | `reconcile` |
+| Blocked, or no image produced | `ContentPolicyError` (5) | `maybe` | `fix_input` |
+| Any other reply without a readable image | `WireFormatError` (7) | `maybe` | `reconcile` |
+| Image returned but not saved | `ConfigurationError` (11), names the interaction id | `yes` | `reconcile` |
+
+With `reconcile`, check the usage of the key in Google AI Studio before running the command
+again. A run interrupted by Ctrl-C or a process shutdown is recorded as failed, also when images
+were saved before: the record says that the call in flight may have been charged, or names the
+interaction whose image was not saved. `gflow data errors prune` keeps such a record when it saved
+an image. `gflow cancel` stops a queued job before its next call, so that run is recorded like any
+other partial run.
+
+**Partial result.** With `-n` above 1, a failure after at least one saved image exits **80**. The
+error is the failing call's own, with `charged: "yes"`. Advice to retry becomes `reconcile`:
+the hint asks only for the missing images when the failed call was not billed; otherwise it says
+to check the key's usage, because asking again could pay twice. Other advice, such as
+`fix_input`, stays. An error gflow did not expect keeps the saved images and says `reconcile`.
+History records a run that fails after a saved image as succeeded, with no error, as it does a
+partial Flow run; the saved images stay usable by media id. An interrupted run is the exception
+described above.
+The `--json` result carries `partial`, `requested`, `returned`, `error`, `charged` and
+`next_action`, and no `missing_media_ids`.
+
 ## Partial image results
 
 `image t2i` and `image i2i` with `--count` above 1 exit **80** when some of the images
@@ -514,6 +582,13 @@ exits with that error's code, as before. A clip stored in cloud storage (`GFLOW_
 without a check. See [MOVIE.md](MOVIE.md)
 ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 
+`video edit` with `--count` above 1 also exits **80** when at least one edited clip was
+saved and other variants failed, timed out before reaching a terminal status, or failed
+relocation ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)); `--json` carries the
+same `partial`, `requested`, `returned`, and `missing_media_ids` fields with `charged: "yes"`,
+`next_action: "reconcile"`, and `retryable: false`, plus per-variant `results[]`
+(`outcome: "unknown"` when a timed-out variant is still rendering).
+
 ## Exit codes: the stable core (opt-in in this release)
 
 In this release, gflow introduces a stable exit-code core. The default remains today's
@@ -547,6 +622,7 @@ Specific error causes move into the 40–63 range. Codes 10–39 remain unchange
 | `10–39` | `10–39` | Specific causes (WAF, config, data store, credits, etc.; unchanged). `22` stays `22` for both `UpscaleUnavailableError` and `ServerCancelUnavailableError` (`gflow cancel` on a submitted job, #1198) |
 | `45` | `45` | `CreditCapExceededError` (Flow's pre-submit quote is unreadable or exceeds `--max-credits`, #1355; same code in both modes) |
 | `46` | `46` | `UploadConsentRequiredError` (Flow's upload-rights confirmation is open and no upload request left the page, #1496; same code in both modes) |
+| `47` | `47` | `ModelQuotaReachedError` (Flow's per-model quota pool is used up, #1999; same code in both modes) |
 | `130` | `130` | Interrupted by user (unchanged) |
 
 In the shared `--json` error envelope (and MCP queued failures), `exit_code` reports the

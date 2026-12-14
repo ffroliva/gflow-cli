@@ -17,8 +17,8 @@ from mcp.types import CancelTaskRequestParams, GetTaskRequestParams
 
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
+from gflow_cli.mcp.image_tools import gflow_generate_image
 from gflow_cli.mcp.tasks_extension import TasksExtension
-from gflow_cli.mcp.tools import gflow_generate_image
 from gflow_cli.worker.queue import QueueRepository
 
 

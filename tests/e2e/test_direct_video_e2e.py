@@ -99,7 +99,7 @@ def _assert_direct_clip(
 
 def test_t2v_at_a_measured_key_goes_direct_headless(e2e_env: RedactedEnv, tmp_path: Path) -> None:
     before = _balance(e2e_env)
-    out = tmp_path / "t2v.mp4"
+    out = tmp_path / "new" / "nested" / "t2v.mp4"  # #2036: parents are created for the move
     proc = _gflow(
         e2e_env,
         *("video", "t2v", "a paper boat drifting on a pond"),

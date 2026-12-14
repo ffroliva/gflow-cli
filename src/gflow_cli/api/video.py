@@ -569,11 +569,12 @@ class GenerateVideoRequest:
 class EditVideoRequest:
     """Inputs for ONE video-to-video edit on ``flow.google.com`` (``jIps6``).
 
-    Single-clip output only (no ``count``): accepts either a local ``source_video``
-    file (uploaded via toolbar and bound in Main Composer Ingredients) or an existing
-    Flow ``source_media_id`` (edited in Clip Editor ``/project/<pid>/edit/<id>``),
-    plus 0–5 local ``reference_images`` (hard wire cap enforced up front because
-    Flow's ``jIps6`` ``entry[8]`` silently truncates beyond 5).
+    Accepts either a local ``source_video`` file (uploaded via toolbar and bound
+    in Main Composer Ingredients; supports ``count`` 1–4) or an existing Flow
+    ``source_media_id`` (edited in Clip Editor ``/project/<pid>/edit/<id>``,
+    single-clip output ``count=1`` only), plus 0–5 local ``reference_images``
+    (hard wire cap enforced up front because Flow's ``jIps6`` ``entry[8]``
+    silently truncates beyond 5).
     """
 
     prompt: str
@@ -586,6 +587,7 @@ class EditVideoRequest:
     max_credits: int | None = None
     original_prompt: str | None = None
     tool: AppliedTool | None = None
+    count: int = 1
 
     def __post_init__(self) -> None:
         if not self.prompt.strip():
@@ -596,6 +598,9 @@ class EditVideoRequest:
             raise ValueError(msg)
         if self.source_media_id is not None and not is_media_uuid(self.source_media_id):
             msg = f"source_media_id {self.source_media_id!r} is not a valid Flow media UUID"
+            raise ValueError(msg)
+        if type(self.count) is not int or not (1 <= self.count <= 4):
+            msg = f"count must be 1-4, got {self.count}"
             raise ValueError(msg)
         if self.max_credits is not None and (
             isinstance(self.max_credits, bool) or self.max_credits < 0
@@ -684,6 +689,10 @@ class VideoResult:
     #: The resolved request the direct path sent (for a bare t2v, the account's selection);
     #: ``None`` when the UI path ran, where the caller's request (or Flow's picker) is the answer.
     sent_request: GenerateVideoRequest | None = None
+    #: Individual outcomes in submission order when ``count > 1`` (empty for single-clip runs).
+    variants: tuple[VideoResult, ...] = ()
+    #: Download or relocation error when Flow completed the clip but delivery failed locally.
+    download_error: str | None = None
 
     @property
     def route(self) -> str:

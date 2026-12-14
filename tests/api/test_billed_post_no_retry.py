@@ -45,7 +45,7 @@ from gflow_cli.json_output import error_payload
 from gflow_cli.mcp.tools import _gflow_error_dict  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.observability import emit_error_event
 from gflow_cli.telemetry import crash_key
-from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.worker.daemon import error_payload_for
 
 _M = "3f4272fd-2897-4621-b0cd-0fb9576758d3"
 _P = "0b6d3c1e-5a4f-4c2b-9e7d-1a2b3c4d5e6f"
@@ -281,7 +281,7 @@ def _assert_accepted_submit_envelopes(
     cli, mcp, worker = (
         error_payload(error)["error"],
         _gflow_error_dict(error),
-        _error_payload_for(error),
+        error_payload_for(error),
     )
     for envelope in (cli, mcp, worker):
         assert envelope["type"] == error.problem_type

@@ -11,9 +11,10 @@ import pytest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api import _engine
-from gflow_cli.api.transports import _video_frames, _video_references
+from gflow_cli.api.transports import _video_common, _video_frames, _video_references
 from gflow_cli.api.transports import migrated_composer as mc
 from gflow_cli.api.transports.ui_automation_video import VideoGenerationMixin
+from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     FlowAppError,
     ReferenceNotFoundError,
@@ -169,6 +170,36 @@ async def test_remote_frame_name_the_picker_does_not_list_is_reference_not_found
     assert "a beach at dusk" in str(exc.value)
     assert exc.value.charged == "no"
     assert exc.value.next_action == "fix_input"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_both_engines")
+@pytest.mark.parametrize("error_cls", _TIMEOUTS)
+async def test_missing_remote_frame_keeps_typed_error_when_screenshot_directory_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error_cls: type[BaseException]
+) -> None:
+    page = _frame_page(monkeypatch, tile_wait=AsyncMock(side_effect=error_cls("Timeout 8000ms")))
+    page.screenshot = AsyncMock()
+    monkeypatch.setattr(
+        _video_frames, "_capture_debug_screenshot", _video_common._capture_debug_screenshot
+    )
+    monkeypatch.setenv("GFLOW_CLI_INCIDENT_CAPTURE", "true")
+    reset_settings()
+    out_dir = tmp_path / "not-a-directory"
+    out_dir.write_text("keep this file")
+
+    with pytest.raises(ReferenceNotFoundError, match="'beach'") as exc:
+        await VideoGenerationMixin._attach_remote_frame(  # noqa: SLF001
+            page, 0, "Start", "beach", out_dir=out_dir
+        )
+
+    assert "a beach at dusk" in str(exc.value)
+    assert "Screenshot:" not in str(exc.value)
+    assert exc.value.charged == "no"
+    assert exc.value.next_action == "fix_input"
+    assert isinstance(exc.value.__cause__, error_cls)
+    assert out_dir.read_text() == "keep this file"
+    page.screenshot.assert_not_awaited()
 
 
 @pytest.mark.asyncio

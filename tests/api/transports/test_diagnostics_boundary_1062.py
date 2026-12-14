@@ -4,7 +4,7 @@ the remaining page-content paths keep to the closed vocabulary (#890 follow-up).
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -26,6 +26,31 @@ async def test_debug_screenshots_follow_incident_capture(
 
     assert await capture(page, tmp_path / "out", "debug.png") is None  # type: ignore[operator]
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capture", [ua._capture_debug_screenshot, uav._capture_debug_screenshot])  # noqa: SLF001
+@pytest.mark.parametrize("failure", ["file", "permission"])
+async def test_debug_screenshot_directory_failure_is_best_effort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capture: object, failure: str
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_INCIDENT_CAPTURE", "true")
+    reset_settings()
+    page = MagicMock()
+    page.screenshot = AsyncMock()
+    out_dir = tmp_path / "out"
+
+    if failure == "file":
+        out_dir.write_text("an existing file is not a screenshot directory")
+        shot = await capture(page, out_dir, "debug.png")  # type: ignore[operator]
+        assert out_dir.read_text() == "an existing file is not a screenshot directory"
+    else:
+        with patch.object(Path, "mkdir", side_effect=PermissionError("read-only directory")):
+            shot = await capture(page, out_dir, "debug.png")  # type: ignore[operator]
+        assert not out_dir.exists()
+
+    assert shot is None
+    page.screenshot.assert_not_awaited()
 
 
 def test_count_panel_dom_dump_is_gone() -> None:

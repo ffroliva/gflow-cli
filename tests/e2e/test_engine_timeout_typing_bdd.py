@@ -7,15 +7,25 @@ Runs entirely offline against Playwright route interception in headless Chromium
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
 from playwright.async_api import Route, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.api.transports import _mc_page_guards
 from gflow_cli.api.transports import migrated_composer as mc
-from gflow_cli.errors import FlowAppError, NetworkError, TransportTimeoutError, is_retryable
+from gflow_cli.api.transports.ui_automation_video import VideoGenerationMixin
+from gflow_cli.config import reset_settings
+from gflow_cli.errors import (
+    FlowAppError,
+    NetworkError,
+    ReferenceNotFoundError,
+    TransportTimeoutError,
+    is_retryable,
+)
 from gflow_cli.json_output import exit_code_for
 
 scenarios("../features/engine_timeout_typing.feature")
@@ -194,3 +204,54 @@ def then_about_landing_beats_timeout(ctx: dict[str, Any]) -> None:
     assert isinstance(exc, FlowAppError)
     assert not isinstance(exc, TransportTimeoutError)
     assert exc.next_action == "reauth"
+
+
+@given("a Chromium frame picker with no matching name and a file at the screenshot output path")
+def given_missing_frame_and_blocked_screenshot(
+    ctx: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_INCIDENT_CAPTURE", "true")
+    reset_settings()
+    out_dir = tmp_path / "not-a-directory"
+    out_dir.write_text("keep this file")
+    ctx["out_dir"] = out_dir
+
+    async def picker(route: Route) -> None:
+        await route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=(
+                '<!doctype html><html><body><div type="button" aria-haspopup="dialog">'
+                'Start frame</div><div role="dialog"><input id="add-menu-input">'
+                '<div role="option">a beach at dusk</div></div></body></html>'
+            ),
+        )
+
+    ctx["handler"] = picker
+
+
+@when("the remote frame attachment waits for the missing name in that picker")
+def when_missing_remote_frame(ctx: dict[str, Any]) -> None:
+    async def attach(page: Any) -> None:
+        await page.goto(_PROJECT_URL)
+        try:
+            await VideoGenerationMixin._attach_remote_frame(  # noqa: SLF001
+                page, 0, "Start", "beach", out_dir=ctx["out_dir"]
+            )
+        except Exception as exc:  # noqa: BLE001 - inspect the real browser failure
+            ctx["frame_exc"] = exc
+
+    asyncio.run(_run_browser_case(ctx["handler"], attach))
+
+
+@then("ReferenceNotFoundError preserves the Chromium timeout without a screenshot path")
+def then_missing_frame_survives_screenshot_failure(ctx: dict[str, Any]) -> None:
+    exc = ctx["frame_exc"]
+    assert isinstance(exc, ReferenceNotFoundError)
+    assert isinstance(exc.__cause__, PlaywrightTimeoutError)
+    assert "'beach'" in str(exc)
+    assert "a beach at dusk" in str(exc)
+    assert "Screenshot:" not in str(exc)
+    assert exc.charged == "no"
+    assert exc.next_action == "fix_input"
+    assert ctx["out_dir"].read_text() == "keep this file"

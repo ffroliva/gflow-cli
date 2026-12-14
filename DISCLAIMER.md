@@ -15,6 +15,13 @@ This tool calls Google's private REST API at `aisandbox-pa.googleapis.com`. That
 
 If you need a stable, supported, contractual API, use the [official Google Gen AI SDK](https://github.com/googleapis/python-genai) and the public Veo API on `generativelanguage.googleapis.com`. `gflow-cli` may support that path as a `GFLOW_CLI_PROVIDER=official` option in a future release (planned v0.5+); it is **not** part of v0.4.0a2.
 
+## Gemini API provider
+
+`gflow image t2i` and `i2i` with `--provider gemini`, and their MCP twin, call Google's public
+Gemini API on `generativelanguage.googleapis.com` with the user's own key. Google bills that
+key's project, and its Gemini API terms apply. Google stores each request by default; see
+[USAGE](docs/USAGE.md#images-through-the-gemini-api).
+
 ## Account responsibility
 
 To use `gflow-cli` you must:
@@ -26,7 +33,7 @@ To use `gflow-cli` you must:
    - Any subscription-specific terms (Ultra, Pro, etc.)
    - The [Google Labs Additional Terms](https://labs.google/terms) governing Flow
 
-3. **Bear all costs.** Every generation made through `gflow-cli` consumes credits from your Google account, exactly as if you had clicked "Generate" in the web UI. Neither the maintainer nor any contributor will be liable for unexpected billing.
+3. **Bear all costs.** Every generation made through `gflow-cli` consumes credits from your Google account, exactly as if you had clicked "Generate" in the web UI; with `--provider gemini`, Google bills your Gemini API key instead. Neither the maintainer nor any contributor will be liable for unexpected billing.
 
 4. **Use only your own credentials.** Sharing accounts, automating mass-account creation, or otherwise circumventing Google's per-account quotas is prohibited by Google's terms and is **not a supported use case for `gflow-cli`**.
 

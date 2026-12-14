@@ -22,6 +22,9 @@ async def gflow_check_media(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Check Flow's status record and return the shared CLI result shape."""
+    from gflow_cli.services.provider_media import refuse_provider_media
+
+    refuse_provider_media([media_id], route="mcp.check_media")
     # The catalog row names the profile whose browser the check opens.
     owner = resolve_asset(media_id, profile=profile, route="mcp.check_media").profile_name
     async with common._profile_lock(owner):  # pyright: ignore[reportPrivateUsage]

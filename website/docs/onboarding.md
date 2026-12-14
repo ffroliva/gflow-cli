@@ -7,7 +7,7 @@ description: "From install to your first AI-generated Google Flow image in about
 From install to your first AI-generated image in about 5 minutes — or hand the whole thing to your AI assistant.
 
 !!! warning "Before you begin"
-    gflow-cli is an **independent project, not affiliated with Google**. It drives a headed browser on *your own* Google Flow session — treat it as your own account risk. It works with any Google account that has Flow access, and every video generation bills your Flow credits (images spend none but count against a daily image quota).
+    gflow-cli is an **independent project, not affiliated with Google**. It drives a browser on *your own* Google Flow session — treat it as your own account risk. It works with any Google account that has Flow access, and every video generation bills your Flow credits (images spend none but count against a daily image quota).
 
 ## Prerequisites
 

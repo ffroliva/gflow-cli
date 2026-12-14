@@ -47,13 +47,15 @@ from gflow_cli.data.recorder import (
     escalate_asset_collision,
     record_failed_operation_safe,
     record_undownloaded_images_safe,
+    relocate_and_record_completed_video,
 )
-from gflow_cli.data.redaction import redact_error_detail
+from gflow_cli.data.redaction import PromptMode, redact_error_detail
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.display_names import NameRuleError
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
+    ConfigurationError,
     DataIntegrityError,
     DataStoreError,
     FlowApiError,
@@ -64,7 +66,14 @@ from gflow_cli.errors import (
 )
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
-from gflow_cli.paths import extend_output_path, image_output_path, numbered_path
+from gflow_cli.paths import (
+    ensure_output_parent,
+    extend_output_path,
+    image_output_path,
+    numbered_path,
+    relocate_video_output,
+    validate_output_target,
+)
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import cloud_info_from_path
 from gflow_cli.worker import codec
@@ -72,6 +81,7 @@ from gflow_cli.worker.queue import (
     QueueRepository,
     QueueTask,
     classify_interrupted,
+    make_checkpoint_document,
     mark_interrupted,
 )
 
@@ -84,6 +94,13 @@ def _apply_configured_video_cap(
     configured = getattr(settings, "max_credits", None)
     effective = resolve_max_credits(request.max_credits, configured)
     return replace(request, max_credits=effective) if effective != request.max_credits else request
+
+
+def _check_video_out_file(payload: dict[str, Any], out_dir: Path) -> None:
+    """Refuse a bad ``out_file`` before the submit, so the refusal is never billed."""
+    if output_file_val := payload.get("output_file"):
+        # 1, whatever the request's count: a queued video saves one clip, to PATH itself.
+        validate_output_target(Path(output_file_val), 1, output_root=out_dir)
 
 
 def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None) -> Any:
@@ -126,7 +143,7 @@ def _check_tool_specs(task: QueueTask) -> None:
             raise QueuedToolSpecError from None  # the usage message quotes the names
 
 
-def _error_payload_for(exc: Exception) -> dict[str, Any]:
+def error_payload_for(exc: Exception) -> dict[str, Any]:
     """Build the redacted problem-details error payload persisted on a failed queue row."""
     if isinstance(exc, GFlowError):
         error_payload = dict(exc.to_problem_details())
@@ -173,18 +190,165 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
     }
 
 
-def _relocate_video_output_file(result: VideoResult, output_file_val: str | None) -> VideoResult:
+def _relocate_video_output_file(
+    result: VideoResult, output_file_val: str | None, *, output_root: Path | None = None
+) -> VideoResult:
     """Move a downloaded video into caller-requested ``output_file`` across mounts."""
     if output_file_val and result.local_path and result.local_path.exists():
         output_file = Path(output_file_val)
-        output_file.parent.mkdir(parents=True, exist_ok=True)
-        if result.local_path != output_file:
-            import shutil
-
-            # Not Path.replace: a rename across mounts raises EXDEV (#1114).
-            shutil.move(result.local_path, output_file)
-            return replace(result, local_path=output_file)
+        relocated = relocate_video_output(result, output_file, output_root=output_root)
+        return cast("VideoResult", relocated)
     return result
+
+
+def _edit_variant_checkpoints(
+    relocated: VideoResult, prompt_mode: PromptMode
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for idx, item in enumerate(relocated.variants, 1):
+        entry = json_output.edit_variant_item(idx, item)
+        # A checkpoint is stored, so the free-text errors follow the prompt history mode.
+        for key in ("error_message", "download_error"):
+            if entry.get(key):
+                entry[key] = redact_error_detail(entry[key], mode=prompt_mode)
+        entries.append(entry)
+    return entries
+
+
+def _finalize_multi_edit_checkpoint(  # noqa: PLR0913
+    relocated: VideoResult,
+    flow_media_id: str | None,
+    record_failed_ids: set[str],
+    *,
+    claimant: str,
+    project_id: str | None,
+    result_warnings: Sequence[dict[str, Any]] = (),
+    prompt_mode: PromptMode = "store",
+) -> dict[str, Any]:
+    delivered = [v for v in relocated.variants if v.status.succeeded and v.download_error is None]
+    if not delivered:
+        dl_err = next((v.download_error for v in relocated.variants if v.download_error), None)
+        if dl_err is not None:
+            running = ", ".join(
+                v.status.media_id
+                for v in relocated.variants
+                if v.status.media_id and not v.status.is_terminal
+            )
+            still = f"; still rendering and possibly billed: {running}" if running else ""
+            exc = ConfigurationError(
+                detail=(
+                    f"Video edit delivery failed after Flow completed generation: {dl_err}{still}"
+                ),
+                charged="yes",
+                next_action="reconcile",
+            )
+            exc.completed_media_ids = [
+                v.status.media_id
+                for v in relocated.variants
+                if v.status.succeeded and v.status.media_id
+            ]
+            raise exc
+        if any(not v.status.is_terminal for v in relocated.variants):
+            err = FlowApiError(
+                detail=(
+                    "Video edit timed out before variants reached terminal status; "
+                    "clips may still be rendering and billed."
+                ),
+                charged="maybe",
+                next_action="reconcile",
+                retryable=False,
+                operation_id=flow_media_id or None,
+            )
+            err.completed_media_ids = [
+                v.status.media_id for v in relocated.variants if v.status.media_id
+            ]
+            raise err
+        raise_if_video_failed(relocated, flow_media_id)
+        return make_checkpoint_document(
+            claimant=claimant,
+            phase="completed",
+            may_have_spent=True,
+            project_id=project_id,
+            result_warnings=result_warnings,
+        )
+    return make_checkpoint_document(
+        claimant=claimant,
+        phase="completed",
+        may_have_spent=True,
+        project_id=project_id,
+        media_ids=tuple(v.status.media_id for v in relocated.variants if v.status.media_id),
+        workflow_ids=tuple(
+            dict.fromkeys(v.workflow_id for v in relocated.variants if v.workflow_id)
+        ),
+        missing_media_ids=tuple(
+            v.status.media_id
+            for v in relocated.variants
+            if v.status.media_id
+            and (
+                not v.status.succeeded
+                or v.download_error is not None
+                or v.local_path is None
+                or v.status.media_id in record_failed_ids
+            )
+        ),
+        variant_results=_edit_variant_checkpoints(relocated, prompt_mode),
+        result_warnings=result_warnings,
+    )
+
+
+def _unpack_clip_outcome(
+    outcome: str | None | tuple[str, dict[str, Any] | None],
+) -> tuple[str | None, dict[str, Any] | None]:
+    return outcome if isinstance(outcome, tuple) else (outcome, None)
+
+
+def _finish_edit_result(  # noqa: PLR0913
+    *,
+    profile_name: str,
+    recorder: OperationRecorder,
+    profile_dir: Path,
+    request: EditVideoRequest,
+    result: VideoResult,
+    output_file_val: str | None,
+    claimant: str,
+    project_id: str | None,
+    result_warnings: Sequence[dict[str, Any]] = (),
+    prompt_mode: PromptMode = "store",
+    output_root: Path | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    record_failed_ids: set[str] = set()
+
+    def on_record_error(exc: DataStoreError, item: VideoResult) -> None:
+        logger.warning("Failed to record completed video edit", exc_info=exc)
+        if item.status.media_id:
+            record_failed_ids.add(item.status.media_id)
+
+    output_file = Path(output_file_val) if output_file_val else None
+    relocated = relocate_and_record_completed_video(
+        recorder,
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        request=request,
+        result=result,
+        output_file=output_file,
+        on_error=on_record_error,
+        cloud_info_fn=cloud_info_from_path,
+        output_root=output_root,
+    )
+    flow_media_id = relocated.status.media_id
+    if relocated.variants:
+        doc = _finalize_multi_edit_checkpoint(
+            relocated,
+            flow_media_id,
+            record_failed_ids,
+            claimant=claimant,
+            project_id=project_id,
+            result_warnings=result_warnings,
+            prompt_mode=prompt_mode,
+        )
+        return flow_media_id, doc
+    raise_if_video_failed(relocated, flow_media_id)
+    return flow_media_id, None
 
 
 async def run_counted(job: Awaitable[None]) -> None:
@@ -244,7 +408,13 @@ class FlowWorker:
 
     async def run_task(self, task: QueueTask) -> None:
         """Run one claimed task and count the browser facts it observed (#1326)."""
-        await run_counted(self.process_task(task))
+        if task.payload.get("provider") == "gemini":
+            from gflow_cli.worker.api_image_task import run_api_image_task
+
+            job = run_api_image_task(self, task)
+        else:
+            job = self.process_task(task)
+        await run_counted(job)
 
     def _complete_image_task(
         self,
@@ -355,7 +525,7 @@ class FlowWorker:
             _save_pre_submit_warnings()
             return project.project_id
 
-        observe_checkpoint = self._checkpoint_observer(
+        observe_checkpoint = self.checkpoint_observer(
             task.task_id,
             claimant,
             checkpoint_project_id,
@@ -580,12 +750,12 @@ class FlowWorker:
                 )
                 project_id = task.payload.get("project_id")
 
-                recorder = OperationRecorder(
-                    DataRepository(self.db), prompt_mode=settings.history_prompts
-                )
                 # Non-optional alias for the closure below (`recorder` is
                 # declared Optional at method scope for the #341 failure funnel).
-                video_recorder = recorder
+                video_recorder = recorder = OperationRecorder(
+                    DataRepository(self.db), prompt_mode=settings.history_prompts
+                )
+                _check_video_out_file(task.payload, out_dir)  # after both, so it is recorded
                 visibility = await video_client_visibility(
                     settings,
                     profile_dir,
@@ -642,7 +812,7 @@ class FlowWorker:
                         )
                         flow_media_id = result.status.media_id
                         result = _relocate_video_output_file(
-                            result, task.payload.get("output_file")
+                            result, task.payload.get("output_file"), output_root=out_dir
                         )
 
                     try:
@@ -697,21 +867,24 @@ class FlowWorker:
                 recorder = OperationRecorder(
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
-                flow_media_id = await run_clip_task(
-                    task=task,
-                    recorder=recorder,
-                    profile_dir=profile_dir,
-                    transport=transport,
-                    out_dir=out_dir,
-                    settings=settings,
-                    checkpoint_project_id=checkpoint_project_id,
-                    started_media_ids=started_media_ids,
-                    observe_checkpoint=observe_checkpoint,
+                flow_media_id, final_checkpoint = _unpack_clip_outcome(
+                    await run_clip_task(
+                        task=task,
+                        recorder=recorder,
+                        profile_dir=profile_dir,
+                        transport=transport,
+                        out_dir=out_dir,
+                        settings=settings,
+                        checkpoint_project_id=checkpoint_project_id,
+                        started_media_ids=started_media_ids,
+                        observe_checkpoint=observe_checkpoint,
+                    )
                 )
                 self.repo.update_task_status(
                     task.task_id,
                     status="completed",
                     flow_media_id=flow_media_id,
+                    checkpoint=final_checkpoint,
                 )
                 logger.info(
                     "Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id
@@ -724,25 +897,7 @@ class FlowWorker:
             # checkpoint reached (pre-submit -> failed; after submit_attempted ->
             # indeterminate — a submitted task is NEVER silently failed and NEVER
             # resubmitted), then re-raise so the poll loop / lifespan sees the ack.
-            #
-            # Same observer-exception policy as save_checkpoint above: a DB
-            # failure here (e.g. DataStoreError) must never replace the
-            # cancellation being handled — log and continue, `raise` stays
-            # outside the guard so the original CancelledError always wins.
-            try:
-                status = mark_interrupted(
-                    self.repo,
-                    task.task_id,
-                    self.repo.read_checkpoint(task.task_id),
-                    "cancelled",
-                )
-                logger.info("task_cancelled", task_id=task.task_id, status=status)
-            except Exception as exc:
-                logger.warning(
-                    "cancel_state_persist_failed",
-                    task_id=task.task_id,
-                    exc_info=exc,
-                )
+            self.settle_cancelled(task.task_id)
             raise
 
         except Exception as exc:
@@ -753,7 +908,7 @@ class FlowWorker:
                 exc_info=exc,
             )
 
-            error_payload = _error_payload_for(exc)
+            error_payload = error_payload_for(exc)
             failed_req = next(reversed(built_requests), req)
 
             # #341: mirror the queue's failure record into the operations table
@@ -789,7 +944,7 @@ class FlowWorker:
 
             self.repo.update_task_status(
                 task.task_id,
-                status=self._failure_status(task.task_id, exc, error_payload),
+                status=self.failure_status(task.task_id, exc, error_payload),
                 error=error_payload,
                 # #895: a generation can finish, and bill, and then lose its download.
                 # The media id is the only handle an agent has on that clip, and the
@@ -804,7 +959,20 @@ class FlowWorker:
                 only_from=("processing",) if isinstance(exc, TaskCancelledError) else (),
             )
 
-    def _failure_status(self, task_id: str, exc: Exception, error: dict[str, Any]) -> str:
+    def settle_cancelled(self, task_id: str, only_from: tuple[str, ...] = ()) -> None:
+        """Record a cancelled job's truthful state from the checkpoint it reached.
+
+        Same observer-exception policy as save_checkpoint: a DB failure here must never
+        replace the cancellation being handled, so it is logged and the caller re-raises."""
+        try:
+            status = mark_interrupted(
+                self.repo, task_id, self.repo.read_checkpoint(task_id), "cancelled", only_from
+            )
+            logger.info("task_cancelled", task_id=task_id, status=status)
+        except Exception as exc:
+            logger.warning("cancel_state_persist_failed", task_id=task_id, exc_info=exc)
+
+    def failure_status(self, task_id: str, exc: Exception, error: dict[str, Any]) -> str:
         """``failed`` or ``indeterminate`` for a job that raised (#1347).
 
         A gflow error already states, from its raise site, whether anything was sent
@@ -824,7 +992,7 @@ class FlowWorker:
             error.update(outcome_members("maybe", "reconcile"))
         return status
 
-    def _checkpoint_observer(
+    def checkpoint_observer(
         self,
         task_id: str,
         claimant: str,
@@ -854,6 +1022,8 @@ class FlowWorker:
                         phase=cp.phase,
                         may_have_spent=True,
                         project_id=project_id[0],
+                        # Media an earlier call made (a movie scene, a Gemini image) stays.
+                        media_ids=cp.media_ids,
                         result_warnings=result_warnings,
                     )
                 except Exception as exc:
@@ -863,7 +1033,7 @@ class FlowWorker:
                         route="worker.submit_gate",
                         charged="no",
                         next_action="retry",
-                        remediation_hint="Nothing was sent to Flow. Run the job again.",
+                        remediation_hint="Nothing was sent. Run the job again.",
                     ) from exc
                 else:
                     if not go:
@@ -974,7 +1144,7 @@ class FlowWorker:
             else extend_output_path(out_dir, media_id=path_key)
         )
         if output_file_val:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_output_parent(out_path, output_root=out_dir)
 
         visibility = ui_surface_visibility(settings, "video extend", transport=transport)
         async with FlowApiClient(
@@ -1061,7 +1231,7 @@ class FlowWorker:
         pre_submit_warnings: list[dict[str, str]],
         save_pre_submit_warnings: Callable[[], None],
         use_created_project: Callable[[ProjectInfo], str],
-    ) -> str:
+    ) -> tuple[str, dict[str, Any] | None]:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
         from gflow_cli.api.transports.migrated_video_edit import (  # noqa: PLC0415
             validate_edit_inputs,
@@ -1083,7 +1253,10 @@ class FlowWorker:
             migrated_route(None, getattr(settings, "flow_host", "auto"), prefer_migrated=True),
             feature="video edit",
         )
-        await validate_edit_inputs(req)
+        await validate_edit_inputs(req)  # NOSONAR(S5655) - replace() keeps the type
+        output_file_val = task.payload.get("output_file")
+        if output_file_val:
+            validate_output_target(Path(output_file_val), req.count, output_root=out_dir)
         tool_specs = tuple(task.payload.get("tool_specs", ()))
         if tool_specs:
             prompt_to_send, orig, applied = await asyncio.to_thread(
@@ -1132,21 +1305,16 @@ class FlowWorker:
                 on_started=on_started,
                 on_checkpoint=observe_checkpoint,
             )
-        flow_media_id = result.status.media_id
-        result = _relocate_video_output_file(result, task.payload.get("output_file"))
-        try:
-            recorder.record_completed_video(
-                profile_name=self.profile_name,
-                _profile_dir=profile_dir,
-                request=req,
-                result=result,
-                cloud_storage_info=(
-                    cloud_info_from_path(result.local_path)
-                    if result.local_path is not None
-                    else None
-                ),
-            )
-        except DataStoreError as exc:  # the catalog never fails a paid run
-            logger.warning("Failed to record completed video edit", exc_info=exc)
-        raise_if_video_failed(result, flow_media_id)
-        return flow_media_id
+        return _finish_edit_result(
+            profile_name=self.profile_name,
+            recorder=recorder,
+            profile_dir=profile_dir,
+            request=req,  # NOSONAR(S5655) - replace() keeps the type
+            result=result,
+            output_file_val=output_file_val,
+            claimant=task.claimant or f"worker:{self.profile_name}:{os.getpid()}",
+            project_id=checkpoint_project_id[0],
+            result_warnings=pre_submit_warnings,
+            prompt_mode=settings.history_prompts,
+            output_root=out_dir,
+        )
