@@ -161,7 +161,7 @@ gflow opens a page or brings one to the front. When that position lies on no dis
 default does), gflow hides the generation Chrome process, as `Cmd-H` would, and keeps it
 hidden until it exits; this hands keyboard focus back to the app you were using. Your own
 Chrome is a different process and is not touched. The window can still show briefly: at
-launch, until gflow has found the process and started the hiding helper, and each time Chrome
+launch, until gflow's hiding helper first hides it, and each time Chrome
 makes itself active again, until the helper's next check (it checks every 100 ms). Keystrokes
 typed in those moments can reach it. The page keeps
 rendering while hidden, so Flow sees the same headed browser. A position on a display, such
