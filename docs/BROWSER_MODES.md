@@ -156,8 +156,9 @@ lands in the top-left corner, and Chrome makes itself the active app at launch a
 gflow opens a page or brings one to the front. When that position lies on no display (the
 default does), gflow hides the generation Chrome process, as `Cmd-H` would, and keeps it
 hidden until it exits; this hands keyboard focus back to the app you were using. Your own
-Chrome is a different process and is not touched. The window can still flash for a fraction
-of a second at launch, and keystrokes typed in that instant can reach it. The page keeps
+Chrome is a different process and is not touched. gflow checks every 100 ms, so the window
+can still flash for up to that long at launch and each time Chrome makes itself active again,
+and keystrokes typed in those moments can reach it. The page keeps
 rendering while hidden, so Flow sees the same headed browser. A position on a display, such
 as `0,0`, shows the window. Hiding is best effort: if gflow cannot find the Chrome process or
 cannot start `osascript`, it logs `browser.macos_hide_skipped` and the window stays visible for
