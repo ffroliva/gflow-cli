@@ -9,7 +9,7 @@ Moved out of ``recorder.py`` unchanged.
 from __future__ import annotations
 
 import mimetypes
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from gflow_cli.data.models import (
     AssetKind,
@@ -42,6 +42,29 @@ from gflow_cli.data._recorder_core import (
 )
 
 
+def _opt_str_list(raw: object) -> list[str | None] | None:
+    if not isinstance(raw, list):
+        return None
+    items = cast("list[object]", raw)
+    return [v if isinstance(v, str) else None for v in items]
+
+
+def _merge_slot_timestamps(
+    existing_raw: object,
+    incoming: list[str | None],
+) -> list[str | None]:
+    existing = _opt_str_list(existing_raw) or []
+    merged: list[str | None] = []
+    for idx, ts in enumerate(incoming):
+        if ts is not None:
+            merged.append(ts)
+        elif idx < len(existing):
+            merged.append(existing[idx])
+        else:
+            merged.append(None)
+    return merged
+
+
 class CharacterRecordingMixin(RecorderCore):
     """Records character creation."""
 
@@ -54,6 +77,7 @@ class CharacterRecordingMixin(RecorderCore):
         entity_id: str,
         name: str,
         source: str | None = None,
+        model: str | None = None,
     ) -> str:
         """Insert an OperationRecord(mode=CHARACTER, status=STARTED) BEFORE any
         credited generation.  Stores ``entity_id`` and ``name`` in the new
@@ -89,7 +113,7 @@ class CharacterRecordingMixin(RecorderCore):
                 prompt=None,
                 prompt_hash=None,
                 prompt_redacted=False,
-                model=None,
+                model=model,
                 aspect_ratio=None,
                 error_type=None,
                 error_detail=None,
@@ -114,6 +138,8 @@ class CharacterRecordingMixin(RecorderCore):
         primary_media_ids: list[str],
         download_failed_slots: list[str] | None = None,
         slot_paths: dict[str, str] | None = None,
+        slot_models: list[str | None] | None = None,
+        slot_timestamps: list[str | None] | None = None,
     ) -> None:
         """Merge newly-recorded workflow/media ids into a STARTED row.
 
@@ -143,6 +169,12 @@ class CharacterRecordingMixin(RecorderCore):
             meta["download_failed_slots"] = download_failed_slots
         if slot_paths is not None:
             meta["slot_paths"] = slot_paths
+        if slot_models is not None:
+            meta["slot_models"] = slot_models
+        if slot_timestamps is not None:
+            meta["slot_timestamps"] = _merge_slot_timestamps(
+                meta.get("slot_timestamps"), slot_timestamps
+            )
         repo.set_operation_metadata(row_id, meta)
 
     def record_character_completed(
@@ -155,6 +187,9 @@ class CharacterRecordingMixin(RecorderCore):
         personality: str | None = None,
         media_metadata: dict[str, object] | None = None,
         image_paths: list[str | None] | None = None,
+        model: str | None = None,
+        slot_models: list[str | None] | None = None,
+        slot_timestamps: list[str | None] | None = None,
     ) -> None:
         """Update the STARTED row to SUCCEEDED.
 
@@ -166,9 +201,10 @@ class CharacterRecordingMixin(RecorderCore):
           (``signature=`` / ``Expires=`` / ``fifeUrl``) are never persisted.
         * ``image_paths`` is the LOCAL on-disk path of each downloaded reference
           image (slot order, parallel to ``primary_media_ids``).  Each non-None
-          path is persisted as an asset + local-file row so the character's
-          images are queryable like generated images/videos.  These are always
-          local file paths — never a signed CDN URL (scenario #16).
+          path is persisted as an asset + local-file row; when ``model`` is
+          known for generated slots without local files (editor or download
+          failure), asset rows are still recorded so ``data list images`` and
+          ``data usage`` see them. Signed CDN URLs are never persisted (scenario #16).
         """
         repo = self.repository
         pf = prompt_fields(personality, mode=self.prompt_mode)
@@ -176,6 +212,14 @@ class CharacterRecordingMixin(RecorderCore):
         # Collect safe metadata (workflow/media ids + optional redacted fields). The
         # write replaces the column, so the STARTED row's identity is carried over (#737).
         started = repo.get_operation_metadata(row_id)
+        effective_slot_models = (
+            slot_models if slot_models is not None else _opt_str_list(started.get("slot_models"))
+        )
+        effective_slot_timestamps = (
+            slot_timestamps
+            if slot_timestamps is not None
+            else _opt_str_list(started.get("slot_timestamps"))
+        )
         meta: dict[str, object] = {
             **{k: started[k] for k in ("entity_id", "name") if k in started},
             "workflow_ids": workflow_ids,
@@ -186,6 +230,17 @@ class CharacterRecordingMixin(RecorderCore):
         if media_metadata is not None:
             meta["media_metadata"] = redact_metadata(media_metadata)
 
+        # Persist output assets before flipping the row to SUCCEEDED so an interrupted write
+        # leaves the row STARTED (recoverable/abandonable) rather than SUCCEEDED with no assets.
+        self._record_character_local_files(
+            row_id=row_id,
+            workflow_ids=workflow_ids,
+            primary_media_ids=primary_media_ids,
+            image_paths=image_paths or [],
+            model=model,
+            slot_models=effective_slot_models,
+            slot_timestamps=effective_slot_timestamps,
+        )
         repo.update_operation_metadata(
             row_id,
             status=OperationStatus.SUCCEEDED,
@@ -194,16 +249,8 @@ class CharacterRecordingMixin(RecorderCore):
             prompt_hash=pf.prompt_hash,
             prompt_redacted=pf.prompt_redacted,
             metadata_json=meta,
+            model=model,
         )
-
-        # Persist each downloaded reference image as an asset + local-file row.
-        if image_paths:
-            self._record_character_local_files(
-                row_id=row_id,
-                workflow_ids=workflow_ids,
-                primary_media_ids=primary_media_ids,
-                image_paths=image_paths,
-            )
 
     def record_character_abandoned(self, *, row_id: str, exc: BaseException) -> None:
         """Flip a zero-progress character STARTED row to FAILED (#703).
@@ -227,34 +274,57 @@ class CharacterRecordingMixin(RecorderCore):
         workflow_ids: list[str],
         primary_media_ids: list[str],
         image_paths: list[str | None],
+        model: str | None = None,
+        slot_models: list[str | None] | None = None,
+        slot_timestamps: list[str | None] | None = None,
     ) -> None:
-        """Upsert an asset + local-file row for each downloaded character image.
+        """Upsert asset rows (and local-file rows when downloaded) for character slots.
 
         Only local file paths are stored — never a signed CDN URL (scenario
-        #16).  Slots whose path is ``None`` (not downloaded / recovered) are
-        skipped.  The operation row's ``profile_name`` and ``flow_project_id``
-        are looked up from the existing STARTED/SUCCEEDED row.
+        #16).  Slots without a local file are still recorded as assets when
+        they hold a generated ``flow_media_id`` and non-None model (editor creates
+        or failed downloads); file uploads without local paths or models are
+        skipped.
         """
         from pathlib import Path as _Path
 
         repo = self.repository
         op_row = repo.store.conn.execute(
-            "SELECT profile_name, flow_project_id FROM operations WHERE id = ?",
+            "SELECT profile_name, flow_project_id, model FROM operations WHERE id = ?",
             (row_id,),
         ).fetchone()
         if op_row is None:
             return
         profile_name = op_row["profile_name"]
         project_id = op_row["flow_project_id"]
+        default_model = model if model is not None else op_row["model"]
+        if not image_paths and default_model is None and not any(slot_models or ()):
+            return
 
-        op_asset_index = 0
-        for slot, path_str in enumerate(image_paths):
-            if path_str is None:
-                continue
+        linked_positions = {
+            int(r["position"])
+            for r in repo.store.conn.execute(
+                "SELECT position FROM operation_assets WHERE operation_id = ? AND role = ?",
+                (row_id, OperationAssetRole.OUTPUT.value),
+            ).fetchall()
+        }
+        slot_count = max(len(image_paths), len(primary_media_ids), len(workflow_ids))
+        for slot in range(slot_count):
+            path_str = image_paths[slot] if slot < len(image_paths) else None
             media_id = primary_media_ids[slot] if slot < len(primary_media_ids) else ""
             workflow_id = workflow_ids[slot] if slot < len(workflow_ids) else None
-            path = _Path(path_str)
-            media_type = mimetypes.guess_type(path.name)[0] or "image/png"
+            slot_model = (
+                slot_models[slot]
+                if slot_models is not None and slot < len(slot_models)
+                else default_model
+            )
+            slot_ts = (
+                slot_timestamps[slot]
+                if slot_timestamps is not None and slot < len(slot_timestamps)
+                else None
+            )
+            if path_str is None and (not media_id or slot_model is None):
+                continue
             # Idempotent on the (profile_name, flow_media_id) business key: under the
             # agentic cohort the classic slot-add control is absent, so two slots can
             # report the SAME flow_media_id. Reuse the existing asset id (mirrors
@@ -274,17 +344,23 @@ class CharacterRecordingMixin(RecorderCore):
                     flow_media_generation_id=None,
                     kind=AssetKind.IMAGE,
                     status="ready",
-                    model=None,
+                    model=slot_model,
                     aspect_ratio=None,
                     width=None,
                     height=None,
                     duration_seconds=None,
                     seed=None,
                     metadata_json={},
+                    created_at=slot_ts,
                 ),
             )
-            repo.link_operation_asset(row_id, asset_id, OperationAssetRole.OUTPUT, op_asset_index)
-            op_asset_index += 1
+            if slot not in linked_positions:
+                repo.link_operation_asset(row_id, asset_id, OperationAssetRole.OUTPUT, slot)
+                linked_positions.add(slot)
+            if path_str is None:
+                continue
+            path = _Path(path_str)
+            media_type = mimetypes.guess_type(path.name)[0] or "image/png"
             repo.upsert_local_file(
                 LocalFileRecord(
                     id=_new_id(),

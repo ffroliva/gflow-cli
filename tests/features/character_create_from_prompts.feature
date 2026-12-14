@@ -15,6 +15,7 @@ Feature: Generate a character from prompts on flow.google.com (#1587, #691)
     Given a throwaway project
     When the CLI generates "Prompted" from a face prompt and a body prompt with voice "aoede" and personality "warm, direct" with format_prompt and locale pt-BR
     Then the command returns 2 images
+    And the catalog records a model for the generated character images
     And listing the project shows "Prompted" with voice "Aoede", 2 images and personality "warm, direct"
 
   Scenario: The MCP create tool generates a character from a face prompt

@@ -11,6 +11,7 @@ from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.services.character_create import character_create_from_files
+from gflow_cli.services.image_usage import collect_image_usage
 
 _CREATED = CreatedCharacter(
     entity_id="entity-1", workflow_ids=("wf-0", "wf-1"), media_ids=("m-0", "m-1")
@@ -18,9 +19,10 @@ _CREATED = CreatedCharacter(
 
 
 async def test_the_operation_is_recorded_with_which_character_it_made(tmp_path: Path) -> None:
+    db = tmp_path / "gflow.db"
     client = MagicMock()
     client.create_character_from_files = AsyncMock(return_value=_CREATED)
-    with DataStore.open(tmp_path / "gflow.db") as store:
+    with DataStore.open(db) as store:
         recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
 
         result = await character_create_from_files(
@@ -36,8 +38,8 @@ async def test_the_operation_is_recorded_with_which_character_it_made(tmp_path: 
             personality="calm",
         )
 
-        (status, raw) = store.conn.execute(
-            "SELECT status, metadata_json FROM operations WHERE mode = 'character'"
+        (status, op_model, raw) = store.conn.execute(
+            "SELECT status, model, metadata_json FROM operations WHERE mode = 'character'"
         ).fetchone()
     assert (result.entity_id, result.workflow_ids, result.voice) == (
         "entity-1",
@@ -47,8 +49,10 @@ async def test_the_operation_is_recorded_with_which_character_it_made(tmp_path: 
     assert result.image_paths == ()
     meta = json.loads(raw)
     assert status == "succeeded"
+    assert op_model is None
     assert (meta["entity_id"], meta["name"], meta["voice"]) == ("entity-1", "Nora", "Aoede")
     assert meta["workflow_ids"] == ["wf-0", "wf-1"]
+    assert collect_image_usage(profile="default", db_path=db)["windows"] == []
 
 
 async def test_a_catalog_failure_after_the_create_still_returns_the_character(
