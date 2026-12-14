@@ -258,7 +258,7 @@ function run(argv) {
 
 def _chrome_pid_for_profile(profile_dir: Path) -> int | None:
     """The pid of the Chrome browser process running ``profile_dir``, or None."""
-    flag = f"--user-data-dir={profile_dir}"
+    flag = f"--user-data-dir={os.path.abspath(profile_dir)}"  # what Playwright passes Chrome
     listing = subprocess.run(  # noqa: S603 — fixed argv, no shell
         ["/bin/ps", "-axww", "-o", "pid=,command="],
         capture_output=True,

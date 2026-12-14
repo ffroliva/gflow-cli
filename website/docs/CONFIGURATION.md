@@ -537,7 +537,7 @@ chooser row it gives up within 30 seconds, so clearing a screen in a visible
 generation window is a race. (Flow's one-time *rights to use this image* confirmation
 has its own remedy: see [KNOWN_ISSUES](KNOWN_ISSUES.md).)
 
-**What it does not do:** it does not stop Chrome **taking keyboard focus** when it
+**What it does not do:** outside macOS, it does not stop Chrome **taking keyboard focus** when it
 launches: the `--no-focus-on-init` switch we tried made no measurable difference. If you are typing when a run starts, the
 first keystrokes can land in the (invisible) browser. Login (`gflow auth login`) is
 unaffected and always opens where you can see it.

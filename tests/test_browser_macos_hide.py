@@ -135,3 +135,68 @@ def test_every_off_screen_launch_site_hides_on_macos() -> None:
     ]
     assert sites
     assert not missing, f"off-screen launch sites that do not hide on macOS: {missing}"
+
+
+class _FakeChromium:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def launch_persistent_context(self, *args: Any, **kwargs: Any) -> str:
+        self.calls.append(kwargs)
+        return "context"
+
+
+class _FakePlaywright:
+    def __init__(self) -> None:
+        self.chromium = _FakeChromium()
+
+
+@pytest.fixture
+def hide_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, str]]:
+    calls: list[tuple[Path, str]] = []
+
+    def record(profile_dir: Path, position: str) -> None:
+        calls.append((profile_dir, position))
+
+    import gflow_cli.api.client as client_module
+
+    monkeypatch.setattr(client_module, "hide_offscreen_window_on_macos", record)
+    monkeypatch.setattr(browser_manager, "hide_offscreen_window_on_macos", record)
+    return calls
+
+
+@pytest.mark.parametrize(("headless", "hidden"), [(False, True), (True, False)])
+async def test_client_hides_only_a_headed_launch(
+    tmp_path: Path, hide_calls: list[tuple[Path, str]], headless: bool, hidden: bool
+) -> None:
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.config import Settings
+
+    client = FlowApiClient(profile_dir=tmp_path, settings=Settings(browser_window_position="-5,-5"))
+    client._pw = _FakePlaywright()  # type: ignore[assignment]  # noqa: SLF001
+    assert await client._launch_persistent_context({"headless": headless}) == "context"  # noqa: SLF001
+    assert hide_calls == ([(tmp_path, "-5,-5")] if hidden else [])
+
+
+async def test_ui_automation_launch_hides_with_the_configured_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hide_calls: list[tuple[Path, str]]
+) -> None:
+    from gflow_cli.api.transports.ui_automation import _launch_own_context
+    from gflow_cli.config import get_settings
+
+    monkeypatch.setattr(browser_manager, "channel_for_profile", lambda _p: "chrome")
+    monkeypatch.setattr(browser_manager, "ensure_profile_engine_compatible", lambda *_a: None)
+    monkeypatch.setattr(browser_manager, "disable_translate_offer", lambda _p: None)
+    pw = _FakePlaywright()
+    assert await _launch_own_context(pw, tmp_path) == "context"
+    assert pw.chromium.calls[0]["headless"] is False
+    assert hide_calls == [(tmp_path, get_settings().browser_window_position)]
+
+
+def test_relative_profile_dir_matches_the_absolute_path_playwright_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    listing = _ps_listing(f"300 /Applications/Google Chrome.app/x --user-data-dir={tmp_path}/p")
+    monkeypatch.setattr(browser_manager.subprocess, "run", lambda *_a, **_k: listing)
+    assert _chrome_pid_for_profile(Path("p")) == 300

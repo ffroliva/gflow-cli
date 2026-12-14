@@ -3,7 +3,9 @@
 macOS pulls ``--window-position=-30000,-30000`` back onto the display, and Chrome makes
 itself the active app at launch and on every new page or ``bring_to_front``. Only a
 real Chrome on a real macOS session can show that, or show that hiding the process
-keeps the page rendering. $0: a throwaway profile, no account, nothing signed in.
+keeps the page rendering and typing. The launch goes through gflow's own
+``_launch_own_context`` (its Chrome arguments, then the hide). $0: a throwaway profile,
+no account, nothing signed in.
 """
 
 import asyncio
@@ -13,12 +15,10 @@ from pathlib import Path
 
 import pytest
 
+from gflow_cli.api.transports.ui_automation import _launch_own_context
 from gflow_cli.auth.strategies import async_playwright
-from gflow_cli.browser_manager import (
-    _chrome_pid_for_profile,
-    hide_offscreen_window_on_macos,
-    window_position_args,
-)
+from gflow_cli.browser_manager import _chrome_pid_for_profile
+from gflow_cli.config import reset_settings
 
 pytestmark = [
     pytest.mark.e2e,
@@ -44,17 +44,18 @@ def _hidden(pid: int) -> bool:
     return out.stdout.strip() == "true"
 
 
-async def _states(profile: Path, position: str) -> tuple[bool, bool, int]:
-    """Hidden after launch, hidden after a new page and bring_to_front, frames in 1 s."""
+async def _states(
+    profile: Path, position: str, monkeypatch: pytest.MonkeyPatch
+) -> tuple[bool, bool, int, str]:
+    """Hidden after launch; hidden after a new page and bring_to_front; frames in 1 s;
+    what typing into a focused input produced while in that state."""
+    profile.mkdir()
+    (profile / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
+    monkeypatch.setenv("GFLOW_CLI_BROWSER_WINDOW_POSITION", position)
+    reset_settings()
     async with async_playwright() as pw:
-        ctx = await pw.chromium.launch_persistent_context(
-            str(profile),
-            headless=False,
-            channel="chrome",
-            args=["--password-store=basic", *window_position_args(position)],
-        )
+        ctx = await _launch_own_context(pw, profile)
         try:
-            hide_offscreen_window_on_macos(profile, position)
             pid = _chrome_pid_for_profile(profile)
             assert pid is not None
             await asyncio.sleep(1.0)
@@ -64,20 +65,35 @@ async def _states(profile: Path, position: str) -> tuple[bool, bool, int]:
             await extra.close()
             await page.bring_to_front()
             await asyncio.sleep(1.0)
-            return after_launch, _hidden(pid), await page.evaluate(_FRAMES_1S)
+            after_new_page = _hidden(pid)
+            await page.set_content("<input autofocus>")
+            await page.focus("input")
+            await page.keyboard.type("gflow")
+            typed = await page.evaluate(
+                "() => document.hasFocus() + ':' + document.querySelector('input').value"
+            )
+            return after_launch, after_new_page, await page.evaluate(_FRAMES_1S), typed
         finally:
             await ctx.close()
+            reset_settings()
 
 
-async def test_off_screen_window_stays_hidden_and_keeps_rendering(tmp_path: Path) -> None:
-    after_launch, after_new_page, frames = await _states(tmp_path / "p", "-30000,-30000")
+async def test_off_screen_window_stays_hidden_and_keeps_working(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    after_launch, after_new_page, frames, typed = await _states(
+        tmp_path / "p", "-30000,-30000", monkeypatch
+    )
     assert after_launch
     assert after_new_page
     assert frames > 30, frames  # hidden is not throttled: about 60 frames a second
+    assert typed == "true:gflow"  # the composer's typing still lands while hidden
 
 
-async def test_control_a_position_on_the_display_stays_visible(tmp_path: Path) -> None:
+async def test_control_a_position_on_the_display_stays_visible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Without this arm the test above would pass on a machine that hides every window."""
-    after_launch, after_new_page, _ = await _states(tmp_path / "p", "0,0")
+    after_launch, after_new_page, _, _ = await _states(tmp_path / "p", "0,0", monkeypatch)
     assert not after_launch
     assert not after_new_page

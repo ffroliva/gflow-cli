@@ -148,8 +148,8 @@ flowchart TD
 
 ## Platforms
 
-Measured on Windows. **macOS and Linux are unmeasured**: the headless mint is attempted there
-too, and a refusal is retried once as above. Accounts Flow serves on labs.google are unmeasured
+The headless mint is measured on Windows. **On macOS and Linux it is unmeasured**: it is
+attempted there too, and a refusal is retried once as above. Accounts Flow serves on labs.google are unmeasured
 and take the UI path. A headed launch on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY` set
 fails with `UiModeUnavailableError` (exit 28); a headless launch needs no display. The headless
 browser announces `HeadlessChrome`; it is not stealth ([ACCOUNT_SAFETY](ACCOUNT_SAFETY.md)).
