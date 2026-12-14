@@ -43,6 +43,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.character import Character, Voice, voice_from_wire
+from gflow_cli.api.refusal import quota_restate_hint
 from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._common import (
@@ -73,8 +74,6 @@ from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     MediaUploadRejectedError,
-    ModelAccessDeniedError,
-    ModelQuotaReachedError,
     NetworkError,
     ReferenceNotFoundError,
     RpcResponseUnavailableError,
@@ -537,12 +536,14 @@ def _browser_error(exc: PlaywrightError, when: str) -> GFlowError:
     return _editor_drift(exc, when)
 
 
-def _unsafe_to_retry(exc: GFlowError, hint: str) -> GFlowError:
+def _unsafe_to_retry(exc: GFlowError, hint: str, *, possibly_billed: bool = True) -> GFlowError:
     """Mark ``exc`` as one a re-run must not repeat blindly: Flow may hold a character."""
-    if isinstance(exc, ModelQuotaReachedError | ModelAccessDeniedError):
+    if possibly_billed:
         mark_possibly_billed(exc)
+        quota_restate_hint(exc)
+    else:
+        exc.retryable = False
     exc.remediation_hint = f"{hint} {exc.remediation_hint or ''}".strip()
-    exc.retryable = False
     exc.next_action = "reconcile"
     return exc
 
@@ -791,6 +792,7 @@ async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
                 reply, "trash reply did not confirm the requested character was archived", PATCH_RPC
             ),
             check_trash,
+            possibly_billed=False,
         )
 
 
@@ -1128,7 +1130,9 @@ async def _created_id(
         entity_id = _recover_created(got, getattr(page, "url", ""), project_id)
     if (refusal := _refused(got, UPLOAD_RPC)) is not None:
         raise _unsafe_to_retry(
-            _refusal_error(UPLOAD_RPC, refusal), _maybe_created_hint(entity_id, project_id)
+            _refusal_error(UPLOAD_RPC, refusal),
+            _maybe_created_hint(entity_id, project_id),
+            possibly_billed=False,
         )
     if entity_id is not None or not sent:
         return entity_id
@@ -1140,6 +1144,7 @@ async def _created_id(
             CREATE_RPC,
         ),
         _maybe_created_hint(candidate, project_id),
+        possibly_billed=False,
     )
 
 
@@ -1158,7 +1163,9 @@ async def _attempt_once(
     except PlaywrightError as exc:
         if sent:
             raise _unsafe_to_retry(
-                _browser_error(exc, "after the portrait upload"), after_upload
+                _browser_error(exc, "after the portrait upload"),
+                after_upload,
+                possibly_billed=False,
             ) from exc
         await raise_if_known_landing(page, requested=draft, at=_CHARACTER_AT)
         raise _charged_nothing(_browser_error(exc, "before the character was created")) from exc
@@ -1166,11 +1173,13 @@ async def _attempt_once(
         return await _created_id(page, project_id, (got, sent), known), got
     except PlaywrightError as exc:
         raise _unsafe_to_retry(
-            _browser_error(exc, "after the portrait upload"), after_upload
+            _browser_error(exc, "after the portrait upload"),
+            after_upload,
+            possibly_billed=False,
         ) from exc
     except GFlowError as exc:
         if exc.retryable is not False:  # not already marked, with the entity id
-            _unsafe_to_retry(exc, after_upload)
+            _unsafe_to_retry(exc, after_upload, possibly_billed=False)
         raise
 
 
@@ -1194,6 +1203,7 @@ async def _create_entity(page: Page, project_id: str, portrait: Path) -> tuple[s
     raise _unsafe_to_retry(
         _drift(None, "uploading the portrait created no character (2 attempts)", CREATE_RPC),
         _maybe_created_hint(None, project_id),
+        possibly_billed=False,
     )
 
 
@@ -1309,11 +1319,17 @@ async def create_from_files(
         entity_id=entity_id,
         name=name,
         project_id=project_id,
+        possibly_billed=False,
     )
 
 
 async def finish_created(
-    steps: Awaitable[CreatedCharacter], *, entity_id: str, name: str, project_id: str
+    steps: Awaitable[CreatedCharacter],
+    *,
+    entity_id: str,
+    name: str,
+    project_id: str,
+    possibly_billed: bool = False,
 ) -> CreatedCharacter:
     """Run the steps after a create; any failure names the entity and is not retryable.
     Nothing here deletes: a re-run would create a second character."""
@@ -1330,10 +1346,12 @@ async def finish_created(
             project_id=project_id,
             playwright=_head_tail(scrub_secrets(str(exc))),
         )
-        raise _unsafe_to_retry(_browser_error(exc, "after the create"), hint) from exc
+        raise _unsafe_to_retry(
+            _browser_error(exc, "after the create"), hint, possibly_billed=possibly_billed
+        ) from exc
     except GFlowError as exc:
         log.warning("migrated.character_orphaned", entity_id=entity_id, project_id=project_id)
-        _unsafe_to_retry(exc, hint)
+        _unsafe_to_retry(exc, hint, possibly_billed=possibly_billed)
         raise
 
 
@@ -1592,6 +1610,7 @@ async def create_from_prompts(
         entity_id=entity_id,
         name=name,
         project_id=project_id,
+        possibly_billed=True,
     )
 
 

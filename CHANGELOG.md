@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
+- `character create --face-prompt` / `--body-prompt` on `flow.google.com` no longer reports
+  `charged: "no"` or `"nothing was charged"` when a post-create step (such as a body-prompt
+  unusual-activity refusal) fails after the portrait already exists
+  ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
 
 ## [0.118.0] — 2026-12-13
 
