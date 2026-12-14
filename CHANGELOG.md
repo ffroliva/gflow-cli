@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
+- Generated character images (`character create --face-prompt` / `--body-prompt` and `movie run`
+  entities) record their image model on the operation and its output assets when available
+  (observed from the outgoing `ogiZ0b` or `Z9cAtf` submit on `flow.google.com`, never assuming an
+  unverified default; `--model` on `labs.google`), so `gflow data list images` reports the model
+  and `gflow data usage` / `gflow_image_usage` count those attributed images against their model's
+  daily limit pool while leaving images without a recorded model (such as unreadable editor submits
+  or file-built characters) uncounted ([#2043](https://github.com/ffroliva/gflow-cli/issues/2043),
+  refs [#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
 
 ## [0.118.0] — 2026-12-13
 

@@ -23,6 +23,7 @@ from gflow_cli.services.character_create import (
     character_create_from_files,
     character_create_from_prompts,
 )
+from gflow_cli.services.image_usage import collect_image_usage
 
 _PROJECT = "proj-1938"
 _ENTITY = "ent-1938"
@@ -68,6 +69,14 @@ async def test_character_create_emits_download_failed_warning(
         rendered = describe_result_warning(result.warnings[0])
         assert rendered == f"Warning: {result.warnings[0]['message']}"
         assert "None bytes" not in rendered
+        (asset_model,) = store.conn.execute(
+            "SELECT model FROM assets WHERE flow_media_id = 'media-face-1'"
+        ).fetchone()
+        assert asset_model == "NARWHAL"
+        usage = collect_image_usage(profile="default", db_path=tmp_path / "gflow.db")
+        assert [(w["pool"], w["images"]) for w in usage["windows"]] == [
+            ("Nano Banana 2.1 & 2 Lite", 1),
+        ]
     finally:
         store.close()
 
@@ -171,6 +180,56 @@ async def test_character_create_from_prompts_warns_when_slot_media_remains_unrea
         assert len(result.warnings) == 1
         assert result.warnings[0]["type"] == "character_media_unread"
         assert result.warnings[0]["workflow_id"] == "wf-0"
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_character_create_from_prompts_repairs_empty_media_ids_and_counts_usage(
+    tmp_path: Path,
+) -> None:
+    """Repaired prompt character media ids record assets + observed models and count in usage."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        client = MagicMock()
+        client.create_character_from_prompts = AsyncMock(
+            return_value=CreatedCharacter(
+                entity_id=_ENTITY,
+                workflow_ids=("wf-0", "wf-1"),
+                media_ids=(),
+                models=("NARWHAL", "GEM_PIX_2"),
+            )
+        )
+        client.get_character = AsyncMock(
+            return_value=Character(
+                entity_id=_ENTITY,
+                display_name="Aria",
+                project_id=_PROJECT,
+                workflow_ids=("wf-0", "wf-1"),
+                voice=None,
+                personality=None,
+                thumbnail_media_id="media-0",
+            )
+        )
+        client.workflow_primary_media_id = AsyncMock(return_value="media-1")
+
+        result = await character_create_from_prompts(
+            client,
+            recorder,
+            profile_name="default",
+            profile_dir=tmp_path,
+            project_id=_PROJECT,
+            name="Aria",
+            face_prompt="studio portrait",
+            body_prompt="red coat",
+        )
+
+        assert result.primary_media_ids == ("media-0", "media-1")
+        usage = collect_image_usage(profile="default", db_path=tmp_path / "gflow.db")
+        assert [(w["pool"], w["images"]) for w in usage["windows"]] == [
+            ("Nano Banana 2.1 & 2 Lite", 1),
+            ("Nano Banana Pro", 1),
+        ]
     finally:
         store.close()
 

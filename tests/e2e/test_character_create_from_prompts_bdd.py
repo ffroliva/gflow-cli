@@ -249,6 +249,20 @@ def _succeeds(world: dict[str, Any], n: int) -> None:
     assert len(payload["character"]["workflow_ids"]) == n, payload
 
 
+@then("the catalog records a model for the generated character images")
+def _records_model(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
+    payload = _ok(world["proc"])
+    media_ids = [mid for mid in payload["character"]["primary_media_ids"] if mid]
+    assert media_ids, payload
+    listed = _ok(_gflow(e2e_env, "data", "list", "images", "--limit", "50"))["images"]
+    by_media = {img["media_id"]: img for img in listed if img.get("media_id")}
+    for mid in media_ids:
+        assert mid in by_media, (mid, listed)
+        assert isinstance(by_media[mid].get("model"), str) and by_media[mid]["model"], by_media[mid]
+    usage = _ok(_gflow(e2e_env, "data", "usage"))
+    assert usage["windows"], usage
+
+
 @then(parsers.re(r"the tool returns (?P<n>\d+) images?"), converters={"n": int})
 def _tool_succeeds(world: dict[str, Any], n: int) -> None:
     result = world["mcp"]

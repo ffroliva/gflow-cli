@@ -298,6 +298,18 @@ class LocalFilesRepo(RepositoryBase):
             slot_paths = {
                 k: v for k, v in raw_map.items() if isinstance(k, str) and isinstance(v, str)
             }
+        raw_models = meta.get("slot_models")
+        slot_models: list[str | None] = (
+            [m if isinstance(m, str) else None for m in cast("list[object]", raw_models)]
+            if isinstance(raw_models, list)
+            else []
+        )
+        raw_timestamps = meta.get("slot_timestamps")
+        slot_timestamps: list[str | None] = (
+            [t if isinstance(t, str) else None for t in cast("list[object]", raw_timestamps)]
+            if isinstance(raw_timestamps, list)
+            else []
+        )
         return {
             "row_id": str(row["id"]),
             "entity_id": str(row["flow_operation_id"]),
@@ -305,6 +317,8 @@ class LocalFilesRepo(RepositoryBase):
             "primary_media_ids": primary_media_ids,
             "download_failed_slots": failed_slots,
             "slot_paths": slot_paths,
+            "slot_models": slot_models,
+            "slot_timestamps": slot_timestamps,
         }
 
     def _row_to_seed_image(self, row: Any) -> SeedImage | None:

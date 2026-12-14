@@ -745,15 +745,25 @@ def usage_stats(*, db_path: Path, weeks: int) -> list[UsageRow]:
 
 
 _IMAGE_EVENTS_SQL = """
-    SELECT o.profile_name AS profile, o.model AS model, o.started_at AS at, COUNT(*) AS images
+    SELECT o.profile_name AS profile,
+           COALESCE(a.model, o.model) AS model,
+           CASE
+               WHEN o.mode = 'character' THEN COALESCE(a.created_at, o.started_at)
+               ELSE o.started_at
+           END AS at,
+           COUNT(DISTINCT oa.asset_id) AS images
       FROM operations o
       JOIN operation_assets oa ON oa.operation_id = o.id AND oa.role = 'output'
-     WHERE o.mode IN ('t2i', 'i2i')
-       AND o.model IS NOT NULL
+      JOIN assets a ON a.id = oa.asset_id
+     WHERE (
+               o.mode IN ('t2i', 'i2i')
+               OR (o.mode = 'character' AND o.status = 'succeeded')
+           )
+       AND COALESCE(a.model, o.model) IS NOT NULL
        AND (:profile IS NULL OR o.profile_name = :profile)
        -- Gemini API images use no Flow daily limit.
        AND o.profile_name != :gemini
-     GROUP BY o.id
+     GROUP BY o.id, COALESCE(a.model, o.model), at
 """
 
 

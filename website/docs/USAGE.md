@@ -2910,9 +2910,10 @@ This is not Flow's quota. Flow reports no count, and the command prints no limit
 figure, because limits depend on the Google AI plan. Generations made in the web app or on
 another machine are missing, so counts are a minimum and reset times are estimates. Images made with
 `--provider gemini` use no Flow limit and are not counted. Nano Banana
-3 has separate 1K and 2K limits, which are counted together. Character images (`character
-create --face-prompt`/`--body-prompt`), image upscales, `image layers` and
-`image svg` are not counted.
+3 has separate 1K and 2K limits, which are counted together. Image upscales,
+`image layers`, `image svg`, file-built characters (`character create --image`,
+which generate nothing), and character images recorded without a model are not counted;
+incomplete character creations are not counted until completed.
 
 ## `gflow data stats`
 
