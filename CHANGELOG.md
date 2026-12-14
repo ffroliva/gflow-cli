@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The headed generation window no longer comes to the front on macOS.** macOS moved the
+  off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
+  the display, and Chrome took focus at launch and on every new page. When the position lies
+  on no display, gflow now hides that Chrome process for as long as it runs; the page keeps
+  rendering, so the browser Flow sees is unchanged. A position on a display (for example
+  `0,0`) still shows the window.
+
 ## [0.118.0] — 2026-12-13
 
 ### Added

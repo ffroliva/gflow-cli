@@ -150,6 +150,17 @@ and take the UI path. A headed launch on Linux with neither `DISPLAY` nor `WAYLA
 fails with `UiModeUnavailableError` (exit 28); a headless launch needs no display. The headless
 browser announces `HeadlessChrome`; it is not stealth ([ACCOUNT_SAFETY](ACCOUNT_SAFETY.md)).
 
+**The headed window on macOS.** macOS keeps every window on a display, so the off-screen
+[`GFLOW_CLI_BROWSER_WINDOW_POSITION`](CONFIGURATION.md#gflow_cli_browser_window_position)
+lands in the top-left corner, and Chrome makes itself the active app at launch and whenever
+gflow opens a page or brings one to the front. When that position lies on no display (the
+default does), gflow hides the generation Chrome process, as `Cmd-H` would, and keeps it
+hidden until it exits; this hands keyboard focus back to the app you were using. Your own
+Chrome is a different process and is not touched. The window can still flash for a fraction
+of a second at launch, and keystrokes typed in that instant can reach it. The page keeps
+rendering while hidden, so Flow sees the same headed browser. A position on a display, such
+as `0,0`, shows the window. Measured on macOS 26.6 with Chrome 159, one display.
+
 ## Limits per command or job
 
 Each limit belongs to one browser session: one CLI command, or one MCP tool call or worker job.

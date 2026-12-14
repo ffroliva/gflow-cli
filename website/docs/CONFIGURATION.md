@@ -512,6 +512,9 @@ window, so this setting does not apply to it.
 | `0,0`, `1920,0`, … | the window opens there: watch a run, or park it on a second monitor |
 | empty (`GFLOW_CLI_BROWSER_WINDOW_POSITION=`) | Chrome's own placement, the behaviour before this setting existed |
 
+**On macOS the window is hidden instead**, since macOS moves an off-screen window back onto
+the display: see [BROWSER_MODES](BROWSER_MODES.md#platforms).
+
 **Login is not affected.** `gflow auth login` always opens at `0,0`, whatever this is set
 to and whatever position the profile saved from an earlier off-screen run.
 
