@@ -161,3 +161,12 @@ def test_a_read_only_lock_line_is_not_a_profile_in_use(tmp_path: Path, lock_line
     """The helper excludes it itself, for call sites without an access check (#1059);
     Chrome's prefix stays English, only the OS text after it is translated."""
     assert profile_in_use_error(Error(f"{_IN_USE}\n{lock_line}"), tmp_path) is None
+
+
+def test_sandbox_marker_inside_a_typed_error_is_not_reclassified() -> None:
+    """A typed error that merely quotes the marker (a profile path) keeps its own class."""
+    from gflow_cli.errors import ProfileLockedError
+
+    typed = ProfileLockedError(detail="profile dir /tmp/No usable sandbox is held by another run")
+
+    assert sandbox_unavailable_error(typed) is None

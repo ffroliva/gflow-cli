@@ -60,6 +60,12 @@ def test_auth_open_reports_app_armor_sandbox_remediation(
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
+        try:
+            pw.chromium.launch(chromium_sandbox=True).close()
+        except Exception:  # noqa: BLE001 - the host refuses the sandbox: the case under test
+            pass
+        else:
+            pytest.skip("the bundled Chromium can start its sandbox on this host")
         monkeypatch.setenv("CHROME_BINARY", pw.chromium.executable_path)
     home = tmp_path / "gflow_home"
     (home / "profile_default").mkdir(parents=True)

@@ -85,6 +85,7 @@ import structlog
 from gflow_cli.errors import (
     BrowserSandboxUnavailableError,
     ConfigurationError,
+    GFlowError,
     ProfileEngineDowngradeError,
     ProfileLockedError,
 )
@@ -474,6 +475,8 @@ def profile_in_use_error(exc: BaseException, profile_dir: Path) -> ProfileLocked
 
 def sandbox_unavailable_error(exc: BaseException) -> BrowserSandboxUnavailableError | None:
     """Classify Chromium's Linux sandbox startup failure without exposing launch logs."""
+    if isinstance(exc, GFlowError):  # already typed: its text may quote a path with the marker
+        return None
     msg = str(exc)
     if "No usable sandbox" not in msg and "Chromium sandboxing failed" not in msg:
         return None
