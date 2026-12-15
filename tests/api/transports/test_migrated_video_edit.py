@@ -1715,9 +1715,10 @@ async def test_read_project_listing_single_deadline_bounds_new_page_and_goto(
 
     async def hanging_new_page() -> Any:
         now[0] += 11.0
-        # Two ticks: tick 1 runs the scheduled timeout callback; tick 2 delivers CancelledError.
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
+        # Yield a few loop ticks so the scheduled timeout fires and cancels this stall
+        # (Python 3.11's wait_for runs the awaitable in its own task and needs more ticks).
+        for _ in range(5):
+            await asyncio.sleep(0)
         return tab_hang
 
     context_hang = MagicMock()

@@ -397,9 +397,10 @@ async def test_the_whole_read_is_bounded_by_a_total_deadline(
     async def slow_http(request: httpx.Request) -> httpx.Response:
         stages.append(request.method)
         now[0] += 2.0
-        # Two ticks: tick 1 runs the scheduled timeout callback; tick 2 delivers CancelledError.
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
+        # Yield a few loop ticks so the scheduled timeout fires and cancels this stall
+        # (Python 3.11's wait_for runs the awaitable in its own task and needs more ticks).
+        for _ in range(5):
+            await asyncio.sleep(0)
         return httpx.Response(200, text=_SHELL if request.method == "GET" else _REPLY)
 
     real = httpx.AsyncClient
