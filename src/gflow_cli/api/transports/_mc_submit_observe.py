@@ -680,6 +680,14 @@ def _listen(act: Any, listeners: dict[str, tuple[Any, ...]]) -> None:
             act(event, handler)
 
 
+# A bare /asb/ URL is served as a 512-px preview; =s0 asks for the original size.
+def _original_size(url: str) -> str:
+    if "/asb/" not in url or "?" in url:
+        return url
+    head, _, tail = url.rpartition("/")
+    return f"{head}/{tail.split('=', 1)[0]}=s0"
+
+
 def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[GeneratedImage]:
     """Extract GeneratedImage DTOs from an ogiZ0b batchexecute response.
 
@@ -722,7 +730,7 @@ def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[Genera
             # user would check to find out.
             model_name_type=None,
             aspect_ratio=request.aspect.value,
-            fife_url=record.image_url,
+            fife_url=_original_size(record.image_url),
             dimensions=record.dimensions,
             display_name=record.display_name,
         )
