@@ -249,7 +249,7 @@ class ProfileLease:
         settings = get_settings()
         self._canonical = _canonicalize(profile_dir)
         # Every Flow profile open takes a lease first, so this covers all of them.
-        if is_reserved_profile_dir(self._canonical):
+        if lock_dir is None and is_reserved_profile_dir(self._canonical):
             raise ConfigurationError(
                 detail=f"{GEMINI_PROFILE!r} is reserved for Gemini API history. "
                 "Choose another profile name."

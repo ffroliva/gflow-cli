@@ -632,6 +632,23 @@ def test_task_lease_follows_the_database_not_the_home(
     assert paths[0].parent.parent == db_path.parent
 
 
+def test_task_lease_is_allowed_under_gemini_profile_named_database_parent(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "profile_gemini.api" / "gflow.db"
+    with DataStore.open(db_path) as store:
+        store.conn.execute(
+            "INSERT INTO profiles(name, profile_dir, first_seen_at) VALUES (?, ?, ?)",
+            ("default", str(tmp_path / "profile_default"), "2026-12-15T00:00:00Z"),
+        )
+        repo = QueueRepository(store)
+        repo.enqueue_task("api-image", "default", "t2i", {"prompt": "x"})
+
+        with repo.hold_task("api-image", "worker") as task:
+            assert task is not None
+            assert task.status == "processing"
+
+
 @pytest.mark.asyncio
 async def test_startup_recovery_leaves_a_row_held_by_another_process_until_it_exits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
