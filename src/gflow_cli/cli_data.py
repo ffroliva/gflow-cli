@@ -992,7 +992,8 @@ def errors_prune_cmd(profile: str | None, older_than: str, dry_run: bool) -> Non
 
     No automatic/background pruning: deletion is always a deliberate operator
     action. Archive first with ``gflow data errors export`` if you need the
-    history for offline analysis. ``--older-than`` is required.
+    history for offline analysis. ``--older-than`` is required. A failed Gemini API
+    operation that saved an image is kept.
     """
     delta = _parse_older_than(older_than)
     with DataStore.open(_db_path()) as store:

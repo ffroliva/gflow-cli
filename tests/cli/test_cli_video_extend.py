@@ -1132,6 +1132,8 @@ async def test_the_store_is_closed_even_when_the_session_fails(
         def close(self) -> None:
             closed.append(True)
 
+    # This test isolates session cleanup; the provider guard has its own catalog lookup.
+    monkeypatch.setattr("gflow_cli.cli_video.refuse_provider_media", lambda *_a, **_kw: None)
     monkeypatch.setattr("gflow_cli.cli_video.DataStore.open", lambda _p: _Store())
     monkeypatch.setattr("gflow_cli.cli_video.DataRepository", lambda _s: object())
     monkeypatch.setattr("gflow_cli.cli_video.OperationRecorder", lambda *_a, **_kw: object())

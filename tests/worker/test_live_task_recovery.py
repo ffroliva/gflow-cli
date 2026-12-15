@@ -20,7 +20,7 @@ import pytest
 
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint
 from gflow_cli.data.store import DataStore
-from gflow_cli.mcp import tasks_extension, tools
+from gflow_cli.mcp import image_tools, tasks_extension, tools
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, abort_task, recover_processing
 
@@ -233,7 +233,7 @@ async def test_mcp_detached_run_is_protected_from_recovery(db: DataStore, tmp_pa
         ),
         patch.object(tools._rate_limiter, "acquire", AsyncMock(return_value=True)),
     ):
-        reply = await tools.gflow_generate_image(prompt="a lighthouse", wait=False)
+        reply = await image_tools.gflow_generate_image(prompt="a lighthouse", wait=False)
         task_id = reply["task_id"]
         try:
             await asyncio.wait_for(entered.wait(), timeout=5)
@@ -290,7 +290,9 @@ async def test_mcp_wait_true_run_is_protected_from_recovery(db: DataStore, tmp_p
         ),
         patch.object(tools._rate_limiter, "acquire", AsyncMock(return_value=True)),
     ):
-        call_task = asyncio.create_task(tools.gflow_generate_image(prompt="a lantern", wait=True))
+        call_task = asyncio.create_task(
+            image_tools.gflow_generate_image(prompt="a lantern", wait=True)
+        )
         try:
             await asyncio.wait_for(entered.wait(), timeout=5)
 
@@ -426,7 +428,14 @@ def test_cross_process_lock_skips_live_owner_and_settles_after_crash(
             proc.kill()
             proc.wait(timeout=15)
 
-    counts_dead = recover_processing(repo, "default")
+    # Windows can release a terminated process's byte-range lock shortly after
+    # wait() returns; keep probing until that OS cleanup is visible.
+    deadline = time.monotonic() + 5.0
+    counts_dead = {"failed": 0, "indeterminate": 0}
+    while counts_dead == {"failed": 0, "indeterminate": 0} and time.monotonic() < deadline:
+        counts_dead = recover_processing(repo, "default")
+        if counts_dead == {"failed": 0, "indeterminate": 0}:
+            time.sleep(0.1)
     assert counts_dead == {"failed": 1, "indeterminate": 0}
     settled = repo.get_task("t-subproc")
     assert settled is not None

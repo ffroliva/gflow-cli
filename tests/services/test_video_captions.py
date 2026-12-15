@@ -1008,6 +1008,7 @@ def test_transcribe_posts_wav_and_writes_timed_json_segments(
         config.reset_settings()
 
     assert captured["url"].endswith("/audio/transcriptions")
+    assert captured["headers"]["User-Agent"].startswith("gflow-cli/")
     assert captured["client_options"]["follow_redirects"] is False
     assert captured["data"] == {
         "model": "test-whisper",

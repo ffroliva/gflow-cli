@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +99,7 @@ from gflow_cli.paths import (
     chain_clip_relocator,
     extend_output_path,
 )
+from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.video_assembly import (
     assemble_videos,
     assembly_result_payload,
@@ -365,12 +367,8 @@ async def _generate_and_report(
                         local_path=None,
                     )
 
-            # #546 rename self-healing: on an i2v frame picker miss the
-            # transport re-fetches the project listing for the CURRENT name.
-            # Shared bridge with the image path; None when there is no project
-            # id (t2v scratch projects) — today's behavior then holds. The
-            # kwarg is passed only when a resolver exists, so duck-typed
-            # client fakes keep their pre-#546 signatures.
+            # #546: refresh project names after a picker miss; omit the kwarg
+            # without a resolver to preserve compatibility with client fakes.
             from gflow_cli.cli_image import wire_refresh_resolver
 
             name_resolver = wire_refresh_resolver(
@@ -579,16 +577,6 @@ async def _run_i2v(
         VideoModel,
     )
 
-    # Resolve the model with i2v-specific defaulting, BEFORE any paid call.
-    # No model/frame combination is rejected here any more: every current model
-    # carries both start-only and start+end i2v. omni-flash's start frame was
-    # wire-verified 2026-08-03 and its END frame on 2026-09-02 (#626) — two
-    # accounts, route-aborted at zero credits, both firing
-    # ``batchAsyncGenerateVideoStartAndEndImage`` with a non-null ``endImage``.
-    # A partial regression (Flow silently dropping the end frame back to the
-    # StartImage route) is caught post-submit by the transport's route
-    # backstop, which fails the run rather than bill for a clip that ignored
-    # the frame.
     resolved_model = VideoModel.from_cli(params.model)
     if resolved_model is None:
         resolved_model = I2V_DEFAULT_MODEL
@@ -1558,6 +1546,16 @@ def i2v(  # NOSONAR
     start_path, start_ref_id = _classify_frame(resolved_image, "'IMAGE' / '--initial-frame'")
     end_path, end_ref_id = _classify_frame(end_frame, end_hint)
 
+    is_json = as_json or output_format == OutputFormat.JSON.value
+
+    frame_ids = tuple(filter(None, (start_ref_id, end_ref_id)))
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_provider_media, frame_ids, route="video.i2v"),
+        cli_command="video i2v",
+        as_json=is_json,
+        output_format=output_format,
+    )
+
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
     display_names, local_files, project_ids = _media_picker_metadata(
@@ -1566,7 +1564,6 @@ def i2v(  # NOSONAR
     start_local = local_files.get(start_ref_id or "")
     end_local = local_files.get(end_ref_id or "")
     provider_dir = _make_provider_dir(profile_name)
-    is_json = as_json or output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     prompt_to_send, original_prompt, applied_tool = apply_tool_option(
         resolved_prompt, tool_specs, category="video", quiet=quiet_output
@@ -2004,6 +2001,8 @@ async def _run_extend(  # noqa: PLR0913
     project_name: str | None = None,
 ) -> None:
     """Submit N chained extends (labs) or one migrated extend (flow.google.com)."""
+    if media_id:
+        refuse_provider_media([media_id], route="video.extend")
     max_credits = resolve_max_credits(max_credits, get_settings().max_credits)
 
     # `chain` defaults jitter to 0.0, which ships unpaced runs and contradicts

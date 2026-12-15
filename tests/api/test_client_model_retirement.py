@@ -18,6 +18,8 @@ from structlog.testing import capture_logs
 
 from gflow_cli.api import _flow_generation
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoModel
 
 
@@ -127,3 +129,53 @@ async def test_generation_consults_local_snapshot_without_network(
     assert [(e["model"], e["retires_on"], e["past"]) for e in events] == [
         ("veo_3_1_fast", "2026-12-21", False)
     ]
+
+
+class _ImageTransport:
+    """An image transport that records how many warnings existed when it was called."""
+
+    def __init__(self, logs: Sequence[Mapping[str, Any]]) -> None:
+        self.logs = logs
+        self.warnings_before_submit: list[int] = []
+
+    def uses_page_owned_image_recaptcha(self) -> bool:
+        return True
+
+    async def generate_images(self, *, project_id: str, request: Any, **_: Any) -> list[Any]:
+        self.warnings_before_submit.append(
+            sum(1 for e in self.logs if e["event"] == "model.retiring")
+        )
+        return [MagicMock(media_name="m1", workflow_id="w1", transport=None)]
+
+
+async def _image_run(
+    tmp_path: Path, logs: Sequence[Mapping[str, Any]], model: ImageModel
+) -> _ImageTransport:
+    client = FlowApiClient(profile_dir=tmp_path / "prof")
+    transport = _ImageTransport(logs)
+    client.transport = transport  # type: ignore[assignment]
+    await client.generate_images_batch(
+        req=GenerateImageRequest(prompt="x", model=model), project_id="p1"
+    )
+    return transport
+
+
+@pytest.mark.parametrize(("day", "past"), [(date(2026, 12, 21), False), (date(2026, 12, 22), True)])
+async def test_a_retiring_image_model_warns_before_submit_and_is_never_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, day: date, past: bool
+) -> None:
+    _today(monkeypatch, day)
+    with capture_logs() as logs:
+        transport = await _image_run(tmp_path, logs, ImageModel.GEM_PIX_2)
+    events = [e for e in logs if e["event"] == "model.retiring"]
+    assert [(e["model"], e["retires_on"], e["past"]) for e in events] == [
+        ("GEM_PIX_2", "2026-12-22", past)
+    ]
+    assert transport.warnings_before_submit == [1]
+
+
+async def test_an_image_model_flow_is_not_retiring_gets_no_warning(tmp_path: Path) -> None:
+    with capture_logs() as logs:
+        transport = await _image_run(tmp_path, logs, ImageModel.NARWHAL)
+    assert not [e for e in logs if e["event"] == "model.retiring"]
+    assert transport.warnings_before_submit == [0]

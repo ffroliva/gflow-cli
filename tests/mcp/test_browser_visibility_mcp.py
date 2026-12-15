@@ -82,8 +82,8 @@ def _client_kwargs(client_cls: MagicMock) -> dict[str, Any]:
 
 async def test_unknown_browser_visibility_is_the_bad_parameter_envelope() -> None:
     """Rejected before any job is queued, with the same 400 envelope as ``ui_mode``."""
+    from gflow_cli.mcp.image_tools import gflow_generate_image
     from gflow_cli.mcp.tools import (
-        gflow_generate_image,
         gflow_generate_video,
         gflow_upscale_video,
     )
@@ -114,7 +114,7 @@ async def test_browser_visibility_reaches_the_worker_client_case_insensitively(
     wired: MagicMock,
 ) -> None:
     """``HEADED`` on the tool is ``headed`` on the client the queued job launches."""
-    from gflow_cli.mcp.tools import gflow_generate_image
+    from gflow_cli.mcp.image_tools import gflow_generate_image
 
     result = await gflow_generate_image(prompt="a lighthouse", browser_visibility="HEADED")
 
@@ -127,7 +127,7 @@ async def test_browser_visibility_reaches_the_worker_client_case_insensitively(
 
 async def test_completed_result_reports_route_visibility_retried(wired: MagicMock) -> None:
     """The tool reply says which path ran, as the CLI's ``--json`` does (Task 17)."""
-    from gflow_cli.mcp.tools import gflow_generate_image
+    from gflow_cli.mcp.image_tools import gflow_generate_image
 
     wired.return_value.generate_image = AsyncMock(
         return_value=_FakeImage(

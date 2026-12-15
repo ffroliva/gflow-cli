@@ -23,6 +23,7 @@ from gflow_cli.mcp.video_extend_tools import (
     _resolve_ordered_references,  # pyright: ignore[reportPrivateUsage]
     _validate_extend_source,  # pyright: ignore[reportPrivateUsage]
 )
+from gflow_cli.services.provider_media import refuse_provider_media
 
 log = structlog.get_logger()
 
@@ -162,6 +163,8 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) "
         "with a text prompt on flow.google.com, plus 0-5 reference_images and optional count "
         "(1-4 variants in one submit) for a local file only (Omni models only, default omni-1.2). "
+        "On an existing clip Flow may offer no model choice; a model it does not show is "
+        "refused (exit 11, nothing submitted). "
         "max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit "
         "quotes. Local files support optional aspect ('16:9'/'9:16'), resolution "
         "('360p'/'720p'), and count (1-4); existing Flow media UUIDs require project (or a "
@@ -215,6 +218,8 @@ async def gflow_edit_video(  # noqa: PLR0913
         return pre_err
     assert checked is not None
     source_frag, opts, output = checked
+    if (source_media_id := source_frag.get("source_media_id")) is not None:
+        refuse_provider_media([source_media_id], route="mcp.video.edit")
     # The CLI's and the worker's refusals, before the queue (charged no).
     refuse_references_on_existing_clip(source_frag.get("source_media_id"), reference_images or [])
     refuse_count_on_existing_clip(source_frag.get("source_media_id"), count)

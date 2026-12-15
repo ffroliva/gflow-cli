@@ -58,7 +58,7 @@ def test_submit_refused_checkpoint_resets_to_claimed(store: DataStore, tmp_path:
                 catalog_operation_id=catalog_operation_id,
             )
 
-        observer = worker._checkpoint_observer(
+        observer = worker.checkpoint_observer(
             task.task_id,
             claimant="worker:profile:123",
             project_id=project_holder,

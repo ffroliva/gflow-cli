@@ -21,7 +21,7 @@ from gflow_cli.api.submit_policy import (
     classify_reply,
 )
 from gflow_cli.api.transports import _mc_submit_observe
-from gflow_cli.api.transports._mc_common import _submit_refusal  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.api.transports._mc_refusal import _submit_refusal  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images, status_reply_images
 from gflow_cli.api.transports.batchexecute import find_record
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request

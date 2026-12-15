@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.errors import BatchIntegrityError, BatchPartialError, ConfigurationError
@@ -968,3 +969,18 @@ class TestRunManifestImageBatchContinueOnErrorMultiRow:
                 profile_name="default",
                 recorder=recorder,
             )
+
+
+async def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
+    items = [BatchPromptItem(text=t, model="nano-pro") for t in ("one", "two")]
+    with capture_logs() as logs:
+        await run_manifest_image_batch(
+            profile_dir=tmp_path,
+            transport=None,
+            prompts=items,
+            output_dir=tmp_path / "out",
+            continue_on_error=False,
+            jitter_range=(0.0, 0.0),
+            client_factory=_make_batch_factory(),
+        )
+    assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]

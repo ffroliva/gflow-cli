@@ -176,6 +176,30 @@ def test_indeterminate_status_is_accepted(store: DataStore) -> None:
     assert task.status == "indeterminate"
 
 
+def test_status_update_clears_completed_error_and_preserves_gemini_error(store: DataStore) -> None:
+    from gflow_cli.services.image_ports import GEMINI_PROFILE
+
+    store.conn.execute(
+        "INSERT INTO profiles(name, profile_dir, first_seen_at) "
+        "VALUES (?, 'gemini.api', '2026-07-19T00:00:00Z')",
+        (GEMINI_PROFILE,),
+    )
+    repo = QueueRepository(store)
+    repo.enqueue_task("completed", "profile", "t2i", {"prompt": "a"})
+    repo.update_task_status("completed", status="failed", error={"message": "old"})
+    repo.update_task_status("completed", status="completed")
+
+    completed = repo.get_task("completed")
+    assert completed is not None
+    assert completed.error is None
+
+    repo.enqueue_task("gemini", GEMINI_PROFILE, "t2i", {"prompt": "b"})
+    repo.update_task_status("gemini", status="failed", gemini_error={"message": "Gemini"})
+    gemini = repo.get_task("gemini")
+    assert gemini is not None
+    assert gemini.error == {"message": "Gemini"}
+
+
 def test_recovery_after_submit_refused_marks_failed_not_indeterminate(
     store: DataStore, tmp_path: Path
 ) -> None:
@@ -213,7 +237,7 @@ def test_recovery_after_submit_refused_marks_failed_not_indeterminate(
                 catalog_operation_id=catalog_operation_id,
             )
 
-        observer = worker._checkpoint_observer(
+        observer = worker.checkpoint_observer(
             "task-refused",
             claimant="worker-1",
             project_id=project_holder,

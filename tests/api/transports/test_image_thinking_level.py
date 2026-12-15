@@ -395,9 +395,10 @@ def test_cli_image_t2i_accepts_thinking_level_and_rejects_multi_prompt() -> None
 
 @pytest.mark.asyncio
 async def test_mcp_generate_image_validates_and_forwards_thinking_level() -> None:
+    from gflow_cli.mcp import image_tools
     from gflow_cli.mcp import tools as mcp_tools
 
-    bad = await mcp_tools.gflow_generate_image(prompt="lantern", thinking_level="extreme")
+    bad = await image_tools.gflow_generate_image(prompt="lantern", thinking_level="extreme")
     assert bad["status"] == "error"
     assert bad["error"]["title"] == "Invalid thinking_level"
 
@@ -419,7 +420,7 @@ async def test_mcp_generate_image_validates_and_forwards_thinking_level() -> Non
         patch.object(mcp_tools, "default_project", return_value=None),
         patch.object(mcp_tools, "_run_generation_task", side_effect=fake_run),
     ):
-        ok = await mcp_tools.gflow_generate_image(prompt="lantern", thinking_level="HIGH")
+        ok = await image_tools.gflow_generate_image(prompt="lantern", thinking_level="HIGH")
     assert ok["status"] == "completed"
     assert captured["payload"]["thinking_level"] == "high"  # type: ignore[index]
 

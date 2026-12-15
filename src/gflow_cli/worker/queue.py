@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
+import structlog
+
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
@@ -18,14 +20,17 @@ from gflow_cli.errors import (
     legacy_exit_code_for,
     outcome_members,
 )
+from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker import codec
 from gflow_cli.worker.task_lock import TaskLock, try_task_lock
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from gflow_cli.data.store import DataStore
+    from gflow_cli.profile_lease import ProfileLease
 
+logger = structlog.get_logger()
 # Version of the persisted checkpoint document (its own small versioned dict,
 # deliberately NOT merged with the api.dto GenerationCheckpoint DTO).
 CHECKPOINT_SCHEMA_VERSION = 1
@@ -358,6 +363,7 @@ class QueueRepository:
         phase: str,
         may_have_spent: bool,
         project_id: str | None = None,
+        media_ids: Sequence[str] = (),
         result_warnings: Sequence[dict[str, Any]] = (),
     ) -> bool:
         """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
@@ -373,6 +379,7 @@ class QueueRepository:
             phase=phase,
             may_have_spent=may_have_spent,
             project_id=project_id,
+            media_ids=media_ids,
             result_warnings=result_warnings,
         )
         with self._store.transaction(immediate=True):
@@ -395,15 +402,18 @@ class QueueRepository:
         error: dict[str, Any] | None = None,
         only_from: tuple[str, ...] = (),
         checkpoint: dict[str, Any] | None = None,
+        gemini_error: dict[str, Any] | None = None,
     ) -> None:
         """Set a task's status; with ``only_from``, only while it is still in one of those.
 
         A row a local abort settled (``cancelled`` / ``abandoned``, #1198) keeps its status
         and record: SEP-2663 keeps a cancelled task cancelled even if its execution
         finishes. A worker's ``flow_media_id`` still lands, for reconcile (#1199).
+        ``gemini_error`` replaces ``error`` on a Gemini row, decided inside the write.
         """
         now = _utc_now()
         error_str = json.dumps(error) if error is not None else None
+        gemini_str = json.dumps(gemini_error) if gemini_error is not None else None
         checkpoint_str = json.dumps(checkpoint) if checkpoint is not None else None
         guard = f" AND status IN ({','.join('?' * len(only_from))})" if only_from else ""
         try:
@@ -418,7 +428,8 @@ class QueueRepository:
                                           THEN error_json
                                           WHEN ? = 'completed'
                                           THEN NULL
-                                          ELSE COALESCE(?, error_json) END,
+                                          ELSE COALESCE(CASE WHEN profile_name = ? THEN ? END,
+                                                        ?, error_json) END,
                         checkpoint_json = CASE WHEN status IN ('cancelled', 'abandoned')
                                                THEN checkpoint_json
                                                ELSE COALESCE(?, checkpoint_json) END,
@@ -429,6 +440,8 @@ class QueueRepository:
                         status,
                         flow_media_id,
                         status,
+                        GEMINI_PROFILE,
+                        gemini_str,
                         error_str,
                         checkpoint_str,
                         now,
@@ -456,6 +469,24 @@ class AbortOutcome:
     state: str  # status after it
 
 
+def abandon_error(subject: str, task_id: str, *, gemini: bool) -> ServerCancelUnavailableError:
+    """The record of a job aborted after its submit, worded for the service that has it."""
+    service = "the Gemini API" if gemini else "Flow"
+    exc = ServerCancelUnavailableError(
+        detail=f"A gflow worker had already submitted {subject} to {service}.",
+        operation_id=task_id,
+        remediation_hint=(
+            "A gflow worker had already submitted this job, and the request cannot be "
+            f"recalled: it may still run and be charged. {GEMINI_RECONCILE}"
+            if gemini
+            else None
+        ),
+    )
+    if gemini:
+        exc.title = "A submitted generation cannot be cancelled"
+    return exc
+
+
 def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     """Abort a job locally (``gflow cancel`` and MCP ``tasks/cancel``); ``None`` if unknown.
 
@@ -473,7 +504,8 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     store = repo.store
     with store.transaction(immediate=True):
         row = store.conn.execute(
-            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+            "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
+            (task_id,),
         ).fetchone()
         if row is None:
             return None
@@ -484,10 +516,7 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
         if previous == "processing" and classify_interrupted(checkpoint) != "failed":
             state = "abandoned"
             error = _abort_record(
-                ServerCancelUnavailableError(
-                    detail="A gflow worker had already submitted it to Flow.",
-                    operation_id=task_id,
-                )
+                abandon_error("it", task_id, gemini=row["profile_name"] == GEMINI_PROFILE)
             )
         else:
             state = "cancelled"
@@ -529,7 +558,7 @@ CANCELLED_ERROR: dict[str, Any] = {
 }
 
 
-def _recovery_error(status: str, reason: str) -> dict[str, Any]:
+def _recovery_error(status: str, reason: str, profile_name: str | None = None) -> dict[str, Any]:
     if status == "indeterminate":
         indeterminate_type = "https://gflow-cli.dev/errors/indeterminate-outcome"
         return {
@@ -539,6 +568,7 @@ def _recovery_error(status: str, reason: str) -> dict[str, Any]:
                 f"Task interrupted ({reason}) after submit was attempted; a credit "
                 "may have been spent and the outcome is unknown. NOT retried automatically."
             ),
+            **({"remediation_hint": GEMINI_RECONCILE} if profile_name == GEMINI_PROFILE else {}),
             "reason": reason,
             "docs": cli_docs_pointer(indeterminate_type),
             **outcome_members("maybe", "reconcile"),
@@ -573,7 +603,11 @@ def mark_interrupted(
     """
     status = classify_interrupted(checkpoint)
     repo.update_task_status(
-        task_id, status=status, error=_recovery_error(status, reason), only_from=only_from
+        task_id,
+        status=status,
+        error=_recovery_error(status, reason),
+        gemini_error=_recovery_error(status, reason, GEMINI_PROFILE),
+        only_from=only_from,
     )
     return status
 
@@ -582,6 +616,7 @@ def recover_processing(
     repo: QueueRepository,
     profile_name: str,
     client: object | None = None,
+    lease: Callable[[str], ProfileLease] | None = None,
 ) -> dict[str, int]:
     """Startup crash recovery: move every ``processing`` row for the profile to a
     truthful terminal state based on its checkpoint, instead of blanket-failing.
@@ -596,11 +631,32 @@ def recover_processing(
     ``remote_started`` task is left ``indeterminate`` and ``client`` is unused;
     it is here so the no-resubmit contract stays testable (``submit_count == 0``)
     and so D3/D4's live reconciler has its seam.
+
+    ``lease`` maps a task id to the lease its running job holds: a row whose lease is
+    taken is left alone, because another process is still running it, and so is one whose
+    lease raises (logged), so a lock error never stops ``gflow serve`` from starting. A
+    lease taken here has its lock file removed once the row is settled.
     """
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
     for task in repo.get_processing_tasks(profile_name):
-        status = _settle_if_processing(repo.store, task.task_id)
+        held = None
+        if lease is not None:
+            try:
+                held = lease(task.task_id)
+                if not held.try_acquire():
+                    continue
+            except Exception as exc:  # the next start settles it; startup goes on
+                logger.warning("task_lease_unavailable", task_id=task.task_id, exc_info=exc)
+                continue
+        try:
+            status = _settle_if_processing(repo.store, task.task_id)
+        except BaseException:  # the row may still be processing: keep its lock file
+            if held is not None:
+                held.release()
+            raise
+        if held is not None:  # the row is terminal now; its lock file has no use
+            held.release_and_remove()
         if status is not None:
             counts[status] += 1
     return counts
@@ -620,7 +676,9 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
             return None
         with store.transaction(immediate=True):
             row = store.conn.execute(
-                "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+                "SELECT status, checkpoint_json, profile_name FROM generation_queue "
+                "WHERE task_id = ?",
+                (task_id,),
             ).fetchone()
             if row is None or row["status"] != "processing":
                 return None
@@ -631,7 +689,7 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
                 "WHERE task_id = ?",
                 (
                     status,
-                    json.dumps(_recovery_error(status, "daemon restart")),
+                    json.dumps(_recovery_error(status, "daemon restart", row["profile_name"])),
                     _utc_now(),
                     task_id,
                 ),

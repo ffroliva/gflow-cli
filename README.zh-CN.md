@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli)：Google Flow 的 MCP 服务器和命令行工具（Veo 3.1、Omni、Nano Banana）
 
 [English](README.md) | **简体中文** | [Türkçe](README.tr.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md)
@@ -26,7 +30,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.117.0 中的浏览器模式 | 原因 |
+| 命令 | v0.118.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -59,7 +63,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.117.0 中的浏览器模式 | 原因 |
+| 命令 | v0.118.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
@@ -83,7 +87,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.117.0 中的浏览器模式 | 原因 |
+| 命令 | v0.118.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -343,7 +347,7 @@ gflow auth login --browser chrome
 
 ### 需要 Gemini 或 Vertex AI 的 API 密钥吗？
 
-不需要。gflow-cli 使用的是你 Google 账号的 Flow 访问权限和 Flow 积分，而不是按量计费的 API。
+不需要。gflow-cli 默认使用你 Google 账号的 Flow 访问权限和 Flow 积分，而不是按量计费的 API。也可以选择 [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api)，使用你自己的 Gemini API 密钥，费用由 Google 收取。
 
 ### 需要付费吗？
 

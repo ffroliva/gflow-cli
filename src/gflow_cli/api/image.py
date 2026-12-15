@@ -239,6 +239,7 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
         "project_title_unconfirmed",
         "character_media_unread",
         "character_image_download_failed",
+        "catalog_not_updated",
     ):
         return f"Warning: {warning['message']}"
     return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."

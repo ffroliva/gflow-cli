@@ -87,9 +87,14 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     # reCAPTCHA Enterprise tokens (`maseQ` carries one). A shape, not a length: a
     # generic "120+ token chars" rule would also erase Flow media ids, which recovery
-    # messages must name. Last, so it cannot cut a Bearer token or an address in two.
+    # messages must name. After the rules above, so it cannot cut a Bearer token or an address
+    # in two.
     # Matches both 0cAF (modern) and 03AF (v3/legacy) enterprise token prefixes.
     (re.compile(r"(?:0cAF|03AF)[A-Za-z0-9_-]{100,}"), _REDACTED_TOKEN),
+    # A Google API key (the Gemini key): "AIza" and 35 key characters. No word boundary:
+    # a URL-encoded query ("key%3DAIza…") puts a letter right before it.
+    # Last: a Bearer or reCAPTCHA token can contain these 39 characters.
+    (re.compile(r"AIza[A-Za-z0-9_-]{35}"), "<redacted:secret>"),
 )
 # Any whitespace-delimited token carrying signed-query material — covers full
 # URLs and bare "path?X-Goog-Signature=..." fragments alike.

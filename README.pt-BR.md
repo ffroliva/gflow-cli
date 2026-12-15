@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli): servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Türkçe](README.tr.md) | **Português (Brasil)** | [日本語](README.ja.md)
@@ -29,7 +33,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (HTTP direto; o navegador só gera o token do reCAPTCHA)
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `image t2i` | headless | Texto para imagem com `nano2` em uma das cinco proporções clássicas medidas (quantidade de 1 a 4); as nove proporções do menu usam a interface do Flow, ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
@@ -62,7 +66,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (interface do Flow)
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
@@ -86,7 +90,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Sem navegador**
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
 | `video captions` | nenhum | Processamento local com ffmpeg |
@@ -299,7 +303,7 @@ Não. Outros projetos usam esse nome, incluindo pacotes Node.js no npm e no JSR.
 
 ### Preciso de uma chave de API do Gemini ou do Vertex AI?
 
-Não. O gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso.
+Não. Por padrão, o gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso. Opcionalmente, [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) usa a sua própria chave da API do Gemini, cobrada pelo Google.
 
 ### Custa alguma coisa?
 

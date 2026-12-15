@@ -6,7 +6,7 @@ Per-command syntax lives in the [`gflow-cli` skill](../gflow-cli/SKILL.md). This
 
 ## Free versus paid, because it sets your risk appetite
 
-**Images are free** — they draw on a daily cap, which is a rate limit, not a charge. `image t2i`, `image i2i`, the image slots of `character create`, `instructions`, and `scene create` all cost nothing. **Only video bills.**
+**Flow images are free** — they draw on a daily cap, which is a rate limit, not a charge. `image t2i`, `image i2i`, the image slots of `character create`, `instructions`, and `scene create` all cost nothing. **Only video bills.**
 
 So: never accept a weak plate or a weak still to save budget — re-roll it. Conversely every clip is a real spend, which makes the gate *before* a clip the expensive one to skip.
 

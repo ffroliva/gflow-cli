@@ -108,8 +108,12 @@ def visibility_setting(value: str | None) -> VisibilitySetting | None:
     return VisibilitySetting(value) if value else None
 
 
-def path_fields(asset: AssetLookup | None) -> dict[str, Any]:
-    """Which path produced a result, as the CLI's ``--json`` reports it (Task 17)."""
+def path_fields(asset: AssetLookup | None, provider: object = None) -> dict[str, Any]:
+    """Which path produced a result, as the CLI's ``--json`` reports it (Task 17).
+
+    ``provider`` is the queued task's: a completed run can have no catalog row."""
+    if provider == "gemini":  # the API answered; no browser, no Flow route
+        return {"route": "api", "visibility": None, "retried": False, "provider": "gemini"}
     if asset is None:
         return {"route": None, "visibility": None, "retried": False}
     meta = asset.metadata_json

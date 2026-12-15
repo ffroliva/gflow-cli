@@ -413,6 +413,34 @@ def test_t2i_single_prompt_fail_fast_is_inert(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("resets_at", ["2026-12-14T10:00:00+00:00", None])
+async def test_a_quota_refused_row_names_the_estimated_reset(
+    tmp_path: Path, resets_at: str | None
+) -> None:
+    """A row keeps one error string, so the estimate has to be in it (#2000)."""
+    from gflow_cli.errors import ModelQuotaReachedError
+    from gflow_cli.image_batch import BatchPromptItem, run_one_image_prompt
+
+    refusal = ModelQuotaReachedError(detail="Flow refused the submit")
+    refusal.resets_at = resets_at
+    client = MagicMock()
+    client.generate_image = AsyncMock(side_effect=refusal)
+
+    outcome = await run_one_image_prompt(
+        client=client,
+        project_id="proj",
+        idx=0,
+        item=BatchPromptItem(index=0, text="a kite", output_filename="prompt_0"),
+        output_dir=tmp_path,
+    )
+
+    expected = f"ModelQuotaReachedError: {refusal}"
+    if resets_at:
+        expected += f" (estimated reset: {resets_at})"
+    assert outcome.error == expected
+
+
+@pytest.mark.asyncio
 async def test_run_one_image_prompt_preserves_raw_prompt_in_request(tmp_path: Path) -> None:
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.image_batch import BatchPromptItem, run_one_image_prompt, safe_prompt_preview

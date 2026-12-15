@@ -226,28 +226,35 @@ def test_a_failed_move_keeps_the_clip_and_removes_its_partial_copy(
     tmp_path: Path, _capture: structlog.testing.LogCapture
 ) -> None:
     """A move that dies mid-copy leaves no half file, and the paid clip stays recorded."""
-    import shutil
+    import errno
 
-    real_move = shutil.move
-    calls = 0
+    from gflow_cli import paths
 
-    def _move(src: Any, dst: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            Path(dst).write_bytes(b"half")
-            raise OSError(28, "No space left on device")
-        return real_move(src, dst)
+    real_replace = paths.os.replace
+    copies = 0
+
+    def _cross_device(src: Any, dst: Any) -> None:
+        if Path(src).name == "m1.mp4":  # link 2 lands on another filesystem
+            raise OSError(errno.EXDEV, "cross-device link")
+        real_replace(src, dst)
+
+    def _half_copy(src: Any, dst: Any) -> Any:
+        nonlocal copies
+        copies += 1
+        Path(dst).write_bytes(b"half")
+        raise OSError(errno.ENOSPC, "No space left on device")
 
     flow = _Flow(tmp_path)
     out = tmp_path / "out"
-    with patch("shutil.move", _move):
-        result, catalog = _invoke(
-            tmp_path, flow, links=2, args=["--out-file", str(out / "clip.mp4")]
-        )
+    with patch.object(paths.os, "replace", _cross_device):
+        with patch.object(paths.shutil, "copy2", _half_copy):
+            result, catalog = _invoke(
+                tmp_path, flow, links=2, args=["--out-file", str(out / "clip.mp4")]
+            )
 
+    assert copies == 1
+    assert sorted(f.name for f in out.iterdir()) == ["clip_1.mp4"]
     assert result.exit_code == 0, result.output
-    assert not (out / "clip_2.mp4").exists()
     expected = [out / "clip_1.mp4", flow.download_dir / "m1.mp4"]
     payload = json.loads(result.stdout)
     assert _rows(tmp_path, payload["chain_id"]) == list(enumerate(expected))
