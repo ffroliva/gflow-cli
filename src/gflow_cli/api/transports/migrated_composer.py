@@ -869,8 +869,8 @@ async def _dismiss_consent_dialog(page: Page) -> None:
     Structural only: the root is the dialog component and the control is the sole primary
     button of its actions row, so no label is matched and the marketing step's "Sign out"
     (a transparent button) can never be the target. The scroll sentinel is scrolled, never
-    clicked; nothing else on the page is touched, and the two optional opt-in checkboxes
-    are left as the user set them.
+    clicked; nothing else on the page is touched, and gflow never changes the two optional
+    opt-in checkboxes.
 
     Bounded: the whole probe is capped at ``CONSENT_BUDGET_S``. It stops cleanly on
     ambiguity (more than one pressable control), on a button that stays disabled, or on a

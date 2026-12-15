@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the known notice is cleared before selecting the projects tab or clicking New project: its
   forward button is found structurally (the primary button of the actions row, never the marketing
   step's "Sign out"), the privacy text is scrolled to its end where that is what enables the
-  button, and the two optional opt-in checkboxes are left as the user set them. If a step does not
+  button, and gflow never changes the two optional opt-in checkboxes. If a step does not
   advance, gflow stops trying and the existing create diagnostics report what happened.
 - **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
   ([#2086](https://github.com/ffroliva/gflow-cli/issues/2086)). The `ogiZ0b` reply carries the
