@@ -227,6 +227,22 @@ def resolved_chrome_binary() -> str | None:
         return None
 
 
+def chrome_profile_browser_error(profile_dir: Path) -> ConfigurationError:
+    """Build the refusal for a Chrome-marked profile without its matching browser."""
+    return ConfigurationError(
+        detail=(
+            f"Profile {profile_dir} uses the chrome strategy, but Google Chrome was not found "
+            "at Playwright's expected paths. Refusing to open it with Playwright's bundled "
+            "Chromium. Set CHROME_BINARY to the browser that created this profile or restore "
+            "Google Chrome."
+        ),
+        remediation_hint=(
+            "Install Google Chrome before opening this profile to avoid a bundled-Chromium "
+            "downgrade, or set CHROME_BINARY to the browser that created the profile."
+        ),
+    )
+
+
 def window_position_args(position: str) -> list[str]:
     """Chrome args placing the headed generation window (#923); '' keeps Chrome's own.
 
@@ -600,14 +616,7 @@ def launch_browser_identity(profile_dir: Path) -> dict[str, str | None]:
         return {"channel": None, "executable_path": binary}
     channel = channel_for_profile(profile_dir)
     if channel is None and chrome_strategy_requested(profile_dir):
-        raise ConfigurationError(
-            detail=(
-                "This profile was created with a real Chrome-based browser, but Google Chrome "
-                "is not available at Playwright's expected paths. Refusing to open it with "
-                "Playwright's bundled Chromium. Set CHROME_BINARY to the browser that created "
-                "the profile, or restore Google Chrome."
-            )
-        )
+        raise chrome_profile_browser_error(profile_dir)
     return {"channel": channel}
 
 
@@ -744,14 +753,7 @@ def ensure_profile_engine_compatible(
     if channel is not None:
         return
     if executable_path is None and chrome_strategy_requested(profile_dir):
-        raise ConfigurationError(
-            detail=(
-                "This profile was created with a real Chrome-based browser, but the selected "
-                "launch would use Playwright's bundled Chromium. Set CHROME_BINARY to the "
-                "browser that created the profile, or restore Google Chrome at Playwright's "
-                "expected paths."
-            )
-        )
+        raise chrome_profile_browser_error(profile_dir)
     profile_version = profile_last_version(profile_dir)
     if executable_path is not None:
         # Nothing to compare against: skip the version process when Last Version is absent.

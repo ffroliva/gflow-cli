@@ -19,6 +19,7 @@ from gflow_cli.api._engine import (
 from gflow_cli.api._engine import run_teardown_step as _teardown_step
 from gflow_cli.auth.internal_chromium import GEMINI_URL, login_launch_kwargs
 from gflow_cli.browser_manager import (
+    chrome_profile_browser_error,
     chrome_strategy_requested,
     configured_browser_binary,
     ensure_profile_engine_compatible,
@@ -114,17 +115,7 @@ def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
         return "chrome"
     if chrome_strategy_requested(profile_dir):
         if not is_playwright_chrome_channel_available():
-            raise ConfigurationError(
-                detail=(
-                    f"Profile {profile_dir} uses the chrome strategy, but Google Chrome "
-                    "was not found at Playwright's expected paths."
-                ),
-                remediation_hint=(
-                    "Install Google Chrome before opening this profile to avoid a "
-                    "bundled-Chromium downgrade, or set CHROME_BINARY to the browser that "
-                    "created the profile."
-                ),
-            )
+            raise chrome_profile_browser_error(profile_dir)
         return "chrome"
     return None
 
