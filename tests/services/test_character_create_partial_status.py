@@ -6,12 +6,15 @@ under SonarCloud's limit (python:S3776); these pin the behaviour it had before.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
 
 from gflow_cli.services import character_create as cc
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _record(**kwargs: Any) -> dict[str, Any]:
@@ -96,3 +99,97 @@ def test_slots_past_face_and_body_are_ignored() -> None:
     )
     assert out["download_failed_slots"] is None
     assert out["slot_paths"] == {"face": "gs://x/a.png", "body": "gs://x/b.png"}
+
+
+@pytest.mark.parametrize(
+    "prior",
+    [
+        {"entity_id": "ent-1"},
+        {"workflow_ids": [], "download_failed_slots": [], "slot_paths": {}},
+        {"workflow_ids": None, "download_failed_slots": None, "slot_paths": None},
+    ],
+)
+def test_resumed_row_with_no_slots_records_fresh_slots(
+    tmp_path: Path, prior: dict[str, object]
+) -> None:
+    face = tmp_path / "face.png"
+    out = _record(
+        workflow_ids=["wf-face", "wf-body"],
+        primary_media_ids=["m-face", "m-body"],
+        image_paths=[str(face), None],
+        prior=prior,
+    )
+    assert out["workflow_ids"] == ["wf-face", "wf-body"]
+    assert out["primary_media_ids"] == ["m-face", "m-body"]
+    assert out["download_failed_slots"] == ["body"]
+    assert out["slot_paths"] == {"face": str(face.resolve())}
+
+
+def test_all_slots_failed_records_both_and_omits_slot_paths() -> None:
+    out = _record(
+        workflow_ids=["wf-face", "wf-body"],
+        primary_media_ids=["m-face", "m-body"],
+        image_paths=[None, None],
+    )
+    assert out["download_failed_slots"] == ["face", "body"]
+    assert out["slot_paths"] is None
+
+
+def test_resumed_partial_save_keeps_prior_path_and_records_new_failure() -> None:
+    prior: dict[str, object] = {
+        "workflow_ids": ["wf-face"],
+        "slot_paths": {"face": "gs://bucket/face.png"},
+    }
+    out = _record(
+        workflow_ids=["wf-face", "wf-body"],
+        primary_media_ids=["m-face", "m-body"],
+        image_paths=[None, None],
+        prior=prior,
+    )
+    assert out["download_failed_slots"] == ["body"]
+    assert out["slot_paths"] == {"face": "gs://bucket/face.png"}
+    assert prior["slot_paths"] == {"face": "gs://bucket/face.png"}
+
+
+def test_resumed_row_with_all_slots_recorded_ignores_new_entries(tmp_path: Path) -> None:
+    prior: dict[str, object] = {
+        "workflow_ids": ["wf-face", "wf-body"],
+        "download_failed_slots": ["body"],
+        "slot_paths": {"face": "gs://bucket/face.png"},
+    }
+    out = _record(
+        workflow_ids=["wf-face", "wf-body"],
+        primary_media_ids=["m-face", "m-body"],
+        image_paths=[None, str(tmp_path / "body.png")],
+        prior=prior,
+    )
+    assert out["download_failed_slots"] == ["body"]
+    assert out["slot_paths"] == {"face": "gs://bucket/face.png"}
+
+
+def test_partial_save_skips_unread_media_slot_even_with_path(tmp_path: Path) -> None:
+    face = tmp_path / "face.png"
+    body = tmp_path / "body.png"
+    out = _record(
+        workflow_ids=["wf-face", "wf-body"],
+        primary_media_ids=["", "m-body"],
+        image_paths=[str(face), str(body)],
+    )
+    assert out["download_failed_slots"] is None
+    assert out["slot_paths"] == {"body": str(body.resolve())}
+
+
+def test_prior_failed_slot_saved_on_zero_workflow_resume_keeps_prior_failure(
+    tmp_path: Path,
+) -> None:
+    face = tmp_path / "face.png"
+    prior: dict[str, object] = {"workflow_ids": [], "download_failed_slots": ["face"]}
+    out = _record(
+        workflow_ids=["wf-face"],
+        primary_media_ids=["m-face"],
+        image_paths=[str(face)],
+        prior=prior,
+    )
+    assert out["download_failed_slots"] == ["face"]
+    assert out["slot_paths"] == {"face": str(face.resolve())}
+    assert prior["download_failed_slots"] == ["face"]
