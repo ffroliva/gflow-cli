@@ -23,7 +23,12 @@ def _discard(path: Path) -> None:
 
 def publish(data: bytes, output: Path) -> list[str]:
     """Write without replacing an existing file, even under a race; returns warnings."""
-    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SvgConversionError(
+            detail=f"Cannot create {output.parent}: {exc}", route=ROUTE
+        ) from exc
     temp = output.with_name(f".{output.name}.{secrets.token_hex(4)}.tmp")
     try:
         temp.write_bytes(data)

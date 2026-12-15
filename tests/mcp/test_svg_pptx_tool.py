@@ -65,6 +65,25 @@ async def test_tool_rejects_escape_missing_input_and_existing_output(
 
 
 @pytest.mark.asyncio
+async def test_tool_reports_a_parent_that_is_a_file_as_a_conversion_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "in.svg"
+    src.write_text(_SVG, encoding="utf-8")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "blocked").write_bytes(b"x")
+    monkeypatch.setattr(
+        tools, "get_settings", lambda: SimpleNamespace(output_dir=out_dir, storage_uri=None)
+    )
+
+    result = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[str(src)], out_file="blocked/deck.pptx")
+
+    assert result["error"]["type"] == "https://gflow-cli.dev/errors/svg-conversion"
+    assert result["error"]["charged"] == "no"
+
+
+@pytest.mark.asyncio
 async def test_tool_refuses_more_svgs_than_the_cap_before_touching_the_filesystem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

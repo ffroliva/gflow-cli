@@ -605,6 +605,14 @@ def test_publish_without_hard_links_never_replaces_and_cleanup_only_warns(
     assert len(warnings) == 1 and "could not be removed" in warnings[0]
 
 
+def test_a_parent_that_is_a_file_is_a_conversion_error(tmp_path: Path) -> None:
+    (tmp_path / "blocked").write_bytes(b"x")
+    svg = _svg(tmp_path / "s.svg", "<rect width='10' height='10'/>")
+
+    with pytest.raises(SvgConversionError, match="Cannot create"):
+        convert_svgs_to_pptx([svg], tmp_path / "blocked" / "deck.pptx")
+
+
 def test_size_limit_is_enforced_while_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
