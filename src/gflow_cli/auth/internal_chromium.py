@@ -10,7 +10,6 @@ from rich.console import Console
 from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
     disable_features_args,
-    ensure_profile_engine_compatible,
     launch_browser_identity,
     profile_in_use_error,
 )
@@ -489,11 +488,6 @@ class InternalChromiumStrategy(AuthStrategy):
         # Contention raises ProfileLockedError before Chromium launches.
         async with ProfileLease(profile_dir), async_playwright() as pw:
             identity = launch_browser_identity(profile_dir)
-            ensure_profile_engine_compatible(
-                profile_dir,
-                identity.get("channel"),
-                executable_path=identity.get("executable_path"),
-            )
             # We use launch_persistent_context to ensure cookies are saved to profile_dir
             # The configured browser wins; with no override, a new internal profile keeps
             # the bundled engine. Everything else — stealth and window geometry — is shared.

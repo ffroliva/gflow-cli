@@ -15,6 +15,7 @@ from gflow_cli.errors import (
     AuthBrowserRejectedError,
     AuthLoginTimeoutError,
     AuthMissingError,
+    ProfileEngineDowngradeError,
     ProfileLockedError,
     SecurityError,
 )
@@ -470,10 +471,14 @@ class TestInternalChromiumStrategy:
             monkeypatch.setenv("CHROME_BINARY", str(binary))
         else:
             monkeypatch.delenv("CHROME_BINARY", raising=False)
-        guarded: list[tuple[Path, str | None, object]] = []
+
+        def refuse_downgrade(*_args: object, **_kwargs: object) -> None:
+            raise ProfileEngineDowngradeError(detail="re-login is the recovery path")
+
         monkeypatch.setattr(
             "gflow_cli.auth.internal_chromium.ensure_profile_engine_compatible",
-            lambda profile, channel, **kwargs: guarded.append((profile, channel, kwargs)),
+            refuse_downgrade,
+            raising=False,
         )
 
         mock_resp = MagicMock(name="resp")
@@ -524,9 +529,6 @@ class TestInternalChromiumStrategy:
 
         _, kwargs = mock_launch_pctx.call_args
         assert kwargs.get("executable_path") == (str(binary) if configured else None)
-        assert guarded == [
-            (profile_dir, None, {"executable_path": str(binary) if configured else None})
-        ]
         assert "channel" not in kwargs or kwargs["channel"] != "chrome"
         launch_args = kwargs.get("args", [])
         # G12 stealth flags. Measured 2026-09-08 (docs/superpowers/spikes/
