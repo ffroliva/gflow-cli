@@ -228,7 +228,7 @@ CHROME_BINARY=/usr/bin/helium-browser gflow auth login --browser chrome
 CHROME_BINARY=/usr/bin/helium-browser gflow image t2i "a red cube"
 ```
 
-On Linux with AppArmor user namespace restrictions, every Chromium launch keeps its sandbox
-enabled. Sign-in, `gflow auth renew`, the session check, and Flow commands require the selected
-binary to have an AppArmor profile. See [CONFIGURATION](CONFIGURATION.md#chrome_binary) for
+On Linux with AppArmor user namespace restrictions, the launches for sign-in, `gflow auth renew`,
+the migrated-host session check, and Flow generation commands keep Chromium's sandbox enabled, so
+they require the selected binary to have an AppArmor profile. See [CONFIGURATION](CONFIGURATION.md#chrome_binary) for
 remediation.
