@@ -17,16 +17,45 @@ ROOT = "gflow_cli.services.svg_pptx"
 ADAPTERS = f"{ROOT}.adapters"
 
 
-def _imports(path: Path) -> set[str]:
-    """Every module a file imports, at any depth (function-level imports included)."""
+def _absolute(node: ast.ImportFrom, package: str) -> str:
+    """The dotted module a ``from`` import names, with ``.`` and ``..`` resolved."""
+    if not node.level:
+        return node.module or ""
+    parts = package.split(".")
+    return ".".join(
+        [*parts[: len(parts) - (node.level - 1)], *([node.module] if node.module else [])]
+    )
+
+
+def _imports(path: Path, package: str = "") -> set[str]:
+    """Every module a file imports, at any depth (function-level imports included).
+
+    ``package`` is the file's own dotted package, to resolve relative imports against.
+    """
+    package = package or ".".join(path.relative_to(SRC.parent).parent.parts)
     found: set[str] = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             found.update(a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            found.add(node.module)
-            found.update(f"{node.module}.{a.name}" for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = _absolute(node, package)
+            found.add(module)
+            found.update(f"{module}.{a.name}" for a in node.names)
     return found
+
+
+def test_relative_imports_are_resolved_to_absolute_modules(tmp_path: Path) -> None:
+    sibling = tmp_path / "domain_module.py"
+    sibling.write_text(
+        "from .adapters import pptx_writer\nfrom . import adapters\nfrom .. import svg_path\n",
+        encoding="utf-8",
+    )
+
+    found = _imports(sibling, ROOT)
+
+    assert f"{ROOT}.adapters.pptx_writer" in found
+    assert ADAPTERS in found
+    assert "gflow_cli.services.svg_path" in found
 
 
 def _importers(needle: str, matches: Callable[[str], bool]) -> list[str]:
