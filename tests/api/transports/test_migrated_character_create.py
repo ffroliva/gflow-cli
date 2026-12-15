@@ -19,6 +19,7 @@ from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 from gflow_cli.errors import (
     ConfigurationError,
+    GFlowError,
     MediaUploadRejectedError,
     ReferenceNotFoundError,
     TransportTimeoutError,
@@ -1391,3 +1392,13 @@ class TestGestureFailsAfterTheRequest:
         assert exc.value.charged == "no"
         assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
         assert EID in (exc.value.remediation_hint or "")
+
+
+def test_a_free_step_after_create_still_asks_to_reconcile_a_signed_out_error() -> None:
+    """The --image path generates nothing: its post-create marking is unchanged (#2042)."""
+    err = mc._unsafe_to_retry(  # pyright: ignore[reportPrivateUsage]
+        GFlowError(detail="signed out", charged="no", next_action="reauth"),
+        "Check the project.",
+        possibly_billed=False,
+    )
+    assert (err.charged, err.next_action, err.retryable) == ("no", "reconcile", False)

@@ -544,7 +544,8 @@ def _unsafe_to_retry(exc: GFlowError, hint: str, *, possibly_billed: bool = True
     else:
         exc.retryable = False
     exc.remediation_hint = f"{hint} {exc.remediation_hint or ''}".strip()
-    if exc.next_action != "reauth":  # a signed-out profile cannot reconcile until it signs in
+    # After a possibly billed step, a signed-out profile cannot reconcile until it signs in.
+    if not (possibly_billed and exc.next_action == "reauth"):
         exc.next_action = "reconcile"
     return exc
 
