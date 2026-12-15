@@ -262,7 +262,7 @@ class QueueRepository:
         return cast(
             "sqlite3.Row | None",
             self._store.conn.execute(
-                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608 - constants and ? placeholders only, values stay bound
+                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608
                 "WHERE task_id = ? AND status = 'pending'",
                 (task_id,),
             ).fetchone(),
