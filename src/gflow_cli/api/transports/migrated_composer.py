@@ -796,11 +796,10 @@ async def run_images(
 CONSENT_DIALOG = "app-onboarding-dialog"
 CONSENT_FORWARD = "app-onboarding-dialog mat-dialog-actions button.flow-button-primary"
 CONSENT_SCROLL_END = "app-onboarding-dialog mat-dialog-content .scroll-end-target:visible"
-#: Angular's disabled marker on the forward control (it carries no native ``disabled``).
-CONSENT_FORWARD_DISABLED = ":not(.mat-mdc-button-disabled)"
-#: A control that can actually be pressed now: enabled and on screen. A previous step's
-#: button can remain in the DOM hidden, so visibility is part of the predicate.
-CONSENT_FORWARD_READY = f"{CONSENT_FORWARD}{CONSENT_FORWARD_DISABLED}:visible"
+#: A control that can actually be pressed now: enabled (Angular marks disabled state with
+#: ``.mat-mdc-button-disabled``, no native ``disabled``) and on screen (a previous step's
+#: button can remain in the DOM hidden).
+CONSENT_FORWARD_READY = f"{CONSENT_FORWARD}:not(.mat-mdc-button-disabled):visible"
 #: The measured dialog has two steps; a third that does not advance ends the loop.
 CONSENT_MAX_STEPS = 3
 CONSENT_STEP_TIMEOUT_MS = 5_000
