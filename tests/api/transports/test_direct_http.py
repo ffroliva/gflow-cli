@@ -129,6 +129,18 @@ def test_ogiz0b_reply_images_success() -> None:
     assert img.fife_url == URL
 
 
+def test_ogiz0b_reply_images_ask_for_the_full_size_image() -> None:
+    """#2086: the bare ``/asb/`` token serves a 512 px preview; ``=s0`` serves the original."""
+    bare = f"https://lh3.googleusercontent.com/asb/{MEDIA}_token"
+    payload = image_payload()
+    payload[0][0][0][6][0][13] = bare  # type: ignore[index]
+    frame_json = json.dumps(
+        [["wrb.fr", "ogiZ0b", json.dumps(payload), None, None, None, "generic"]]
+    )
+    images = ogiz0b_reply_images(f")]}}'\n{frame_json}", GenerateImageRequest(prompt="a blue cup"))
+    assert [img.fife_url for img in images] == [f"{bare}=s0"]
+
+
 def test_ogiz0b_reply_images_no_frame() -> None:
     req = GenerateImageRequest(prompt="a blue cup")
     with pytest.raises(WireFormatError, match="migrated image submit returned no ogiZ0b frame"):

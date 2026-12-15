@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+
+- **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
+  ([#2086](https://github.com/ffroliva/gflow-cli/issues/2086)). The `ogiZ0b` reply carries the
+  bare `/asb/` token in `details[13]`, and that token redirects to a 512 px preview: a
+  1024x1024 image downloaded at 512x512 while the JSON reply still reported 1024x1024, so
+  nothing signalled the smaller file. The reply's image now goes through the same
+  original-size normaliser (`=s0`) the `Z9cAtf`/`iFxMud` status path already uses, so the
+  saved file's pixels match the reported `dimensions`.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
 
