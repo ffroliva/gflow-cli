@@ -1678,6 +1678,10 @@ async def test_finish_variant_maps_non_terminal_to_active_or_pending_without_err
 async def test_read_project_listing_single_deadline_bounds_new_page_and_goto(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    now = [100.0]
+    monkeypatch.setattr(obs_mod.time, "monotonic", lambda: now[0])
+
+    # new_page() consumes part of the budget; tab.goto() receives only what remains.
     observed_timeouts: list[float] = []
     tab = MagicMock()
     tab.on = MagicMock()
@@ -1686,44 +1690,60 @@ async def test_read_project_listing_single_deadline_bounds_new_page_and_goto(
     async def slow_goto(_url: str, *, wait_until: str, timeout: float) -> None:
         del wait_until
         observed_timeouts.append(timeout)
-        try:
-            await asyncio.wait_for(asyncio.sleep(0.15), timeout=timeout / 1000.0)
-        except TimeoutError as exc:
-            raise PlaywrightTimeoutError("goto timed out") from exc
+        now[0] += timeout / 1000.0
+        raise PlaywrightTimeoutError("goto timed out")
 
     tab.goto = AsyncMock(side_effect=slow_goto)
 
     async def slow_new_page() -> Any:
-        await asyncio.sleep(0.05)
+        now[0] += 6.0
         return tab
 
     context = MagicMock()
     context.new_page = slow_new_page
-    page = MagicMock(context=context)
-
-    start = asyncio.get_running_loop().time()
-    res = await obs_mod.read_project_listing(page, _PID, budget_s=0.09)
-    elapsed = asyncio.get_running_loop().time() - start
+    res = await obs_mod.read_project_listing(MagicMock(context=context), _PID, budget_s=10.0)
     assert res is None
-    assert elapsed < 0.25
-    assert observed_timeouts and observed_timeouts[0] < 90.0
+    assert observed_timeouts == [pytest.approx(4000.0)]
     tab.close.assert_awaited()
 
+    # A new_page() that stalls past the deadline is cut before tab.on() or tab.goto() run.
+    now[0] = 200.0
+    tab_hang = MagicMock()
+    tab_hang.on = MagicMock()
+    tab_hang.close = AsyncMock()
+    tab_hang.goto = AsyncMock()
+
+    async def hanging_new_page() -> Any:
+        now[0] += 11.0
+        # Two ticks: tick 1 runs the scheduled timeout callback; tick 2 delivers CancelledError.
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        return tab_hang
+
+    context_hang = MagicMock()
+    context_hang.new_page = hanging_new_page
+    res_hang = await obs_mod.read_project_listing(
+        MagicMock(context=context_hang), _PID, budget_s=10.0
+    )
+    assert res_hang is None
+    tab_hang.on.assert_not_called()
+    tab_hang.goto.assert_not_awaited()
+    tab_hang.close.assert_not_awaited()
+
     # Budget consumed inside new_page() must skip tab.goto() and still close the tab.
-    now = [100.0]
-    monkeypatch.setattr(obs_mod.time, "monotonic", lambda: now[0])
+    now[0] = 300.0
     tab2 = MagicMock()
     tab2.on = MagicMock()
     tab2.close = AsyncMock()
     tab2.goto = AsyncMock()
 
     async def exhausting_new_page() -> Any:
-        now[0] = 100.05
+        now[0] = 310.5
         return tab2
 
     context2 = MagicMock()
     context2.new_page = exhausting_new_page
-    res2 = await obs_mod.read_project_listing(MagicMock(context=context2), _PID, budget_s=0.04)
+    res2 = await obs_mod.read_project_listing(MagicMock(context=context2), _PID, budget_s=10.0)
     assert res2 is None
     tab2.goto.assert_not_awaited()
     tab2.close.assert_awaited()
