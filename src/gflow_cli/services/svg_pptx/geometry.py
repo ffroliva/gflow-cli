@@ -35,6 +35,30 @@ def apply(m: Matrix, x: float, y: float) -> tuple[float, float]:
     return a * x + c * y + e, b * x + d * y + f
 
 
+def _transform_step(name: str, v: list[float]) -> Matrix | None:
+    """The matrix of one ``name(v...)`` transform function; ``None`` when it is not usable."""
+    if name == "matrix" and len(v) == 6:
+        return (v[0], v[1], v[2], v[3], v[4], v[5])
+    if not v:
+        return None
+    if name == "translate":
+        return (1.0, 0.0, 0.0, 1.0, v[0], v[1] if len(v) > 1 else 0.0)
+    if name == "scale":
+        return (v[0], 0.0, 0.0, v[1] if len(v) > 1 else v[0], 0.0, 0.0)
+    if name == "rotate":
+        rad = math.radians(v[0])
+        cos, sin = math.cos(rad), math.sin(rad)
+        rot: Matrix = (cos, sin, -sin, cos, 0.0, 0.0)
+        if len(v) < 3:
+            return rot
+        return mul(mul((1.0, 0.0, 0.0, 1.0, v[1], v[2]), rot), (1.0, 0.0, 0.0, 1.0, -v[1], -v[2]))
+    if name == "skewX":
+        return (1.0, 0.0, math.tan(math.radians(v[0])), 1.0, 0.0, 0.0)
+    if name == "skewY":
+        return (1.0, math.tan(math.radians(v[0])), 0.0, 1.0, 0.0, 0.0)
+    return None
+
+
 def parse_transform(raw: str | None) -> Matrix:
     m = IDENTITY
     if not raw:
@@ -42,32 +66,11 @@ def parse_transform(raw: str | None) -> Matrix:
     for chunk in raw.split(")")[:-1]:  # "name(args" pieces; no regex backtracking
         head, _, args = chunk.rpartition("(")
         words = head.replace(",", " ").split()
-        name = words[-1] if words else ""
-        v = [to_float(x) for x in NUMBER.findall(args)]
-        step: Matrix
-        if name == "matrix" and len(v) == 6:
-            step = (v[0], v[1], v[2], v[3], v[4], v[5])
-        elif name == "translate" and v:
-            step = (1.0, 0.0, 0.0, 1.0, v[0], v[1] if len(v) > 1 else 0.0)
-        elif name == "scale" and v:
-            step = (v[0], 0.0, 0.0, v[1] if len(v) > 1 else v[0], 0.0, 0.0)
-        elif name == "rotate" and v:
-            rad = math.radians(v[0])
-            cos, sin = math.cos(rad), math.sin(rad)
-            rot: Matrix = (cos, sin, -sin, cos, 0.0, 0.0)
-            if len(v) >= 3:
-                step = mul(
-                    mul((1.0, 0.0, 0.0, 1.0, v[1], v[2]), rot), (1.0, 0.0, 0.0, 1.0, -v[1], -v[2])
-                )
-            else:
-                step = rot
-        elif name == "skewX" and v:
-            step = (1.0, 0.0, math.tan(math.radians(v[0])), 1.0, 0.0, 0.0)
-        elif name == "skewY" and v:
-            step = (1.0, math.tan(math.radians(v[0])), 0.0, 1.0, 0.0, 0.0)
-        else:
-            continue
-        m = mul(m, step)
+        step = _transform_step(
+            words[-1] if words else "", [to_float(x) for x in NUMBER.findall(args)]
+        )
+        if step is not None:
+            m = mul(m, step)
     return m
 
 

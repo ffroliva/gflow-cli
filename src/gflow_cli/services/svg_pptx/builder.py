@@ -10,6 +10,7 @@ from pathlib import Path
 from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_path import Seg, parse_path, points_path
 from gflow_cli.services.svg_pptx import limits
+from gflow_cli.services.svg_pptx.budget import SlideBudget
 from gflow_cli.services.svg_pptx.color import opacity
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import url_id
@@ -88,10 +89,9 @@ class SlideBuilder:
         self.images = images
         self.svg_dir = svg_dir
         self.active_uses: list[str] = []  # ``<use>`` chain being expanded, to stop cycles
-        self.use_budget = limits.MAX_USE_ELEMENTS
+        self.budget = SlideBudget()
         self.use_cost: dict[str, int] = {}  # elements under each <use> target, counted once
         self.depth = 0
-        self.objects = 0  # shapes, pictures, text boxes and groups drawn on this slide
         self.viewport = viewport  # user-unit size that percentages resolve against
         # href -> (bytes, probe) so one image drawn many times (through <use>) is read once
         self._images: dict[str, tuple[bytes, tuple[tuple[int, int], str | None] | None] | None] = {}
@@ -109,15 +109,7 @@ class SlideBuilder:
 
     def _draw(self, out: list[Node], node: Node) -> None:
         """Add a drawn object to ``out``, refusing a slide that holds too many."""
-        self.objects += 1
-        if self.objects > limits.MAX_OBJECTS_PER_SLIDE:
-            raise SvgConversionError(
-                detail=(
-                    f"An SVG draws more than {limits.MAX_OBJECTS_PER_SLIDE:,} objects (shapes, "
-                    "pictures, text boxes and groups) on one slide; split it into several SVGs."
-                ),
-                route=limits.ROUTE,
-            )
+        self.budget.spend_object()
         out.append(node)
 
     # Containers ---------------------------------------------------------------
@@ -226,10 +218,9 @@ class SlideBuilder:
         cost = self.use_cost.get(ref)
         if cost is None:
             cost = self.use_cost[ref] = sum(1 for _ in target.iter())
-        if cost > self.use_budget:  # the slide already drew its share through <use>
+        if not self.budget.spend_use(cost):  # the slide already drew its share through <use>
             self.ctx.report.degraded["use-limit"] += 1
             return
-        self.use_budget -= cost
         moved = mul(m, (1.0, 0.0, 0.0, 1.0, self._x(el, "x"), self._y(el, "y")))
         self.active_uses.append(ref)
         try:
