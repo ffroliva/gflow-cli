@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -33,8 +34,10 @@ class FilesystemImageSource:
         if not candidate.is_relative_to(svg_dir) or not candidate.is_file():
             return None
         try:
-            if candidate.stat().st_size > limits.MAX_IMAGE_BYTES:
-                return None  # never read a huge sibling file whole
-            return candidate.read_bytes()
+            with candidate.open("rb") as handle:  # one handle: the size check and the read agree
+                if os.fstat(handle.fileno()).st_size > limits.MAX_IMAGE_BYTES:
+                    return None
+                data = handle.read(limits.MAX_IMAGE_BYTES + 1)  # a file that grew is still capped
         except OSError:
             return None
+        return None if len(data) > limits.MAX_IMAGE_BYTES else data

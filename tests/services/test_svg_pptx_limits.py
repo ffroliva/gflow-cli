@@ -336,3 +336,55 @@ def test_a_failure_while_writing_the_deck_does_not_name_an_svg(tmp_path: Path) -
 
     assert "last.svg" not in raised.value.detail
     assert "deck" in raised.value.detail
+
+
+def _png_beside_svg(tmp_path: Path, name: str) -> int:
+    buffer = BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buffer, "PNG")
+    (tmp_path / name).write_bytes(buffer.getvalue())
+    return len(buffer.getvalue())
+
+
+def test_an_image_that_grows_after_the_path_check_is_still_capped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    size = _png_beside_svg(tmp_path, "big.png")
+    monkeypatch.setattr(limits, "MAX_IMAGE_BYTES", size - 1, raising=False)
+    real = Path.stat
+
+    def understated(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+        found = real(self, *args, **kwargs)  # type: ignore[arg-type]
+        if self.name != "big.png":
+            return found
+        fields = (found.st_mode, found.st_ino, found.st_dev, found.st_nlink, found.st_uid)
+        return os.stat_result((*fields, found.st_gid, 1, 0, 0, 0))
+
+    monkeypatch.setattr(Path, "stat", understated)
+    svg = _svg(tmp_path / "s.svg", '<image href="big.png" width="40" height="20"/>')
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.pictures == 0
+    assert result.skipped_images == ["big.png"]
+
+
+def test_the_bytes_read_are_capped_even_when_the_open_file_reports_a_small_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    size = _png_beside_svg(tmp_path, "big.png")
+    monkeypatch.setattr(limits, "MAX_IMAGE_BYTES", size - 1, raising=False)
+    real = os.fstat
+
+    def understated(fd: int) -> os.stat_result:
+        found = real(fd)
+        fields = (found.st_mode, found.st_ino, found.st_dev, found.st_nlink, found.st_uid)
+        return os.stat_result((*fields, found.st_gid, 1, 0, 0, 0))
+
+    monkeypatch.setattr(os, "fstat", understated)
+    svg = _svg(tmp_path / "s.svg", '<image href="big.png" width="40" height="20"/>')
+
+    assert convert_svgs_to_pptx([svg], tmp_path / "deck.pptx").pictures == 0
