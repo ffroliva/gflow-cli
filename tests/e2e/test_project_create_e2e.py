@@ -42,6 +42,7 @@ from gflow_cli.errors import (
 from gflow_cli.json_output import error_payload
 from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
+from tests.e2e._home_tab import show_quick_flows_tab
 
 pytestmark = pytest.mark.e2e
 
@@ -105,6 +106,19 @@ async def test_cli_project_create_and_rename_land_on_flow(
     _gflow(e2e_env, "project", "rename", project_id, renamed)
 
     assert await _read_title(e2e_profile_dir, project_id) == renamed
+
+
+@pytest.mark.e2e_auth
+async def test_cli_project_create_from_the_quick_flows_tab(
+    e2e_env: dict[str, str], e2e_profile_dir: Path, auto_host: None
+) -> None:
+    """The home opens on its quick-flows tab, which renders no projects grid: Create must
+    select the projects tab itself (the canary's exit 23 of 2026-12-15)."""
+    await show_quick_flows_tab(e2e_profile_dir)
+
+    created = _gflow(e2e_env, "project", "create", "--name", _title("quick-flows"))
+
+    assert _UUID.fullmatch(created["project_id"]), created
 
 
 @pytest.mark.e2e_auth

@@ -110,6 +110,8 @@ MODULE_NAMES = (
     "PICKER",
     "PICKER_OPTION",
     "PICKER_SEARCH",
+    "PROJECTS_HOME_READY",
+    "PROJECTS_TAB",
     "PROJECT_TITLE_INPUT",
     "PlaywrightTimeoutError",
     "RADIO",

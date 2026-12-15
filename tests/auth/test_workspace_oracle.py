@@ -14,6 +14,8 @@ def page_mock(url="https://flow.google.com/", ready=True, status=200):
     anchor = MagicMock()
     anchor.wait_for = AsyncMock(side_effect=None if ready else TimeoutError())
     anchor.is_visible = AsyncMock(return_value=ready)
+    anchor.click = AsyncMock()
+    page.anchor = anchor
     label = MagicMock()
     label.count = AsyncMock(return_value=1)
     label.get_attribute = AsyncMock(return_value="Google Account: Test (a@example.com)")
@@ -30,6 +32,24 @@ async def test_workspace_survives_myaccount_network_failure():
     status = await _verify_migrated_workspace(ctx, "test")
     assert status is not None and status.authenticated
     assert status.user_email == "a@example.com"
+
+
+@pytest.mark.asyncio
+async def test_the_home_pages_projects_tab_also_attests_the_workspace_without_a_click():
+    """The redesigned home opens on its other tab: no grid, so no New project button, yet it
+    is the signed-in workspace. The read waits for either control and clicks neither."""
+    page = page_mock()
+    ctx = MagicMock(new_page=AsyncMock(return_value=page))
+    await _verify_migrated_workspace(ctx, "test")
+    waited = [
+        call.args[0] for call in page.locator.call_args_list if "SignOutOptions" not in call.args[0]
+    ]
+    assert waited
+    assert all(
+        "flow-home-page button[role='tab']" in selector and "flow-projects-grid" in selector
+        for selector in waited
+    )
+    page.anchor.click.assert_not_called()  # the read attests; it never selects a tab
 
 
 @pytest.mark.asyncio

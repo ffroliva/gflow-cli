@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   character, its voice, and six reference-to-video clips.
 
 ### Fixed
+- **Creating a project works on the redesigned flow.google.com home.** Flow's home now opens on
+  a quick-flows tab and renders the projects grid, with the New project button, only for its
+  projects tab, and it remembers the tab last shown. `gflow project create` and every
+  generation without `--project` timed out (exit 23) on an account that opened on the other
+  tab. gflow now selects the projects tab when the button is not showing, and recognises the
+  button inside `flow-projects-grid`. `gflow auth status` accepts the tab as the signed-in
+  workspace too, without clicking it.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
 
