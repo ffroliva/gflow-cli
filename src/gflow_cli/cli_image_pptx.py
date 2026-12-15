@@ -16,7 +16,8 @@ from gflow_cli._cli_helpers import (
     safe_path_text,
     spends_credits,
 )
-from gflow_cli.services.svg_pptx import convert_svgs_to_pptx, svg_pptx_result_payload
+from gflow_cli.services.svg_pptx import svg_pptx_result_payload
+from gflow_cli.services.svg_pptx.wiring import build_converter
 
 console = Console()
 
@@ -61,9 +62,7 @@ def pptx(
     json_mode = as_json or output_format == OutputFormat.JSON.value
 
     async def _run() -> None:
-        result = convert_svgs_to_pptx(
-            [p.expanduser() for p in svgs], out_file.expanduser().absolute()
-        )
+        result = build_converter()([p.expanduser() for p in svgs], out_file.expanduser().absolute())
         if json_mode:
             json_output.emit(svg_pptx_result_payload(result))
             return

@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from gflow_cli.mcp.server import server
-from gflow_cli.services.svg_pptx import convert_svgs_to_pptx, svg_pptx_result_payload
+from gflow_cli.services.svg_pptx import svg_pptx_result_payload
+from gflow_cli.services.svg_pptx.wiring import build_converter
 
 
 def _guarded(fn: Any) -> Any:
@@ -59,5 +60,5 @@ async def gflow_svg_to_pptx(svgs: list[str], out_file: str) -> dict[str, Any]:
     missing = [str(p) for p in paths if not p.is_file()]
     if missing:
         return _bad_param("Missing Input", f"SVG file not found: {missing[0]}")
-    result = await asyncio.to_thread(convert_svgs_to_pptx, paths, output)
+    result = await asyncio.to_thread(build_converter(), paths, output)
     return svg_pptx_result_payload(result)

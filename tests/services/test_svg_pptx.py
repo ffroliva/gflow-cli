@@ -575,23 +575,23 @@ def test_tall_viewbox_fits_powerpoint_slide_limits(tmp_path: Path) -> None:
 def test_publish_without_hard_links_never_replaces_and_cleanup_only_warns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.services import svg_pptx
+    from gflow_cli.services.svg_pptx import publish as pub
 
-    real_link = svg_pptx.os.link
+    real_link = pub.os.link
 
     def no_links(src: object, dst: object) -> None:
         raise PermissionError("hard links not supported")
 
-    monkeypatch.setattr(svg_pptx.os, "link", no_links)
+    monkeypatch.setattr(pub.os, "link", no_links)
     out = tmp_path / "deck.pptx"
-    assert svg_pptx._publish(b"deck", out) == []
+    assert pub.publish(b"deck", out) == []
     assert out.read_bytes() == b"deck"
     with pytest.raises(SvgConversionError, match="already exists"):
-        svg_pptx._publish(b"other", out)
+        pub.publish(b"other", out)
     assert out.read_bytes() == b"deck"
     assert [p.name for p in tmp_path.iterdir()] == ["deck.pptx"]
 
-    monkeypatch.setattr(svg_pptx.os, "link", real_link)
+    monkeypatch.setattr(pub.os, "link", real_link)
     real_unlink = Path.unlink
 
     def stuck_temp(self: Path, missing_ok: bool = False) -> None:
@@ -600,7 +600,7 @@ def test_publish_without_hard_links_never_replaces_and_cleanup_only_warns(
         real_unlink(self, missing_ok=missing_ok)
 
     monkeypatch.setattr(Path, "unlink", stuck_temp)
-    warnings = svg_pptx._publish(b"deck", tmp_path / "second.pptx")
+    warnings = pub.publish(b"deck", tmp_path / "second.pptx")
     assert (tmp_path / "second.pptx").read_bytes() == b"deck"
     assert len(warnings) == 1 and "could not be removed" in warnings[0]
 
@@ -608,9 +608,9 @@ def test_publish_without_hard_links_never_replaces_and_cleanup_only_warns(
 def test_size_limit_is_enforced_while_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.services import svg_pptx
+    from gflow_cli.services.svg_pptx import limits
 
-    monkeypatch.setattr(svg_pptx, "_MAX_SVG_BYTES", 200)
+    monkeypatch.setattr(limits, "MAX_SVG_BYTES", 200)
     at_limit = _svg(tmp_path / "ok.svg", "")
     at_limit.write_bytes(at_limit.read_bytes().ljust(200))
     over = tmp_path / "big.svg"
@@ -636,7 +636,7 @@ def test_size_limit_is_enforced_while_reading(
 def test_failed_temp_write_leaves_nothing_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.services import svg_pptx
+    from gflow_cli.services.svg_pptx import publish as pub
 
     def partial_write(self: Path, data: bytes) -> int:
         with self.open("wb") as handle:
@@ -645,7 +645,7 @@ def test_failed_temp_write_leaves_nothing_behind(
 
     monkeypatch.setattr(Path, "write_bytes", partial_write)
     with pytest.raises(SvgConversionError, match="Cannot write"):
-        svg_pptx._publish(b"deck", tmp_path / "deck.pptx")
+        pub.publish(b"deck", tmp_path / "deck.pptx")
     assert list(tmp_path.iterdir()) == []
 
 
@@ -899,12 +899,12 @@ def test_overflowing_numbers_and_bad_stop_colours_still_convert(tmp_path: Path, 
 def test_an_untyped_failure_inside_the_converter_raises_the_typed_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.services import svg_pptx
+    from gflow_cli.services.svg_pptx import builder
 
     def explode(*_args: object) -> None:
         raise ValueError("bad value")
 
-    monkeypatch.setattr(svg_pptx._Writer, "walk", explode)
+    monkeypatch.setattr(builder.SlideBuilder, "walk", explode)
     out = tmp_path / "deck.pptx"
 
     with pytest.raises(SvgConversionError, match="Cannot convert .*ValueError: bad value"):
