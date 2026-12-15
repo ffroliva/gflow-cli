@@ -10,9 +10,11 @@ Non-Windows platforms are a documented no-op (mode bits already cover them).
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -253,3 +255,45 @@ def test_a_failed_create_is_not_recorded_as_hardened(
         winsec.create_owner_only_file(str(wal))
     assert winsec.harden_files_once((str(wal),)) is True
     assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [str(wal)]
+
+
+def test_ephemeral_creates_keep_the_acl_cache_bounded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Random temp files (dotenv, model catalog) must not grow _file_acl_cache without bound."""
+    calls: list[list[str]] = []
+    _pretend_windows_creates(monkeypatch, calls)
+    evicted = tmp_path / "evicted.db"
+    hot = tmp_path / "hot.db"
+    winsec.create_owner_only_file(str(evicted))
+    winsec.create_owner_only_file(str(hot))
+
+    # Simulate ephemeral staging files that are created once, renamed, and never hardened again.
+    counter = 0
+
+    def fake_temp_create(_path: str, _sid: str) -> Any:
+        nonlocal counter
+        counter += 1
+        return SimpleNamespace(
+            st_mode=stat.S_IFREG | 0o600,
+            st_dev=1,
+            st_ino=counter,
+            st_ctime_ns=counter,
+            st_birthtime_ns=counter,
+        )
+
+    monkeypatch.setattr(winsec._win_owner_only, "create", fake_temp_create)
+
+    for i in range(200):
+        winsec.create_owner_only_file(str(tmp_path / f".staging.{i:04x}.tmp"))
+    # Touching hot keeps it resident ahead of older temp entries.
+    assert winsec.harden_files_once((str(hot),)) is True
+    for i in range(200, 320):
+        winsec.create_owner_only_file(str(tmp_path / f".staging.{i:04x}.tmp"))
+
+    assert len(winsec._file_acl_cache) <= 256
+    assert winsec.harden_files_once((str(hot),)) is True
+    assert calls == []
+    # Evicting an old entry is fail-safe: it simply runs icacls again.
+    assert winsec.harden_files_once((str(evicted),)) is True
+    assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [str(evicted)]
