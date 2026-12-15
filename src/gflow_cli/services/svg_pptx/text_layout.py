@@ -72,22 +72,18 @@ class _LineBuilder:
         if self.lines[-1].runs:
             self.lines.append(TextLine(runs=[], dy=advance))
 
-    def span(self, child: ET.Element, parent: dict[str, str]) -> None:
+    def span(self, child: ET.Element, child_style: dict[str, str]) -> None:
         self.move(child)
-        child_style = compute_style(child, parent, self.ctx.defs.classes)
         self.add(child.text, child_style)
         self.children(child, child_style)
 
     def children(self, el: ET.Element, style: dict[str, str]) -> None:
         for child in el:  # nested tspans and links: flatten, keeping their baseline moves
             tag = local(child.tag)
-            if (
-                tag in ("tspan", "a")
-                and compute_style(child, style, self.ctx.defs.classes).get("display") == "none"
-            ):
-                pass  # the hidden span and its children are skipped; its tail still follows
-            elif tag in ("tspan", "a"):
-                self.span(child, style)
+            if tag in ("tspan", "a"):
+                child_style = compute_style(child, style, self.ctx.defs.classes)
+                if child_style.get("display") != "none":  # a hidden span's tail still follows
+                    self.span(child, child_style)
             elif tag not in ("title", "desc"):  # textPath and the like: text not carried
                 self.ctx.report.degraded[f"text:{tag}"] += 1
             self.add(child.tail, style)

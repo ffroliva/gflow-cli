@@ -11,7 +11,7 @@ from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_path import Seg, parse_path, points_path
 from gflow_cli.services.svg_pptx import limits
 from gflow_cli.services.svg_pptx.budget import SlideBudget
-from gflow_cli.services.svg_pptx.color import opacity
+from gflow_cli.services.svg_pptx.color import alpha_amount, opacity
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import url_id
 from gflow_cli.services.svg_pptx.drawingml import custom_geometry, effect_xml, fill_xml, line_xml
@@ -27,7 +27,7 @@ from gflow_cli.services.svg_pptx.geometry import (
 from gflow_cli.services.svg_pptx.model import Box, Group, Node, Picture, Shape, ShapeKind
 from gflow_cli.services.svg_pptx.parse import XLINK_HREF, local
 from gflow_cli.services.svg_pptx.ports import ImageSource
-from gflow_cli.services.svg_pptx.style import compute_style, style_map
+from gflow_cli.services.svg_pptx.style import compute_style
 from gflow_cli.services.svg_pptx.text import build_text_box
 from gflow_cli.services.svg_pptx.text_layout import text_lines
 from gflow_cli.services.svg_pptx.units import length, to_float
@@ -304,8 +304,6 @@ class SlideBuilder:
         except ValueError:
             self.ctx.report.degraded["bad-path-data"] += 1
             return
-        if tag == "polyline" and "fill" not in el.attrib and "fill" not in style_map(el):
-            pass  # SVG fills open polylines too; inherited fill already resolved
         self._custom(el, out, m, style, segs)
 
     def _custom(
@@ -362,7 +360,7 @@ class SlideBuilder:
                 crop=crop,
                 name=_name(el),
                 corner_adj=self._corner_adj(style, min(placed[2], placed[3])),
-                alpha_amt=round(alpha * 100000) if alpha < 0.999 else None,
+                alpha_amt=alpha_amount(alpha),
             ),
         )
         self.ctx.report.pictures += 1

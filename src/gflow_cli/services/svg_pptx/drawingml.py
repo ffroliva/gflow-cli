@@ -8,8 +8,8 @@ from __future__ import annotations
 import math
 
 from gflow_cli.services.svg_path import Seg
+from gflow_cli.services.svg_pptx.color import alpha_amount, is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.color import color as parse_paint
-from gflow_cli.services.svg_pptx.color import is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import Gradient, url_id
 from gflow_cli.services.svg_pptx.geometry import Matrix, apply, emu
@@ -19,7 +19,8 @@ from gflow_cli.services.svg_pptx.units import length, to_float
 
 
 def alpha_xml(alpha: float) -> str:
-    return "" if alpha >= 0.999 else f'<a:alpha val="{round(max(0.0, alpha) * 100000)}"/>'
+    amount = alpha_amount(alpha)
+    return "" if amount is None else f'<a:alpha val="{amount}"/>'
 
 
 def fill_xml(

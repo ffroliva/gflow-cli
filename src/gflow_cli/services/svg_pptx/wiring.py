@@ -15,9 +15,7 @@ from gflow_cli.services.svg_pptx.adapters.pptx_writer import PptxDeckWriter
 from gflow_cli.services.svg_pptx.convert import convert_svgs
 from gflow_cli.services.svg_pptx.result import SvgPptxResult
 
-Converter = Callable[[list[Path], Path], SvgPptxResult]
 
-
-def build_converter() -> Converter:
+def build_converter() -> Callable[[list[Path], Path], SvgPptxResult]:
     """``(svgs, output) -> SvgPptxResult`` over the filesystem and python-pptx."""
     return partial(convert_svgs, images=FilesystemImageSource(), writer=PptxDeckWriter())

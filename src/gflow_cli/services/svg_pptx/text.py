@@ -5,8 +5,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from typing import Literal
 
+from gflow_cli.services.svg_pptx.color import alpha_amount, is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.color import color as parse_paint
-from gflow_cli.services.svg_pptx.color import is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import url_id
 from gflow_cli.services.svg_pptx.geometry import Matrix, box_from_local, decompose
@@ -114,7 +114,7 @@ def _run_fill(style: dict[str, str], ctx: Context) -> tuple[str | None, bool, in
     alpha = opacity(style.get("fill-opacity")) * opacity(style.get("_opacity"))
     if gid is None and paint is not None:
         alpha *= rgba_alpha(paint)
-    return color, False, round(alpha * 100000) if alpha < 0.999 else None
+    return color, False, alpha_amount(alpha)
 
 
 def _baseline_percent(style: dict[str, str]) -> int:

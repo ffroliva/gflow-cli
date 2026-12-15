@@ -14,6 +14,11 @@ _NO_PAINT = frozenset({"", "none", "inherit", "transparent"})
 _HUE_UNITS = (("deg", 1.0), ("grad", 0.9), ("turn", 360.0), ("rad", 180.0 / math.pi))
 
 
+def alpha_amount(alpha: float) -> int | None:
+    """The DrawingML alpha amount (1/1000 %), or ``None`` when the paint is effectively opaque."""
+    return None if alpha >= 0.999 else round(max(0.0, alpha) * 100000)
+
+
 def _channel(token: str, percent_of: float) -> float | None:
     """A finite number, or a percentage of ``percent_of``; ``None`` when unreadable."""
     raw = token[:-1] if token.endswith("%") else token
