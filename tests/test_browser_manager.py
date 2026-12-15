@@ -1123,7 +1123,6 @@ class TestConfiguredBrowserBinary:
         monkeypatch.setattr(bm.subprocess, "run", _run)
         assert bm.configured_browser_major() == 158
 
-        bm._MAJOR_CACHE.clear()
         monkeypatch.setattr(
             bm.subprocess,
             "run",
@@ -1135,7 +1134,6 @@ class TestConfiguredBrowserBinary:
 
         # A fork's product version is not a Chromium milestone: comparing it would refuse
         # a launch over a number that means nothing (Helium 0.22.7.1 is Chromium 158).
-        bm._MAJOR_CACHE.clear()
         monkeypatch.setattr(
             bm.subprocess,
             "run",
@@ -1145,7 +1143,27 @@ class TestConfiguredBrowserBinary:
         )
         assert bm.configured_browser_major() is None
 
-        bm._MAJOR_CACHE.clear()
+    def test_configured_browser_version_is_rechecked_after_in_place_upgrade(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import subprocess
+
+        import gflow_cli.browser_manager as bm
+
+        binary = self._binary(tmp_path)
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(binary))
+        versions = iter((b"Chromium 158.0.1.1", b"Chromium 159.0.1.1"))
+        monkeypatch.setattr(
+            bm.subprocess,
+            "run",
+            lambda *_a, **_k: subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=next(versions)
+            ),
+        )
+
+        assert bm.configured_browser_major() == 158
+        assert bm.configured_browser_major() == 159
+
         monkeypatch.setattr(
             bm.subprocess,
             "run",

@@ -560,8 +560,6 @@ _CHROMIUM_MILESTONE = re.compile(r"Chromium[/ ](\d+)\.", re.IGNORECASE)
 _MILESTONE_PRODUCTS = re.compile(
     r"^(?:Google Chrome|Chromium|Chromium-based)\s+(\d+)\.", re.IGNORECASE
 )
-#: `--version` costs a process spawn, so one answer per binary per process is enough.
-_MAJOR_CACHE: dict[str, int | None] = {}
 
 
 def configured_browser_major() -> int | None:
@@ -576,8 +574,6 @@ def configured_browser_major() -> int | None:
     binary = configured_browser_binary()
     if binary is None:
         return None
-    if binary in _MAJOR_CACHE:
-        return _MAJOR_CACHE[binary]
     try:
         # Bytes, not text: a browser printing one invalid UTF-8 byte must read as unknown,
         # not abort the launch with a UnicodeDecodeError.
@@ -588,11 +584,9 @@ def configured_browser_major() -> int | None:
             check=False,
         ).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
-        _MAJOR_CACHE[binary] = None
         return None
     match = _CHROMIUM_MILESTONE.search(out) or _MILESTONE_PRODUCTS.search(out)
-    _MAJOR_CACHE[binary] = int(match.group(1)) if match else None
-    return _MAJOR_CACHE[binary]
+    return int(match.group(1)) if match else None
 
 
 def launch_browser_identity(profile_dir: Path) -> dict[str, str | None]:
