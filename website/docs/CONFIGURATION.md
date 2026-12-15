@@ -456,20 +456,23 @@ Flow receives that name for the picker, but redacted history has neither a name 
 GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ```
 
+### `CHROME_BINARY`
+
+Names the Chromium-based browser gflow drives, for sign-in and for every Flow command, when it is
+not Google Chrome. Read from the process environment only (not `.env`); a value that is not an
+executable file exits 11. See [BROWSER_MODES](BROWSER_MODES.md#chrome_binary) for the details, and
+`gflow doctor`'s `env.browser_binary` for the value in effect.
+
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
 **What:** Whether the browser gflow launches for a Flow command is headless or headed (visible).
 `auth login`/`open`/`accept-upload-terms` are always headed.
 **Values:** `auto` | `headless` | `headed`
-**Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
-**headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
-UI launches **headed**, except the surfaces that launch headless (`video extend` on flow.google.com,
-the page fallback of `media trash` / `media restore`, the video download-menu upscales of a clip the direct route does not cover (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
-file in an existing project on an otherwise direct request, a credit-capped text-to-video of an
-explicit measured key, reference-to-video from one local image, and a `movie run` with no
-characters and no instruction cards). A run that holds any UI item launches headed for the whole run. A
-refusal Flow did not charge is retried once from a new headless browser process. The
-per-command list is [BROWSER_MODES](BROWSER_MODES.md).
+**Default:** `auto`. Measured request shapes launch a headless Chrome that only mints the
+reCAPTCHA token; anything that still needs Flow's UI launches headed, except the surfaces
+measured headless, and a refusal Flow did not charge is retried once from a new headless
+browser process. The headless list, per command and with its reasons, is in
+[BROWSER_MODES](BROWSER_MODES.md).
 **Per command:** `--browser-visibility auto|headless|headed` on the generation commands, and
 `browser_visibility` on the MCP generation tools, override this setting for one run.
 

@@ -15,6 +15,7 @@ from gflow_cli.errors import (
     AuthBrowserRejectedError,
     AuthLoginTimeoutError,
     AuthMissingError,
+    ProfileEngineDowngradeError,
     ProfileLockedError,
     SecurityError,
 )
@@ -454,12 +455,31 @@ class TestRealChromeStrategy:
 
 class TestInternalChromiumStrategy:
     @pytest.mark.asyncio
-    async def test_internal_chromium_standard_behavior(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("configured", [False, True])
+    async def test_internal_chromium_standard_behavior(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+    ) -> None:
         """Internal Chromium detects success via the /api/auth/session probe."""
         strategy = InternalChromiumStrategy()
         gflow_home = tmp_path / "gflow_home"
         gflow_home.mkdir()
         profile_dir = gflow_home / "profile_internal"
+        binary = tmp_path / "chromium"
+        binary.write_text("browser", encoding="utf-8")
+        binary.chmod(0o755)
+        if configured:
+            monkeypatch.setenv("CHROME_BINARY", str(binary))
+        else:
+            monkeypatch.delenv("CHROME_BINARY", raising=False)
+
+        def refuse_downgrade(*_args: object, **_kwargs: object) -> None:
+            raise ProfileEngineDowngradeError(detail="re-login is the recovery path")
+
+        monkeypatch.setattr(
+            "gflow_cli.auth.internal_chromium.ensure_profile_engine_compatible",
+            refuse_downgrade,
+            raising=False,
+        )
 
         mock_resp = MagicMock(name="resp")
         mock_resp.status = 200
@@ -508,6 +528,7 @@ class TestInternalChromiumStrategy:
             await strategy.login(profile_dir, headless=False)
 
         _, kwargs = mock_launch_pctx.call_args
+        assert kwargs.get("executable_path") == (str(binary) if configured else None)
         assert "channel" not in kwargs or kwargs["channel"] != "chrome"
         launch_args = kwargs.get("args", [])
         # G12 stealth flags. Measured 2026-09-08 (docs/superpowers/spikes/

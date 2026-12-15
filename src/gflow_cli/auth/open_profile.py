@@ -19,9 +19,12 @@ from gflow_cli.api._engine import (
 from gflow_cli.api._engine import run_teardown_step as _teardown_step
 from gflow_cli.auth.internal_chromium import GEMINI_URL, login_launch_kwargs
 from gflow_cli.browser_manager import (
+    chrome_profile_browser_error,
     chrome_strategy_requested,
+    configured_browser_binary,
     ensure_profile_engine_compatible,
     is_playwright_chrome_channel_available,
+    launch_browser_identity,
     profile_in_use_error,
 )
 from gflow_cli.config import BrowserEngine, Settings, get_settings
@@ -96,6 +99,8 @@ def _validate_profile_boundary(profile_dir: Path, settings: Settings) -> None:
 
 def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
     """Pick the Playwright channel without silently downgrading a Chrome profile."""
+    if configured_browser_binary() is not None:
+        return "chrome"
     if browser == "internal":
         return None
     if browser == "chrome":
@@ -103,23 +108,14 @@ def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
             raise ConfigurationError(
                 detail="Google Chrome was not found at Playwright's expected paths.",
                 remediation_hint=(
-                    "Install Google Chrome or pass `--browser internal` to open the "
-                    "profile with Playwright's bundled Chromium."
+                    "Set CHROME_BINARY to a Chromium-based browser executable or install "
+                    "Google Chrome at Playwright's expected paths."
                 ),
             )
         return "chrome"
     if chrome_strategy_requested(profile_dir):
         if not is_playwright_chrome_channel_available():
-            raise ConfigurationError(
-                detail=(
-                    f"Profile {profile_dir} uses the chrome strategy, but Google Chrome "
-                    "was not found at Playwright's expected paths."
-                ),
-                remediation_hint=(
-                    "Install Google Chrome before opening this profile to avoid a "
-                    "bundled-Chromium downgrade, or pass `--browser internal` explicitly."
-                ),
-            )
+            raise chrome_profile_browser_error(profile_dir)
         return "chrome"
     return None
 
@@ -235,10 +231,16 @@ async def open_profile_browser(
 
     async with ProfileLease(profile_dir):
         channel = _resolve_open_channel(profile_dir, browser)
-        ensure_profile_engine_compatible(
+        # CHROME_BINARY names the browser when the user has Chromium, Helium, Brave or
+        # Vivaldi: this window is the one they sign in with, so it must be that browser.
+        identity = launch_browser_identity(profile_dir)
+        identity["channel"] = channel if identity.get("executable_path") is None else None
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
             profile_dir,
-            channel,
+            identity.get("channel"),
             engine=BrowserEngine.PLAYWRIGHT,
+            executable_path=identity.get("executable_path"),
         )
         # Same one-time Windows DACL sweep generation runs (#472): the window writes cookies.
         ensure_profile_hardened(profile_dir)
@@ -268,7 +270,8 @@ async def open_profile_browser(
                     **login_launch_kwargs(
                         profile_dir,
                         False,
-                        channel=channel,
+                        channel=identity.get("channel"),
+                        executable_path=identity.get("executable_path"),
                         proxy=settings.browser_proxy,
                     ),
                 )

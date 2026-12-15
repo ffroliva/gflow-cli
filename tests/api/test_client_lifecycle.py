@@ -392,18 +392,17 @@ def test_launch_event_reports_a_present_cookie_db(
     assert _event(log_cap, "client.persistent_context_launch")["cookies_db_present"] is True
 
 
-def test_chrome_downgrade_warning_carries_its_detail(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log_cap: structlog.testing.LogCapture
+def test_chrome_downgrade_refusal_names_the_browser_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import gflow_cli.browser_manager as bm
+    from gflow_cli.errors import ConfigurationError
 
     monkeypatch.setattr(bm, "chrome_strategy_requested", lambda _d: True)
-    monkeypatch.setattr(bm, "ensure_profile_engine_compatible", lambda _d, _c: None)
+    monkeypatch.setattr(bm, "ensure_profile_engine_compatible", lambda _d, _c, **_kw: None)
     monkeypatch.setattr(client_module.sys, "platform", "linux")
-    _client(tmp_path)._log_and_guard_launch({"channel": None})  # noqa: SLF001
-    ev = _event(log_cap, "client.chrome_strategy_downgraded")
-    assert ev["log_level"] == "warning"
-    assert "gflow auth login" in ev["detail"]
+    with pytest.raises(ConfigurationError, match="CHROME_BINARY"):
+        _client(tmp_path)._log_and_guard_launch({"channel": None})  # noqa: SLF001
 
 
 def test_har_capture_warns_with_the_har_path(

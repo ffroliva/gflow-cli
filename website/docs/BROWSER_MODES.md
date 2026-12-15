@@ -201,3 +201,33 @@ below (the in-flight count, the start history, the armed page) carries from one 
 
 Evidence: [the direct video and headless mint spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)
 ([#1371](https://github.com/ffroliva/gflow-cli/issues/1371)).
+
+## `CHROME_BINARY`
+
+Names the Chromium-based browser gflow drives, for sign-in and for every Flow command. Set it when
+your browser is not Google Chrome: Chromium, Helium, Brave, Vivaldi, Edge.
+
+It is read from the process environment only (`os.environ`): `CHROME_BINARY=... gflow ...` and an
+exported shell variable work, a line in `.env` does not. `~` expands, and the value must be an
+executable file or gflow exits 11 naming the variable rather than falling back to a browser you did
+not choose.
+
+- **One browser, both paths.** Sign-in and generation must drive the same browser, or the profile one
+  writes is not the profile the other reads. With the variable set, `gflow auth login` signs in
+  through it (gflow still owns the window, closes it on success and polls the session) and generation
+  launches it with the profile.
+- **Not a channel.** `channel="chrome"` accepts Google Chrome alone, so a configured binary reaches
+  Playwright as `executable_path`, and the two are mutually exclusive.
+- **Without it**, sign-in needs Google Chrome at the paths Playwright hardcodes and otherwise probes
+  `/usr/bin/{google-chrome,chrome,chromium,chromium-browser}`; generation launches Google Chrome, or
+  Playwright's bundled Chromium when no channel is available - and that bundled build must match the
+  installed Playwright (`playwright install chromium` for that version).
+- **Downgrade guard.** When the browser reports a Chromium milestone, gflow refuses to open a profile
+  last written by a newer one, exactly as it does for the bundled engine.
+- `gflow doctor` reports the value as `env.browser_binary` and stops recommending
+  `playwright install chromium` while one is set.
+
+```bash
+CHROME_BINARY=/usr/bin/helium-browser gflow auth login --browser chrome
+CHROME_BINARY=/usr/bin/helium-browser gflow image t2i "a red cube"
+```

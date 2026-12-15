@@ -13,8 +13,9 @@ import structlog
 
 from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
-    channel_for_profile,
     disable_features_args,
+    ensure_profile_engine_compatible,
+    launch_browser_identity,
     profile_in_use_error,
 )
 from gflow_cli.config import BrowserEngine, get_settings
@@ -160,11 +161,15 @@ def _get_chrome_cookies3(profile_dir: Path) -> ChromeCookieSnapshot:
 
 async def _get_chrome_cookies_playwright(profile_dir: Path) -> ChromeCookieSnapshot:
     """Slow path: extract cookies through a marker-gated Chrome Playwright context."""
-    channel = channel_for_profile(profile_dir)
-    if channel != "chrome":
+    # The gate is about the profile: was it written by a Chrome-like browser? A configured
+    # CHROME_BINARY answers that on its own, because channel="chrome" resolves to Google
+    # Chrome alone and the marker is only written by that path.
+    identity = launch_browser_identity(profile_dir)
+    if identity.get("channel") != "chrome" and identity.get("executable_path") is None:
         msg = (
             "Chrome-strategy marker missing for Playwright fallback. "
-            "Re-run `gflow auth login --browser chrome` to rewrite the profile marker."
+            "Re-run `gflow auth login --browser chrome` to rewrite the profile marker, "
+            "or set CHROME_BINARY to the browser you signed in with."
         )
         raise SecurityError(
             msg,
@@ -178,10 +183,19 @@ async def _get_chrome_cookies_playwright(profile_dir: Path) -> ChromeCookieSnaps
     # async_playwright exits first). Contention -> ProfileLockedError before the
     # headless Chrome launches.
     async with ProfileLease(profile_dir), async_playwright() as pw:
+        # The FIRST opener of the profile on macOS (the pre-read runs before the main
+        # launch), so the #477 check has to happen here too: a store opened once by an
+        # older engine is already damaged when the later guard would have refused.
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
+            profile_dir,
+            identity.get("channel"),
+            executable_path=identity.get("executable_path"),
+        )
         try:
             ctx = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(profile_dir),
-                channel=channel,
+                **identity,
                 headless=True,
                 args=["--password-store=basic", *disable_features_args(BrowserEngine.PLAYWRIGHT)],
                 **browser_proxy_kwargs(get_settings().browser_proxy),

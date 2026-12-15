@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+
+### Added
+- **Cookbook catalog and recipe pages.** `cookbook.html` is now a catalog of recipes with a filter by
+  tag, and each recipe has its own page under `cookbook/`. A recipe is one markdown file in
+  `cookbook/recipes/`, built into the site by `scripts/site/build_cookbook.py` when the site is
+  published (format: `cookbook/README.md`). The paper plane clip moves to `cookbook/paper-plane.html`,
+  and a new recipe shows how the presenter of the 0.118 announcement video was made: an original
+  character, its voice, and six reference-to-video clips.
+- **`CHROME_BINARY` now selects the browser for sign-in and for generation.** Both paths
+  resolved a browser with `channel="chrome"`, which Playwright maps to four hardcoded
+  Google-Chrome locations, so a user running Chromium, Helium, Brave or Vivaldi could name
+  it nowhere: `auth login` fell back to probing four `/usr/bin` paths that exclude those
+  browsers, and generation silently launched Playwright's bundled Chromium instead. A
+  configured binary now wins over the profile's channel — login drives it through the
+  owned path (`executable_path`, so gflow still closes the window and polls the session,
+  and the measured stealth flags still apply) and generation launches it with the profile.
+  `channel` and `executable_path` are mutually exclusive to Playwright, so the channel is
+  neutralized in that case, and the #477 engine guard stands down because the configured
+  browser is the one that wrote the profile. A value that is not a file is a
+  `ConfigurationError` naming the variable, never a silent fall back to a browser the user
+  did not choose. `gflow doctor` reports the configured binary (`env.browser_binary`), warns
+  when the value is not a file, and no longer recommends `playwright install chromium` while
+  one is set.
 ### Changed
 
 - **The `playwright` pin moves to `>=1.66.0,<1.67.0`
@@ -814,6 +838,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error", no problem details. It is now `TransportTimeoutError` (exit 9, or 44 under
   `GFLOW_CLI_EXIT_CODES=2`) with `charged: "no"` and `next_action: "retry"`, because Create was
   never clicked and nothing exists to reconcile.
+
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

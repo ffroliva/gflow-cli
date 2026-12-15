@@ -175,6 +175,21 @@ class TestResolveOpenChannel:
         with pytest.raises(ConfigurationError, match="Google Chrome"):
             _resolve_open_channel(pdir, "chrome")
 
+    def test_configured_binary_allows_chrome_mode_without_google_chrome(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pdir = _make_profile(tmp_path, strategy=None)
+        binary = tmp_path / "helium-browser"
+        binary.write_text("browser", encoding="utf-8")
+        binary.chmod(0o755)
+        monkeypatch.setenv("CHROME_BINARY", str(binary))
+        monkeypatch.setattr(
+            "gflow_cli.auth.open_profile.is_playwright_chrome_channel_available",
+            lambda: False,
+        )
+
+        assert _resolve_open_channel(pdir, "chrome") == "chrome"
+
     def test_auto_mode_with_chrome_marker_refuses_silent_downgrade(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -186,6 +201,7 @@ class TestResolveOpenChannel:
         with pytest.raises(ConfigurationError, match="uses the chrome strategy") as caught:
             _resolve_open_channel(pdir, "auto")
         assert "bundled-Chromium downgrade" in (caught.value.remediation_hint or "")
+        assert "--browser internal" not in (caught.value.remediation_hint or "")
 
     def test_auto_mode_without_chrome_marker_returns_none(self, tmp_path: Path) -> None:
         _, pdir = _make_profile(tmp_path, strategy=None)
@@ -256,11 +272,13 @@ class TestOpenProfileBrowser:
             channel: str | None,
             *,
             engine: BrowserEngine | None = None,
+            **kwargs: object,
         ) -> None:
             order.append("engine_guard")
             assert profile == pdir
             assert channel == "chrome"
             assert engine is BrowserEngine.PLAYWRIGHT
+            assert kwargs == {"executable_path": None}
 
         monkeypatch.setattr(ProfileLease, "acquire", tracked_acquire)
         monkeypatch.setattr(ProfileLease, "release", tracked_release)
@@ -333,6 +351,7 @@ class TestOpenProfileBrowser:
             c: str | None,
             *,
             engine: BrowserEngine | None = None,
+            **_kwargs: object,
         ) -> None:
             guard_calls.append((p, c, engine))
 
@@ -568,6 +587,7 @@ class TestOpenProfileBrowser:
             launch_error=RuntimeError("launch failed")
         )
         monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+        monkeypatch.delenv("CHROME_BINARY", raising=False)
 
         with (
             patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
@@ -599,6 +619,7 @@ class TestOpenProfileBrowser:
             mock_settings.return_value.lease_wait_seconds = 0.0
             await open_profile_browser(pdir, browser="chrome")
 
+        assert _pw_o.chromium.launch_persistent_context.call_args.kwargs["channel"] == "chrome"
         assert (pdir / ".gflow_browser_strategy").read_text(encoding="utf-8") == "chrome"
 
         # Existing marker with trailing newline stays untouched.

@@ -10,6 +10,7 @@ from rich.console import Console
 from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
     disable_features_args,
+    launch_browser_identity,
     profile_in_use_error,
 )
 from gflow_cli.config import BrowserEngine, get_settings
@@ -100,6 +101,7 @@ def login_launch_kwargs(
     headless: bool,
     *,
     channel: str | None = None,
+    executable_path: str | None = None,
     proxy: str | None = None,
 ) -> dict[str, Any]:
     """Launch kwargs for a browser a HUMAN signs into — shared by both strategies.
@@ -115,8 +117,14 @@ def login_launch_kwargs(
     past the sign-in gate (the bundled arm passed too) — it is what makes the
     resulting profile a chrome-strategy profile, without which
     ``channel_for_profile()`` returns None and generation silently downgrades.
+
+    ``executable_path`` is the alternative for a Chromium-based browser that
+    ``channel`` cannot express (Chromium, Helium, Brave, Vivaldi), sourced from
+    ``CHROME_BINARY``. The two are mutually exclusive — Playwright rejects a
+    launch that sets both — so the caller passes one or the other, and the
+    binary it names is also what generation must launch later.
     """
-    return {
+    kwargs: dict[str, Any] = {
         "user_data_dir": str(profile_dir),
         "channel": channel,
         "headless": headless,
@@ -143,6 +151,31 @@ def login_launch_kwargs(
         ],
         **browser_proxy_kwargs(proxy),
     }
+    if executable_path is not None:
+        kwargs["executable_path"] = executable_path
+    return kwargs
+
+
+async def open_sign_in_page(page: Any) -> None:
+    """Open the sign-in page, retrying once when the navigation itself is aborted.
+
+    Measured 2026-12-08 with Helium 158 (a Chromium build named through ``CHROME_BINARY``):
+    a brand-new profile aborts the first navigation to the Flow landing page
+    (``net::ERR_ABORTED``, the labs URL redirects to flow.google.com) and the same profile
+    loads it on the next attempt. Without the retry the login is reported as an unexpected
+    error, which reads as a gflow defect. Only an aborted navigation is retried; every other
+    failure propagates as before. Shared by both login strategies because both navigate the
+    same URL on a freshly created profile.
+    """
+    from playwright.async_api import Error as PlaywrightError
+
+    try:
+        await page.goto(GEMINI_URL, wait_until="domcontentloaded", timeout=60_000)
+    except PlaywrightError as exc:
+        if "ERR_ABORTED" not in str(exc):
+            raise
+        logger.info("auth_login_navigation_aborted_retry", url=GEMINI_URL)
+        await page.goto(GEMINI_URL, wait_until="domcontentloaded", timeout=60_000)
 
 
 async def poll_session_until_authenticated(
@@ -454,12 +487,19 @@ class InternalChromiumStrategy(AuthStrategy):
         # verify_flow_profile below, which opens its own probe context on this profile.
         # Contention raises ProfileLockedError before Chromium launches.
         async with ProfileLease(profile_dir), async_playwright() as pw:
+            identity = launch_browser_identity(profile_dir)
             # We use launch_persistent_context to ensure cookies are saved to profile_dir
-            # Bundled Chromium: no channel. Everything else — the stealth set,
-            # the real-window geometry — is the shared, measured configuration.
+            # The configured browser wins; with no override, a new internal profile keeps
+            # the bundled engine. Everything else — stealth and window geometry — is shared.
             try:
                 ctx = await pw.chromium.launch_persistent_context(
-                    **login_launch_kwargs(profile_dir, headless, proxy=settings.browser_proxy),
+                    **login_launch_kwargs(
+                        profile_dir,
+                        headless,
+                        channel=identity.get("channel"),
+                        executable_path=identity.get("executable_path"),
+                        proxy=settings.browser_proxy,
+                    ),
                 )
             except Exception as exc:
                 if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
@@ -467,7 +507,7 @@ class InternalChromiumStrategy(AuthStrategy):
                 raise
             try:
                 page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-                await page.goto(GEMINI_URL, wait_until="domcontentloaded", timeout=60_000)
+                await open_sign_in_page(page)
 
                 if not headless:
                     _console.print(

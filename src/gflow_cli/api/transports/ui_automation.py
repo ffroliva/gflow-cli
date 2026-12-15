@@ -14,6 +14,7 @@ Protocol contract.
 # pyright: reportPrivateUsage=false
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -135,26 +136,31 @@ async def _launch_own_context(pw: Any, profile_dir: Path) -> Any:
     """Launch the headed Chrome context ``setup`` drives; the caller holds the lease."""
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
-        channel_for_profile,
         disable_features_args,
         disable_translate_offer,
         ensure_profile_engine_compatible,
         hide_offscreen_window_on_macos,
+        launch_browser_identity,
         window_position_args,
     )
     from gflow_cli.config import get_settings
 
-    channel = channel_for_profile(profile_dir)
+    identity = launch_browser_identity(profile_dir)
     # #477: refuse a bundled-Chromium open of a profile last written by
     # a newer Chromium — downgrade cleanup can shred the session store.
-    ensure_profile_engine_compatible(profile_dir, channel)
+    await asyncio.to_thread(
+        ensure_profile_engine_compatible,
+        profile_dir,
+        identity.get("channel"),
+        executable_path=identity.get("executable_path"),
+    )
     disable_translate_offer(profile_dir)  # #1695, with the lease held
     ctx = await pw.chromium.launch_persistent_context(
         str(profile_dir),
         headless=False,
         viewport=cast("ViewportSize", _VIEWPORT),
         locale=get_settings().locale,
-        channel=channel,
+        **identity,
         args=[
             "--disable-blink-features=AutomationControlled",
             "--password-store=basic",
