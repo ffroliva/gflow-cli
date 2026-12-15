@@ -223,7 +223,7 @@ Tek bir sonucu belirli bir yola kaydetmek için `--out-file PATH` geçin (örne�
 > **Yerel bir klondan mı kuruyorsunuz?** `uv tool install <path>` komutu **`uv.lock` dosyasını yok sayar** ve bağımlılıkları `pyproject.toml` aralıklarından çözer; bu nedenle size bu projenin hiç test etmediği bir Playwright derlemesi verebilir. Playwright tarayıcı sürücüsünü içerir ve test edilmemiş bir alt sürüm üretimi sessizce kilitleyebilir. Kilitli sürümü açıkça belirtin:
 >
 > ```bash
-> uv tool install --force --with playwright==1.65.3 .
+> uv tool install --force --with playwright==1.66.0 .
 > ```
 >
 > PyPI'dan kurulum (`uv tool install gflow-cli`) bundan etkilenmez — yayımlanan aralık üst sınırlıdır. Gerçekte hangi sürüme sahip olduğunuzu `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"` ile kontrol edin.
