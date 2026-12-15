@@ -298,3 +298,25 @@ def test_an_installation_with_no_pages_says_so_instead_of_crashing(
     assert docs_catalog.topics() == []
     assert _run().exit_code == 0
     assert _run("usage").exit_code == 11
+
+
+def test_crlf_checkout_serves_lf_through_page_and_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Both `gflow docs <topic>` and `gflow docs --search` must read CRLF checkouts as LF (#1983).
+    directory = tmp_path / "docs"
+    directory.mkdir()
+    lf_usage = "# Usage\n\n## Needle options\n\n```bash\n# needle --flag\n```\nPlain needle line.\n"
+    (directory / "USAGE.md").write_bytes(lf_usage.replace("\n", "\r\n").encode("utf-8"))
+    monkeypatch.setattr(docs_catalog, "_docs_dir", lambda: directory)
+
+    page_payload = json.loads(_run("usage", "--json").output)
+    assert page_payload["content"] == lf_usage
+    assert "\r" not in page_payload["content"]
+
+    search_payload = json.loads(_run("--search", "needle", "--json").output)
+    by_line = {m["line"]: m for m in search_payload["matches"]}
+    assert set(by_line) == {3, 6, 8}
+    assert all("\r" not in m["text"] for m in by_line.values())
+    assert by_line[3]["score"] >= docs_catalog._HEADING_BONUS
+    assert by_line[6]["score"] < docs_catalog._HEADING_BONUS

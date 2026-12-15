@@ -665,7 +665,8 @@ class Settings(BaseSettings):
             "Screen position 'X,Y' of the headed generation browser window (#923). "
             "The default puts it off-screen when running headed so it no longer "
             "covers your desktop. Set e.g. '0,0' to watch a run, or '' for Chrome's "
-            "own placement. It does NOT stop Chrome taking keyboard focus at launch. "
+            "own placement. It does NOT stop Chrome taking keyboard focus at launch; "
+            "on macOS an off-screen position hides that Chrome right after launch (best effort). "
             "Override via GFLOW_CLI_BROWSER_WINDOW_POSITION."
         ),
     )

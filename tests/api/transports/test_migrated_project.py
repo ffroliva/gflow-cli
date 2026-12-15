@@ -29,6 +29,9 @@ from gflow_cli.errors import (
 )
 
 PID = "57c099ee-a5d6-4e2d-83c9-0346f9644b09"
+#: The home page's projects tab, as measured on flow.google.com (2026-12-15): a
+#: `button[role=tab]` pill carrying the `grid_view` ligature, `aria-selected` when active.
+HOME_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('grid_view'))"
 
 
 def _frame(rpcid: str, payload: Any) -> str:
@@ -59,10 +62,20 @@ class _Loc:
         return self
 
     async def wait_for(self, **_: Any) -> None:
-        if not self.page.present.get(self.sel, False):
+        if not self.page.shows(self.sel):
             raise mc.PlaywrightTimeoutError(f"waiting for {self.sel}")
 
+    async def get_attribute(self, name: str, **_: Any) -> str | None:
+        if self.sel == HOME_TAB and name == "aria-selected":
+            return "true" if self.page.tab_selected else "false"
+        return None
+
     async def click(self, **_: Any) -> None:
+        if self.sel == HOME_TAB:  # the redesigned home renders its grid for this tab only
+            self.page.clicks.append(self.sel)
+            self.page.tab_selected = True
+            self.page.present[mc.NEW_PROJECT_BUTTON] = True
+            return
         # Playwright runs a registered locator handler before an action when its overlay
         # is visible; a promo still up afterwards intercepts the click (#1557).
         if self.sel == mc.PROMO_DIALOG_CLOSE:  # a handler's own action runs no handlers
@@ -149,6 +162,7 @@ class FakePage:
         self.read_after_fill_times_out = False
         self.title_after_enter: str | None = None
         self.present: dict[str, bool] = {mc.NEW_PROJECT_BUTTON: True, mc.PROJECT_TITLE_INPUT: True}
+        self.tab_selected = False
         self.on_click: dict[str, tuple[str, str] | None] = {}
         self.on_enter: tuple[str, str] | None = None
         self.navigate_on_create: str | None = None
@@ -169,6 +183,12 @@ class FakePage:
 
     def is_closed(self) -> bool:
         return False
+
+    def shows(self, sel: str) -> bool:
+        """Whether Playwright would find *sel*; a selector list matches when any part does."""
+        if sel in self.present or ", " not in sel:
+            return self.present.get(sel, False)
+        return any(on and key in sel for key, on in self.present.items())
 
     async def add_locator_handler(self, locator: _Loc, handler: Any, **_: Any) -> None:
         if not self.locator_handlers_disabled:
@@ -249,6 +269,71 @@ async def test_create_skips_rename_when_the_reply_already_carries_the_title() ->
     assert info.title == "my film"
     assert info.title_unconfirmed is False
     assert page.filled is None
+
+
+# --- the redesigned home: the projects grid renders for the `grid_view` tab only ---------
+
+
+def _page_on_quick_flows(*, projects_tab_selected: bool = False) -> FakePage:
+    """flow.google.com opened on the home page's other tab: no grid, so no New project button."""
+    page = _page_creating(title="my film")  # the reply already carries the title: no rename
+    page.present[mc.NEW_PROJECT_BUTTON] = projects_tab_selected
+    page.present[HOME_TAB] = True
+    page.tab_selected = projects_tab_selected
+    return page
+
+
+async def test_create_selects_the_projects_tab_when_flow_opens_on_the_other_tab() -> None:
+    page = _page_on_quick_flows()
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+    assert info.project_id == PID
+    assert page.clicks == [HOME_TAB, mc.NEW_PROJECT_BUTTON]  # the tab first, then Create
+
+
+async def test_create_leaves_the_tab_alone_when_the_grid_is_already_showing() -> None:
+    page = _page_on_quick_flows(projects_tab_selected=True)
+    await mc.create_project(page, "my film")  # type: ignore[arg-type]
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+
+
+async def test_a_selected_projects_tab_without_the_button_is_still_selector_drift() -> None:
+    """Selecting the tab is not a licence to click it again: the miss is reported as it is."""
+    page = _page_on_quick_flows(projects_tab_selected=True)
+    page.present[mc.NEW_PROJECT_BUTTON] = False
+    with pytest.raises(UiSelectorDriftError, match="new-project button"):
+        await mc.create_project(page, "my film", timeout_s=0.01)  # type: ignore[arg-type]
+    assert page.clicks == []
+
+
+async def test_a_tab_click_that_times_out_is_reported_as_the_buttons_selector_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An overlay over the pill makes the click time out; that is exit 23 from the button
+    wait, not a raw engine timeout escaping create."""
+    page = _page_on_quick_flows()
+    timeout = _engine.engine_timeout_errors()[0]
+
+    async def covered(*_a: Any, **_kw: Any) -> None:
+        raise timeout("Locator.click: Timeout 30000ms exceeded.")
+
+    original_locator = page.locator
+
+    def locator(selector: str) -> Any:
+        loc = original_locator(selector)
+        if selector == mc.PROJECTS_TAB:
+            loc.first.click = covered
+        return loc
+
+    monkeypatch.setattr(page, "locator", locator)
+    with pytest.raises(UiSelectorDriftError, match="new-project button"):
+        await mc.create_project(page, "my film", timeout_s=0.01)  # type: ignore[arg-type]
+
+
+def test_the_projects_tab_anchor_is_structural_and_the_button_covers_both_pages() -> None:
+    assert mc.PROJECTS_TAB == HOME_TAB
+    assert "has-text" not in mc.PROJECTS_TAB  # a ligature and a role, never a translated label
+    assert "flow-projects-grid" in mc.NEW_PROJECT_BUTTON
+    assert "flow-projects-page" in mc.NEW_PROJECT_BUTTON  # the older page, kept (#2085)
 
 
 @pytest.mark.parametrize("redirect_at", ["navigation", "fill"])
@@ -1345,7 +1430,8 @@ async def test_create_anchor_wait_stays_at_the_selector_ceiling(
 
     monkeypatch.setattr(mc, "_wait_anchor", spy)
     await mc.create_project(_page_creating(title="t"), "t")  # type: ignore[arg-type]
-    assert seen == [mc.ANCHOR_TIMEOUT_S] and mc.ANCHOR_TIMEOUT_S == 30.0
+    # Either control first (the home opens on one of two tabs), then the button itself.
+    assert seen == [mc.ANCHOR_TIMEOUT_S, mc.ANCHOR_TIMEOUT_S] and mc.ANCHOR_TIMEOUT_S == 30.0
 
 
 class TestIsAt:

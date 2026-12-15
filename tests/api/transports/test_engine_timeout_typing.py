@@ -94,9 +94,14 @@ class _NavPage:
         return "<html></html>"
 
     def locator(self, _selector: str) -> Any:
-        return SimpleNamespace(
-            first=SimpleNamespace(wait_for=AsyncMock(), count=AsyncMock(return_value=0))
+        # The projects tab is already selected, so Create never has to click it.
+        first = SimpleNamespace(
+            wait_for=AsyncMock(),
+            count=AsyncMock(return_value=0),
+            get_attribute=AsyncMock(return_value="true"),
+            click=AsyncMock(),
         )
+        return SimpleNamespace(first=first, count=AsyncMock(return_value=0))
 
 
 def test_engine_timeout_errors_filters_timeout_classes_across_engines(

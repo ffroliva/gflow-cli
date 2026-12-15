@@ -144,11 +144,27 @@ flowchart TD
 
 ## Platforms
 
-Measured on Windows. **macOS and Linux are unmeasured**: the headless mint is attempted there
-too, and a refusal is retried once as above. Accounts Flow serves on labs.google are unmeasured
+The headless mint is measured on Windows. **On macOS and Linux it is unmeasured**: it is
+attempted there too, and a refusal is retried once as above. Accounts Flow serves on labs.google are unmeasured
 and take the UI path. A headed launch on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY` set
 fails with `UiModeUnavailableError` (exit 28); a headless launch needs no display. The headless
 browser announces `HeadlessChrome`; it is not stealth ([ACCOUNT_SAFETY](ACCOUNT_SAFETY.md)).
+
+**The headed window on macOS.** macOS keeps every window on a display, so the off-screen
+[`GFLOW_CLI_BROWSER_WINDOW_POSITION`](CONFIGURATION.md#gflow_cli_browser_window_position)
+lands in the top-left corner, and Chrome makes itself the active app at launch and whenever
+gflow opens a page or brings one to the front. When that position lies on no display (the
+default does), gflow hides the generation Chrome process, as `Cmd-H` would, and keeps it
+hidden until it exits; this hands keyboard focus back to the app you were using. Your own
+Chrome is a different process and is not touched. The window can still show briefly: at
+launch, until gflow's hiding helper first hides it, and each time Chrome
+makes itself active again, until the helper's next check (it checks every 100 ms). Keystrokes
+typed in those moments can reach it. The page keeps
+rendering while hidden, so Flow sees the same headed browser. A position on a display, such
+as `0,0`, shows the window. Hiding is best effort: if gflow cannot find the Chrome process or
+cannot start `osascript`, it logs `browser.macos_hide_skipped` and the window stays visible for
+that run, and a helper that fails after starting leaves it visible with no warning. Measured on
+macOS 26.6 with Chrome 159, one display.
 
 ## Limits per command or job
 
@@ -169,7 +185,10 @@ below (the in-flight count, the start history, the armed page) carries from one 
 - **Show the window:** `--browser-visibility headed` on a generation command,
   `browser_visibility="headed"` on an MCP tool, or `GFLOW_CLI_BROWSER_VISIBILITY=headed`. The
   deprecated `GFLOW_CLI_HEADLESS=false` is `auto` (the old `.env.template` value), not
-  `headed`; `gflow doctor` flags it.
+  `headed`; `gflow doctor` flags it. On macOS also set
+  [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](CONFIGURATION.md#gflow_cli_browser_window_position) to
+  a position on a display, such as `0,0`: at the default off-screen position gflow tries to
+  hide the headed window (see [Platforms](#platforms)).
 - **Kill switch:** `GFLOW_CLI_TRANSPORT=ui_automation` (in the environment or `.env`) sends
   every request through Flow's UI, headed, as before v0.108.0.
 - An explicit `--browser-visibility headless` (or `GFLOW_CLI_BROWSER_VISIBILITY` / the deprecated
