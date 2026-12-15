@@ -8,9 +8,9 @@ from io import BytesIO
 from pathlib import Path
 
 from gflow_cli.errors import SvgConversionError
-from gflow_cli.services.svg_path import Seg, parse_path, points_path
+from gflow_cli.services.svg_path import PathTooLongError, Seg, parse_path, points_path
 from gflow_cli.services.svg_pptx import limits
-from gflow_cli.services.svg_pptx.budget import ImageBudget, SlideBudget
+from gflow_cli.services.svg_pptx.budget import ImageBudget, SlideBudget, segment_cap_error
 from gflow_cli.services.svg_pptx.color import alpha_amount, opacity
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import url_id
@@ -311,9 +311,11 @@ class SlideBuilder:
         if key not in self._paths:
             try:
                 if tag == "path":
-                    self._paths[key] = parse_path(data or "")
+                    self._paths[key] = parse_path(data or "", limits.MAX_PATH_SEGMENTS_PER_SLIDE)
                 else:
                     self._paths[key] = points_path(data, closed=tag == "polygon")
+            except PathTooLongError:  # one path past the slide cap ends the conversion
+                raise segment_cap_error() from None
             except ValueError:
                 self._paths[key] = None
         segs = self._paths[key]

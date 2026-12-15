@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 #: One path step: ("M"|"L", (x, y)), ("C", (x1, y1, x2, y2, x, y)) or ("Z", ()).
 Seg = tuple[str, tuple[float, ...]]
@@ -21,18 +21,21 @@ _TOKEN = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]
 _SEPARATORS = re.compile(r"[\s,]*")
 
 
-def _tokens(d: str) -> list[str]:
-    """Tokens of path data; any character that is not a command, number or separator is an error."""
-    tokens: list[str] = []
+class PathTooLongError(Exception):
+    """Path data that turns into more segments than the caller allows; not malformed data."""
+
+
+def _tokens(d: str) -> Iterator[str]:
+    """Tokens of path data, read lazily; a character that is not a command, number or separator
+    is an error."""
     pos = 0
     for match in _TOKEN.finditer(d):
         if not _SEPARATORS.fullmatch(d, pos, match.start()):
             raise ValueError(f"unexpected path data {d[pos : match.start()]!r}")
-        tokens.append(match.group())
+        yield match.group()
         pos = match.end()
     if not _SEPARATORS.fullmatch(d, pos):
         raise ValueError(f"unexpected path data {d[pos:]!r}")
-    return tokens
 
 
 def _vector_angle(ux: float, uy: float, vx: float, vy: float) -> float:
@@ -109,9 +112,10 @@ def arc_to_cubics(
 class _PathParser:
     """Walks the token stream once; each command letter has one small handler."""
 
-    def __init__(self, d: str) -> None:
+    def __init__(self, d: str, max_segments: int | None) -> None:
+        self.max_segments = max_segments
         self.tokens = _tokens(d)
-        self.i = 0
+        self.token: str | None = None  # the token under the cursor; ``None`` past the end
         self.out: list[Seg] = []
         self.x = self.y = self.sx = self.sy = 0.0
         self.ctrl: tuple[float, float] | None = None  # last cubic/quadratic control point
@@ -131,21 +135,29 @@ class _PathParser:
     def nums(self, n: int) -> list[float]:
         vals: list[float] = []
         while len(vals) < n:
-            if self.i >= len(self.tokens) or self.tokens[self.i].isalpha():
+            if self.token is None or self.token.isalpha():
                 raise ValueError("truncated path data")
-            vals.append(float(self.tokens[self.i]))
-            self.i += 1
+            vals.append(float(self.token))
+            self.advance()
         return vals
+
+    def advance(self) -> None:
+        self.token = next(self.tokens, None)
+
+    def emit(self, seg: Seg) -> None:
+        if self.max_segments is not None and len(self.out) >= self.max_segments:
+            raise PathTooLongError
+        self.out.append(seg)
 
     def flag(self) -> bool:
         """An arc flag is one character, so minified data glues it to what follows (``0110``)."""
-        if self.i >= len(self.tokens) or self.tokens[self.i][:1] not in ("0", "1"):
+        if self.token is None or self.token[:1] not in ("0", "1"):
             raise ValueError("bad arc flag")
-        token = self.tokens[self.i]
+        token = self.token
         if len(token) > 1:
-            self.tokens[self.i] = token[1:]
+            self.token = token[1:]
         else:
-            self.i += 1
+            self.advance()
         return token[0] == "1"
 
     def point(self, rel: bool) -> tuple[float, float]:
@@ -154,15 +166,16 @@ class _PathParser:
 
     def parse(self) -> list[Seg]:
         cmd = ""
-        if self.tokens and self.tokens[0] not in ("M", "m"):
+        self.advance()
+        if self.token is not None and self.token not in ("M", "m"):
             raise ValueError("path data must start with a moveto")
-        while self.i < len(self.tokens):
-            token = self.tokens[self.i]
+        while self.token is not None:
+            token = self.token
             if token.isalpha():
                 cmd = token
-                self.i += 1
+                self.advance()
                 if cmd in "Zz":
-                    self.out.append(("Z", ()))
+                    self.emit(("Z", ()))
                     self.x, self.y = self.sx, self.sy
                     self.ctrl, self.last = None, "Z"
                     cmd = ""  # closepath takes no coordinates: a number after it is an error
@@ -177,7 +190,7 @@ class _PathParser:
         return self.out
 
     def _to(self, op: str, coords: tuple[float, ...], ctrl: tuple[float, float] | None) -> None:
-        self.out.append((op, coords))
+        self.emit((op, coords))
         self.x, self.y = coords[-2], coords[-1]
         self.ctrl = ctrl
 
@@ -240,14 +253,15 @@ class _PathParser:
         except (ZeroDivisionError, OverflowError) as exc:  # radii too small/large for floats
             raise ValueError("arc radii are not representable") from exc
         for cubic in cubics:
-            self.out.append(("C", cubic))
+            self.emit(("C", cubic))
         self.x, self.y = end
         self.ctrl = None
 
 
-def parse_path(d: str) -> list[Seg]:
-    """Absolute M/L/C/Z segments of SVG path data; raises ``ValueError`` on malformed data."""
-    return _PathParser(d).parse()
+def parse_path(d: str, max_segments: int | None = None) -> list[Seg]:
+    """Absolute M/L/C/Z segments of SVG path data; raises ``ValueError`` on malformed data and
+    ``PathTooLongError`` as soon as the data would turn into more than ``max_segments`` segments."""
+    return _PathParser(d, max_segments).parse()
 
 
 def points_path(points: str | None, *, closed: bool) -> list[Seg]:

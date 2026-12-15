@@ -9,6 +9,17 @@ from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_pptx import limits
 
 
+def segment_cap_error() -> SvgConversionError:
+    return SvgConversionError(
+        detail=(
+            f"An SVG draws more than {limits.MAX_PATH_SEGMENTS_PER_SLIDE:,} path segments "
+            "on one slide (a path reused through <use> counts at each placement); "
+            "simplify the paths or split it into several SVGs."
+        ),
+        route=limits.ROUTE,
+    )
+
+
 @dataclass
 class ImageBudget:
     """Picture bytes one conversion keeps; equal payloads are stored, and charged, once."""
@@ -53,14 +64,7 @@ class SlideBudget:
     def spend_segments(self, count: int) -> None:
         """Account for the path segments one drawn path turns into geometry."""
         if self.path_segments < count:
-            raise SvgConversionError(
-                detail=(
-                    f"An SVG draws more than {limits.MAX_PATH_SEGMENTS_PER_SLIDE:,} path segments "
-                    "on one slide (a path reused through <use> counts at each placement); "
-                    "simplify the paths or split it into several SVGs."
-                ),
-                route=limits.ROUTE,
-            )
+            raise segment_cap_error()
         self.path_segments -= count
 
     def spend_paint(self, size: int) -> None:

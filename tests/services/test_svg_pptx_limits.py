@@ -534,9 +534,9 @@ def test_a_path_reused_through_use_is_parsed_once(
     calls: list[str] = []
     real = builder.parse_path
 
-    def counting(data: str) -> object:
+    def counting(data: str, cap: int) -> object:
         calls.append(data)
-        return real(data)
+        return real(data, cap)
 
     monkeypatch.setattr(builder, "parse_path", counting)
     body = f'<defs><path id="p" d="{d}" fill="none" stroke="#000"/></defs>' + '<use href="#p"/>' * 5
@@ -546,3 +546,51 @@ def test_a_path_reused_through_use_is_parsed_once(
     valid = d.startswith("M0")
     assert result.shapes == (5 if valid else 0)
     assert result.degraded.get("bad-path-data", 0) == (0 if valid else 5)
+
+
+def _long_path_svg(tmp_path: Path, segments: int) -> Path:
+    path = "M0 0 " + "L1 1 " * (segments - 1)
+    return _svg(tmp_path / "s.svg", f'<path d="{path}" fill="none" stroke="#000"/>')
+
+
+def test_a_path_over_the_slide_cap_is_read_only_as_far_as_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import svg_path
+
+    cap = 50
+    monkeypatch.setattr(limits, "MAX_PATH_SEGMENTS_PER_SLIDE", cap, raising=False)
+    tokens: list[int] = []
+    segments: list[int] = []
+    real_pattern = svg_path._TOKEN
+
+    class _CountingPattern:
+        def finditer(self, text: str):  # noqa: ANN202
+            for match in real_pattern.finditer(text):
+                tokens.append(1)
+                yield match
+
+    real_to = svg_path._PathParser._to
+
+    def counting_to(self: object, *args: object) -> None:
+        segments.append(1)
+        real_to(self, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(svg_path, "_TOKEN", _CountingPattern())
+    monkeypatch.setattr(svg_path._PathParser, "_to", counting_to)
+
+    with pytest.raises(SvgConversionError, match=r"more than 50 path segments"):
+        convert_svgs_to_pptx([_long_path_svg(tmp_path, 10 * cap)], tmp_path / "a.pptx")
+
+    assert len(segments) == cap + 1  # work stops at the first segment past the cap
+    assert len(tokens) <= 3 * (cap + 2)  # and so does reading the text
+
+
+def test_a_path_exactly_at_the_slide_cap_converts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "MAX_PATH_SEGMENTS_PER_SLIDE", 50, raising=False)
+
+    result = convert_svgs_to_pptx([_long_path_svg(tmp_path, 50)], tmp_path / "a.pptx")
+
+    assert result.shapes == 1
