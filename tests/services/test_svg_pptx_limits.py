@@ -312,3 +312,27 @@ def test_a_sibling_image_at_the_size_cap_is_drawn(
     svg = _svg(tmp_path / "s.svg", '<image href="ok.png" width="40" height="20"/>')
 
     assert convert_svgs_to_pptx([svg], tmp_path / "deck.pptx").pictures == 1
+
+
+def test_a_failure_while_writing_the_deck_does_not_name_an_svg(tmp_path: Path) -> None:
+    class Exploding:
+        def require(self) -> None:
+            return None
+
+        def write(self, _deck: object) -> bytes:
+            raise ValueError("cannot hold this")
+
+    first = _svg(tmp_path / "first.svg", _RECT)
+    last = _svg(tmp_path / "last.svg", _RECT)
+    from gflow_cli.services.svg_pptx.adapters.filesystem_images import FilesystemImageSource
+
+    with pytest.raises(SvgConversionError, match="cannot hold this") as raised:
+        convert_svgs(
+            [first, last],
+            tmp_path / "deck.pptx",
+            images=FilesystemImageSource(),
+            writer=Exploding(),
+        )
+
+    assert "last.svg" not in raised.value.detail
+    assert "deck" in raised.value.detail

@@ -56,17 +56,20 @@ def convert_svgs(
 
     report = SvgPptxResult(output_file=output)
     deck = Deck()
-    path = svgs[0]
+    failing = "the deck"  # the SVG being drawn, until they are all drawn
     try:
         for path in svgs:
+            failing = str(path)
             root = parse_svg(path, _read_svg(path))
             _add_slide(deck, path, root, report, images)
+        failing = "the deck"
         data = writer.write(deck)
     except (OverflowError, RecursionError, ValueError, ZeroDivisionError) as exc:
         # Hostile or broken input (1e999, runaway nesting, a value PowerPoint cannot hold)
         # is a conversion error with its exit code, never a raw traceback.
         raise SvgConversionError(
-            detail=f"Cannot convert {path}: {type(exc).__name__}: {exc}"[:500], route=limits.ROUTE
+            detail=f"Cannot convert {failing}: {type(exc).__name__}: {exc}"[:500],
+            route=limits.ROUTE,
         ) from exc
     report.warnings.extend(publish(data, output))
     report.bytes = len(data)
