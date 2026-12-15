@@ -38,7 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not carried); dash patterns and marker shapes are approximated. Inputs are untrusted: only
   UTF-8 is read, DTDs and entities are refused, nesting is capped at 100 levels and `<use>` at
   1,000 drawn elements per slide, and images load only from the SVG's folder or `data:` URIs
-  (rooted and UNC paths are refused before any file is touched). Needs
+  (rooted and UNC paths are refused before any file is touched). Each SVG file may be at most
+  32 MiB, a deck takes at most 100 SVG files, a slide holds at most 5,000 drawn objects (shapes,
+  pictures, text boxes, text runs and groups), and a picture file over 32 MiB is skipped. Needs
   the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
   `charged: no`).
 
