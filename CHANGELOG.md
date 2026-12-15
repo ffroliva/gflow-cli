@@ -48,6 +48,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an unusual-activity hint says the attempt may have spent image quota (no credits).
   `character create --image` and `character rm` are unchanged
   ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
+- **Two more browser-engine timeouts are typed
+  ([#2014](https://github.com/ffroliva/gflow-cli/issues/2014)).** In `create_project`, a
+  Playwright or Patchright timeout before Create that is neither the projects-page navigation nor
+  the new-project anchor wait (such as reading the projects tab state in `select_projects_tab`) now
+  exits 9 (`TransportTimeoutError`, `charged="no"`, retryable) after checking for a known landing,
+  instead of escaping as a bare `TimeoutError` (exit 1). On a later link of a billed `video chain`,
+  a browser-engine failure before Create (`TransportTimeoutError`, `NetworkError`, session close,
+  or a known landing found while handling that failure) now becomes `ChainPartialError` (exit 21) so the earlier billed links and
+  `--resume-from` hint are preserved. On the I2V remote-frame path (a frame attached by display
+  name), a name the picker does not list is `ReferenceNotFoundError` naming what the picker
+  offered, and any other picker timeout, including a frame slot that cannot be clicked, is
+  `TransportTimeoutError` (exit 9, `charged="no"`, retryable), as on the R2V remote-reference path.
+  A debug screenshot directory that cannot be created no longer hides the original error.
 
 ## [0.118.1] — 2026-12-15
 

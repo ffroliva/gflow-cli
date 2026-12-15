@@ -22,3 +22,9 @@ Feature: Raw browser engine navigation failures and timeouts are always typed
     Given a headless Chromium browser where navigating to a project redirects to /about and stalls
     When migrated_composer.rename_project navigates to that project
     Then it raises FlowAppError with next_action="reauth" rather than TransportTimeoutError
+
+  @e2e @e2e_auth
+  Scenario: a missing remote frame keeps its typed error when screenshot directory creation fails
+    Given a Chromium frame picker with no matching name and a file at the screenshot output path
+    When the remote frame attachment waits for the missing name in that picker
+    Then ReferenceNotFoundError preserves the Chromium timeout without a screenshot path
