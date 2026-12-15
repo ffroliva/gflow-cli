@@ -92,20 +92,22 @@ def _marker_end_xml(ctx: Context, style: dict[str, str], prop: str, tag: str) ->
     """``marker-start`` / ``marker-end`` as a DrawingML line end (triangle, or open arrow)."""
     ref = url_id(style.get(f"marker-{prop}"))
     marker = ctx.ids.get(ref) if ref else None
-    if marker is None or local(marker.tag) != "marker":
+    if ref is None or marker is None or local(marker.tag) != "marker":
         return ""
     if (
         to_float(marker.get("markerWidth"), 3.0) <= 0
         or to_float(marker.get("markerHeight"), 3.0) <= 0
     ):
         return ""  # SVG: a zero-sized marker viewport renders nothing
-    # Marker content inherits from the marker, not from the line that references it.
-    marker_style = compute_style(marker, {"_opacity": "1"}, ctx.defs.classes)
-    filled = any(
-        (compute_style(el, marker_style, ctx.defs.classes).get("fill") or "").strip() != "none"
-        for el in marker.iter()
-        if local(el.tag) in ("path", "polygon", "polyline", "circle", "ellipse", "rect")
-    )
+    if ref not in ctx.marker_filled:  # walked once per marker, however many lines reference it
+        # Marker content inherits from the marker, not from the line that references it.
+        marker_style = compute_style(marker, {"_opacity": "1"}, ctx.defs.classes)
+        ctx.marker_filled[ref] = any(
+            (compute_style(el, marker_style, ctx.defs.classes).get("fill") or "").strip() != "none"
+            for el in marker.iter()
+            if local(el.tag) in ("path", "polygon", "polyline", "circle", "ellipse", "rect")
+        )
+    filled = ctx.marker_filled[ref]
     size = to_float(marker.get("markerWidth"), 3.0)
     width = "sm" if size <= 3 else "med" if size <= 6 else "lg"
     kind = "triangle" if filled else "arrow"

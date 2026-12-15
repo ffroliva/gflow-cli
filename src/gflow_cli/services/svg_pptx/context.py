@@ -16,3 +16,4 @@ class Context:
     offset: tuple[float, float]  # EMU offset (letterboxing)
     report: SvgPptxResult
     ids: dict[str, ET.Element] = field(default_factory=dict[str, ET.Element])
+    marker_filled: dict[str, bool] = field(default_factory=dict[str, bool])  # per marker id

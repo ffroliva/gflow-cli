@@ -262,3 +262,26 @@ def test_a_long_href_chain_of_gradients_is_resolved_in_linear_work() -> None:
     assert [s[1] for s in defs.gradients["g0"].stops] == ["102030"]
     assert len(defs.gradients) == chain + 1
     assert _CountingElement.calls < 10 * chain  # unmemoised: about chain**2 / 2 = 500,000
+
+
+def test_a_marker_is_resolved_once_however_many_lines_reference_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.svg_pptx import drawingml
+
+    calls: list[int] = []
+    real = drawingml.compute_style
+
+    def counting(*args, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(drawingml, "compute_style", counting)
+    children = '<path d="M0 0L1 1" fill="none"/>' * 5  # none of them filled: all are walked
+    lines = '<line x2="9" stroke="#000" marker-end="url(#m)"/>' * 20
+    svg = _svg(tmp_path / "s.svg", f'<defs><marker id="m">{children}</marker></defs>{lines}')
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.shapes == 20
+    assert len(calls) == 1 + 5  # the marker, then each child once, not once per line
