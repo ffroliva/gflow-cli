@@ -985,6 +985,21 @@ class TestMigratedHostFallback:
     should not be — an oracle that says yes too easily is worse than none.
     """
 
+    @pytest.mark.asyncio
+    async def test_a_bad_browser_override_propagates_as_configuration_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.auth.verification import _verify_migrated_host_fallback
+        from gflow_cli.errors import ConfigurationError
+
+        def invalid(_profile: Path) -> dict[str, str]:
+            raise ConfigurationError("CHROME_BINARY is invalid")
+
+        monkeypatch.setattr("gflow_cli.browser_manager.launch_browser_identity", invalid)
+
+        with pytest.raises(ConfigurationError, match="CHROME_BINARY"):
+            await _verify_migrated_host_fallback(tmp_path, "status")
+
     @staticmethod
     def _patch(monkeypatch: pytest.MonkeyPatch, mock_ap: MagicMock) -> None:
         monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
@@ -1410,6 +1425,21 @@ class TestLabsSessionGone:
         status = await verify_flow_profile(profile, source="t")
         assert status.outcome is FlowSessionOutcome.VERIFICATION_ERROR
         probe.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_bad_browser_override_propagates_as_configuration_error(
+        self, gflow_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        profile = self._labs(monkeypatch, 410, gflow_home)
+        monkeypatch.setattr(
+            "gflow_cli.auth.verification.fetch_flow_session_httpx",
+            AsyncMock(side_effect=ConfigurationError("CHROME_BINARY is invalid")),
+        )
+
+        with pytest.raises(ConfigurationError, match="CHROME_BINARY"):
+            await verify_flow_profile(profile, source="status")
 
     @pytest.mark.asyncio
     async def test_a_gone_labs_oracle_with_unavailable_probe_is_profile_unavailable(

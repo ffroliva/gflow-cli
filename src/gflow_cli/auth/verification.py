@@ -26,7 +26,7 @@ import structlog
 from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.config import BrowserEngine, get_settings
-from gflow_cli.errors import ProfileLockedError, SecurityError
+from gflow_cli.errors import ConfigurationError, SecurityError
 from gflow_cli.profile_lease import ProfileLease
 
 from .cookies import get_chrome_cookie_snapshot
@@ -624,7 +624,7 @@ async def _verify_migrated_host_fallback(
                     # A close that fails after a good probe must not turn it into a failure.
                     with contextlib.suppress(PlaywrightError):
                         await ctx.close()
-    except ProfileLockedError:
+    except ConfigurationError:
         raise
     except PlaywrightError as exc:
         logger.warning(
@@ -751,7 +751,7 @@ async def verify_flow_profile(
     # #1400: another gflow process leases the profile, or a Chrome window holds it.
     # Each raise site wrote its own remediation (the lease's owner and wait setting, or
     # the Chrome window), so the typed error reaches the caller unchanged.
-    except ProfileLockedError:
+    except ConfigurationError:
         raise
 
     # #1400: the headless cookie read could not run. Inside this `try` only that read
