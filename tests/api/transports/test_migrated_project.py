@@ -96,6 +96,8 @@ class _Loc:
 
     async def click(self, **_: Any) -> None:
         if self.sel == HOME_TAB:  # the redesigned home renders its grid for this tab only
+            if self.page.consent_steps:
+                raise mc.PlaywrightTimeoutError("Locator.click: Timeout 30000ms exceeded")
             self.page.clicks.append(self.sel)
             self.page.tab_selected = True
             self.page.present[mc.NEW_PROJECT_BUTTON] = True

@@ -168,11 +168,6 @@ _REDESIGNED_HOME = """<!doctype html><html><body>
     const root = document.querySelector('#root');
     const tpl = document.querySelector('#hydrated');
     root.appendChild(tpl.content.cloneNode(true));
-    for (const old of root.querySelectorAll('script')) {{
-      const s = document.createElement('script');
-      s.textContent = old.textContent;
-      old.replaceWith(s);
-    }}
     document.querySelector('#projects-tab').addEventListener('click', () => {{
       window.__events.push('tab:projects');
       document.querySelector('#projects-tab').setAttribute('aria-selected', 'true');
