@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `playwright` pin moves to `>=1.66.0,<1.67.0`
+  ([#2087](https://github.com/ffroliva/gflow-cli/issues/2087)).** The default engine's driver
+  moves from 1.65.x to 1.66.0 (Chromium 160); the `patchright` extra keeps its own exact pin.
 - **Opening the database on Windows no longer starts `icacls` for files gflow just created
   ([#2011](https://github.com/ffroliva/gflow-cli/issues/2011)).** The database and its `-wal`
   and `-shm` files are created with an owner-only ACL already, so passing them to `icacls`
