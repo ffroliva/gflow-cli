@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from io import BytesIO
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from gflow_cli.errors import SvgConversionError  # noqa: E402
 from gflow_cli.services.svg_pptx import convert_svgs_to_pptx, limits  # noqa: E402
 from gflow_cli.services.svg_pptx.adapters.pptx_writer import PptxDeckWriter  # noqa: E402
 from gflow_cli.services.svg_pptx.convert import convert_svgs  # noqa: E402
+from gflow_cli.services.svg_pptx.defs import collect_defs  # noqa: E402
+from gflow_cli.services.svg_pptx.result import SvgPptxResult  # noqa: E402
 
 _RECT = '<rect width="5" height="5"/>'
 
@@ -230,3 +233,32 @@ def test_a_text_with_as_many_runs_as_the_cap_converts(
     result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", _tspans(20))], tmp_path / "d.pptx")
 
     assert result.text_boxes == 1
+
+
+class _CountingElement(ET.Element):
+    """An element that counts the ``findall`` calls made on it (one per gradient hop)."""
+
+    calls = 0
+
+    def findall(self, path: str, namespaces: dict[str, str] | None = None) -> list[ET.Element]:
+        _CountingElement.calls += 1
+        return super().findall(path, namespaces)
+
+
+def test_a_long_href_chain_of_gradients_is_resolved_in_linear_work() -> None:
+    chain = 1_000
+    svg_ns = "{http://www.w3.org/2000/svg}"
+    root = ET.Element(f"{svg_ns}svg")
+    for i in range(chain):
+        link = _CountingElement(f"{svg_ns}linearGradient", {"id": f"g{i}", "href": f"#g{i + 1}"})
+        root.append(link)
+    last = _CountingElement(f"{svg_ns}linearGradient", {"id": f"g{chain}"})
+    last.append(ET.Element(f"{svg_ns}stop", {"offset": "0", "stop-color": "#102030"}))
+    root.append(last)
+    _CountingElement.calls = 0
+
+    defs = collect_defs(root, SvgPptxResult(output_file=Path("unused.pptx")))
+
+    assert [s[1] for s in defs.gradients["g0"].stops] == ["102030"]
+    assert len(defs.gradients) == chain + 1
+    assert _CountingElement.calls < 10 * chain  # unmemoised: about chain**2 / 2 = 500,000

@@ -59,16 +59,27 @@ def _clip_radius_of(clip_el: ET.Element) -> float | None:
     return None
 
 
-def _stop_source(gid: str, raw: dict[str, ET.Element]) -> ET.Element:
-    """The gradient that holds the stops: ``gid`` itself, or the end of its ``href`` chain."""
-    source = raw[gid]
-    seen: set[str] = {gid}
-    while not source.findall(f"{SVG}stop"):
-        href = (source.get("href") or source.get(XLINK_HREF) or "").lstrip("#")
-        if not href or href in seen or href not in raw:
+def _stop_source(
+    gid: str, raw: dict[str, ET.Element], resolved: dict[str, ET.Element]
+) -> ET.Element:
+    """The gradient that holds the stops: ``gid`` itself, or the end of its ``href`` chain.
+
+    Every gradient on the walked chain is recorded in ``resolved``, so a chain of n gradients
+    costs n steps in total, not n per gradient.
+    """
+    walked: dict[str, None] = {}  # insertion-ordered set: also the cycle guard
+    node = gid
+    while True:
+        if node in resolved:
+            source = resolved[node]
             break
-        seen.add(href)
-        source = raw[href]
+        walked[node] = None
+        source = raw[node]
+        href = (source.get("href") or source.get(XLINK_HREF) or "").lstrip("#")
+        if source.findall(f"{SVG}stop") or not href or href in walked or href not in raw:
+            break
+        node = href
+    resolved.update(dict.fromkeys(walked, source))
     return source
 
 
@@ -107,9 +118,10 @@ def collect_defs(root: ET.Element, report: SvgPptxResult) -> Defs:
             defs.shadows[gid] = _shadow_of(el)
         elif tag == "clipPath":
             defs.clip_radius[gid] = _clip_radius_of(el)
+    resolved: dict[str, ET.Element] = {}
     parsed: dict[int, list[tuple[float, str, float]]] = {}  # per stop-holding element
     for gid, el in raw_gradients.items():
-        source = _stop_source(gid, raw_gradients)
+        source = _stop_source(gid, raw_gradients, resolved)
         if id(source) not in parsed:  # an unreadable stop is counted once, not per gradient
             parsed[id(source)] = _parse_stops(source, report)
         stops = parsed[id(source)]
