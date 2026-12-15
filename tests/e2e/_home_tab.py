@@ -13,7 +13,7 @@ from pathlib import Path
 
 from gflow_cli.api.transports import migrated_composer as mc
 from gflow_cli.auth.strategies import async_playwright
-from gflow_cli.browser_manager import channel_for_profile
+from gflow_cli.browser_manager import channel_for_profile, ensure_profile_engine_compatible
 from gflow_cli.profile_lease import ProfileLease
 
 QUICK_FLOWS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('spark'))"
@@ -24,10 +24,12 @@ async def show_quick_flows_tab(profile_dir: Path) -> None:
 
     Holds the profile lease while it works and releases it before returning, so the command
     under test can take the profile next."""
+    channel = channel_for_profile(profile_dir)
     async with ProfileLease(profile_dir), async_playwright() as pw:
+        ensure_profile_engine_compatible(profile_dir, channel)  # as the CLI's own launch does
         ctx = await pw.chromium.launch_persistent_context(
             str(profile_dir),
-            channel=channel_for_profile(profile_dir),
+            channel=channel,
             headless=True,
             args=["--password-store=basic"],
         )
