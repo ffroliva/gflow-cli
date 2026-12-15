@@ -83,6 +83,38 @@ async def test_tool_refuses_more_svgs_than_the_cap_before_touching_the_filesyste
     assert "more than 2 SVG" in str(result)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "\\\\fileserver\\share\\a.svg",
+        "//fileserver/share/a.svg",
+        "\\\\?\\UNC\\fileserver\\share\\a.svg",
+        "/\\fileserver/share/a.svg",
+    ],
+)
+async def test_tool_refuses_network_paths_before_any_filesystem_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    touched: list[str] = []
+    real_is_file = Path.is_file
+
+    def spy(self: Path) -> bool:
+        touched.append(str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", spy)
+    monkeypatch.setattr(
+        tools, "get_settings", lambda: SimpleNamespace(output_dir=tmp_path, storage_uri=None)
+    )
+
+    result = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[path], out_file="d.pptx")
+
+    assert result["status"] == "error"
+    assert "network" in str(result).lower()
+    assert touched == []
+
+
 def test_svg_pptx_adapter_imports_first_in_fresh_interpreter() -> None:
     result = subprocess.run(
         [sys.executable, "-c", "import gflow_cli.mcp.svg_pptx_tool"],

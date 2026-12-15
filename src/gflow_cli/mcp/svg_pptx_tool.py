@@ -11,6 +11,11 @@ from gflow_cli.services.svg_pptx import limits, svg_pptx_result_payload
 from gflow_cli.services.svg_pptx.wiring import build_converter
 
 
+def _is_network_path(value: str) -> bool:
+    """Two leading separators: a UNC or device path, which opening can send to an SMB server."""
+    return len(value) > 1 and value[0] in "/\\" and value[1] in "/\\"
+
+
 def _guarded(fn: Any) -> Any:
     """Import the shared error funnel only after MCP tool registration completes."""
     from functools import wraps
@@ -58,6 +63,11 @@ async def gflow_svg_to_pptx(svgs: list[str], out_file: str) -> dict[str, Any]:
             "Too Many Inputs",
             f"'svgs' takes at most {limits.MAX_SVGS} files (more than {limits.MAX_SVGS} SVG "
             f"files given: {len(svgs)}).",
+        )
+    network = next((v for v in svgs if _is_network_path(v)), None)
+    if network is not None:  # refused before any filesystem call can open a network share
+        return _bad_param(
+            "Network Path", f"SVG path {network!r} is a network (UNC) path; use a local file."
         )
     destination = _resolve_out_file(out_file)
     if isinstance(destination, dict):
