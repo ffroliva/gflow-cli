@@ -402,6 +402,7 @@ class PageNavigationMixin(UiSessionMixin):
         await self._dismiss_blocking_overlays(page, out_dir)
         await self._bypass_onboarding(page)
         # After onboarding mounts consent/CMP overlays, before the gallery check and CTA sweep.
+        # Best effort here, unlike create_project: a failure leaves the sweep's own diagnostic.
         try:
             await _dismiss_consent_dialog(page)
         except Exception as exc:  # noqa: BLE001 - keep the gallery sweep's typed diagnostic

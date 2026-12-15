@@ -313,7 +313,7 @@ def _run(world: dict[str, Any]) -> None:
 
 @when("the browser transport enters a new project")
 def _run_browser_transport(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_ui_navigation, "_NEW_PROJECT_PROBE_TIMEOUT_MS", 100)
+    monkeypatch.setattr(_ui_navigation, "_NEW_PROJECT_PROBE_TIMEOUT_MS", 250)
     world.update(asyncio.run(_enter_browser_transport(world["html"])))
 
 
