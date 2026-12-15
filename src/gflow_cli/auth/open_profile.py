@@ -20,6 +20,7 @@ from gflow_cli.api._engine import run_teardown_step as _teardown_step
 from gflow_cli.auth.internal_chromium import GEMINI_URL, login_launch_kwargs
 from gflow_cli.browser_manager import (
     chrome_strategy_requested,
+    configured_browser_binary,
     ensure_profile_engine_compatible,
     is_playwright_chrome_channel_available,
     launch_browser_identity,
@@ -97,6 +98,8 @@ def _validate_profile_boundary(profile_dir: Path, settings: Settings) -> None:
 
 def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
     """Pick the Playwright channel without silently downgrading a Chrome profile."""
+    if configured_browser_binary() is not None:
+        return "chrome"
     if browser == "internal":
         return None
     if browser == "chrome":
@@ -104,8 +107,8 @@ def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
             raise ConfigurationError(
                 detail="Google Chrome was not found at Playwright's expected paths.",
                 remediation_hint=(
-                    "Install Google Chrome or pass `--browser internal` to open the "
-                    "profile with Playwright's bundled Chromium."
+                    "Set CHROME_BINARY to a Chromium-based browser executable or install "
+                    "Google Chrome at Playwright's expected paths."
                 ),
             )
         return "chrome"
@@ -118,7 +121,8 @@ def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
                 ),
                 remediation_hint=(
                     "Install Google Chrome before opening this profile to avoid a "
-                    "bundled-Chromium downgrade, or pass `--browser internal` explicitly."
+                    "bundled-Chromium downgrade, or set CHROME_BINARY to the browser that "
+                    "created the profile."
                 ),
             )
         return "chrome"
@@ -239,6 +243,7 @@ async def open_profile_browser(
         # CHROME_BINARY names the browser when the user has Chromium, Helium, Brave or
         # Vivaldi: this window is the one they sign in with, so it must be that browser.
         identity = launch_browser_identity(profile_dir)
+        identity["channel"] = channel if identity.get("executable_path") is None else None
         ensure_profile_engine_compatible(
             profile_dir,
             identity.get("channel"),
