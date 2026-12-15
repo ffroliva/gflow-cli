@@ -139,13 +139,18 @@ def test_browser_configuration_failure_in_all_is_reported_as_exit_11(
     from gflow_cli.errors import ConfigurationError, exit_code_for
 
     _make_profile("alice")
+    _make_profile("bob")
     error = ConfigurationError(detail="CHROME_BINARY is invalid")
-    _mock_renew(monkeypatch, {"alice": error})
+    _mock_renew(monkeypatch, {"alice": error, "bob": FlowSessionOutcome.AUTHENTICATED})
 
-    result = CliRunner().invoke(main, ["auth", "renew", "--all"])
+    result = CliRunner().invoke(main, ["auth", "renew", "--all", "--json"])
 
-    assert result.exit_code == exit_code_for(error) == 11
-    assert "CHROME_BINARY is invalid" in result.output
+    # One profile's configuration error is its row; the other profiles still renew.
+    assert result.exit_code == exit_code_for(error) == 11, result.output
+    rows = {r["profile"]: r for r in json.loads(result.output)}
+    assert rows["alice"]["result"] == "configuration_error"
+    assert "CHROME_BINARY is invalid" in (rows["alice"]["hint"] or "")
+    assert rows["bob"]["result"] == FlowSessionOutcome.AUTHENTICATED.value
 
 
 def test_profile_and_all_are_mutually_exclusive(monkeypatch: pytest.MonkeyPatch) -> None:
