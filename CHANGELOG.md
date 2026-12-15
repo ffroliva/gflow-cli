@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Creating a project works on the redesigned flow.google.com home.** The New project button
+  moved into `flow-projects-grid`; both the new and the older selector are accepted.
+- **Generated images are saved at original size.** The image URL in the submit reply was served
+  as a 512 px preview; an `/asb/` URL now asks for `=s0`.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
 
