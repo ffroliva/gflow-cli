@@ -35,7 +35,8 @@ def _guarded(fn: Any) -> Any:
     description=(
         "Convert local SVG files (for example from gflow_generate_svg_layers) into an editable "
         "PowerPoint deck, one slide per SVG: text boxes, native shapes and pictures. This is "
-        "local, credit-free processing; out_file must end in .pptx, be inside the configured "
+        "local, credit-free processing that needs the optional python-pptx dependency "
+        "(pip install 'gflow-cli[pptx]'); out_file must end in .pptx, be inside the configured "
         "output directory and not exist yet. Takes at most "
         f"{limits.MAX_SVGS} SVG files ({limits.MAX_SVG_BYTES // 2**20} MiB each), and a slide may "
         f"hold at most {limits.MAX_OBJECTS_PER_SLIDE:,} drawn objects. Unsupported effects are "

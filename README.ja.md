@@ -181,7 +181,7 @@ PyPI、Chromium のダウンロード、または Google に直接接続でき�
 # 1 · インストール（uv を推奨。pip install gflow-cli も可）
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # 初回のみ、約 150 MB
-# 任意の追加機能：'gflow-cli[tts]' は `voice tts`（Edge）用、'gflow-cli[chain]' は `video chain`/`assemble`/`captions` 用
+# 任意の追加機能：'gflow-cli[tts]' は `voice tts`（Edge）用、'gflow-cli[chain]' は `video chain`/`assemble`/`captions` 用、'gflow-cli[pptx]' は `image pptx` 用
 # 今後：`gflow update` でその場でアップグレード（新しいリリースがあると、他のコマンドがバナーを表示します）
 # Windows で pip を使って 0.99.0 以前をインストールした場合は、先に一度だけ手動でアップグレードしてください（#1298）：
 #   すべての gflow プロセスを終了してから <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli

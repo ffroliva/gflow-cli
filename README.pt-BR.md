@@ -181,7 +181,7 @@ Compatível com **macOS** (Apple Silicon e Intel), **Windows** e **Linux** (x86_
 # 1 · Instalação (uv recomendado; também funciona: pip install gflow-cli)
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # só uma vez, ~150 MB
-# extras opcionais: 'gflow-cli[tts]' para `voice tts` (Edge), 'gflow-cli[chain]' para `video chain`/`assemble`/`captions`
+# extras opcionais: 'gflow-cli[tts]' para `voice tts` (Edge), 'gflow-cli[chain]' para `video chain`/`assemble`/`captions`, 'gflow-cli[pptx]' para `image pptx`
 # depois: `gflow update` se atualiza sozinho (os outros comandos mostram um aviso quando sai uma versão nova)
 # Instalou com pip no Windows na 0.99.0 ou anterior? Atualize uma vez à mão primeiro (#1298):
 #   feche todos os processos do gflow e rode <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli

@@ -115,6 +115,17 @@ async def test_tool_refuses_network_paths_before_any_filesystem_call(
     assert touched == []
 
 
+def test_agents_are_told_the_tool_needs_the_pptx_extra() -> None:
+    from gflow_cli.mcp.instructions import build_mcp_instructions
+    from gflow_cli.mcp.server import server
+
+    description = server._tool_manager._tools["gflow_svg_to_pptx"].description or ""  # noqa: SLF001
+
+    assert "gflow-cli[pptx]" in description
+    assert "gflow-cli[pptx]" in build_mcp_instructions(no_spend=True)
+    assert "[pptx]" in build_mcp_instructions()
+
+
 def test_svg_pptx_adapter_imports_first_in_fresh_interpreter() -> None:
     result = subprocess.run(
         [sys.executable, "-c", "import gflow_cli.mcp.svg_pptx_tool"],

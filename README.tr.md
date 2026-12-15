@@ -183,7 +183,7 @@ PyPI, Chromium indirmesi veya Google'a doğrudan erişilemiyorsa önce [Behind a
 # 1 · Kurulum (uv önerilir; alternatif: pip install gflow-cli)
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # tek seferlik, ~150 MB
-# isteğe bağlı ekler: `voice tts` (Edge) için 'gflow-cli[tts]', `video chain`/`assemble`/`captions` için 'gflow-cli[chain]'
+# isteğe bağlı ekler: `voice tts` (Edge) için 'gflow-cli[tts]', `video chain`/`assemble`/`captions` için 'gflow-cli[chain]', `image pptx` için 'gflow-cli[pptx]'
 # daha sonra: `gflow update` yerinde yükseltir (yeni bir sürüm çıktığında diğer komutlar bir bildirim gösterir)
 # Windows pip kurulumunuz 0.99.0 veya daha eski mi? Önce bir kez elle yükseltin (#1298):
 #   tüm gflow süreçlerini kapatın, ardından <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli

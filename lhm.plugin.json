@@ -1669,7 +1669,7 @@
     },
     {
       "name": "gflow_svg_to_pptx",
-      "description": "Convert local SVG files (for example from gflow_generate_svg_layers) into an editable PowerPoint deck, one slide per SVG: text boxes, native shapes and pictures. This is local, credit-free processing; out_file must end in .pptx, be inside the configured output directory and not exist yet. Unsupported effects are listed under `degraded`.",
+      "description": "Convert local SVG files (for example from gflow_generate_svg_layers) into an editable PowerPoint deck, one slide per SVG: text boxes, native shapes and pictures. This is local, credit-free processing that needs the optional python-pptx dependency (pip install 'gflow-cli[pptx]'); out_file must end in .pptx, be inside the configured output directory and not exist yet. Takes at most 100 SVG files (32 MiB each), and a slide may hold at most 5,000 drawn objects. Unsupported effects are listed under `degraded`.",
       "inputSchema": {
         "properties": {
           "svgs": {

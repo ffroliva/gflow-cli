@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -73,5 +74,60 @@ def test_cli_pptx_prints_a_path_with_markup_brackets(tmp_path: Path) -> None:
     res = CliRunner().invoke(main, ["image", "pptx", str(src), "--out-file", str(out)])
 
     assert res.exit_code == 0, res.output
-    assert "[/red].pptx" in res.output.replace("\n", "")
+    assert re.search(r"\[[/\\]red\]\.pptx", res.output.replace("\n", ""))  # either separator
     assert out.is_file()
+
+
+_LOSSY = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">'
+    '<defs><filter id="blur"><feGaussianBlur stdDeviation="4"/></filter></defs>'
+    '<g id="soft" filter="url(#blur)"><rect width="100" height="100"/></g>'
+    '<image href="absent.png" width="10" height="10"/></svg>'
+)
+_SQUARE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 900">'
+    '<rect width="9" height="9"/></svg>'
+)
+
+
+def test_cli_pptx_table_reports_losses_skips_and_warnings(tmp_path: Path) -> None:
+    first, second = tmp_path / "a.svg", tmp_path / "b.svg"
+    first.write_text(_LOSSY, encoding="utf-8")
+    second.write_text(_SQUARE, encoding="utf-8")
+    out = tmp_path / "deck.pptx"
+
+    res = CliRunner().invoke(
+        main, ["image", "pptx", str(first), str(second), "--out-file", str(out)]
+    )
+
+    text = " ".join(res.output.split())
+    assert res.exit_code == 0, res.output
+    assert "Slides: 2" in text
+    assert "Degraded (converted without the effect): filter=1" in text
+    assert "Skipped images: 1" in text
+    assert "Warning: b.svg: aspect differs from the first slide; letterboxed." in text
+
+
+def test_cli_pptx_table_stays_quiet_when_nothing_was_lost(tmp_path: Path) -> None:
+    src = tmp_path / "slide.svg"
+    src.write_text(_SVG, encoding="utf-8")
+
+    res = CliRunner().invoke(
+        main, ["image", "pptx", str(src), "--out-file", str(tmp_path / "deck.pptx")]
+    )
+
+    assert res.exit_code == 0, res.output
+    assert not any(word in res.output for word in ("Degraded", "Skipped", "Warning"))
+
+
+def test_cli_pptx_output_json_matches_the_json_flag(tmp_path: Path) -> None:
+    src = tmp_path / "slide.svg"
+    src.write_text(_SVG, encoding="utf-8")
+
+    res = CliRunner().invoke(
+        main,
+        ["image", "pptx", str(src), "--out-file", str(tmp_path / "deck.pptx"), "-o", "json"],
+    )
+
+    assert res.exit_code == 0, res.output
+    assert json.loads(res.stdout)["slides"] == 1

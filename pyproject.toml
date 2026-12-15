@@ -140,7 +140,7 @@ dev = [
     "av>=12",
     "numpy>=1.24",
     # image-pptx: `gflow image pptx` imports python-pptx lazily; declared here so the
-    # dev/CI env runs tests/test_svg_pptx.py instead of skipping it.
+    # dev/CI env runs tests/services/test_svg_pptx.py instead of skipping it.
     "python-pptx>=1.0.2",
 ]
 # Cloud storage extras — install only one at a time.

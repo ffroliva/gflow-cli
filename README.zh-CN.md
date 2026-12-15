@@ -178,7 +178,7 @@ Claude Code 插件默认处于禁用状态，因为启用后会启动一个可�
 # 1 · 安装（推荐 uv；也可以用 pip install gflow-cli）
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # 只需一次，约 150 MB
-# 可选扩展：'gflow-cli[tts]' 用于 `voice tts`（Edge），'gflow-cli[chain]' 用于 `video chain`/`assemble`/`captions`
+# 可选扩展：'gflow-cli[tts]' 用于 `voice tts`（Edge），'gflow-cli[chain]' 用于 `video chain`/`assemble`/`captions`，'gflow-cli[pptx]' 用于 `image pptx`
 # 以后：`gflow update` 原地升级（有新版本时，其他命令会显示提示）
 # Windows 上用 pip 安装的 0.99.0 或更早版本？请先手动升级一次（#1298）：
 #   关闭所有 gflow 进程，然后运行 <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli
