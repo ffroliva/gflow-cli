@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an unusual-activity hint says the attempt may have spent image quota (no credits).
   `character create --image` and `character rm` are unchanged
   ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
+- **`gflow data usage` counts generated character images.** `character create --face-prompt` /
+  `--body-prompt` and `movie run` characters recorded no image model, so their images were missing
+  from the daily-limit count. The model is now recorded per image: on flow.google.com the one read
+  off the outgoing generate request, on labs.google the `--model` applied. An image whose model
+  could not be read stays uncounted rather than being attributed to a default
+  ([#2043](https://github.com/ffroliva/gflow-cli/issues/2043),
+  refs [#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
 
 ## [0.118.1] — 2026-12-15
 
@@ -58,13 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1983](https://github.com/ffroliva/gflow-cli/issues/1983)).** The documentation loader passed
   carriage returns through to `gflow docs` and the MCP documentation resources, so on Windows a
   page near the 64 KB resource cap counted more bytes than the committed file.
-- **`gflow data usage` counts generated character images.** `character create --face-prompt` /
-  `--body-prompt` and `movie run` characters recorded no image model, so their images were missing
-  from the daily-limit count. The model is now recorded per image: on flow.google.com the one read
-  off the outgoing generate request, on labs.google the `--model` applied. An image whose model
-  could not be read stays uncounted rather than being attributed to a default
-  ([#2043](https://github.com/ffroliva/gflow-cli/issues/2043),
-  refs [#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
 
 ## [0.118.0] — 2026-12-13
 
