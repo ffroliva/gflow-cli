@@ -101,6 +101,8 @@ class SlideBuilder:
         self.viewport = viewport  # user-unit size that percentages resolve against
         # href -> the image, or why it is skipped, so one image drawn many times is read once
         self._images: dict[str, tuple[bytes, tuple[int, int]] | str] = {}
+        # (tag, path data) -> parsed segments, or None when the data cannot be read
+        self._paths: dict[tuple[str, str | None], list[Seg] | None] = {}
 
     # Lengths ------------------------------------------------------------------
     def _x(self, el: ET.Element, name: str) -> float:
@@ -304,12 +306,18 @@ class SlideBuilder:
 
     def path(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         tag = local(el.tag)
-        try:
-            if tag == "path":
-                segs = parse_path(el.get("d") or "")
-            else:
-                segs = points_path(el.get("points"), closed=tag == "polygon")
-        except ValueError:
+        data = (el.get("d") or "") if tag == "path" else el.get("points")
+        key = (tag, data)  # a path reused through <use> is parsed once, a failure included
+        if key not in self._paths:
+            try:
+                if tag == "path":
+                    self._paths[key] = parse_path(data or "")
+                else:
+                    self._paths[key] = points_path(data, closed=tag == "polygon")
+            except ValueError:
+                self._paths[key] = None
+        segs = self._paths[key]
+        if segs is None:
             self.ctx.report.degraded["bad-path-data"] += 1
             return
         self._custom(el, out, m, style, segs)

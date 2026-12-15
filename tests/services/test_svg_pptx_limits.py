@@ -523,3 +523,26 @@ def test_a_gradient_reused_by_many_shapes_is_charged_for_the_markup_it_emits(
         [_svg(tmp_path / "b.svg", _gradient_rects(20, 2))], tmp_path / "b.pptx"
     )
     assert result.shapes == 2
+
+
+@pytest.mark.parametrize("d", ["M0 0 " + "L1 1 " * 19, "M 0 0 L xx"], ids=["valid", "malformed"])
+def test_a_path_reused_through_use_is_parsed_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, d: str
+) -> None:
+    from gflow_cli.services.svg_pptx import builder
+
+    calls: list[str] = []
+    real = builder.parse_path
+
+    def counting(data: str) -> object:
+        calls.append(data)
+        return real(data)
+
+    monkeypatch.setattr(builder, "parse_path", counting)
+    body = f'<defs><path id="p" d="{d}" fill="none" stroke="#000"/></defs>' + '<use href="#p"/>' * 5
+    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], tmp_path / "d.pptx")
+
+    assert calls == [d]
+    valid = d.startswith("M0")
+    assert result.shapes == (5 if valid else 0)
+    assert result.degraded.get("bad-path-data", 0) == (0 if valid else 5)
