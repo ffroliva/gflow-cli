@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import time
@@ -1499,8 +1500,19 @@ async def _select_resolution(page: Page, pane: Any, resolution: str) -> None:
 # and both replies state the outcome, so success is read from the wire, not the URL.
 
 MIGRATED_ROOT_URL = "https://flow.google.com/"
-#: The projects page's floating `add` button — the page's only creation control.
-NEW_PROJECT_BUTTON = "flow-projects-page button:has(mat-icon:text-is('add'))"
+#: The `add` button that creates a project. The redesigned home renders it in
+#: `flow-projects-grid`; the older projects page (`flow-projects-page`) is kept too.
+NEW_PROJECT_BUTTON = (
+    "flow-projects-grid button:has(mat-icon:text-is('add')), "
+    "flow-projects-page button:has(mat-icon:text-is('add'))"
+)
+#: The redesigned home's projects tab (a `button[role=tab]` with the `grid_view` ligature,
+#: `aria-selected` while active). Flow renders the projects grid, and so the New project
+#: button, only while this tab is selected, and remembers the choice between visits.
+PROJECTS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('grid_view'))"
+#: Either control proves the signed-in workspace has rendered: the button once the grid is
+#: showing, the tab pill before it is.
+PROJECTS_HOME_READY = f"{NEW_PROJECT_BUTTON}, {PROJECTS_TAB}"
 #: The project header's editable title.
 PROJECT_TITLE_INPUT = "flow-editable-text input"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
@@ -1549,6 +1561,23 @@ async def _wait_anchor(
             ),
         ) from e
     return locator
+
+
+async def select_projects_tab(page: Page, *, timeout_s: float) -> None:
+    """Show the projects grid on flow.google.com's redesigned home.
+
+    The home opens on the tab Flow last showed. While the other tab is selected the grid is
+    not rendered, so the New project button is absent (the canary's exit 23 of 2026-12-15).
+    Call once ``PROJECTS_HOME_READY`` is visible. A page already showing the button is left
+    alone, as is a tab that is already selected. A click that times out (an overlay over the
+    pill) is not raised here: the caller's own wait for the button reports it as typed drift.
+    """
+    if await page.locator(NEW_PROJECT_BUTTON).count():
+        return
+    tab = page.locator(PROJECTS_TAB).first
+    if await tab.get_attribute("aria-selected") != "true":
+        with contextlib.suppress(*engine_timeout_errors()):
+            await tab.click(timeout=int(timeout_s * 1000))
 
 
 def _navigated_project_id(url: str, before: str) -> str | None:
