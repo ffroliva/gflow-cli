@@ -1,7 +1,7 @@
 """Startup recovery must leave live tasks alone across processes (#2050).
 
 A task claimed by a running FlowWorker or MCP server (including wait=false
-detached runs) holds a per-task kernel file lock for the lifetime of the job.
+detached runs) holds a per-task profile lease for the lifetime of the job.
 ``recover_processing`` skips locked rows and settles only rows whose owner has
 exited or crashed. Reaching ``completed`` also clears any prior recovery error.
 """
@@ -20,6 +20,7 @@ import pytest
 
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint
 from gflow_cli.data.store import DataStore
+from gflow_cli.errors import SecurityError
 from gflow_cli.mcp import image_tools, tasks_extension, tools
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, abort_task, recover_processing
@@ -314,15 +315,14 @@ async def test_mcp_wait_true_run_is_protected_from_recovery(db: DataStore, tmp_p
 
 def test_recovery_settles_dead_row_while_skipping_live_row(db: DataStore) -> None:
     """In a mixed queue, recovery settles orphaned rows and leaves locked rows untouched."""
-    from gflow_cli.worker.task_lock import task_lock_path, try_task_lock
+    from gflow_cli.worker.task_lease import task_lease
 
     repo = QueueRepository(db)
     repo.enqueue_task("t-live", "default", "t2i", {"prompt": "alive"})
     repo.enqueue_task("t-dead", "default", "t2i", {"prompt": "crashed"})
     assert repo.claim_task("t-dead", "worker:default:dead") is not None
 
-    with try_task_lock(db.path, "t-live") as lock:
-        assert lock is not None
+    with task_lease(db.path, "t-live"):
         assert repo.claim_task("t-live", "worker:default:live") is not None
 
         counts = recover_processing(repo, "default")
@@ -333,31 +333,70 @@ def test_recovery_settles_dead_row_while_skipping_live_row(db: DataStore) -> Non
         assert live is not None and live.status == "processing"
         assert dead is not None and dead.status == "failed"
 
-    # Lock files remain named after release (avoiding POSIX unlink/inode races)
-    # and can immediately be re-acquired by subsequent callers.
-    assert task_lock_path(db.path, "t-live").exists()
-    assert task_lock_path(db.path, "t-dead").exists()
-    with try_task_lock(db.path, "t-live") as reacquired:
-        assert reacquired is not None
+    assert not task_lease(db.path, "t-dead").lock_path.exists()
+    assert task_lease(db.path, "t-live").try_acquire()
+    task_lease(db.path, "t-live").release_and_remove()
 
 
-def test_task_lock_propagates_non_contention_oserror(db: DataStore) -> None:
-    """Non-contention I/O failures (e.g. EFBIG on sentinel write) propagate and release state."""
-    import errno
-    import os
+@pytest.mark.parametrize("error_type", [OSError, SecurityError])
+def test_recovery_logs_lock_error_and_continues(
+    db: DataStore, monkeypatch: pytest.MonkeyPatch, error_type: type[Exception]
+) -> None:
+    repo = QueueRepository(db)
+    repo.enqueue_task("t-lock-error", "default", "t2i", {"prompt": "x"})
+    assert repo.claim_task("t-lock-error", "worker:default:1") is not None
 
-    from gflow_cli.worker.task_lock import TaskLock, try_task_lock
+    def fail_settle(*_args: object, **_kwargs: object) -> None:
+        raise error_type("lock storage unavailable")
 
-    with (
-        patch.object(os, "write", side_effect=OSError(errno.EFBIG, "file too large")),
-        pytest.raises(OSError) as exc_info,
-    ):
-        TaskLock.try_acquire(db.path, "t-efbig")
-    assert exc_info.value.errno == errno.EFBIG
+    monkeypatch.setattr("gflow_cli.worker.queue._settle_if_processing", fail_settle)
 
-    # The in-process registry must not stay poisoned after an I/O failure.
-    with try_task_lock(db.path, "t-efbig") as lock:
-        assert lock is not None
+    assert recover_processing(repo, "default") == {"failed": 0, "indeterminate": 0}
+    task = repo.get_task("t-lock-error")
+    assert task is not None and task.status == "processing"
+
+
+def test_queue_lock_error_fails_oldest_row_and_advances(
+    db: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.profile_lease import ProfileLease
+
+    repo = QueueRepository(db)
+    repo.enqueue_task("t-lock-error", "default", "t2i", {"prompt": "x"})
+    repo.enqueue_task("t-next", "default", "t2i", {"prompt": "y"})
+
+    def fail_lock(*_args: object, **_kwargs: object) -> None:
+        raise OSError("lock storage unavailable")
+
+    monkeypatch.setattr(ProfileLease, "try_acquire", fail_lock)
+
+    with repo.hold_next_pending("default", "worker:default:1") as task:
+        assert task is None
+
+    failed = repo.get_task("t-lock-error")
+    assert failed is not None and failed.status == "failed"
+    monkeypatch.undo()
+    with repo.hold_next_pending("default", "worker:default:1") as task:
+        assert task is not None and task.task_id == "t-next"
+        repo.update_task_status(task.task_id, status="completed")
+
+
+def test_queue_holds_and_removes_existing_task_lease(db: DataStore) -> None:
+    from gflow_cli.worker.task_lease import task_lease
+
+    repo = QueueRepository(db)
+    repo.enqueue_task("t-lease-lifecycle", "default", "t2i", {"prompt": "x"})
+    lease = task_lease(db.path, "t-lease-lifecycle")
+
+    with repo.hold_next_pending("default", "worker:default:1") as task:
+        assert task is not None
+        assert task.status == "processing"
+        assert lease.lock_path.exists()
+        contender = task_lease(db.path, "t-lease-lifecycle")
+        assert not contender.try_acquire()
+        repo.update_task_status(task.task_id, status="completed")
+
+    assert not lease.lock_path.exists()
 
 
 _LIVE_HOLDER_CHILD = """\
@@ -398,7 +437,7 @@ def test_cross_process_lock_skips_live_owner_and_settles_after_crash(
         text=True,
     )
     try:
-        # Wait until the child has claimed the row and holds its per-task lock.
+        # Wait until the child has claimed the row and holds its per-task lease.
         import time
 
         deadline = time.monotonic() + 30.0

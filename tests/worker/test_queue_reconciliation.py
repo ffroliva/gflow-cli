@@ -238,10 +238,15 @@ class _CountingClient:
         self.submit_count += 1
 
 
+def _claim_next(repo: QueueRepository, profile: str, claimant: str) -> QueueTask | None:
+    with repo.hold_next_pending(profile, claimant) as task:
+        return task
+
+
 async def test_cancel_before_submit_is_safe_failure(temp_db: DataStore) -> None:
     repo = QueueRepository(temp_db)
     repo.enqueue_task("t1", "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1})
-    claimed = repo.claim_next_pending("default", "worker:default:1")
+    claimed = _claim_next(repo, "default", "worker:default:1")
     assert claimed is not None
 
     worker = FlowWorker("default", str(temp_db.path))
@@ -270,7 +275,7 @@ async def test_cancel_after_submit_without_handle_is_indeterminate(temp_db: Data
     repo.enqueue_task(
         "t2", "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "proj-1"}
     )
-    claimed = repo.claim_next_pending("default", "worker:default:1")
+    claimed = _claim_next(repo, "default", "worker:default:1")
     assert claimed is not None
 
     worker = FlowWorker("default", str(temp_db.path))
@@ -315,7 +320,7 @@ async def test_cancel_persistence_failure_still_raises_cancelled(temp_db: DataSt
         "t2i",
         {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "proj-1"},
     )
-    claimed = repo.claim_next_pending("default", "worker:default:1")
+    claimed = _claim_next(repo, "default", "worker:default:1")
     assert claimed is not None
 
     worker = FlowWorker("default", str(temp_db.path))

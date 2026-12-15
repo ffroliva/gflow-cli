@@ -384,7 +384,7 @@ class FlowWorker:
         claimant = f"worker:{self.profile_name}:{os.getpid()}"
         while not self._stop:
             try:
-                # Atomic claim (C3/C4) + per-task kernel lock (#2050): holds the
+                # Atomic claim (C3/C4) + per-task lease (#2050): holds the
                 # lock from inside BEGIN IMMEDIATE until the task settles, so
                 # startup recovery in another process leaves live jobs alone.
                 with self.repo.hold_next_pending(self.profile_name, claimant) as task:
@@ -445,7 +445,7 @@ class FlowWorker:
         """Execute an ALREADY-CLAIMED (processing) task.
 
         The pending -> processing transition belongs to the atomic claim
-        (``QueueRepository.claim_next_pending`` / ``claim_task``), never to
+        (``QueueRepository.hold_next_pending`` / ``hold_task``), never to
         this method — that is what stops the MCP direct-exec path and the
         daemon poll loop from both running the same row. ``task.decoded``
         (when the caller went through a claim) carries the request validated

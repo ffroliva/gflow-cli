@@ -113,15 +113,15 @@ def test_queue_repository_crud(temp_db: DataStore) -> None:
 
     # 3. Claim the next pending task (atomic pending -> processing; get_next_pending_task
     #    was retired — the claim is the only read-then-transition path now).
-    claimed = repo.claim_next_pending("default", "test-claimant")
-    assert claimed is not None
-    assert claimed.task_id == "task-123"
-    assert claimed.status == "processing"
-    assert claimed.claimant == "test-claimant"
+    with repo.hold_next_pending("default", "test-claimant") as claimed:
+        assert claimed is not None
+        assert claimed.task_id == "task-123"
+        assert claimed.status == "processing"
+        assert claimed.claimant == "test-claimant"
 
     # 4. No pending task remains for a non-existent profile
-    none_claimed = repo.claim_next_pending("other_profile", "test-claimant")
-    assert none_claimed is None
+    with repo.hold_next_pending("other_profile", "test-claimant") as none_claimed:
+        assert none_claimed is None
 
     # 5. The claim already moved the row to processing
     task_updated = repo.get_task("task-123")

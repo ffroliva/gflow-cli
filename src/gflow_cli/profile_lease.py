@@ -229,7 +229,7 @@ def unlock_file(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)
 
 
-# Legacy private aliases retained for any existing internal tests.
+# Private aliases used by the production run lock.
 _lock_nonblocking = lock_nonblocking
 _unlock = unlock_file
 
@@ -442,7 +442,16 @@ class ProfileLease:
             os.lseek(fd, 0, os.SEEK_SET)
             if os.fstat(fd).st_size == 0:
                 # Windows msvcrt.locking requires the locked region to exist.
-                os.write(fd, b"\0")
+                try:
+                    os.write(fd, b"\0")
+                except PermissionError as exc:
+                    if sys.platform != "win32":
+                        raise
+                    _raise_locked(
+                        "held by another process during lock initialization",
+                        self._canonical,
+                        cause=exc,
+                    )
                 os.lseek(fd, 0, os.SEEK_SET)
             try:
                 _lock_nonblocking(fd)

@@ -92,6 +92,21 @@ def test_metadata_never_authorizes_kill_or_unlink(tmp_path: Path) -> None:
     lease.release()
 
 
+def test_windows_sentinel_write_contention_is_reported_as_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A competing byte-zero initialization is lock contention, not a startup error."""
+    lease = ProfileLease(tmp_path / "profile")
+
+    def write_denied(*_args: object) -> int:
+        raise PermissionError("byte zero is locked")
+
+    monkeypatch.setattr(profile_lease.sys, "platform", "win32")
+    monkeypatch.setattr(profile_lease.os, "write", write_denied)
+
+    assert lease.try_acquire() is False
+
+
 def test_release_really_does_not_unlink_lock_file(tmp_path: Path) -> None:
     """Behavioral proof, not just the declared invariant flag above."""
     lease = ProfileLease(tmp_path / "profile").acquire()

@@ -95,7 +95,6 @@ from gflow_cli.storage import refuse_cloud_storage_for_local_file
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, with_browser_visibility
 from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
-from gflow_cli.worker.task_lock import try_task_lock
 
 log = structlog.get_logger()
 
@@ -440,22 +439,19 @@ def _enqueue_generation_task(
 async def _execute_claimed(profile: str, task_id: str, db_path: Path) -> None:
     """Claim exactly ``task_id`` and run it on this profile, one browser job at a time.
 
-    Claiming by id, never ``claim_next_pending``, is what keeps rows queued by older
+    Claiming by id, never ``hold_next_pending``, is what keeps rows queued by older
     releases (whose ``wait=false`` ran nothing) from starting to bill (#1097). A None
     claim = invalid payload failed at claim time (no browser) or already taken; the
     read-back reports it.
     """
     async with _profile_lock(profile):
-        with try_task_lock(db_path, task_id) as lock:
-            if lock is None:
-                return
-            worker = FlowWorker(profile_name=profile, db_path=str(db_path))
-            try:
-                claimed = worker.repo.claim_task(task_id, claimant=f"mcp:{profile}")
+        worker = FlowWorker(profile_name=profile, db_path=str(db_path))
+        try:
+            with worker.repo.hold_task(task_id, claimant=f"mcp:{profile}") as claimed:
                 if claimed is not None:
                     await worker.run_task(claimed)  # counted by run_task / _run_detached
-            finally:
-                worker.close()
+        finally:
+            worker.close()
 
 
 async def _run_detached(profile: str, task_id: str, db_path: Path) -> None:

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.data.store import DataStore
-from gflow_cli.worker.queue import QueueRepository, make_checkpoint_document
+from gflow_cli.worker.queue import QueueRepository, QueueTask, make_checkpoint_document
 
 
 @pytest.fixture
@@ -36,23 +36,28 @@ def fail_if_called(*_args: object, **_kwargs: object) -> object:
     raise AssertionError("browser client must not be constructed at claim time")
 
 
-def test_claim_next_pending_changes_only_one_row(store: DataStore) -> None:
+def _claim_next(repo: QueueRepository, profile: str, claimant: str) -> QueueTask | None:
+    with repo.hold_next_pending(profile, claimant) as task:
+        return task
+
+
+def test_hold_next_pending_changes_only_one_row(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("a", "profile", "t2i", {"prompt": "a"})
 
-    first = repo.claim_next_pending("profile", claimant="one")
+    first = _claim_next(repo, "profile", "one")
     assert first is not None
     assert first.task_id == "a"
     assert first.status == "processing"
 
-    assert repo.claim_next_pending("profile", claimant="two") is None
+    assert _claim_next(repo, "profile", "two") is None
 
 
 def test_claim_sets_claimant_metadata(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("a", "profile", "t2i", {"prompt": "a"})
 
-    claimed = repo.claim_next_pending("profile", claimant="worker-7")
+    claimed = _claim_next(repo, "profile", "worker-7")
     assert claimed is not None
     assert claimed.claimant == "worker-7"
     assert claimed.claimed_at is not None
@@ -63,9 +68,9 @@ def test_claim_sets_claimant_metadata(store: DataStore) -> None:
     assert persisted.claimant == "worker-7"
 
 
-def test_claim_next_pending_empty_returns_none(store: DataStore) -> None:
+def test_hold_next_pending_empty_returns_none(store: DataStore) -> None:
     repo = QueueRepository(store)
-    assert repo.claim_next_pending("profile", claimant="one") is None
+    assert _claim_next(repo, "profile", "one") is None
 
 
 def test_invalid_payload_fails_without_browser_launch(
@@ -75,7 +80,7 @@ def test_invalid_payload_fails_without_browser_launch(
     repo.enqueue_task("bad", "profile", "t2i", {"schema_version": 99})
     monkeypatch.setattr("gflow_cli.worker.daemon.FlowApiClient", fail_if_called)
 
-    assert repo.claim_next_pending("profile", claimant="one") is None
+    assert _claim_next(repo, "profile", "one") is None
 
     failed = repo.get_task("bad")
     assert failed is not None
@@ -92,7 +97,7 @@ def test_unknown_task_type_fails_at_claim(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("weird", "profile", "nonsense", {"prompt": "x"})
 
-    assert repo.claim_next_pending("profile", claimant="one") is None
+    assert _claim_next(repo, "profile", "one") is None
     failed = repo.get_task("weird")
     assert failed is not None
     assert failed.status == "failed"
@@ -132,7 +137,7 @@ def test_claim_task_invalid_payload_fails(store: DataStore) -> None:
 def test_checkpoint_write_read_roundtrip(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("a", "profile", "i2v", {"prompt": "a"})
-    repo.claim_next_pending("profile", claimant="one")
+    _claim_next(repo, "profile", "one")
 
     doc = make_checkpoint_document(
         claimant="one",
@@ -168,7 +173,7 @@ def test_checkpoint_write_read_roundtrip(store: DataStore) -> None:
 def test_indeterminate_status_is_accepted(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("a", "profile", "t2i", {"prompt": "a"})
-    repo.claim_next_pending("profile", claimant="one")
+    _claim_next(repo, "profile", "one")
     # the extended state machine allows processing -> indeterminate
     repo.update_task_status("a", status="indeterminate")
     task = repo.get_task("a")
@@ -209,7 +214,7 @@ def test_recovery_after_submit_refused_marks_failed_not_indeterminate(
 
     repo = QueueRepository(store)
     repo.enqueue_task("task-refused", "profile", "t2v", {"prompt": "a prompt"})
-    claimed = repo.claim_next_pending("profile", claimant="worker-1")
+    claimed = _claim_next(repo, "profile", "worker-1")
     assert claimed is not None
 
     worker = FlowWorker("profile", str(tmp_path / "gflow_test.db"))
