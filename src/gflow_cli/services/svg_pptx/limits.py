@@ -15,5 +15,8 @@ MAX_NESTING = 100
 # Shapes, pictures, text boxes, text runs and groups one slide may hold. Each costs the deck
 # writer time that grows with the slide, so a hostile or runaway SVG is refused, not run.
 MAX_OBJECTS_PER_SLIDE = 5_000
+# Path segments one slide may draw, each placement of a path reused through <use> counted again:
+# turning a segment into geometry costs time and output size, whatever the object count.
+MAX_PATH_SEGMENTS_PER_SLIDE = 500_000
 # SVG files (slides) one deck may hold; each can draw up to the per-slide object cap.
 MAX_SVGS = 100

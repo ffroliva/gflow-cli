@@ -309,6 +309,7 @@ class SlideBuilder:
     def _custom(
         self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str], segs: list[Seg]
     ) -> None:
+        self.budget.spend_segments(len(segs))
         built = custom_geometry(segs, m, self.ctx)
         if built is None:
             return

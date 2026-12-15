@@ -428,3 +428,23 @@ def test_a_single_run_text_box_costs_two_objects_the_box_and_its_run(
         [_svg(tmp_path / "b.svg", _RECT * 18 + text)], tmp_path / "b.pptx"
     )
     assert (result.shapes, result.text_boxes) == (18, 1)
+
+
+def _reused_path(uses: int) -> str:
+    path = "M0 0 " + "L1 1 " * 19  # 20 segments
+    return (
+        f'<defs><path id="p" d="{path}" fill="none" stroke="#000"/></defs>'
+        + '<use href="#p"/>' * uses
+    )
+
+
+def test_every_placement_of_a_reused_path_is_charged_its_segments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "MAX_PATH_SEGMENTS_PER_SLIDE", 50, raising=False)
+
+    with pytest.raises(SvgConversionError, match=r"more than 50 path segments"):
+        convert_svgs_to_pptx([_svg(tmp_path / "a.svg", _reused_path(3))], tmp_path / "a.pptx")
+
+    result = convert_svgs_to_pptx([_svg(tmp_path / "b.svg", _reused_path(2))], tmp_path / "b.pptx")
+    assert result.shapes == 2
