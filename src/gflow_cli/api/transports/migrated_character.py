@@ -44,6 +44,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.character import Character, Voice, voice_from_wire
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import quota_restate_hint
 from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import migrated_composer
@@ -628,6 +629,7 @@ _OBSERVED_MODEL = "generate:model"
 _WIRE_ALIAS_MAP: dict[str, str] = {
     alias: model.value for model, aliases in IMAGE_MODEL_WIRE_TOKENS.items() for alias in aliases
 }
+_KNOWN_IMAGE_MODELS = frozenset(m.value for m in ImageModel)
 
 
 def _collect_frames(got: dict[str, Any], text: str, rpcids: tuple[str, ...]) -> bool:
@@ -1453,7 +1455,11 @@ def _observed_generate_model(request: Any) -> str | None:
     if not raw_models or any(not m for m in raw_models):
         return None
     canonical = {_canonical_wire_model(m) for m in raw_models}
-    return next(iter(canonical)) if len(canonical) == 1 else None
+    if len(canonical) != 1:
+        return None
+    model = next(iter(canonical))
+    # Z9cAtf's request layout is unmeasured: only a known model token counts as one.
+    return model if model in _KNOWN_IMAGE_MODELS else None
 
 
 def _record_response_model(got: dict[str, Any], rpcids: tuple[str, ...], response: Any) -> None:

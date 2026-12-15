@@ -833,6 +833,23 @@ class TestObservedModelCapture:
         )
         assert mc._observed_model(got) == "BELUGA_THINKING_MED"  # pyright: ignore[reportPrivateUsage]
 
+    def test_a_token_that_is_no_image_model_is_not_recorded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Z9cAtf's request layout is unmeasured: a non-model value at the model's index must
+        # leave the image unattributed rather than open a bogus usage pool.
+        for url, body in (
+            ("Z9cAtf", _z9catf_body("a1b2c3d4-0000-4000-8000-000000000000")),
+            ("ogiZ0b", submit_body(model="NOT_A_MODEL")),
+        ):
+            got = _make_rpc_replies_harness(
+                monkeypatch,
+                request_post_data=body,
+                request_url=f"https://flow.google.com/_/x/data/batchexecute?rpcids={url}",
+                frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+            )
+            assert mc._observed_model(got) is None, url  # pyright: ignore[reportPrivateUsage]
+
     def test_response_request_fallback_observes_when_on_request_missed(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
