@@ -70,16 +70,16 @@ def create(path: str, sid: str) -> os.stat_result | None:
         )
         if handle is None or handle == wintypes.HANDLE(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
+        fd = -1
         try:
             fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
-        except OSError:
-            kernel32.CloseHandle(handle)
-            return None
-        try:
             return os.fstat(fd)
         except OSError:
             return None
         finally:
-            os.close(fd)  # The descriptor owns the native handle.
+            if fd != -1:
+                os.close(fd)  # The descriptor owns the native handle.
+            else:
+                kernel32.CloseHandle(handle)
     finally:
         kernel32.LocalFree(descriptor)

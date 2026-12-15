@@ -297,3 +297,58 @@ def test_ephemeral_creates_keep_the_acl_cache_bounded(
     # Evicting an old entry is fail-safe: it simply runs icacls again.
     assert winsec.harden_files_once((str(evicted),)) is True
     assert [argv[1] for argv in calls if argv[0].endswith("icacls.exe")] == [str(evicted)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows native CreateFileW handle")
+def test_win_owner_only_closes_handle_if_open_osfhandle_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A non-OSError from open_osfhandle must still close the exclusive handle."""
+    import msvcrt
+
+    from gflow_cli import _win_owner_only
+
+    sid = winsec._current_user_sid()
+    target = tmp_path / "leaked.db-wal"
+
+    def boom(_handle: int, _flags: int) -> int:
+        raise ValueError("unexpected handle conversion failure")
+
+    monkeypatch.setattr(msvcrt, "open_osfhandle", boom)
+    with pytest.raises(ValueError, match="unexpected handle conversion failure"):
+        _win_owner_only.create(str(target), sid)
+    # CreateFileW uses dwShareMode=0, so a leaked handle blocks unlinking with PermissionError.
+    target.unlink()
+    assert not target.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows native CreateFileW handle")
+def test_win_owner_only_returns_none_and_closes_handle_on_metadata_oserror(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Metadata OSErrors degrade to None without leaving the exclusive handle open."""
+    import msvcrt
+
+    from gflow_cli import _win_owner_only
+
+    sid = winsec._current_user_sid()
+
+    first = tmp_path / "no-fd.db-wal"
+
+    def no_fd(_handle: int, _flags: int) -> int:
+        raise OSError("CRT fd table full")
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(msvcrt, "open_osfhandle", no_fd)
+        assert _win_owner_only.create(str(first), sid) is None
+    first.unlink()
+
+    second = tmp_path / "no-stat.db-wal"
+
+    def no_stat(_fd: int) -> os.stat_result:
+        raise OSError("fstat unavailable")
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(os, "fstat", no_stat)
+        assert _win_owner_only.create(str(second), sid) is None
+    second.unlink()
