@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
+  ([#2086](https://github.com/ffroliva/gflow-cli/issues/2086)). The `ogiZ0b` reply carries the
+  bare `/asb/` token in `details[13]`, and that token redirects to a 512 px preview: a
+  1024x1024 image downloaded at 512x512 while the JSON reply still reported 1024x1024, so
+  nothing signalled the smaller file. The reply's image now goes through the same
+  original-size normaliser (`=s0`) the `Z9cAtf`/`iFxMud` status path already uses, so the
+  saved file's pixels match the reported `dimensions`.
 - **The headed generation window no longer comes to the front on macOS.** macOS moved the
   off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
   the display, and Chrome took focus at launch and on every new page. When the position lies
