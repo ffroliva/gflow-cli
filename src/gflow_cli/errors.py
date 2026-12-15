@@ -101,6 +101,7 @@ from gflow_cli._errors.local import (
     DataMigrationError,
     DataStoreError,
     FrameExtractionError,
+    SvgConversionError,
     SyncPartialError,
     VideoAssemblyError,
 )
@@ -176,6 +177,7 @@ __all__ = [
     "SceneConcatError",
     "SecurityError",
     "ServerCancelUnavailableError",
+    "SvgConversionError",
     "SyncPartialError",
     "TaskCancelledError",
     "TaskNotFoundError",

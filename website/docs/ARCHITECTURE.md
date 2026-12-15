@@ -309,6 +309,10 @@ def generate(prompt: str) -> None:
     asyncio.run(bus.dispatch(cmd))
 ```
 
+### Composition root in a module: SVG to PowerPoint
+
+`services/svg_pptx/` applies the same shape to one feature. Its domain modules (`parse`, `style`, `defs`, `geometry`, `drawingml`, `text`, `builder`) turn an untrusted SVG into the neutral slide `model` and import neither python-pptx nor the adapters. `ports.py` declares the only two boundaries: `ImageSource` (resolves an `<image>` href to bytes; the folder confinement and the refusal of UNC, rooted, drive and `file:` references live behind it) and `DeckWriter` (writes the model as a deck; its adapter is the only module that imports python-pptx, lazily, because the dependency is an optional extra). `convert.py` is the use case and takes both as arguments. `wiring.build_converter()` constructs the adapters and returns the use case; the CLI command and the MCP tool call it, and only `wiring` and the tests import `adapters/`. `tests/test_svg_pptx_architecture.py` enforces these import boundaries.
+
 ## Concurrency model (shipped, Phase 4 / v0.4.0a2)
 
 - **Single-process, single-event-loop** (`asyncio`). No multiprocessing, no application-level threads (only what Playwright uses internally).

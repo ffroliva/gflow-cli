@@ -86,7 +86,7 @@ Two things to check before blaming the compose file:
 The image is two layers that matter, in this order:
 
 1. **Chrome + Xvfb** via `apt-get` — most of the ~1.6 GB, and the slow one.
-2. **`pip install gflow-cli[chain,tts]==${GFLOW_VERSION}`** — the `chain` and `tts` extras add `av` (about 100 MB, bundles FFmpeg) so that `video assemble`, `video transcribe`, `video captions` and `voice tts` (Edge) work in the image.
+2. **`pip install gflow-cli[chain,tts]==${GFLOW_VERSION}`** — the `chain` and `tts` extras add `av` (about 100 MB, bundles FFmpeg) so that `video assemble`, `video transcribe`, `video captions` and `voice tts` (Edge) work in the image. The `pptx` extra (`image pptx`, `gflow_svg_to_pptx`) is not installed; add it to the extras list (`gflow-cli[chain,tts,pptx]`) when building a variant that converts SVG to PowerPoint.
 
 Because the expensive layer comes first, bumping the gflow version reuses it from cache
 and only the last layer rebuilds. A version bump is seconds, not minutes.
