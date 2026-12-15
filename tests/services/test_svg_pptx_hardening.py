@@ -70,6 +70,22 @@ def test_a_use_over_the_budget_is_reported_as_a_limit_not_a_missing_target(
     assert result.shapes == 0
 
 
+def test_a_use_that_exactly_fits_the_budget_is_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "MAX_USE_ELEMENTS", 3)
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><g id="g"><rect width="1" height="1"/><rect width="1" height="1"/></g></defs>'
+        '<use href="#g"/>',
+    )
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.degraded == {}
+    assert result.shapes == 2
+
+
 def test_a_use_that_is_nested_too_deep_is_reported_as_a_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

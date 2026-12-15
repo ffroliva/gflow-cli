@@ -130,11 +130,11 @@ async def test_tool_accepts_a_deck_at_the_slide_cap_and_a_one_character_path(
     )
 
     deck = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[str(first), str(second)], out_file="d.pptx")
-    short = await svg_pptx_tool.gflow_svg_to_pptx(svgs=["x"], out_file="e.pptx")
+    short = await svg_pptx_tool.gflow_svg_to_pptx(svgs=["/"], out_file="e.pptx")
 
     assert deck["slides"] == 2
     assert short["status"] == "error"
-    assert "network" not in str(short).lower()
+    assert "not found" in str(short)
 
 
 def test_agents_are_told_the_tool_needs_the_pptx_extra() -> None:
