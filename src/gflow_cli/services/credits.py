@@ -15,6 +15,7 @@ from gflow_cli.auth.renew import renew_profile
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import (
     AuthExpiredError,
+    BrowserSandboxUnavailableError,
     GFlowError,
     NetworkError,
     ProfileEngineDowngradeError,
@@ -100,6 +101,8 @@ async def _fetch(meta: profile_store.ProfileMeta, *, refresh: bool = False) -> d
         result = await renew_profile(meta.profile_dir, source="credits_refresh")
     except (ProfileLockedError, ProfileEngineDowngradeError):
         raise  # typed and actionable on their own: "in use", "newer browser"
+    except BrowserSandboxUnavailableError:
+        raise  # the sandbox remediation is more useful than the original expired-session error
     except Exception as exc:  # noqa: BLE001 — a renewal that never ran changes nothing
         # The browser could not start (the user's own Chrome holds the profile, the
         # channel is missing). The first read's diagnosis is still the accurate one.

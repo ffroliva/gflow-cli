@@ -30,11 +30,19 @@ from gflow_cli.profile_lease import ProfileLease
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
 _APPARMOR_USERNS = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
-_APPARMOR_SYSCTL_AVAILABLE = _APPARMOR_USERNS.is_file()
-_APPARMOR_RESTRICTED = _APPARMOR_SYSCTL_AVAILABLE and _APPARMOR_USERNS.read_text().strip() == "1"
+
+
+def _apparmor_restriction_enabled() -> bool | None:
+    try:
+        return _APPARMOR_USERNS.read_text().strip() == "1"
+    except (OSError, ValueError):
+        return None
+
+
+_APPARMOR_RESTRICTED = _apparmor_restriction_enabled()
 _APPARMOR_SKIP_REASON = (
     "AppArmor restriction sysctl is unavailable"
-    if not _APPARMOR_SYSCTL_AVAILABLE
+    if _APPARMOR_RESTRICTED is None
     else "AppArmor user namespace restriction is not enabled"
 )
 
@@ -76,6 +84,7 @@ async def test_auth_open_launches_the_browser_named_by_chrome_binary(
     profile = home / "profile_e2e"
     profile.mkdir(parents=True)
 
+    # This test relies on Playwright's bundled Chromium having no AppArmor profile on the CI runner.
     # The env is read before any launch, so it has to be set before the call. Sign-in keeps
     # Chromium's sandbox on, and Ubuntu 23.10+ refuses it to a binary without an AppArmor
     # profile ("No usable sandbox!", measured on the CI runner), which includes Playwright's

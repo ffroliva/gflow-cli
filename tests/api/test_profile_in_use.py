@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.browser_manager import profile_in_use_error
+from gflow_cli.browser_manager import profile_in_use_error, sandbox_unavailable_error
 from gflow_cli.config import Settings
 from gflow_cli.errors import ProfileLockedError
 
@@ -41,15 +41,12 @@ def test_other_launch_errors_are_not_reclassified(tmp_path: Path) -> None:
 
 
 def test_sandbox_unavailable_error_recognizes_chromium_sandbox_failure() -> None:
-    import gflow_cli.browser_manager as browser_manager
-
     exc = Error(
         "TargetClosedError: BrowserType.launch_persistent_context: Target page, context "
         "or browser has been closed\nBrowser logs:\nChromium sandboxing failed!\n"
         "FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:145] No usable sandbox!"
     )
-    detector = getattr(browser_manager, "sandbox_unavailable_error", lambda _exc: None)
-    error = detector(exc)
+    error = sandbox_unavailable_error(exc)
     assert error is not None
     assert type(error).__name__ == "BrowserSandboxUnavailableError"
     assert error.detail == "Chromium reported that it cannot start its sandbox."
@@ -64,10 +61,7 @@ def test_sandbox_unavailable_error_recognizes_chromium_sandbox_failure() -> None
     ],
 )
 def test_sandbox_unavailable_error_ignores_other_launch_failures(message: str) -> None:
-    import gflow_cli.browser_manager as browser_manager
-
-    detector = getattr(browser_manager, "sandbox_unavailable_error", lambda _exc: None)
-    assert detector(Error(message)) is None
+    assert sandbox_unavailable_error(Error(message)) is None
 
 
 @pytest.mark.asyncio
@@ -130,6 +124,27 @@ async def test_a_target_closed_launch_keeps_the_293_hint(tmp_path: Path) -> None
     with pytest.raises(ProfileLockedError) as info:
         await client._launch_persistent_context({})  # noqa: SLF001
     assert "crashed at startup for another reason" in info.value.remediation_hint
+
+
+@pytest.mark.asyncio
+async def test_client_sandbox_failure_is_not_reported_as_profile_locked(tmp_path: Path) -> None:
+    from gflow_cli.errors import BrowserSandboxUnavailableError
+
+    client = FlowApiClient(tmp_path / "profile", settings=Settings(home=tmp_path))
+
+    class TargetClosedError(Exception):
+        pass
+
+    class _Chromium:
+        async def launch_persistent_context(self, **_kw: Any) -> None:
+            raise TargetClosedError("Chromium sandboxing failed! FATAL: No usable sandbox!")
+
+    class _Pw:
+        chromium = _Chromium()
+
+    client._pw = _Pw()  # type: ignore[assignment]  # noqa: SLF001
+    with pytest.raises(BrowserSandboxUnavailableError):
+        await client._launch_persistent_context({})  # noqa: SLF001
 
 
 @pytest.mark.parametrize(

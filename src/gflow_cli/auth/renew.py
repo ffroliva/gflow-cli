@@ -162,6 +162,7 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
         disable_features_args,
         ensure_profile_engine_compatible,
         launch_browser_identity,
+        raise_if_sandbox_unavailable,
     )
     from gflow_cli.config import BrowserEngine, get_settings
 
@@ -188,19 +189,23 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
             # Same flags as the generation context (api/client.py): the basic
             # password store is how every gflow launch seals and reads cookies,
             # and the automation flags would mark the visit as a bot.
-            ctx = await pw.chromium.launch_persistent_context(
-                user_data_dir=str(profile_dir),
-                **identity,
-                headless=True,
-                ignore_default_args=["--enable-automation", "--no-sandbox"],
-                args=[
-                    "--password-store=basic",
-                    "--disable-blink-features=AutomationControlled",
-                    "--disable-dev-shm-usage",
-                    *disable_features_args(BrowserEngine.PLAYWRIGHT),
-                ],
-                **browser_proxy_kwargs(get_settings().browser_proxy),
-            )
+            try:
+                ctx = await pw.chromium.launch_persistent_context(
+                    user_data_dir=str(profile_dir),
+                    **identity,
+                    headless=True,
+                    ignore_default_args=["--enable-automation", "--no-sandbox"],
+                    args=[
+                        "--password-store=basic",
+                        "--disable-blink-features=AutomationControlled",
+                        "--disable-dev-shm-usage",
+                        *disable_features_args(BrowserEngine.PLAYWRIGHT),
+                    ],
+                    **browser_proxy_kwargs(get_settings().browser_proxy),
+                )
+            except Exception as exc:
+                raise_if_sandbox_unavailable(exc)
+                raise
             try:
                 await ctx.add_init_script(
                     "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",
