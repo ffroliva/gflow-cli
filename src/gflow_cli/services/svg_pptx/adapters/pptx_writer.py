@@ -52,6 +52,9 @@ def _set_sppr(shape: Any, shape_model: Shape) -> None:
 class PptxDeckWriter:
     """Writes the slide model as a PowerPoint deck."""
 
+    def __init__(self) -> None:
+        self._image_parts: dict[bytes, tuple[Any, str]] = {}
+
     def require(self) -> None:
         try:
             from pptx import Presentation  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -74,6 +77,7 @@ class PptxDeckWriter:
             # mode counts instead. Every shape is therefore created at slide level and groups
             # are formed afterwards from their members (one extent calculation per group).
             page.shapes.turbo_add_enabled = True
+            self._image_parts = {}  # slide-local: one image part per picture, however often placed
             try:
                 self._nodes(page.shapes, slide.children)
             except AttributeError as exc:
@@ -159,7 +163,15 @@ class PptxDeckWriter:
         from pptx.oxml import parse_xml
 
         box = node.box
-        pic = shapes.add_picture(BytesIO(node.data), box.left, box.top, box.width, box.height)
+        # add_picture hashes the whole blob on every call; the part is made once per picture.
+        if node.data not in self._image_parts:
+            self._image_parts[node.data] = shapes.part.get_or_add_image_part(BytesIO(node.data))
+        image_part, r_id = self._image_parts[node.data]
+        pic = shapes._shape_factory(  # pyright: ignore[reportPrivateUsage]
+            shapes._add_pic_from_image_part(  # pyright: ignore[reportPrivateUsage]
+                image_part, r_id, box.left, box.top, box.width, box.height
+            )
+        )
         pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = node.crop
         self._place(pic, box, node.name)
         if node.corner_adj is not None:

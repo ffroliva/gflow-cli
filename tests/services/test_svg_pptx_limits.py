@@ -388,3 +388,28 @@ def test_the_bytes_read_are_capped_even_when_the_open_file_reports_a_small_size(
     svg = _svg(tmp_path / "s.svg", '<image href="big.png" width="40" height="20"/>')
 
     assert convert_svgs_to_pptx([svg], tmp_path / "deck.pptx").pictures == 0
+
+
+def test_one_picture_placed_many_times_is_added_to_the_deck_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx.package import Package
+
+    added: list[int] = []
+    real = Package.get_or_add_image_part
+
+    def counting(self: Package, image_file: object) -> object:
+        added.append(1)
+        return real(self, image_file)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Package, "get_or_add_image_part", counting)
+    _png_beside_svg(tmp_path, "p.png")
+    svg = _svg(tmp_path / "s.svg", '<image href="p.png" width="40" height="20"/>' * 10)
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.pictures == 10
+    assert len(added) == 1  # not one hash of the whole blob per placement
+    slide = Presentation(str(out)).slides[0]
+    assert [shape.image.sha1 for shape in slide.shapes] == [slide.shapes[0].image.sha1] * 10
