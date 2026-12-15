@@ -863,9 +863,10 @@ async def _dismiss_consent_dialog(page: Page) -> None:
     clicked; nothing else on the page is touched, and the two optional opt-in checkboxes
     are left as the user set them.
 
-    Bounded and best-effort: the whole probe is capped at ``CONSENT_BUDGET_S`` and it stops on
-    ambiguity (more than one pressable control), on a stage whose content does not change
-    after its click, and on any engine error - so the create path reports the real failure.
+    Bounded: the whole probe is capped at ``CONSENT_BUDGET_S``. It stops cleanly on
+    ambiguity (more than one pressable control), on a button that stays disabled, or on a
+    stage whose control repeats — leaving the create path to report selector drift. Engine
+    errors and timeouts propagate to ``create_project`` so they surface typed (#2099).
     Cancellation propagates (``asyncio.timeout`` re-raises only its own expiry; a cancelled
     caller keeps its CancelledError).
     """
@@ -874,20 +875,17 @@ async def _dismiss_consent_dialog(page: Page) -> None:
     #: means the dialog did not advance (a transient disable, a re-render), and pressing it
     #: once more would be a retry of an action whose outcome is unknown.
     pressed: list[Any] = []
-    try:
-        async with asyncio.timeout(CONSENT_BUDGET_S):
-            for _step in range(CONSENT_MAX_STEPS):
-                dialog_count = await page.locator(CONSENT_DIALOG).count()
-                if dialog_count != 1:
-                    dismissed = bool(pressed) and dialog_count == 0
-                    break
-                control = await _next_consent_control(page, pressed)
-                if control is None:
-                    break
-                pressed.append(control)
-                await control.click(timeout=CONSENT_STEP_TIMEOUT_MS)
-    except (TimeoutError, *retryable_engine_errors()) as exc:
-        log.info("migrated.consent_dismiss_stopped", error=type(exc).__name__)
+    async with asyncio.timeout(CONSENT_BUDGET_S):
+        for _step in range(CONSENT_MAX_STEPS):
+            dialog_count = await page.locator(CONSENT_DIALOG).count()
+            if dialog_count != 1:
+                dismissed = bool(pressed) and dialog_count == 0
+                break
+            control = await _next_consent_control(page, pressed)
+            if control is None:
+                break
+            pressed.append(control)
+            await control.click(timeout=CONSENT_STEP_TIMEOUT_MS)
     if dismissed:
         log.info("migrated.consent_dismissed")
 
@@ -990,10 +988,9 @@ async def _raise_pre_create_engine_error(page: Page, exc: BaseException) -> NoRe
                 retryable=True,
             ) from exc
         await raise_if_known_landing(page, requested=MIGRATED_ROOT_URL, at=_CREATE_PROJECT_AT)
-        if type(exc).__name__ == "TimeoutError":
+        if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
             # The navigation and anchor waits type their own timeouts; select_projects_tab's
-            # tab.get_attribute uses Playwright's default 30 s wait and must not escape
-            # bare (#2014).
+            # tab.get_attribute and _dismiss_consent_dialog must not escape bare (#2014).
             raise TransportTimeoutError(
                 detail=(
                     f"A browser wait on flow.google.com's projects page timed out before "
@@ -1054,7 +1051,7 @@ async def create_project(
             at=_CREATE_PROJECT_AT,
             timeout_s=anchor_s,
         )
-    except retryable_engine_errors() as exc:
+    except (TimeoutError, *retryable_engine_errors()) as exc:
         await _raise_pre_create_engine_error(page, exc)
     before = str(page.url)
     deadline = time.monotonic() + timeout_s

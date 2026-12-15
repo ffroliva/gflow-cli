@@ -65,6 +65,8 @@ class _ConsentControl:
 
     async def click(self, **kw: Any) -> None:
         assert kw.get("timeout") == mc.CONSENT_STEP_TIMEOUT_MS
+        if self.page.consent_click_error is not None:
+            raise self.page.consent_click_error
         self.page.consent_clicks.append(self.step)
         if not self.page.consent_stall and self.page.consent_steps[:1] == [self.step]:
             self.page.consent_steps.pop(0)
@@ -232,6 +234,8 @@ class FakePage:
         self.consent_clicks: list[str] = []
         self.consent_ambiguous = False  # two pressable controls at once
         self.consent_dialog_count: int | None = None
+        self.consent_click_error: BaseException | None = None
+        self.consent_wait_delay_s: float = 0.0
         self.consent_waits: list[int] = []
         self.keyboard = self
 
@@ -257,6 +261,8 @@ class FakePage:
 
     async def wait_for_timeout(self, ms: int) -> None:
         self.consent_waits.append(ms)
+        if self.consent_wait_delay_s:
+            await asyncio.sleep(self.consent_wait_delay_s)
         return None
 
     async def wait_for_url(self, predicate: Any, **kw: Any) -> None:
@@ -390,6 +396,109 @@ async def test_consent_dismissed_is_logged_only_when_a_dialog_was_cleared() -> N
     assert ambiguous.consent_clicks == []
     assert ambiguous.consent_waits == []
     assert not [e for e in ambiguous_logs if e.get("event") == "migrated.consent_dismissed"]
+
+
+async def test_consent_engine_timeout_surfaces_typed_with_pre_submit_navigation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An engine TimeoutError inside consent handling must surface as retryable
+    TransportTimeoutError with pre_submit_navigation=True (#2099), never swallowed or bare."""
+    from gflow_cli.errors import is_retryable
+    from gflow_cli.json_output import exit_code_for
+
+    patchright_error = type("Error", (Exception,), {"__module__": "patchright._impl._errors"})
+    patchright_timeout = type(
+        "TimeoutError", (patchright_error,), {"__module__": "patchright._impl._errors"}
+    )
+    base = mc.retryable_engine_errors
+    monkeypatch.setattr(
+        mc, "retryable_engine_errors", lambda: (*base(), patchright_error, patchright_timeout)
+    )
+
+    for error_cls in (mc.PlaywrightTimeoutError, patchright_timeout):
+        page = _page_creating(title="my film")
+        page.consent_steps = ["marketing"]
+        page.consent_click_error = error_cls("ElementHandle.click: Timeout 5000ms exceeded.")
+
+        with pytest.raises(TransportTimeoutError, match="before Create was clicked") as exc:
+            await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+        assert exit_code_for(exc.value) == 9
+        assert exc.value.charged == "no"
+        assert is_retryable(exc.value)
+        assert exc.value.pre_submit_navigation is True
+        assert isinstance(exc.value.__cause__, error_cls)
+        assert page.clicks == []
+
+
+async def test_consent_budget_timeout_surfaces_typed_and_preserves_chain_partials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An asyncio.timeout(CONSENT_BUDGET_S) expiry raises built-in TimeoutError; it must
+    surface as TransportTimeoutError(pre_submit_navigation=True) so link 1+ of a chain wraps
+    it in ChainPartialError instead of leaking exit 9."""
+    from pathlib import Path
+    from unittest.mock import MagicMock
+
+    from gflow_cli import chain
+    from gflow_cli.errors import ChainPartialError
+
+    monkeypatch.setattr(mc, "CONSENT_BUDGET_S", 0.01)
+    page = _page_creating(title="my film")
+    page.consent_steps = ["privacy"]
+    page.consent_scrolled = False
+    page.consent_wait_delay_s = 0.05
+    # Prevent scroll from immediately enabling so the ready poll hits CONSENT_BUDGET_S.
+    original_locator = page.locator
+
+    def _no_scroll(sel: str) -> Any:
+        loc = original_locator(sel)
+        if sel == mc.CONSENT_SCROLL_END:
+
+            async def _noop(**_: Any) -> None:
+                return None
+
+            loc.scroll_into_view_if_needed = _noop  # type: ignore[method-assign]
+        return loc
+
+    monkeypatch.setattr(page, "locator", _no_scroll)
+
+    async def generate_video(**_: Any) -> Any:
+        await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    with pytest.raises(ChainPartialError) as exc:
+        await chain._generate_link(  # noqa: SLF001
+            client=SimpleNamespace(generate_video=generate_video),  # type: ignore[arg-type]
+            req=MagicMock(),
+            index=1,
+            completed_paths=[Path("link0.mp4")],
+            completed_media_ids=["media-0"],
+            on_link_started=None,
+            on_link_failed=None,
+        )
+
+    assert isinstance(exc.value.cause, TransportTimeoutError)
+    assert exc.value.cause.pre_submit_navigation is True
+    assert isinstance(exc.value.cause.__cause__, TimeoutError)
+    assert page.clicks == []
+
+
+async def test_consent_browser_closed_surfaces_browser_session_closed_error() -> None:
+    """A closed browser during consent dismissal raises BrowserSessionClosedError with
+    pre_submit_navigation=True instead of continuing on a dead page."""
+    from playwright.async_api import Error as PlaywrightError
+
+    from gflow_cli.errors import BrowserSessionClosedError
+
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing"]
+    page.consent_click_error = PlaywrightError("Target page, context or browser has been closed")
+
+    with pytest.raises(BrowserSessionClosedError) as exc:
+        await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert exc.value.pre_submit_navigation is True
+    assert page.clicks == []
 
 
 async def test_create_reads_id_and_title_from_the_rpc_reply() -> None:
