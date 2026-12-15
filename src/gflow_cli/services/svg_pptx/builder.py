@@ -258,13 +258,15 @@ class SlideBuilder:
         fill = fill_xml(self.ctx, style.get("fill"), alpha, shape_bbox=bbox, unreadable="000000")
         if url_id(style.get("fill")) is None and style.get("fill", "").startswith("url"):
             fill = "<a:noFill/>"
+        line = line_xml(self.ctx, style, (sx + sy) / 2)
+        self.budget.spend_paint(len(fill) + len(line))
         self.ctx.report.shapes += 1
         return Shape(
             kind=kind,
             box=box,
             name=_name(el),
             fill_xml=fill,
-            line_xml=line_xml(self.ctx, style, (sx + sy) / 2),
+            line_xml=line,
             effect_xml=effect_xml(self.ctx, style),
             geometry_xml=geom,
             corner_ratio=corner_ratio,

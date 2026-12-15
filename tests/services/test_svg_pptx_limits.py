@@ -499,3 +499,27 @@ def test_an_image_that_is_not_kept_does_not_use_the_budget(
     result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
 
     assert (result.pictures, result.skipped_images) == (1, ["undecodable"])
+
+
+def _gradient_rects(stops: int, shapes: int) -> str:
+    gs = "".join(f'<stop offset="{i / stops:.4f}" stop-color="#112233"/>' for i in range(stops))
+    return (
+        f'<defs><linearGradient id="g">{gs}</linearGradient></defs>'
+        + '<rect width="10" height="10" fill="url(#g)"/>' * shapes
+    )
+
+
+def test_a_gradient_reused_by_many_shapes_is_charged_for_the_markup_it_emits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "MAX_PAINT_XML_BYTES_PER_SLIDE", 5_000, raising=False)
+
+    with pytest.raises(SvgConversionError, match=r"more than 5,000 bytes"):
+        convert_svgs_to_pptx(
+            [_svg(tmp_path / "a.svg", _gradient_rects(20, 10))], tmp_path / "a.pptx"
+        )
+
+    result = convert_svgs_to_pptx(
+        [_svg(tmp_path / "b.svg", _gradient_rects(20, 2))], tmp_path / "b.pptx"
+    )
+    assert result.shapes == 2

@@ -35,6 +35,7 @@ class SlideBudget:
     objects: int = field(default_factory=lambda: limits.MAX_OBJECTS_PER_SLIDE)
     use_elements: int = field(default_factory=lambda: limits.MAX_USE_ELEMENTS)
     path_segments: int = field(default_factory=lambda: limits.MAX_PATH_SEGMENTS_PER_SLIDE)
+    paint_xml_bytes: int = field(default_factory=lambda: limits.MAX_PAINT_XML_BYTES_PER_SLIDE)
 
     def spend_object(self, count: int = 1) -> None:
         """Account for ``count`` drawn objects (a text run is one); refuse the one past the cap."""
@@ -61,6 +62,19 @@ class SlideBudget:
                 route=limits.ROUTE,
             )
         self.path_segments -= count
+
+    def spend_paint(self, size: int) -> None:
+        """Account for the fill and line markup one shape emits."""
+        if self.paint_xml_bytes < size:
+            raise SvgConversionError(
+                detail=(
+                    f"An SVG emits more than {limits.MAX_PAINT_XML_BYTES_PER_SLIDE:,} bytes of "
+                    "fill and line markup on one slide (a gradient with many stops is written "
+                    "again for every shape that uses it); reduce its stops or its shapes."
+                ),
+                route=limits.ROUTE,
+            )
+        self.paint_xml_bytes -= size
 
     def spend_use(self, elements: int) -> bool:
         """Take ``elements`` from the ``<use>`` allowance; ``False`` when it cannot cover them."""

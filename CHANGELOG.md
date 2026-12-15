@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1,000 drawn elements per slide, and images load only from the SVG's folder or `data:` URIs
   (rooted and UNC paths are refused before any file is touched). Each SVG file may be at most
   32 MiB, a deck takes at most 100 SVG files, a slide holds at most 5,000 drawn objects (shapes,
-  pictures, text boxes, text runs and groups) with at most 500,000 path segments between them,
+  pictures, text boxes, text runs and groups) with at most 500,000 path segments and 32 MiB of fill and line markup between them,
   and a picture file over 32 MiB, or one past a deck-wide 128 MiB of picture data, is skipped.
   Needs
   the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,

@@ -21,5 +21,9 @@ MAX_OBJECTS_PER_SLIDE = 5_000
 # Path segments one slide may draw, each placement of a path reused through <use> counted again:
 # turning a segment into geometry costs time and output size, whatever the object count.
 MAX_PATH_SEGMENTS_PER_SLIDE = 500_000
+# Fill and line markup one slide may emit. A gradient's stops are written again for every shape
+# that paints with it, so many shapes sharing one many-stop gradient cost time and memory
+# that neither the object count nor the file size reflects.
+MAX_PAINT_XML_BYTES_PER_SLIDE = 32 * 1024 * 1024
 # SVG files (slides) one deck may hold; each can draw up to the per-slide object cap.
 MAX_SVGS = 100
