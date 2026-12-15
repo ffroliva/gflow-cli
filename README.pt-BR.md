@@ -221,7 +221,7 @@ Scripts que tomam decisões pelo código de saída já podem optar pelo núcleo 
 > **Instalando a partir de um checkout local?** O `uv tool install <path>` **ignora o `uv.lock`** e resolve as dependências pelas faixas do `pyproject.toml`, então pode entregar uma versão do Playwright que este projeto nunca testou. O Playwright traz o driver do navegador, e uma versão menor não testada pode travar uma geração sem aviso. Fixe a versão do lock explicitamente:
 >
 > ```bash
-> uv tool install --force --with playwright==1.65.3 .
+> uv tool install --force --with playwright==1.66.0 .
 > ```
 >
 > A instalação pelo PyPI (`uv tool install gflow-cli`) não é afetada, porque a faixa publicada tem limite superior. Confira o que você tem de fato com `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"`.
