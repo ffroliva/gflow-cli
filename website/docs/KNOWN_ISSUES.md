@@ -24,7 +24,7 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 - **Tracked:** [#2114](https://github.com/ffroliva/gflow-cli/issues/2114)
 - **Cause:** Chromium cannot start its sandbox when AppArmor restricts unprivileged user namespaces and the binary has no usable AppArmor profile. Playwright reports the exited browser as `TargetClosedError`.
 - **Workaround:** Use a browser that ships an AppArmor profile (Google Chrome, or the distribution's Chromium); add an AppArmor profile for the binary; or, as an administrator, set `kernel.apparmor_restrict_unprivileged_userns=0`.
-- **Limits:** The failure was measured on an Ubuntu 24.04 CI runner with Playwright's bundled Chromium. Desktop Ubuntu systems using third-party Chromium builds are unmeasured.
+- **Limits:** The failure was measured on the Ubuntu 26.04 CI runner with Playwright's bundled Chromium. Desktop Ubuntu systems using third-party Chromium builds are unmeasured.
 
 ### Flow retires Nano Banana Pro on 2026-12-22
 
