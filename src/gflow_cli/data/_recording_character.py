@@ -309,32 +309,63 @@ class CharacterRecordingMixin(RecorderCore):
         }
         slot_count = max(len(image_paths), len(primary_media_ids), len(workflow_ids))
         for slot in range(slot_count):
-            path_str = image_paths[slot] if slot < len(image_paths) else None
-            media_id = primary_media_ids[slot] if slot < len(primary_media_ids) else ""
-            workflow_id = workflow_ids[slot] if slot < len(workflow_ids) else None
-            slot_model = (
-                slot_models[slot]
-                if slot_models is not None and slot < len(slot_models)
-                else default_model
-            )
-            slot_ts = (
-                slot_timestamps[slot]
-                if slot_timestamps is not None and slot < len(slot_timestamps)
-                else None
-            )
-            self._record_character_slot(
+            self._record_character_result_slot(
                 repo=repo,
                 row_id=row_id,
                 profile_name=profile_name,
                 project_id=project_id,
-                media_id=media_id,
-                workflow_id=workflow_id,
-                path_str=path_str,
-                model=slot_model,
-                created_at=slot_ts,
+                image_paths=image_paths,
+                primary_media_ids=primary_media_ids,
+                workflow_ids=workflow_ids,
+                default_model=default_model,
+                slot_models=slot_models,
+                slot_timestamps=slot_timestamps,
                 slot=slot,
                 linked_positions=linked_positions,
             )
+
+    def _record_character_result_slot(
+        self,
+        *,
+        repo: DataRepository,
+        row_id: str,
+        profile_name: str,
+        project_id: str,
+        image_paths: list[str | None],
+        primary_media_ids: list[str],
+        workflow_ids: list[str],
+        default_model: str | None,
+        slot_models: list[str | None] | None,
+        slot_timestamps: list[str | None] | None,
+        slot: int,
+        linked_positions: set[int],
+    ) -> None:
+        path_str = image_paths[slot] if slot < len(image_paths) else None
+        media_id = primary_media_ids[slot] if slot < len(primary_media_ids) else ""
+        workflow_id = workflow_ids[slot] if slot < len(workflow_ids) else None
+        slot_model = (
+            slot_models[slot]
+            if slot_models is not None and slot < len(slot_models)
+            else default_model
+        )
+        slot_ts = (
+            slot_timestamps[slot]
+            if slot_timestamps is not None and slot < len(slot_timestamps)
+            else None
+        )
+        self._record_character_slot(
+            repo=repo,
+            row_id=row_id,
+            profile_name=profile_name,
+            project_id=project_id,
+            media_id=media_id,
+            workflow_id=workflow_id,
+            path_str=path_str,
+            model=slot_model,
+            created_at=slot_ts,
+            slot=slot,
+            linked_positions=linked_positions,
+        )
 
     @staticmethod
     def _record_character_slot(
