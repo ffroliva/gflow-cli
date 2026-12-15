@@ -77,7 +77,7 @@ _NOTICE = """
               <p style="margin:0">Please do not submit confidential information or any data you
                 would not want a reviewer to see.</p>
               <p style="margin:0">You can manage your activity in your Google account at any time,
-                and deleting a project deletes what it holds.</span></p>
+                and deleting a project deletes what it holds.</p>
               <p style="margin:0">Using Google Flow is subject to the Google Terms of Service and
                 the Generative AI Prohibited Use Policy.</p>
               <p style="margin:0">Questions about this notice can go to the Google privacy team
