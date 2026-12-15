@@ -323,6 +323,7 @@ async def test_migrated_create_closed_after_write_is_not_a_safe_retry(
     monkeypatch.setattr(migrated_composer, "_click_create", click)
     monkeypatch.setattr(migrated_composer.MigratedComposer, "_dismiss_dialog", AsyncMock())
     monkeypatch.setattr(migrated_composer, "_wait_anchor", AsyncMock())
+    monkeypatch.setattr(migrated_composer, "_dismiss_consent_dialog", AsyncMock())
     monkeypatch.setattr(migrated_composer, "select_projects_tab", AsyncMock())
     monkeypatch.setattr(
         migrated_composer, "rename_project", AsyncMock(side_effect=browser_close_error)
