@@ -79,7 +79,9 @@ flow.google.com extend reads `maybe` / `reconcile`.
 - `no`: the class proves nothing was submitted, or the operation is free (catalog,
   auth, uploads Flow refused, image generation, scene renders, balance reads).
 - `maybe`: the failure can happen before or after a submit. Check the project before
-  re-running a paid generation.
+  re-running a paid generation. `character create --face-prompt` also reads `maybe` (with
+  `next_action: reconcile`) for a failure after its portrait request was sent, since the
+  portrait may already have spent image quota (no credits) and created the character.
 - `yes`: Flow made, and billed, the result. Re-running bills again.
 
 ### `next_action`

@@ -14,7 +14,8 @@ is called through an in-process MCP client, so its input schema and reply envelo
 exercised, with a face prompt alone and with both prompts.
 
 **Flake policy.** Flow's bot check sometimes refuses a request as unusual activity
-(``PUBLIC_ERROR_UNUSUAL_ACTIVITY``, ``charged: no``). Such a refusal, and only it, is
+(``PUBLIC_ERROR_UNUSUAL_ACTIVITY``; ``charged: no`` before the portrait request,
+``maybe`` after it, #2042, spending image quota only). Such a refusal, and only it, is
 retried once in a fresh project, because the refused attempt may leave a half-made
 character behind. Any other failure fails the scenario.
 
@@ -84,8 +85,9 @@ def _new_project(world: dict[str, Any], env: dict[str, str]) -> None:
     world["project"] = str(payload["project_id"])
 
 
-def _unbilled_bot_refusal(error: dict[str, Any]) -> bool:
-    return _UNUSUAL in str(error.get("detail", "")) and error.get("charged") == "no"
+def _bot_check_refusal(error: dict[str, Any]) -> bool:
+    # Quota only, no credits: after the portrait request it reads "maybe" (#2042).
+    return _UNUSUAL in str(error.get("detail", "")) and error.get("charged") in ("no", "maybe")
 
 
 def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
@@ -95,7 +97,7 @@ def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
         error = json.loads(proc.stdout)["error"]
     except (ValueError, KeyError, TypeError):
         return False
-    return _unbilled_bot_refusal(error)
+    return _bot_check_refusal(error)
 
 
 def _assert_prompt_formatted(logs: str) -> None:
@@ -109,7 +111,7 @@ def _mcp_refused_by_bot_check(result: dict[str, Any]) -> bool:
     return (
         result.get("status") == "error"
         and isinstance(error, dict)
-        and _unbilled_bot_refusal(
+        and _bot_check_refusal(
             error  # pyright: ignore[reportUnknownArgumentType]
         )
     )

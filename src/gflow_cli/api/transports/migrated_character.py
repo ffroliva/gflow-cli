@@ -1329,7 +1329,7 @@ async def finish_created(
     entity_id: str,
     name: str,
     project_id: str,
-    possibly_billed: bool = False,
+    possibly_billed: bool,
 ) -> CreatedCharacter:
     """Run the steps after a create; any failure names the entity and is not retryable.
     Nothing here deletes: a re-run would create a second character."""
