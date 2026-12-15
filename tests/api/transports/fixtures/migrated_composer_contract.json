@@ -98,7 +98,7 @@
     "MODEL_KEY": "Pattern: re.compile('[a-z0-9]+(?:_[a-z0-9]+)*_(?:t2v|i2v|r2v)_[a-z0-9_]+|veo_[a-z0-9_]+')",
     "MigratedComposer": "type: type: MigratedComposer",
     "ModelMenuMatcher": "type: type: ModelMenuMatcher",
-    "NEW_PROJECT_BUTTON": "str: \"flow-projects-page button:has(mat-icon:text-is('add'))\"",
+    "NEW_PROJECT_BUTTON": "str: \"flow-projects-grid button:has(mat-icon:text-is('add')), flow-projects-page button:has(mat-icon:text-is('add'))\"",
     "OVERLAY": "str: '.cdk-overlay-pane'",
     "PAGE_RPC_TIMEOUT_S": "float: 120.0",
     "PANE_CLOSE_ESCAPES": "int: 2",
