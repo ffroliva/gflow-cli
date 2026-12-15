@@ -507,13 +507,13 @@ def auth_status(profile: str | None) -> None:
     from gflow_cli.auth import verification
 
     console.print("[dim]Probing Flow session (may take up to ~2 min on a slow network)...[/dim]")
-    from gflow_cli.errors import ProfileLockedError
+    from gflow_cli.errors import ConfigurationError, ProfileLockedError
 
     try:
         status_result = asyncio.run(
             verification.verify_flow_profile(auth_mod.profile_dir(name), source="status")
         )
-    except ProfileLockedError as exc:
+    except (ConfigurationError, ProfileLockedError) as exc:
         # #1400: held by another gflow process or a Chrome window; its own hint says which.
         sys.exit(_handle_gflow_error(exc, cli_command="auth status"))
     if not status_result.authenticated:
@@ -665,7 +665,7 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
 
     from gflow_cli.auth import renew
     from gflow_cli.auth.verification import FlowSessionOutcome
-    from gflow_cli.errors import ProfileEngineDowngradeError, ProfileLockedError
+    from gflow_cli.errors import ConfigurationError, ProfileEngineDowngradeError, ProfileLockedError
 
     def _refuse(message: str, code: int) -> NoReturn:
         if as_json:
@@ -710,6 +710,8 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
             row["result"] = "engine_downgrade"
             row["hint"] = exc.remediation_hint
             continue
+        except ConfigurationError as exc:
+            sys.exit(_handle_gflow_error(exc, cli_command="auth renew"))
         except PlaywrightError as exc:
             # The browser never started: the user's own Chrome holds the profile, or
             # the channel is not installed. One profile's failure must not drop the

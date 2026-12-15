@@ -133,6 +133,21 @@ def test_profile_in_use_is_skipped_not_failed(monkeypatch: pytest.MonkeyPatch) -
     assert "skipped" in result.output
 
 
+def test_browser_configuration_failure_in_all_is_reported_as_exit_11(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.errors import ConfigurationError, exit_code_for
+
+    _make_profile("alice")
+    error = ConfigurationError(detail="CHROME_BINARY is invalid")
+    _mock_renew(monkeypatch, {"alice": error})
+
+    result = CliRunner().invoke(main, ["auth", "renew", "--all"])
+
+    assert result.exit_code == exit_code_for(error) == 11
+    assert "CHROME_BINARY is invalid" in result.output
+
+
 def test_profile_and_all_are_mutually_exclusive(monkeypatch: pytest.MonkeyPatch) -> None:
     _make_profile("alice")
     visited = _mock_renew(monkeypatch, {})
