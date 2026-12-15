@@ -140,6 +140,19 @@ def _prior_slot_warnings(
     return warnings
 
 
+def _prior_download_state(
+    prior: dict[str, object] | None,
+) -> tuple[int, list[str], dict[str, str]]:
+    """Slots already recorded, and their failed / saved downloads, from a resumed row."""
+    if not prior:
+        return 0, [], {}
+    return (
+        len(cast("list[object]", prior.get("workflow_ids") or [])),
+        list(cast("list[str]", prior.get("download_failed_slots") or [])),
+        dict(cast("dict[str, str]", prior.get("slot_paths") or {})),
+    )
+
+
 def _record_partial_with_download_status(
     recorder: OperationRecorder,
     *,
@@ -151,18 +164,15 @@ def _record_partial_with_download_status(
     face: CharacterImageRequest | None = None,
     body: CharacterImageRequest | None = None,
 ) -> None:
-    prior_count = len(cast("list[object]", prior.get("workflow_ids") or [])) if prior else 0
-    failed = list(cast("list[str]", prior.get("download_failed_slots") or [])) if prior else []
-    slot_paths = dict(cast("dict[str, str]", prior.get("slot_paths") or {})) if prior else {}
+    prior_count, failed, slot_paths = _prior_download_state(prior)
     for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False)):
         if idx < prior_count or idx >= len(_SLOTS) or not media:
             continue
         slot = _SLOTS[idx]
-        if path is None:
-            if slot not in failed:
-                failed.append(slot)
-        else:
+        if path is not None:
             slot_paths[slot] = _persisted_slot_ref(str(path))
+        elif slot not in failed:
+            failed.append(slot)
     slot_models = (
         _resolved_slot_models(prior, slot_count=len(workflow_ids), face=face, body=body)
         if face is not None
