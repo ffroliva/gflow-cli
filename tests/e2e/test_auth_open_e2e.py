@@ -47,14 +47,19 @@ _APPARMOR_SKIP_REASON = (
 )
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux AppArmor only")
 @pytest.mark.skipif(not _APPARMOR_RESTRICTED, reason=_APPARMOR_SKIP_REASON)
-async def test_auth_open_reports_app_armor_sandbox_remediation(
+def test_auth_open_reports_app_armor_sandbox_remediation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async with strategies.async_playwright() as pw:
+    """Playwright's bundled Chromium has no AppArmor profile, so a restricted host refuses it.
+
+    Synchronous on purpose: the CLI starts its own event loop, which cannot nest in a running one.
+    """
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
         monkeypatch.setenv("CHROME_BINARY", pw.chromium.executable_path)
     home = tmp_path / "gflow_home"
     (home / "profile_default").mkdir(parents=True)
@@ -84,7 +89,6 @@ async def test_auth_open_launches_the_browser_named_by_chrome_binary(
     profile = home / "profile_e2e"
     profile.mkdir(parents=True)
 
-    # This test relies on Playwright's bundled Chromium having no AppArmor profile on the CI runner.
     # The env is read before any launch, so it has to be set before the call. Sign-in keeps
     # Chromium's sandbox on, and Ubuntu 23.10+ refuses it to a binary without an AppArmor
     # profile ("No usable sandbox!", measured on the CI runner), which includes Playwright's
