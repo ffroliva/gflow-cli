@@ -8,6 +8,7 @@ the helper, with which arguments, and that it never aborts a launch.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,10 @@ from typing import Any
 import pytest
 
 from gflow_cli import browser_manager
-from gflow_cli.browser_manager import _chrome_pid_for_profile, hide_offscreen_window_on_macos
+from gflow_cli.browser_manager import (
+    _chrome_pid_for_profile,
+    hide_offscreen_window_on_macos,
+)
 
 _PROFILE = Path("/Users/someone/.gflow/profiles/my profile")
 
@@ -65,10 +69,11 @@ def test_empty_position_keeps_chromes_own_placement(
     assert popen_calls == []
 
 
+@pytest.mark.parametrize("platform", ["win32", "linux"])
 def test_other_platforms_rely_on_the_window_position(
-    monkeypatch: pytest.MonkeyPatch, popen_calls: list[list[str]]
+    monkeypatch: pytest.MonkeyPatch, popen_calls: list[list[str]], platform: str
 ) -> None:
-    monkeypatch.setattr(browser_manager.sys, "platform", "win32")
+    monkeypatch.setattr(browser_manager.sys, "platform", platform)
     _with_pid(monkeypatch, 4242)
     hide_offscreen_window_on_macos(_PROFILE, "-30000,-30000")
     assert popen_calls == []
@@ -97,10 +102,11 @@ def test_a_failing_helper_never_aborts_the_launch(monkeypatch: pytest.MonkeyPatc
 def test_pid_is_the_browser_process_of_exactly_that_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    profile = os.path.abspath(_PROFILE)
     listing = _ps_listing(
-        f" 100 /Applications/Google Chrome.app/x --type=renderer --user-data-dir={_PROFILE}",
-        f" 200 /Applications/Google Chrome.app/x --user-data-dir={_PROFILE}-other about:blank",
-        f" 300 /Applications/Google Chrome.app/x --user-data-dir={_PROFILE} about:blank",
+        f" 100 /Applications/Google Chrome.app/x --type=renderer --user-data-dir={profile}",
+        f" 200 /Applications/Google Chrome.app/x --user-data-dir={profile}-other about:blank",
+        f" 300 /Applications/Google Chrome.app/x --user-data-dir={profile} about:blank",
         " 400 /Applications/Google Chrome.app/x",
     )
     monkeypatch.setattr(browser_manager.subprocess, "run", lambda *_a, **_k: listing)
@@ -108,7 +114,9 @@ def test_pid_is_the_browser_process_of_exactly_that_profile(
 
 
 def test_pid_flag_at_end_of_command_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    listing = _ps_listing(f"300 /Applications/Google Chrome.app/x --user-data-dir={_PROFILE}")
+    listing = _ps_listing(
+        f"300 /Applications/Google Chrome.app/x --user-data-dir={os.path.abspath(_PROFILE)}"
+    )
     monkeypatch.setattr(browser_manager.subprocess, "run", lambda *_a, **_k: listing)
     assert _chrome_pid_for_profile(_PROFILE) == 300
 
@@ -201,6 +209,8 @@ def test_relative_profile_dir_matches_the_absolute_path_playwright_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    listing = _ps_listing(f"300 /Applications/Google Chrome.app/x --user-data-dir={tmp_path}/p")
+    listing = _ps_listing(
+        f"300 /Applications/Google Chrome.app/x --user-data-dir={os.path.abspath(Path('p'))}"
+    )
     monkeypatch.setattr(browser_manager.subprocess, "run", lambda *_a, **_k: listing)
     assert _chrome_pid_for_profile(Path("p")) == 300
