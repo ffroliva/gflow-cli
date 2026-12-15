@@ -689,6 +689,10 @@ def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[Genera
     Raises refusal exception (ContentPolicyError, WafRejectionError) if Flow refused the submit.
     Raises WireFormatError if no ogiZ0b frame or records were returned.
     """
+    from gflow_cli.api._flow_characters import (  # noqa: PLC0415 - cycle
+        _full_size_media_url,  # pyright: ignore[reportPrivateUsage]
+    )
+
     refusal = _submit_refusal(text, (IMAGE_SUBMIT_RPC,))
     if refusal is not None:
         raise refusal
@@ -725,7 +729,9 @@ def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[Genera
             # user would check to find out.
             model_name_type=None,
             aspect_ratio=request.aspect.value,
-            fife_url=record.image_url,
+            # #2086: details[13] is the bare /asb/ token, which redirects to a 512 px
+            # preview — the status path's rule (=s0 = original size), applied here too.
+            fife_url=_full_size_media_url(record.image_url),
             dimensions=record.dimensions,
             display_name=record.display_name,
         )
