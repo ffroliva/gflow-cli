@@ -179,7 +179,9 @@ def _read(entry: Any) -> str:
     searched, because a catalog that raises is worse than one that is lossy.
     """
     try:
-        return entry.read_bytes().decode("utf-8", errors="replace")
+        text = entry.read_bytes().decode("utf-8", errors="replace")
+        # A CRLF checkout must serve the LF bytes a release ships, within the MCP caps (#1983).
+        return text.replace("\r\n", "\n")
     except (OSError, ValueError, AttributeError):  # pragma: no cover - defensive
         return ""
 
