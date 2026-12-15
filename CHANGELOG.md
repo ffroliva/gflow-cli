@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workspace too, without clicking it.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
+- **A CRLF checkout serves the documentation with LF line endings
+  ([#1983](https://github.com/ffroliva/gflow-cli/issues/1983)).** The documentation loader passed
+  carriage returns through to `gflow docs` and the MCP documentation resources, so on Windows a
+  page near the 64 KB resource cap counted more bytes than the committed file.
 
 ## [0.118.0] — 2026-12-13
 
