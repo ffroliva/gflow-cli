@@ -789,6 +789,25 @@ async def run_images(
         )
 
 
+#: Flow's first-run consent dialog, anchored structurally (AGENTS.md forbids text labels in
+#: transport selectors). The root is the dialog component itself; the forward control is the
+#: one PRIMARY button in the actions row - never the first button, which is "Sign out" on the
+#: marketing step - and a step that has to be read to the end exposes Flow's scroll sentinel.
+CONSENT_DIALOG = "app-onboarding-dialog"
+CONSENT_FORWARD = "app-onboarding-dialog mat-dialog-actions button.flow-button-primary"
+CONSENT_SCROLL_END = "app-onboarding-dialog mat-dialog-content .scroll-end-target:visible"
+#: A control that can actually be pressed now: enabled (Angular marks disabled state with
+#: ``.mat-mdc-button-disabled``, no native ``disabled``) and on screen (a previous step's
+#: button can remain in the DOM hidden).
+CONSENT_FORWARD_READY = f"{CONSENT_FORWARD}:not(.mat-mdc-button-disabled):visible"
+#: The measured dialog has two steps; a third that does not advance ends the loop.
+CONSENT_MAX_STEPS = 3
+CONSENT_STEP_TIMEOUT_MS = 5_000
+CONSENT_BUDGET_S = 20.0
+#: How long to wait for a step's control to become pressable after scrolling (5 s at 200 ms).
+CONSENT_READY_POLLS = 25
+CONSENT_READY_POLL_MS = 200
+
 #: How long a timed-out Create click waits for a late ``jHPbke`` before calling it unsent.
 CREATE_LATE_REQUEST_GRACE_S = 1.0
 _CREATE_PROJECT_AT = "migrated.create_project"
@@ -798,6 +817,90 @@ _CREATE_RECOVERY_HINT = (
     "re-running, since a re-run can create a duplicate. If it is there, pass its id with "
     "--project <id>."
 )
+
+
+async def _is_pressed_consent_control(control: Any, pressed: list[Any]) -> bool:
+    for earlier in pressed:
+        if await earlier.evaluate("(el, other) => el === other", control):
+            return True
+    return False
+
+
+async def _next_consent_control(page: Page, pressed: list[Any]) -> Any | None:
+    """Scroll the current consent stage if needed and return its unique, unpressed control."""
+    dialog = page.locator(CONSENT_DIALOG)
+    end_target = page.locator(CONSENT_SCROLL_END)
+    ready = page.locator(CONSENT_FORWARD_READY)
+    repeated = False
+    for attempt in range(CONSENT_READY_POLLS):
+        if attempt:
+            await page.wait_for_timeout(CONSENT_READY_POLL_MS)
+        if await dialog.count() != 1:
+            return None
+        # Snapshot matching handles atomically so a dialog closing mid-step never waits 5 s
+        # in element_handle(), and a transient overlap or outgoing button keeps polling.
+        handles = await ready.element_handles()
+        if not handles and await end_target.count():
+            # Reading the notice to its end is what enables the control; there is
+            # no scrollbar, only a cue overlay, so nothing else reveals the gate.
+            try:
+                await end_target.first.scroll_into_view_if_needed(timeout=CONSENT_STEP_TIMEOUT_MS)
+            except engine_timeout_errors():
+                # The target detaches when the dialog closes mid-scroll: poll again, and
+                # the dialog count decides. A dialog that stays stuck ends with the budget.
+                continue
+            handles = await ready.element_handles()
+        if len(handles) != 1:
+            repeated = False
+            continue
+        if await _is_pressed_consent_control(handles[0], pressed):
+            repeated = True
+            continue
+        return handles[0]
+    if repeated:
+        log.info("migrated.consent_stage_repeated")
+    return None
+
+
+async def _dismiss_consent_dialog(page: Page) -> None:
+    """Acknowledge Flow's first-run consent dialog if it covers the projects page.
+
+    Measured 2026-12-12 (Helium 158): the dialog (`app-onboarding-dialog`) first shows a
+    marketing step whose forward control is enabled, then a privacy step (`flow-privacy-
+    policy-v1`) whose Continue carries `.mat-mdc-button-disabled` until the notice is
+    scrolled to its `.scroll-end-target`. Left up, its backdrop intercepts the New project
+    click and ``create_project`` reports UiSelectorDriftError with no create request sent.
+
+    Structural only: the root is the dialog component and the control is the sole primary
+    button of its actions row, so no label is matched and the marketing step's "Sign out"
+    (a transparent button) can never be the target. The scroll sentinel is scrolled, never
+    clicked; nothing else on the page is touched, and gflow never changes the two optional
+    opt-in checkboxes.
+
+    Bounded: the whole probe is capped at ``CONSENT_BUDGET_S``. It stops cleanly on
+    ambiguity (more than one pressable control), on a button that stays disabled, or on a
+    stage whose control repeats — leaving the create path to report selector drift. Engine
+    errors and timeouts propagate to ``create_project`` so they surface typed (#2099).
+    Cancellation propagates (``asyncio.timeout`` re-raises only its own expiry; a cancelled
+    caller keeps its CancelledError).
+    """
+    dialog = page.locator(CONSENT_DIALOG)
+    #: Controls already pressed, as element handles. The same node being pressable again
+    #: means the dialog did not advance (a transient disable, a re-render), and pressing it
+    #: once more would be a retry of an action whose outcome is unknown.
+    pressed: list[Any] = []
+    async with asyncio.timeout(CONSENT_BUDGET_S):
+        for _step in range(CONSENT_MAX_STEPS):
+            if await dialog.count() != 1:
+                break
+            control = await _next_consent_control(page, pressed)
+            if control is None:
+                break
+            pressed.append(control)
+            await control.click(timeout=CONSENT_STEP_TIMEOUT_MS)
+        dismissed = bool(pressed) and await dialog.count() == 0
+    if dismissed:
+        log.info("migrated.consent_dismissed")
 
 
 async def _click_create(page: Page, button: Locator) -> None:
@@ -900,8 +1003,7 @@ async def _raise_pre_create_engine_error(page: Page, exc: BaseException) -> NoRe
         await raise_if_known_landing(page, requested=MIGRATED_ROOT_URL, at=_CREATE_PROJECT_AT)
         if type(exc).__name__ == "TimeoutError":
             # The navigation and anchor waits type their own timeouts; select_projects_tab's
-            # tab.get_attribute uses Playwright's default 30 s wait and must not escape
-            # bare (#2014).
+            # tab.get_attribute and _dismiss_consent_dialog must not escape bare (#2014).
             raise TransportTimeoutError(
                 detail=(
                     f"A browser wait on flow.google.com's projects page timed out before "
@@ -950,6 +1052,9 @@ async def create_project(
             at=_CREATE_PROJECT_AT,
             timeout_s=anchor_s,
         )
+        # After Angular mounts the home page and before any tab or create click: the consent
+        # backdrop swallows both and the run would report selector drift for a known dialog.
+        await _dismiss_consent_dialog(page)
         await select_projects_tab(page, timeout_s=anchor_s)
         button = await _wait_anchor(
             page,
@@ -959,7 +1064,7 @@ async def create_project(
             at=_CREATE_PROJECT_AT,
             timeout_s=anchor_s,
         )
-    except retryable_engine_errors() as exc:
+    except (TimeoutError, *retryable_engine_errors()) as exc:
         await _raise_pre_create_engine_error(page, exc)
     before = str(page.url)
     deadline = time.monotonic() + timeout_s
