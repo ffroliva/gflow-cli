@@ -119,3 +119,19 @@ def test_a_non_utf8_declaration_is_refused_at_any_offset(tmp_path: Path, padding
 
     with pytest.raises(SvgConversionError, match="not UTF-8"):
         convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+
+def test_a_root_size_in_percent_without_a_viewbox_says_it_needs_a_viewbox(tmp_path: Path) -> None:
+    svg = tmp_path / "s.svg"
+    svg.write_text(f'<svg {_NS} width="100%" height="100%"><rect width="5" height="5"/></svg>')
+
+    with pytest.raises(SvgConversionError, match=r"percentage.*viewBox"):
+        convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+
+def test_a_root_with_no_size_at_all_is_refused(tmp_path: Path) -> None:
+    svg = tmp_path / "s.svg"
+    svg.write_text(f"<svg {_NS}><rect width='5' height='5'/></svg>")
+
+    with pytest.raises(SvgConversionError, match="neither a usable viewBox nor width/height"):
+        convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")

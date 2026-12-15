@@ -38,11 +38,15 @@ def view_box(root: ET.Element) -> tuple[float, float, float, float]:
         parts = [to_float(v) for v in NUMBER.findall(raw)]
         if len(parts) == 4 and parts[2] > 0 and parts[3] > 0:
             return parts[0], parts[1], parts[2], parts[3]
+    sizes = [root.get("width") or "", root.get("height") or ""]
     # A percentage of an unknown page is no size at all.
-    width = to_float(root.get("width"), 0.0) if "%" not in (root.get("width") or "") else 0.0
-    height = to_float(root.get("height"), 0.0) if "%" not in (root.get("height") or "") else 0.0
+    width, height = (0.0 if "%" in size else to_float(size, 0.0) for size in sizes)
     if width > 0 and height > 0:
         return 0.0, 0.0, width, height
-    raise SvgConversionError(
-        detail="SVG has neither a usable viewBox nor width/height.", route=ROUTE
+    reason = (
+        "SVG sizes itself in percentages, which need a viewBox to resolve against; add a "
+        "viewBox or an absolute width and height."
+        if any("%" in size for size in sizes)
+        else "SVG has neither a usable viewBox nor width/height."
     )
+    raise SvgConversionError(detail=reason, route=ROUTE)
