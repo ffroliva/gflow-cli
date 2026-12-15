@@ -5,17 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli import chain
 from gflow_cli.api import _engine
 from gflow_cli.api.transports import _video_common, _video_frames, _video_references
 from gflow_cli.api.transports import migrated_composer as mc
 from gflow_cli.api.transports.ui_automation_video import VideoGenerationMixin
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
+    ChainPartialError,
     FlowAppError,
     ReferenceNotFoundError,
     TransportTimeoutError,
@@ -107,6 +109,38 @@ async def test_dialog_dismissal_timeout_on_a_known_landing_names_the_landing(
 
     assert not isinstance(exc.value, TransportTimeoutError)
     assert exc.value.next_action == "reauth"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_both_engines")
+@pytest.mark.parametrize("error_cls", _TIMEOUTS)
+async def test_later_chain_link_pre_create_timeout_keeps_billed_partials(
+    monkeypatch: pytest.MonkeyPatch, error_cls: type[BaseException]
+) -> None:
+    """Link 0 is billed: link 1's pre-Create 'nothing was created or charged' hint must not leak."""
+    _dismissal_times_out(monkeypatch, error_cls("Locator.click: Timeout 3000ms"))
+
+    async def generate_video(**_: Any) -> Any:
+        await mc.create_project(_ProjectsPage(), "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+
+    with pytest.raises(ChainPartialError) as exc:
+        await chain._generate_link(  # noqa: SLF001
+            client=SimpleNamespace(generate_video=generate_video),  # type: ignore[arg-type]
+            req=MagicMock(),
+            index=1,
+            completed_paths=[Path("link0.mp4")],
+            completed_media_ids=["media-0"],
+            on_link_started=None,
+            on_link_failed=None,
+        )
+
+    assert isinstance(exc.value.cause, TransportTimeoutError)
+    assert exit_code_for(exc.value) == 21
+    assert exc.value.partial_results == [Path("link0.mp4")]
+    assert exc.value.completed_media_ids == ["media-0"]
+    assert (exc.value.charged, exc.value.next_action) == ("yes", "reconcile")
+    assert "--resume-from" in exc.value.remediation_hint
+    assert "nothing was created or charged" not in exc.value.remediation_hint
 
 
 # --- the I2V remote-frame picker ---------------------------------------------------
