@@ -192,22 +192,16 @@ def test_guard_raises_on_macos_when_chrome_strategy_downgrades(
         client._log_and_guard_launch({"channel": None})  # noqa: SLF001
 
 
-# Faking win32 on Linux breaks shutil.which; resolved_chrome_binary swallows that by contract.
-@pytest.mark.sharpit(allow_swallowed=True)
-def test_guard_warns_not_raises_off_macos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Same downgrade off macOS is non-fatal (e.g. Windows DPAPI cookie key is
-    per-user, so bundled Chromium can still decrypt) — must not raise, but MUST
-    still log the ``client.chrome_strategy_downgraded`` warning so the silent
-    downgrade is visible to operators."""
-    import structlog
-
+def test_guard_refuses_bundled_chromium_off_macos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Chrome profile cannot be opened by bundled Chromium on any platform."""
     (tmp_path / _MARKER).write_text("chrome", encoding="utf-8")
     client = FlowApiClient(profile_dir=tmp_path, visibility=BrowserVisibility.HEADLESS)
     monkeypatch.setattr(sys, "platform", "win32")
-    cap = structlog.testing.LogCapture()
-    with patch("gflow_cli.api.client.logger", structlog.wrap_logger(None, processors=[cap])):
-        client._log_and_guard_launch({"channel": None})  # noqa: SLF001  (no raise)
-    assert any(e["event"] == "client.chrome_strategy_downgraded" for e in cap.entries)
+    monkeypatch.setattr("gflow_cli.browser_manager.shutil.which", lambda _name: None)
+    with pytest.raises(ConfigurationError, match="bundled Chromium"):
+        client._log_and_guard_launch({"channel": None})  # noqa: SLF001
 
 
 def test_guard_ok_when_channel_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -542,3 +536,47 @@ def test_seed_unavailable_is_info_when_migrated_app_session_present(tmp_path: Pa
 def test_seed_unavailable_stays_warning_without_migrated_app_session(tmp_path: Path) -> None:
     client = _client_with_cookies(tmp_path, [{"name": "SAPISID", "domain": ".google.com"}])
     assert _seed_unavailable_levels(client) == ["warning"]
+
+
+def test_kwargs_name_the_configured_binary_instead_of_a_channel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``CHROME_BINARY`` selects the browser for generation too: Playwright's
+    ``channel="chrome"`` only ever resolves Google Chrome, so a Chromium, Helium, Brave or
+    Vivaldi user could not previously launch their own browser at all."""
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+
+    client = FlowApiClient(profile_dir=tmp_path, visibility=BrowserVisibility.HEADLESS)
+    kwargs = client._persistent_context_kwargs()  # noqa: SLF001
+    assert kwargs["executable_path"] == str(binary)
+    # channel and executable_path are mutually exclusive to Playwright, so the channel
+    # must be neutralized rather than left at whatever the marker says.
+    assert kwargs["channel"] is None
+    assert kwargs["args"] == [
+        "--password-store=basic",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-dev-shm-usage",
+        "--window-position=-30000,-30000",
+        *disable_features_args(),
+    ]
+
+
+def test_guard_does_not_call_a_configured_binary_a_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chrome-strategy profile plus a configured binary is the intended pairing, not the
+    silent chrome->bundled downgrade #222 made fatal on macOS. The guard reads the kwargs,
+    so it must see the executable_path and stand down."""
+    (tmp_path / _MARKER).write_text("chrome", encoding="utf-8")
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+    monkeypatch.setattr(sys, "platform", "darwin")  # where the downgrade is fatal
+
+    client = FlowApiClient(profile_dir=tmp_path, visibility=BrowserVisibility.HEADLESS)
+    kwargs = client._persistent_context_kwargs()  # noqa: SLF001
+    client._log_and_guard_launch(kwargs)  # noqa: SLF001  (must not raise)

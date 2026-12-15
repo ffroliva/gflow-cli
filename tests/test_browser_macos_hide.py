@@ -8,8 +8,10 @@ the helper, with which arguments, and that it never aborts a launch.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -193,12 +195,39 @@ async def test_ui_automation_launch_hides_with_the_configured_position(
     from gflow_cli.config import get_settings
 
     monkeypatch.setattr(browser_manager, "channel_for_profile", lambda _p: "chrome")
-    monkeypatch.setattr(browser_manager, "ensure_profile_engine_compatible", lambda *_a: None)
+    monkeypatch.setattr(
+        browser_manager, "ensure_profile_engine_compatible", lambda *_a, **_kw: None
+    )
     monkeypatch.setattr(browser_manager, "disable_translate_offer", lambda _p: None)
     pw = _FakePlaywright()
     assert await _launch_own_context(pw, tmp_path) == "context"
     assert pw.chromium.calls[0]["headless"] is False
     assert hide_calls == [(tmp_path, get_settings().browser_window_position)]
+
+
+async def test_ui_automation_keeps_the_event_loop_running_during_version_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.transports.ui_automation import _launch_own_context
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_guard(*_args: Any, **_kwargs: Any) -> None:
+        entered.set()
+        release.wait(timeout=2)
+
+    monkeypatch.setattr(browser_manager, "channel_for_profile", lambda _p: None)
+    monkeypatch.setattr(browser_manager, "ensure_profile_engine_compatible", slow_guard)
+    monkeypatch.setattr(browser_manager, "disable_translate_offer", lambda _p: None)
+    task = asyncio.create_task(_launch_own_context(_FakePlaywright(), tmp_path))
+    try:
+        await asyncio.sleep(0.01)
+        assert entered.is_set()
+        assert not task.done()
+    finally:
+        release.set()
+    assert await task == "context"
 
 
 def test_relative_profile_dir_matches_the_absolute_path_playwright_passes(

@@ -363,7 +363,7 @@ its public `/about` page (see [KNOWN_ISSUES](../KNOWN_ISSUES.md)) never finishes
 so it needs `gflow auth login`. A profile counts as renewed only when labs.google was seen to
 refresh it: if labs is unreachable or answers unreadably (a network that blocks `labs.google`,
 say), the row is `labs_unverified` and the command exits `1` even though the Flow session
-verifies. A profile another gflow process is using is skipped, not failed. A profile whose session check could not run on this machine is reported as `profile_unavailable` and fails the run (retry it). It cannot bring back a session Google has **revoked**
+verifies. A profile another gflow process is using is skipped, not failed. A profile whose browser setting is not usable (an invalid `CHROME_BINARY`, say) is reported as `configuration_error` with the reason, the other profiles still renew, and the command exits `11`. A profile whose session check could not run on this machine is reported as `profile_unavailable` and fails the run (retry it). It cannot bring back a session Google has **revoked**
 (a password change, "sign out of all devices", an identity re-check). That still needs
 `gflow auth login`. `gflow credits user|list --refresh` runs the same renewal automatically for
 a profile whose credits read fails with an expired session. Over MCP, that case is reached

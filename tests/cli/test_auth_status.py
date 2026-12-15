@@ -124,6 +124,25 @@ def test_a_held_profile_shows_the_lock_and_its_own_remediation(
     assert "connectivity" not in result.output
 
 
+def test_browser_configuration_failure_is_reported_as_exit_11(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.errors import ConfigurationError, exit_code_for
+
+    _make_profile("probed")
+    error = ConfigurationError(detail="CHROME_BINARY is invalid")
+
+    async def fail_probe(profile_dir: Path, *, source: str = "chrome") -> FlowSessionStatus:
+        raise error
+
+    monkeypatch.setattr("gflow_cli.auth.verification.verify_flow_profile", fail_probe)
+
+    result = CliRunner().invoke(main, ["auth", "status", "--profile", "probed"])
+
+    assert result.exit_code == exit_code_for(error) == 11
+    assert "CHROME_BINARY is invalid" in result.output
+
+
 @pytest.mark.skipif(
     sys.platform != "win32",
     reason=(

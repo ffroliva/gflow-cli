@@ -20,7 +20,7 @@ import asyncio
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -164,14 +164,15 @@ class EvaluateFetchTransport:
             # 'Last Version' the holder rewrites as it releases (TOCTOU).
             from gflow_cli.browser_manager import (
                 disable_features_args,
-                ensure_profile_engine_compatible,
+                launch_browser_identity_async,
             )
             from gflow_cli.config import BrowserEngine
 
-            ensure_profile_engine_compatible(profile_dir, None)
+            identity = await launch_browser_identity_async(profile_dir)
             pw = await pw_cm.__aenter__()
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
+                **cast("Any", identity),
                 headless=True,
                 args=[
                     "--disable-blink-features=AutomationControlled",
