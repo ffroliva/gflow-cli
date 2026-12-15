@@ -59,7 +59,9 @@ def _clip_radius_of(clip_el: ET.Element) -> float | None:
     return None
 
 
-def _gradient_stops(gid: str, raw: dict[str, ET.Element]) -> list[tuple[float, str, float]]:
+def _gradient_stops(
+    gid: str, raw: dict[str, ET.Element], report: SvgPptxResult
+) -> list[tuple[float, str, float]]:
     """(offset, RRGGBB, alpha) stops, following ``href`` chains to the element that has them."""
     source = raw[gid]
     seen: set[str] = {gid}
@@ -74,10 +76,15 @@ def _gradient_stops(gid: str, raw: dict[str, ET.Element]) -> list[tuple[float, s
         style = style_map(stop)
         color_raw = style.get("stop-color", stop.get("stop-color", "#000000"))
         alpha = opacity(style.get("stop-opacity", stop.get("stop-opacity")))
+        rgb = color(color_raw)
+        if rgb is None and color_raw.strip().lower() == "transparent":
+            alpha = 0.0
+        elif rgb is None:
+            report.degraded["unreadable-color"] += 1
         stops.append(
             (
                 max(0.0, min(1.0, length(stop.get("offset"), 1.0, 0.0))),
-                color(color_raw) or "000000",
+                rgb or "000000",
                 alpha * rgba_alpha(color_raw),
             )
         )
@@ -98,7 +105,7 @@ def collect_defs(root: ET.Element, report: SvgPptxResult) -> Defs:
         elif tag == "clipPath":
             defs.clip_radius[gid] = _clip_radius_of(el)
     for gid, el in raw_gradients.items():
-        stops = _gradient_stops(gid, raw_gradients)
+        stops = _gradient_stops(gid, raw_gradients, report)
         if stops:
             defs.gradients[gid] = Gradient(
                 kind="linear" if local(el.tag) == "linearGradient" else "radial",
