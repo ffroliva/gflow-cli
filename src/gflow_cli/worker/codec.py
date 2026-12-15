@@ -310,8 +310,7 @@ def build_image_request(payload: dict[str, Any]) -> GenerateImageRequest:
             display_name=ref_meta.get(r, {}).get("display_name", ""),
             local_path=ref_meta.get(r, {}).get("local_path", ""),
             local_sha256=ref_meta.get(r, {}).get("local_sha256", ""),
-            in_project=bool(ref_meta.get(r, {}).get("display_name"))
-            and recorded_in_project(
+            in_project=recorded_in_project(
                 ref_meta.get(r, {}).get("flow_project_id"),
                 project_id if isinstance(project_id, str) else None,
             ),

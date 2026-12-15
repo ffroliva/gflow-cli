@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from gflow_cli.data.models import AssetRecord
 from gflow_cli.data.queries import list_images
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
@@ -386,6 +387,9 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
             primary_media_ids=["media-route"],
             model="GEM_PIX_2",
         )
+        (recorded_project,) = store.conn.execute(
+            "SELECT flow_project_id FROM assets WHERE flow_media_id = 'media-route'"
+        ).fetchone()
 
     import gflow_cli.cli_image as cli_image
 
@@ -410,6 +414,7 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
 
     assert enriched.in_project is False
     assert not enriched.display_name
+    assert recorded_project is None
     mcp_request = build_image_request(
         {
             "prompt": "portrait",
@@ -418,7 +423,7 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
             "refs": ["media-route"],
             "project_id": "flow-project-route",
             "ref_meta": {
-                "media-route": {"flow_project_id": "flow-project-route"},
+                "media-route": {"flow_project_id": None},
             },
         }
     )
@@ -433,6 +438,95 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
             prompt="portrait", model=Model.GEM_PIX_2, aspect=Aspect.PORTRAIT, refs=(enriched,)
         )
     )
+
+
+def test_uncaptioned_generated_image_in_same_project_is_in_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from gflow_cli.cli_image import _enrich_uuid_refs
+
+    db = tmp_path / "gflow.db"
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("default", tmp_path / "profile_default")
+        repo.upsert_asset(
+            AssetRecord.minimal_image(
+                id="asset-uncaptioned",
+                profile_name="default",
+                flow_project_id="flow-project-route",
+                flow_media_id="media-uncaptioned",
+            )
+        )
+
+    import gflow_cli.cli_image as cli_image
+
+    open_db = DataStore.open
+    monkeypatch.setattr(cli_image.DataStore, "open", staticmethod(lambda _path: open_db(db)))
+    monkeypatch.setattr(
+        cli_image,
+        "get_settings",
+        lambda: SimpleNamespace(resolved_db_path=lambda: db),
+    )
+    [enriched] = _enrich_uuid_refs(
+        [cli_image.ImageRef(name="media-uncaptioned")],
+        "default",
+        project_id="flow-project-route",
+    )
+
+    assert not enriched.display_name
+    assert enriched.in_project is True
+    from gflow_cli.worker.codec import build_image_request
+
+    worker_request = build_image_request(
+        {
+            "prompt": "portrait",
+            "model": "nano-pro",
+            "aspect": "9:16",
+            "refs": ["media-uncaptioned"],
+            "project_id": "flow-project-route",
+            "ref_meta": {
+                "media-uncaptioned": {"flow_project_id": "flow-project-route"},
+            },
+        }
+    )
+    assert worker_request.refs[0].in_project is True
+
+
+def test_pathless_character_slot_does_not_clear_existing_asset_project(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("default", tmp_path / "profile_default")
+        repo.upsert_asset(
+            AssetRecord.minimal_image(
+                id="asset-existing",
+                profile_name="default",
+                flow_project_id="known-project",
+                flow_media_id="media-existing",
+            )
+        )
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        row_id = recorder.record_character_started(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            project_id="new-character-project",
+            entity_id="entity-existing-asset",
+            name="Nora",
+            source="prompts",
+            model="NARWHAL",
+        )
+        recorder.record_character_completed(
+            row_id=row_id,
+            workflow_ids=["wf-existing"],
+            primary_media_ids=["media-existing"],
+            model="NARWHAL",
+        )
+        (project_id,) = store.conn.execute(
+            "SELECT flow_project_id FROM assets WHERE flow_media_id = 'media-existing'"
+        ).fetchone()
+
+    assert project_id == "known-project"
 
 
 def test_record_character_completed_repair_is_idempotent_with_assets(tmp_path: Path) -> None:

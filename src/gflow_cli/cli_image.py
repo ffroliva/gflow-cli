@@ -363,8 +363,7 @@ def _enrich_uuid_refs(
             display_name=display_name,
             local_path=local_path,
             local_sha256=local_sha256,
-            in_project=ref.in_project
-            or (bool(display_name) and recorded_in_project(asset.flow_project_id, project_id)),
+            in_project=ref.in_project or recorded_in_project(asset.flow_project_id, project_id),
         )
 
     try:

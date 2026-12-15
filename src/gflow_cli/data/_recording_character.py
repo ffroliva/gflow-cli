@@ -342,7 +342,7 @@ class CharacterRecordingMixin(RecorderCore):
         repo: DataRepository,
         row_id: str,
         profile_name: str,
-        project_id: str,
+        project_id: str | None,
         media_id: str,
         workflow_id: str | None,
         path_str: str | None,
@@ -358,11 +358,14 @@ class CharacterRecordingMixin(RecorderCore):
             repo.get_asset_by_flow_media_id(profile_name, media_id) if media_id else None
         )
         asset_id = existing_asset.id if existing_asset is not None else _new_id()
+        asset_project_id = project_id if path_str is not None else None
+        if asset_project_id is None and existing_asset is not None:
+            asset_project_id = existing_asset.flow_project_id
         repo.upsert_asset(
             AssetRecord(
                 id=asset_id,
                 profile_name=profile_name,
-                flow_project_id=project_id,
+                flow_project_id=asset_project_id,
                 flow_media_id=media_id,
                 flow_workflow_id=workflow_id,
                 flow_media_generation_id=None,
