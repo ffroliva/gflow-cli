@@ -440,6 +440,7 @@ class QueueRepository:
         guard = f" AND status IN ({','.join('?' * len(only_from))})" if only_from else ""
         try:
             with self._store.transaction(immediate=True):
+                # A completed retry clears the previous attempt's error details.
                 self._store.conn.execute(
                     """
                     UPDATE generation_queue
