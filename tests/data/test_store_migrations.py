@@ -12,6 +12,7 @@ from gflow_cli.data.store import (
     _normalize_sql_for_checksum,
 )
 from gflow_cli.errors import DataMigrationError
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 def test_normalize_sql_for_checksum_trims_line_endings() -> None:
@@ -152,7 +153,7 @@ def test_0010_keeps_every_queue_column_and_allows_the_abort_states(
         )
         repo = QueueRepository(old)
         repo.enqueue_task("r", "default", "t2v", {"k": 1})
-        repo.claim_task("r", "worker-1")
+        claim_and_release_task(repo, "r", "worker-1")
         repo.update_checkpoint(
             "r", claimant="worker-1", phase="remote_started", may_have_spent=True
         )

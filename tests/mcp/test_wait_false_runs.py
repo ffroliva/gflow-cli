@@ -27,6 +27,7 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.mcp import image_tools, tasks_extension, tools
 from gflow_cli.mcp.tasks_extension import TasksExtension
 from gflow_cli.worker.queue import QueueRepository, make_checkpoint_document
+from tests.worker.queue_helpers import claim_and_release_task
 
 from .test_tools_wired import _FakeFlowApiClient  # pyright: ignore[reportPrivateUsage]
 
@@ -264,8 +265,8 @@ async def test_cancel_of_a_row_nobody_runs_here_uses_the_shared_abort(db: DataSt
             task_type="t2i",
             payload={"prompt": "p", "aspect": "1:1", "count": 1},
         )
-    repo.claim_task("w", "other-server")  # claimed, not submitted yet
-    repo.claim_task("r", "other-server")
+    claim_and_release_task(repo, "w", "other-server")  # claimed, not submitted yet
+    claim_and_release_task(repo, "r", "other-server")
     repo.update_checkpoint(
         "r", claimant="other-server", phase="submit_attempted", may_have_spent=True
     )
