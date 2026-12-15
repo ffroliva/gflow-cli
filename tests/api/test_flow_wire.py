@@ -385,19 +385,34 @@ async def test_one_connect_error_then_success_reads_the_balance(profile: Path, f
 async def test_the_whole_read_is_bounded_by_a_total_deadline(
     profile: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def hang(_r: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(30)
-        return httpx.Response(200, text=_SHELL)
+    now = [1000.0]
+    stages: list[str] = []
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    def read_cookies(_p: Path) -> list[tuple[str, str]]:
+        stages.append("cookies")
+        now[0] += 2.0
+        return list(_FAKE_COOKIES)
+
+    async def slow_http(request: httpx.Request) -> httpx.Response:
+        stages.append(request.method)
+        now[0] += 2.0
+        # Yield a few loop ticks so the scheduled timeout fires and cancels this stall
+        # (Python 3.11's wait_for runs the awaitable in its own task and needs more ticks).
+        for _ in range(5):
+            await asyncio.sleep(0)
+        return httpx.Response(200, text=_SHELL if request.method == "GET" else _REPLY)
 
     real = httpx.AsyncClient
+    monkeypatch.setattr(flow_wire, "read_cookies_for", read_cookies)
     monkeypatch.setattr(
-        httpx, "AsyncClient", functools.partial(real, transport=httpx.MockTransport(hang))
+        httpx, "AsyncClient", functools.partial(real, transport=httpx.MockTransport(slow_http))
     )
-    monkeypatch.setattr(flow_wire, "_TOTAL_S", 0.05)
 
     with pytest.raises(WireReadUnavailable) as exc:
         await flow_wire.read_credits(profile)
     assert _reason(exc) is WireFallbackReason.NETWORK
+    assert stages == ["cookies", "GET", "POST"]
 
 
 def test_the_client_timeouts_are_connect_3s_total_5s() -> None:
