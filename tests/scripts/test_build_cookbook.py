@@ -81,6 +81,7 @@ def test_crlf_files_parse_like_lf_files(tmp_path: Path) -> None:
             "ingredient_width",
         ),
         (FRONT.replace("tags: video, image", "tags: image to video"), "a tag is one word"),
+        (FRONT.replace("tags: video, image", "tags: video, all"), "reset chip"),
     ],
 )
 def test_a_malformed_recipe_is_refused_with_its_file_name(
@@ -90,6 +91,11 @@ def test_a_malformed_recipe_is_refused_with_its_file_name(
     path.write_text(front, encoding="utf-8")
     with pytest.raises(bc.RecipeError, match=f"bad.md: .*{message}|bad.md: {message}"):
         bc.parse_recipe(path)
+
+
+def test_a_file_name_that_is_not_a_url_safe_slug_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(bc.RecipeError, match="file name must be"):
+        bc.parse_recipe(_write(tmp_path, "Say Hi"))
 
 
 def test_inline_markup_is_escaped_before_code_and_links_are_made() -> None:

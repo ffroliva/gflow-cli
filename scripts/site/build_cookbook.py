@@ -89,6 +89,12 @@ def parse_recipe(path: Path) -> Recipe:
         raise RecipeError(f"{path.name}: ingredient_width must be a whole number")
     if any(re.search(r"\s", tag.strip()) for tag in meta["tags"].split(",")):
         raise RecipeError(f"{path.name}: a tag is one word; use a hyphen, not a space")
+    if "all" in {tag.strip() for tag in meta["tags"].split(",")}:
+        raise RecipeError(f"{path.name}: 'all' is the catalog's reset chip, not a tag")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", path.stem):
+        raise RecipeError(
+            f"{path.name}: the file name must be lowercase letters, digits and hyphens"
+        )
     return Recipe(path.stem, meta, tuple(facts), parts[1])
 
 

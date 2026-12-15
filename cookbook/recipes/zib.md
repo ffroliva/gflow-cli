@@ -24,7 +24,7 @@ facts:
   - Model: Omni 1.2 Flash, reference to video
   - Length: 6 clips, 6 to 11 seconds each, 360p, 16:9
   - Cost: about 47 Flow credits for all six, as quoted on 14 December 2026
-  - Tool: `uv tool install gflow-cli`
+  - Tool: `uv tool install "gflow-cli[chain]"`
 ---
 
 ## 1. Once per account
