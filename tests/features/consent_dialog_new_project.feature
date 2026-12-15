@@ -17,6 +17,13 @@ Feature: Flow's first-run consent dialog is cleared before a project is created
     And the notice was handled before that request, without touching Sign out or the opt-ins
 
   @e2e @e2e_auth
+  Scenario: a project is created on the redesigned home when the consent notice covers the projects tab
+    Given the redesigned home hydrates with the consent notice over the projects tab
+    When gflow creates a project
+    Then the project is created and exactly one create request was sent
+    And the notice was handled before selecting the projects tab and creating, without touching Sign out or the opt-ins
+
+  @e2e @e2e_auth
   Scenario: a notice that never enables leaves the failure to the existing diagnostics
     Given the projects page serves a notice that never enables over the New project button
     When gflow creates a project

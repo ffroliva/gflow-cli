@@ -1028,9 +1028,6 @@ async def create_project(
     Leaves ``page`` on the new project, which is where every caller goes next."""
     try:
         await _open_projects_page(page)
-        # Before any create or tab click: the consent backdrop swallows it and the run
-        # would report selector drift for a dialog we know how to clear.
-        await _dismiss_consent_dialog(page)
         await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         anchor_s = min(timeout_s, ANCHOR_TIMEOUT_S)
         # The home opens on the tab Flow last showed; the grid renders for one of them only.
@@ -1042,6 +1039,9 @@ async def create_project(
             at=_CREATE_PROJECT_AT,
             timeout_s=anchor_s,
         )
+        # After Angular mounts the home page and before any tab or create click: the consent
+        # backdrop swallows both and the run would report selector drift for a known dialog.
+        await _dismiss_consent_dialog(page)
         await select_projects_tab(page, timeout_s=anchor_s)
         button = await _wait_anchor(
             page,

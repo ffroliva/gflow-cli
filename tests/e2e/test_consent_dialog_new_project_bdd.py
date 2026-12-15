@@ -147,8 +147,62 @@ _PAGE = """<!doctype html><html><body>
 </body></html>"""
 
 
+_REDESIGNED_HOME = """<!doctype html><html><body>
+<aisandbox-root id="root"></aisandbox-root>
+<template id="hydrated">
+  <flow-home-page>
+    <div role="tablist">
+      <button id="quick-tab" role="tab" aria-selected="true">Quick flows</button>
+      <button id="projects-tab" role="tab" aria-selected="false">
+        <mat-icon>grid_view</mat-icon>Projects
+      </button>
+    </div>
+    <div id="grid-slot"></div>
+  </flow-home-page>
+  {notice}
+</template>
+<script>
+  window.__events = [];
+  // Reproduce Angular hydration after domcontentloaded: home and consent mount together.
+  setTimeout(() => {{
+    const root = document.querySelector('#root');
+    const tpl = document.querySelector('#hydrated');
+    root.appendChild(tpl.content.cloneNode(true));
+    for (const old of root.querySelectorAll('script')) {{
+      const s = document.createElement('script');
+      s.textContent = old.textContent;
+      old.replaceWith(s);
+    }}
+    document.querySelector('#projects-tab').addEventListener('click', () => {{
+      window.__events.push('tab:projects');
+      document.querySelector('#projects-tab').setAttribute('aria-selected', 'true');
+      const slot = document.querySelector('#grid-slot');
+      slot.innerHTML =
+        '<flow-projects-grid>' +
+        '<button id="new"><mat-icon>add</mat-icon>New project</button>' +
+        '</flow-projects-grid>';
+      document.querySelector('#new').addEventListener('click', async () => {{
+        window.__events.push('create');
+        const reply = await fetch('{batch}', {{method: 'POST', body: 'x'}});
+        await reply.text();
+        history.pushState({{}}, '', '/project/{pid}');
+      }});
+    }});
+  }}, 80);
+</script>
+</body></html>"""
+
+
 def _page_html(*, enables_on_scroll: bool) -> str:
     return _PAGE.format(
+        notice=_NOTICE.format(enables_on_scroll="true" if enables_on_scroll else "false"),
+        batch=BATCH_URL,
+        pid=PID,
+    )
+
+
+def _redesigned_home_html(*, enables_on_scroll: bool = True) -> str:
+    return _REDESIGNED_HOME.format(
         notice=_NOTICE.format(enables_on_scroll="true" if enables_on_scroll else "false"),
         batch=BATCH_URL,
         pid=PID,
@@ -207,6 +261,11 @@ def _two_step(world: dict[str, Any]) -> None:
     world["html"] = _page_html(enables_on_scroll=True)
 
 
+@given("the redesigned home hydrates with the consent notice over the projects tab")
+def _redesigned_two_step(world: dict[str, Any]) -> None:
+    world["html"] = _redesigned_home_html(enables_on_scroll=True)
+
+
 @given("the projects page serves a notice that never enables over the New project button")
 def _never_enables(world: dict[str, Any]) -> None:
     world["html"] = _page_html(enables_on_scroll=False)
@@ -227,6 +286,19 @@ def _created(world: dict[str, Any]) -> None:
 @then("the notice was handled before that request, without touching Sign out or the opt-ins")
 def _order(world: dict[str, Any]) -> None:
     assert world["events"] == ["notice:next", "notice:continue", "create"], world["events"]
+    assert world["signedOut"] is False
+    assert world["optInChanges"] == 0
+    assert world["notice"] == 0
+
+
+@then(
+    "the notice was handled before selecting the projects tab and creating, "
+    "without touching Sign out or the opt-ins"
+)
+def _order_redesigned(world: dict[str, Any]) -> None:
+    assert world["events"] == ["notice:next", "notice:continue", "tab:projects", "create"], world[
+        "events"
+    ]
     assert world["signedOut"] is False
     assert world["optInChanges"] == 0
     assert world["notice"] == 0

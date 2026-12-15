@@ -544,6 +544,30 @@ async def test_create_selects_the_projects_tab_when_flow_opens_on_the_other_tab(
     assert page.clicks == [HOME_TAB, mc.NEW_PROJECT_BUTTON]  # the tab first, then Create
 
 
+async def test_create_dismisses_hydrated_consent_before_selecting_projects_tab(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On flow.google.com's Angular SPA, the home page and consent dialog hydrate after
+    domcontentloaded: consent must be cleared after PROJECTS_HOME_READY and before clicking
+    the projects tab, whose click would otherwise hit the consent backdrop."""
+    page = _page_on_quick_flows()
+    original_wait = mc._wait_anchor  # noqa: SLF001
+
+    async def _hydrate_on_home_ready(p: Any, selector: str, **kw: Any) -> Any:
+        if selector == mc.PROJECTS_HOME_READY:
+            p.consent_steps = ["marketing", "privacy"]
+        return await original_wait(p, selector, **kw)
+
+    monkeypatch.setattr(mc, "_wait_anchor", _hydrate_on_home_ready)
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == ["marketing", "privacy"]
+    assert page.consent_steps == []
+    assert page.clicks == [HOME_TAB, mc.NEW_PROJECT_BUTTON]
+
+
 async def test_create_leaves_the_tab_alone_when_the_grid_is_already_showing() -> None:
     page = _page_on_quick_flows(projects_tab_selected=True)
     await mc.create_project(page, "my film")  # type: ignore[arg-type]
