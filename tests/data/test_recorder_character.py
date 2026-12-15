@@ -357,6 +357,84 @@ def test_record_character_with_model_and_no_local_files_counts_usage_and_lists_i
     ]
 
 
+def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from gflow_cli.api.generation_route import Route, choose_image_route
+    from gflow_cli.api.image import Aspect, GenerateImageRequest, ImageRef, Model
+    from gflow_cli.api.transports.direct_http._route import direct_only
+    from gflow_cli.cli_image import _enrich_uuid_refs
+    from gflow_cli.worker.codec import build_image_request
+
+    db = tmp_path / "gflow.db"
+    with DataStore.open(db) as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        row_id = recorder.record_character_started(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            project_id="flow-project-route",
+            entity_id="entity-route",
+            name="Nora",
+            source="prompts",
+            model="GEM_PIX_2",
+        )
+        recorder.record_character_completed(
+            row_id=row_id,
+            workflow_ids=["wf-route"],
+            primary_media_ids=["media-route"],
+            model="GEM_PIX_2",
+        )
+
+    import gflow_cli.cli_image as cli_image
+
+    open_db = DataStore.open
+    monkeypatch.setattr(cli_image.DataStore, "open", staticmethod(lambda _path: open_db(db)))
+    monkeypatch.setattr(
+        cli_image,
+        "get_settings",
+        lambda: SimpleNamespace(resolved_db_path=lambda: db),
+    )
+    bare = ImageRef(name="media-route")
+    [enriched] = _enrich_uuid_refs([bare], "default", project_id="flow-project-route")
+
+    def route(ref: ImageRef) -> Route:
+        request = GenerateImageRequest(
+            prompt="portrait",
+            model=Model.GEM_PIX_2,
+            aspect=Aspect.PORTRAIT,
+            refs=(ref,),
+        )
+        return choose_image_route(request, flow_host="flow.google.com", proxy_configured=False)
+
+    assert enriched.in_project is False
+    assert not enriched.display_name
+    mcp_request = build_image_request(
+        {
+            "prompt": "portrait",
+            "model": "nano-pro",
+            "aspect": "9:16",
+            "refs": ["media-route"],
+            "project_id": "flow-project-route",
+            "ref_meta": {
+                "media-route": {"flow_project_id": "flow-project-route"},
+            },
+        }
+    )
+    assert route(enriched) is route(bare) is Route.DIRECT
+    assert mcp_request.refs[0].in_project is False
+    assert (
+        choose_image_route(mcp_request, flow_host="flow.google.com", proxy_configured=False)
+        is Route.DIRECT
+    )
+    assert direct_only(
+        GenerateImageRequest(
+            prompt="portrait", model=Model.GEM_PIX_2, aspect=Aspect.PORTRAIT, refs=(enriched,)
+        )
+    )
+
+
 def test_record_character_completed_repair_is_idempotent_with_assets(tmp_path: Path) -> None:
     db = tmp_path / "gflow.db"
     with DataStore.open(db) as store:
