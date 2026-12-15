@@ -897,8 +897,9 @@ async def _raise_pre_create_engine_error(page: Page, exc: BaseException) -> NoRe
             ) from exc
         await raise_if_known_landing(page, requested=MIGRATED_ROOT_URL, at=_CREATE_PROJECT_AT)
         if type(exc).__name__ == "TimeoutError":
-            # The navigation and the anchor wait type their own timeouts. Anything else
-            # before Create, such as the dialog dismissal, must not escape bare (#2014).
+            # The navigation and anchor waits type their own timeouts; select_projects_tab's
+            # tab.get_attribute uses Playwright's default 30 s wait and must not escape
+            # bare (#2014).
             raise TransportTimeoutError(
                 detail=(
                     f"A browser wait on flow.google.com's projects page timed out before "

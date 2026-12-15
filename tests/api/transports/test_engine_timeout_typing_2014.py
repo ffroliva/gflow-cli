@@ -1,4 +1,4 @@
-"""The two paths #1928 left: the dialog dismissal before Create and the frame picker (#2014)."""
+"""The two paths #1928 left: pre-Create tab read and the remote-frame picker (#2014)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli import chain
@@ -19,6 +20,7 @@ from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     ChainPartialError,
     FlowAppError,
+    NetworkError,
     ReferenceNotFoundError,
     TransportTimeoutError,
     is_retryable,
@@ -50,11 +52,18 @@ def _both_engines(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _ProjectsPage:
-    """A projects page whose navigation succeeds and lands on *url*."""
+    """A projects home whose ``select_projects_tab`` ``get_attribute`` fails before Create."""
 
-    def __init__(self, url: str = mc.MIGRATED_ROOT_URL) -> None:
+    def __init__(
+        self,
+        tab_error: BaseException,
+        *,
+        url: str = mc.MIGRATED_ROOT_URL,
+    ) -> None:
         self.url = "about:blank"
         self._lands_on = url
+        self._tab_error = tab_error
+        self.create_waited = False
 
     async def goto(self, _target: str, **_kw: Any) -> None:
         self.url = self._lands_on
@@ -62,66 +71,81 @@ class _ProjectsPage:
     async def content(self) -> str:
         return "<html></html>"
 
-    def locator(self, _selector: str) -> Any:
+    async def add_locator_handler(self, *_args: Any, **_kw: Any) -> None:
+        return None
+
+    def locator(self, selector: str) -> Any:
+        if selector == mc.PROJECTS_TAB:
+            return SimpleNamespace(
+                first=SimpleNamespace(get_attribute=AsyncMock(side_effect=self._tab_error))
+            )
+        if selector == mc.NEW_PROJECT_BUTTON:
+
+            async def _wait_create(**_kw: Any) -> None:
+                self.create_waited = True
+
+            return SimpleNamespace(
+                count=AsyncMock(return_value=0),
+                first=SimpleNamespace(wait_for=_wait_create),
+            )
         return SimpleNamespace(
-            first=SimpleNamespace(wait_for=AsyncMock(), count=AsyncMock(return_value=0))
+            count=AsyncMock(return_value=0),
+            first=SimpleNamespace(
+                wait_for=AsyncMock(),
+                is_visible=AsyncMock(return_value=False),
+            ),
         )
-
-
-def _dismissal_times_out(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> AsyncMock:
-    monkeypatch.setattr(
-        mc.MigratedComposer, "_dismiss_dialog", staticmethod(AsyncMock(side_effect=error))
-    )
-    anchor = AsyncMock()
-    monkeypatch.setattr(mc, "_wait_anchor", anchor)
-    return anchor
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_both_engines")
 @pytest.mark.parametrize("error_cls", _TIMEOUTS)
-async def test_dialog_dismissal_timeout_before_create_is_typed_retryable_exit_9(
-    monkeypatch: pytest.MonkeyPatch, error_cls: type[BaseException]
+async def test_projects_tab_timeout_before_create_is_typed_retryable_exit_9(
+    error_cls: type[BaseException],
 ) -> None:
-    anchor = _dismissal_times_out(monkeypatch, error_cls("Locator.click: Timeout 3000ms"))
+    page = _ProjectsPage(error_cls("Locator.get_attribute: Timeout 30000ms exceeded."))
 
     with pytest.raises(TransportTimeoutError, match="before Create was clicked") as exc:
-        await mc.create_project(_ProjectsPage(), "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+        await mc.create_project(page, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
 
     assert exit_code_for(exc.value) == 9
     assert exc.value.charged == "no"
     assert exc.value.next_action == "retry"
     assert is_retryable(exc.value)
     assert isinstance(exc.value.__cause__, error_cls)
-    anchor.assert_not_awaited()  # Create was never reached
+    assert not page.create_waited  # Create was never reached
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_both_engines")
-async def test_dialog_dismissal_timeout_on_a_known_landing_names_the_landing(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("error_cls", _TIMEOUTS)
+async def test_projects_tab_timeout_on_a_known_landing_names_the_landing(
+    error_cls: type[BaseException],
 ) -> None:
-    _dismissal_times_out(monkeypatch, _PatchrightTimeout("Timeout 3000ms"))
-    page = _ProjectsPage(url="https://flow.google.com/about")
+    page = _ProjectsPage(
+        error_cls("Locator.get_attribute: Timeout 30000ms exceeded."),
+        url="https://flow.google.com/about",
+    )
 
     with pytest.raises(FlowAppError) as exc:
         await mc.create_project(page, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
 
     assert not isinstance(exc.value, TransportTimeoutError)
     assert exc.value.next_action == "reauth"
+    assert not page.create_waited
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_both_engines")
 @pytest.mark.parametrize("error_cls", _TIMEOUTS)
 async def test_later_chain_link_pre_create_timeout_keeps_billed_partials(
-    monkeypatch: pytest.MonkeyPatch, error_cls: type[BaseException]
+    error_cls: type[BaseException],
 ) -> None:
     """Link 0 is billed: link 1's pre-Create 'nothing was created or charged' hint must not leak."""
-    _dismissal_times_out(monkeypatch, error_cls("Locator.click: Timeout 3000ms"))
+    page = _ProjectsPage(error_cls("Locator.get_attribute: Timeout 30000ms exceeded."))
 
     async def generate_video(**_: Any) -> Any:
-        await mc.create_project(_ProjectsPage(), "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+        await mc.create_project(page, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
 
     with pytest.raises(ChainPartialError) as exc:
         await chain._generate_link(  # noqa: SLF001
@@ -141,6 +165,47 @@ async def test_later_chain_link_pre_create_timeout_keeps_billed_partials(
     assert (exc.value.charged, exc.value.next_action) == ("yes", "reconcile")
     assert "--resume-from" in exc.value.remediation_hint
     assert "nothing was created or charged" not in exc.value.remediation_hint
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_both_engines")
+@pytest.mark.parametrize(
+    ("error_cls", "url", "expected_cause"),
+    [
+        (PlaywrightError, mc.MIGRATED_ROOT_URL, NetworkError),
+        (_PatchrightError, mc.MIGRATED_ROOT_URL, NetworkError),
+        (PlaywrightTimeoutError, "https://flow.google.com/about", FlowAppError),
+        (_PatchrightTimeout, "https://flow.google.com/about", FlowAppError),
+    ],
+)
+async def test_later_chain_link_pre_create_network_or_landing_error_keeps_billed_partials(
+    error_cls: type[BaseException],
+    url: str,
+    expected_cause: type[Exception],
+) -> None:
+    """Pre-Create NetworkError and landing errors on link 1+ also wrap in ChainPartialError."""
+    page = _ProjectsPage(error_cls("Locator.get_attribute failed"), url=url)
+
+    async def generate_video(**_: Any) -> Any:
+        await mc.create_project(page, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+
+    with pytest.raises(ChainPartialError) as exc:
+        await chain._generate_link(  # noqa: SLF001
+            client=SimpleNamespace(generate_video=generate_video),  # type: ignore[arg-type]
+            req=MagicMock(),
+            index=1,
+            completed_paths=[Path("link0.mp4")],
+            completed_media_ids=["media-0"],
+            on_link_started=None,
+            on_link_failed=None,
+        )
+
+    assert isinstance(exc.value.cause, expected_cause)
+    assert exit_code_for(exc.value) == 21
+    assert exc.value.partial_results == [Path("link0.mp4")]
+    assert exc.value.completed_media_ids == ["media-0"]
+    assert (exc.value.charged, exc.value.next_action) == ("yes", "reconcile")
+    assert "--resume-from" in exc.value.remediation_hint
 
 
 # --- the I2V remote-frame picker ---------------------------------------------------
