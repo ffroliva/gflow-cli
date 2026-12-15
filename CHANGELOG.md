@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
+  the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
 
 - **Two more browser-engine timeouts are typed
   ([#2014](https://github.com/ffroliva/gflow-cli/issues/2014)).** In `create_project`, a
