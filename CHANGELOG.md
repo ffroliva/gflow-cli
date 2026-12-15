@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The browser transport clears Flow's first-run notice before its New project sweep
+  ([#2110](https://github.com/ffroliva/gflow-cli/issues/2110)).** The browser transport's
+  gallery path now uses the same structural, bounded dismissal as migrated project creation
+  before clicking New project. The absent-dialog path keeps its single-count probe, and the
+  Sign out control and optional opt-ins remain untouched.
 - **New projects on flow.google.com are no longer stopped by Flow's first-run notice
   ([#2030](https://github.com/ffroliva/gflow-cli/issues/2030)).** The notice's backdrop
   intercepted both the redesigned home's projects tab and the New project click, so

@@ -488,6 +488,50 @@ class TestEnterEditor:
         assert "/project/" in page.url
 
     @pytest.mark.asyncio
+    async def test_gallery_clears_consent_once_before_the_new_project_sweep(self) -> None:
+        t = UiAutomationTransport()
+        page = _make_editor_page()
+        events: list[str] = []
+        original_locator = page.locator
+
+        def _locator(selector: str) -> MagicMock:
+            if selector in NEW_PROJECT_SELECTORS:
+                events.append("sweep")
+            return original_locator(selector)
+
+        page.locator = MagicMock(side_effect=_locator)
+        page.wait_for_timeout = AsyncMock()
+        t._dismiss_blocking_overlays = AsyncMock()  # type: ignore[attr-defined]
+        t._bypass_onboarding = AsyncMock()  # type: ignore[attr-defined]
+        t._require_unblocked = AsyncMock()  # type: ignore[attr-defined]
+
+        async def _dismiss(_page: object) -> None:
+            events.append("consent")
+
+        with patch(
+            "gflow_cli.api.transports.migrated_composer._dismiss_consent_dialog",
+            new=AsyncMock(side_effect=_dismiss),
+        ) as dismiss:
+            await t._enter_editor(page)  # type: ignore[attr-defined]
+
+        dismiss.assert_awaited_once_with(page)
+        assert events.index("consent") < events.index("sweep")
+
+    @pytest.mark.asyncio
+    async def test_existing_project_path_does_not_probe_new_project_consent(self) -> None:
+        t = UiAutomationTransport()
+        t._dismiss_blocking_overlays = AsyncMock()  # type: ignore[attr-defined]
+        t._require_unblocked = AsyncMock()  # type: ignore[attr-defined]
+        page = _make_editor_page()
+        page.goto = AsyncMock()
+        with patch(
+            "gflow_cli.api.transports.migrated_composer._dismiss_consent_dialog",
+            new=AsyncMock(),
+        ) as dismiss:
+            await t._enter_editor(page, project_id="existing")  # type: ignore[attr-defined]
+        dismiss.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_falls_back_through_selectors_on_visibility_miss(self) -> None:
         """When the first locator's wait_for raises, the loop should try
         the next selector. Use a page where wait_for fails N-1 times then

@@ -28,7 +28,8 @@ import pytest
 from playwright.async_api import Route, async_playwright
 from pytest_bdd import given, scenarios, then, when
 
-from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports import _ui_navigation, migrated_composer
+from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 
 scenarios("../features/consent_dialog_new_project.feature")
 
@@ -258,6 +259,38 @@ async def _create(html: str) -> dict[str, Any]:
             await browser.close()
 
 
+async def _enter_browser_transport(html: str) -> dict[str, Any]:
+    """Exercise the browser transport's gallery New-project sweep locally."""
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True)
+        try:
+            page = await (await browser.new_context()).new_page()
+
+            async def _handler(route: Route) -> None:
+                if "batchexecute" in route.request.url:
+                    await route.fulfill(status=200, content_type="text/plain", body=REPLY)
+                else:
+                    await route.fulfill(status=200, content_type="text/html", body=html)
+
+            await page.route("https://flow.google.com/**", _handler)
+            await page.goto(GALLERY, wait_until="domcontentloaded")
+            error: BaseException | None = None
+            try:
+                await UiAutomationTransport()._enter_editor(page)  # noqa: SLF001
+            except BaseException as exc:  # noqa: BLE001 - the failure IS the assertion
+                error = exc
+            return {
+                "error": error,
+                **await page.evaluate(
+                    "() => ({events: window.__events || [], signedOut: !!window.__signedOut,"
+                    " optInChanges: window.__optInChanges || 0,"
+                    " notice: document.querySelectorAll('app-onboarding-dialog').length})"
+                ),
+            }
+        finally:
+            await browser.close()
+
+
 @given("a real browser whose Flow requests are served locally, spending nothing")
 def _harness(world: dict[str, Any]) -> None:
     world["html"] = None
@@ -288,6 +321,12 @@ def _run(world: dict[str, Any]) -> None:
     world.update(asyncio.run(_create(world["html"])))
 
 
+@when("the browser transport enters a new project")
+def _run_browser_transport(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_ui_navigation, "_NEW_PROJECT_PROBE_TIMEOUT_MS", 100)
+    world.update(asyncio.run(_enter_browser_transport(world["html"])))
+
+
 @then("the project is created and exactly one create request was sent")
 def _created(world: dict[str, Any]) -> None:
     assert world["error"] is None, world["error"]
@@ -298,9 +337,17 @@ def _created(world: dict[str, Any]) -> None:
 @then("the notice was handled before that request, without touching Sign out or the opt-ins")
 def _order(world: dict[str, Any]) -> None:
     assert world["events"] == ["notice:next", "notice:continue", "create"], world["events"]
+
+
+@then(
+    "the notice was handled before the New project click, without touching Sign out or the opt-ins"
+)
+def _browser_order(world: dict[str, Any]) -> None:
+    assert world["error"] is None, world["error"]
+    assert world["events"] == ["notice:next", "notice:continue", "create"], world["events"]
+    assert world["notice"] == 0
     assert world["signedOut"] is False
     assert world["optInChanges"] == 0
-    assert world["notice"] == 0
 
 
 @then(

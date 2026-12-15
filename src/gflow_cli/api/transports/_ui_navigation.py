@@ -398,6 +398,14 @@ class PageNavigationMixin(UiSessionMixin):
         # would otherwise dispatch straight into the overlay.
         await self._dismiss_blocking_overlays(page, out_dir)
         await self._bypass_onboarding(page)
+        # The migrated create path clears Flow's first-run notice before its click.
+        # Keep this after onboarding (which can mount consent/CMP overlays), and before
+        # the gallery block check and New-project sweep. Its absent-dialog probe is one count.
+        from gflow_cli.api.transports.migrated_composer import (
+            _dismiss_consent_dialog,  # pyright: ignore[reportPrivateUsage]
+        )
+
+        await _dismiss_consent_dialog(page)
         # AFTER onboarding, not before: consent/CMP dialogs block the body too, and
         # `_bypass_onboarding` is what clears those. Gating first would abort a fresh
         # profile with "dismiss the announcement" when the real blocker is a cookie
