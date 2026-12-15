@@ -164,3 +164,25 @@ def test_shape_ids_in_a_deck_are_unique(tmp_path: Path) -> None:
     ids = [part.split('"')[1] for part in xml.split("<p:cNvPr id=")[1:]]
 
     assert len(ids) == len(set(ids)) == 62  # the tree itself, 30 groups, 31 rectangles
+
+
+def test_writing_many_groups_does_not_scan_the_slide_once_per_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx.oxml.xmlchemy import BaseOxmlElement
+
+    scans = 0
+    real = BaseOxmlElement.xpath
+
+    def counting(self: BaseOxmlElement, xpath_str: str) -> object:
+        nonlocal scans
+        scans += xpath_str == "//@id"  # python-pptx's whole-slide scan for a free shape id
+        return real(self, xpath_str)
+
+    monkeypatch.setattr(BaseOxmlElement, "xpath", counting)
+    groups = "".join(f'<g id="g{i}"><rect width="5" height="5"/></g>' for i in range(200))
+    svg = _svg(tmp_path / "s.svg", groups)
+
+    convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert scans < 5  # one scan to start turbo mode, not one per group

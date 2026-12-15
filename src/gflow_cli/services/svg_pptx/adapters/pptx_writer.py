@@ -85,10 +85,7 @@ class PptxDeckWriter:
         for node in nodes:
             if isinstance(node, Group):
                 members = self._nodes(shapes, node.children)
-                group = shapes.add_group_shape(members)
-                # The group took the id after the cached maximum; step past it, a re-read of
-                # every id per group would make many groups quadratic again.
-                shapes._cached_max_shape_id += 1  # pyright: ignore[reportPrivateUsage]
+                group = self._group(shapes, members)
                 if node.name:
                     group.name = node.name
                 created.append(group)
@@ -99,6 +96,23 @@ class PptxDeckWriter:
             else:
                 created.append(self._text_box(shapes, node))
         return created
+
+    @staticmethod
+    def _group(shapes: Any, members: list[Any]) -> Any:
+        """``add_group_shape`` with the turbo id: its own id lookup scans the whole slide."""
+        from pptx.oxml.shapes.groupshape import CT_GroupShape
+
+        shape_id = shapes._next_shape_id  # pyright: ignore[reportPrivateUsage]
+        group = CT_GroupShape.new_grpSp(shape_id, f"Group {shape_id - 1}")
+        shapes._element.insert_element_before(group, "p:extLst")  # pyright: ignore[reportPrivateUsage]
+        for member in members:
+            group.insert_element_before(  # pyright: ignore[reportUnknownMemberType]
+                member._element,  # pyright: ignore[reportPrivateUsage]
+                "p:extLst",
+            )
+        if members:
+            group.recalculate_extents()
+        return shapes._shape_factory(group)  # pyright: ignore[reportPrivateUsage]
 
     @staticmethod
     def _place(shape: Any, box: Box, name: str | None) -> None:
