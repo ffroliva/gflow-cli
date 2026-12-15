@@ -27,6 +27,7 @@ from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task
 from tests.mcp.openai_fakes import PNG
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 class _FakeProvider:
@@ -54,13 +55,18 @@ def _queue_task(db_path: Path, *, count: int = 1):
     with DataStore.open(db_path) as store:
         repo = QueueRepository(store)
         DataRepository(store).upsert_profile(GEMINI_PROFILE, db_path.parent / "profile_gemini.api")
-        repo.enqueue_task(
+        return repo.enqueue_task(
             task_id="api-image",
             profile_name=GEMINI_PROFILE,
             task_type="t2i",
             payload={"provider": "gemini", "prompt": "a red boat", "count": count},
         )
-        return repo.claim_task("api-image", claimant="test-worker")
+
+
+async def _run_claimed(worker: FlowWorker, task: QueueTask) -> None:
+    with worker.repo.hold_task(task.task_id, task.claimant or "test-worker") as claimed:
+        assert claimed is not None
+        await worker.run_task(claimed)
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -96,7 +102,7 @@ async def test_worker_api_path_checkpoints_before_each_call_and_records_api_tran
         with patch(
             "gflow_cli.worker.daemon.FlowApiClient", side_effect=AssertionError("Flow client built")
         ):
-            await worker.run_task(task)
+            await _run_claimed(worker, task)
         row = worker.repo.get_task(task.task_id)
         assert row is not None and row.status == "completed"
         assert row.flow_media_id is not None
@@ -133,7 +139,7 @@ async def test_mcp_completed_gemini_task_keeps_saved_path_when_catalog_write_fai
     )
     worker = FlowWorker(GEMINI_PROFILE, str(settings.resolved_db_path()))
     try:
-        await worker.run_task(task)
+        await _run_claimed(worker, task)
         completed = worker.repo.get_task(task.task_id)
         assert completed is not None and completed.status == "completed"
         reply = task_payload(GEMINI_PROFILE, task.task_id, settings.resolved_db_path())
@@ -145,22 +151,6 @@ async def test_mcp_completed_gemini_task_keeps_saved_path_when_catalog_write_fai
         assert reply["files"] == [saved_path]
     finally:
         worker.close()
-
-
-@pytest.mark.asyncio
-async def test_task_lock_creation_oserror_is_recorded_uncharged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class BrokenLease:
-        def try_acquire(self) -> bool:
-            raise OSError("lock directory unavailable")
-
-    from gflow_cli.worker import api_image_task
-
-    monkeypatch.setattr(api_image_task, "task_lease", lambda *_args: BrokenLease())
-    _provider, row = await _run_with(tmp_path, monkeypatch, [])
-    assert row is not None and row.status == "failed"
-    assert row.error is not None and row.error["charged"] == "no"
 
 
 @pytest.mark.asyncio
@@ -184,7 +174,7 @@ async def test_cancel_during_api_call_is_indeterminate(
     )
     worker = FlowWorker(GEMINI_PROFILE, str(settings.resolved_db_path()))
     try:
-        run = asyncio.create_task(worker.run_task(task))
+        run = asyncio.create_task(_run_claimed(worker, task))
         await entered.wait()
         run.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -197,7 +187,7 @@ async def test_cancel_during_api_call_is_indeterminate(
         assert "Google AI Studio" in guidance and "usage" in guidance
         assert "Flow project" not in guidance
         # The row is settled, as on a `gflow serve` shutdown: no lock file is left behind.
-        from gflow_cli.worker.api_image_task import task_lease
+        from gflow_cli.worker.task_lease import task_lease
 
         assert not task_lease(worker.db_path, task.task_id).lock_path.exists()
     finally:
@@ -205,11 +195,11 @@ async def test_cancel_during_api_call_is_indeterminate(
 
 
 @pytest.mark.asyncio
-async def test_cancel_whose_row_could_not_be_settled_keeps_its_lock_file(
+async def test_cancel_whose_row_could_not_be_settled_releases_its_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A row still processing keeps its lock file, so recovery cannot race a reused path."""
-    from gflow_cli.worker.api_image_task import task_lease
+    """A cancelled process releases its lease even when its row remains processing."""
+    from gflow_cli.worker.task_lease import task_lease
 
     settings = _settings(tmp_path)
     task = _queue_task(settings.resolved_db_path())
@@ -229,14 +219,14 @@ async def test_cancel_whose_row_could_not_be_settled_keeps_its_lock_file(
     worker = FlowWorker(GEMINI_PROFILE, str(settings.resolved_db_path()))
     monkeypatch.setattr(worker, "settle_cancelled", lambda *_a, **_k: None)
     try:
-        run = asyncio.create_task(worker.run_task(task))
+        run = asyncio.create_task(_run_claimed(worker, task))
         await entered.wait()
         run.cancel()
         with pytest.raises(asyncio.CancelledError):
             await run
         row = worker.repo.get_task(task.task_id)
         assert row is not None and row.status == "processing"
-        assert task_lease(worker.db_path, task.task_id).lock_path.exists()
+        assert not task_lease(worker.db_path, task.task_id).lock_path.exists()
     finally:
         worker.close()
 
@@ -265,7 +255,7 @@ async def test_partial_api_failure_keeps_first_id_and_failure_outcome(
     monkeypatch.setattr("gflow_cli.worker.api_image_task.gemini_image_provider", lambda _: provider)
     worker = FlowWorker(GEMINI_PROFILE, str(settings.resolved_db_path()))
     try:
-        await worker.run_task(task)
+        await _run_claimed(worker, task)
         row = worker.repo.get_task(task.task_id)
         assert row is not None and row.status == "failed"
         assert row.flow_media_id is not None
@@ -308,10 +298,12 @@ async def _run_with(
     monkeypatch.setattr("gflow_cli.worker.api_image_task.gemini_image_provider", lambda _: provider)
     worker = FlowWorker(GEMINI_PROFILE, str(settings.resolved_db_path()))
     try:
-        if before_run is not None:
-            before_run(worker, provider)
-        with contextlib.suppress(Exception):  # the row is what is under test
-            await worker.run_task(task)
+        with worker.repo.hold_task(task.task_id, "test-worker") as claimed:
+            if claimed is not None:
+                if before_run is not None:
+                    before_run(worker, provider)
+                with contextlib.suppress(Exception):  # the row is what is under test
+                    await worker.run_task(claimed)
         return provider, worker.repo.get_task(task.task_id)
     finally:
         worker.close()
@@ -483,7 +475,7 @@ def _strand_gemini_row(settings: Settings, task_id: str) -> None:
             task_type="t2i",
             payload={"provider": "gemini", "prompt": "a red boat"},
         )
-        claimed = repo.claim_task(task_id, claimant="dead-worker")
+        claimed = claim_and_release_task(repo, task_id, claimant="dead-worker")
         assert claimed is not None
         repo.write_checkpoint(
             claimed.task_id,
@@ -539,7 +531,7 @@ async def test_startup_recovery_leaves_a_gemini_row_whose_job_holds_its_lease(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Another process is still running the job: its row is not settled under it."""
-    from gflow_cli.worker.api_image_task import task_lease
+    from gflow_cli.worker.task_lease import task_lease
 
     settings = _settings(tmp_path)
     _strand_gemini_row(settings, "running-api")
@@ -553,7 +545,7 @@ async def test_startup_recovery_settles_a_gemini_row_whose_lease_was_freed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A crash frees the lease and leaves its lock file behind: the row is settled."""
-    from gflow_cli.worker.api_image_task import task_lease
+    from gflow_cli.worker.task_lease import task_lease
 
     settings = _settings(tmp_path)
     _strand_gemini_row(settings, "crashed-api")
@@ -567,7 +559,7 @@ async def test_startup_recovery_settles_a_gemini_row_whose_lease_was_freed(
 async def test_worker_holds_the_task_lease_while_the_api_job_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.worker.api_image_task import task_lease
+    from gflow_cli.worker.task_lease import task_lease
 
     held: list[bool] = []
 
@@ -598,7 +590,7 @@ async def test_worker_holds_the_task_lease_while_the_api_job_runs(
 _HOLDER = (
     "import sys\n"
     "from pathlib import Path\n"
-    "from gflow_cli.worker.api_image_task import task_lease\n"
+    "from gflow_cli.worker.task_lease import task_lease\n"
     "task_lease(Path(sys.argv[1]), sys.argv[2]).acquire()\n"
     "print('held', flush=True)\n"
     "sys.stdin.read()\n"
@@ -627,7 +619,7 @@ def _held_by_another_process(tmp_path: Path, db_path: Path, task_id: str):
 def test_task_lease_follows_the_database_not_the_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.worker.api_image_task import task_lease
+    from gflow_cli.worker.task_lease import task_lease
 
     db_path = tmp_path / "shared" / "gflow.db"
     paths = []
@@ -640,11 +632,28 @@ def test_task_lease_follows_the_database_not_the_home(
     assert paths[0].parent.parent == db_path.parent
 
 
+def test_task_lease_is_allowed_under_gemini_profile_named_database_parent(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "profile_gemini.api" / "gflow.db"
+    with DataStore.open(db_path) as store:
+        store.conn.execute(
+            "INSERT INTO profiles(name, profile_dir, first_seen_at) VALUES (?, ?, ?)",
+            ("default", str(tmp_path / "profile_default"), "2026-12-15T00:00:00Z"),
+        )
+        repo = QueueRepository(store)
+        repo.enqueue_task("api-image", "default", "t2i", {"prompt": "x"})
+
+        with repo.hold_task("api-image", "worker") as task:
+            assert task is not None
+            assert task.status == "processing"
+
+
 @pytest.mark.asyncio
 async def test_startup_recovery_leaves_a_row_held_by_another_process_until_it_exits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.worker.api_image_task import task_lease
+    from gflow_cli.worker.task_lease import task_lease
 
     settings = _settings(tmp_path)
     db_path = settings.resolved_db_path()
@@ -669,7 +678,7 @@ async def test_startup_recovery_leaves_a_row_held_by_another_process_until_it_ex
 async def test_api_job_does_not_wait_for_a_lease_held_elsewhere(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A held lease fails the job at once, nothing sent, even with a lease wait set."""
+    """A held lease leaves the pending task alone without waiting or submitting."""
     sleeps: list[float] = []
 
     def blocking_sleep(seconds: float) -> None:
@@ -688,8 +697,7 @@ async def test_api_job_does_not_wait_for_a_lease_held_elsewhere(
         )
     assert sleeps == []
     assert provider.calls == 0
-    assert row is not None and row.status == "failed"
-    assert row.error is not None and row.error["charged"] == "no"
+    assert row is not None and row.status == "pending"
 
 
 def test_startup_recovery_skips_a_row_whose_lease_cannot_be_taken(tmp_path: Path) -> None:
@@ -725,7 +733,7 @@ def test_startup_recovery_skips_a_row_whose_lease_cannot_be_taken(tmp_path: Path
 async def test_finished_api_job_removes_its_lock_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.worker.api_image_task import task_lease
+    from gflow_cli.worker.task_lease import task_lease
 
     lock_path = task_lease(_settings(tmp_path).resolved_db_path(), "api-image").lock_path
     _provider, row = await _run_with(
@@ -736,28 +744,20 @@ async def test_finished_api_job_removes_its_lock_file(
 
 
 @pytest.mark.asyncio
-async def test_row_settled_by_recovery_after_its_claim_is_never_sent(
+async def test_recovery_skips_a_task_leased_before_its_claim(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Recovery can settle a claimed row before its job takes the lease: the gate refuses it."""
-    from functools import partial
-
-    from gflow_cli.worker.api_image_task import task_lease
+    """The lease is held before processing is visible, so recovery cannot settle a live job."""
     from gflow_cli.worker.queue import recover_processing
 
     def recover(worker: FlowWorker, _provider: _FakeProvider) -> None:
-        lease = partial(task_lease, worker.db_path)
-        assert recover_processing(worker.repo, GEMINI_PROFILE, lease=lease)["failed"] == 1
+        assert recover_processing(worker.repo, GEMINI_PROFILE)["failed"] == 0
 
     provider, row = await _run_with(
         tmp_path, monkeypatch, [ImageResult(PNG, "image/png", "i-1", {})], before_run=recover
     )
-    assert provider.calls == 0
-    assert row is not None and row.status == "failed"
-    assert row.error is not None and row.error["charged"] == "no"
-    # The recovery's own record stays, and says why the job stopped and what to do next.
-    assert (row.error["reason"], row.error["next_action"]) == ("daemon restart", "retry")
-    assert "before any submit" in row.error["detail"]
+    assert provider.calls == 1
+    assert row is not None and row.status == "completed"
 
 
 def test_one_unrecorded_image_is_listed_beside_the_catalogued_ones() -> None:

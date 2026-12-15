@@ -20,6 +20,7 @@ from gflow_cli.mcp import video_edit_tools as edit_tools
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask
+from tests.worker.queue_helpers import claim_and_release_task
 
 _PID = "11111111-1111-1111-1111-111111111111"
 _MID = "22222222-2222-2222-2222-222222222222"
@@ -234,7 +235,7 @@ async def test_worker_processes_edit_task_end_to_end(
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-1", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-1", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _FakeClient):
                 await worker.process_task(task)
@@ -299,7 +300,7 @@ async def test_worker_refuses_an_unsupported_file_before_creating_a_project(
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-bad", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-bad", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -421,7 +422,7 @@ async def test_worker_refuses_references_on_an_existing_clip_before_a_project(
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-refs", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-refs", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -486,7 +487,7 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-tool", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-tool", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -555,7 +556,7 @@ async def test_a_queued_edit_that_fails_before_submit_still_reports_the_tool_fal
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-warn", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-warn", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -695,7 +696,7 @@ async def test_a_single_clip_edit_creates_nothing_through_a_link_leaving_the_out
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-link", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-link", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _FakeClient):
                 await worker.process_task(task)
@@ -806,7 +807,7 @@ async def test_worker_completes_partial_multi_variant_edit_and_relocates_numbere
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-multi", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-multi", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -934,7 +935,7 @@ async def test_worker_full_multi_variant_edit_returns_all_files_without_partial_
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-full-2", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-full-2", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -1099,7 +1100,7 @@ async def test_worker_recording_error_and_download_error_mark_partial_and_preser
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-partial-record", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-partial-record", "worker:test")
             assert task is not None
             with (
                 patch("gflow_cli.worker.daemon.FlowApiClient", _Client),
@@ -1323,7 +1324,7 @@ async def test_worker_relocation_failure_exposes_fallback_files_and_non_terminal
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-fallback-files", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-fallback-files", "worker:test")
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
@@ -1446,7 +1447,7 @@ async def test_worker_atomic_checkpoint_commit_failure_does_not_complete_with_st
             )
         worker = FlowWorker("p1", str(db_path))
         try:
-            task = worker.repo.claim_task("edit-atomic-fail", "worker:test")
+            task = claim_and_release_task(worker.repo, "edit-atomic-fail", "worker:test")
             assert task is not None
             orig_update = worker.repo.update_task_status
 

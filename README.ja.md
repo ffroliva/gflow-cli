@@ -221,7 +221,7 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 > **ローカルのチェックアウトからインストールする場合** `uv tool install <path>` は **`uv.lock` を無視し**、`pyproject.toml` のバージョン範囲から依存関係を解決するため、本プロジェクトで一度もテストしていない Playwright のビルドが入る可能性があります。Playwright はブラウザードライバーを同梱しているため、テストしていないマイナーバージョンでは、生成がエラーを出さずに止まったままになることがあります。ロックされたバージョンを明示的に指定してください。
 >
 > ```bash
-> uv tool install --force --with playwright==1.65.3 .
+> uv tool install --force --with playwright==1.66.0 .
 > ```
 >
 > PyPI からのインストール（`uv tool install gflow-cli`）は影響を受けません。公開されているバージョン範囲には上限があります。実際にインストールされているバージョンは `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"` で確認できます。

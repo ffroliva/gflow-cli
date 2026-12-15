@@ -221,6 +221,7 @@ def _lock_nonblocking(fd: int) -> None:
 
 
 def _unlock(fd: int) -> None:
+    """Release the kernel advisory lock on byte 0."""
     if sys.platform == "win32":
         os.lseek(fd, 0, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
@@ -248,7 +249,7 @@ class ProfileLease:
         settings = get_settings()
         self._canonical = _canonicalize(profile_dir)
         # Every Flow profile open takes a lease first, so this covers all of them.
-        if is_reserved_profile_dir(self._canonical):
+        if lock_dir is None and is_reserved_profile_dir(self._canonical):
             raise ConfigurationError(
                 detail=f"{GEMINI_PROFILE!r} is reserved for Gemini API history. "
                 "Choose another profile name."
@@ -436,7 +437,16 @@ class ProfileLease:
             os.lseek(fd, 0, os.SEEK_SET)
             if os.fstat(fd).st_size == 0:
                 # Windows msvcrt.locking requires the locked region to exist.
-                os.write(fd, b"\0")
+                try:
+                    os.write(fd, b"\0")
+                except PermissionError as exc:
+                    if sys.platform != "win32":
+                        raise
+                    _raise_locked(
+                        "held by another process during lock initialization",
+                        self._canonical,
+                        cause=exc,
+                    )
                 os.lseek(fd, 0, os.SEEK_SET)
             try:
                 _lock_nonblocking(fd)

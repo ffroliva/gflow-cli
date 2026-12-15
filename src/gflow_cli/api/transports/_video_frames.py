@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import structlog
 
@@ -19,7 +19,7 @@ from gflow_cli.api.transports._video_common import (
     screenshot_clause,
 )
 from gflow_cli.api.transports._video_references import ReferenceAttachMixin
-from gflow_cli.errors import TransportTimeoutError
+from gflow_cli.errors import ReferenceNotFoundError, TransportTimeoutError
 from gflow_cli.file_integrity import matches_recorded_file
 
 if TYPE_CHECKING:
@@ -122,21 +122,57 @@ class FrameAttachMixin(ReferenceAttachMixin):
         out_dir: Path | None,
         timeout_s: float = 120.0,
     ) -> None:
-        """Attach a remote image (by display name) into an I2V frame slot."""
+        """Attach a remote image (by display name) into an I2V frame slot.
+
+        A name the picker does not list is :class:`ReferenceNotFoundError`, and any other
+        engine timeout in the picker is a retryable :class:`TransportTimeoutError`, as on
+        the R2V reference path (#2014)."""
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415
+
+        async def _not_found(exc: BaseException) -> NoReturn:
+            offered = await VideoGenerationMixin._picker_option_names(page)
+            shot = await _capture_debug_screenshot(
+                page, out_dir, f"debug_remote_frame_not_found_{label.lower()}.png"
+            )
+            raise ReferenceNotFoundError(
+                f"no media named {name!r} in this project's picker for the {label} frame. "
+                f"Flow indexes a short auto-caption, not the generation prompt, so passing a "
+                f"prompt as a frame name will not match. "
+                + (
+                    f"The picker offered: {offered}."
+                    if offered
+                    else "The picker listed no selectable media."
+                )
+                + " Pass the asset's media UUID instead, or a local image file."
+                + screenshot_clause(shot)
+            ) from exc
+
         slot = await VideoGenerationMixin._resolve_frame_slot(
             page, slot_index, label, out_dir=out_dir, wait_ms=12000
         )
-        await slot.click()
-        await page.wait_for_timeout(1000)  # media dialog opens
+        try:
+            await slot.click()
+            await page.wait_for_timeout(1000)  # media dialog opens
 
-        await VideoGenerationMixin._pick_option_and_include(
-            page,
-            name,
-            surface="remote_frame_include",
-            detail=f"{label} remote frame",
-            out_dir=out_dir,
-            dialog_timeout_s=timeout_s,
-        )
+            await VideoGenerationMixin._pick_option_and_include(
+                page,
+                name,
+                surface="remote_frame_include",
+                detail=f"{label} remote frame",
+                out_dir=out_dir,
+                dialog_timeout_s=timeout_s,
+                on_lookup_timeout=_not_found,
+            )
+        except engine_timeout_errors() as exc:
+            raise TransportTimeoutError(
+                detail=f"Timed out attaching the {label} frame {name!r} in Flow's picker.",
+                route="ui_automation.remote_frame_attach",
+                remediation_hint=(
+                    "Re-run the command, or pass the asset's media UUID or a local image file."
+                ),
+                charged="no",
+                retryable=True,
+            ) from exc
         log.info("ui_automation_video.remote_frame_attached", slot=label, display_name=name)
 
     @staticmethod

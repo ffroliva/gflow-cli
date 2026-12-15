@@ -175,9 +175,9 @@ async def _capture_debug_screenshot(
     # opts out of this too (#1062).
     if out_dir is None or not get_settings().incident_capture:
         return None
-    out_dir.mkdir(parents=True, exist_ok=True)
     shot_path = out_dir / filename
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
         await page.screenshot(path=str(shot_path), full_page=False)
         log.warning(
             "ui_automation.debug_screenshot_may_contain_pii",
