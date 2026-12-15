@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tab. gflow now selects the projects tab when the button is not showing, and recognises the
   button inside `flow-projects-grid`. `gflow auth status` accepts the tab as the signed-in
   workspace too, without clicking it.
+
+
+- **The headed generation window no longer comes to the front on macOS.** macOS moved the
+  off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
+  the display, and Chrome took focus at launch and on every new page. When the position lies
+  on no display, gflow now hides that Chrome process for as long as it runs, best effort; the page keeps
+  rendering, so the browser Flow sees is unchanged. A position on a display (for example
+  `0,0`) still shows the window.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
 - `character create --face-prompt` / `--body-prompt` on `flow.google.com` no longer reports

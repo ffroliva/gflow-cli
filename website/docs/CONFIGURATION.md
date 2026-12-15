@@ -512,6 +512,9 @@ window, so this setting does not apply to it.
 | `0,0`, `1920,0`, … | the window opens there: watch a run, or park it on a second monitor |
 | empty (`GFLOW_CLI_BROWSER_WINDOW_POSITION=`) | Chrome's own placement, the behaviour before this setting existed |
 
+**On macOS the window is hidden instead**, since macOS moves an off-screen window back onto
+the display: see [BROWSER_MODES](BROWSER_MODES.md#platforms).
+
 **Login is not affected.** `gflow auth login` always opens at `0,0`, whatever this is set
 to and whatever position the profile saved from an earlier off-screen run.
 
@@ -535,7 +538,7 @@ generation window is a race. (Flow's one-time *rights to use this image* confirm
 has its own remedy: see [KNOWN_ISSUES](KNOWN_ISSUES.md).)
 
 **What it does not do:** it does not stop Chrome **taking keyboard focus** when it
-launches: the `--no-focus-on-init` switch we tried made no measurable difference. If you are typing when a run starts, the
+launches (on macOS gflow hides it right after): the `--no-focus-on-init` switch we tried made no measurable difference. If you are typing when a run starts, the
 first keystrokes can land in the (invisible) browser. Login (`gflow auth login`) is
 unaffected and always opens where you can see it.
 
