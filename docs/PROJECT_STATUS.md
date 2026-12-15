@@ -6,6 +6,20 @@
 
 ## Current release
 
+**v0.118.1 — beta.** Creating a project works again on flow.google.com's redesigned home, which had stopped `gflow project create` and every generation without `--project` on accounts whose home opens on its quick-flows tab.
+
+**Added.**
+- **The website has a cookbook catalog**, with one page per recipe (#2089).
+
+**Fixed.**
+- **`gflow project create`, and every generation without `--project`, work on flow.google.com's redesigned home (#2092).** The home opens on the tab Flow last showed and renders the project grid, with the New project button, for the projects tab only; gflow selects the projects tab when the button is not showing. `gflow auth status` accepts the tab as the signed-in workspace too, and still clicks nothing.
+- **Documentation flowcharts have larger text (#2083).**
+- **A CRLF checkout serves the documentation with LF line endings (#1983, #2017)**, so `gflow docs` and the MCP documentation resources count the bytes the committed file has.
+
+Full ledger: [LIVE_VERIFICATION_v0.118.1](LIVE_VERIFICATION_v0.118.1.md).
+
+<details><summary>v0.118.0 — Gemini API images, multi-clip video edit, per-pool image usage</summary>
+
 **v0.118.0 — beta.** Images can also be generated through Google's Gemini API with the user's own key, `video edit` produces several clips, the catalog counts images per Flow daily-limit pool, and refusals name what happened.
 
 **Added.**
@@ -26,6 +40,8 @@
 - **Untyped errors raised before a submit report `charged: "no"` (#1968).**
 
 Full ledger: [LIVE_VERIFICATION_v0.118.0](LIVE_VERIFICATION_v0.118.0.md).
+
+</details>
 
 <details><summary>v0.117.0 — newer image wire, image layers and SVG, timeout recovery</summary>
 

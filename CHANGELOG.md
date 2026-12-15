@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.118.1] — 2026-12-15
+
 ### Added
 - **Cookbook catalog and recipe pages.** `cookbook.html` is now a catalog of recipes with a filter by
   tag, and each recipe has its own page under `cookbook/`. A recipe is one markdown file in
@@ -9170,7 +9172,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...HEAD
+[0.118.1]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...v0.118.1
 [0.118.0]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...v0.116.0
