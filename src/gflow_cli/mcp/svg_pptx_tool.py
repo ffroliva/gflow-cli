@@ -12,8 +12,9 @@ from gflow_cli.services.svg_pptx.wiring import build_converter
 
 
 def _is_network_path(value: str) -> bool:
-    """Two leading separators: a UNC or device path, which opening can send to an SMB server."""
-    return len(value) > 1 and value[0] in "/\\" and value[1] in "/\\"
+    """A UNC, device or NT-namespace (``\\??\\``) path, which opening can send to an SMB server."""
+    head = value[:4].replace("/", "\\")
+    return head.startswith(("\\\\", "\\??\\"))
 
 
 def _guarded(fn: Any) -> Any:

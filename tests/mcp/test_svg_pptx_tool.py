@@ -91,6 +91,11 @@ async def test_tool_refuses_more_svgs_than_the_cap_before_touching_the_filesyste
         "//fileserver/share/a.svg",
         "\\\\?\\UNC\\fileserver\\share\\a.svg",
         "/\\fileserver/share/a.svg",
+        "\\??\\UNC\\fileserver\\share\\a.svg",
+        "/??/UNC/fileserver/share/a.svg",
+        "\\\\.\\C:\\x.svg",
+        "//?/UNC/fileserver/share/a.svg",
+        "//./C:/x.svg",
     ],
 )
 async def test_tool_refuses_network_paths_before_any_filesystem_call(

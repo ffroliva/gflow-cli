@@ -742,7 +742,15 @@ def test_transparent_text_fill_is_an_explicit_no_fill(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "href",
-    ["//host/share/a.png", "\\\\host\\share\\a.png", "/abs/a.png", "\\rooted\\a.png", "C:a.png"],
+    [
+        "//host/share/a.png",
+        "\\\\host\\share\\a.png",
+        "/abs/a.png",
+        "\\rooted\\a.png",
+        "C:a.png",
+        "\\??\\UNC\\host\\share\\a.png",
+        "/??/UNC/host/share/a.png",
+    ],
 )
 def test_unc_and_rooted_image_paths_are_refused_before_any_filesystem_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, href: str
