@@ -4,6 +4,8 @@ from __future__ import annotations
 
 ROUTE = "image.pptx"
 MAX_SVG_BYTES = 32 * 1024 * 1024
+# One picture file loaded from beside an SVG; larger files are skipped, not read.
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_USE_DEPTH = 8
 # Elements one slide may draw through <use>: each expansion is paid for out of this budget,
 # so nested references cannot grow a small file into an exponential amount of work.

@@ -285,3 +285,30 @@ def test_a_marker_is_resolved_once_however_many_lines_reference_it(
 
     assert result.shapes == 20
     assert len(calls) == 1 + 5  # the marker, then each child once, not once per line
+
+
+def test_a_sibling_image_over_the_size_cap_is_skipped_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buffer = BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buffer, "PNG")
+    (tmp_path / "big.png").write_bytes(buffer.getvalue())
+    monkeypatch.setattr(limits, "MAX_IMAGE_BYTES", len(buffer.getvalue()) - 1, raising=False)
+    svg = _svg(tmp_path / "s.svg", '<image href="big.png" width="40" height="20"/>')
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.pictures == 0
+    assert result.skipped_images == ["big.png"]
+
+
+def test_a_sibling_image_at_the_size_cap_is_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buffer = BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buffer, "PNG")
+    (tmp_path / "ok.png").write_bytes(buffer.getvalue())
+    monkeypatch.setattr(limits, "MAX_IMAGE_BYTES", len(buffer.getvalue()), raising=False)
+    svg = _svg(tmp_path / "s.svg", '<image href="ok.png" width="40" height="20"/>')
+
+    assert convert_svgs_to_pptx([svg], tmp_path / "deck.pptx").pictures == 1

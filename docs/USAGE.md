@@ -465,7 +465,8 @@ What becomes what:
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
-  `C:x.png`) and paths outside the folder are skipped and listed under `skipped_images`.
+  `C:x.png`), paths outside the folder and files over 32 MiB are skipped and listed under
+  `skipped_images`.
 - Every `<g>` with an `id` becomes a PowerPoint group with that name; `<use>` references are
   expanded in place, and `<style>` rules for an element type (such as `text { font-family: … }`)
   or a single class apply.

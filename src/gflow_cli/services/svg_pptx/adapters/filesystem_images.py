@@ -7,6 +7,8 @@ import binascii
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from gflow_cli.services.svg_pptx import limits
+
 
 class FilesystemImageSource:
     """Reads an ``<image>`` href from a ``data:`` URI or from beside the SVG, nowhere else."""
@@ -31,6 +33,8 @@ class FilesystemImageSource:
         if not candidate.is_relative_to(svg_dir) or not candidate.is_file():
             return None
         try:
+            if candidate.stat().st_size > limits.MAX_IMAGE_BYTES:
+                return None  # never read a huge sibling file whole
             return candidate.read_bytes()
         except OSError:
             return None
