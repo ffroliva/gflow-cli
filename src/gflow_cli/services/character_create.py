@@ -147,7 +147,11 @@ def _prior_image_paths(
     """The local path each recorded slot saved, so a retry registers its file too (#2111)."""
     saved = cast("dict[str, str]", (prior or {}).get("slot_paths") or {})
     refs = [saved.get(slot) for slot, _ in zip(_SLOTS, prior_wf_ids, strict=False)]
-    return [None if ref is None or is_cloud_path(ref) else ref for ref in refs]
+    # A cloud ref or a file that is gone has no local copy to register (the resume warns).
+    return [
+        ref if ref is not None and not is_cloud_path(ref) and not _local_copy_missing(ref) else None
+        for ref in refs
+    ]
 
 
 def _prior_download_state(

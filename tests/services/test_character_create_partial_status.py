@@ -198,6 +198,7 @@ def test_prior_failed_slot_saved_on_zero_workflow_resume_keeps_prior_failure(
 def test_resumed_row_restores_the_saved_paths_of_its_slots(tmp_path: Path) -> None:
     """A retry keeps the path each recorded slot saved, so completion registers its file (#2111)."""
     face = tmp_path / "face.png"
+    face.write_bytes(b"face")
     prior = {"workflow_ids": ["wf-face", "wf-body"], "slot_paths": {"face": str(face)}}
 
     paths = cc._prior_image_paths(prior, prior_wf_ids=["wf-face", "wf-body"])  # pyright: ignore[reportPrivateUsage]
@@ -211,5 +212,11 @@ def test_a_row_with_nothing_saved_restores_no_paths() -> None:
 
 def test_a_cloud_ref_is_not_restored_as_a_local_path() -> None:
     prior = {"workflow_ids": ["wf-face"], "slot_paths": {"face": "gs://bucket/face.png"}}
+
+    assert cc._prior_image_paths(prior, prior_wf_ids=["wf-face"]) == [None]  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_saved_path_whose_file_is_gone_is_not_restored(tmp_path: Path) -> None:
+    prior = {"workflow_ids": ["wf-face"], "slot_paths": {"face": str(tmp_path / "gone.png")}}
 
     assert cc._prior_image_paths(prior, prior_wf_ids=["wf-face"]) == [None]  # pyright: ignore[reportPrivateUsage]
