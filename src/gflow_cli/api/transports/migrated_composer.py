@@ -820,6 +820,34 @@ _CREATE_RECOVERY_HINT = (
 )
 
 
+async def _next_consent_control(page: Page, pressed: list[Any]) -> Any | None:
+    """Scroll the current consent stage if needed and return its unique, unpressed control."""
+    end_target = page.locator(CONSENT_SCROLL_END)
+    if await end_target.count():
+        # Reading the notice to its end is what enables the control; there is
+        # no scrollbar, only a cue overlay, so nothing else reveals the gate.
+        await end_target.first.scroll_into_view_if_needed(timeout=CONSENT_STEP_TIMEOUT_MS)
+    ready = page.locator(CONSENT_FORWARD_READY)
+    # A scroll enables the control asynchronously, so give it a bounded wait
+    # rather than one snapshot; still inside the overall budget.
+    count = 0
+    for _attempt in range(CONSENT_READY_POLLS):
+        count = await ready.count()
+        if count:
+            break
+        await page.wait_for_timeout(CONSENT_READY_POLL_MS)
+    if count != 1:
+        return None  # nothing pressable yet, or ambiguous: press neither
+    # Pin the node: a locator re-resolves on click, so a dialog that swaps its
+    # control mid-wait would receive the click meant for the old one.
+    control = await ready.element_handle(timeout=CONSENT_STEP_TIMEOUT_MS)
+    for earlier in pressed:
+        if await earlier.evaluate("(el, other) => el === other", control):
+            log.info("migrated.consent_stage_repeated")
+            return None
+    return control
+
+
 async def _dismiss_consent_dialog(page: Page) -> None:
     """Acknowledge Flow's first-run consent dialog if it covers the projects page.
 
@@ -853,34 +881,8 @@ async def _dismiss_consent_dialog(page: Page) -> None:
                 if dialog_count != 1:
                     dismissed = bool(pressed) and dialog_count == 0
                     break
-                end_target = page.locator(CONSENT_SCROLL_END)
-                if await end_target.count():
-                    # Reading the notice to its end is what enables the control; there is
-                    # no scrollbar, only a cue overlay, so nothing else reveals the gate.
-                    await end_target.first.scroll_into_view_if_needed(
-                        timeout=CONSENT_STEP_TIMEOUT_MS
-                    )
-                ready = page.locator(CONSENT_FORWARD_READY)
-                # A scroll enables the control asynchronously, so give it a bounded wait
-                # rather than one snapshot; still inside the overall budget.
-                count = 0
-                for _attempt in range(CONSENT_READY_POLLS):
-                    count = await ready.count()
-                    if count:
-                        break
-                    await page.wait_for_timeout(CONSENT_READY_POLL_MS)
-                if count != 1:
-                    break  # nothing pressable yet, or ambiguous: press neither
-                # Pin the node: a locator re-resolves on click, so a dialog that swaps its
-                # control mid-wait would receive the click meant for the old one.
-                control = await ready.element_handle(timeout=CONSENT_STEP_TIMEOUT_MS)
-                already = False
-                for earlier in pressed:
-                    already = await earlier.evaluate("(el, other) => el === other", control)
-                    if already:
-                        break
-                if already:
-                    log.info("migrated.consent_stage_repeated")
+                control = await _next_consent_control(page, pressed)
+                if control is None:
                     break
                 pressed.append(control)
                 await control.click(timeout=CONSENT_STEP_TIMEOUT_MS)
