@@ -257,7 +257,10 @@ def _records_model(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
     payload = _ok(world["proc"])
     media_ids = [mid for mid in payload["character"]["primary_media_ids"] if mid]
     assert media_ids, payload
-    listed = _ok(_gflow(e2e_env, "data", "list", "images", "--limit", "50"))["images"]
+    proc = _gflow(e2e_env, "data", "list", "images", "--limit", "50")
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    # `data list --json` prints one JSON object per line.
+    listed = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
     by_media = {img["media_id"]: img for img in listed if img.get("media_id")}
     for mid in media_ids:
         assert mid in by_media, (mid, listed)

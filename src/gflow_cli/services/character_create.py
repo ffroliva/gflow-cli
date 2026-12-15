@@ -277,16 +277,6 @@ def _resolved_slot_models(
     return models
 
 
-def _resolved_character_model(
-    prior: dict[str, object] | None, *, face: CharacterImageRequest
-) -> str | None:
-    """Keep a resumed operation's recorded face model, or unknown if pre-fix."""
-    if prior and cast("list[object]", prior.get("workflow_ids") or []):
-        prior_models = cast("list[str | None]", prior.get("slot_models") or [])
-        return prior_models[0] if prior_models else None
-    return _canonical_image_model(face.model)
-
-
 def _partial_slot_timestamps(
     prior: dict[str, object] | None, *, slot_count: int
 ) -> list[str | None]:
@@ -578,6 +568,9 @@ async def character_create(
         # ------------------------------------------------------------------
         # Step 7: record SUCCEEDED
         # ------------------------------------------------------------------
+        slot_models = _resolved_slot_models(
+            prior, slot_count=len(workflow_ids), face=face, body=body
+        )
         recorder.record_character_completed(
             row_id=row_id,
             workflow_ids=workflow_ids,
@@ -585,10 +578,9 @@ async def character_create(
             voice=voice,
             personality=personality,
             image_paths=image_paths,
-            model=_resolved_character_model(prior, face=face),
-            slot_models=_resolved_slot_models(
-                prior, slot_count=len(workflow_ids), face=face, body=body
-            ),
+            # The face slot's model: kept on resume, unknown for a pre-fix slot.
+            model=next(iter(slot_models), None),
+            slot_models=slot_models,
         )
         log.info("character_create.completed", entity_id=entity_id, name=name)
         log.info(

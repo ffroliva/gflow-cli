@@ -85,6 +85,7 @@ def record(
     outputs: int,
     profile: str = "a",
     status: OperationStatus | None = None,
+    asset_model: str | None = None,
 ) -> None:
     with DataStore.open(db) as store:
         repo = DataRepository(store)
@@ -120,7 +121,7 @@ def record(
                     flow_media_generation_id=None,
                     kind=AssetKind.IMAGE,
                     status="ready",
-                    model=None,
+                    model=asset_model,
                     aspect_ratio=None,
                     width=None,
                     height=None,
@@ -151,6 +152,20 @@ def test_counts_output_images_and_skips_uploads_and_failures(tmp_path: Path) -> 
         "incomplete character creations, character images without a recorded model"
         in payload["note"]
     )
+
+
+def test_t2i_counts_under_the_requested_model_whatever_flow_names_the_asset(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "gflow.db"
+    # Flow may name a Nano Banana 2.1 image by another wire token; the request decides the pool.
+    record(db, "t2i", OperationKind.T2I, "NARWHAL", outputs=2, asset_model="BELUGA")
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 2),
+    ]
 
 
 def test_counts_generated_character_images_per_model_and_skips_untyped_characters(
