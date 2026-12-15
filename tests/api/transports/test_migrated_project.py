@@ -169,6 +169,8 @@ class _Loc:
                 return 2
             return 1 if self.page.consent_steps else 0
         if self.sel == mc.CONSENT_DIALOG:
+            if self.page.consent_dialog_count is not None:
+                return self.page.consent_dialog_count
             return 1 if self.page.consent_steps else 0
         if self.sel == mc.CONSENT_SCROLL_END:
             return 1 if self.page.consent_steps[:1] == ["privacy"] else 0
@@ -229,6 +231,8 @@ class FakePage:
         self.consent_stall = False  # the click succeeds but the dialog does not advance
         self.consent_clicks: list[str] = []
         self.consent_ambiguous = False  # two pressable controls at once
+        self.consent_dialog_count: int | None = None
+        self.consent_waits: list[int] = []
         self.keyboard = self
 
     def is_closed(self) -> bool:
@@ -251,7 +255,8 @@ class FakePage:
         for h in list(self.request_handlers):
             h(SimpleNamespace(url=_batch(mc.CREATE_PROJECT_RPC), post_data=None))
 
-    async def wait_for_timeout(self, _ms: int) -> None:
+    async def wait_for_timeout(self, ms: int) -> None:
+        self.consent_waits.append(ms)
         return None
 
     async def wait_for_url(self, predicate: Any, **kw: Any) -> None:
@@ -355,11 +360,36 @@ async def test_the_same_control_is_never_pressed_twice() -> None:
 
 
 async def test_no_consent_dialog_costs_nothing() -> None:
+    from structlog.testing import capture_logs
+
     page = _page_creating(title="my film")
 
-    await mc.create_project(page, "my film")  # type: ignore[arg-type]
+    with capture_logs() as logs:
+        await mc.create_project(page, "my film")  # type: ignore[arg-type]
 
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+    assert page.consent_waits == []
+    assert not [e for e in logs if e.get("event") == "migrated.consent_dismissed"]
+
+
+async def test_consent_dismissed_is_logged_only_when_a_dialog_was_cleared() -> None:
+    """Logging ``migrated.consent_dismissed`` requires at least one pressed step and zero
+    dialogs remaining; an ambiguous multi-dialog DOM (count > 1) must neither click nor log."""
+    from structlog.testing import capture_logs
+
+    cleared = _page_creating(title="my film")
+    cleared.consent_steps = ["marketing", "privacy"]
+    with capture_logs() as cleared_logs:
+        await mc.create_project(cleared, "my film")  # type: ignore[arg-type]
+    assert [e for e in cleared_logs if e.get("event") == "migrated.consent_dismissed"]
+
+    ambiguous = _page_creating(title="my film")
+    ambiguous.consent_dialog_count = 2
+    with capture_logs() as ambiguous_logs:
+        await mc.create_project(ambiguous, "my film")  # type: ignore[arg-type]
+    assert ambiguous.consent_clicks == []
+    assert ambiguous.consent_waits == []
+    assert not [e for e in ambiguous_logs if e.get("event") == "migrated.consent_dismissed"]
 
 
 async def test_create_reads_id_and_title_from_the_rpc_reply() -> None:

@@ -820,7 +820,7 @@ _CREATE_RECOVERY_HINT = (
 )
 
 
-async def _dismiss_consent_dialog(page: Page) -> bool:
+async def _dismiss_consent_dialog(page: Page) -> None:
     """Acknowledge Flow's first-run consent dialog if it covers the projects page.
 
     Measured 2026-12-12 (Helium 158): the dialog (`app-onboarding-dialog`) first shows a
@@ -849,9 +849,9 @@ async def _dismiss_consent_dialog(page: Page) -> bool:
     try:
         async with asyncio.timeout(CONSENT_BUDGET_S):
             for _step in range(CONSENT_MAX_STEPS):
-                dialog = page.locator(CONSENT_DIALOG)
-                if await dialog.count() != 1:
-                    dismissed = True  # nothing showing: it was never there, or it is gone
+                dialog_count = await page.locator(CONSENT_DIALOG).count()
+                if dialog_count != 1:
+                    dismissed = bool(pressed) and dialog_count == 0
                     break
                 end_target = page.locator(CONSENT_SCROLL_END)
                 if await end_target.count():
