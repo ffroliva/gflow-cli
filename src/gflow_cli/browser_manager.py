@@ -678,6 +678,39 @@ def _major_version(version: str) -> int | None:
         return None
 
 
+def _ensure_configured_browser_compatible(
+    profile_dir: Path, profile_version: str | None, executable_path: str
+) -> None:
+    profile_major = _major_version(profile_version) if profile_version else None
+    if profile_major is None:
+        return
+    configured_major = configured_browser_major()
+    if configured_major is None or configured_major >= profile_major:
+        return
+    log.error(
+        "browser_manager.configured_browser_downgrade",
+        profile_dir=str(profile_dir),
+        profile_chromium=profile_version,
+        configured_browser=executable_path,
+        configured_chromium_major=configured_major,
+    )
+    msg = (
+        f"Profile at {profile_dir} was last written by Chromium {profile_version}, "
+        f"but {executable_path} (CHROME_BINARY) reports Chromium major "
+        f"{configured_major}, which is older. Opening it would trigger Chromium's "
+        "downgrade cleanup, which can leave the session store unreadable."
+    )
+    raise ProfileEngineDowngradeError(
+        msg,
+        remediation_hint=(
+            f"Point {BROWSER_BINARY_ENV} at a browser whose Chromium is at least "
+            f"{profile_version}, or re-create the profile with `gflow auth login`. "
+            "Installing Google Chrome or Playwright's Chromium does not change which "
+            "browser the variable selects."
+        ),
+    )
+
+
 def ensure_profile_engine_compatible(
     profile_dir: Path,
     channel: str | None,
@@ -721,38 +754,9 @@ def ensure_profile_engine_compatible(
         )
     profile_version = profile_last_version(profile_dir)
     if executable_path is not None:
-        profile_major = _major_version(profile_version) if profile_version else None
-        if profile_major is None:
-            # Nothing to compare against: do not spend a process spawn reading the
-            # browser's version (this runs on the event loop).
-            return
-        configured_major = configured_browser_major()
-        if configured_major is None:
-            return
-        if configured_major >= profile_major:
-            return
-        log.error(
-            "browser_manager.configured_browser_downgrade",
-            profile_dir=str(profile_dir),
-            profile_chromium=profile_version,
-            configured_browser=executable_path,
-            configured_chromium_major=configured_major,
-        )
-        msg = (
-            f"Profile at {profile_dir} was last written by Chromium {profile_version}, "
-            f"but {executable_path} (CHROME_BINARY) reports Chromium major "
-            f"{configured_major}, which is older. Opening it would trigger Chromium's "
-            "downgrade cleanup, which can leave the session store unreadable."
-        )
-        raise ProfileEngineDowngradeError(
-            msg,
-            remediation_hint=(
-                f"Point {BROWSER_BINARY_ENV} at a browser whose Chromium is at least "
-                f"{profile_version}, or re-create the profile with `gflow auth login`. "
-                "Installing Google Chrome or Playwright's Chromium does not change which "
-                "browser the variable selects."
-            ),
-        )
+        # Nothing to compare against: skip the version process when Last Version is absent.
+        _ensure_configured_browser_compatible(profile_dir, profile_version, executable_path)
+        return
     engine_version = installed_chromium_version(engine)
     if profile_version is None or engine_version is None:
         return
