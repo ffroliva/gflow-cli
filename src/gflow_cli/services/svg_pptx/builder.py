@@ -217,18 +217,17 @@ class SlideBuilder:
         href = el.get("href") or el.get(XLINK_HREF) or ""
         ref = href[1:] if href.startswith("#") else ""
         target = self.ctx.ids.get(ref)
-        if (
-            target is None
-            or ref in self.active_uses
-            or len(self.active_uses) >= limits.MAX_USE_DEPTH
-        ):
+        if target is None or ref in self.active_uses:  # nothing to draw, or a cycle
             self.ctx.report.degraded["use"] += 1
+            return
+        if len(self.active_uses) >= limits.MAX_USE_DEPTH:
+            self.ctx.report.degraded["use-limit"] += 1
             return
         cost = self.use_cost.get(ref)
         if cost is None:
             cost = self.use_cost[ref] = sum(1 for _ in target.iter())
         if cost > self.use_budget:  # the slide already drew its share through <use>
-            self.ctx.report.degraded["use"] += 1
+            self.ctx.report.degraded["use-limit"] += 1
             return
         self.use_budget -= cost
         moved = mul(m, (1.0, 0.0, 0.0, 1.0, self._x(el, "x"), self._y(el, "y")))

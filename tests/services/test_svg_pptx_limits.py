@@ -116,7 +116,7 @@ def test_nested_use_fan_out_stays_inside_the_use_budget(
     result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
 
     assert 0 < result.shapes <= 60
-    assert result.degraded["use"] > 0
+    assert result.degraded["use-limit"] > 0
 
 
 class _CountingImages:

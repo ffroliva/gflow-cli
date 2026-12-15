@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("pptx")
 from pptx import Presentation  # noqa: E402
 
-from gflow_cli.services.svg_pptx import convert_svgs_to_pptx  # noqa: E402
+from gflow_cli.services.svg_pptx import convert_svgs_to_pptx, limits  # noqa: E402
 
 _NS = 'xmlns="http://www.w3.org/2000/svg"'
 
@@ -52,3 +52,40 @@ def test_a_readable_gradient_stop_colour_is_not_counted(tmp_path: Path) -> None:
 
     assert degraded == {}
     assert 'val="102030"' in xml
+
+
+def test_a_use_over_the_budget_is_reported_as_a_limit_not_a_missing_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "MAX_USE_ELEMENTS", 5)
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><g id="big">' + '<rect width="1" height="1"/>' * 9 + '</g></defs><use href="#big"/>',
+    )
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.degraded == {"use-limit": 1}
+    assert result.shapes == 0
+
+
+def test_a_use_that_is_nested_too_deep_is_reported_as_a_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "MAX_USE_DEPTH", 2)
+    chain = '<g id="a0"><rect width="1" height="1"/></g>' + "".join(
+        f'<g id="a{i}"><use href="#a{i - 1}"/></g>' for i in range(1, 4)
+    )
+    svg = _svg(tmp_path / "s.svg", f'<defs>{chain}</defs><use href="#a3"/>')
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.degraded == {"use-limit": 1}
+
+
+def test_a_missing_use_target_stays_under_the_use_key(tmp_path: Path) -> None:
+    svg = _svg(tmp_path / "s.svg", '<use href="#nowhere"/>')
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.degraded == {"use": 1}

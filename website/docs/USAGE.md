@@ -489,7 +489,8 @@ PowerPoint's 1–56 inch limits); a later SVG whose width-to-height ratio differ
 slide's by more than 0.01 is centered and reported under `warnings`. Only UTF-8 SVG is
 accepted, and an SVG that declares a DTD or entities is refused. Elements nested more than 100
 deep are refused, and at most 1,000 elements per slide are drawn through `<use>` (the rest are
-counted under `degraded` as `use`). An existing `--out-file` is refused; the deck is written to a temporary
+counted under `degraded` as `use-limit`, as is a `<use>` nested deeper than 8; a missing or
+self-referencing target is counted as `use`). An existing `--out-file` is refused; the deck is written to a temporary
 file and published without replacing anything.
 
 ## `gflow voice tts`
