@@ -123,7 +123,7 @@ async def test_generations_on_one_profile_run_one_at_a_time(
 
     class _Worker:
         def __init__(self, **_: Any) -> None:
-            self.repo = MagicMock(claim_task=lambda *_a, **_k: object())
+            self.repo = MagicMock()
 
         async def run_task(self, _task: object) -> None:
             await peak.hold()

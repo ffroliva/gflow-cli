@@ -9,7 +9,7 @@ agentic loops from burning credits. Per-call spend is capped by ``max_credits``
 on ``gflow_generate_video`` (#1355); there is no per-session or daily budget (#495).
 
 Task claiming: the direct-execution path enqueues a task then claims it via
-the atomic ``QueueRepository.claim_task`` (the same BEGIN IMMEDIATE claim the
+``QueueRepository.hold_task`` (the same atomic claim and per-task lease the
 daemon poll loop uses), so the two paths can never execute the same row. The
 former per-profile asyncio lock is gone — serialising concurrent same-profile
 BROWSER sessions is the browser lease's job (production-readiness plan slice
@@ -439,7 +439,7 @@ def _enqueue_generation_task(
 async def _execute_claimed(profile: str, task_id: str, db_path: Path) -> None:
     """Claim exactly ``task_id`` and run it on this profile, one browser job at a time.
 
-    Claiming by id, never ``claim_next_pending``, is what keeps rows queued by older
+    Claiming by id, never ``hold_next_pending``, is what keeps rows queued by older
     releases (whose ``wait=false`` ran nothing) from starting to bill (#1097). A None
     claim = invalid payload failed at claim time (no browser) or already taken; the
     read-back reports it.
@@ -447,9 +447,9 @@ async def _execute_claimed(profile: str, task_id: str, db_path: Path) -> None:
     async with _profile_lock(profile):
         worker = FlowWorker(profile_name=profile, db_path=str(db_path))
         try:
-            claimed = worker.repo.claim_task(task_id, claimant=f"mcp:{profile}")
-            if claimed is not None:
-                await worker.run_task(claimed)  # counted by run_task / _run_detached
+            with worker.repo.hold_task(task_id, claimant=f"mcp:{profile}") as claimed:
+                if claimed is not None:
+                    await worker.run_task(claimed)  # counted by run_task / _run_detached
         finally:
             worker.close()
 

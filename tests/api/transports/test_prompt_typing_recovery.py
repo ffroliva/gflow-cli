@@ -411,7 +411,7 @@ async def test_character_body_prompt_mismatch_preserves_orphan_reconcile_hint(
         force_box_text="corrupted body",
     )
     monkeypatch.setattr(
-        migrated_character, "_create_from_prompt", AsyncMock(return_value=("char-123", None))
+        migrated_character, "_create_from_prompt", AsyncMock(return_value=("char-123", None, None))
     )
     monkeypatch.setattr(migrated_character, "_follow_to_editor", AsyncMock())
     monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())

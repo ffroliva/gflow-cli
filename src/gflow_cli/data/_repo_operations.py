@@ -173,6 +173,7 @@ class OperationsRepo(RepositoryBase):
         prompt_hash: str | None,
         prompt_redacted: bool,
         metadata_json: dict[str, object],
+        model: str | None = None,
     ) -> None:
         """Update status, prompt fields, and metadata_json in a single write."""
         with self._store.transaction(immediate=True):
@@ -181,7 +182,8 @@ class OperationsRepo(RepositoryBase):
                 UPDATE operations
                 SET status = ?, completed_at = ?,
                     prompt = ?, prompt_hash = ?, prompt_redacted = ?,
-                    metadata_json = ?
+                    metadata_json = ?,
+                    model = COALESCE(?, model)
                 WHERE id = ?
                 """,
                 (
@@ -191,6 +193,7 @@ class OperationsRepo(RepositoryBase):
                     prompt_hash,
                     int(bool(prompt_redacted)),
                     json.dumps(metadata_json, sort_keys=True),
+                    model,
                     operation_id,
                 ),
             )

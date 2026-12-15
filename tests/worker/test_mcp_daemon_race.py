@@ -1,9 +1,9 @@
 """MCP/daemon shared-claim race proof (Task C4, design spec §4).
 
 Two production callers can reach the same queued task at once: the MCP
-direct-execution path claims a specific id (``claim_task``) right after
+direct-execution path claims a specific id (``hold_task``) right after
 enqueue, and the daemon poll loop claims the oldest pending row
-(``claim_next_pending``). Both now route through the SAME atomic
+(``hold_next_pending``). Both now route through the SAME atomic
 ``BEGIN IMMEDIATE`` claim, so exactly ONE wins the task — the other observes
 the row already ``processing`` and gets ``None``. Both call the REAL
 repository claim API against one shared SQLite file (separate connections,
@@ -47,14 +47,16 @@ async def test_mcp_and_daemon_cannot_process_the_same_task(tmp_path: Path) -> No
     def mcp_claim() -> object:
         store = DataStore.open(db_path)
         try:
-            return QueueRepository(store).claim_task("shared-task", claimant="mcp")
+            with QueueRepository(store).hold_task("shared-task", claimant="mcp") as task:
+                return task
         finally:
             store.close()
 
     def daemon_claim() -> object:
         store = DataStore.open(db_path)
         try:
-            return QueueRepository(store).claim_next_pending("profile", claimant="daemon")
+            with QueueRepository(store).hold_next_pending("profile", claimant="daemon") as task:
+                return task
         finally:
             store.close()
 

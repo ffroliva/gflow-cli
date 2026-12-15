@@ -7,6 +7,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.119.0] — 2026-12-15
+
+### Added
+- **`CHROME_BINARY` now selects the browser for sign-in and for generation.** Both paths
+  resolved a browser with `channel="chrome"`, which Playwright maps to four hardcoded
+  Google-Chrome locations, so a user running Chromium, Helium, Brave or Vivaldi could name
+  it nowhere: `auth login` fell back to probing four `/usr/bin` paths that exclude those
+  browsers, and generation silently launched Playwright's bundled Chromium instead. A
+  configured binary now wins over the profile's channel — login drives it through the
+  owned path (`executable_path`, so gflow still closes the window and polls the session,
+  and the measured stealth flags still apply) and generation launches it with the profile.
+  `channel` and `executable_path` are mutually exclusive to Playwright, so the channel is
+  neutralized in that case, and the #477 engine guard stands down because the configured
+  browser is the one that wrote the profile. The variable is read from the process
+  environment only, not from `.env` (see `docs/BROWSER_MODES.md`). A value that is not a file is a
+  `ConfigurationError` naming the variable, never a silent fall back to a browser the user
+  did not choose. `gflow doctor` reports the configured binary (`env.browser_binary`), warns
+  when the value is not a file, and no longer recommends `playwright install chromium` while
+  one is set.
+
+### Changed
+
+- **The `playwright` pin moves to `>=1.66.0,<1.67.0`
+  ([#2087](https://github.com/ffroliva/gflow-cli/issues/2087)).** The default engine's driver
+  moves from 1.65.x to 1.66.0 (Chromium 160); the `patchright` extra keeps its own exact pin.
+- **Opening the database on Windows no longer starts `icacls` for files gflow just created
+  ([#2011](https://github.com/ffroliva/gflow-cli/issues/2011)).** The database and its `-wal`
+  and `-shm` files are created with an owner-only ACL already, so passing them to `icacls`
+  again changed nothing. Each reopen in a long-running process (the MCP server, the worker)
+  recreates both sidecars and used to start two `icacls` processes for them; it now starts
+  none. A database or sidecar that gflow did not create, or that was replaced, is still
+  hardened with `icacls`.
+
+### Fixed
+
+- **New projects on flow.google.com are no longer stopped by Flow's first-run notice
+  ([#2030](https://github.com/ffroliva/gflow-cli/issues/2030)).** The notice's backdrop
+  intercepted both the redesigned home's projects tab and the New project click, so
+  `create_project` reported selector drift without sending anything. Once the home page renders,
+  the known notice is cleared before selecting the projects tab or clicking New project: its
+  forward button is found structurally (the primary button of the actions row, never the marketing
+  step's "Sign out"), the privacy text is scrolled to its end where that is what enables the
+  button, and gflow never changes the two optional opt-in checkboxes. If a step does not
+  advance, gflow stops trying and the existing create diagnostics report what happened.
+- **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
+  ([#2086](https://github.com/ffroliva/gflow-cli/issues/2086)). The `ogiZ0b` reply carries the
+  bare `/asb/` token in `details[13]`, and that token redirects to a 512 px preview: a
+  1024x1024 image downloaded at 512x512 while the JSON reply still reported 1024x1024, so
+  nothing signalled the smaller file. The reply's image now goes through the same
+  original-size normaliser (`=s0`) the `Z9cAtf`/`iFxMud` status path already uses, so the
+  saved file's pixels match the reported `dimensions`.
+
+- **The worker app's startup recovery no longer settles a job another process is still running
+  ([#2050](https://github.com/ffroliva/gflow-cli/issues/2050)).** When the worker application
+  (`gflow_cli.ui.app`) started, its recovery treated
+  every `processing` row of its profile as left over from a crash, so a job that `gflow mcp run`
+  or another worker was running could be aborted before submission or marked `indeterminate`
+  while it was still running. Every queued job now holds a per-task lease for as long as it runs,
+  and recovery settles only rows whose lease is free; a crashed process releases its lease, so
+  its rows are still settled. A job that completes no longer keeps an earlier recovery error.
+  Startup recovery runs only in that application's startup; no `gflow` command launches it, and
+  `gflow serve` and `gflow mcp run` run no startup recovery.
+- **The headed generation window no longer comes to the front on macOS.** macOS moved the
+  off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
+  the display, and Chrome took focus at launch and on every new page. When the position lies
+  on no display, gflow now hides that Chrome process for as long as it runs, best effort; the page keeps
+  rendering, so the browser Flow sees is unchanged. A position on a display (for example
+  `0,0`) still shows the window.
+- `character create --face-prompt` / `--body-prompt` on `flow.google.com` no longer reports
+  `charged: "no"` or `"nothing was charged"` when a step fails after the portrait request
+  was sent (such as a body-prompt unusual-activity refusal). Such a failure now reads
+  `charged: "maybe"` and `next_action: "reconcile"` (`"reauth"` when the session must be
+  renewed first), names the character when its id is known,
+  and an unusual-activity hint says the attempt may have spent image quota (no credits).
+  `character create --image` and `character rm` are unchanged
+  ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
+- **Two more browser-engine timeouts are typed
+  ([#2014](https://github.com/ffroliva/gflow-cli/issues/2014)).** In `create_project`, a
+  Playwright or Patchright timeout before Create that is neither the projects-page navigation nor
+  the new-project anchor wait (such as reading the projects tab state in `select_projects_tab`) now
+  exits 9 (`TransportTimeoutError`, `charged="no"`, retryable) after checking for a known landing,
+  instead of escaping as a bare `TimeoutError` (exit 1). On a later link of a billed `video chain`,
+  a browser-engine failure before Create (`TransportTimeoutError`, `NetworkError`, session close,
+  or a known landing found while handling that failure) now becomes `ChainPartialError` (exit 21) so the earlier billed links and
+  `--resume-from` hint are preserved. On the I2V remote-frame path (a frame attached by display
+  name), a name the picker does not list is `ReferenceNotFoundError` naming what the picker
+  offered, and any other picker timeout, including a frame slot that cannot be clicked, is
+  `TransportTimeoutError` (exit 9, `charged="no"`, retryable), as on the R2V remote-reference path.
+  A debug screenshot directory that cannot be created no longer hides the original error.
+
+- **`gflow data usage` counts generated character images.** `character create --face-prompt` /
+  `--body-prompt` and `movie run` characters recorded no image model, so their images were missing
+  from the daily-limit count. The model is now recorded per image: on flow.google.com the one read
+  off the outgoing generate request, on labs.google the `--model` applied. An image whose model
+  could not be read stays uncounted rather than being attributed to a default
+  ([#2043](https://github.com/ffroliva/gflow-cli/issues/2043),
+  refs [#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
+
 ## [0.118.1] — 2026-12-15
 
 ### Added
@@ -9146,7 +9244,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...HEAD
+[0.119.0]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...v0.119.0
 [0.118.1]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...v0.118.1
 [0.118.0]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...v0.117.0

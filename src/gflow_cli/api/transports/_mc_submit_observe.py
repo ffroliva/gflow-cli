@@ -350,6 +350,9 @@ _UUID_RE = re.compile(
 _REASON_RE = re.compile(r"PUBLIC_ERROR_[A-Z0-9_]{1,80}")
 _DIMS = re.compile(r"\[(\d{3,4})\s*,\s*(\d{3,4})\]")
 _MIN_SIDE, _MAX_SIDE = 256, 8192
+# A bare-name ``cast(...)`` target so the quoted ``"list[object]"`` is not repeated
+# (SonarCloud S1192); the alias also keeps ruff's TC006 quiet at the call sites.
+_ObjList = list[object]
 
 
 def _uuid_triple(items: Sequence[object]) -> tuple[str, str, str] | None:
@@ -365,8 +368,8 @@ def _record_triple(node: Sequence[object]) -> tuple[str, str, str] | None:
     if not node:
         return None
     head = node[0]
-    if isinstance(head, list) and len(cast("list[object]", head)) == 3:
-        return _uuid_triple(cast("list[object]", head))
+    if isinstance(head, list) and len(cast(_ObjList, head)) == 3:
+        return _uuid_triple(cast(_ObjList, head))
     return _uuid_triple(node)
 
 
@@ -376,7 +379,7 @@ def _walk_status_records(
     orphan_urls: list[str],
 ) -> None:
     if isinstance(node, list):
-        items = cast("list[object]", node)
+        items = cast(_ObjList, node)
         triple = _record_triple(items)
         if triple is not None:
             records.append((triple, items))
@@ -686,6 +689,10 @@ def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[Genera
     Raises refusal exception (ContentPolicyError, WafRejectionError) if Flow refused the submit.
     Raises WireFormatError if no ogiZ0b frame or records were returned.
     """
+    from gflow_cli.api._flow_characters import (  # noqa: PLC0415 - cycle
+        _full_size_media_url,  # pyright: ignore[reportPrivateUsage]
+    )
+
     refusal = _submit_refusal(text, (IMAGE_SUBMIT_RPC,))
     if refusal is not None:
         raise refusal
@@ -722,7 +729,9 @@ def ogiz0b_reply_images(text: str, request: GenerateImageRequest) -> list[Genera
             # user would check to find out.
             model_name_type=None,
             aspect_ratio=request.aspect.value,
-            fife_url=record.image_url,
+            # #2086: details[13] is the bare /asb/ token, which redirects to a 512 px
+            # preview — the status path's rule (=s0 = original size), applied here too.
+            fife_url=_full_size_media_url(record.image_url),
             dimensions=record.dimensions,
             display_name=record.display_name,
         )

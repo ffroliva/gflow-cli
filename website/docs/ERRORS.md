@@ -77,9 +77,13 @@ flow.google.com extend reads `maybe` / `reconcile`.
 ### `charged`
 
 - `no`: the class proves nothing was submitted, or the operation is free (catalog,
-  auth, uploads Flow refused, image generation, scene renders, balance reads).
+  auth, uploads Flow refused, image generation, scene renders, balance reads); image
+  generation spends image quota, not credits.
 - `maybe`: the failure can happen before or after a submit. Check the project before
-  re-running a paid generation.
+  re-running a paid generation. `character create --face-prompt` also reads `maybe` (with
+  `next_action: reconcile`, or `reauth` when the session must be renewed first) for a
+  failure after its portrait request was sent, since the portrait may already have spent
+  image quota (no credits) and created the character.
 - `yes`: Flow made, and billed, the result. Re-running bills again.
 
 ### `next_action`
@@ -194,8 +198,12 @@ place today:
 - `video chain`: a typed error after at least one link completed keeps its class and
   reads `yes` / `reconcile`, with the last completed link's media id as `operation_id`
   unless it already names the in-flight link.
-  An untyped one is wrapped in `ChainPartialError`. `ChainPartialError` reads `yes` only
-  when it carries completed links, and lists them in `completed_media_ids`.
+  An untyped error, or a pre-submit navigation or pre-Create browser-engine failure (timeout,
+  `NetworkError`, session close, or a known landing found while handling that failure before
+  Create), is wrapped in
+  `ChainPartialError` (exit 21) so earlier billed links keep `charged: yes` and `--resume-from`
+  instead of an uncharged navigation hint. `ChainPartialError` reads `yes` only when it carries
+  completed links, and lists them in `completed_media_ids`.
 - `video extend --out-file`: any failure while rendering billed segments (reading the
   scene back or the render itself) reads `yes` / `reconcile`. Its hint is the free
   re-render as a command that runs: `gflow scene create --project <id> <clip refs>

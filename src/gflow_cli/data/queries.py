@@ -745,15 +745,33 @@ def usage_stats(*, db_path: Path, weeks: int) -> list[UsageRow]:
 
 
 _IMAGE_EVENTS_SQL = """
-    SELECT o.profile_name AS profile, o.model AS model, o.started_at AS at, COUNT(*) AS images
-      FROM operations o
-      JOIN operation_assets oa ON oa.operation_id = o.id AND oa.role = 'output'
-     WHERE o.mode IN ('t2i', 'i2i')
-       AND o.model IS NOT NULL
-       AND (:profile IS NULL OR o.profile_name = :profile)
-       -- Gemini API images use no Flow daily limit.
-       AND o.profile_name != :gemini
-     GROUP BY o.id
+    SELECT profile, model, at, COUNT(DISTINCT asset_id) AS images
+      FROM (
+            SELECT o.id AS op_id,
+                   o.profile_name AS profile,
+                   -- t2i/i2i count under the requested model; a character slot under its own.
+                   CASE
+                       WHEN o.mode = 'character' THEN a.model
+                       ELSE o.model
+                   END AS model,
+                   CASE
+                       WHEN o.mode = 'character' THEN COALESCE(a.created_at, o.started_at)
+                       ELSE o.started_at
+                   END AS at,
+                   oa.asset_id AS asset_id
+              FROM operations o
+              JOIN operation_assets oa ON oa.operation_id = o.id AND oa.role = 'output'
+              JOIN assets a ON a.id = oa.asset_id
+             WHERE (
+                       o.mode IN ('t2i', 'i2i')
+                       OR (o.mode = 'character' AND o.status = 'succeeded')
+                   )
+               AND (:profile IS NULL OR o.profile_name = :profile)
+               -- Gemini API images use no Flow daily limit.
+               AND o.profile_name != :gemini
+           )
+     WHERE model IS NOT NULL
+     GROUP BY op_id, model, at
 """
 
 

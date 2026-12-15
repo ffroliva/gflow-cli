@@ -17,6 +17,7 @@ import pytest
 from gflow_cli.data.store import DataStore
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask
+from tests.worker.queue_helpers import claim_and_release_task
 
 _PAYLOADS = {
     "t2i": {"prompt": "a tram at dusk", "aspect": "16:9", "count": 1},
@@ -40,7 +41,7 @@ def temp_db(tmp_path: Path) -> Iterator[DataStore]:
 
 def _claimed(repo: QueueRepository, task_id: str) -> QueueTask:
     """Claim as the worker does, so the payload is decoded before the check runs."""
-    claimed = repo.claim_task(task_id, "worker")
+    claimed = claim_and_release_task(repo, task_id, "worker")
     assert claimed is not None and claimed.decoded is not None  # the payload itself is valid
     return claimed
 

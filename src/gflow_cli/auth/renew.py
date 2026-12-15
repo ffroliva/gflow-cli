@@ -159,29 +159,38 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
     )
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
-        channel_for_profile,
         disable_features_args,
         ensure_profile_engine_compatible,
+        launch_browser_identity,
     )
     from gflow_cli.config import BrowserEngine, get_settings
 
     # Through the strategies module so tests patch one seam for every auth launch.
     from .strategies import async_playwright
 
-    channel = channel_for_profile(profile_dir)
+    # The launch identity, not the marker: a configured CHROME_BINARY is the browser that
+    # wrote the profile, so opening it with the bundled build is a mismatch the marker
+    # cannot see. Resolving it once also avoids the marker's "falling back to bundled
+    # Chromium" warning when a binary is in fact configured.
+    identity = launch_browser_identity(profile_dir)
     landing: str | None = None
     labs_stale: bool | None = None
     # Lease first, then the #477 guard: a check made before the lease could
     # validate a 'Last Version' the previous holder rewrites as it releases.
     async with ProfileLease(profile_dir):
-        ensure_profile_engine_compatible(profile_dir, channel)
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
+            profile_dir,
+            identity.get("channel"),
+            executable_path=identity.get("executable_path"),
+        )
         async with async_playwright() as pw:
             # Same flags as the generation context (api/client.py): the basic
             # password store is how every gflow launch seals and reads cookies,
             # and the automation flags would mark the visit as a bot.
             ctx = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(profile_dir),
-                channel=channel,
+                **identity,
                 headless=True,
                 ignore_default_args=["--enable-automation", "--no-sandbox"],
                 args=[

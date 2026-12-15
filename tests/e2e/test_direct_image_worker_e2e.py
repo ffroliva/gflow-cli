@@ -53,9 +53,9 @@ async def test_the_worker_runs_a_queued_t2i_on_the_direct_transport(
                 "transport": "direct_http",
             },
         )
-        claimed = worker.repo.claim_next_pending(profile_name, f"worker:{profile_name}:e2e")
-        assert claimed is not None
-        await worker.process_task(claimed)
+        with worker.repo.hold_task(task_id, f"worker:{profile_name}:e2e") as claimed:
+            assert claimed is not None
+            await worker.process_task(claimed)
 
         done = worker.repo.get_task(task_id)
         assert done is not None
@@ -108,9 +108,9 @@ async def test_the_worker_runs_a_queued_i2i_with_one_local_ref_at_count_two(
                 "transport": "direct_http",
             },
         )
-        claimed = worker.repo.claim_next_pending(profile_name, f"worker:{profile_name}:e2e")
-        assert claimed is not None
-        await worker.process_task(claimed)
+        with worker.repo.hold_task(task_id, f"worker:{profile_name}:e2e") as claimed:
+            assert claimed is not None
+            await worker.process_task(claimed)
 
         done = worker.repo.get_task(task_id)
         assert done is not None

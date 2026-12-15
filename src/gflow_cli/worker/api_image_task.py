@@ -11,8 +11,6 @@ import structlog
 from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE, ImageRef
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import get_settings
-from gflow_cli.errors import ProfileLockedError
-from gflow_cli.profile_lease import ProfileLease
 from gflow_cli.services.api_image_generation import generate_api_images
 from gflow_cli.services.image_generators.gemini import gemini_image_provider
 from gflow_cli.services.movie_run import monotonic_observer
@@ -32,60 +30,9 @@ _UNSETTLED = ("processing",)
 _RECORDS_ID = (*_UNSETTLED, "cancelled", "abandoned")
 
 
-def task_lease(db_path: Path, task_id: str) -> ProfileLease:
-    """The lease a running API image task holds; the kernel frees it if the process dies.
-
-    Every process sharing the database shares the Gemini profile's queue rows, so startup
-    recovery settles only a row whose lease it can take. The lock sits beside the database,
-    whatever each process's home, and outside the reserved Gemini profile directory.
-    """
-    db_path = db_path.resolve()  # one lock whatever spelling each process uses
-    locks = db_path.with_name(f"{db_path.name}.task-locks")
-    return ProfileLease(locks / task_id, lock_dir=locks)
-
-
 async def run_api_image_task(worker: FlowWorker, task: QueueTask) -> None:
-    """Execute a claimed API image task without constructing a Flow client or profile lease.
-
-    Every call goes through the Flow worker's submit gate, so a job aborted after the
-    claim is never sent, and failures are recorded as the Flow worker records them. The
-    task's own lease is held until its row is written, then its lock file is removed."""
-    try:
-        lease = task_lease(worker.db_path, task.task_id)
-        if not lease.try_acquire():  # never waits: a wait would block the event loop
-            raise ProfileLockedError(
-                detail=f"task {task.task_id} is held by another process; nothing was sent"
-            )
-    except Exception as exc:  # nothing was sent: the row is failed, never left processing
-        logger.exception("Task lease failed", task_id=task.task_id, exc_info=exc)
-        if isinstance(exc, OSError):
-            exc = ProfileLockedError(
-                detail=f"task lock could not be created ({type(exc).__name__}); nothing was sent",
-                charged="no",
-                next_action="retry",
-            )
-        worker.repo.update_task_status(
-            task.task_id, status="failed", error=error_payload_for(exc), only_from=_UNSETTLED
-        )
-        return
-    try:
-        await _run_leased(worker, task)
-    except BaseException:
-        if _settled(worker, task.task_id):  # a cancel (`gflow serve` shutdown) wrote the row
-            lease.release_and_remove()
-        else:  # the row may still be processing: keep its lock file
-            lease.release()
-        raise
-    lease.release_and_remove()
-
-
-def _settled(worker: FlowWorker, task_id: str) -> bool:
-    try:
-        row = worker.repo.get_task(task_id)
-    except Exception as exc:  # never mask the exception being handled
-        logger.warning("task_row_unreadable", task_id=task_id, exc_info=exc)
-        return False
-    return row is not None and row.status not in _UNSETTLED
+    """Execute a claimed API image task under the queue task lease."""
+    await _run_leased(worker, task)
 
 
 async def _run_leased(worker: FlowWorker, task: QueueTask) -> None:
