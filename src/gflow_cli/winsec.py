@@ -74,7 +74,9 @@ def create_owner_only_file(path: str) -> None:
     still carries its directory's inherited ACL (issue #1559). The ACL matches what
     :func:`harden_files_once` applies: protected, the user's SID with full control.
     Raises :class:`FileExistsError` when the name exists, a symlink included (never
-    followed), and :class:`OSError` on any other failure. Windows only.
+    followed), and :class:`OSError` on any other creation failure. Windows only.
+    When the creation handle supplies a file identity, the new file is cached as
+    hardened and :func:`harden_files_once` can skip ``icacls`` for it.
     """
     if sys.platform != "win32":
         raise OSError("create_owner_only_file is Windows only")
@@ -82,7 +84,11 @@ def create_owner_only_file(path: str) -> None:
         sid = _current_user_sid()
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError(f"current user SID unavailable: {type(exc).__name__}") from exc
-    _win_owner_only.create(path, sid)
+    created = _win_owner_only.create(path, sid)
+    if created is not None and created.st_ino and stat.S_ISREG(created.st_mode):
+        # Cache only an identity read from the handle that received the owner-only DACL.
+        with _file_acl_lock:
+            _store_file_acl(path, _file_identity(created), True)
 
 
 def restrict_dir_to_current_user(path: Path) -> bool:
@@ -152,11 +158,22 @@ def ensure_profile_hardened(path: Path) -> bool:
 _FileIdentity = tuple[int, int, int]  # (st_dev, st_ino, birth_ns)
 
 #: Last-hardened file identity per exact path: path -> (identity, ok).
-#: Bounded to one entry per distinct path; including birth_ns alongside
-#: (st_dev, st_ino) distinguishes recreated sidecars even if an inode/file ID
-#: is reused on deletion.
+#: Bounded LRU so ephemeral temp paths (e.g. atomic writes in dotenv_file or
+#: model_catalog) cannot grow the cache without bound; eviction is fail-safe
+#: (the next open simply runs icacls). Pairing sequence-numbered st_ino with
+#: birth_ns distinguishes recreated sidecars even under NTFS tunneling or
+#: delayed inode/file-ID reuse.
+_MAX_FILE_ACL_CACHE = 256
 _file_acl_lock = threading.Lock()
 _file_acl_cache: dict[str, tuple[_FileIdentity, bool]] = {}
+
+
+def _store_file_acl(path: str, identity: _FileIdentity, ok: bool) -> None:
+    """Insert or refresh *path* in ``_file_acl_cache`` (caller holds ``_file_acl_lock``)."""
+    _file_acl_cache.pop(path, None)
+    _file_acl_cache[path] = (identity, ok)
+    while len(_file_acl_cache) > _MAX_FILE_ACL_CACHE:
+        _file_acl_cache.pop(next(iter(_file_acl_cache)))
 
 
 def _regular_file_identity(path: str) -> _FileIdentity | None:
@@ -169,6 +186,10 @@ def _regular_file_identity(path: str) -> _FileIdentity | None:
         return None
     if not stat.S_ISREG(st.st_mode):
         return None
+    return _file_identity(st)
+
+
+def _file_identity(st: os.stat_result) -> _FileIdentity:
     # On Windows st_birthtime_ns (3.12+) or st_ctime_ns (3.11) is file creation time.
     birth_ns = int(getattr(st, "st_birthtime_ns", st.st_ctime_ns))
     return (st.st_dev, st.st_ino, birth_ns)
@@ -217,6 +238,9 @@ def _partition_pending_files(
             seen_ids.add(identity)
         with _file_acl_lock:
             cached = _file_acl_cache.get(path)
+            if cached is not None and cached[0] == identity:
+                _file_acl_cache.pop(path)
+                _file_acl_cache[path] = cached
         if cached is not None and cached[0] == identity:
             all_ok = all_ok and cached[1]
             continue
@@ -231,7 +255,8 @@ def harden_files_once(paths: Iterable[str]) -> bool:
     Cached per ``(path, st_dev, st_ino, birth_ns)`` so unchanged files hit
     memory only while recreated sidecars or replaced files are hardened again;
     the current user SID is cached process-wide (``whoami /user`` runs at most
-    once per process).
+    once per process). Files made by :func:`create_owner_only_file` are already in
+    the cache, so a database open that creates its sidecars starts no ``icacls``.
     """
     if sys.platform != "win32":
         return False
@@ -250,7 +275,7 @@ def harden_files_once(paths: Iterable[str]) -> bool:
         )
         with _file_acl_lock:
             for path, identity in pending:
-                _file_acl_cache[path] = (identity, False)
+                _store_file_acl(path, identity, False)
         return False
 
     for path, identity in pending:
@@ -258,7 +283,7 @@ def harden_files_once(paths: Iterable[str]) -> bool:
         if outcome is None:
             continue
         with _file_acl_lock:
-            _file_acl_cache[path] = (identity, outcome)
+            _store_file_acl(path, identity, outcome)
         all_ok = all_ok and outcome
 
     return all_ok

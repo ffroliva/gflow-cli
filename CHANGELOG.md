@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Opening the database on Windows no longer starts `icacls` for files gflow just created
+  ([#2011](https://github.com/ffroliva/gflow-cli/issues/2011)).** The database and its `-wal`
+  and `-shm` files are created with an owner-only ACL already, so passing them to `icacls`
+  again changed nothing. Each reopen in a long-running process (the MCP server, the worker)
+  recreates both sidecars and used to start two `icacls` processes for them; it now starts
+  none. A database or sidecar that gflow did not create, or that was replaced, is still
+  hardened with `icacls`.
+
 ### Fixed
 
 - **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
@@ -16,8 +26,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing signalled the smaller file. The reply's image now goes through the same
   original-size normaliser (`=s0`) the `Z9cAtf`/`iFxMud` status path already uses, so the
   saved file's pixels match the reported `dimensions`.
+- **The headed generation window no longer comes to the front on macOS.** macOS moved the
+  off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
+  the display, and Chrome took focus at launch and on every new page. When the position lies
+  on no display, gflow now hides that Chrome process for as long as it runs, best effort; the page keeps
+  rendering, so the browser Flow sees is unchanged. A position on a display (for example
+  `0,0`) still shows the window.
+- `character create --face-prompt` / `--body-prompt` on `flow.google.com` no longer reports
+  `charged: "no"` or `"nothing was charged"` when a step fails after the portrait request
+  was sent (such as a body-prompt unusual-activity refusal). Such a failure now reads
+  `charged: "maybe"` and `next_action: "reconcile"` (`"reauth"` when the session must be
+  renewed first), names the character when its id is known,
+  and an unusual-activity hint says the attempt may have spent image quota (no credits).
+  `character create --image` and `character rm` are unchanged
+  ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
+
+## [0.118.1] — 2026-12-15
+
+### Added
+- **Cookbook catalog and recipe pages.** `cookbook.html` is now a catalog of recipes with a filter by
+  tag, and each recipe has its own page under `cookbook/`. A recipe is one markdown file in
+  `cookbook/recipes/`, built into the site by `scripts/site/build_cookbook.py` when the site is
+  published (format: `cookbook/README.md`). The paper plane clip moves to `cookbook/paper-plane.html`,
+  and a new recipe shows how the presenter of the 0.118 announcement video was made: an original
+  character, its voice, and six reference-to-video clips.
+
+### Fixed
+- **Creating a project works on the redesigned flow.google.com home.** Flow's home now opens on
+  a quick-flows tab and renders the projects grid, with the New project button, only for its
+  projects tab, and it remembers the tab last shown. `gflow project create` and every
+  generation without `--project` timed out (exit 23) on an account that opened on the other
+  tab. gflow now selects the projects tab when the button is not showing, and recognises the
+  button inside `flow-projects-grid`. `gflow auth status` accepts the tab as the signed-in
+  workspace too, without clicking it.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
+- **A CRLF checkout serves the documentation with LF line endings
+  ([#1983](https://github.com/ffroliva/gflow-cli/issues/1983)).** The documentation loader passed
+  carriage returns through to `gflow docs` and the MCP documentation resources, so on Windows a
+  page near the 64 KB resource cap counted more bytes than the committed file.
 
 ## [0.118.0] — 2026-12-13
 
@@ -9133,7 +9180,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...HEAD
+[0.118.1]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...v0.118.1
 [0.118.0]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...v0.116.0

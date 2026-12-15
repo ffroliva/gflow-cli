@@ -90,6 +90,7 @@ from gflow_cli.browser_manager import (
     channel_for_profile,
     disable_features_args,
     disable_translate_offer,
+    hide_offscreen_window_on_macos,
     profile_in_use_error,
     window_position_args,
 )
@@ -544,7 +545,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         """Launch the context and classify profile access versus contention failures."""
         assert self._pw is not None
         try:
-            return await self._pw.chromium.launch_persistent_context(**kwargs)
+            context = await self._pw.chromium.launch_persistent_context(**kwargs)
         except Exception as exc:
             # Before _is_target_closed: an access denial can arrive as a
             # TargetClosedError too, and must not be reported as contention.
@@ -593,6 +594,9 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             if (in_use := profile_in_use_error(exc, self.profile_dir)) is not None:
                 raise in_use from exc
             raise
+        if not kwargs.get("headless", False):
+            hide_offscreen_window_on_macos(self.profile_dir, self.settings.browser_window_position)
+        return context
 
     async def _open_page_pool(self, n: int) -> list[Page]:
         """Open ``n`` Pages in the context, reusing the default Page as slot 0."""
