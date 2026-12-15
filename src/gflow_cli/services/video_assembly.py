@@ -6,7 +6,6 @@ import errno
 import os
 import secrets
 import stat
-import sys
 import tempfile
 from dataclasses import dataclass
 from fractions import Fraction
@@ -20,6 +19,9 @@ from gflow_cli.data.models import AssetKind
 from gflow_cli.data.repository import verified_local_path
 from gflow_cli.errors import DataStoreError, VideoAssemblyError
 from gflow_cli.services.media_recovery import resolve_asset
+from gflow_cli.services.no_replace_rename import (
+    no_replace_rename as _platform_no_replace_rename,
+)
 
 _log = structlog.get_logger(__name__)
 
@@ -653,70 +655,6 @@ def clear_stale_reservation(output: Path) -> None:
         )
 
     _rename_dance_clear(output, st)
-
-
-def _linux_no_replace_rename(temp_output: Path, output: Path) -> None:
-    import ctypes
-
-    try:
-        libc = ctypes.CDLL(None, use_errno=True)
-    except OSError as exc:
-        raise OSError(errno.ENOSYS, f"Could not load libc: {exc}") from exc
-    renameat2 = getattr(libc, "renameat2", None)
-    if renameat2 is None:
-        raise OSError(errno.ENOSYS, "renameat2 not found in libc")
-    renameat2.argtypes = [
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_uint,
-    ]
-    renameat2.restype = ctypes.c_int
-    ret = renameat2(
-        ctypes.c_int(-100),  # AT_FDCWD
-        os.fsencode(temp_output),
-        ctypes.c_int(-100),  # AT_FDCWD
-        os.fsencode(output),
-        ctypes.c_uint(1),  # RENAME_NOREPLACE
-    )
-    if ret != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-
-
-def _darwin_no_replace_rename(temp_output: Path, output: Path) -> None:
-    import ctypes
-
-    try:
-        libc = ctypes.CDLL(None, use_errno=True)
-    except OSError as exc:
-        raise OSError(errno.ENOSYS, f"Could not load libc: {exc}") from exc
-    renamex_np = getattr(libc, "renamex_np", None)
-    if renamex_np is None:
-        raise OSError(errno.ENOSYS, "renamex_np not found in libc")
-    renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-    renamex_np.restype = ctypes.c_int
-    ret = renamex_np(
-        os.fsencode(temp_output),
-        os.fsencode(output),
-        ctypes.c_uint(4),  # RENAME_EXCL
-    )
-    if ret != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-
-
-def _platform_no_replace_rename(temp_output: Path, output: Path) -> None:
-    """Atomically rename temp_output to output without replacing an existing destination."""
-    if sys.platform == "win32":
-        os.rename(temp_output, output)
-    elif sys.platform.startswith("linux"):
-        _linux_no_replace_rename(temp_output, output)
-    elif sys.platform == "darwin":
-        _darwin_no_replace_rename(temp_output, output)
-    else:
-        raise OSError(errno.ENOSYS, f"No platform atomic no-replace rename for {sys.platform}")
 
 
 def _reserved_replace_publish(temp_output: Path, output: Path) -> None:

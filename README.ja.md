@@ -94,6 +94,7 @@
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
+| `image pptx` | none | ローカルの SVG から PowerPoint への変換 |
 | `video transcribe` | none | 設定済みの文字起こしエンドポイントを呼び出します |
 | `voice tts` | none | 設定済みの音声合成サービスを呼び出します |
 | `audio narrate` (deprecated) | none | 設定済みの音声合成サービスを呼び出します |
@@ -121,7 +122,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | | |
 |---|---|
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
-| **エージェント向けの機能** | **38 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
+| **エージェント向けの機能** | **39 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
 | **動画モデル** | Veo 3.1 Lite、Fast、Quality。Omni Flash と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
 | **画像モデル** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
@@ -180,7 +181,7 @@ PyPI、Chromium のダウンロード、または Google に直接接続でき�
 # 1 · インストール（uv を推奨。pip install gflow-cli も可）
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # 初回のみ、約 150 MB
-# 任意の追加機能：'gflow-cli[tts]' は `voice tts`（Edge）用、'gflow-cli[chain]' は `video chain`/`assemble`/`captions` 用
+# 任意の追加機能：'gflow-cli[tts]' は `voice tts`（Edge）用、'gflow-cli[chain]' は `video chain`/`assemble`/`captions` 用、'gflow-cli[pptx]' は `image pptx` 用
 # 今後：`gflow update` でその場でアップグレード（新しいリリースがあると、他のコマンドがバナーを表示します）
 # Windows で pip を使って 0.99.0 以前をインストールした場合は、先に一度だけ手動でアップグレードしてください（#1298）：
 #   すべての gflow プロセスを終了してから <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli
@@ -265,7 +266,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 提供形態 | CLI と MCP サーバー（38 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
+| 提供形態 | CLI と MCP サーバー（39 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
 | インストール | `uv tool install gflow-cli`（PyPI） | git clone、npm ビルド | npm、バイナリ | クローン、`pip install -e`、パッケージ化されていない Chrome 拡張機能、ブリッジプロセス | npm | git clone、パッケージ化されていない拡張機能を読み込み |
 | 公式 MCP Registry | あり | — | — | — | MCP なし | MCP なし |
 | HTTP 経由の MCP | あり（`gflow serve`） | — | — | SSE（同プロジェクトの `docs/MCP_GUIDE.md` による） | MCP なし | MCP なし |

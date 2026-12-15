@@ -94,6 +94,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
 | `video captions` | nenhum | Processamento local com ffmpeg |
+| `image pptx` | nenhum | Conversão local de SVG para PowerPoint |
 | `video transcribe` | nenhum | Chama o endpoint de transcrição configurado |
 | `voice tts` | nenhum | Chama o serviço de texto para fala configurado |
 | `audio narrate` (deprecated) | nenhum | Chama o serviço de texto para fala configurado |
@@ -121,7 +122,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 | | |
 |---|---|
 | **O que é** | Um único pacote Python que é ao mesmo tempo uma CLI (`gflow`) e um servidor MCP (`gflow mcp run`, `gflow serve`) para o Google Flow |
-| **Para agentes de IA** | **38 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
+| **Para agentes de IA** | **39 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
 | **No terminal** | Mais de 70 comandos com códigos de saída tipados, a maioria com saída `--json`; `gflow --help --json` imprime a árvore inteira para agentes |
 | **Modelos de vídeo** | Veo 3.1 Lite, Fast e Quality; Omni Flash e Omni 1.2 Flash (até 15 s, até 7 imagens de referência) |
 | **Modelos de imagem** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -180,7 +181,7 @@ Compatível com **macOS** (Apple Silicon e Intel), **Windows** e **Linux** (x86_
 # 1 · Instalação (uv recomendado; também funciona: pip install gflow-cli)
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # só uma vez, ~150 MB
-# extras opcionais: 'gflow-cli[tts]' para `voice tts` (Edge), 'gflow-cli[chain]' para `video chain`/`assemble`/`captions`
+# extras opcionais: 'gflow-cli[tts]' para `voice tts` (Edge), 'gflow-cli[chain]' para `video chain`/`assemble`/`captions`, 'gflow-cli[pptx]' para `image pptx`
 # depois: `gflow update` se atualiza sozinho (os outros comandos mostram um aviso quando sai uma versão nova)
 # Instalou com pip no Windows na 0.99.0 ou anterior? Atualize uma vez à mão primeiro (#1298):
 #   feche todos os processos do gflow e rode <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli
@@ -265,7 +266,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Interfaces | CLI e servidor MCP (38 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
+| Interfaces | CLI e servidor MCP (39 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
 | Instalação | `uv tool install gflow-cli` (PyPI) | git clone, build com npm | npm, binários | clone, `pip install -e`, extensão do Chrome descompactada, processo de ponte | npm | git clone, carregar extensão descompactada |
 | MCP Registry oficial | Sim | — | — | — | sem MCP | sem MCP |
 | MCP via HTTP | Sim (`gflow serve`) | — | — | SSE (segundo o `docs/MCP_GUIDE.md` dele) | sem MCP | sem MCP |

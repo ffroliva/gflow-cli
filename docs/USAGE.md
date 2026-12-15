@@ -424,6 +424,77 @@ Notes:
 - By default, companion PNG/JPEG layers are saved beside `<id>_layered.svg`; pass `--embed`
   to inline them as base64 `data:` URIs inside a single self-contained SVG file.
 
+## `gflow image pptx`
+
+Convert one or more SVG files, typically the `<id>_layered.svg` from `gflow image svg`, into an
+editable PowerPoint deck: one slide per SVG, in argument order. This runs locally and never
+contacts Flow, so it needs no account and spends nothing.
+
+```text
+gflow image pptx SVG [SVG ...] --out-file DECK.pptx [--json]
+```
+
+Examples:
+
+```bash
+gflow image svg "Quarterly review slide" --image ./slide.png --out-dir ./svg
+gflow image pptx ./svg/*_layered.svg --out-file review.pptx
+```
+
+Install with `pip install 'gflow-cli[pptx]'` (adds `python-pptx`); without it the command exits
+`1` with `SvgConversionError` and the install hint.
+
+Limits keep a hostile or runaway file from tying the converter up. Each SVG file may be at most
+32 MiB, a deck takes at most 100 SVG files, and one slide holds at most 5,000 drawn objects
+(shapes, pictures, text boxes, text runs and groups, counting what `<use>` expands to) with at most
+500,000 path segments between them (a path reused through `<use>` counts at each placement). Beyond one of those limits the
+command exits `1` with `SvgConversionError` naming it, nothing is written and nothing is charged.
+For a per-slide limit (objects, path segments, or the 32 MiB of fill and line markup that a gradient
+with many stops shared by many shapes can reach), split the SVG; for the 100-file deck limit, convert
+the files into several decks instead, since splitting an SVG adds files. A deck also keeps at most 128 MiB of picture data, each distinct image
+counted once; a picture beyond that is skipped and listed under `skipped_images`, like a file
+over 32 MiB. The output path must end in `.pptx` and must not exist yet.
+
+What becomes what:
+
+- `<text>` and its `<tspan>` lines become text boxes with one paragraph per line, keeping size,
+  weight, italics, fill color, opacity, letter spacing, `text-anchor` alignment and
+  superscript/subscript; `writing-mode: vertical-rl` text becomes a vertical text box. The font
+  family is written as both the Latin and the East Asian
+  typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
+- `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
+  `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
+  a single `feDropShadow` filter becomes an outer shadow, and `marker-start` / `marker-end`
+  arrowheads become line-end arrows.
+- `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
+  rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
+  from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
+  `C:x.png`), paths outside the folder and files over 32 MiB are skipped and listed under
+  `skipped_images`.
+- Every `<g>` with an `id` becomes a PowerPoint group with that name; `<use>` references are
+  expanded in place, and `<style>` rules for an element type (such as `text { font-family: … }`)
+  or a single class apply.
+- Anything else (masks, patterns, other filters or a filter on a group or text, a skew or mirror
+  on a box, text or picture, compound CSS selectors) is converted without the effect and counted
+  under `degraded`. Text on a path (`textPath`) is one of them: its words are not carried and it
+  is counted as `text:textPath`. A few features are approximated rather than counted: every
+  `stroke-dasharray` becomes PowerPoint's dashed preset, and a marker becomes a triangle or open
+  arrow line end sized from `markerWidth`.
+- Colors may be hex (3, 4, 6 or 8 digits), any CSS named color, `rgb()`/`rgba()`/`hsl()`/`hsla()`
+  in comma or space syntax, or `currentColor`. A color the converter cannot read is counted
+  under `degraded` as `unreadable-color`; a fill falls back to black and a stroke is dropped.
+- Percentage `x`, `y`, `width`, `height` and `r` resolve against the nearest viewport.
+
+The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`, kept within
+PowerPoint's 1–56 inch limits); a later SVG whose width-to-height ratio differs from the first
+slide's by more than 0.01 is centered and reported under `warnings`. Only UTF-8 SVG is
+accepted, and an SVG that declares a DTD or entities is refused. Elements nested more than 100
+deep are refused, and at most 1,000 elements per slide are drawn through `<use>` (the rest are
+counted under `degraded` as `use-limit`, as is a `<use>` nested deeper than 8; a missing or
+self-referencing target is counted as `use`). An existing `--out-file` is refused; the deck is written to a temporary
+file and published without replacing anything.
+
 ## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
