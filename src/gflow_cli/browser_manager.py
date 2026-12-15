@@ -82,6 +82,7 @@ from typing import TYPE_CHECKING, Any, cast
 import structlog
 
 from gflow_cli.errors import (
+    BrowserSandboxUnavailableError,
     ConfigurationError,
     ProfileEngineDowngradeError,
     ProfileLockedError,
@@ -466,6 +467,22 @@ def profile_in_use_error(exc: BaseException, profile_dir: Path) -> ProfileLocked
             "or one left by a crashed gflow run) and re-run, or use a different --profile."
         ),
     )
+
+
+def sandbox_unavailable_error(exc: BaseException) -> BrowserSandboxUnavailableError | None:
+    """Classify Chromium's Linux sandbox startup failure without exposing launch logs."""
+    msg = str(exc)
+    if "No usable sandbox" not in msg and "Chromium sandboxing failed" not in msg:
+        return None
+    return BrowserSandboxUnavailableError(
+        detail="Chromium reported that it cannot start its sandbox."
+    )
+
+
+def raise_if_sandbox_unavailable(exc: BaseException) -> None:
+    """Raise the classified sandbox failure while preserving Chromium's exception chain."""
+    if (error := sandbox_unavailable_error(exc)) is not None:
+        raise error from exc
 
 
 def browser_proxy_kwargs(proxy: str | None) -> dict[str, Any]:

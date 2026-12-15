@@ -36,6 +36,22 @@ class ProfileAccessError(ConfigurationError):
     )
 
 
+class BrowserSandboxUnavailableError(ConfigurationError):
+    """Raised when Chromium cannot start its sandbox on this host."""
+
+    problem_type = "https://gflow-cli.dev/errors/browser-sandbox-unavailable"
+    charged = "no"
+    next_action = "fix_input"
+    title = "Browser sandbox unavailable"
+    _default_remediation = (
+        "Chromium cannot start its sandbox because this binary has no usable AppArmor "
+        "profile under the host's unprivileged user namespace restriction. Use a browser "
+        "that ships an AppArmor profile (Google Chrome, or the distribution's Chromium); "
+        "add an AppArmor profile for that binary; or, as an administrator, set "
+        "kernel.apparmor_restrict_unprivileged_userns=0."
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class OwnerEvidence:
     """Private diagnostic evidence about the recorded lease owner (§6.4 of the

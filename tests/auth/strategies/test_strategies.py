@@ -15,6 +15,8 @@ from gflow_cli.errors import (
     AuthBrowserRejectedError,
     AuthLoginTimeoutError,
     AuthMissingError,
+    BrowserSandboxUnavailableError,
+    ConfigurationError,
     ProfileEngineDowngradeError,
     ProfileLockedError,
     SecurityError,
@@ -454,6 +456,49 @@ class TestRealChromeStrategy:
 
 
 class TestInternalChromiumStrategy:
+    @pytest.mark.asyncio
+    async def test_profile_in_use_launch_failure_remains_profile_locked(
+        self, tmp_path: Path
+    ) -> None:
+        home = tmp_path / "home"
+        profile = home / "profile"
+        profile.mkdir(parents=True)
+        pw = MagicMock()
+        pw.chromium.launch_persistent_context = AsyncMock(
+            side_effect=RuntimeError("profile is already in use by another instance")
+        )
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=pw)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        with (
+            patch("gflow_cli.auth.internal_chromium.get_settings", **NO_PROXY) as settings,
+            patch("gflow_cli.auth.strategies.async_playwright", return_value=cm),
+            pytest.raises(ProfileLockedError),
+        ):
+            settings.return_value.home = home
+            await InternalChromiumStrategy().login(profile, headless=False)
+
+    @pytest.mark.asyncio
+    async def test_sandbox_launch_failure_is_typed(self, tmp_path: Path) -> None:
+        home = tmp_path / "home"
+        profile = home / "profile"
+        profile.mkdir(parents=True)
+        pw = MagicMock()
+        pw.chromium.launch_persistent_context = AsyncMock(
+            side_effect=RuntimeError("Chromium sandboxing failed! No usable sandbox!")
+        )
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=pw)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        with (
+            patch("gflow_cli.auth.internal_chromium.get_settings", **NO_PROXY) as settings,
+            patch("gflow_cli.auth.strategies.async_playwright", return_value=cm),
+            pytest.raises(BrowserSandboxUnavailableError) as info,
+        ):
+            settings.return_value.home = home
+            await InternalChromiumStrategy().login(profile, headless=False)
+        assert isinstance(info.value, ConfigurationError)
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("configured", [False, True])
     async def test_internal_chromium_standard_behavior(

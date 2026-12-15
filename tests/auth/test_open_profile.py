@@ -23,6 +23,7 @@ from gflow_cli.auth.open_profile import (
 from gflow_cli.config import BrowserEngine
 from gflow_cli.errors import (
     AuthMissingError,
+    BrowserSandboxUnavailableError,
     ConfigurationError,
     ProfileLockedError,
     SecurityError,
@@ -479,6 +480,27 @@ class TestOpenProfileBrowser:
         pw.stop.assert_awaited_once()
         with ProfileLease(pdir):
             pass
+
+    @pytest.mark.asyncio
+    async def test_maps_sandbox_launch_error_to_typed_configuration_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap, _pw, _ctx, _page = _build_fake_playwright(
+            launch_error=RuntimeError("Chromium sandboxing failed! No usable sandbox!")
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+            pytest.raises(BrowserSandboxUnavailableError) as info,
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            await open_profile_browser(pdir, browser="internal")
+        assert isinstance(info.value, ConfigurationError)
+        assert "AppArmor profile" in info.value.remediation_hint
 
     @pytest.mark.asyncio
     async def test_driver_stop_timeout_is_bounded_and_releases_lease(

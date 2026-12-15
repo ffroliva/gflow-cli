@@ -463,6 +463,10 @@ not Google Chrome. Read from the process environment only (not `.env`); a value 
 executable file exits 11. See [BROWSER_MODES](BROWSER_MODES.md#chrome_binary) for the details, and
 `gflow doctor`'s `env.browser_binary` for the value in effect.
 
+`BrowserSandboxUnavailableError` means Chromium sign-in cannot start its sandbox
+under AppArmor restrictions. Use a browser with an AppArmor profile, add one to the binary,
+or ask an administrator to set `kernel.apparmor_restrict_unprivileged_userns=0`.
+
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
 **What:** Whether the browser gflow launches for a Flow command is headless or headed (visible).

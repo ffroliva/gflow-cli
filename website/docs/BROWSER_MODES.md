@@ -231,3 +231,8 @@ not choose.
 CHROME_BINARY=/usr/bin/helium-browser gflow auth login --browser chrome
 CHROME_BINARY=/usr/bin/helium-browser gflow image t2i "a red cube"
 ```
+
+
+On Linux with AppArmor user namespace restrictions, sign-in requires the selected Chromium
+binary to have an AppArmor profile. See [CONFIGURATION](CONFIGURATION.md#chrome_binary) for
+remediation.

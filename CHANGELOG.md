@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Sign-in reports an actionable error when Chromium cannot start its sandbox** ([#2114](https://github.com/ffroliva/gflow-cli/issues/2114)). The exit-11 error identifies the AppArmor restriction and lists browser, profile, or administrator remediation.
+
 ## [0.119.0] — 2026-12-15
 
 ### Added

@@ -27,6 +27,7 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}no-default-profile": "authentication",
     f"{_PREFIX}no-profile": "authentication",
     f"{_PREFIX}profile-access": "configuration",
+    f"{_PREFIX}browser-sandbox-unavailable": "configuration",
     f"{_PREFIX}profile-engine-downgrade": "authentication",
     f"{_PREFIX}profile-marker-missing": "authentication",
     f"{_PREFIX}profile-unavailable": "authentication",
