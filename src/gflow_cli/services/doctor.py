@@ -75,6 +75,7 @@ Severity = Literal["pass", "info", "warn", "fail"]
 
 _WIRE_READ = "auth.wire_read"
 _MODEL_CATALOG = "models.catalog_drift"
+_BROWSER_BINARY = "env.browser_binary"
 _UNKNOWN_KEYS = "env.unknown_keys"
 
 #: Frozen v1 check inventory — mirrored by tests/fixtures/doctor_env.py.
@@ -88,7 +89,7 @@ CHECK_IDS: tuple[str, ...] = (
     "queue.stuck_processing",
     "env.deprecated_vars",
     "env.browsers_missing",
-    "env.browser_binary",
+    _BROWSER_BINARY,
     "env.browser_proxy",
     "env.gemini_api",
     _UNKNOWN_KEYS,
@@ -519,16 +520,16 @@ def _check_browser_binary() -> list[Finding]:
     try:
         binary = browser_manager.configured_browser_binary()
     except ConfigurationError as exc:
-        return [_finding("env.browser_binary", "warn", str(exc), "point it at a browser")]
+        return [_finding(_BROWSER_BINARY, "warn", str(exc), "point it at a browser")]
     if binary is None:
         return [
             _finding(
-                "env.browser_binary",
+                _BROWSER_BINARY,
                 "pass",
                 "no browser binary configured (CHROME_BINARY)",
             )
         ]
-    return [_finding("env.browser_binary", "info", f"browser binary {binary}")]
+    return [_finding(_BROWSER_BINARY, "info", f"browser binary {binary}")]
 
 
 def _check_browser_proxy(settings: Settings) -> list[Finding]:
@@ -885,7 +886,7 @@ def run_all(
             ("queue.stuck_processing", lambda: _check_stuck_processing(_require(conn))),
             ("env.deprecated_vars", lambda: _check_deprecated_vars(settings)),
             ("env.browsers_missing", lambda: _check_browsers_missing(settings)),
-            ("env.browser_binary", _check_browser_binary),
+            (_BROWSER_BINARY, _check_browser_binary),
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
             ("env.gemini_api", lambda: _check_gemini_api(settings)),
             (_UNKNOWN_KEYS, _check_unknown_keys),
