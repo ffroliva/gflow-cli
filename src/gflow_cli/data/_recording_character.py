@@ -57,10 +57,10 @@ def _merge_slot_timestamps(
     existing = _opt_str_list(existing_raw) or []
     merged: list[str | None] = []
     for idx, ts in enumerate(incoming):
-        if ts is not None:
-            merged.append(ts)
-        elif idx < len(existing):
+        if idx < len(existing) and existing[idx] is not None:
             merged.append(existing[idx])
+        elif ts is not None:
+            merged.append(ts)
         else:
             merged.append(None)
     return merged

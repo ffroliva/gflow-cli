@@ -529,6 +529,37 @@ def test_pathless_character_slot_does_not_clear_existing_asset_project(tmp_path:
     assert project_id == "known-project"
 
 
+def test_failure_after_checkpoint_keeps_checkpointed_slot_timestamp(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        row_id = recorder.record_character_started(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            project_id="flow-project-timestamps",
+            entity_id="entity-timestamps",
+            name="Nora",
+            source="prompts",
+            model="NARWHAL",
+        )
+        recorder.record_character_partial(
+            row_id=row_id,
+            workflow_ids=["wf-face"],
+            primary_media_ids=["media-face"],
+            slot_timestamps=["2026-12-14T23:55:00Z"],
+        )
+
+        # The exception path re-records partial progress at its later failure time.
+        recorder.record_character_partial(
+            row_id=row_id,
+            workflow_ids=["wf-face"],
+            primary_media_ids=["media-face"],
+            slot_timestamps=["2026-12-15T00:05:00Z"],
+        )
+        timestamp = recorder.repository.get_operation_metadata(row_id)["slot_timestamps"]
+
+    assert timestamp == ["2026-12-14T23:55:00Z"]
+
+
 def test_record_character_completed_repair_is_idempotent_with_assets(tmp_path: Path) -> None:
     db = tmp_path / "gflow.db"
     with DataStore.open(db) as store:
