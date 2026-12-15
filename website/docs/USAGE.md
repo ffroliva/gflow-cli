@@ -452,9 +452,10 @@ Limits keep a hostile or runaway file from tying the converter up. Each SVG file
 32 MiB, a deck takes at most 100 SVG files, and one slide holds at most 5,000 drawn objects
 (shapes, pictures, text boxes, text runs and groups, counting what `<use>` expands to) with at most
 500,000 path segments between them (a path reused through `<use>` counts at each placement). Beyond one of those limits the
-command exits `1` with `SvgConversionError` naming it, nothing is written and nothing is charged;
-split the SVG instead (the same holds for 32 MiB of fill and line markup, which a gradient with
-many stops shared by many shapes can reach). A deck also keeps at most 128 MiB of picture data, each distinct image
+command exits `1` with `SvgConversionError` naming it, nothing is written and nothing is charged.
+For a per-slide limit (objects, path segments, or the 32 MiB of fill and line markup that a gradient
+with many stops shared by many shapes can reach), split the SVG; for the 100-file deck limit, convert
+the files into several decks instead, since splitting an SVG adds files. A deck also keeps at most 128 MiB of picture data, each distinct image
 counted once; a picture beyond that is skipped and listed under `skipped_images`, like a file
 over 32 MiB. The output path must end in `.pptx` and must not exist yet.
 
