@@ -94,9 +94,15 @@ class _NavPage:
         return "<html></html>"
 
     def locator(self, _selector: str) -> Any:
-        return SimpleNamespace(
-            first=SimpleNamespace(wait_for=AsyncMock(), count=AsyncMock(return_value=0))
+        # The projects tab is already selected, so Create never has to click it;
+        # count() returns 0 so the consent probe finds no dialog either.
+        first = SimpleNamespace(
+            wait_for=AsyncMock(),
+            count=AsyncMock(return_value=0),
+            get_attribute=AsyncMock(return_value="true"),
+            click=AsyncMock(),
         )
+        return SimpleNamespace(first=first, count=AsyncMock(return_value=0))
 
 
 def test_engine_timeout_errors_filters_timeout_classes_across_engines(
@@ -281,7 +287,9 @@ async def test_patchright_timeouts_are_typed_across_remaining_transports(
 
     page = SimpleNamespace(
         url="https://flow.google.com/",
-        locator=lambda _sel: SimpleNamespace(first=SimpleNamespace(wait_for=wait_times_out)),
+        locator=lambda _sel: SimpleNamespace(
+            count=AsyncMock(return_value=0), first=SimpleNamespace(wait_for=wait_times_out)
+        ),
     )
     monkeypatch.setattr(_mc_common, "raise_if_known_landing", AsyncMock())
     with pytest.raises(UiSelectorDriftError, match="test button"):
@@ -312,12 +320,14 @@ async def test_patchright_timeouts_are_typed_across_remaining_transports(
     composer = mc.MigratedComposer()
     pane = SimpleNamespace(
         locator=lambda _sel: SimpleNamespace(
+            # The consent probe asks the page for a dialog first: none is present here.
+            count=AsyncMock(return_value=0),
             first=SimpleNamespace(
                 count=AsyncMock(return_value=1),
                 is_visible=AsyncMock(return_value=True),
                 text_content=AsyncMock(return_value="Other"),
                 wait_for=wait_times_out,
-            )
+            ),
         )
     )
     items_loc = SimpleNamespace(first=SimpleNamespace(wait_for=wait_times_out))

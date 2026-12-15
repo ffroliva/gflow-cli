@@ -323,8 +323,8 @@ STAGE_TIMEOUT_SHOT_S = 15.0
 # `playwright` constraint in pyproject.toml (asserted by
 # tests/test_playwright_pin.py). Surfaced in the stall error because an
 # out-of-range playwright is the known cause of that stall.
-PINNED_PLAYWRIGHT = "1.65.3"
-SUPPORTED_PLAYWRIGHT_RANGE = ">=1.65.2,<1.66.0"
+PINNED_PLAYWRIGHT = "1.66.0"
+SUPPORTED_PLAYWRIGHT_RANGE = ">=1.66.0,<1.67.0"
 
 
 def _playwright_version() -> str:
@@ -655,9 +655,9 @@ async def _capture_debug_screenshot(page: Any, out_dir: Path | None, filename: s
     # opts out of this too (#1062).
     if out_dir is None or not get_settings().incident_capture:
         return None
-    out_dir.mkdir(parents=True, exist_ok=True)
     shot_path = out_dir / filename
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
         await page.screenshot(path=str(shot_path), full_page=False)
         log.warning(
             "ui_automation_video.debug_screenshot_may_contain_pii",

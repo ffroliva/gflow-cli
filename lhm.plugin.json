@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.118.0",
+  "version": "0.118.1",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -936,7 +936,7 @@
     },
     {
       "name": "gflow_image_usage",
-      "description": "Count the images gflow generated per Flow daily-limit pool in the current 24-hour window, with the first use and the estimated reset. Read from the local catalog only: it is not Flow's quota, states no limit or remaining count, and misses generations made in the web app or on another machine, and character images, image upscales, image layers and image svg. Weekly command totals are gflow_usage_stats.",
+      "description": "Count the images gflow generated per Flow daily-limit pool in the current 24-hour window, with the first use and the estimated reset. Read from the local catalog only: it is not Flow's quota, states no limit or remaining count, and misses generations made in the web app or on another machine, incomplete character creations, character images without a recorded model, image upscales, image layers and image svg. Weekly command totals are gflow_usage_stats.",
       "inputSchema": {
         "properties": {
           "profile": {

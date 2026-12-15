@@ -22,6 +22,7 @@ from gflow_cli.errors import (
 )
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 @dataclass
@@ -113,15 +114,15 @@ def test_queue_repository_crud(temp_db: DataStore) -> None:
 
     # 3. Claim the next pending task (atomic pending -> processing; get_next_pending_task
     #    was retired — the claim is the only read-then-transition path now).
-    claimed = repo.claim_next_pending("default", "test-claimant")
-    assert claimed is not None
-    assert claimed.task_id == "task-123"
-    assert claimed.status == "processing"
-    assert claimed.claimant == "test-claimant"
+    with repo.hold_next_pending("default", "test-claimant") as claimed:
+        assert claimed is not None
+        assert claimed.task_id == "task-123"
+        assert claimed.status == "processing"
+        assert claimed.claimant == "test-claimant"
 
     # 4. No pending task remains for a non-existent profile
-    none_claimed = repo.claim_next_pending("other_profile", "test-claimant")
-    assert none_claimed is None
+    with repo.hold_next_pending("other_profile", "test-claimant") as none_claimed:
+        assert none_claimed is None
 
     # 5. The claim already moved the row to processing
     task_updated = repo.get_task("task-123")
@@ -543,7 +544,8 @@ async def test_a_failed_video_task_still_reports_the_tool_fallback(
         payload={"prompt": "a dog", "aspect": "16:9", "tool_specs": ["creative-director"]},
     )
     worker = FlowWorker("default", str(temp_db.path))
-    task = repo.claim_task(task.task_id, "worker:test")  # the submit gate needs a claimed row
+    # The submit gate needs a claimed row.
+    task = claim_and_release_task(repo, task.task_id, "worker:test")
     assert task is not None
     fake_client = FakeFlowApiClient()
 
@@ -1391,7 +1393,7 @@ async def _run_t2i_aborted(temp_db: DataStore, task_id: str, *, after_submit: bo
 
     repo = QueueRepository(temp_db)
     repo.enqueue_task(task_id, "default", "t2i", {"prompt": "p", "aspect": "1:1", "count": 1})
-    task = repo.claim_task(task_id, "worker")
+    task = claim_and_release_task(repo, task_id, "worker")
     assert task is not None
     submitted: list[str] = []
 
@@ -1468,7 +1470,7 @@ async def _run_t2i_failing(
 
     repo = QueueRepository(temp_db)
     repo.enqueue_task(task_id, "default", "t2i", {"prompt": "p", "aspect": "1:1", "count": 1})
-    task = repo.claim_task(task_id, "worker")
+    task = claim_and_release_task(repo, task_id, "worker")
     assert task is not None
 
     async def generate(*, project_id: str, req: object, on_checkpoint):  # type: ignore[no-untyped-def]

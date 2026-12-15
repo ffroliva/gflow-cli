@@ -35,7 +35,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.118.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.1'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -68,7 +68,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.118.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.1'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -92,7 +92,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.118.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.1'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -224,7 +224,7 @@ Tek bir sonucu belirli bir yola kaydetmek için `--out-file PATH` geçin (örne�
 > **Yerel bir klondan mı kuruyorsunuz?** `uv tool install <path>` komutu **`uv.lock` dosyasını yok sayar** ve bağımlılıkları `pyproject.toml` aralıklarından çözer; bu nedenle size bu projenin hiç test etmediği bir Playwright derlemesi verebilir. Playwright tarayıcı sürücüsünü içerir ve test edilmemiş bir alt sürüm üretimi sessizce kilitleyebilir. Kilitli sürümü açıkça belirtin:
 >
 > ```bash
-> uv tool install --force --with playwright==1.65.3 .
+> uv tool install --force --with playwright==1.66.0 .
 > ```
 >
 > PyPI'dan kurulum (`uv tool install gflow-cli`) bundan etkilenmez — yayımlanan aralık üst sınırlıdır. Gerçekte hangi sürüme sahip olduğunuzu `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"` ile kontrol edin.

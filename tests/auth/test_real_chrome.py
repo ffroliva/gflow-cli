@@ -917,3 +917,145 @@ async def test_a_verified_login_without_an_address_does_not_crash(tmp_path: Path
         await RealChromeStrategy()._verify_and_record(tmp_path)
     assert (tmp_path / ".gflow_browser_strategy").read_text(encoding="utf-8") == "chrome"
     assert not (tmp_path / ".gflow_account").exists()
+
+
+# ---------------------------------------------------------------------------
+# CHROME_BINARY: sign in with the browser the user actually has
+# ---------------------------------------------------------------------------
+
+
+def test_find_chrome_executable_prefers_the_configured_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The subprocess fallback probes four hardcoded /usr/bin paths, which exclude
+    Chromium-based browsers people run (Chromium, Helium, Brave, Vivaldi). CHROME_BINARY is
+    the only way to name one, so it has to win over the probe."""
+    from gflow_cli.auth.real_chrome import find_chrome_executable
+
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+    assert find_chrome_executable() == str(binary)
+
+
+@pytest.mark.asyncio
+async def test_configured_binary_keeps_the_owned_path_without_google_chrome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No Google Chrome at Playwright's paths, but a configured binary: the owned path runs
+    anyway (gflow closes the window itself and polls the session), because
+    ``executable_path`` needs no channel. Before CHROME_BINARY was honoured this machine fell
+    straight through to the subprocess probe, which finds nothing and fails."""
+    gflow_home = tmp_path / "gflow_home"
+    gflow_home.mkdir()
+    profile_dir = gflow_home / "profile_default"
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+
+    ap, pw, _ctx = _build_fake_playwright()
+    subprocess_exec = AsyncMock()
+
+    with (
+        # Explicit rather than **NO_PROXY so this test adds no pyright errors to the file's
+        # existing patch-kwargs idiom; browser_proxy is the only setting the login reads.
+        patch(
+            "gflow_cli.auth.real_chrome.get_settings",
+            return_value=MagicMock(browser_proxy=None),
+        ) as mock_settings,
+        # The machine has no Google Chrome, so the channel is unavailable — the case that
+        # used to force the subprocess fallback.
+        patch(
+            "gflow_cli.auth.real_chrome.is_playwright_chrome_channel_available",
+            return_value=False,
+        ),
+        patch("gflow_cli.auth.strategies.async_playwright", ap),
+        patch("gflow_cli.auth.real_chrome.asyncio.create_subprocess_exec", subprocess_exec),
+        patch(
+            "gflow_cli.auth.real_chrome.verify_flow_profile",
+            AsyncMock(return_value=_authenticated_status()),
+        ),
+        patch("gflow_cli.auth.real_chrome.asyncio.sleep", AsyncMock()),
+    ):
+        mock_settings.return_value.home = gflow_home
+        await RealChromeStrategy().login(profile_dir, headless=False)
+
+    subprocess_exec.assert_not_awaited()
+    kwargs = pw.chromium.launch_persistent_context.call_args.kwargs
+    assert kwargs["executable_path"] == str(binary)
+    assert kwargs["channel"] is None
+    # The measured stealth set still applies: it is what keeps navigator.webdriver false.
+    assert "--disable-blink-features=AutomationControlled" in kwargs["args"]
+    assert kwargs["ignore_default_args"] == ["--enable-automation"]
+
+
+@pytest.mark.asyncio
+async def test_an_aborted_first_navigation_is_retried_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A brand-new Chromium-based profile aborts the first navigation to the Flow landing
+    page (measured on Helium 158 via CHROME_BINARY) and loads it on the next attempt. Without
+    the retry, a first sign-in on a browser gflow has never driven is reported as an
+    unexpected error."""
+    from playwright.async_api import Error as PlaywrightError
+
+    gflow_home = tmp_path / "gflow_home"
+    gflow_home.mkdir()
+    profile_dir = gflow_home / "profile_default"
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+
+    ap, pw, ctx = _build_fake_playwright()
+    page = ctx.pages[0]
+    page.goto = AsyncMock(
+        side_effect=[PlaywrightError("Page.goto: net::ERR_ABORTED at https://labs.google"), None]
+    )
+
+    with (
+        patch("gflow_cli.auth.real_chrome.get_settings", **NO_PROXY) as mock_settings,
+        patch("gflow_cli.auth.strategies.async_playwright", ap),
+        patch("gflow_cli.auth.real_chrome.asyncio.create_subprocess_exec", AsyncMock()),
+        patch(
+            "gflow_cli.auth.real_chrome.verify_flow_profile",
+            AsyncMock(return_value=_authenticated_status()),
+        ),
+        patch("gflow_cli.auth.real_chrome.asyncio.sleep", AsyncMock()),
+    ):
+        mock_settings.return_value.home = gflow_home
+        await RealChromeStrategy().login(profile_dir, headless=False)
+
+    assert page.goto.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_any_other_navigation_failure_is_not_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only an aborted navigation is retried: a real network failure keeps its own handling."""
+    from playwright.async_api import Error as PlaywrightError
+
+    gflow_home = tmp_path / "gflow_home"
+    gflow_home.mkdir()
+    profile_dir = gflow_home / "profile_default"
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+
+    ap, _pw, ctx = _build_fake_playwright()
+    page = ctx.pages[0]
+    page.goto = AsyncMock(side_effect=PlaywrightError("Page.goto: net::ERR_CONNECTION_RESET"))
+
+    with (
+        patch("gflow_cli.auth.real_chrome.get_settings", **NO_PROXY) as mock_settings,
+        patch("gflow_cli.auth.strategies.async_playwright", ap),
+    ):
+        mock_settings.return_value.home = gflow_home
+        with pytest.raises(PlaywrightError):
+            await RealChromeStrategy().login(profile_dir, headless=False)
+
+    assert page.goto.await_count == 1

@@ -68,6 +68,8 @@ def _title() -> str:
 
 async def _project_ids(page: Any) -> set[str]:
     await page.goto(mc.MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=90_000)
+    await page.locator(mc.PROJECTS_HOME_READY).first.wait_for(state="visible", timeout=60_000)
+    await mc.select_projects_tab(page, timeout_s=60)  # the home opens on the tab Flow last showed
     await page.locator(mc.NEW_PROJECT_BUTTON).first.wait_for(state="visible", timeout=60_000)
     await page.wait_for_timeout(4000)  # the grid fills after the FAB renders
     return set(await page.evaluate(_IDS_JS))
@@ -200,7 +202,8 @@ async def test_a_covered_new_project_button_is_drift_and_creates_nothing(
 _PROMO_JS = """
 const tick = setInterval(() => {
   if (!document.body || location.pathname.includes('/project/')) return;
-  if (!document.querySelector("flow-projects-page button:has(mat-icon)")) return;
+  if (!document.querySelector(
+      "flow-projects-grid button:has(mat-icon), flow-projects-page button:has(mat-icon)")) return;
   clearInterval(tick);
   const back = document.createElement('div');
   back.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:transparent';

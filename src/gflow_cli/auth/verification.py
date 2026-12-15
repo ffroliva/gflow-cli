@@ -26,7 +26,7 @@ import structlog
 from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.config import BrowserEngine, get_settings
-from gflow_cli.errors import ProfileLockedError, SecurityError
+from gflow_cli.errors import ConfigurationError, SecurityError
 from gflow_cli.profile_lease import ProfileLease
 
 from .cookies import get_chrome_cookie_snapshot
@@ -317,6 +317,7 @@ async def verify_flow_session(
     try:
         from gflow_cli.browser_manager import (
             browser_proxy_kwargs,
+            configured_browser_binary,
             disable_features_args,
             ensure_profile_engine_compatible,
         )
@@ -330,11 +331,24 @@ async def verify_flow_session(
             # 'Last Version' the holder rewrites as it releases): the probe
             # must not trigger downgrade cleanup either. Inside the
             # fail-closed wrapper, so the refusal maps to VERIFICATION_ERROR.
-            ensure_profile_engine_compatible(profile_dir, channel)
+            # A configured binary is the browser that wrote the profile, so the
+            # bundled-engine compare does not apply to it (CHROME_BINARY).
+            binary = configured_browser_binary()
+            launch: dict[str, Any] = {"channel": channel}
+            if binary is not None:
+                launch = {"channel": None, "executable_path": binary}
+            # The channel that is actually launched, not the parameter's default: passing
+            # "chrome" here while launching a configured binary skipped the check.
+            await asyncio.to_thread(
+                ensure_profile_engine_compatible,
+                profile_dir,
+                launch["channel"],
+                executable_path=binary,
+            )
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
-                    channel=channel,
+                    **launch,
                     headless=True,
                     args=[
                         "--password-store=basic",
@@ -479,12 +493,13 @@ async def _verify_migrated_workspace(ctx: BrowserContext, source: str) -> FlowSe
     """Read Flow's signed-in workspace after the My Account request cannot complete.
 
     Cookie presence and HTTP 200 alone never authenticate. The real migrated app
-    must render its visible project-creation control on its own exact origin.
+    must render its visible project-creation control, or the home page's projects tab
+    that precedes it, on its own exact origin.
     No control is clicked and no login/challenge is followed.
     """
     from urllib.parse import urlsplit
 
-    from gflow_cli.api.transports.migrated_composer import NEW_PROJECT_BUTTON
+    from gflow_cli.api.transports.migrated_composer import PROJECTS_HOME_READY
 
     page = await ctx.new_page()
     try:
@@ -493,11 +508,11 @@ async def _verify_migrated_workspace(ctx: BrowserContext, source: str) -> FlowSe
         )
         if resp is None or resp.status != 200:
             return None
-        await page.locator(NEW_PROJECT_BUTTON).first.wait_for(state="visible", timeout=30_000)
+        await page.locator(PROJECTS_HOME_READY).first.wait_for(state="visible", timeout=30_000)
         landed = urlsplit(page.url)
         if (landed.scheme, landed.netloc, landed.path) != ("https", _FLOW_HOST, "/"):
             return None
-        if not await page.locator(NEW_PROJECT_BUTTON).first.is_visible():
+        if not await page.locator(PROJECTS_HOME_READY).first.is_visible():
             return None
         account = page.locator('a[href*="SignOutOptions"]').first
         label = await account.get_attribute("aria-label") if await account.count() else ""
@@ -550,9 +565,9 @@ async def _verify_migrated_host_fallback(
     """
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
-        channel_for_profile,
         disable_features_args,
         ensure_profile_engine_compatible,
+        launch_browser_identity,
         profile_in_use_error,
     )
 
@@ -560,13 +575,18 @@ async def _verify_migrated_host_fallback(
 
     try:
         async with ProfileLease(profile_dir):
-            channel = channel_for_profile(profile_dir)
-            ensure_profile_engine_compatible(profile_dir, channel)
+            identity = launch_browser_identity(profile_dir)
+            await asyncio.to_thread(
+                ensure_profile_engine_compatible,
+                profile_dir,
+                identity.get("channel"),
+                executable_path=identity.get("executable_path"),
+            )
             async with async_playwright() as pw:
                 try:
                     ctx = await pw.chromium.launch_persistent_context(
                         user_data_dir=str(profile_dir),
-                        channel=channel,
+                        **identity,
                         headless=True,
                         # Same flags as renew.py: the workspace read below visits Flow itself.
                         ignore_default_args=["--enable-automation", "--no-sandbox"],
@@ -610,7 +630,7 @@ async def _verify_migrated_host_fallback(
                     # A close that fails after a good probe must not turn it into a failure.
                     with contextlib.suppress(PlaywrightError):
                         await ctx.close()
-    except ProfileLockedError:
+    except ConfigurationError:
         raise
     except PlaywrightError as exc:
         logger.warning(
@@ -737,7 +757,7 @@ async def verify_flow_profile(
     # #1400: another gflow process leases the profile, or a Chrome window holds it.
     # Each raise site wrote its own remediation (the lease's owner and wait setting, or
     # the Chrome window), so the typed error reaches the caller unchanged.
-    except ProfileLockedError:
+    except ConfigurationError:
         raise
 
     # #1400: the headless cookie read could not run. Inside this `try` only that read

@@ -63,6 +63,16 @@ def restate_hint(error: GFlowError) -> None:
         error.remediation_hint = _hint(error.charged, "reconcile")
 
 
+def quota_restate_hint(error: GFlowError) -> None:
+    """Replace the possibly-billed unusual-activity hint (see ``restate_hint``) when the
+    attempt spends image quota only."""
+    if error.remediation_hint == _hint("maybe", "reconcile"):
+        error.remediation_hint = (
+            "Flow's bot check refused a step as unusual activity, so this attempt may have "
+            f"spent image quota (no credits). Wait for {_COOLDOWN} before running again."
+        )
+
+
 def unusual_activity_refusal(
     detail: str,
     *,

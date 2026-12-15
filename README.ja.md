@@ -33,7 +33,7 @@
 
 **ヘッドレス**（直接 HTTP。ブラウザーは reCAPTCHA トークンの発行のみ）
 
-| コマンド | v0.118.0 でのブラウザーモード | 理由 |
+| コマンド | v0.118.1 でのブラウザーモード | 理由 |
 |---|---|---|
 | `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano-pro` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
@@ -66,7 +66,7 @@
 
 **ヘッド付き**（Flow の UI）
 
-| コマンド | v0.118.0 でのブラウザーモード | 理由 |
+| コマンド | v0.118.1 でのブラウザーモード | 理由 |
 |---|---|---|
 | `auth login` | headed | 対話型のサインインです。一度だけディスプレイが必要です |
 | `auth accept-upload-terms` | headed | アカウント所有者が、プロファイルごとに一度、ターミナルから Flow の動画アップロード規約への同意を記録します。ヘッドレスでこの値が保持されるかは未計測です |
@@ -90,7 +90,7 @@
 
 **ブラウザーなし**
 
-| コマンド | v0.118.0 でのブラウザーモード | 理由 |
+| コマンド | v0.118.1 でのブラウザーモード | 理由 |
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
@@ -222,7 +222,7 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 > **ローカルのチェックアウトからインストールする場合** `uv tool install <path>` は **`uv.lock` を無視し**、`pyproject.toml` のバージョン範囲から依存関係を解決するため、本プロジェクトで一度もテストしていない Playwright のビルドが入る可能性があります。Playwright はブラウザードライバーを同梱しているため、テストしていないマイナーバージョンでは、生成がエラーを出さずに止まったままになることがあります。ロックされたバージョンを明示的に指定してください。
 >
 > ```bash
-> uv tool install --force --with playwright==1.65.3 .
+> uv tool install --force --with playwright==1.66.0 .
 > ```
 >
 > PyPI からのインストール（`uv tool install gflow-cli`）は影響を受けません。公開されているバージョン範囲には上限があります。実際にインストールされているバージョンは `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"` で確認できます。

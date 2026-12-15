@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from functools import partial
 from typing import Any
 
 import structlog
@@ -15,7 +14,6 @@ from gflow_cli.data.redaction import redact_metadata
 from gflow_cli.data.store import DataStore
 from gflow_cli.mcp.server import server
 from gflow_cli.services.image_ports import GEMINI_PROFILE
-from gflow_cli.worker.api_image_task import task_lease
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, recover_processing
 
@@ -40,9 +38,7 @@ async def lifespan(app: FastAPI):
     with DataStore.open(db_path) as store:
         repo = QueueRepository(store)
         for recovering_profile in dict.fromkeys((profile_name, GEMINI_PROFILE)):
-            # Every process shares the Gemini rows; one still running holds its task lease.
-            lease = partial(task_lease, db_path) if recovering_profile == GEMINI_PROFILE else None
-            recovered = recover_processing(repo, recovering_profile, lease=lease)
+            recovered = recover_processing(repo, recovering_profile)
             if recovered["failed"] or recovered["indeterminate"]:
                 logger.info(
                     "Recovered hung processing tasks on startup",

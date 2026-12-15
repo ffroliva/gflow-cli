@@ -41,6 +41,15 @@ channel_for_profile(profile_dir) -> str | None
     ``"chrome"`` if the profile's strategy marker requests it AND Google
     Chrome proper is available at Playwright's expected paths; else None.
 
+configured_browser_binary() -> str | None
+    The browser named by ``CHROME_BINARY``, or None when unset. Raises
+    ``ConfigurationError`` when it names something that is not a file.
+
+launch_browser_identity(profile_dir) -> dict[str, str | None]
+    The ``channel`` or ``executable_path`` kwarg for a launch; a configured
+    binary wins, because ``channel`` cannot express Chromium, Helium, Brave
+    or Vivaldi.
+
 chrome_strategy_requested(profile_dir) -> bool
     True if the profile's ``.gflow_browser_strategy`` marker requests
     system Chrome (independent of whether Chrome is actually available).
@@ -60,10 +69,12 @@ _find_chrome_binary() -> str
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -206,18 +217,31 @@ def is_chrome_available() -> bool:
 def resolved_chrome_binary() -> str | None:
     """Return the system Chrome binary path, or ``None`` if Chrome can't be found.
 
-    Public, exception-free wrapper around :func:`_find_chrome_binary` for
-    diagnostics/logging callers that want the path without handling errors. It
-    must NEVER raise: it feeds ``_log_and_guard_launch``'s observability log, and
-    a best-effort path probe should never abort a launch. Besides
-    :class:`ConfigurationError` (no binary found), ``shutil.which`` can raise on
-    odd environments (e.g. an OS-detection mismatch), so any error resolves to
-    ``None``.
+    Public, best-effort wrapper around :func:`_find_chrome_binary` for
+    diagnostics/logging callers that treat a missing browser as ``None``.
+    Unexpected lookup errors propagate so defects are not misreported as an
+    absent browser.
     """
     try:
         return _find_chrome_binary()
-    except Exception:  # noqa: BLE001 — exception-free by contract; any failure → None
+    except (ConfigurationError, OSError):
         return None
+
+
+def chrome_profile_browser_error(profile_dir: Path) -> ConfigurationError:
+    """Build the refusal for a Chrome-marked profile without its matching browser."""
+    return ConfigurationError(
+        detail=(
+            f"Profile {profile_dir} uses the chrome strategy, but Google Chrome was not found "
+            "at Playwright's expected paths. Refusing to open it with Playwright's bundled "
+            "Chromium. Set CHROME_BINARY to the browser that created this profile or restore "
+            "Google Chrome."
+        ),
+        remediation_hint=(
+            "Install Google Chrome before opening this profile to avoid a bundled-Chromium "
+            "downgrade, or set CHROME_BINARY to the browser that created the profile."
+        ),
+    )
 
 
 def window_position_args(position: str) -> list[str]:
@@ -227,6 +251,77 @@ def window_position_args(position: str) -> list[str]:
     ``UiAutomationTransport``) so they cannot drift. Login launches stay visible.
     """
     return [f"--window-position={position}"] if position else []
+
+
+# macOS keeps every window on a display: Chrome clamps ``--window-position=-30000,-30000``
+# to the top-left corner, and every launch, new window and ``bring_to_front`` makes Chrome
+# the active app. Hiding the app (as Cmd-H does) is what removes it from the screen there.
+# This script does that for one process: it returns at once when the position lies on a
+# display (the user asked to see the window), otherwise it hides the process whenever it
+# is shown, and exits when the process does. The page keeps rendering while hidden
+# (Playwright launches Chrome with --disable-backgrounding-occluded-windows).
+_MACOS_KEEP_HIDDEN_JS = """ObjC.import('AppKit');
+function run(argv) {
+  var pid = parseInt(argv[0], 10), x = parseInt(argv[1], 10), y = parseInt(argv[2], 10);
+  var screens = $.NSScreen.screens, primaryHeight = screens.objectAtIndex(0).frame.size.height;
+  for (var i = 0; i < screens.count; i++) {
+    var f = screens.objectAtIndex(i).frame, top = primaryHeight - f.origin.y - f.size.height;
+    if (x >= f.origin.x && x < f.origin.x + f.size.width && y >= top && y < top + f.size.height) {
+      return;
+    }
+  }
+  for (;;) {
+    var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+    if (app.isNil() || app.terminated) return;
+    if (!app.hidden) app.hide;
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+  }
+}"""
+
+
+def _chrome_pid_for_profile(profile_dir: Path) -> int | None:
+    """The pid of the Chrome browser process running ``profile_dir``, or None."""
+    flag = f"--user-data-dir={os.path.abspath(profile_dir)}"  # what Playwright passes Chrome
+    listing = subprocess.run(  # noqa: S603 — fixed argv, no shell
+        ["/bin/ps", "-axww", "-o", "pid=,command="],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    ).stdout
+    for line in listing.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        # The browser process is the one without --type= (renderers, GPU, utility have it).
+        if "--type=" not in command and (f"{flag} " in command or command.endswith(flag)):
+            return int(pid)
+    return None
+
+
+def hide_offscreen_window_on_macos(profile_dir: Path, position: str) -> None:
+    """Keep the headed generation window hidden on macOS when it is placed off-screen.
+
+    Elsewhere ``--window-position`` does the job (measured on Windows, #923). Call it
+    after a headed launch of ``profile_dir``. It never aborts a launch: anything that
+    fails leaves the window as Chrome placed it, with a warning.
+    """
+    if sys.platform != "darwin" or not position:
+        return
+    try:
+        pid = _chrome_pid_for_profile(profile_dir)
+        if pid is None:
+            log.warning("browser.macos_hide_skipped", reason="browser_process_not_found")
+            return
+        x, y = position.split(",")
+        subprocess.Popen(  # noqa: S603 — fixed argv, no shell
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", _MACOS_KEEP_HIDDEN_JS, str(pid), x, y],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        log.info("browser.macos_hide_started", pid=pid, position=position)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log.warning("browser.macos_hide_skipped", reason=type(exc).__name__, error=str(exc))
 
 
 def disable_translate_offer(profile_dir: Path) -> None:
@@ -274,7 +369,7 @@ def disable_translate_offer(profile_dir: Path) -> None:
 #: it no longer keeps Chrome 158's translate bubble closed, which disable_translate_offer does.
 _EXTRA_DISABLED_FEATURES = ("Translate", "CloudSyncedFolderChecker")
 
-# Where Playwright 1.65 builds its switch; the pin tests fail loudly if this moves.
+# Where Playwright 1.66 builds its switch; the pin tests fail loudly if this moves.
 # patchright 1.64 ends the list with `.filter((feature) => feature && feature !== "X")`
 # to keep X enabled (#1324); those exclusions are applied, any other filter is unreadable.
 # `[^\]]*` keeps the match inside the first list, so an unknown filter fails there.
@@ -427,6 +522,105 @@ def channel_for_profile(profile_dir: Path) -> str | None:
     return None
 
 
+#: Names the Chromium-based browser gflow drives. One knob for both paths: login opens it for
+#: the human, generation launches it with the profile.
+BROWSER_BINARY_ENV = "CHROME_BINARY"
+
+
+def configured_browser_binary() -> str | None:
+    """The browser named by ``CHROME_BINARY``, or ``None`` when the variable is unset.
+
+    Why one knob and not a channel: Playwright's ``channel="chrome"`` resolves to four
+    hardcoded Google-Chrome paths, so a user whose browser is Chromium, Helium, Brave or
+    Vivaldi had no way to name it. Login then fell back to probing four ``/usr/bin`` paths
+    that exclude those browsers, and generation silently used Playwright's bundled build —
+    so the browser the user actually has could not be used at all, and neither path told
+    the other which browser it picked.
+
+    Raises :class:`ConfigurationError` when the variable names something that is not a
+    file. Falling back to a browser the user did not choose is the defect this removes, so
+    a typo must fail loudly instead of being read as "unset".
+    """
+    raw = os.environ.get(BROWSER_BINARY_ENV, "").strip()
+    if not raw:
+        return None
+    # Absolute: a relative value would resolve against whatever CWD each process has, so
+    # the browser launched for one command need not be the one checked for another.
+    try:
+        path = Path(os.path.abspath(Path(raw).expanduser()))
+    except (OSError, RuntimeError) as exc:
+        # `~unknownuser/x` cannot be expanded, and a path with a NUL byte cannot be
+        # resolved: both are bad values, reported like any other, not crashes.
+        msg = (
+            f"{BROWSER_BINARY_ENV} names {raw}, which cannot be resolved ({type(exc).__name__}). "
+            "Point it at a Chromium-based browser executable, for example "
+            "/usr/bin/helium-browser."
+        )
+        raise ConfigurationError(msg) from exc
+    if not path.is_file() or (os.name != "nt" and not os.access(path, os.X_OK)):
+        msg = (
+            f"{BROWSER_BINARY_ENV} names {raw}, which is not an executable file. Point it "
+            "at a Chromium-based browser executable, for example /usr/bin/helium-browser."
+        )
+        raise ConfigurationError(msg)
+    return str(path)
+
+
+_CHROMIUM_MILESTONE = re.compile(r"Chromium[/ ](\d+)\.", re.IGNORECASE)
+#: Products whose own version IS the Chromium milestone, so their major is comparable.
+#: Measured formats: `Google Chrome 141.0.7390.54`, `Chromium 141.0.7390.54`. A fork's
+#: product version is NOT a milestone (Helium 0.22.7.1 is 158 behind), so any other output
+#: is unknown rather than a guess.
+_MILESTONE_PRODUCTS = re.compile(
+    r"^(?:Google Chrome|Chromium|Chromium-based)\s+(\d+)\.", re.IGNORECASE
+)
+
+
+def configured_browser_major() -> int | None:
+    """The Chromium milestone of the configured browser, or ``None`` if unreadable.
+
+    Best-effort, for the #477 downgrade compare only: a browser that cannot be run, or whose
+    output names no Chromium milestone, counts as unknown exactly like a bundled engine that
+    cannot be read - and unknown means the launch is allowed, never refused. Helium reports
+    ``Helium 0.22.7.1 (Chromium 158.0.8127.107)``: the parenthesised milestone is read, while
+    the fork's own ``0.22.7.1`` is not a Chromium version at all.
+    """
+    binary = configured_browser_binary()
+    if binary is None:
+        return None
+    try:
+        # Bytes, not text: a browser printing one invalid UTF-8 byte must read as unknown,
+        # not abort the launch with a UnicodeDecodeError.
+        out = subprocess.run(  # noqa: S603 - the user's explicit browser at an absolute path
+            [binary, "--version"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        ).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = _CHROMIUM_MILESTONE.search(out) or _MILESTONE_PRODUCTS.search(out)
+    return int(match.group(1)) if match else None
+
+
+def launch_browser_identity(profile_dir: Path) -> dict[str, str | None]:
+    """The ``channel`` / ``executable_path`` kwargs that select a browser for a launch.
+
+    A configured binary wins over the profile's strategy marker: ``channel`` and
+    ``executable_path`` are mutually exclusive, and the marker records only that the
+    profile was signed in by something Chrome-like — never which binary. ``channel`` stays
+    present and ``None`` in the override case because the kwargs of this launch are a
+    measured contract (issue #222 / #1140) and callers read the key directly.
+    """
+    binary = configured_browser_binary()
+    if binary is not None:
+        return {"channel": None, "executable_path": binary}
+    channel = channel_for_profile(profile_dir)
+    if channel is None and chrome_strategy_requested(profile_dir):
+        raise chrome_profile_browser_error(profile_dir)
+    return {"channel": channel}
+
+
 def chrome_strategy_requested(profile_dir: Path) -> bool:
     """True if the profile's ``.gflow_browser_strategy`` marker requests system Chrome.
 
@@ -494,11 +688,45 @@ def _major_version(version: str) -> int | None:
         return None
 
 
+def _ensure_configured_browser_compatible(
+    profile_dir: Path, profile_version: str | None, executable_path: str
+) -> None:
+    profile_major = _major_version(profile_version) if profile_version else None
+    if profile_major is None:
+        return
+    configured_major = configured_browser_major()
+    if configured_major is None or configured_major >= profile_major:
+        return
+    log.error(
+        "browser_manager.configured_browser_downgrade",
+        profile_dir=str(profile_dir),
+        profile_chromium=profile_version,
+        configured_browser=executable_path,
+        configured_chromium_major=configured_major,
+    )
+    msg = (
+        f"Profile at {profile_dir} was last written by Chromium {profile_version}, "
+        f"but {executable_path} (CHROME_BINARY) reports Chromium major "
+        f"{configured_major}, which is older. Opening it would trigger Chromium's "
+        "downgrade cleanup, which can leave the session store unreadable."
+    )
+    raise ProfileEngineDowngradeError(
+        msg,
+        remediation_hint=(
+            f"Point {BROWSER_BINARY_ENV} at a browser whose Chromium is at least "
+            f"{profile_version}, or re-create the profile with `gflow auth login`. "
+            "Installing Google Chrome or Playwright's Chromium does not change which "
+            "browser the variable selects."
+        ),
+    )
+
+
 def ensure_profile_engine_compatible(
     profile_dir: Path,
     channel: str | None,
     *,
     engine: BrowserEngine | None = None,
+    executable_path: str | None = None,
 ) -> None:
     """Refuse to open ``profile_dir`` with an older bundled Chromium **major
     version** than last wrote it (#477).
@@ -509,15 +737,29 @@ def ensure_profile_engine_compatible(
     major-version (milestone) only: the destructive cleanup is keyed to
     milestone downgrades, and a same-milestone build rollback (e.g. pinning
     Playwright back one patch release) is safe and must not brick generation.
-    Skipped when ``channel`` resolves to ``"chrome"`` (real Google Chrome
-    manages its own profile lifecycle) and whenever either version is unknown
-    or unparseable (best-effort guard, never a new failure mode on odd hosts).
+    A Chrome-marked profile is refused when neither a channel nor an executable
+    was selected; the bundled engine must never open it. The version compare is
+    skipped when ``channel`` resolves to ``"chrome"`` (real Google Chrome manages
+    its own profile lifecycle) and whenever either version is unknown or
+    unparseable (best-effort guard, never a new failure mode on odd hosts).
+
+    When ``executable_path`` is given (``CHROME_BINARY``), that browser is the
+    engine that will open the profile, not Playwright's bundled one, so its own
+    milestone is compared: a user who points the variable at an older browser
+    after signing in gets the same refusal, instead of the downgrade cleanup this
+    guard exists to prevent.
     Login is deliberately unguarded: it re-mints the session and rewrites the
     profile, making it the recovery path the remediation points at.
     """
     if channel is not None:
         return
+    if executable_path is None and chrome_strategy_requested(profile_dir):
+        raise chrome_profile_browser_error(profile_dir)
     profile_version = profile_last_version(profile_dir)
+    if executable_path is not None:
+        # Nothing to compare against: skip the version process when Last Version is absent.
+        _ensure_configured_browser_compatible(profile_dir, profile_version, executable_path)
+        return
     engine_version = installed_chromium_version(engine)
     if profile_version is None or engine_version is None:
         return
@@ -542,3 +784,18 @@ def ensure_profile_engine_compatible(
     # Remedy lives in ProfileEngineDowngradeError._default_remediation — naming
     # it here too printed the remedy twice in the CLI human output.
     raise ProfileEngineDowngradeError(msg)
+
+
+async def launch_browser_identity_async(
+    profile_dir: Path, *, engine: BrowserEngine | None = None
+) -> dict[str, str | None]:
+    """Resolve and check the identity selected for an async browser launch."""
+    identity = launch_browser_identity(profile_dir)
+    await asyncio.to_thread(
+        ensure_profile_engine_compatible,
+        profile_dir,
+        identity.get("channel"),
+        engine=engine,
+        executable_path=identity.get("executable_path"),
+    )
+    return identity

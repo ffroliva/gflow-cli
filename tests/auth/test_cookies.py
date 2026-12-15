@@ -96,7 +96,7 @@ async def test_playwright_read_keeps_fx_scoped_session_token(
     monkeypatch.setattr(
         "gflow_cli.auth.strategies.async_playwright", MagicMock(return_value=mock_cm)
     )
-    monkeypatch.setattr(cookies_mod, "channel_for_profile", lambda _pd: "chrome")
+    monkeypatch.setattr(cookies_mod, "launch_browser_identity", lambda _pd: {"channel": "chrome"})
 
     snapshot = await _get_chrome_cookies_playwright(profile)
 
@@ -155,7 +155,7 @@ async def test_playwright_cookie_read_wraps_launch_in_profile_lease(
     monkeypatch.setattr(
         "gflow_cli.auth.strategies.async_playwright", MagicMock(return_value=mock_cm)
     )
-    monkeypatch.setattr(cookies_mod, "channel_for_profile", lambda _pd: "chrome")
+    monkeypatch.setattr(cookies_mod, "launch_browser_identity", lambda _pd: {"channel": "chrome"})
 
     await _get_chrome_cookies_playwright(profile)
     assert events == ["acquire", "launch", "release"]
@@ -181,7 +181,7 @@ async def test_playwright_read_on_a_profile_held_by_chrome_is_a_profile_lock(
     monkeypatch.setattr(
         "gflow_cli.auth.strategies.async_playwright", MagicMock(return_value=mock_cm)
     )
-    monkeypatch.setattr(cookies_mod, "channel_for_profile", lambda _pd: "chrome")
+    monkeypatch.setattr(cookies_mod, "launch_browser_identity", lambda _pd: {"channel": "chrome"})
 
     with pytest.raises(ProfileLockedError):
         await _get_chrome_cookies_playwright(_make_profile_with_cookies(tmp_path))
@@ -414,3 +414,71 @@ async def test_snapshot_on_macos_without_a_jar_is_an_empty_snapshot(
 
     assert snapshot == cookies_mod.ChromeCookieSnapshot(httpx_cookies={}, google_session=False)
     browser.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# CHROME_BINARY: the fallback must accept the browser the user signed in with
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_playwright_read_accepts_a_configured_binary_without_google_chrome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """channel="chrome" resolves to Google Chrome only, so a profile signed in by a
+    Chromium fork had no marker-satisfying channel and the fallback refused it even though
+    the binary that wrote the cookies was right there (macOS always comes here)."""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    binary = tmp_path / "helium-browser"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+
+    mock_ctx = MagicMock()
+    mock_ctx.cookies = AsyncMock(
+        return_value=[{"name": "SAPISID", "value": "g", "domain": ".google.com"}]
+    )
+    mock_ctx.close = AsyncMock()
+    mock_pw = MagicMock()
+    mock_pw.chromium.launch_persistent_context = AsyncMock(return_value=mock_ctx)
+    mock_cm = MagicMock()
+    mock_cm.__aenter__ = AsyncMock(return_value=mock_pw)
+    mock_cm.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(
+        "gflow_cli.auth.strategies.async_playwright", MagicMock(return_value=mock_cm)
+    )
+    # No Google Chrome: the chrome channel cannot resolve, only the binary can.
+    monkeypatch.setattr(
+        "gflow_cli.browser_manager.is_playwright_chrome_channel_available", lambda: False
+    )
+    monkeypatch.setenv("CHROME_BINARY", str(binary))
+    guarded: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        cookies_mod, "ensure_profile_engine_compatible", lambda *a, **kw: guarded.append((a, kw))
+    )
+
+    await _get_chrome_cookies_playwright(profile)
+
+    # This is the FIRST opener of the profile on macOS, so it must check the engine too.
+    assert guarded == [((profile, None), {"executable_path": str(binary)})]
+    kwargs = mock_pw.chromium.launch_persistent_context.call_args.kwargs
+    assert kwargs["executable_path"] == str(binary)
+    assert kwargs["channel"] is None
+
+
+@pytest.mark.asyncio
+async def test_playwright_read_still_refuses_a_profile_with_no_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import SecurityError
+
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    monkeypatch.delenv("CHROME_BINARY", raising=False)
+    monkeypatch.setattr(
+        "gflow_cli.browser_manager.is_playwright_chrome_channel_available", lambda: False
+    )
+
+    with pytest.raises(SecurityError) as excinfo:
+        await _get_chrome_cookies_playwright(profile)
+    assert "CHROME_BINARY" in str(excinfo.value)

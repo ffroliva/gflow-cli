@@ -166,7 +166,7 @@ async def _verify_migrated(profile: Path, mp: pytest.MonkeyPatch) -> None:
 async def _cookie_read(profile: Path, mp: pytest.MonkeyPatch) -> None:
     from gflow_cli.auth import cookies
 
-    mp.setattr(cookies, "channel_for_profile", lambda _p: "chrome")
+    mp.setattr(cookies, "launch_browser_identity", lambda _p: {"channel": "chrome"})
     await cookies._get_chrome_cookies_playwright(profile)  # noqa: SLF001
 
 
@@ -209,7 +209,7 @@ async def test_every_launch_site_carries_the_proxy(
     monkeypatch.setattr("gflow_cli.api.transports.ui_automation.async_playwright", fake)
     monkeypatch.setattr("gflow_cli.browser_manager.channel_for_profile", lambda _p: None)
     monkeypatch.setattr(
-        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda _p, _c: None
+        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda _p, _c, **_kw: None
     )
     profile = get_settings().home / "profile_proxy"
     profile.mkdir(parents=True)
@@ -293,7 +293,7 @@ def test_launch_log_names_the_proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     from gflow_cli.api.client import FlowApiClient
 
     monkeypatch.setattr(
-        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda *_: None
+        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda *_a, **_kw: None
     )
     monkeypatch.setattr("gflow_cli.browser_manager.chrome_strategy_requested", lambda _p: False)
     client = FlowApiClient(profile_dir=tmp_path, settings=Settings(browser_proxy=PROXY))

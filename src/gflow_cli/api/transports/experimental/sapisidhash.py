@@ -14,7 +14,7 @@ import asyncio
 import json
 import sqlite3
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -211,7 +211,7 @@ class SapisidhashTransport:
 
         from gflow_cli.browser_manager import (
             disable_features_args,
-            ensure_profile_engine_compatible,
+            launch_browser_identity_async,
         )
         from gflow_cli.config import BrowserEngine
 
@@ -220,10 +220,11 @@ class SapisidhashTransport:
         async with ProfileLease(profile_dir):
             # #477 guard AFTER the lease: a pre-wait check would validate a
             # 'Last Version' the holder rewrites as it releases (TOCTOU).
-            ensure_profile_engine_compatible(profile_dir, None)
+            identity = await launch_browser_identity_async(profile_dir)
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
+                    **cast("Any", identity),
                     headless=True,
                     viewport={"width": 1280, "height": 720},
                     locale="en-US",

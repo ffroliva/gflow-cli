@@ -14,7 +14,8 @@ is called through an in-process MCP client, so its input schema and reply envelo
 exercised, with a face prompt alone and with both prompts.
 
 **Flake policy.** Flow's bot check sometimes refuses a request as unusual activity
-(``PUBLIC_ERROR_UNUSUAL_ACTIVITY``, ``charged: no``). Such a refusal, and only it, is
+(``PUBLIC_ERROR_UNUSUAL_ACTIVITY``; ``charged: no`` before the portrait request,
+``maybe`` after it, #2042, spending image quota only). Such a refusal, and only it, is
 retried once in a fresh project, because the refused attempt may leave a half-made
 character behind. Any other failure fails the scenario.
 
@@ -84,8 +85,9 @@ def _new_project(world: dict[str, Any], env: dict[str, str]) -> None:
     world["project"] = str(payload["project_id"])
 
 
-def _unbilled_bot_refusal(error: dict[str, Any]) -> bool:
-    return _UNUSUAL in str(error.get("detail", "")) and error.get("charged") == "no"
+def _bot_check_refusal(error: dict[str, Any]) -> bool:
+    # Quota only, no credits: after the portrait request it reads "maybe" (#2042).
+    return _UNUSUAL in str(error.get("detail", "")) and error.get("charged") in ("no", "maybe")
 
 
 def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
@@ -95,7 +97,7 @@ def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
         error = json.loads(proc.stdout)["error"]
     except (ValueError, KeyError, TypeError):
         return False
-    return _unbilled_bot_refusal(error)
+    return _bot_check_refusal(error)
 
 
 def _assert_prompt_formatted(logs: str) -> None:
@@ -109,7 +111,7 @@ def _mcp_refused_by_bot_check(result: dict[str, Any]) -> bool:
     return (
         result.get("status") == "error"
         and isinstance(error, dict)
-        and _unbilled_bot_refusal(
+        and _bot_check_refusal(
             error  # pyright: ignore[reportUnknownArgumentType]
         )
     )
@@ -121,7 +123,8 @@ def _once_more_on_bot_refusal(
     attempt: Callable[[], _T],
     refused: Callable[[_T], bool],
 ) -> _T:
-    """Run ``attempt``; on an unbilled bot-check refusal only, retry once in a new project."""
+    """Run ``attempt``; on a bot-check refusal only (image quota, no credits), retry once in
+    a new project."""
     outcome = attempt()
     if refused(outcome):
         _new_project(world, env)
@@ -247,6 +250,23 @@ def _cli_refused(world: dict[str, Any], e2e_env: dict[str, str], name: str) -> N
 def _succeeds(world: dict[str, Any], n: int) -> None:
     payload = _ok(world["proc"])
     assert len(payload["character"]["workflow_ids"]) == n, payload
+
+
+@then("the catalog records a model for the generated character images")
+def _records_model(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
+    payload = _ok(world["proc"])
+    media_ids = [mid for mid in payload["character"]["primary_media_ids"] if mid]
+    assert media_ids, payload
+    proc = _gflow(e2e_env, "data", "list", "images", "--limit", "50")
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    # `data list --json` prints one JSON object per line.
+    listed = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    by_media = {img["media_id"]: img for img in listed if img.get("media_id")}
+    for mid in media_ids:
+        assert mid in by_media, (mid, listed)
+        assert isinstance(by_media[mid].get("model"), str) and by_media[mid]["model"], by_media[mid]
+    usage = _ok(_gflow(e2e_env, "data", "usage"))
+    assert usage["windows"], usage
 
 
 @then(parsers.re(r"the tool returns (?P<n>\d+) images?"), converters={"n": int})
