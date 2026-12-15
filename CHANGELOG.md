@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Cookbook catalog and recipe pages.** `cookbook.html` is now a catalog of recipes with a filter by
+  tag, and each recipe has its own page under `cookbook/`. A recipe is one markdown file in
+  `cookbook/recipes/`, built into the site by `scripts/site/build_cookbook.py` when the site is
+  published (format: `cookbook/README.md`). The paper plane clip moves to `cookbook/paper-plane.html`,
+  and a new recipe shows how the presenter of the 0.118 announcement video was made: an original
+  character, its voice, and six reference-to-video clips.
+
 ### Fixed
 - **Creating a project works on the redesigned flow.google.com home.** Flow's home now opens on
   a quick-flows tab and renders the projects grid, with the New project button, only for its
