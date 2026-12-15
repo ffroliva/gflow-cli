@@ -15,17 +15,18 @@ class SlideBudget:
     objects: int = field(default_factory=lambda: limits.MAX_OBJECTS_PER_SLIDE)
     use_elements: int = field(default_factory=lambda: limits.MAX_USE_ELEMENTS)
 
-    def spend_object(self) -> None:
-        """Account for one drawn shape, picture, text box or group; refuse the one past the cap."""
-        if self.objects <= 0:
+    def spend_object(self, count: int = 1) -> None:
+        """Account for ``count`` drawn objects (a text run is one); refuse the one past the cap."""
+        if self.objects < count:
             raise SvgConversionError(
                 detail=(
                     f"An SVG draws more than {limits.MAX_OBJECTS_PER_SLIDE:,} objects (shapes, "
-                    "pictures, text boxes and groups) on one slide; split it into several SVGs."
+                    "pictures, text boxes, text runs and groups) on one slide; split it into "
+                    "several SVGs."
                 ),
                 route=limits.ROUTE,
             )
-        self.objects -= 1
+        self.objects -= count
 
     def spend_use(self, elements: int) -> bool:
         """Take ``elements`` from the ``<use>`` allowance; ``False`` when it cannot cover them."""

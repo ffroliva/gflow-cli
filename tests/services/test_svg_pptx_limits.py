@@ -204,3 +204,29 @@ def test_a_python_pptx_without_the_private_api_is_a_typed_error(
     assert f"python-pptx {version('python-pptx')}" in caught.value.detail
     assert "not supported" in caught.value.detail
     assert not (tmp_path / "deck.pptx").exists()
+
+
+def _tspans(count: int) -> str:
+    return (
+        '<text x="1" y="10">' + "".join(f"<tspan>w{i} </tspan>" for i in range(count)) + "</text>"
+    )
+
+
+def test_every_text_run_counts_toward_the_slide_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_cap(monkeypatch, 20)
+    svg = _svg(tmp_path / "s.svg", _tspans(21))
+
+    with pytest.raises(SvgConversionError, match=r"more than 20 .*text runs"):
+        convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+
+def test_a_text_with_as_many_runs_as_the_cap_converts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_cap(monkeypatch, 20)
+
+    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", _tspans(20))], tmp_path / "d.pptx")
+
+    assert result.text_boxes == 1

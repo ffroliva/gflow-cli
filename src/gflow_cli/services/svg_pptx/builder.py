@@ -394,5 +394,7 @@ class SlideBuilder:
         lines, start = text_lines(el, style, self.ctx)
         if not any(run.text.strip() for line in lines for run in line.runs):
             return
+        # the text box is one object; every run beyond its first costs the writer time as well
+        self.budget.spend_object(sum(len(line.runs) for line in lines) - 1)
         self._draw(out, build_text_box(el, m, style, lines, start, self.ctx))
         self.ctx.report.text_boxes += 1

@@ -446,7 +446,7 @@ Install with `pip install 'gflow-cli[pptx]'` (adds `python-pptx`); without it th
 
 Limits keep a hostile or runaway file from tying the converter up. Each SVG file may be at most
 32 MiB, a deck takes at most 100 SVG files, and one slide holds at most 5,000 drawn objects
-(shapes, pictures, text boxes and groups, counting what `<use>` expands to). Beyond a limit the
+(shapes, pictures, text boxes, text runs and groups, counting what `<use>` expands to). Beyond a limit the
 command exits `1` with `SvgConversionError` naming it, nothing is written and nothing is charged;
 split the SVG instead. The output path must end in `.pptx` and must not exist yet.
 
