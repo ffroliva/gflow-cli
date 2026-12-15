@@ -4,9 +4,15 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from PIL import Image
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from tests.e2e.conftest import InstalledGFlow
 from tests.e2e.test_telemetry_local_e2e import clean_home as _clean_home_fixture  # noqa: F401
@@ -18,9 +24,35 @@ _SLIDE = (
     '<g id="background"><rect width="100%" height="100%" fill="navy"/></g>'
     '<g id="title"><text x="800" y="200" text-anchor="middle" font-size="64"'
     ' fill="hsl(0, 0%, 100%)">Quarterly review</text></g>'
+    '<image href="logo.png" x="100" y="300" width="200" height="100"/>'
     '<image href="//attacker.invalid/share/logo.png" width="10" height="10"/>'
     "</svg>"
 )
+
+
+def _walk(shapes: Iterable[Any]) -> Iterator[Any]:
+    for shape in shapes:
+        yield shape
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _walk(shape.shapes)
+
+
+def _assert_deck_structure(deck: Path) -> None:
+    """Open the produced deck and check what a user would see, not only the JSON counts."""
+    prs = Presentation(str(deck))
+    assert len(prs.slides) == 1
+    shapes = list(_walk(prs.slides[0].shapes))
+    assert [s.name for s in prs.slides[0].shapes if s.shape_type == MSO_SHAPE_TYPE.GROUP] == [
+        "background",
+        "title",
+    ]
+    background = next(s for s in shapes if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE)
+    assert (background.width, background.height) == (prs.slide_width, prs.slide_height)
+    assert background.fill.fore_color.rgb == RGBColor(0x00, 0x00, 0x80)  # navy
+    texts = [s.text_frame.text for s in shapes if s.has_text_frame and s.text_frame.text]
+    assert texts == ["Quarterly review"]
+    pictures = [s for s in shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    assert [(p.image.content_type, p.image.size) for p in pictures] == [("image/png", (4, 2))]
 
 
 @pytest.fixture
@@ -52,6 +84,7 @@ async def test_installed_cli_and_mcp_convert_svg_to_pptx(
     _, base_env = clean_home_data
     slide = tmp_path / "slide.svg"
     slide.write_text(_SLIDE, encoding="utf-8")
+    Image.new("RGB", (4, 2), "orange").save(tmp_path / "logo.png")  # a sibling layer image
     broken = tmp_path / "broken.svg"
     broken.write_text("<svg", encoding="utf-8")
 
@@ -77,10 +110,11 @@ async def test_installed_cli_and_mcp_convert_svg_to_pptx(
     assert cli_result["status"] == "ok"
     assert cli_result["charged"] == "no"
     assert (cli_result["slides"], cli_result["shapes"], cli_result["text_boxes"]) == (1, 1, 1)
+    assert cli_result["pictures"] == 1
     assert cli_result["groups"] == 2
     assert cli_result["skipped_images"] == ["//attacker.invalid/share/logo.png"]
     assert cli_result["degraded"] == {}
-    assert cli_output.is_file()
+    _assert_deck_structure(cli_output)
 
     refused = subprocess.run(
         [str(installed_pptx_gflow.gflow), "image", "pptx", str(broken), "--out-file", "x.pptx"],
@@ -113,7 +147,8 @@ async def test_installed_cli_and_mcp_convert_svg_to_pptx(
             mcp_result = json.loads(result.content[0].text)
             assert mcp_result["status"] == "ok"
             assert mcp_result["slides"] == 1
-            assert (mcp_output / "deck.pptx").is_file()
+            assert mcp_result["degraded"] == {}
+            _assert_deck_structure(mcp_output / "deck.pptx")
 
             failed = await session.call_tool(
                 "gflow_svg_to_pptx", {"svgs": [str(broken)], "out_file": "bad.pptx"}
