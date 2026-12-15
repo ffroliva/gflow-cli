@@ -8,27 +8,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Cookbook catalog and recipe pages.** `cookbook.html` is now a catalog of recipes with a filter by
-  tag, and each recipe has its own page under `cookbook/`. A recipe is one markdown file in
-  `cookbook/recipes/`, built into the site by `scripts/site/build_cookbook.py` when the site is
-  published (format: `cookbook/README.md`). The paper plane clip moves to `cookbook/paper-plane.html`,
-  and a new recipe shows how the presenter of the 0.118 announcement video was made: an original
-  character, its voice, and six reference-to-video clips.
-- **`CHROME_BINARY` now selects the browser for sign-in and for generation.** Both paths
-  resolved a browser with `channel="chrome"`, which Playwright maps to four hardcoded
-  Google-Chrome locations, so a user running Chromium, Helium, Brave or Vivaldi could name
-  it nowhere: `auth login` fell back to probing four `/usr/bin` paths that exclude those
-  browsers, and generation silently launched Playwright's bundled Chromium instead. A
-  configured binary now wins over the profile's channel — login drives it through the
-  owned path (`executable_path`, so gflow still closes the window and polls the session,
-  and the measured stealth flags still apply) and generation launches it with the profile.
-  `channel` and `executable_path` are mutually exclusive to Playwright, so the channel is
-  neutralized in that case, and the #477 engine guard stands down because the configured
-  browser is the one that wrote the profile. A value that is not a file is a
-  `ConfigurationError` naming the variable, never a silent fall back to a browser the user
-  did not choose. `gflow doctor` reports the configured binary (`env.browser_binary`), warns
-  when the value is not a file, and no longer recommends `playwright install chromium` while
-  one is set.
 - **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
   locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
   into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface
@@ -43,6 +22,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pictures, text boxes, text runs and groups), and a picture file over 32 MiB is skipped. Needs
   the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
   `charged: no`).
+
+## [0.119.0] — 2026-12-15
+
+### Added
+- **`CHROME_BINARY` now selects the browser for sign-in and for generation.** Both paths
+  resolved a browser with `channel="chrome"`, which Playwright maps to four hardcoded
+  Google-Chrome locations, so a user running Chromium, Helium, Brave or Vivaldi could name
+  it nowhere: `auth login` fell back to probing four `/usr/bin` paths that exclude those
+  browsers, and generation silently launched Playwright's bundled Chromium instead. A
+  configured binary now wins over the profile's channel — login drives it through the
+  owned path (`executable_path`, so gflow still closes the window and polls the session,
+  and the measured stealth flags still apply) and generation launches it with the profile.
+  `channel` and `executable_path` are mutually exclusive to Playwright, so the channel is
+  neutralized in that case, and the #477 engine guard stands down because the configured
+  browser is the one that wrote the profile. The variable is read from the process
+  environment only, not from `.env` (see `docs/BROWSER_MODES.md`). A value that is not a file is a
+  `ConfigurationError` naming the variable, never a silent fall back to a browser the user
+  did not choose. `gflow doctor` reports the configured binary (`env.browser_binary`), warns
+  when the value is not a file, and no longer recommends `playwright install chromium` while
+  one is set.
 
 ### Changed
 
@@ -76,13 +75,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   original-size normaliser (`=s0`) the `Z9cAtf`/`iFxMud` status path already uses, so the
   saved file's pixels match the reported `dimensions`.
 
-- **Starting `gflow serve` no longer settles a job another process is still running
-  ([#2050](https://github.com/ffroliva/gflow-cli/issues/2050)).** At startup, recovery treated
+- **The worker app's startup recovery no longer settles a job another process is still running
+  ([#2050](https://github.com/ffroliva/gflow-cli/issues/2050)).** When the worker application
+  (`gflow_cli.ui.app`) started, its recovery treated
   every `processing` row of its profile as left over from a crash, so a job that `gflow mcp run`
   or another worker was running could be aborted before submission or marked `indeterminate`
   while it was still running. Every queued job now holds a per-task lease for as long as it runs,
   and recovery settles only rows whose lease is free; a crashed process releases its lease, so
   its rows are still settled. A job that completes no longer keeps an earlier recovery error.
+  Startup recovery runs only in that application's startup; no `gflow` command launches it, and
+  `gflow serve` and `gflow mcp run` run no startup recovery.
 - **The headed generation window no longer comes to the front on macOS.** macOS moved the
   off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
   the display, and Chrome took focus at launch and on every new page. When the position lies
@@ -851,7 +853,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error", no problem details. It is now `TransportTimeoutError` (exit 9, or 44 under
   `GFLOW_CLI_EXIT_CODES=2`) with `charged: "no"` and `next_action: "retry"`, because Create was
   never clicked and nothing exists to reconcile.
-
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and
@@ -9259,7 +9260,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...HEAD
+[0.119.0]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...v0.119.0
 [0.118.1]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...v0.118.1
 [0.118.0]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...v0.118.0
 [0.117.0]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...v0.117.0

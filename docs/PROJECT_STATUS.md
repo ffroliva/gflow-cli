@@ -6,6 +6,24 @@
 
 ## Current release
 
+**v0.119.0 — beta.** `CHROME_BINARY` selects the browser for sign-in and generation, a direct text-to-image saves the full-size image, and new projects get past Flow's first-run notice on flow.google.com.
+
+**Added.**
+- **`CHROME_BINARY` selects the browser for sign-in and for generation** (#2033), so Chromium, Helium, Brave and Vivaldi users can name the browser they have; a value that is not a file is exit 11.
+
+**Changed.**
+- **The `playwright` pin moves to 1.66** (#2087), and opening the database on Windows no longer starts `icacls` for files gflow created owner-only (#2011).
+
+**Fixed.**
+- **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview (#2086).**
+- **New projects on flow.google.com get past Flow's first-run notice (#2030).**
+- **`gflow data usage` counts generated character images (#2043).**
+- **The worker application's startup recovery (`gflow_cli.ui.app`) no longer settles a job another process is running (#2050)**; post-create character refusals report `charged: "maybe"` (#2042); two more browser-engine timeouts are typed (#2014); the headed window stays hidden on macOS.
+
+Full ledger: [LIVE_VERIFICATION_v0.119.0](LIVE_VERIFICATION_v0.119.0.md).
+
+<details><summary>v0.118.1 — project creation on the redesigned home</summary>
+
 **v0.118.1 — beta.** Creating a project works again on flow.google.com's redesigned home, which had stopped `gflow project create` and every generation without `--project` on accounts whose home opens on its quick-flows tab.
 
 **Added.**
@@ -17,6 +35,8 @@
 - **A CRLF checkout serves the documentation with LF line endings (#1983, #2017)**, so `gflow docs` and the MCP documentation resources count the bytes the committed file has.
 
 Full ledger: [LIVE_VERIFICATION_v0.118.1](LIVE_VERIFICATION_v0.118.1.md).
+
+</details>
 
 <details><summary>v0.118.0 — Gemini API images, multi-clip video edit, per-pool image usage</summary>
 
@@ -1381,6 +1401,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| `CHROME_BINARY` browser selection; full-size direct t2i; first-run notice cleared before project creation; character images counted in `data usage` | ✅ done (v0.119.0) |
 | Gemini API image provider; `data usage` and typed model-quota refusal; `video edit --count`; `auth open`; nine more image aspect ratios; new website | ✅ done (v0.118.0) |
 | Flow's `Z9cAtf`/`iFxMud` image wire accepted beside `ogiZ0b` (offline-tested, not live-verified); Nano Banana 3 image layers and layered SVG; prompt-typing recovery; character slot media fallback; upscale refusal and throttle classes | ✅ done (v0.117.0) |
 | Nano Banana 3; image references by id over direct HTTP; direct image and video upscale; `auth accept-upload-terms`; `voice tts`; face-prompt characters on flow.google.com; `--tool` refused while parsing | ✅ done (v0.116.0) |
