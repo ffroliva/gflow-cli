@@ -19,13 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **New projects on flow.google.com are no longer stopped by Flow's first-run notice.** The
-  notice's backdrop intercepted the New project click, so `create_project` reported selector drift
-  without sending anything. The known notice is now handled first: its forward button is found
-  structurally (the primary button of the actions row, never the marketing step's "Sign out"), the
-  privacy text is scrolled to its end where that is what enables the button, and the two optional
-  opt-in checkboxes are left as the user set them. If a step does not advance, gflow stops trying
-  and the existing create diagnostics report what happened.
+- **New projects on flow.google.com are no longer stopped by Flow's first-run notice
+  ([#2030](https://github.com/ffroliva/gflow-cli/issues/2030)).** The notice's backdrop
+  intercepted both the redesigned home's projects tab and the New project click, so
+  `create_project` reported selector drift without sending anything. Once the home page renders,
+  the known notice is cleared before selecting the projects tab or clicking New project: its
+  forward button is found structurally (the primary button of the actions row, never the marketing
+  step's "Sign out"), the privacy text is scrolled to its end where that is what enables the
+  button, and the two optional opt-in checkboxes are left as the user set them. If a step does not
+  advance, gflow stops trying and the existing create diagnostics report what happened.
 - **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
   ([#2086](https://github.com/ffroliva/gflow-cli/issues/2086)). The `ogiZ0b` reply carries the
   bare `/asb/` token in `details[13]`, and that token redirects to a 512 px preview: a
