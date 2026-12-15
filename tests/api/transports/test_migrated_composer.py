@@ -29,12 +29,16 @@ from structlog.testing import capture_logs
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
+
+# --- a tiny DOM -------------------------------------------------------------
 from gflow_cli.api.transports import (
     _mc_common,
+    _mc_direct_command,
     _mc_submit_observe,
     _mc_upload_frame,
     migrated_composer,
 )
+from gflow_cli.api.transports._mc_common import TOOLBAR_ADD as TOOLBAR_ADD_XPATH
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
 from gflow_cli.errors import (
     EXIT_CODE_MAP,
@@ -48,14 +52,6 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
     WireFormatError,
-)
-
-# --- a tiny DOM -------------------------------------------------------------
-
-#: The toolbar `+` — the only add affordance OUTSIDE the prompt box (the box has its own
-#: `add` icons for chips). XPath, because CSS cannot say "no such ancestor".
-TOOLBAR_ADD_XPATH = (
-    "xpath=//button[.//mat-icon[normalize-space()='add']][not(ancestor::flow-prompt-box)]"
 )
 
 
@@ -860,6 +856,11 @@ class FakePage:
         if css == "flow-upload-consent-dialog":
             # The upload-terms element opens here only when a test puts it there on load.
             return FakeLocator(self, "consent", ["consent"] if dom.consent_present else [])
+        if css in (
+            _mc_direct_command.DIRECT_COMMAND_CHIP,
+            _mc_direct_command.DIRECT_COMMAND_ANCHOR,
+        ):
+            return FakeLocator(self, "direct_command", [])
         raise AssertionError(f"composer used an unmodelled selector: {css!r}")
 
 

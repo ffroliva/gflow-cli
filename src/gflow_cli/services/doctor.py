@@ -750,6 +750,10 @@ def check_model_catalog(
 _COMPOSER = "composer.served"
 _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     "classic": ("pass", ""),
+    "direct_command": (
+        "pass",
+        "Flow's agent-centric composer; direct generation runs through its / command menu (#2109)",
+    ),
     "agent_mode": (
         "info",
         "Flow's agent mode is on; a run that needs the classic composer switches it off first",

@@ -223,12 +223,17 @@ COOKIE_BAR_REJECT = "button.glue-cookie-notification-bar__reject"
 #: consent question, so this is the fallback only when :data:`COOKIE_BAR_REJECT` is absent.
 COOKIE_BAR_ACCEPT = "button.glue-cookie-notification-bar__accept"
 
+#: Direct-command submits on the 2026-12-15 agent-centric composer (#2109) send the
+#: prompt over Flow's streaming WebChannel endpoint and fetch the newly created record on
+#: ``bOKtO`` before polling status on ``iFxMud``.
+DIRECT_COMMAND_SUBMIT_RPC = "bOKtO"
+DIRECT_COMMAND_CHANNEL_FRAGMENT = "/flowCreationAgent/streamCreationAgentChat/"
 #: ``YhhmEf`` is the text-to-video submit; ``eb1hJf`` the image-to-video one (a bound
 #: Start chip switches the app between them — 2026-09-05 frames spike).
 #: t2v submits on ``YhhmEf``, i2v on ``eb1hJf``, and an Ingredients (r2v) run on
 #: ``MZZa6b`` — measured 2026-09-05. Watching only the first is why r2v looked
 #: for several rounds like it never submitted at all.
-SUBMIT_RPCS = ("YhhmEf", "eb1hJf", "MZZa6b", "nprQif")
+SUBMIT_RPCS = ("YhhmEf", "eb1hJf", "MZZa6b", "nprQif", DIRECT_COMMAND_SUBMIT_RPC)
 #: The start+end (interpolation) submit. Same composer, different contract: the model
 #: key is ``veo_3_1_interpolation_lite``, the body carries BOTH frame ids, and the rpc
 #: name travels in the ``f.req`` body — the URL carries no ``rpcids`` query param
@@ -241,7 +246,7 @@ IMAGE_SUBMIT_RPC = "ogiZ0b"
 #: image arrives on an ``iFxMud`` status reply, not on ``ogiZ0b``.
 IMAGE_STATUS_SUBMIT_RPC = "Z9cAtf"
 IMAGE_STATUS_RPC = "iFxMud"
-STATUS_RPCS = ("jwpduf", "as29s")
+STATUS_RPCS = ("jwpduf", "as29s", IMAGE_STATUS_RPC)
 UPLOAD_RPC = "maseQ"
 #: The model key Flow puts in the submit body. Two observed shapes: mode-infixed
 #: (``abra_t2v_8s``, ``veo_3_1_i2v_lite``, ``veo_3_1_r2v_lite_low_priority``) and
@@ -262,9 +267,13 @@ _DURATION_IN_KEY = re.compile(r"_\d+s_")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 
 # --- i2v: the toolbar upload path and the Frames picker ---------------------------
-#: The toolbar `+` — the only add affordance OUTSIDE the prompt box (the box has its
-#: own `add` icons). XPath because CSS cannot express "no such ancestor".
-TOOLBAR_ADD = "xpath=//button[.//mat-icon[normalize-space()='add']][not(ancestor::flow-prompt-box)]"
+#: The toolbar `+` — the only add affordance OUTSIDE the prompt box and the 2026-12-15
+#: agent-centric nav rail (both carry their own `add` icons, #2109). XPath because CSS cannot
+#: express "no such ancestor".
+TOOLBAR_ADD = (
+    "xpath=//button[.//mat-icon[normalize-space()='add']]"
+    "[not(ancestor::flow-prompt-box)][not(ancestor::flow-agent-centric-nav-rail)]"
+)
 UPLOAD_MENU_ITEM = f"{OVERLAY} {MENU_ITEM}:has(mat-icon:text-is('upload'))"
 EMPTY_CHIP = "flow-prompt-box button.empty-chip"
 BOUND_CHIP = "flow-prompt-box button.chip-container:has(img)"
@@ -1393,6 +1402,10 @@ def _submit_body_problem(
 ) -> str | None:
     """Why this video submit body is not the run asked for, or ``None``. No side effects:
     the route guard and the request observer both call it on the same request."""
+    if rpcid == DIRECT_COMMAND_SUBMIT_RPC:
+        # bOKtO fetches the record created by the direct-command WebChannel submit and
+        # carries only the record ids, not the prompt or reference payload (#2109).
+        return None
     if rpcid == INTERPOLATION_SUBMIT_RPC:
         return _interpolation_body_problem(
             body, rpcid, expect_media_id, expect_end_media_id, prompt=prompt
@@ -1730,7 +1743,15 @@ class SubmitWatch:
         self._listening = False
 
     def _on_request(self, request: Any) -> None:
-        self._seen = self._seen or carries_rpc(request, self._rpcs)
+        if self._seen:
+            return
+        if carries_rpc(request, self._rpcs):
+            self._seen = True
+            return
+        if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in str(
+            getattr(request, "url", "")
+        ):
+            self._seen = True
 
     def seen(self) -> bool:
         return self._seen
@@ -1752,38 +1773,13 @@ class SubmitWatch:
 
 
 async def _open_upload_chooser(page: Page) -> Any:
-    """Toolbar ``+`` → the ``upload`` menu item → Playwright's file chooser."""
-    add = page.locator(TOOLBAR_ADD).first
-    if not await add.count():
-        raise UiSelectorDriftError(
-            detail=(
-                "migrated host: the toolbar add button (mat-icon 'add' outside "
-                "flow-prompt-box) is missing (host=migrated)"
-            ),
-        )
-    await add.click(timeout=5000)
-    item = page.locator(UPLOAD_MENU_ITEM).first
-    try:
-        await item.wait_for(state="visible", timeout=int(FRAME_PICKER_OPEN_S * 1000))
-    except Exception as e:
-        raise UiSelectorDriftError(
-            detail=(
-                "migrated host: the toolbar menu rendered no upload entry "
-                f"({MENU_ITEM} with the 'upload' ligature) within "
-                f"{FRAME_PICKER_OPEN_S:.0f}s (host=migrated)"
-            ),
-        ) from e
-    try:
-        async with page.expect_file_chooser(timeout=int(FRAME_PICKER_OPEN_S * 1000)) as fc_info:
-            await item.click(timeout=4000)
-        return await fc_info.value
-    except Exception as e:
-        raise UiSelectorDriftError(
-            detail=(
-                "migrated host: the upload entry opened no file chooser within "
-                f"{FRAME_PICKER_OPEN_S:.0f}s (host=migrated)"
-            ),
-        ) from e
+    """Toolbar ``+`` (or 2026-12-15 add-menu popover) → upload control → Playwright file chooser."""
+    from gflow_cli.api.transports._mc_direct_command import (  # noqa: PLC0415 - cycle
+        open_upload_chooser,
+    )
+
+    chooser, _ = await open_upload_chooser(page)
+    return chooser
 
 
 async def toolbar_upload(  # noqa: PLR0913
@@ -1826,10 +1822,16 @@ async def toolbar_upload(  # noqa: PLR0913
         if is_upload_url(str(getattr(request, "url", ""))):
             sent = True
 
+    from gflow_cli.api.transports._mc_direct_command import (  # noqa: PLC0415 - cycle
+        dismiss_upload_popover,
+        open_upload_chooser,
+    )
+
     page.on("response", on_response)
     page.on("request", on_request)
+    opened_popover = False
     try:
-        chooser = await _open_upload_chooser(page)
+        chooser, opened_popover = await open_upload_chooser(page)
         # Flow holds an account's FIRST upload behind a one-time "rights to use this
         # <noun>" confirmation that renders only after the chooser hands the file over,
         # and sends nothing until a human accepts (#719). Its buttons carry no anchor and
@@ -1871,6 +1873,7 @@ async def toolbar_upload(  # noqa: PLR0913
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
             raise blocked_upload(consent_seen, blocked, route=route, noun=noun)
+        await dismiss_upload_popover(page, active=opened_popover)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
