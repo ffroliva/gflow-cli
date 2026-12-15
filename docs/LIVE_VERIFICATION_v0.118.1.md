@@ -2,7 +2,7 @@
 
 Evidence for v0.118.1. The change rows were gathered on the pull-request head of #2092 and restate the
 evidence recorded there. The release rows were run on the release branch cut from `develop` at
-`f28870919` on 2026-12-15.
+`f28870919`; `develop` then received #2017 (`b1499d372`), which the release branch merged on 2026-12-15.
 
 ## Environment
 
@@ -11,7 +11,7 @@ evidence recorded there. The release rows were run on the release branch cut fro
 | Profile | A profile served `flow.google.com`; the home page opens on the tab Flow last showed |
 | Entrypoint | CLI (`.venv` of the tree under test, never the installed release), the MCP tool functions where an e2e test calls them, and the e2e suite |
 | OS | Windows 11 (NTFS), system Google Chrome (`channel=chrome`) |
-| Tree | Change rows: the pull-request head, and `develop` for the control. Release rows: `develop` at `f28870919` plus the version bump and release documents |
+| Tree | Change rows: the pull-request head, and `develop` for the control. Release rows: `develop` at `b1499d372` plus the version bump and release documents |
 
 ## Summary
 
@@ -19,6 +19,7 @@ evidence recorded there. The release rows were run on the release branch cut fro
 |---|---|---|---|
 | Creating a project selects the projects tab on Flow's redesigned home (#2092, #2085) | `gflow project create`, every generation without `--project`, the sign-in workspace check (`gflow auth status`) | Yes. Control: on unfixed `develop` with the profile on the quick-flows tab, `test_cli_project_create_and_rename_land_on_flow` fails after 40 s with exit 23 (`UiSelectorDriftError`). On the fix, with the profile on the quick-flows tab: `test_cli_project_create_from_the_quick_flows_tab` and `test_workspace_is_attested_from_the_quick_flows_tab` pass, as do the other project-create, rename, title-warning and workspace-check tests (below). Both tests first reopen the profile in a second session and assert it shows the quick-flows tab with no New project button | 0 credits |
 | A tab click that times out is reported as the button's selector drift | `gflow project create` | **Not live-verified:** Flow does not time out on the pill here. Covered by an offline test proven red without the change | - |
+| The documentation loader serves LF line endings from a CRLF checkout (#1983, PR #2017) | CLI `gflow docs`, MCP `gflow://docs` | See the release rows: `gflow docs` run on a CRLF copy of a page on the release tree. No Flow surface | $0 |
 | Documentation flowcharts have larger text (#2083) | Documentation site | **Not live-verified:** no Flow surface; this release did not re-check the rendered page | - |
 | Cookbook catalog and recipe pages (#2089) | Website | **Not live-verified:** no command behaviour changes | - |
 

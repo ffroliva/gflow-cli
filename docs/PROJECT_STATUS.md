@@ -14,6 +14,7 @@
 **Fixed.**
 - **`gflow project create`, and every generation without `--project`, work on flow.google.com's redesigned home (#2092).** The home opens on the tab Flow last showed and renders the project grid, with the New project button, for the projects tab only; gflow selects the projects tab when the button is not showing. `gflow auth status` accepts the tab as the signed-in workspace too, and still clicks nothing.
 - **Documentation flowcharts have larger text (#2083).**
+- **A CRLF checkout serves the documentation with LF line endings (#1983, #2017)**, so `gflow docs` and the MCP documentation resources count the bytes the committed file has.
 
 Full ledger: [LIVE_VERIFICATION_v0.118.1](LIVE_VERIFICATION_v0.118.1.md).
 
