@@ -163,20 +163,16 @@ class EvaluateFetchTransport:
             # #477 guard AFTER the lease: a pre-wait check would validate a
             # 'Last Version' the holder rewrites as it releases (TOCTOU).
             from gflow_cli.browser_manager import (
-                configured_browser_binary,
                 disable_features_args,
-                ensure_profile_engine_compatible,
+                launch_browser_identity_async,
             )
             from gflow_cli.config import BrowserEngine
 
-            # Only the configured binary is added here: this transport launched bundled
-            # Chromium before, and a profile marker must not silently change that.
-            binary = configured_browser_binary()
-            ensure_profile_engine_compatible(profile_dir, None, executable_path=binary)
+            identity = await launch_browser_identity_async(profile_dir)
             pw = await pw_cm.__aenter__()
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
-                **cast("Any", {"executable_path": binary} if binary is not None else {}),
+                **cast("Any", identity),
                 headless=True,
                 args=[
                     "--disable-blink-features=AutomationControlled",

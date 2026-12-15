@@ -69,6 +69,7 @@ _find_chrome_binary() -> str
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -783,3 +784,18 @@ def ensure_profile_engine_compatible(
     # Remedy lives in ProfileEngineDowngradeError._default_remediation — naming
     # it here too printed the remedy twice in the CLI human output.
     raise ProfileEngineDowngradeError(msg)
+
+
+async def launch_browser_identity_async(
+    profile_dir: Path, *, engine: BrowserEngine | None = None
+) -> dict[str, str | None]:
+    """Resolve and check the identity selected for an async browser launch."""
+    identity = launch_browser_identity(profile_dir)
+    await asyncio.to_thread(
+        ensure_profile_engine_compatible,
+        profile_dir,
+        identity.get("channel"),
+        engine=engine,
+        executable_path=identity.get("executable_path"),
+    )
+    return identity

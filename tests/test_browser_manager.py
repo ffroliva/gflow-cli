@@ -507,7 +507,13 @@ class TestLaunchSitesGuarded:
             rel = py.relative_to(src).as_posix()
             if rel in allowlist:
                 continue
-            if "ensure_profile_engine_compatible" not in text:
+            uses_async_identity = any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "launch_browser_identity_async"
+                for node in ast.walk(ast.parse(text))
+            )
+            if "ensure_profile_engine_compatible" not in text and not uses_async_identity:
                 offenders.append(rel)
         assert not offenders, (
             f"launch_persistent_context call sites missing the #477 engine guard: {offenders}"
@@ -1042,6 +1048,26 @@ class TestConfiguredBrowserBinary:
         monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
         monkeypatch.setattr(bm, "channel_for_profile", lambda _p: "chrome")
         assert bm.launch_browser_identity(tmp_path) == {"channel": "chrome"}
+
+    @pytest.mark.asyncio
+    async def test_async_identity_checks_the_engine_it_selects(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
+        monkeypatch.setattr(bm, "channel_for_profile", lambda _p: "chrome")
+        guarded: list[tuple[Path, str | None, dict[str, object]]] = []
+        monkeypatch.setattr(
+            bm,
+            "ensure_profile_engine_compatible",
+            lambda profile, channel, **kwargs: guarded.append((profile, channel, kwargs)),
+        )
+
+        identity = await bm.launch_browser_identity_async(tmp_path)
+
+        assert identity == {"channel": "chrome"}
+        assert guarded == [(tmp_path, "chrome", {"engine": None, "executable_path": None})]
 
     def test_identity_without_marker_is_a_none_channel(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
