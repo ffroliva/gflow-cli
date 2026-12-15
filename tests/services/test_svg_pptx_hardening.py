@@ -75,13 +75,14 @@ def test_a_use_that_is_nested_too_deep_is_reported_as_a_limit(
 ) -> None:
     monkeypatch.setattr(limits, "MAX_USE_DEPTH", 2)
     chain = '<g id="a0"><rect width="1" height="1"/></g>' + "".join(
-        f'<g id="a{i}"><use href="#a{i - 1}"/></g>' for i in range(1, 4)
+        f'<g id="a{i}"><rect width="1" height="1"/><use href="#a{i - 1}"/></g>' for i in range(1, 4)
     )
     svg = _svg(tmp_path / "s.svg", f'<defs>{chain}</defs><use href="#a3"/>')
 
     result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
 
     assert result.degraded == {"use-limit": 1}
+    assert result.shapes == 2  # a3 and a2 were expanded, a1 was one level too deep
 
 
 def test_a_missing_use_target_stays_under_the_use_key(tmp_path: Path) -> None:

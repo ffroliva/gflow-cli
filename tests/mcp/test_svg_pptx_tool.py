@@ -115,6 +115,28 @@ async def test_tool_refuses_network_paths_before_any_filesystem_call(
     assert touched == []
 
 
+@pytest.mark.asyncio
+async def test_tool_accepts_a_deck_at_the_slide_cap_and_a_one_character_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.svg_pptx import limits
+
+    first, second = tmp_path / "a.svg", tmp_path / "b.svg"
+    first.write_text(_SVG, encoding="utf-8")
+    second.write_text(_SVG, encoding="utf-8")
+    monkeypatch.setattr(limits, "MAX_SVGS", 2, raising=False)
+    monkeypatch.setattr(
+        tools, "get_settings", lambda: SimpleNamespace(output_dir=tmp_path, storage_uri=None)
+    )
+
+    deck = await svg_pptx_tool.gflow_svg_to_pptx(svgs=[str(first), str(second)], out_file="d.pptx")
+    short = await svg_pptx_tool.gflow_svg_to_pptx(svgs=["x"], out_file="e.pptx")
+
+    assert deck["slides"] == 2
+    assert short["status"] == "error"
+    assert "network" not in str(short).lower()
+
+
 def test_agents_are_told_the_tool_needs_the_pptx_extra() -> None:
     from gflow_cli.mcp.instructions import build_mcp_instructions
     from gflow_cli.mcp.server import server

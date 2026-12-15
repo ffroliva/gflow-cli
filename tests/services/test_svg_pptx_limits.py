@@ -103,6 +103,13 @@ def test_a_deck_over_the_slide_cap_is_refused_before_any_file_is_read(
         convert_svgs_to_pptx(paths, tmp_path / "deck.pptx")
 
 
+def test_a_deck_at_the_slide_cap_converts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(limits, "MAX_SVGS", 2, raising=False)
+    paths = [_svg(tmp_path / f"{i}.svg", _RECT) for i in range(2)]
+
+    assert convert_svgs_to_pptx(paths, tmp_path / "deck.pptx").slides == 2
+
+
 def test_nested_use_fan_out_stays_inside_the_use_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
