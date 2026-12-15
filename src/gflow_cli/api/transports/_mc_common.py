@@ -1500,7 +1500,11 @@ async def _select_resolution(page: Page, pane: Any, resolution: str) -> None:
 
 MIGRATED_ROOT_URL = "https://flow.google.com/"
 #: The projects page's floating `add` button — the page's only creation control.
-NEW_PROJECT_BUTTON = "flow-projects-page button:has(mat-icon:text-is('add'))"
+#: The redesigned home renders it in `flow-projects-grid`; the older page is kept too.
+NEW_PROJECT_BUTTON = (
+    "flow-projects-grid button:has(mat-icon:text-is('add')), "
+    "flow-projects-page button:has(mat-icon:text-is('add'))"
+)
 #: The project header's editable title.
 PROJECT_TITLE_INPUT = "flow-editable-text input"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
