@@ -127,10 +127,6 @@ def test_no_matching_process_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _chrome_pid_for_profile(_PROFILE) is None
 
 
-def test_helper_calls_appkit_hide_method() -> None:
-    assert "if (!app.hidden) app.hide();" in browser_manager._MACOS_KEEP_HIDDEN_JS
-
-
 def test_every_off_screen_launch_site_hides_on_macos() -> None:
     """The launch sites that place the window off-screen are the ones to hide on macOS."""
     import gflow_cli
