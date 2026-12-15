@@ -164,6 +164,13 @@ def _record_partial_with_download_status(
     face: CharacterImageRequest | None = None,
     body: CharacterImageRequest | None = None,
 ) -> None:
+    if not workflow_ids:
+        recorder.record_character_partial(
+            row_id=row_id,
+            workflow_ids=workflow_ids,
+            primary_media_ids=primary_media_ids,
+        )
+        return
     prior_count, failed, slot_paths = _prior_download_state(prior)
     for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False)):
         if idx < prior_count or idx >= len(_SLOTS) or not media:
@@ -606,10 +613,15 @@ async def character_create(
         # NOTE: find_incomplete_character queries for status='started', so we
         # do NOT flip to FAILED here — the row stays STARTED for recoverability.
         # We DO record the partial data though.
-        recorder.record_character_partial(
+        _record_partial_with_download_status(
+            recorder,
             row_id=row_id,
             workflow_ids=list(workflow_ids),
             primary_media_ids=list(media_ids),
+            image_paths=image_paths,
+            prior=prior,
+            face=face,
+            body=body,
         )
         await _rollback_if_unbilled(
             client,

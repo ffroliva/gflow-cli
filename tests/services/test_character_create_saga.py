@@ -182,6 +182,19 @@ async def test_happy_face_only_call_order() -> None:
     assert result.image_paths == ("/tmp/face_slot0.png",)
 
 
+@pytest.mark.asyncio
+async def test_checkpoint_retry_preserves_slot_models_after_first_write_fails() -> None:
+    recorder = _make_recorder()
+    recorder.record_character_partial.side_effect = [RuntimeError("checkpoint failed"), None]
+
+    with pytest.raises(RuntimeError, match="checkpoint failed"):
+        await character_create(_make_client(), recorder, **_saga_kwargs())
+
+    retry = recorder.record_character_partial.call_args_list[1]
+    assert retry.kwargs["slot_models"] == ["NARWHAL"]
+    assert retry.kwargs["slot_timestamps"]
+
+
 # ---------------------------------------------------------------------------
 # Scenario #2: face + body — sequential, body carries face_media_id
 # ---------------------------------------------------------------------------
