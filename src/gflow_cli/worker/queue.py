@@ -219,21 +219,22 @@ class QueueRepository:
                     else self._select_pending_task(task_id)
                 )
                 if row is not None:
-                    lease, task = self._acquire_task_lease_and_claim(row, claimant)
+                    task_id = str(row["task_id"])
+                    lease, task = self._acquire_task_lease_and_claim(task_id, row, claimant)
             yield task
         finally:
             if lease is not None:
                 lease.release_and_remove()
 
     def _acquire_task_lease_and_claim(
-        self, row: sqlite3.Row, claimant: str
+        self, task_id: str, row: sqlite3.Row, claimant: str
     ) -> tuple[ProfileLease | None, QueueTask | None]:
         try:
-            lease = make_task_lease(self._store.path, row["task_id"])
+            lease = make_task_lease(self._store.path, task_id)
             if not lease.try_acquire():
                 return None, None
         except (GFlowError, OSError) as exc:
-            logger.warning("task_lease_unavailable", task_id=row["task_id"], exc_info=exc)
+            logger.warning("task_lease_unavailable", task_id=task_id, exc_info=exc)
             error = (
                 exc
                 if isinstance(exc, GFlowError)
@@ -246,11 +247,15 @@ class QueueRepository:
             self._store.conn.execute(
                 "UPDATE generation_queue SET status = 'failed', error_json = ?, "
                 "updated_at = ? WHERE task_id = ? AND status = 'pending'",
-                (json.dumps(_abort_record(error)), _utc_now(), row["task_id"]),
+                (json.dumps(_abort_record(error)), _utc_now(), task_id),
             )
             return None, None
 
-        task = self._claim_row(row, claimant)
+        try:
+            task = self._claim_row(row, claimant)
+        except BaseException:
+            lease.release_and_remove()
+            raise
         if task is None:
             lease.release_and_remove()
             return None, None

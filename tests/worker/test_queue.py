@@ -10,6 +10,7 @@ contention proof.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -135,6 +136,29 @@ def test_hold_task_invalid_payload_fails(store: DataStore) -> None:
     failed = repo.get_task("bad")
     assert failed is not None
     assert failed.status == "failed"
+
+
+def test_hold_task_releases_lease_when_claim_raises(
+    store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = QueueRepository(store)
+    repo.enqueue_task("claim-error", "profile", "t2i", {"prompt": "a"})
+    original_claim_row = repo._claim_row
+
+    def fail_claim(row: sqlite3.Row, claimant: str) -> QueueTask | None:
+        raise RuntimeError("claim failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "_claim_row", fail_claim)
+        with pytest.raises(RuntimeError, match="claim failed"):
+            with repo.hold_task("claim-error", claimant="one"):
+                pass
+
+    assert repo.get_task("claim-error").status == "pending"  # type: ignore[union-attr]
+    monkeypatch.setattr(repo, "_claim_row", original_claim_row)
+    with repo.hold_task("claim-error", claimant="two") as claimed:
+        assert claimed is not None
+        assert claimed.task_id == "claim-error"
 
 
 def test_checkpoint_write_read_roundtrip(store: DataStore) -> None:

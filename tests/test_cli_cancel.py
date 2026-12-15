@@ -21,6 +21,8 @@ _ABANDON_EXIT = EXIT_CODE_MAP[ServerCancelUnavailableError]
 @pytest.fixture
 def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "queue.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(path))
+    get_settings.cache_clear()
     with DataStore.open(path) as store:
         store.conn.execute(
             "INSERT INTO profiles (name, first_seen_at) VALUES ('default', CURRENT_TIMESTAMP)"
@@ -39,7 +41,6 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "r", claimant="worker", phase="submit_attempted", may_have_spent=True
         )
         repo.update_task_status("d", "completed")
-    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(path))
     return path
 
 
