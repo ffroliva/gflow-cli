@@ -6,6 +6,9 @@ ROUTE = "image.pptx"
 MAX_SVG_BYTES = 32 * 1024 * 1024
 # One picture file loaded from beside an SVG; larger files are skipped, not read.
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
+# Picture bytes one deck may keep, each distinct image counted once however often it is placed;
+# a picture past the budget is skipped and listed, as an over-cap file is.
+MAX_DECK_IMAGE_BYTES = 128 * 1024 * 1024
 MAX_USE_DEPTH = 8
 # Elements one slide may draw through <use>: each expansion is paid for out of this budget,
 # so nested references cannot grow a small file into an exponential amount of work.

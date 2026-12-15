@@ -10,7 +10,7 @@ from pathlib import Path
 from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_path import Seg, parse_path, points_path
 from gflow_cli.services.svg_pptx import limits
-from gflow_cli.services.svg_pptx.budget import SlideBudget
+from gflow_cli.services.svg_pptx.budget import ImageBudget, SlideBudget
 from gflow_cli.services.svg_pptx.color import alpha_amount, opacity
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import url_id
@@ -83,18 +83,24 @@ class SlideBuilder:
     """Draws one SVG into model nodes; ``walk`` appends them to the container it is given."""
 
     def __init__(
-        self, ctx: Context, viewport: tuple[float, float], images: ImageSource, svg_dir: Path
+        self,
+        ctx: Context,
+        viewport: tuple[float, float],
+        images: ImageSource,
+        svg_dir: Path,
+        kept_images: ImageBudget,
     ) -> None:
         self.ctx = ctx
         self.images = images
+        self.kept_images = kept_images
         self.svg_dir = svg_dir
         self.active_uses: list[str] = []  # ``<use>`` chain being expanded, to stop cycles
         self.budget = SlideBudget()
         self.use_cost: dict[str, int] = {}  # elements under each <use> target, counted once
         self.depth = 0
         self.viewport = viewport  # user-unit size that percentages resolve against
-        # href -> (bytes, probe) so one image drawn many times (through <use>) is read once
-        self._images: dict[str, tuple[bytes, tuple[tuple[int, int], str | None] | None] | None] = {}
+        # href -> the image, or why it is skipped, so one image drawn many times is read once
+        self._images: dict[str, tuple[bytes, tuple[int, int]] | str] = {}
 
     # Lengths ------------------------------------------------------------------
     def _x(self, el: ET.Element, name: str) -> float:
@@ -338,19 +344,10 @@ class SlideBuilder:
     def image(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         href = el.get("href") or el.get(XLINK_HREF) or ""
         loaded = self._load_image(href)
-        if loaded is None:
-            self.ctx.report.skipped_images.append(
-                href[:80] if not href.startswith("data:") else "data:…"
-            )
+        if isinstance(loaded, str):
+            self.ctx.report.skipped_images.append(loaded)
             return
-        data, probed = loaded
-        if probed is None:
-            self.ctx.report.skipped_images.append("undecodable")
-            return
-        size, image_format = probed
-        if image_format not in _DECK_IMAGE_FORMATS:  # e.g. WebP: PowerPoint cannot hold it
-            self.ctx.report.skipped_images.append("unsupported-format")
-            return
+        data, size = loaded
         placed, crop = place_image(el, size, self.viewport)
         alpha = opacity(style.get("_opacity"))
         self._draw(
@@ -366,13 +363,25 @@ class SlideBuilder:
         )
         self.ctx.report.pictures += 1
 
-    def _load_image(
-        self, href: str
-    ) -> tuple[bytes, tuple[tuple[int, int], str | None] | None] | None:
+    def _load_image(self, href: str) -> tuple[bytes, tuple[int, int]] | str:
+        """The picture bytes and size, or the reason it is skipped; only a kept picture holds
+        its bytes."""
         if href not in self._images:
-            data = self.images.read(href, self.svg_dir)
-            self._images[href] = None if data is None else (data, _probe_image(data))
+            self._images[href] = self._read_image(href)
         return self._images[href]
+
+    def _read_image(self, href: str) -> tuple[bytes, tuple[int, int]] | str:
+        data = self.images.read(href, self.svg_dir)
+        if data is None:
+            return href[:80] if not href.startswith("data:") else "data:…"
+        probed = _probe_image(data)
+        if probed is None:
+            return "undecodable"
+        size, image_format = probed
+        if image_format not in _DECK_IMAGE_FORMATS:  # e.g. WebP: PowerPoint cannot hold it
+            return "unsupported-format"
+        kept = self.kept_images.admit(data)
+        return (kept, size) if kept is not None else href[:80]
 
     def _corner_adj(self, style: dict[str, str], short_side: float) -> int | None:
         """A single-rect clip path becomes the picture's rounded-rectangle geometry."""

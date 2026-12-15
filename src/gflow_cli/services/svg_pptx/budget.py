@@ -1,4 +1,5 @@
-"""What one slide may still spend: drawn objects, and elements expanded through ``<use>``."""
+"""What a slide may still spend (drawn objects, ``<use>`` elements, path segments) and what a
+deck may still keep (picture bytes)."""
 
 from __future__ import annotations
 
@@ -6,6 +7,25 @@ from dataclasses import dataclass, field
 
 from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_pptx import limits
+
+
+@dataclass
+class ImageBudget:
+    """Picture bytes one conversion keeps; equal payloads are stored, and charged, once."""
+
+    remaining: int = field(default_factory=lambda: limits.MAX_DECK_IMAGE_BYTES)
+    kept: dict[bytes, bytes] = field(default_factory=dict[bytes, bytes])
+
+    def admit(self, data: bytes) -> bytes | None:
+        """The shared copy of ``data``, or ``None`` when keeping it would exceed the budget."""
+        known = self.kept.get(data)
+        if known is not None:
+            return known
+        if len(data) > self.remaining:
+            return None
+        self.remaining -= len(data)
+        self.kept[data] = data
+        return data
 
 
 @dataclass

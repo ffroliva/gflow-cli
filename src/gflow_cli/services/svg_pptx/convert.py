@@ -7,6 +7,7 @@ from pathlib import Path
 
 from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_pptx import limits
+from gflow_cli.services.svg_pptx.budget import ImageBudget
 from gflow_cli.services.svg_pptx.builder import SlideBuilder
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import collect_defs
@@ -56,12 +57,13 @@ def convert_svgs(
 
     report = SvgPptxResult(output_file=output)
     deck = Deck()
+    kept_images = ImageBudget()
     failing = "the deck"  # the SVG being drawn, until they are all drawn
     try:
         for path in svgs:
             failing = str(path)
             root = parse_svg(path, _read_svg(path))
-            _add_slide(deck, path, root, report, images)
+            _add_slide(deck, path, root, report, images, kept_images)
         failing = "the deck"
         data = writer.write(deck)
     except (OverflowError, RecursionError, ValueError, ZeroDivisionError) as exc:
@@ -77,7 +79,12 @@ def convert_svgs(
 
 
 def _add_slide(
-    deck: Deck, path: Path, root: ET.Element, report: SvgPptxResult, images: ImageSource
+    deck: Deck,
+    path: Path,
+    root: ET.Element,
+    report: SvgPptxResult,
+    images: ImageSource,
+    kept_images: ImageBudget,
 ) -> None:
     """Draw one SVG as a new slide; the first SVG sets the deck's slide size."""
     check_nesting(path, root)
@@ -98,7 +105,7 @@ def _add_slide(
     )
     slide = Slide()
     root_style = compute_style(root, {"_opacity": "1"}, ctx.defs.classes)
-    builder = SlideBuilder(ctx, (vw, vh), images, path.parent.resolve())
+    builder = SlideBuilder(ctx, (vw, vh), images, path.parent.resolve(), kept_images)
     builder.count_lost_effects(root, "svg", root_style, IDENTITY)
     if root_style.get("display") != "none":  # a hidden root leaves a blank slide
         builder.walk(root, slide.children, IDENTITY, root_style)

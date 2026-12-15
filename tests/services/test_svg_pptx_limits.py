@@ -448,3 +448,54 @@ def test_every_placement_of_a_reused_path_is_charged_its_segments(
 
     result = convert_svgs_to_pptx([_svg(tmp_path / "b.svg", _reused_path(2))], tmp_path / "b.pptx")
     assert result.shapes == 2
+
+
+def _solid_png(tmp_path: Path, name: str, colour: str) -> int:
+    buffer = BytesIO()
+    Image.new("RGB", (40, 20), colour).save(buffer, "PNG")
+    (tmp_path / name).write_bytes(buffer.getvalue())
+    return len(buffer.getvalue())
+
+
+def _picture_svg(tmp_path: Path, name: str, *files: str) -> Path:
+    body = "".join(f'<image href="{f}" width="40" height="20"/>' for f in files)
+    return _svg(tmp_path / name, body)
+
+
+def test_the_deck_keeps_images_up_to_a_byte_budget_and_lists_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sizes = [_solid_png(tmp_path, f"{c}.png", c) for c in ("red", "green", "blue")]
+    monkeypatch.setattr(limits, "MAX_DECK_IMAGE_BYTES", sizes[0] + sizes[1], raising=False)
+    svg = _picture_svg(tmp_path, "s.svg", "red.png", "green.png", "blue.png")
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert result.pictures == 2
+    assert result.skipped_images == ["blue.png"]
+
+
+def test_an_image_shared_by_placements_and_slides_is_charged_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    size = _solid_png(tmp_path, "red.png", "red")
+    monkeypatch.setattr(limits, "MAX_DECK_IMAGE_BYTES", size, raising=False)
+    first = _picture_svg(tmp_path, "a.svg", "red.png", "red.png")
+    second = _picture_svg(tmp_path, "b.svg", "red.png")
+
+    result = convert_svgs_to_pptx([first, second], tmp_path / "deck.pptx")
+
+    assert (result.pictures, result.skipped_images) == (3, [])
+
+
+def test_an_image_that_is_not_kept_does_not_use_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    size = _solid_png(tmp_path, "red.png", "red")
+    (tmp_path / "junk.png").write_bytes(b"not an image" * size)
+    monkeypatch.setattr(limits, "MAX_DECK_IMAGE_BYTES", size, raising=False)
+    svg = _picture_svg(tmp_path, "s.svg", "junk.png", "red.png")
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert (result.pictures, result.skipped_images) == (1, ["undecodable"])
