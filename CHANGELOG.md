@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workspace too, without clicking it.
 - **Documentation flowcharts have larger text.** They are laid out narrower, so shrinking them to
   the page costs less: about 16 px on a desktop (from 10) and 9 px on a phone (from 5).
+- `character create --face-prompt` / `--body-prompt` on `flow.google.com` no longer reports
+  `charged: "no"` or `"nothing was charged"` when a step fails after the portrait request
+  was sent (such as a body-prompt unusual-activity refusal). Such a failure now reads
+  `charged: "maybe"` and `next_action: "reconcile"` (`"reauth"` when the session must be
+  renewed first), names the character when its id is known,
+  and an unusual-activity hint says the attempt may have spent image quota (no credits).
+  `character create --image` and `character rm` are unchanged
+  ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
 - **A CRLF checkout serves the documentation with LF line endings
   ([#1983](https://github.com/ffroliva/gflow-cli/issues/1983)).** The documentation loader passed
   carriage returns through to `gflow docs` and the MCP documentation resources, so on Windows a
