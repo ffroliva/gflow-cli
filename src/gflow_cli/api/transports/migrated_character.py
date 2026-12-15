@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
@@ -43,6 +44,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.character import Character, Voice, voice_from_wire
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import quota_restate_hint
 from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import migrated_composer
@@ -53,6 +55,9 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports._mc_common import (
     DIALOG,
+    IMAGE_MODEL_WIRE_TOKENS,
+    IMAGE_STATUS_SUBMIT_RPC,
+    request_body,
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
 from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
@@ -440,11 +445,13 @@ class CreatedCharacter:
     """What an editor-built create (from files or prompts) leaves behind: the entity and
     its bound images, in slot order (portrait first). ``media_ids`` stays aligned with
     ``workflow_ids``: a media id lost with its reply is an empty string, as the catalog
-    records it."""
+    records it. ``models``, when non-empty, stays slot-aligned with ``workflow_ids`` from
+    observed generation requests; empty when unobserved or built from local files."""
 
     entity_id: str
     workflow_ids: tuple[str, ...]
     media_ids: tuple[str, ...]
+    models: tuple[str | None, ...] = ()
 
 
 def created_entity(payload: object, *, project_id: str) -> str:
@@ -617,6 +624,12 @@ async def _first_then_grace(first: asyncio.Event, done: asyncio.Event, grace_s: 
 
 #: Key in a replies dict for the typed refusal of an error frame, beside its RpcError.
 _TYPED_REFUSAL = "refusal:typed"
+#: Key in a replies dict for the canonical model token read off the outgoing generate POST.
+_OBSERVED_MODEL = "generate:model"
+_WIRE_ALIAS_MAP: dict[str, str] = {
+    alias: model.value for model, aliases in IMAGE_MODEL_WIRE_TOKENS.items() for alias in aliases
+}
+_KNOWN_IMAGE_MODELS = frozenset(m.value for m in ImageModel)
 
 
 def _collect_frames(got: dict[str, Any], text: str, rpcids: tuple[str, ...]) -> bool:
@@ -634,6 +647,41 @@ def _collect_frames(got: dict[str, Any], text: str, rpcids: tuple[str, ...]) -> 
         if rid in rpcids and rid not in got:
             got[rid] = frame
     return refused
+
+
+async def _record_rpc_response(
+    response: Any,
+    got: dict[str, Any],
+    rpcids: tuple[str, ...],
+    closed: asyncio.Event,
+    first: asyncio.Event,
+    done: asyncio.Event,
+    trigger: str,
+) -> None:
+    text = await _batchexecute_text(response)
+    if closed.is_set():  # a body read that outlived the collector must not change its result
+        return
+    _record_response_model(got, rpcids, response)
+    refused = _collect_frames(got, text, rpcids) if text else False
+    if refused or trigger in got:
+        first.set()
+    if refused or all(r in got for r in rpcids):
+        done.set()
+
+
+def _record_rpc_request(
+    request: Any,
+    got: dict[str, Any],
+    rpcids: tuple[str, ...],
+    closed: asyncio.Event,
+    sent: set[str] | None,
+) -> None:
+    if closed.is_set():
+        return
+    url = str(getattr(request, "url", ""))
+    if sent is not None and "batchexecute" in url:
+        sent.update(r for r in rpcids if r in url)
+    _record_observed_model(got, rpcids, request)
 
 
 async def _rpc_replies(
@@ -659,22 +707,13 @@ async def _rpc_replies(
     grace wait: the upload by default, the generation for a prompt-built character."""
     got: dict[str, Any] = {}
     first, done = asyncio.Event(), asyncio.Event()
-    closed = False
+    closed = asyncio.Event()
 
     async def on_response(response: Any) -> None:
-        text = await _batchexecute_text(response)
-        if closed:  # a body read that outlived the collector must not change its result
-            return
-        refused = _collect_frames(got, text, rpcids) if text else False
-        if refused or trigger in got:
-            first.set()
-        if refused or all(r in got for r in rpcids):
-            done.set()
+        await _record_rpc_response(response, got, rpcids, closed, first, done, trigger)
 
     def on_request(request: Any) -> None:
-        url = str(getattr(request, "url", ""))
-        if sent is not None and "batchexecute" in url:
-            sent.update(r for r in rpcids if r in url)
+        _record_rpc_request(request, got, rpcids, closed, sent)
 
     page.on("response", on_response)
     page.on("request", on_request)
@@ -687,7 +726,7 @@ async def _rpc_replies(
                 "migrated.character_reply_missing", missing=[r for r in rpcids if r not in got]
             )
     finally:
-        closed = True
+        closed.set()
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
     return got
@@ -1363,6 +1402,7 @@ async def finish_created(
 #: generate the portrait into it (``ogiZ0b``, about 16 s); on the editor the body chip
 #: selects slot 1 and the same box generates into it.
 GENERATE_RPC = "ogiZ0b"
+_MODEL_REQUEST_RPCS = (GENERATE_RPC, IMAGE_STATUS_SUBMIT_RPC)
 PROMPT_BOX = "flow-character-prompt-box .ProseMirror[contenteditable='true']"
 GENERATE_BUTTON = "flow-generate-icon-button button:has(mat-icon:text-is('arrow_forward'))"
 BODY_CHIP = "flow-slot-chip-button:has(mat-icon:text-is('accessibility_new')) button"
@@ -1373,6 +1413,95 @@ BODY_PREAMBLE = (
     "High resolution, uniform studio lighting, consistent anatomical proportions "
     "across all angles, solid white background. "
 )
+
+
+def _canonical_wire_model(wire_token: str) -> str:
+    return _WIRE_ALIAS_MAP.get(wire_token, wire_token)
+
+
+def _submit_entry_models(rpcid: str, raw_inner: str) -> list[str] | None:
+    inner = _list(json.loads(raw_inner))
+    if inner is None:
+        return None
+    slot = 1 if rpcid == GENERATE_RPC else 0
+    entries = _list(inner[slot]) if len(inner) > slot else None
+    if not entries:
+        return None
+    models: list[str] = []
+    for entry in entries:
+        fields = _list(entry)
+        token = _str(fields[5]) if fields is not None and len(fields) > 5 else None
+        models.append(token or "")
+    return models
+
+
+def _frame_submit_models(frame: object) -> tuple[bool, list[str] | None]:
+    cells = _list(frame)
+    if not cells or len(cells) < 2:
+        return False, None
+    rpcid = _str(cells[0])
+    if rpcid not in _MODEL_REQUEST_RPCS:
+        return False, None
+    raw_inner = _str(cells[1])
+    if raw_inner is None:
+        return True, None
+    return True, _submit_entry_models(rpcid, raw_inner)
+
+
+def _image_submit_models(body: str) -> list[str] | None:
+    start = body.find("f.req=")
+    if start < 0:
+        return None
+    try:
+        outer, _ = json.JSONDecoder().raw_decode(body, start + len("f.req="))
+        models: list[str] = []
+        found = False
+        for batch in _list(outer) or ():
+            for frame in _list(batch) or ():
+                matched, parsed = _frame_submit_models(frame)
+                if matched:
+                    if parsed is None:
+                        return None
+                    models.extend(parsed)
+                    found = True
+    except (ValueError, IndexError, TypeError):
+        return None
+    return models if found else None
+
+
+def _observed_generate_model(request: Any) -> str | None:
+    body = request_body(request)
+    if not body:
+        return None
+    raw_models = _image_submit_models(body)
+    if not raw_models or any(not m for m in raw_models):
+        return None
+    canonical = {_canonical_wire_model(m) for m in raw_models}
+    if len(canonical) != 1:
+        return None
+    model = next(iter(canonical))
+    # Z9cAtf's request layout is unmeasured: only a known model token counts as one.
+    return model if model in _KNOWN_IMAGE_MODELS else None
+
+
+def _record_response_model(got: dict[str, Any], rpcids: tuple[str, ...], response: Any) -> None:
+    if (req := getattr(response, "request", None)) is not None:
+        _record_observed_model(got, rpcids, req)
+
+
+def _record_observed_model(got: dict[str, Any], rpcids: tuple[str, ...], request: Any) -> None:
+    if GENERATE_RPC not in rpcids or _OBSERVED_MODEL in got:
+        return
+    url = str(getattr(request, "url", ""))
+    if "batchexecute" not in url or not any(rpc in url for rpc in _MODEL_REQUEST_RPCS):
+        return
+    if (model := _observed_generate_model(request)) is not None:
+        got[_OBSERVED_MODEL] = model
+
+
+def _observed_model(got: dict[str, Any]) -> str | None:
+    model = got.get(_OBSERVED_MODEL)
+    return model if isinstance(model, str) and model else None
 
 
 def generated_image(payload: object) -> tuple[str, str] | None:
@@ -1461,10 +1590,11 @@ async def _create_from_prompt(
     *,
     format_prompt: bool = False,
     locale: str | None = None,
-) -> tuple[str, Any]:
-    """Create the character by generating its portrait on the draft page; return its id
-    and the generation reply (``None`` when lost). Never retried: a second click would
-    spend quota again and may create a second character."""
+) -> tuple[str, Any, str | None]:
+    """Create the character by generating its portrait on the draft page; return its id,
+    the generation reply (``None`` when lost), and the model observed on the outgoing
+    generate request (``None`` when unobserved). Never retried: a second click would spend
+    quota again and may create a second character."""
     draft = DRAFT_URL.format(project_id=project_id)
     sent: set[str] = set()
     after_request = _maybe_created_hint(None, project_id)
@@ -1505,7 +1635,7 @@ async def _create_from_prompt(
         raise
     if (refusal := _generation_refusal(got)) is not None:
         raise _unsafe_to_retry(refusal, _maybe_created_hint(entity_id, project_id))
-    return entity_id, got.get(GENERATE_RPC)
+    return entity_id, got.get(GENERATE_RPC), _observed_model(got)
 
 
 async def _generate_body(
@@ -1515,7 +1645,7 @@ async def _generate_body(
     prompt: str,
     *,
     format_prompt: bool = False,
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     """Generate the body into slot 1; the read-back, not the reply, proves it bound there."""
     await page.locator(BODY_CHIP).first.click()
     # The empty body slot shows its upload control once it is the active slot; typing
@@ -1530,7 +1660,7 @@ async def _generate_body(
     if len(refs) < 2:
         raise _drift(None, "the body generation bound no second image", GENERATE_RPC)
     ids = generated_image(got.get(GENERATE_RPC))
-    return refs[1], ids[1] if ids and ids[0] == refs[1] else ""
+    return refs[1], ids[1] if ids and ids[0] == refs[1] else "", _observed_model(got)
 
 
 @dataclass(frozen=True)
@@ -1550,6 +1680,7 @@ async def _fill_generated(
     *,
     format_prompt: bool = False,
     locale: str | None = None,
+    portrait_model: str | None = None,
 ) -> CreatedCharacter:
     """Name the generated character, then generate its body and set its voice."""
     ids = generated_image(reply)
@@ -1562,9 +1693,9 @@ async def _fill_generated(
             raise _drift(None, "the character holds no generated portrait", GENERATE_RPC)
         ids = (refs[0], "")
         await _open_editor(page, project_id, entity_id, locale=locale)
-    workflows, media = [ids[0]], [ids[1]]
+    workflows, media, models = [ids[0]], [ids[1]], [portrait_model]
     if fill.body_prompt is not None:
-        wf, body_media = await _generate_body(
+        wf, body_media, body_model = await _generate_body(
             page,
             project_id,
             entity_id,
@@ -1573,9 +1704,11 @@ async def _fill_generated(
         )
         workflows.append(wf)
         media.append(body_media)
+        models.append(body_model)
     if fill.voice is not None:
         await patch_character(page, project_id, entity_id, voice=fill.voice)
-    return CreatedCharacter(entity_id, tuple(workflows), tuple(media))
+    observed = tuple(models) if any(m is not None for m in models) else ()
+    return CreatedCharacter(entity_id, tuple(workflows), tuple(media), observed)
 
 
 async def create_from_prompts(
@@ -1592,7 +1725,7 @@ async def create_from_prompts(
 ) -> CreatedCharacter:
     """Generate a character from prompts through the character editor (image quota, no
     credits). The portrait generation creates it; then the name, the body, the voice."""
-    entity_id, reply = await _create_from_prompt(
+    entity_id, reply, portrait_model = await _create_from_prompt(
         page,
         project_id,
         face_prompt,
@@ -1610,6 +1743,7 @@ async def create_from_prompts(
             fill,
             format_prompt=format_prompt,
             locale=locale,
+            portrait_model=portrait_model,
         ),
         entity_id=entity_id,
         name=name,

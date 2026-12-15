@@ -98,6 +98,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TransportTimeoutError` (exit 9, `charged="no"`, retryable), as on the R2V remote-reference path.
   A debug screenshot directory that cannot be created no longer hides the original error.
 
+- **`gflow data usage` counts generated character images.** `character create --face-prompt` /
+  `--body-prompt` and `movie run` characters recorded no image model, so their images were missing
+  from the daily-limit count. The model is now recorded per image: on flow.google.com the one read
+  off the outgoing generate request, on labs.google the `--model` applied. An image whose model
+  could not be read stays uncounted rather than being attributed to a default
+  ([#2043](https://github.com/ffroliva/gflow-cli/issues/2043),
+  refs [#2000](https://github.com/ffroliva/gflow-cli/issues/2000)).
+
 ## [0.118.1] — 2026-12-15
 
 ### Added

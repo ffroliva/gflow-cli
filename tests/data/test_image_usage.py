@@ -85,6 +85,7 @@ def record(
     outputs: int,
     profile: str = "a",
     status: OperationStatus | None = None,
+    asset_model: str | None = None,
 ) -> None:
     with DataStore.open(db) as store:
         repo = DataRepository(store)
@@ -120,7 +121,7 @@ def record(
                     flow_media_generation_id=None,
                     kind=AssetKind.IMAGE,
                     status="ready",
-                    model=None,
+                    model=asset_model,
                     aspect_ratio=None,
                     width=None,
                     height=None,
@@ -147,7 +148,309 @@ def test_counts_output_images_and_skips_uploads_and_failures(tmp_path: Path) -> 
     (window,) = payload["windows"]
     assert (window["profile"], window["pool"], window["images"]) == ("a", "Nano Banana 3", 4)
     assert "only images gflow generated" in payload["note"].lower()
-    assert "character images" in payload["note"]
+    assert (
+        "incomplete character creations, character images without a recorded model"
+        in payload["note"]
+    )
+
+
+def test_t2i_counts_under_the_requested_model_whatever_flow_names_the_asset(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "gflow.db"
+    # Flow may name a Nano Banana 2.1 image by another wire token; the request decides the pool.
+    record(db, "t2i", OperationKind.T2I, "NARWHAL", outputs=2, asset_model="BELUGA")
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 2),
+    ]
+
+
+def test_counts_generated_character_images_per_model_and_skips_untyped_characters(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "gflow.db"
+    record(db, "t2i", OperationKind.T2I, "NARWHAL", outputs=1)
+    record(
+        db,
+        "char-n2",
+        OperationKind.CHARACTER,
+        "NARWHAL",
+        outputs=2,
+        asset_model="NARWHAL",
+    )
+    record(
+        db,
+        "char-pro",
+        OperationKind.CHARACTER,
+        "GEM_PIX_2",
+        outputs=1,
+        asset_model="GEM_PIX_2",
+    )
+    # File-built or pre-fix character with no model is not counted.
+    record(db, "char-files", OperationKind.CHARACTER, None, outputs=2)
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 3),
+        ("Nano Banana Pro", 1),
+    ]
+
+
+def test_incomplete_character_operations_are_excluded_even_with_output_links(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "gflow.db"
+    record(
+        db,
+        "char-started",
+        OperationKind.CHARACTER,
+        "NARWHAL",
+        outputs=1,
+        status=OperationStatus.STARTED,
+    )
+    record(
+        db,
+        "char-failed",
+        OperationKind.CHARACTER,
+        "NARWHAL",
+        outputs=1,
+        status=OperationStatus.FAILED,
+    )
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert payload["windows"] == []
+
+
+def test_character_duplicate_slot_asset_links_count_once(tmp_path: Path) -> None:
+    db = tmp_path / "gflow.db"
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("a", db.parent / "a")
+        repo.insert_operation(
+            OperationRecord(
+                id="char-dup",
+                profile_name="a",
+                flow_project_id="p",
+                command="character create",
+                mode=OperationKind.CHARACTER,
+                status=OperationStatus.SUCCEEDED,
+                flow_operation_id="ent-dup",
+                flow_batch_id=None,
+                prompt=None,
+                prompt_hash=None,
+                prompt_redacted=False,
+                model="NARWHAL",
+                aspect_ratio=None,
+                error_type=None,
+                error_detail=None,
+            )
+        )
+        repo.upsert_asset(
+            AssetRecord(
+                id="dup-asset",
+                profile_name="a",
+                flow_project_id="p",
+                flow_media_id="shared-media-id",
+                flow_workflow_id="wf-0",
+                flow_media_generation_id=None,
+                kind=AssetKind.IMAGE,
+                status="ready",
+                model="NARWHAL",
+                aspect_ratio=None,
+                width=None,
+                height=None,
+                duration_seconds=None,
+                seed=None,
+                metadata_json={},
+            )
+        )
+        repo.link_operation_asset("char-dup", "dup-asset", OperationAssetRole.OUTPUT, 0)
+        repo.link_operation_asset("char-dup", "dup-asset", OperationAssetRole.OUTPUT, 1)
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 1),
+    ]
+
+
+def test_counts_character_slots_with_distinct_asset_models_separately(tmp_path: Path) -> None:
+    db = tmp_path / "gflow.db"
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("a", db.parent / "a")
+        repo.insert_operation(
+            OperationRecord(
+                id="char-mixed",
+                profile_name="a",
+                flow_project_id="p",
+                command="character create",
+                mode=OperationKind.CHARACTER,
+                status=OperationStatus.SUCCEEDED,
+                flow_operation_id="ent-1",
+                flow_batch_id=None,
+                prompt=None,
+                prompt_hash=None,
+                prompt_redacted=False,
+                model="NARWHAL",
+                aspect_ratio=None,
+                error_type=None,
+                error_detail=None,
+            )
+        )
+        for index, (asset_id, slot_model) in enumerate(
+            [("char-mixed-face", "NARWHAL"), ("char-mixed-body", "GEM_PIX_2")]
+        ):
+            repo.upsert_asset(
+                AssetRecord(
+                    id=asset_id,
+                    profile_name="a",
+                    flow_project_id="p",
+                    flow_media_id=asset_id,
+                    flow_workflow_id=f"wf-{index}",
+                    flow_media_generation_id=None,
+                    kind=AssetKind.IMAGE,
+                    status="ready",
+                    model=slot_model,
+                    aspect_ratio=None,
+                    width=None,
+                    height=None,
+                    duration_seconds=None,
+                    seed=None,
+                    metadata_json={},
+                )
+            )
+            repo.link_operation_asset("char-mixed", asset_id, OperationAssetRole.OUTPUT, index)
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 1),
+        ("Nano Banana Pro", 1),
+    ]
+
+
+def test_character_slot_without_model_is_not_counted_under_face_model(tmp_path: Path) -> None:
+    db = tmp_path / "gflow.db"
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("a", db.parent / "a")
+        repo.insert_operation(
+            OperationRecord(
+                id="char-unknown-body",
+                profile_name="a",
+                flow_project_id="p",
+                command="character create",
+                mode=OperationKind.CHARACTER,
+                status=OperationStatus.SUCCEEDED,
+                flow_operation_id="ent-unknown-body",
+                flow_batch_id=None,
+                prompt=None,
+                prompt_hash=None,
+                prompt_redacted=False,
+                model="NARWHAL",
+                aspect_ratio=None,
+                error_type=None,
+                error_detail=None,
+            )
+        )
+        for index, (asset_id, model) in enumerate(
+            [("known-face", "NARWHAL"), ("unknown-body", None)]
+        ):
+            repo.upsert_asset(
+                AssetRecord(
+                    id=asset_id,
+                    profile_name="a",
+                    flow_project_id="p",
+                    flow_media_id=asset_id,
+                    flow_workflow_id=f"wf-{index}",
+                    flow_media_generation_id=None,
+                    kind=AssetKind.IMAGE,
+                    status="ready",
+                    model=model,
+                    aspect_ratio=None,
+                    width=None,
+                    height=None,
+                    duration_seconds=None,
+                    seed=None,
+                    metadata_json={},
+                )
+            )
+            repo.link_operation_asset(
+                "char-unknown-body", asset_id, OperationAssetRole.OUTPUT, index
+            )
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 1),
+    ]
+
+
+def test_counts_resumed_character_slot_at_its_own_generation_timestamp(tmp_path: Path) -> None:
+    db = tmp_path / "gflow.db"
+    expired = (datetime.now(UTC) - timedelta(hours=30)).isoformat()
+    fresh = datetime.now(UTC).isoformat()
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("a", db.parent / "a")
+        repo.insert_operation(
+            OperationRecord(
+                id="char-resumed-day2",
+                profile_name="a",
+                flow_project_id="p",
+                command="character create",
+                mode=OperationKind.CHARACTER,
+                status=OperationStatus.SUCCEEDED,
+                flow_operation_id="ent-2",
+                flow_batch_id=None,
+                prompt=None,
+                prompt_hash=None,
+                prompt_redacted=False,
+                model="NARWHAL",
+                aspect_ratio=None,
+                error_type=None,
+                error_detail=None,
+                started_at=expired,
+            )
+        )
+        for index, (asset_id, created_at) in enumerate(
+            [("char-resumed-face", expired), ("char-resumed-body", fresh)]
+        ):
+            repo.upsert_asset(
+                AssetRecord(
+                    id=asset_id,
+                    profile_name="a",
+                    flow_project_id="p",
+                    flow_media_id=asset_id,
+                    flow_workflow_id=f"wf-{index}",
+                    flow_media_generation_id=None,
+                    kind=AssetKind.IMAGE,
+                    status="ready",
+                    model="NARWHAL",
+                    aspect_ratio=None,
+                    width=None,
+                    height=None,
+                    duration_seconds=None,
+                    seed=None,
+                    metadata_json={},
+                    created_at=created_at,
+                )
+            )
+            repo.link_operation_asset(
+                "char-resumed-day2", asset_id, OperationAssetRole.OUTPUT, index
+            )
+
+    payload = collect_image_usage(profile="a", db_path=db)
+
+    assert [(w["pool"], w["images"]) for w in payload["windows"]] == [
+        ("Nano Banana 2.1 & 2 Lite", 1),
+    ]
 
 
 def test_no_catalog_file_is_empty_and_creates_nothing(tmp_path: Path) -> None:

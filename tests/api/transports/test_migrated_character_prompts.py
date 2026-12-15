@@ -11,6 +11,7 @@ import asyncio
 import json
 from typing import Any
 from unittest.mock import AsyncMock
+from urllib.parse import urlencode
 
 import pytest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -28,6 +29,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
+from tests.api.transports._ogiz0b import submit_body
 
 PID = "00000000-0000-4000-8000-000000000003"
 EID = "00000000-0000-4000-8000-000000000004"
@@ -744,3 +746,151 @@ class TestReviewRound:
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
         assert EID in (exc.value.remediation_hint or "")
+
+
+def _z9catf_body(model: str = "BELUGA_THINKING_MED") -> str:
+    import json
+
+    entry = [None, None, None, 872249884, 3, model, None, [None, 22, None, None, None, PID]]
+    inner = [[entry]]
+    return urlencode({"f.req": json.dumps([[["Z9cAtf", json.dumps(inner), None, "generic"]]])})
+
+
+def _make_rpc_replies_harness(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    request_post_data: str | None = None,
+    request_url: str = "https://flow.google.com/_/x/data/batchexecute?rpcids=ogiZ0b",
+    response_body: str = "frames",
+    frames: list[tuple[str, Any]] | None = None,
+    fire_request: bool = True,
+) -> dict[str, Any]:
+    """Build a minimal Playwright Page harness to invoke ``mc._rpc_replies`` directly."""
+    handlers: dict[str, Any] = {}
+
+    class _Req:
+        url = request_url
+        post_data = request_post_data
+
+    class _Resp:
+        url = request_url
+        request = _Req()
+
+        async def text(self) -> str:
+            return response_body
+
+    class _P:
+        def on(self, event: str, fn: Any) -> None:
+            handlers[event] = fn
+
+        def remove_listener(self, *_: Any) -> None:
+            return None
+
+    async def act() -> None:
+        if fire_request:
+            handlers["request"](_Req())
+        await handlers["response"](_Resp())
+
+    monkeypatch.setattr(mc, "parse_frames", lambda _t: frames or [])
+    monkeypatch.setattr(mc, "rpc_errors", lambda _t: [])
+    return asyncio.run(
+        mc._rpc_replies(  # pyright: ignore[reportPrivateUsage]
+            _P(),  # type: ignore[arg-type]
+            ("C4BZMd", "ogiZ0b"),
+            act,
+            timeout_s=5,
+            grace_s=5,
+            trigger="ogiZ0b",
+        )
+    )
+
+
+class TestObservedModelCapture:
+    def test_ogiz0b_beluga_canonicalizes_to_narwhal(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        got = _make_rpc_replies_harness(
+            monkeypatch,
+            request_post_data=submit_body(model="BELUGA"),
+            frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+        )
+        assert mc._observed_model(got) == "NARWHAL"  # pyright: ignore[reportPrivateUsage]
+
+    def test_ogiz0b_pro_records_gem_pix_2(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        got = _make_rpc_replies_harness(
+            monkeypatch,
+            request_post_data=submit_body(model="GEM_PIX_2"),
+            frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+        )
+        assert mc._observed_model(got) == "GEM_PIX_2"  # pyright: ignore[reportPrivateUsage]
+
+    def test_z9catf_live_shape_records_beluga_thinking_med(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        got = _make_rpc_replies_harness(
+            monkeypatch,
+            request_post_data=_z9catf_body("BELUGA_THINKING_MED"),
+            request_url="https://flow.google.com/_/x/data/batchexecute?rpcids=Z9cAtf",
+            frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+        )
+        assert mc._observed_model(got) == "BELUGA_THINKING_MED"  # pyright: ignore[reportPrivateUsage]
+
+    def test_a_token_that_is_no_image_model_is_not_recorded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Z9cAtf's request layout is unmeasured: a non-model value at the model's index must
+        # leave the image unattributed rather than open a bogus usage pool.
+        for url, body in (
+            ("Z9cAtf", _z9catf_body("a1b2c3d4-0000-4000-8000-000000000000")),
+            ("ogiZ0b", submit_body(model="NOT_A_MODEL")),
+        ):
+            got = _make_rpc_replies_harness(
+                monkeypatch,
+                request_post_data=body,
+                request_url=f"https://flow.google.com/_/x/data/batchexecute?rpcids={url}",
+                frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+            )
+            assert mc._observed_model(got) is None, url  # pyright: ignore[reportPrivateUsage]
+
+    def test_response_request_fallback_observes_when_on_request_missed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        got = _make_rpc_replies_harness(
+            monkeypatch,
+            request_post_data=submit_body(model="GEM_PIX_2"),
+            frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+            fire_request=False,
+        )
+        assert mc._observed_model(got) == "GEM_PIX_2"  # pyright: ignore[reportPrivateUsage]
+
+    def test_unreadable_or_missing_body_returns_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for post_data in (None, "", "f.req=not-json"):
+            got = _make_rpc_replies_harness(
+                monkeypatch,
+                request_post_data=post_data,
+                frames=[("ogiZ0b", _generate_reply()), ("C4BZMd", _create_reply())],
+            )
+            assert mc._observed_model(got) is None  # pyright: ignore[reportPrivateUsage]
+
+    async def test_portrait_and_body_carry_distinct_observed_models(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def settled(*_: Any, want: int) -> tuple[str, ...]:
+            assert want == 2
+            return (_WF, "wf-body")
+
+        face = {
+            "C4BZMd": _create_reply(),
+            "ogiZ0b": _generate_reply(),
+            mc._OBSERVED_MODEL: "NARWHAL",  # pyright: ignore[reportPrivateUsage]
+        }
+        body = {
+            "ogiZ0b": _generate_reply("m-body", "wf-body"),
+            mc._OBSERVED_MODEL: "GEM_PIX_2",  # pyright: ignore[reportPrivateUsage]
+        }
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(face, body))
+        monkeypatch.setattr(mc, "patch_character", _nothing)
+        monkeypatch.setattr(mc, "_settled_refs", settled)
+
+        created = await _create(_Page(), body_prompt="red coat")
+        assert created == mc.CreatedCharacter(
+            EID, (_WF, "wf-body"), (_MEDIA, "m-body"), ("NARWHAL", "GEM_PIX_2")
+        )

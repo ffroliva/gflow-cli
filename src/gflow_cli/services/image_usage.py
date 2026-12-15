@@ -15,9 +15,10 @@ from gflow_cli.data.queries import image_events
 
 _NOTE = (
     "Counts only images gflow generated, from its local catalog: Flow reports no count. "
-    "Generations in the web app or on another machine are missing, as are character images, "
-    "image upscales, image layers and image svg, so counts are a minimum and reset times are "
-    "estimates. Flow limits Nano Banana 3 at 1K and 2K separately; both are counted together."
+    "Generations in the web app or on another machine are missing, as are incomplete "
+    "character creations, character images without a recorded model, image upscales, "
+    "image layers and image svg, so counts are a minimum and reset times are estimates. Flow "
+    "limits Nano Banana 3 at 1K and 2K separately; both are counted together."
 )
 
 
