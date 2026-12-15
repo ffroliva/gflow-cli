@@ -33,6 +33,9 @@ from gflow_cli.api.transports._ui_common import (
     _try_iframe_close_button,
 )
 from gflow_cli.api.transports._ui_session import UiSessionMixin
+from gflow_cli.api.transports.migrated_composer import (
+    _dismiss_consent_dialog,  # pyright: ignore[reportPrivateUsage]
+)
 from gflow_cli.api.transports.ui_automation_video import (
     screenshot_clause,
     selector_drift_detail,
@@ -398,14 +401,11 @@ class PageNavigationMixin(UiSessionMixin):
         # would otherwise dispatch straight into the overlay.
         await self._dismiss_blocking_overlays(page, out_dir)
         await self._bypass_onboarding(page)
-        # The migrated create path clears Flow's first-run notice before its click.
-        # Keep this after onboarding (which can mount consent/CMP overlays), and before
-        # the gallery block check and New-project sweep. Its absent-dialog probe is one count.
-        from gflow_cli.api.transports.migrated_composer import (
-            _dismiss_consent_dialog,  # pyright: ignore[reportPrivateUsage]
-        )
-
-        await _dismiss_consent_dialog(page)
+        # After onboarding mounts consent/CMP overlays, before the gallery check and CTA sweep.
+        try:
+            await _dismiss_consent_dialog(page)
+        except Exception as exc:  # noqa: BLE001 - keep the gallery sweep's typed diagnostic
+            log.warning("ui_automation.consent_dismiss_failed", error_type=type(exc).__name__)
         # AFTER onboarding, not before: consent/CMP dialogs block the body too, and
         # `_bypass_onboarding` is what clears those. Gating first would abort a fresh
         # profile with "dismiss the announcement" when the real blocker is a cookie
