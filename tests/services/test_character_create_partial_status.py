@@ -193,3 +193,17 @@ def test_prior_failed_slot_saved_on_zero_workflow_resume_keeps_prior_failure(
     assert out["download_failed_slots"] == ["face"]
     assert out["slot_paths"] == {"face": str(face.resolve())}
     assert prior["download_failed_slots"] == ["face"]
+
+
+def test_resumed_row_restores_the_saved_paths_of_its_slots(tmp_path: Path) -> None:
+    """A retry keeps the path each recorded slot saved, so completion registers its file (#2111)."""
+    face = tmp_path / "face.png"
+    prior = {"workflow_ids": ["wf-face", "wf-body"], "slot_paths": {"face": str(face)}}
+
+    paths = cc._prior_image_paths(prior, prior_wf_ids=["wf-face", "wf-body"])  # pyright: ignore[reportPrivateUsage]
+
+    assert paths == [str(face), None]
+
+
+def test_a_row_with_nothing_saved_restores_no_paths() -> None:
+    assert cc._prior_image_paths(None, prior_wf_ids=[]) == []  # pyright: ignore[reportPrivateUsage]
