@@ -199,6 +199,7 @@ def test_guard_refuses_bundled_chromium_off_macos(
     (tmp_path / _MARKER).write_text("chrome", encoding="utf-8")
     client = FlowApiClient(profile_dir=tmp_path, visibility=BrowserVisibility.HEADLESS)
     monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr("gflow_cli.browser_manager.shutil.which", lambda _name: None)
     with pytest.raises(ConfigurationError, match="bundled Chromium"):
         client._log_and_guard_launch({"channel": None})  # noqa: SLF001
 
