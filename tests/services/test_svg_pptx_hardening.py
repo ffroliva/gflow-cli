@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -169,3 +170,18 @@ def test_a_root_with_no_size_at_all_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(SvgConversionError, match="neither a usable viewBox nor width/height"):
         convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+
+def test_a_very_long_unreadable_channel_is_refused_without_backtracking(tmp_path: Path) -> None:
+    # 10,000 digits then a letter: the old number pattern took seconds (quadratic); 100x margin.
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<rect width="5" height="5" fill="rgb({"1" * 10_000}x,0,0)"/>',
+    )
+
+    started = time.perf_counter()
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+    elapsed = time.perf_counter() - started
+
+    assert dict(result.degraded) == {"unreadable-color": 1}
+    assert elapsed < 1.0

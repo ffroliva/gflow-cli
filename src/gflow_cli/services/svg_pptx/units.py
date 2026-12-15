@@ -9,7 +9,9 @@ import xml.etree.ElementTree as ET
 from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_pptx.limits import ROUTE
 
-NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# The digit runs must not overlap (``\d+\.?\d*`` splits one run two ways): a long near-miss such as
+# "1111...x" would backtrack quadratically.
+NUMBER = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
 
 
 def to_float(value: str | None, default: float = 0.0) -> float:
