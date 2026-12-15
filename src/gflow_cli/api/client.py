@@ -89,8 +89,8 @@ from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
     disable_features_args,
     disable_translate_offer,
-    launch_browser_identity,
     hide_offscreen_window_on_macos,
+    launch_browser_identity,
     profile_in_use_error,
     window_position_args,
 )
@@ -289,12 +289,8 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         Chromium cannot decrypt cookies written by real Chrome (per-app Keychain
         'Chrome Safe Storage'), producing a logged-out context and a confusing
         HTTP 401 at project.createProject. Make that fatal with a clear
-        remediation. On other platforms the bundled fallback may still work
-        (e.g. Windows DPAPI cookie key is per-user), so warn instead of raising —
-        UNLESS the #477 engine guard below detects that the bundled Chromium's
-        major version is older than the one that last wrote the profile: that
-        launch would trigger Chromium's downgrade cleanup and can shred the
-        session store, so it hard-stops on every platform.
+        remediation on every platform. Even where the cookie key is shared,
+        Playwright's bundled build must not open a profile created by real Chrome.
 
         The diagnostic event names the resolved channel / executable /
         user-data-dir / cookie-db presence — the data needed to tell a channel
@@ -356,9 +352,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
                 "browser you sign in with, then retry; or re-run `gflow auth login` to "
                 "re-capture the session."
             )
-            if sys.platform == "darwin":
-                raise ConfigurationError(msg)
-            logger.warning("client.chrome_strategy_downgraded", detail=msg)
+            raise ConfigurationError(msg)
         # #477: refuse a bundled-Chromium open of a profile last written by a
         # newer Chromium — downgrade cleanup can shred the session store.
         ensure_profile_engine_compatible(self.profile_dir, channel, executable_path=executable_path)

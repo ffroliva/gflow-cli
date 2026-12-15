@@ -20,7 +20,7 @@ import asyncio
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -176,7 +176,7 @@ class EvaluateFetchTransport:
             pw = await pw_cm.__aenter__()
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
-                executable_path=binary,  # None is dropped by Playwright: unset is unchanged
+                **cast("Any", {"executable_path": binary} if binary is not None else {}),
                 headless=True,
                 args=[
                     "--disable-blink-features=AutomationControlled",

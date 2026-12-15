@@ -45,7 +45,7 @@ configured_browser_binary() -> str | None
     The browser named by ``CHROME_BINARY``, or None when unset. Raises
     ``ConfigurationError`` when it names something that is not a file.
 
-launch_browser_identity(profile_dir) -> dict[str, str]
+launch_browser_identity(profile_dir) -> dict[str, str | None]
     The ``channel`` or ``executable_path`` kwarg for a launch; a configured
     binary wins, because ``channel`` cannot express Chromium, Helium, Brave
     or Vivaldi.
@@ -595,7 +595,7 @@ def configured_browser_major() -> int | None:
     return _MAJOR_CACHE[binary]
 
 
-def launch_browser_identity(profile_dir: Path) -> dict[str, Any]:
+def launch_browser_identity(profile_dir: Path) -> dict[str, str | None]:
     """The ``channel`` / ``executable_path`` kwargs that select a browser for a launch.
 
     A configured binary wins over the profile's strategy marker: ``channel`` and
@@ -607,7 +607,17 @@ def launch_browser_identity(profile_dir: Path) -> dict[str, Any]:
     binary = configured_browser_binary()
     if binary is not None:
         return {"channel": None, "executable_path": binary}
-    return {"channel": channel_for_profile(profile_dir)}
+    channel = channel_for_profile(profile_dir)
+    if channel is None and chrome_strategy_requested(profile_dir):
+        raise ConfigurationError(
+            detail=(
+                "This profile was created with a real Chrome-based browser, but Google Chrome "
+                "is not available at Playwright's expected paths. Refusing to open it with "
+                "Playwright's bundled Chromium. Set CHROME_BINARY to the browser that created "
+                "the profile, or restore Google Chrome."
+            )
+        )
+    return {"channel": channel}
 
 
 def chrome_strategy_requested(profile_dir: Path) -> bool:
@@ -693,8 +703,10 @@ def ensure_profile_engine_compatible(
     major-version (milestone) only: the destructive cleanup is keyed to
     milestone downgrades, and a same-milestone build rollback (e.g. pinning
     Playwright back one patch release) is safe and must not brick generation.
-    Skipped when ``channel`` resolves to ``"chrome"`` (real Google Chrome
-    manages its own profile lifecycle) and whenever either version is unknown or
+    A Chrome-marked profile is refused when neither a channel nor an executable
+    was selected; the bundled engine must never open it. The version compare is
+    skipped when ``channel`` resolves to ``"chrome"`` (real Google Chrome manages
+    its own profile lifecycle) and whenever either version is unknown or
     unparseable (best-effort guard, never a new failure mode on odd hosts).
 
     When ``executable_path`` is given (``CHROME_BINARY``), that browser is the
@@ -707,6 +719,15 @@ def ensure_profile_engine_compatible(
     """
     if channel is not None:
         return
+    if executable_path is None and chrome_strategy_requested(profile_dir):
+        raise ConfigurationError(
+            detail=(
+                "This profile was created with a real Chrome-based browser, but the selected "
+                "launch would use Playwright's bundled Chromium. Set CHROME_BINARY to the "
+                "browser that created the profile, or restore Google Chrome at Playwright's "
+                "expected paths."
+            )
+        )
     profile_version = profile_last_version(profile_dir)
     if executable_path is not None:
         profile_major = _major_version(profile_version) if profile_version else None

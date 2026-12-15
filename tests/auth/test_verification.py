@@ -1149,11 +1149,12 @@ class TestMigratedHostFallbackChannel:
         assert self._launch_kwargs(mock_ap)["channel"] is None
 
     @pytest.mark.asyncio
-    async def test_a_chrome_profile_on_a_host_without_chrome_falls_back_to_bundled(
+    async def test_a_chrome_profile_without_chrome_refuses_bundled_fallback(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The reported host: chrome marker, no Chrome at Playwright's path → channel None."""
+        """A Chrome marker cannot be opened by Playwright's bundled engine."""
         from gflow_cli.auth.verification import _verify_migrated_host_fallback
+        from gflow_cli.errors import ConfigurationError
 
         (tmp_path / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
         mock_ap = _migrated_mock()
@@ -1161,17 +1162,9 @@ class TestMigratedHostFallbackChannel:
         monkeypatch.setattr(
             "gflow_cli.browser_manager.is_playwright_chrome_channel_available", lambda: False
         )
-        guarded: list[str | None] = []
-        monkeypatch.setattr(
-            "gflow_cli.browser_manager.ensure_profile_engine_compatible",
-            lambda _p, channel, **_kw: guarded.append(channel),
-        )
-
-        result = await _verify_migrated_host_fallback(tmp_path, "t")
-
-        assert result is not None
-        assert self._launch_kwargs(mock_ap)["channel"] is None
-        assert guarded == [None], "the #477 guard must run on the bundled fallback"
+        with pytest.raises(ConfigurationError, match="bundled Chromium"):
+            await _verify_migrated_host_fallback(tmp_path, "t")
+        mock_ap.return_value.__aenter__.return_value.chromium.launch_persistent_context.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_a_chrome_profile_is_probed_with_chrome(

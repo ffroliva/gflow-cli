@@ -192,22 +192,15 @@ def test_guard_raises_on_macos_when_chrome_strategy_downgrades(
         client._log_and_guard_launch({"channel": None})  # noqa: SLF001
 
 
-# Faking win32 on Linux breaks shutil.which; resolved_chrome_binary swallows that by contract.
-@pytest.mark.sharpit(allow_swallowed=True)
-def test_guard_warns_not_raises_off_macos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Same downgrade off macOS is non-fatal (e.g. Windows DPAPI cookie key is
-    per-user, so bundled Chromium can still decrypt) — must not raise, but MUST
-    still log the ``client.chrome_strategy_downgraded`` warning so the silent
-    downgrade is visible to operators."""
-    import structlog
-
+def test_guard_refuses_bundled_chromium_off_macos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Chrome profile cannot be opened by bundled Chromium on any platform."""
     (tmp_path / _MARKER).write_text("chrome", encoding="utf-8")
     client = FlowApiClient(profile_dir=tmp_path, visibility=BrowserVisibility.HEADLESS)
     monkeypatch.setattr(sys, "platform", "win32")
-    cap = structlog.testing.LogCapture()
-    with patch("gflow_cli.api.client.logger", structlog.wrap_logger(None, processors=[cap])):
-        client._log_and_guard_launch({"channel": None})  # noqa: SLF001  (no raise)
-    assert any(e["event"] == "client.chrome_strategy_downgraded" for e in cap.entries)
+    with pytest.raises(ConfigurationError, match="bundled Chromium"):
+        client._log_and_guard_launch({"channel": None})  # noqa: SLF001
 
 
 def test_guard_ok_when_channel_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

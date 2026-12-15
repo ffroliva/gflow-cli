@@ -14,7 +14,7 @@ import asyncio
 import json
 import sqlite3
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -228,7 +228,7 @@ class SapisidhashTransport:
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
-                    executable_path=binary,  # None is dropped by Playwright: unset is unchanged
+                    **cast("Any", {"executable_path": binary} if binary is not None else {}),
                     headless=True,
                     viewport={"width": 1280, "height": 720},
                     locale="en-US",

@@ -326,6 +326,19 @@ class TestProfileEngineDowngradeGuard:
         # naming it in both printed the remedy twice in the human output).
         assert "gflow auth login" in type(excinfo.value)._default_remediation  # noqa: SLF001
 
+    def test_bundled_engine_refuses_a_chrome_profile_even_when_versions_match(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        (tmp_path / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
+        (tmp_path / "Last Version").write_text("158.0.1.1", encoding="utf-8")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "158.0.2.2")
+        monkeypatch.setattr(bm, "is_playwright_chrome_channel_available", lambda: True)
+
+        with pytest.raises(ConfigurationError, match="CHROME_BINARY"):
+            bm.ensure_profile_engine_compatible(tmp_path, channel=None)
+
     def test_guard_error_is_configuration_error_exit_11(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1029,6 +1042,18 @@ class TestConfiguredBrowserBinary:
         monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
         assert bm.launch_browser_identity(tmp_path) == {"channel": None}
 
+    def test_identity_refuses_bundled_chromium_for_a_chrome_profile_without_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
+        (tmp_path / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
+        monkeypatch.setattr(bm, "channel_for_profile", lambda _p: None)
+
+        with pytest.raises(ConfigurationError, match="CHROME_BINARY"):
+            bm.launch_browser_identity(tmp_path)
+
     def test_engine_guard_compares_the_configured_browser(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1122,13 +1147,9 @@ class TestConfiguredBrowserBinary:
         import gflow_cli
 
         src = Path(gflow_cli.__file__).parent
-        # Bundled by design: `gflow auth login --browser internal` uses no system browser.
-        allowlist = {"auth/internal_chromium.py"}
         offenders = []
         for py in src.rglob("*.py"):
             rel = py.relative_to(src).as_posix()
-            if rel in allowlist:
-                continue
             tree = ast.parse(py.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if not (
