@@ -960,6 +960,21 @@ class TestConfiguredBrowserBinary:
         monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(binary))
         assert bm.configured_browser_binary() == str(binary)
 
+    def test_symlinked_browser_path_is_preserved(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        binary = self._binary(tmp_path, "chromium-real")
+        alias = tmp_path / "chromium"
+        try:
+            alias.symlink_to(binary)
+        except OSError as exc:
+            pytest.skip(f"symlinks unavailable: {exc}")
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(alias))
+
+        assert bm.configured_browser_binary() == str(alias)
+
     def test_home_relative_path_expands(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -533,7 +533,7 @@ def configured_browser_binary() -> str | None:
     # Absolute: a relative value would resolve against whatever CWD each process has, so
     # the browser launched for one command need not be the one checked for another.
     try:
-        path = Path(raw).expanduser().resolve()
+        path = Path(os.path.abspath(Path(raw).expanduser()))
     except (OSError, RuntimeError) as exc:
         # `~unknownuser/x` cannot be expanded, and a path with a NUL byte cannot be
         # resolved: both are bad values, reported like any other, not crashes.
