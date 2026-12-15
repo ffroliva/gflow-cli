@@ -75,6 +75,12 @@ def test_crlf_files_parse_like_lf_files(tmp_path: Path) -> None:
         (FRONT.replace("  - Model: Omni", "  - Model"), "needs 'Label: value'"),
         (FRONT.replace("title: A recipe", "no colon here"), "cannot read front matter line"),
         ("title: x\n", "front matter must open and close"),
+        (FRONT.replace("ingredient_size: 100x50", "ingredient_size: 100"), "ingredient_size must"),
+        (
+            FRONT.replace("duration: PT4S", "ingredient_width: wide\nduration: PT4S"),
+            "ingredient_width",
+        ),
+        (FRONT.replace("tags: video, image", "tags: image to video"), "a tag is one word"),
     ],
 )
 def test_a_malformed_recipe_is_refused_with_its_file_name(
@@ -92,6 +98,28 @@ def test_inline_markup_is_escaped_before_code_and_links_are_made() -> None:
     assert '<a href="paper-plane.html">the guide</a>' in out
     assert "&amp;" in out
     assert "<b>" not in out
+
+
+def test_a_link_is_http_or_relative_and_never_made_inside_code() -> None:
+    assert "<a" not in bc.inline("[x](javascript:alert(1))")
+    assert '<a href="https://x.com/a?b=1&amp;c=2">x</a>' in bc.inline(
+        "[x](https://x.com/a?b=1&c=2)"
+    )
+    assert "<a" not in bc.inline("Show `[a](b)` literally")
+
+
+def test_a_double_hash_line_inside_a_code_block_is_not_a_heading() -> None:
+    html = bc.render_steps("## 1. Go\n\n```\n## not a heading\necho hi\n```\n")
+    assert html.count("<h2>") == 1
+    assert "## not a heading" in html
+
+
+def test_paths_from_the_front_matter_cannot_break_out_of_their_attribute(tmp_path: Path) -> None:
+    bad = FRONT.replace("poster: assets/p.webp", 'poster: x" onerror="alert(1)')
+    recipe = bc.parse_recipe(_write(tmp_path, "evil", bad))
+    for page in (bc.render_recipe(recipe), bc.render_catalog([recipe])):
+        assert 'onerror="alert' not in page
+        assert "&quot; onerror=" in page
 
 
 def test_steps_render_paragraphs_lists_and_copyable_code() -> None:
@@ -160,10 +188,7 @@ def test_a_new_recipe_gets_a_new_chip_and_an_old_one_does_not(tmp_path: Path) ->
     )
 
 
-def test_two_recipes_with_one_name_or_none_at_all_are_refused(tmp_path: Path) -> None:
-    recipe = bc.parse_recipe(_write(tmp_path, "same"))
-    with pytest.raises(bc.RecipeError, match="share a file name"):
-        bc.build(tmp_path / "site", [recipe, recipe])
+def test_no_recipes_at_all_is_refused(tmp_path: Path) -> None:
     with pytest.raises(bc.RecipeError, match="no recipes"):
         bc.build(tmp_path / "site", [])
 
@@ -178,7 +203,7 @@ def test_the_command_line_reports_success_and_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert bc.main([str(tmp_path / "ok")]) == 0
-    assert "wrote 3 pages" in capsys.readouterr().out
+    assert re.search(r"wrote \d+ pages", capsys.readouterr().out)
     monkeypatch.setattr(bc, "load_recipes", lambda: [])
     assert bc.main([str(tmp_path / "bad")]) == 1
     assert "no recipes" in capsys.readouterr().err

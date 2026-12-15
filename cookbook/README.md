@@ -17,7 +17,7 @@ A file starts with a front matter block between two `---` lines, then the steps.
 | `title`, `summary`, `intro` | Page title, one line on the catalog card, line under the title |
 | `description` | Search and social description |
 | `page_title` | Optional. Social title when it differs from `title` |
-| `tags` | Comma-separated. The catalog filter is built from them |
+| `tags` | Comma-separated, each tag one word (`image-to-video`). The catalog filter is built from them |
 | `version` | The gflow version the recipe was made with |
 | `new` | Optional. `true` shows a NEW chip |
 | `date`, `duration` | `YYYY-MM-DD`, and the clip length as an ISO 8601 duration (`PT42S`) |
@@ -30,7 +30,9 @@ A file starts with a front matter block between two `---` lines, then the steps.
 
 The body is a series of `## ` sections, one card each. A section holds paragraphs, `- ` bullet lists
 and fenced code blocks, which get a Copy button. Inline, `` `code` `` and `[text](url)` work.
-Write a cost with the date Flow quoted it.
+Write a cost with the date Flow quoted it. Links go to `https://` addresses or to site pages.
+
+Also add the recipe's page, `cookbook/<file name>.html`, to `sitemap.xml`; a test fails without it.
 
 ## Media
 

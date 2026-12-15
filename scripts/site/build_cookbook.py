@@ -83,6 +83,12 @@ def parse_recipe(path: Path) -> Recipe:
         raise RecipeError(
             f"{path.name}: missing {', '.join(missing + ([] if facts else ['facts']))}"
         )
+    if not re.fullmatch(r"\d+x\d+", meta["ingredient_size"]):
+        raise RecipeError(f"{path.name}: ingredient_size must look like 1040x580")
+    if not meta.get("ingredient_width", "0").isdigit():
+        raise RecipeError(f"{path.name}: ingredient_width must be a whole number")
+    if any(re.search(r"\s", tag.strip()) for tag in meta["tags"].split(",")):
+        raise RecipeError(f"{path.name}: a tag is one word; use a hyphen, not a space")
     return Recipe(path.stem, meta, tuple(facts), parts[1])
 
 
@@ -95,11 +101,17 @@ def load_recipes(directory: Path = COOKBOOK / "recipes") -> list[Recipe]:
 # ---- body rendering ----------------------------------------------------------------------------
 
 
+_LINK = re.compile(r"\[([^\]]+)\]\(((?:https?://|/|\./|\.\./|#)[^)\s]*|[\w-][\w./#-]*)\)")
+
+
 def inline(text: str) -> str:
-    """Escape ``text``, then turn `code` and [label](url) into markup."""
-    out = html.escape(text)
-    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
-    return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', out)
+    """Escape ``text``, then turn `code` and [label](http-or-relative-url) into markup."""
+    parts = re.split(r"`([^`]+)`", html.escape(text))
+    # odd parts are code spans: they are never linked
+    return "".join(
+        f"<code>{part}</code>" if i % 2 else _LINK.sub(r'<a href="\2">\1</a>', part)
+        for i, part in enumerate(parts)
+    )
 
 
 def code_block(source: str) -> str:
@@ -152,8 +164,11 @@ def _blocks(lines: list[str]) -> list[str]:
 
 def render_steps(body: str) -> str:
     sections: list[tuple[str, list[str]]] = []
+    fenced = False
     for line in body.split("\n"):
-        if line.startswith("## "):
+        if line.startswith("```"):
+            fenced = not fenced
+        if line.startswith("## ") and not fenced:
             sections.append((line[3:].strip(), []))
         elif sections:
             sections[-1][1].append(line)
@@ -193,7 +208,7 @@ def page(
         f'<link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">'
         f'<link rel="preload" href="{root}assets/fonts/archivo-black-400-latin.woff2" as="font" '
         'type="font/woff2" crossorigin>'
-        f'<link rel="preload" as="image" href="{root}{preload}" fetchpriority="high">'
+        f'<link rel="preload" as="image" href="{root}{e(preload)}" fetchpriority="high">'
         f'<link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">'
         f'<link rel="icon" href="{root}assets/favicon-48.png" sizes="48x48" type="image/png">'
         f"<style>{_theme('style.css', root)}</style>{extra_head}</head><body>"
@@ -202,11 +217,10 @@ def page(
     )  # fmt: skip
 
 
-def _chips(recipe: Recipe, *, with_version: bool = True) -> str:
+def _chips(recipe: Recipe) -> str:
     chips = ['<span class="chip new">NEW</span>'] if recipe.is_new else []
     chips += [f'<span class="chip">{html.escape(tag)}</span>' for tag in recipe.tags]
-    if with_version:
-        chips.append(f'<span class="chip">gflow {html.escape(recipe.meta["version"])}</span>')
+    chips.append(f'<span class="chip">gflow {html.escape(recipe.meta["version"])}</span>')
     return "".join(chips)
 
 
@@ -228,7 +242,7 @@ def _video_json_ld(recipe: Recipe) -> str:
 def render_recipe(recipe: Recipe) -> str:
     root, m, e = "../", recipe.meta, html.escape
     width, height = m["ingredient_size"].split("x")
-    shown = f' style="max-width:{int(m["ingredient_width"])}px"' if "ingredient_width" in m else ""
+    shown = f' style="max-width:{m["ingredient_width"]}px"' if "ingredient_width" in m else ""
     note = f"<p>{inline(m['note'])}</p>" if m.get("note") else ""
     facts = "".join(f"<dt>{e(label)}</dt><dd>{inline(value)}</dd>" for label, value in recipe.facts)
     play = (
@@ -242,14 +256,14 @@ def render_recipe(recipe: Recipe) -> str:
         f'{e(m["title"])}</p><h1>{e(m["title"])}</h1><p class="intro">{inline(m["intro"])}</p>'
         f'<div class="chips">{_chips(recipe)}</div>'
         '<section class="s step"><h2>What you get</h2><div class="player on-color">'
-        f'<video preload="metadata" controls playsinline poster="{root}{m["poster"]}" '
-        f'src="{root}{m["video"]}" aria-label="{e(m["video_label"])}"></video>{play}</div>'
+        f'<video preload="metadata" controls playsinline poster="{root}{e(m["poster"])}" '
+        f'src="{root}{e(m["video"])}" aria-label="{e(m["video_label"])}"></video>{play}</div>'
         f"{note}</section>"
         '<section class="s step"><h2>Ingredients</h2>'
         f'<div class="frame" style="width:fit-content;max-width:100%"><img class="still" '
-        f'src="{root}{m["ingredient_image"]}" width="{int(width)}" height="{int(height)}"{shown} '
+        f'src="{root}{e(m["ingredient_image"])}" width="{width}" height="{height}"{shown} '
         f'alt="{e(m["ingredient_alt"])}"></div>'
-        f'<a class="btn" href="{root}{m["download"]}" download>{e(m["download_label"])}</a>'
+        f'<a class="btn" href="{root}{e(m["download"])}" download>{e(m["download_label"])}</a>'
         f'<dl class="facts">{facts}</dl></section>'
         f"{render_steps(recipe.body)}"
         '<div class="next"><a class="btn" href="../cookbook.html">← All recipes</a></div></main>'
@@ -266,9 +280,9 @@ def render_card(recipe: Recipe) -> str:
     tags = e(" ".join(recipe.tags))
     return (
         f'<a class="rcard" href="cookbook/{recipe.slug}.html" data-tags="{tags}">'
-        f'<img src="{m["poster"]}" alt="{e(m["video_label"])}" width="1280" height="720">'
+        f'<img src="{e(m["poster"])}" alt="{e(m["video_label"])}" width="1280" height="720">'
         f'<div class="body"><div class="chips" style="margin:0">{_chips(recipe)}</div>'
-        f"<h2>{e(m['title'])}</h2><p>{inline(m['summary'])}</p>"
+        f"<h2>{e(m['title'])}</h2><p>{e(m['summary'])}</p>"
         f'<p class="meta">{e(m["card_meta"])}</p><span class="go-line">Open the recipe →</span>'
         "</div></a>"
     )
@@ -305,9 +319,6 @@ def build(out: Path, recipes: list[Recipe] | None = None) -> list[Path]:
     recipes = load_recipes() if recipes is None else recipes
     if not recipes:
         raise RecipeError("no recipes found")
-    slugs = [r.slug for r in recipes]
-    if len(set(slugs)) != len(slugs):
-        raise RecipeError("two recipes share a file name")
     (out / "cookbook").mkdir(parents=True, exist_ok=True)
     written = [out / "cookbook.html"]
     written[0].write_text(render_catalog(recipes), encoding="utf-8")

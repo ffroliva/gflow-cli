@@ -102,6 +102,12 @@ def test_every_video_a_recipe_names_is_downloaded_and_checksummed() -> None:
         assert re.search(rf"[0-9a-f]{{64}}  _site/{re.escape(video)}\" \| sha256sum -c -", WORKFLOW)
 
 
+def test_every_recipe_page_is_in_the_sitemap() -> None:
+    sitemap = (ROOT / "sitemap.xml").read_text(encoding="utf-8")
+    for page in GENERATED:
+        assert f"/gflow-cli/{page}</loc>" in sitemap, f"sitemap.xml lacks {page}"
+
+
 def test_docs_diagrams_are_drawn_not_shown_as_source() -> None:
     """Without the fence a diagram reaches the reader as its source, and a sequence diagram with
     a ``;`` or a note after a message does not parse at all;

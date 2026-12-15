@@ -38,7 +38,7 @@ gflow project create
 
 ## 2. Draw the alien
 
-Nano Banana images spend no credits; they count against a daily limit. The character is original, so no film or game is behind it. Pick the look you like and keep that file.
+Nano Banana images spend no credits; they count against a daily limit. The character is original, so no film or game is behind it. The pictures land in the `zib` folder as `<name>_1.png`. Pick the look you like and keep that file.
 
 ```
 gflow image t2i "An original alien mascot, a friendly small presenter, not from any film or game. Head and shoulders, front-on, looking straight into the lens, a clearly readable mouth, slightly open smile. Plain pale blue background. No text, no logo, no border. Flat 2D sticker illustration with thick black outlines and solid colours: bright green skin, two large black eyes, two short antennae, a blue jacket with a yellow collar." --model nano2 --aspect 1:1 --count 1 --project PROJECT_ID --out zib
@@ -49,7 +49,7 @@ gflow image t2i "An original alien mascot, a friendly small presenter, not from 
 A character keeps one face and one voice across every clip. The voice is one of Flow's presets: `gflow character voices` lists them. Creating a character from a picture generates nothing, so it costs no video credits.
 
 ```
-gflow character create --project PROJECT_ID --name Zib --image zib/zib.jpg --voice Pulcherrima --personality "A small friendly alien who presents a developer tool: bright, curious, plain-spoken, looks straight into the lens."
+gflow character create --project PROJECT_ID --name Zib --image zib/PICKED.png --voice Pulcherrima --personality "A small friendly alien who presents a developer tool: bright, curious, plain-spoken, looks straight into the lens."
 ```
 
 ## 4. Write one prompt per line of speech
@@ -99,3 +99,4 @@ The video above was composed in Remotion: Zib starts large, moves to the corner,
 - Spoken lines cannot be fixed cheaply. Read every prompt aloud before cooking it.
 - Judge lip sync by watching the mouth. A flat cartoon face fools automatic sync checks.
 - A character belongs to one project: keep every clip in that project.
+- The voice step needs an ffmpeg built with the `rubberband` filter. `ffmpeg -filters` lists it.
