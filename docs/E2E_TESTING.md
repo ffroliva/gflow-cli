@@ -68,6 +68,7 @@ exactly the cost tier you can afford:
 | `e2e_media` | 0 | < 120 s | Local media commands (`video assemble`, `video captions`) against an installed wheel on generated H264/AAC clips — zero credits, no browser, no Flow account |
 | `e2e_tts` | 0 Flow credits; provider network use may apply | 1–5 min | Edge or Gemini narration through installed CLI/MCP, followed by local voiceover assembly — no browser or Flow account |
 | `e2e_audio` | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min | `gflow audio generate` of one 2 s sound through installed CLI/MCP, checked with ffprobe and the manifest — opt in with `GFLOW_CLI_E2E_RUN_AUDIO=1` and `ELEVENLABS_API_KEY`; needs `ffprobe` on `PATH`, which the test checks before its paid request; no browser or Flow account |
+| `e2e_gemini` | 0 Flow credits; about 10 US cents on the Gemini key | 1–3 min | `--provider gemini` through installed CLI/MCP: t2i, an edit that continues the stored interaction, and a refused key — opt in with `GFLOW_CLI_E2E_RUN_GEMINI=1` and `GFLOW_CLI_GEMINI_MEDIA_API_KEY`; not run in CI, which has no paid key; no browser or Flow account |
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
 | `e2e_batch` | **0** (daily cap) | 2–10 min | batch image generation |
 | `e2e_video` | ~1 Veo | 1–10 min | text-to-video or image-to-video |
@@ -89,6 +90,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
      ├─ e2e_media     (local media commands — zero credits)
      ├─ e2e_tts       (network TTS providers; zero Flow credits)
      ├─ e2e_audio     (ElevenLabs sound generation; provider credits, zero Flow credits)
+     ├─ e2e_gemini    (Gemini API images; paid key, zero Flow credits, not in CI)
      ├─ e2e_data      (DB assertions without a generation marker; see above for which cost credits)
      ├─ e2e_image     (t2i, i2i — ZERO credits, daily cap only)
      │   └─ e2e_data  (+ DB assertions)
@@ -176,7 +178,8 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | `GFLOW_CLI_E2E_PROJECT` | *(unset)* | An existing Flow project id on that profile. Tests that need a project read it; several skip without it. In `tests/e2e/test_mcp_wait_false_bdd.py` it is optional: set, the completing `wait=false` job generates into it instead of creating a project (the run prints which, with `-s`); the mid-job close scenario always creates one. The same file's zero-cost scenario checks the `wait` description in `tools/list` against `tests/mcp/_wait_contract.py` (#481). |
 | `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID`, an endpoint checkout, and `npx wrangler`). |
 | `GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR` | `C:\development\github\gflow-telemetry-endpoint` | Path to a local `gflow-telemetry-endpoint` checkout for `tests/e2e/test_telemetry_upload_e2e.py` (used by `test_410_stops_the_client_for_good` and live D1 queries). If the directory or `npx wrangler` is absent, `test_410_stops_the_client_for_good` skips. |
-| `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. |
+| `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. With `1`, a skip that names a missing fixture variable (profile, project, source media, character, cast, storage URI) or a missing profile directory is reported as a **failure**: a skip exits 0 and reads as a pass. Skips for account capabilities, opt-ins and missing local catalog data stay skips. |
+| `GFLOW_CLI_E2E_MAX_CREDITS` | `60` | Credit cap the paid `video edit --count` tests send; a higher quote is refused before submit (exit 45). |
 | `GFLOW_CLI_E2E_VIDEO_ASPECT` | `"landscape"` | Aspect ratio for video e2e: `landscape` or `portrait`. |
 | `GFLOW_CLI_E2E_VIDEO_MODEL` | `"veo-lite"` | Video model for the chain and transport i2v tests: a Veo 3.1 alias such as `veo-lite` (chains refuse Omni models). |
 | `GFLOW_CLI_E2E_VIDEO_DURATION` | `"4"` | Seconds of video to generate in i2v tests (minimum credit unit). |

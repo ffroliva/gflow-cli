@@ -111,7 +111,7 @@ async def test_calls_on_different_profiles_still_run_together() -> None:
 async def test_generations_on_one_profile_run_one_at_a_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from gflow_cli.mcp import tools
+    from gflow_cli.mcp import image_tools, tools
 
     async def always_allow() -> bool:
         return True
@@ -123,9 +123,9 @@ async def test_generations_on_one_profile_run_one_at_a_time(
 
     class _Worker:
         def __init__(self, **_: Any) -> None:
-            self.repo = MagicMock(claim_task=lambda *_a, **_k: object())
+            self.repo = MagicMock()
 
-        async def process_task(self, _task: object) -> None:
+        async def run_task(self, _task: object) -> None:
             await peak.hold()
 
         def close(self) -> None:
@@ -144,7 +144,8 @@ async def test_generations_on_one_profile_run_one_at_a_time(
         patch("gflow_cli.mcp.tools.get_settings", return_value=settings),
     ):
         await asyncio.gather(
-            tools.gflow_generate_image(prompt="a"), tools.gflow_generate_image(prompt="b")
+            image_tools.gflow_generate_image(prompt="a"),
+            image_tools.gflow_generate_image(prompt="b"),
         )
 
     assert peak.peak == 1

@@ -12,6 +12,7 @@ import pytest
 
 from gflow_cli.data.store import DataStore
 from gflow_cli.worker.queue import QueueRepository, abort_task, mark_interrupted
+from tests.worker.queue_helpers import claim_and_release_task
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -40,7 +41,7 @@ def _seed(repo: QueueRepository, task_id: str, status: str = "pending") -> None:
 
 def _submitted(repo: QueueRepository, task_id: str) -> None:
     """A worker claimed it and reached the credit gesture."""
-    repo.claim_task(task_id, "worker")
+    claim_and_release_task(repo, task_id, "worker")
     repo.update_checkpoint(
         task_id, claimant="worker", phase="submit_attempted", may_have_spent=True
     )
@@ -62,14 +63,14 @@ def test_a_queued_job_is_cancelled_and_never_claimed(repo: QueueRepository) -> N
     assert task.error["type"] == "https://gflow-cli.dev/errors/cancelled"
     assert (task.error["charged"], task.error["next_action"]) == ("no", "none")
     assert "status" not in task.error  # no invented HTTP status
-    assert repo.claim_task("q", "worker") is None  # a worker can no longer pick it up
+    assert claim_and_release_task(repo, "q", "worker") is None  # a worker can no longer pick it up
 
 
 def test_a_claimed_job_that_has_not_submitted_is_cancelled_with_nothing_charged(
     repo: QueueRepository,
 ) -> None:
     _seed(repo, "c")
-    repo.claim_task("c", "worker")
+    claim_and_release_task(repo, "c", "worker")
     repo.update_checkpoint("c", claimant="worker", phase="claimed", may_have_spent=False)
 
     outcome = abort_task(repo, "c")
@@ -112,7 +113,7 @@ def test_a_claim_racing_the_abort_is_not_missed(
     def claim_first(self: DataStore, *, immediate: bool = False):  # type: ignore[no-untyped-def]
         if self is repo.store and not fired:
             fired.append(True)
-            worker.claim_task("x", "worker")
+            claim_and_release_task(worker, "x", "worker")
             if submit:
                 worker.update_checkpoint(
                     "x", claimant="worker", phase="submit_attempted", may_have_spent=True
@@ -185,7 +186,7 @@ def test_recovery_after_a_crash_leaves_an_aborted_row_as_it_is(repo: QueueReposi
         if submit:
             _submitted(repo, task_id)
         else:
-            repo.claim_task(task_id, "worker")
+            claim_and_release_task(repo, task_id, "worker")
         abort_task(repo, task_id)
 
     for task_id in ("c", "a"):
@@ -199,7 +200,7 @@ def test_the_submit_gate_refuses_an_aborted_row_and_checkpoints_a_live_one(
 ) -> None:
     for task_id in ("live", "gone"):
         _seed(repo, task_id)
-        repo.claim_task(task_id, "worker")
+        claim_and_release_task(repo, task_id, "worker")
     abort_task(repo, "gone")
 
     kw = {"claimant": "worker", "phase": "submit_attempted", "may_have_spent": True}
@@ -208,3 +209,22 @@ def test_the_submit_gate_refuses_an_aborted_row_and_checkpoints_a_live_one(
 
     assert (repo.read_checkpoint("live") or {}).get("phase") == "submit_attempted"
     assert repo.read_checkpoint("gone") is None  # nothing written past the abort
+
+
+@pytest.mark.parametrize(("profile", "hinted"), [("default", False), ("gemini.api", True)])
+def test_only_a_gemini_interruption_points_at_the_api_key(
+    repo: QueueRepository, profile: str, hinted: bool
+) -> None:
+    if profile != "default":
+        repo.store.conn.execute(
+            "INSERT INTO profiles (name, first_seen_at) VALUES (?, CURRENT_TIMESTAMP)", (profile,)
+        )
+    repo.enqueue_task(task_id="t", profile_name=profile, task_type="t2i", payload={"prompt": "p"})
+    _submitted(repo, "t")
+
+    mark_interrupted(repo, "t", repo.read_checkpoint("t"), "daemon restart")
+
+    task = repo.get_task("t")
+    assert task is not None and task.error is not None
+    assert task.status == "indeterminate"
+    assert ("AI Studio" in task.error.get("remediation_hint", "")) is hinted

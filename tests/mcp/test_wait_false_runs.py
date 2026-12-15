@@ -24,9 +24,10 @@ from mcp.types import INVALID_PARAMS, CancelTaskRequestParams, GetTaskRequestPar
 from structlog.testing import capture_logs
 
 from gflow_cli.data.store import DataStore
-from gflow_cli.mcp import tasks_extension, tools
+from gflow_cli.mcp import image_tools, tasks_extension, tools
 from gflow_cli.mcp.tasks_extension import TasksExtension
 from gflow_cli.worker.queue import QueueRepository, make_checkpoint_document
+from tests.worker.queue_helpers import claim_and_release_task
 
 from .test_tools_wired import _FakeFlowApiClient  # pyright: ignore[reportPrivateUsage]
 
@@ -113,12 +114,25 @@ def _hang_after_submit(db: DataStore, client: Any) -> asyncio.Event:
 
 
 async def test_a_wait_false_job_runs_to_completion(db: DataStore, wired: dict[str, Any]) -> None:
-    reply = await tools.gflow_generate_image(prompt="a lighthouse", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="a lighthouse", wait=False)
 
     assert reply["status"] == "pending"
     await _finish(reply["task_id"])
     assert _status(db, reply["task_id"]) == "completed"
     assert reply["task_id"] not in tasks_extension.DETACHED
+
+
+async def test_a_real_image_call_replies_with_the_retirement_warning(
+    wired: dict[str, Any],
+) -> None:
+    """#2048: the model the tool queues is the one the reply's warning is read from."""
+    reply = await image_tools.gflow_generate_image(prompt="a lighthouse", model="nano-pro")
+
+    assert {
+        "type": "model_retiring",
+        "model": "GEM_PIX_2",
+        "retires_on": "2026-12-22",
+    } in reply["warnings"], reply
 
 
 async def test_unknown_migrated_character_keeps_typed_mcp_error(wired: dict[str, Any]) -> None:
@@ -127,7 +141,7 @@ async def test_unknown_migrated_character_keeps_typed_mcp_error(wired: dict[str,
     client.list_characters = AsyncMock(return_value=characters)
     client._list_characters = AsyncMock(return_value=(characters, "batchexecute:Zzl0ze"))
 
-    result = await tools.gflow_generate_image(prompt="@Missing cooks", project="proj-1")
+    result = await image_tools.gflow_generate_image(prompt="@Missing cooks", project="proj-1")
 
     assert result["status"] == "failed", result
     error = result["error"]
@@ -146,7 +160,7 @@ async def test_an_old_pending_row_is_never_claimed(db: DataStore, wired: dict[st
         task_id="old-row", profile_name="default", task_type="t2i", payload={"prompt": "old"}
     )
 
-    reply = await tools.gflow_generate_image(prompt="new", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="new", wait=False)
     await _finish(reply["task_id"])
 
     assert _status(db, "old-row") == "pending"
@@ -184,8 +198,8 @@ async def test_a_detached_job_and_a_waiting_call_share_the_profile(
     wired["client"].generate_images_batch.side_effect = held_batch
     wired["client"].generate_image.side_effect = held
 
-    queued = await tools.gflow_generate_image(prompt="a", wait=False)
-    waited = await tools.gflow_generate_image(prompt="b")
+    queued = await image_tools.gflow_generate_image(prompt="a", wait=False)
+    waited = await image_tools.gflow_generate_image(prompt="b")
     await _finish(queued["task_id"])
 
     assert peak == 1
@@ -200,7 +214,7 @@ async def test_a_detached_crash_is_logged_and_fails_the_row(
         patch("gflow_cli.mcp.tools.FlowWorker", side_effect=RuntimeError("boom")),
         capture_logs() as logs,
     ):
-        reply = await tools.gflow_generate_image(prompt="x", wait=False)
+        reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
         await _finish(reply["task_id"])
 
     assert _status(db, reply["task_id"]) == "failed"
@@ -228,7 +242,7 @@ async def test_cancel_after_submit_leaves_the_row_abandoned(
     """A credit may already be spent, so the row must never read as a clean failure. The
     shared abort marks it before the job is stopped, as `gflow cancel` would (#1198)."""
     submitted = _hang_after_submit(db, wired["client"])
-    reply = await tools.gflow_generate_image(prompt="x", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
     await asyncio.wait_for(submitted.wait(), timeout=5)
 
     assert await _cancel(db, reply["task_id"]) == {}
@@ -251,8 +265,8 @@ async def test_cancel_of_a_row_nobody_runs_here_uses_the_shared_abort(db: DataSt
             task_type="t2i",
             payload={"prompt": "p", "aspect": "1:1", "count": 1},
         )
-    repo.claim_task("w", "other-server")  # claimed, not submitted yet
-    repo.claim_task("r", "other-server")
+    claim_and_release_task(repo, "w", "other-server")  # claimed, not submitted yet
+    claim_and_release_task(repo, "r", "other-server")
     repo.update_checkpoint(
         "r", claimant="other-server", phase="submit_attempted", may_have_spent=True
     )
@@ -272,7 +286,7 @@ async def test_cancel_of_a_row_nobody_runs_here_uses_the_shared_abort(db: DataSt
 async def test_tasks_get_carries_what_wait_true_returns(
     db: DataStore, wired: dict[str, Any]
 ) -> None:
-    reply = await tools.gflow_generate_image(prompt="a lighthouse", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="a lighthouse", wait=False)
     await _finish(reply["task_id"])
 
     got = await _get(db, reply["task_id"])
@@ -299,7 +313,7 @@ async def test_draining_on_shutdown_classifies_a_running_job(
 ) -> None:
     """uvicorn re-raises the stop signal, so the HTTP lifespan must drain (spike 2026-10-25)."""
     submitted = _hang_after_submit(db, wired["client"])
-    reply = await tools.gflow_generate_image(prompt="x", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
     await asyncio.wait_for(submitted.wait(), timeout=5)
 
     await tasks_extension.drain_detached()
@@ -335,7 +349,7 @@ async def test_an_expired_session_fails_the_row_and_tasks_get_says_why(
 
     wired["client"].generate_images_batch.side_effect = AuthExpiredError(detail="session gone")
     wired["client"].generate_image.side_effect = AuthExpiredError(detail="session gone")
-    reply = await tools.gflow_generate_image(prompt="x", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
     await _finish(reply["task_id"])
 
     got = await _get(db, reply["task_id"])
@@ -375,7 +389,7 @@ async def test_cancel_of_a_finished_job_reports_it_as_finished(
     db: DataStore, wired: dict[str, Any]
 ) -> None:
     """A cancel arriving after the job is done must neither rewrite nor relabel it."""
-    done = await tools.gflow_generate_image(prompt="a", wait=False)
+    done = await image_tools.gflow_generate_image(prompt="a", wait=False)
     await _finish(done["task_id"])
     repo = QueueRepository(db)
     repo.enqueue_task(task_id="f", profile_name="default", task_type="t2i", payload={})
@@ -425,7 +439,7 @@ async def test_a_job_cancelled_before_its_first_step_still_settles_its_row(
     db: DataStore, wired: dict[str, Any]
 ) -> None:
     """asyncio skips a coroutine's own handler when the task is cancelled before it starts."""
-    reply = await tools.gflow_generate_image(prompt="x", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
     await tasks_extension.drain_detached()  # same tick as the detach: the job never ran
 
     assert _status(db, reply["task_id"]) == "failed"
@@ -436,7 +450,7 @@ async def test_a_pending_job_this_server_holds_is_stored_cancelled(
 ) -> None:
     """A wait=false job not yet claimed is still queued: the shared abort marks it cancelled
     (nothing reached Flow), and stopping the job after must not overwrite that (#1198)."""
-    reply = await tools.gflow_generate_image(prompt="x", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
     assert reply["task_id"] in tasks_extension.DETACHED  # same tick: the job never ran
 
     await _cancel(db, reply["task_id"])
@@ -450,7 +464,7 @@ async def test_a_cancelled_job_stays_cancelled_in_tasks_get(
     db: DataStore, wired: dict[str, Any]
 ) -> None:
     submitted = _hang_after_submit(db, wired["client"])
-    reply = await tools.gflow_generate_image(prompt="x", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="x", wait=False)
     await asyncio.wait_for(submitted.wait(), timeout=5)
     QueueRepository(db).enqueue_task(
         task_id="p", profile_name="default", task_type="t2i", payload={}
@@ -495,7 +509,7 @@ async def test_a_wait_false_job_counts_its_own_browser_facts(
     monkeypatch.setattr(telemetry, "record", take)
     monkeypatch.setattr(telemetry, "flush_run_facts", take)
 
-    reply = await tools.gflow_generate_image(prompt="a lighthouse", wait=False)
+    reply = await image_tools.gflow_generate_image(prompt="a lighthouse", wait=False)
     await _finish(reply["task_id"])
 
     assert _status(db, reply["task_id"]) == "completed"

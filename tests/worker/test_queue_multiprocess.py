@@ -25,8 +25,8 @@ from gflow_cli.worker.queue import QueueRepository
 db_path, claimant = sys.argv[1], sys.argv[2]
 store = DataStore.open(Path(db_path))
 try:
-    task = QueueRepository(store).claim_next_pending("profile", claimant=claimant)
-    print(task.task_id if task is not None else "NONE")
+    with QueueRepository(store).hold_next_pending("profile", claimant=claimant) as task:
+        print(task.task_id if task is not None else "NONE")
 finally:
     store.close()
 """

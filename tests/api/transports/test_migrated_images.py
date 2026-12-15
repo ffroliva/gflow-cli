@@ -280,6 +280,7 @@ async def test_client_skips_legacy_mint_when_the_page_owns_image_submission(
 ) -> None:
     transport = _PageOwnedImageTransport()
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport  # type: ignore[assignment]
     client.visibility = BrowserVisibility.HEADED
     mint = AsyncMock(side_effect=AssertionError("legacy mint must not run"))
@@ -302,6 +303,7 @@ async def test_client_keeps_legacy_mint_for_other_image_transports(
 ) -> None:
     transport = _HttpImageTransport()
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport  # type: ignore[assignment]
     client.visibility = BrowserVisibility.HEADED
     mint = AsyncMock(return_value="minted")
@@ -334,6 +336,7 @@ async def test_client_never_resubmits_a_page_owned_image_run(
             raise PlaywrightError("No data found for resource with given identifier")
 
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = _LostBody()  # type: ignore[assignment]
     monkeypatch.setattr(client, "_mint_recaptcha_token", AsyncMock())
 
@@ -370,6 +373,7 @@ async def test_client_sends_an_http_image_submit_once_and_asks_to_reconcile(
             raise exc
 
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = _Failing()  # type: ignore[assignment]
     monkeypatch.setattr(client, "_mint_recaptcha_token", AsyncMock(return_value="minted"))
 

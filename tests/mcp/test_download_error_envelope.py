@@ -122,13 +122,13 @@ class TestQueuedTaskEnvelope:
         from gflow_cli.data.store import DataStore
         from gflow_cli.errors import ReferenceNotFoundError
         from gflow_cli.mcp.tools import task_payload
-        from gflow_cli.worker.daemon import _error_payload_for
+        from gflow_cli.worker.daemon import error_payload_for
         from gflow_cli.worker.queue import QueueRepository
 
         monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", "redacted")
         reset_settings()
         detail = "Character mention '@Missing' was not found. Available characters: Zephyrine"
-        daemon_err = _error_payload_for(ReferenceNotFoundError(detail))
+        daemon_err = error_payload_for(ReferenceNotFoundError(detail))
         assert daemon_err["detail"] == detail
 
         db_path = tmp_path / "queue.db"

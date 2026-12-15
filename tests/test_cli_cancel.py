@@ -13,6 +13,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import EXIT_CODE_MAP, ServerCancelUnavailableError
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 _ABANDON_EXIT = EXIT_CODE_MAP[ServerCancelUnavailableError]
 
@@ -20,6 +21,8 @@ _ABANDON_EXIT = EXIT_CODE_MAP[ServerCancelUnavailableError]
 @pytest.fixture
 def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "queue.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(path))
+    get_settings.cache_clear()
     with DataStore.open(path) as store:
         store.conn.execute(
             "INSERT INTO profiles (name, first_seen_at) VALUES ('default', CURRENT_TIMESTAMP)"
@@ -32,13 +35,12 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
                 task_type="t2i",
                 payload={"prompt": "p", "aspect": "1:1", "count": 1},
             )
-        repo.claim_task("c", "worker")  # claimed, not submitted yet
-        repo.claim_task("r", "worker")
+        claim_and_release_task(repo, "c", "worker")  # claimed, not submitted yet
+        claim_and_release_task(repo, "r", "worker")
         repo.update_checkpoint(
             "r", claimant="worker", phase="submit_attempted", may_have_spent=True
         )
         repo.update_task_status("d", "completed")
-    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(path))
     return path
 
 
@@ -195,7 +197,7 @@ def test_cancel_after_submit_refused_reports_cancelled_with_no_charge(db: Path) 
             task_type="t2i",
             payload={"prompt": "p", "aspect": "1:1", "count": 1},
         )
-        repo.claim_task("refused", "worker")
+        claim_and_release_task(repo, "refused", "worker")
 
     worker = FlowWorker("default", str(db))
     try:
@@ -222,7 +224,7 @@ def test_cancel_after_submit_refused_reports_cancelled_with_no_charge(db: Path) 
                 catalog_operation_id=catalog_operation_id,
             )
 
-        observer = worker._checkpoint_observer(
+        observer = worker.checkpoint_observer(
             "refused",
             claimant="worker",
             project_id=project_holder,
@@ -240,3 +242,36 @@ def test_cancel_after_submit_refused_reports_cancelled_with_no_charge(db: Path) 
     assert doc["previous_state"] == "processing"
     assert doc["charged"] == "no"
     assert _status(db, "refused") == "cancelled"
+
+
+def test_an_abandoned_gemini_job_is_not_sent_to_a_flow_project(db: Path) -> None:
+    with DataStore.open(db) as store:
+        store.conn.execute(
+            "INSERT INTO profiles (name, first_seen_at) VALUES ('gemini.api', CURRENT_TIMESTAMP)"
+        )
+        repo = QueueRepository(store)
+        repo.enqueue_task(
+            task_id="g",
+            profile_name="gemini.api",
+            task_type="t2i",
+            payload={"prompt": "p", "aspect": "1:1", "count": 1},
+        )
+        claim_and_release_task(repo, "g", "worker")
+        repo.update_checkpoint(
+            "g", claimant="worker", phase="submit_attempted", may_have_spent=True
+        )
+
+    plain = CliRunner().invoke(main, ["cancel", "g"]).stdout
+    code, doc = _run("g")
+
+    assert code == _ABANDON_EXIT
+    error = doc["error"]
+    assert isinstance(error, dict)
+    for text in (" ".join(plain.split()), str(error["remediation_hint"]), str(error["detail"])):
+        assert "Flow" not in text
+    assert "Google AI Studio" in str(error["remediation_hint"])
+    with DataStore.open(db) as store:
+        task = QueueRepository(store).get_task("g")
+    assert task is not None and task.error is not None
+    for record in (error, task.error):
+        assert "Flow" not in f"{record['title']} {record['detail']} {record['remediation_hint']}"

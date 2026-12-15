@@ -30,14 +30,18 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
+from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import is_cloud_path
 
 if TYPE_CHECKING:
@@ -136,6 +140,19 @@ def _prior_slot_warnings(
     return warnings
 
 
+def _prior_download_state(
+    prior: dict[str, object] | None,
+) -> tuple[int, list[str], dict[str, str]]:
+    """Slots already recorded, and their failed / saved downloads, from a resumed row."""
+    if not prior:
+        return 0, [], {}
+    return (
+        len(cast("list[object]", prior.get("workflow_ids") or [])),
+        list(cast("list[str]", prior.get("download_failed_slots") or [])),
+        dict(cast("dict[str, str]", prior.get("slot_paths") or {})),
+    )
+
+
 def _record_partial_with_download_status(
     recorder: OperationRecorder,
     *,
@@ -145,18 +162,15 @@ def _record_partial_with_download_status(
     image_paths: list[str | None],
     prior: dict[str, object] | None = None,
 ) -> None:
-    prior_count = len(cast("list[object]", prior.get("workflow_ids") or [])) if prior else 0
-    failed = list(cast("list[str]", prior.get("download_failed_slots") or [])) if prior else []
-    slot_paths = dict(cast("dict[str, str]", prior.get("slot_paths") or {})) if prior else {}
+    prior_count, failed, slot_paths = _prior_download_state(prior)
     for idx, (media, path) in enumerate(zip(primary_media_ids, image_paths, strict=False)):
         if idx < prior_count or idx >= len(_SLOTS) or not media:
             continue
         slot = _SLOTS[idx]
-        if path is None:
-            if slot not in failed:
-                failed.append(slot)
-        else:
+        if path is not None:
             slot_paths[slot] = _persisted_slot_ref(str(path))
+        elif slot not in failed:
+            failed.append(slot)
     recorder.record_character_partial(
         row_id=row_id,
         workflow_ids=workflow_ids,
@@ -227,6 +241,19 @@ async def _rollback_if_unbilled(
     recorder.record_character_abandoned(row_id=row_id, exc=exc)
 
 
+def _warn_retiring_models(profile_dir: Path, *requests: CharacterImageRequest | None) -> None:
+    """#2048: one warning per distinct model; an unknown alias is the picker's to refuse."""
+    models: dict[ImageModel, None] = {}
+    for request in requests:
+        if request is not None:
+            with contextlib.suppress(ValueError):
+                models[ImageModel.from_cli(request.model)] = None
+    if models:
+        resolution = resolve_local_catalog(profile_dir)
+        for model in models:
+            warn_if_retiring(model, today=date.today(), resolution=resolution)
+
+
 async def character_create(
     client: FlowApiClient,
     recorder: OperationRecorder,
@@ -281,6 +308,7 @@ async def character_create(
     CharacterCreateResult
     """
     name = check_name(name, field="name")
+    _warn_retiring_models(profile_dir, face, body)
     repo = recorder.repository
 
     # ------------------------------------------------------------------

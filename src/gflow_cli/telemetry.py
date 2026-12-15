@@ -452,7 +452,7 @@ _PROCESS_FACTS: dict[str, str] = {}
 _RUN_FACTS: ContextVar[dict[str, str] | None] = ContextVar("gflow_run_facts", default=None)
 _ENGINES = frozenset({"playwright", "patchright"})
 _HOSTS = {"labs": "labs", "migrated": "flow"}
-_TRANSPORTS = frozenset({"direct", "ui"})
+_TRANSPORTS = frozenset({"direct", "ui", "api"})
 
 
 def _facts() -> dict[str, str]:
@@ -488,7 +488,7 @@ def served_host() -> str | None:
 
 
 def note_transport(kind: str) -> None:
-    """Note the image transport used (closed enum: direct, ui; anything else is ``other``)."""
+    """Note the image transport used (closed enum; anything else is ``other``)."""
     _facts()["transport"] = kind if kind in _TRANSPORTS else "other"
 
 
@@ -1145,16 +1145,19 @@ def _add_catalog_operation(
 
 def _catalog_summary(
     week: str, path: Path
-) -> tuple[dict[str, dict[str, int]], int, int, dict[str, int]]:
-    """Return (counts, succeeded_gen_count, active_days, succeeded_modes) for one ISO week."""
+) -> tuple[dict[str, dict[str, int]], int, int, dict[str, int], dict[str, dict[str, int]]]:
+    """Return catalog totals and API model/outcome totals for one ISO week."""
+    from gflow_cli.services.image_ports import GEMINI_PROFILE
+
     targets: dict[str, dict[str, int]] = {
         name: {} for name in ("models", "modes", "aspects", "outcomes")
     }
+    api_targets: dict[str, dict[str, int]] = {"models": {}, "outcomes": {}}
     gen_count = 0
     active_dates: set[str] = set()
     succeeded_modes: dict[str, int] = {}
     if not path.is_file():
-        return targets, gen_count, 0, succeeded_modes
+        return targets, gen_count, 0, succeeded_modes, api_targets
     try:
         from gflow_cli.data.store import DataStore
 
@@ -1164,7 +1167,8 @@ def _catalog_summary(
         week_end = week_start + timedelta(days=7)
         with DataStore.open_readonly(path) as store:
             rows = store.conn.execute(
-                "SELECT model, mode, aspect_ratio, status, started_at FROM operations "
+                "SELECT model, mode, aspect_ratio, status, started_at, profile_name "
+                "FROM operations "
                 "WHERE started_at >= ? AND started_at < ?",
                 (
                     (week_start - timedelta(days=1)).isoformat(),
@@ -1176,6 +1180,11 @@ def _catalog_summary(
             if dt_utc is None or iso_week(dt_utc) != week:
                 continue
             _add_catalog_operation(operation, known, targets)
+            if operation["profile_name"] == GEMINI_PROFILE:
+                _count_catalog_value(api_targets["models"], operation["model"], known[0])
+                _count_catalog_value(
+                    api_targets["outcomes"], operation["status"], known[2], include_missing=True
+                )
             mode = operation["mode"]
             if mode in _GENERATION_MODES and operation["status"] == "succeeded":
                 gen_count += 1
@@ -1183,14 +1192,16 @@ def _catalog_summary(
                 succeeded_modes[mode] = succeeded_modes.get(mode, 0) + 1
     except Exception as exc:  # noqa: BLE001
         _debug("telemetry_report_catalog_failed", error=type(exc).__name__)
-    return targets, gen_count, len(active_dates), succeeded_modes
+    return targets, gen_count, len(active_dates), succeeded_modes, api_targets
 
 
 def build_report(week: str) -> dict[str, object]:
     """Assemble the weekly usage report for one ISO week."""
     home = _resolve_home()
     counters = _report_counters(home, week)
-    catalog, gen_count, active_days, succeeded_modes = _catalog_summary(week, _catalog_db_path())
+    catalog, gen_count, active_days, succeeded_modes, api_catalog = _catalog_summary(
+        week, _catalog_db_path()
+    )
     return {
         "schema": SCHEMA,
         "report_id": (
@@ -1222,4 +1233,12 @@ def build_report(week: str) -> dict[str, object]:
         "media_mix": _media_mix(succeeded_modes),
         # Sent only when non-empty: an endpoint older than #1326 rejects the keys.
         **{k: counters[k] for k in ("engines", "hosts", "transports") if counters[k]},
+        **{
+            field: {"api": api_catalog[key]}
+            for field, key in (
+                ("transport_models", "models"),
+                ("transport_outcomes", "outcomes"),
+            )
+            if api_catalog[key]
+        },
     }

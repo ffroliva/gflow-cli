@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
+
+import structlog
 
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
     GFlowError,
+    ProfileLockedError,
     QueueSchemaError,
     ServerCancelUnavailableError,
     exit_code_for,
@@ -17,13 +22,17 @@ from gflow_cli.errors import (
     legacy_exit_code_for,
     outcome_members,
 )
+from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker import codec
+from gflow_cli.worker.task_lease import task_lease as make_task_lease
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from gflow_cli.data.store import DataStore
+    from gflow_cli.profile_lease import ProfileLease
 
+logger = structlog.get_logger()
 # Version of the persisted checkpoint document (its own small versioned dict,
 # deliberately NOT merged with the api.dto GenerationCheckpoint DTO).
 CHECKPOINT_SCHEMA_VERSION = 1
@@ -50,6 +59,7 @@ def make_checkpoint_document(
     workflow_ids: Sequence[str] = (),
     catalog_operation_id: str | None = None,
     missing_media_ids: Sequence[str] = (),
+    variant_results: Sequence[dict[str, Any]] = (),
     result_warnings: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Build a versioned, redacted checkpoint document for a queue task.
@@ -73,6 +83,8 @@ def make_checkpoint_document(
         doc["catalog_operation_id"] = catalog_operation_id
     if missing_media_ids:  # #1477: images made but not saved (a partial result)
         doc["missing_media_ids"] = list(missing_media_ids)
+    if variant_results:
+        doc["variant_results"] = list(variant_results)
     if result_warnings:  # e.g. saved-file checks or prompt-tool fallback; redacted facts only
         doc["result_warnings"] = list(result_warnings)
     return doc
@@ -181,18 +193,90 @@ class QueueRepository:
         ).fetchall()
         return [_row_to_task(row) for row in rows]
 
-    def claim_next_pending(self, profile_name: str, claimant: str) -> QueueTask | None:
-        """Atomically claim the oldest pending task for a profile.
+    @contextmanager
+    def hold_next_pending(self, profile_name: str, claimant: str) -> Generator[QueueTask | None]:
+        """Claim the oldest pending task while holding its per-task lease."""
+        with self._hold_task(profile_name, claimant) as task:
+            yield task
 
-        Holds a single ``BEGIN IMMEDIATE`` write transaction across: select
-        the oldest pending row, decode+validate its payload (C2 codec), fail
-        an invalid row WITHOUT opening a browser, or conditionally transition
-        exactly that row ``pending`` -> ``processing`` with claimant metadata.
-        Returns the claimed task, or ``None`` when the queue is empty or the
-        row was rejected as invalid.
-        """
-        with self._store.transaction(immediate=True):
-            row = self._store.conn.execute(
+    @contextmanager
+    def hold_task(self, task_id: str, claimant: str) -> Generator[QueueTask | None]:
+        """Claim one pending task by id while holding the same lease as recovery."""
+        with self._hold_task(None, claimant, task_id=task_id) as task:
+            yield task
+
+    @contextmanager
+    def _hold_task(
+        self, profile_name: str | None, claimant: str, *, task_id: str | None = None
+    ) -> Generator[QueueTask | None]:
+        lease = None
+        task: QueueTask | None = None
+        try:
+            with self._store.transaction(immediate=True):
+                row = (
+                    self._select_next_pending(profile_name)
+                    if task_id is None and profile_name is not None
+                    else self._select_pending_task(task_id)
+                )
+                if row is not None:
+                    task_id = str(row["task_id"])
+                    lease, task = self._acquire_task_lease_and_claim(task_id, row, claimant)
+            yield task
+        finally:
+            if lease is not None:
+                lease.release_and_remove()
+
+    def _acquire_task_lease_and_claim(
+        self, task_id: str, row: sqlite3.Row, claimant: str
+    ) -> tuple[ProfileLease | None, QueueTask | None]:
+        try:
+            lease = make_task_lease(self._store.path, task_id)
+            if not lease.try_acquire():
+                return None, None
+        except (GFlowError, OSError) as exc:
+            logger.warning("task_lease_unavailable", task_id=task_id, exc_info=exc)
+            error = (
+                exc
+                if isinstance(exc, GFlowError)
+                else ProfileLockedError(
+                    detail="The task lease could not be acquired; nothing was submitted.",
+                    charged="no",
+                    next_action="retry",
+                )
+            )
+            self._store.conn.execute(
+                "UPDATE generation_queue SET status = 'failed', error_json = ?, "
+                "updated_at = ? WHERE task_id = ? AND status = 'pending'",
+                (json.dumps(_abort_record(error)), _utc_now(), task_id),
+            )
+            return None, None
+
+        try:
+            task = self._claim_row(row, claimant)
+        except BaseException:
+            lease.release_and_remove()
+            raise
+        if task is None:
+            lease.release_and_remove()
+            return None, None
+        return lease, task
+
+    def _select_pending_task(self, task_id: str | None) -> sqlite3.Row | None:
+        if task_id is None:
+            return None
+        return cast(
+            "sqlite3.Row | None",
+            self._store.conn.execute(
+                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608
+                "WHERE task_id = ? AND status = 'pending'",
+                (task_id,),
+            ).fetchone(),
+        )
+
+    def _select_next_pending(self, profile_name: str) -> sqlite3.Row | None:
+        return cast(
+            "sqlite3.Row | None",
+            self._store.conn.execute(
                 f"""
                 SELECT {_TASK_COLUMNS} FROM generation_queue
                 WHERE profile_name = ? AND status = 'pending'
@@ -200,24 +284,8 @@ class QueueRepository:
                 LIMIT 1
                 """,  # noqa: S608 - constants and ? placeholders only, values stay bound
                 (profile_name,),
-            ).fetchone()
-            if row is None:
-                return None
-            return self._claim_row(row, claimant)
-
-    def claim_task(self, task_id: str, claimant: str) -> QueueTask | None:
-        """Atomically claim one specific task by id — same transaction and
-        decode-at-claim semantics as :meth:`claim_next_pending`. Returns
-        ``None`` if the task is missing, not pending, or invalid."""
-        with self._store.transaction(immediate=True):
-            row = self._store.conn.execute(
-                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608 - constants and ? placeholders only, values stay bound
-                "WHERE task_id = ? AND status = 'pending'",
-                (task_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            return self._claim_row(row, claimant)
+            ).fetchone(),
+        )
 
     def _claim_row(self, row: sqlite3.Row, claimant: str) -> QueueTask | None:
         """Decode-then-transition a selected pending row. Called INSIDE an open
@@ -269,6 +337,7 @@ class QueueRepository:
         workflow_ids: Sequence[str] = (),
         catalog_operation_id: str | None = None,
         missing_media_ids: Sequence[str] = (),
+        variant_results: Sequence[dict[str, Any]] = (),
         result_warnings: Sequence[dict[str, Any]] = (),
     ) -> None:
         """Build (via :func:`make_checkpoint_document` — the redaction allow-list)
@@ -288,6 +357,7 @@ class QueueRepository:
                 workflow_ids=workflow_ids,
                 catalog_operation_id=catalog_operation_id,
                 missing_media_ids=missing_media_ids,
+                variant_results=variant_results,
                 result_warnings=result_warnings,
             ),
         )
@@ -320,6 +390,7 @@ class QueueRepository:
         phase: str,
         may_have_spent: bool,
         project_id: str | None = None,
+        media_ids: Sequence[str] = (),
         result_warnings: Sequence[dict[str, Any]] = (),
     ) -> bool:
         """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
@@ -335,6 +406,7 @@ class QueueRepository:
             phase=phase,
             may_have_spent=may_have_spent,
             project_id=project_id,
+            media_ids=media_ids,
             result_warnings=result_warnings,
         )
         with self._store.transaction(immediate=True):
@@ -356,18 +428,24 @@ class QueueRepository:
         flow_media_id: str | None = None,
         error: dict[str, Any] | None = None,
         only_from: tuple[str, ...] = (),
+        checkpoint: dict[str, Any] | None = None,
+        gemini_error: dict[str, Any] | None = None,
     ) -> None:
         """Set a task's status; with ``only_from``, only while it is still in one of those.
 
         A row a local abort settled (``cancelled`` / ``abandoned``, #1198) keeps its status
         and record: SEP-2663 keeps a cancelled task cancelled even if its execution
         finishes. A worker's ``flow_media_id`` still lands, for reconcile (#1199).
+        ``gemini_error`` replaces ``error`` on a Gemini row, decided inside the write.
         """
         now = _utc_now()
         error_str = json.dumps(error) if error is not None else None
+        gemini_str = json.dumps(gemini_error) if gemini_error is not None else None
+        checkpoint_str = json.dumps(checkpoint) if checkpoint is not None else None
         guard = f" AND status IN ({','.join('?' * len(only_from))})" if only_from else ""
         try:
             with self._store.transaction(immediate=True):
+                # A completed retry clears the previous attempt's error details.
                 self._store.conn.execute(
                     """
                     UPDATE generation_queue
@@ -375,11 +453,29 @@ class QueueRepository:
                                       THEN status ELSE ? END,
                         flow_media_id = COALESCE(?, flow_media_id),
                         error_json = CASE WHEN status IN ('cancelled', 'abandoned')
-                                          THEN error_json ELSE COALESCE(?, error_json) END,
+                                          THEN error_json
+                                          WHEN ? = 'completed'
+                                          THEN NULL
+                                          ELSE COALESCE(CASE WHEN profile_name = ? THEN ? END,
+                                                        ?, error_json) END,
+                        checkpoint_json = CASE WHEN status IN ('cancelled', 'abandoned')
+                                               THEN checkpoint_json
+                                               ELSE COALESCE(?, checkpoint_json) END,
                         updated_at = ?
                     WHERE task_id = ?"""  # noqa: S608 - constants and ? placeholders only, values stay bound
                     + guard,
-                    (status, flow_media_id, error_str, now, task_id, *only_from),
+                    (
+                        status,
+                        flow_media_id,
+                        status,
+                        GEMINI_PROFILE,
+                        gemini_str,
+                        error_str,
+                        checkpoint_str,
+                        now,
+                        task_id,
+                        *only_from,
+                    ),
                 )
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="queue.update_task_status") from exc
@@ -401,6 +497,24 @@ class AbortOutcome:
     state: str  # status after it
 
 
+def abandon_error(subject: str, task_id: str, *, gemini: bool) -> ServerCancelUnavailableError:
+    """The record of a job aborted after its submit, worded for the service that has it."""
+    service = "the Gemini API" if gemini else "Flow"
+    exc = ServerCancelUnavailableError(
+        detail=f"A gflow worker had already submitted {subject} to {service}.",
+        operation_id=task_id,
+        remediation_hint=(
+            "A gflow worker had already submitted this job, and the request cannot be "
+            f"recalled: it may still run and be charged. {GEMINI_RECONCILE}"
+            if gemini
+            else None
+        ),
+    )
+    if gemini:
+        exc.title = "A submitted generation cannot be cancelled"
+    return exc
+
+
 def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     """Abort a job locally (``gflow cancel`` and MCP ``tasks/cancel``); ``None`` if unknown.
 
@@ -418,7 +532,8 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     store = repo.store
     with store.transaction(immediate=True):
         row = store.conn.execute(
-            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+            "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
+            (task_id,),
         ).fetchone()
         if row is None:
             return None
@@ -429,10 +544,7 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
         if previous == "processing" and classify_interrupted(checkpoint) != "failed":
             state = "abandoned"
             error = _abort_record(
-                ServerCancelUnavailableError(
-                    detail="A gflow worker had already submitted it to Flow.",
-                    operation_id=task_id,
-                )
+                abandon_error("it", task_id, gemini=row["profile_name"] == GEMINI_PROFILE)
             )
         else:
             state = "cancelled"
@@ -474,7 +586,7 @@ CANCELLED_ERROR: dict[str, Any] = {
 }
 
 
-def _recovery_error(status: str, reason: str) -> dict[str, Any]:
+def _recovery_error(status: str, reason: str, profile_name: str | None = None) -> dict[str, Any]:
     if status == "indeterminate":
         indeterminate_type = "https://gflow-cli.dev/errors/indeterminate-outcome"
         return {
@@ -484,6 +596,7 @@ def _recovery_error(status: str, reason: str) -> dict[str, Any]:
                 f"Task interrupted ({reason}) after submit was attempted; a credit "
                 "may have been spent and the outcome is unknown. NOT retried automatically."
             ),
+            **({"remediation_hint": GEMINI_RECONCILE} if profile_name == GEMINI_PROFILE else {}),
             "reason": reason,
             "docs": cli_docs_pointer(indeterminate_type),
             **outcome_members("maybe", "reconcile"),
@@ -518,7 +631,11 @@ def mark_interrupted(
     """
     status = classify_interrupted(checkpoint)
     repo.update_task_status(
-        task_id, status=status, error=_recovery_error(status, reason), only_from=only_from
+        task_id,
+        status=status,
+        error=_recovery_error(status, reason),
+        gemini_error=_recovery_error(status, reason, GEMINI_PROFILE),
+        only_from=only_from,
     )
     return status
 
@@ -527,6 +644,7 @@ def recover_processing(
     repo: QueueRepository,
     profile_name: str,
     client: object | None = None,
+    lease: Callable[[str], ProfileLease] | None = None,
 ) -> dict[str, int]:
     """Startup crash recovery: move every ``processing`` row for the profile to a
     truthful terminal state based on its checkpoint, instead of blanket-failing.
@@ -541,26 +659,42 @@ def recover_processing(
     ``remote_started`` task is left ``indeterminate`` and ``client`` is unused;
     it is here so the no-resubmit contract stays testable (``submit_count == 0``)
     and so D3/D4's live reconciler has its seam.
+
+    ``lease`` maps a task id to the lease its running job holds. A live task is left
+    alone when its lease is taken. Lock errors are logged and never stop server startup.
     """
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
+    lease_for_task = lease or partial(make_task_lease, repo.store.path)
     for task in repo.get_processing_tasks(profile_name):
-        status = _settle_if_processing(repo.store, task.task_id)
+        held = None
+        acquired = False
+        try:
+            held = lease_for_task(task.task_id)
+            acquired = held.try_acquire()
+            if not acquired:
+                continue
+            status = _settle_if_processing(repo.store, task.task_id)
+        except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
+            logger.warning("task_recovery_failed", task_id=task.task_id, exc_info=exc)
+            continue
+        finally:
+            if held is not None and acquired:
+                try:
+                    held.release_and_remove()
+                except (GFlowError, OSError) as exc:
+                    logger.warning("task_lease_release_failed", task_id=task.task_id, exc_info=exc)
         if status is not None:
             counts[status] += 1
     return counts
 
 
 def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
-    """Settle one interrupted row from the row as it reads inside the write; ``None`` if left.
-
-    A worker in another process may still be running the job. Between the listing and
-    here it can pass its submit gate or finish, so a status decided from the listing
-    could say "nothing spent" for a billed job, or overwrite a completed one.
-    """
+    """Settle one interrupted row from the row as it reads inside the write; ``None`` if left."""
     with store.transaction(immediate=True):
         row = store.conn.execute(
-            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+            "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
+            (task_id,),
         ).fetchone()
         if row is None or row["status"] != "processing":
             return None
@@ -569,6 +703,11 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
         store.conn.execute(
             "UPDATE generation_queue SET status = ?, error_json = ?, updated_at = ? "
             "WHERE task_id = ?",
-            (status, json.dumps(_recovery_error(status, "daemon restart")), _utc_now(), task_id),
+            (
+                status,
+                json.dumps(_recovery_error(status, "daemon restart", row["profile_name"])),
+                _utc_now(),
+                task_id,
+            ),
         )
     return status

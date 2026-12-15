@@ -34,7 +34,7 @@ import pytest
 import structlog
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 from tests.e2e._redacted_env import RedactedEnv
 
 scenarios("../features/migrated_image_character_mention.feature")
@@ -194,7 +194,7 @@ def _mcp(
     del e2e_profile_dir  # fixture selects the real authenticated gflow home
     world["capture"] = install_log_capture
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt=_prompt(world, template),
             aspect="16:9",
             profile=os.environ["GFLOW_CLI_E2E_PROFILE"].strip(),

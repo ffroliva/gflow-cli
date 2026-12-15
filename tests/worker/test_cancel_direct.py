@@ -26,6 +26,7 @@ from gflow_cli.errors import ServerCancelUnavailableError, TaskCancelledError
 from gflow_cli.json_output import exit_code_for
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, abort_task
+from tests.worker.queue_helpers import claim_and_release_task
 
 _CLAIMANT = "worker:profile:1"
 
@@ -48,7 +49,7 @@ def worker(tmp_path: Path) -> Iterator[tuple[FlowWorker, QueueRepository]]:
         )
         repo = QueueRepository(store)
         repo.enqueue_task("job", "profile", "t2i", {"prompt": "p"})
-        assert repo.claim_task("job", claimant=_CLAIMANT) is not None
+        assert claim_and_release_task(repo, "job", claimant=_CLAIMANT) is not None
         flow_worker = FlowWorker("profile", str(db_path))
         try:
             yield flow_worker, repo
@@ -62,7 +63,7 @@ def _observer(flow_worker: FlowWorker) -> Callable[[GenerationCheckpoint], None]
             "job", claimant=_CLAIMANT, phase=phase, may_have_spent=may_have_spent
         )
 
-    return flow_worker._checkpoint_observer(  # pyright: ignore[reportPrivateUsage]
+    return flow_worker.checkpoint_observer(
         "job", claimant=_CLAIMANT, project_id=["proj"], save_checkpoint=save_checkpoint
     )
 

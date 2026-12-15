@@ -94,12 +94,15 @@ class _NavPage:
         return "<html></html>"
 
     def locator(self, _selector: str) -> Any:
-        return SimpleNamespace(
-            # A page's locator answers count() too: the consent probe asks for a dialog
-            # before anything else, and none is present here.
+        # The projects tab is already selected, so Create never has to click it;
+        # count() returns 0 so the consent probe finds no dialog either.
+        first = SimpleNamespace(
+            wait_for=AsyncMock(),
             count=AsyncMock(return_value=0),
-            first=SimpleNamespace(wait_for=AsyncMock(), count=AsyncMock(return_value=0)),
+            get_attribute=AsyncMock(return_value="true"),
+            click=AsyncMock(),
         )
+        return SimpleNamespace(first=first, count=AsyncMock(return_value=0))
 
 
 def test_engine_timeout_errors_filters_timeout_classes_across_engines(

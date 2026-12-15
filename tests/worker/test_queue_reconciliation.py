@@ -30,6 +30,7 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task, recover_processing
+from tests.worker.queue_helpers import claim_and_release_task
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -238,10 +239,15 @@ class _CountingClient:
         self.submit_count += 1
 
 
+def _claim_next(repo: QueueRepository, profile: str, claimant: str) -> QueueTask | None:
+    with repo.hold_next_pending(profile, claimant) as task:
+        return task
+
+
 async def test_cancel_before_submit_is_safe_failure(temp_db: DataStore) -> None:
     repo = QueueRepository(temp_db)
     repo.enqueue_task("t1", "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1})
-    claimed = repo.claim_next_pending("default", "worker:default:1")
+    claimed = _claim_next(repo, "default", "worker:default:1")
     assert claimed is not None
 
     worker = FlowWorker("default", str(temp_db.path))
@@ -270,7 +276,7 @@ async def test_cancel_after_submit_without_handle_is_indeterminate(temp_db: Data
     repo.enqueue_task(
         "t2", "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "proj-1"}
     )
-    claimed = repo.claim_next_pending("default", "worker:default:1")
+    claimed = _claim_next(repo, "default", "worker:default:1")
     assert claimed is not None
 
     worker = FlowWorker("default", str(temp_db.path))
@@ -315,7 +321,7 @@ async def test_cancel_persistence_failure_still_raises_cancelled(temp_db: DataSt
         "t2i",
         {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "proj-1"},
     )
-    claimed = repo.claim_next_pending("default", "worker:default:1")
+    claimed = _claim_next(repo, "default", "worker:default:1")
     assert claimed is not None
 
     worker = FlowWorker("default", str(temp_db.path))
@@ -413,7 +419,7 @@ def _claimed(repo: QueueRepository, task_id: str) -> QueueTask:
     repo.enqueue_task(
         task_id, "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "p"}
     )
-    claimed = repo.claim_task(task_id, "worker:default:1")
+    claimed = claim_and_release_task(repo, task_id, "worker:default:1")
     assert claimed is not None
     repo.update_checkpoint(
         task_id, claimant="worker:default:1", phase="claimed", may_have_spent=False

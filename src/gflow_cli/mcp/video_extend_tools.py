@@ -23,6 +23,7 @@ from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.server import server
+from gflow_cli.services.provider_media import refuse_provider_media
 
 log = structlog.get_logger()
 
@@ -222,6 +223,8 @@ async def gflow_extend_video(  # noqa: PLR0913
         return pre_err
     assert checked is not None
     source_frag, output = checked
+    if (source_media_id := source_frag.get("source_media_id")) is not None:
+        refuse_provider_media([source_media_id], route="mcp.video.extend")
     if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool="gflow_extend_video")
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]

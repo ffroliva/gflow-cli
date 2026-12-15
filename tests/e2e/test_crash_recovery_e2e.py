@@ -123,10 +123,9 @@ async def test_crash_after_remote_started_recovers_as_indeterminate_without_resu
                 "out_dir": str(out_dir),
             },
         )
-        claimed = worker.repo.claim_next_pending(profile_name, f"worker:{profile_name}:e2e-test")
-        assert claimed is not None, "failed to claim the freshly enqueued t2v task"
-
-        await worker.process_task(claimed)
+        with worker.repo.hold_task(real_task_id, f"worker:{profile_name}:e2e-test") as claimed:
+            assert claimed is not None, "failed to claim the freshly enqueued t2v task"
+            await worker.process_task(claimed)
 
         completed = worker.repo.get_task(real_task_id)
         assert completed is not None

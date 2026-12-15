@@ -73,7 +73,7 @@ styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
-(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+(the date Flow retires a model, or null) and `provenance` (`live` from Flow's
 `HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
@@ -123,8 +123,9 @@ Continue an existing video (local video file or Flow clip UUID) by one segment o
 
 ### gflow_edit_video
 Edit a local video file or existing Flow clip media UUID using a text prompt on
-`flow.google.com` (Omni models only, single-clip output). Up to 5 `reference_images` with a
-local file; with a media UUID they are refused (exit 11, not ported yet).
+`flow.google.com` (Omni models only). For a local file, accepts 0-5 `reference_images`
+and `count` (1-4 variants in one submit); with an existing media UUID, `reference_images`
+(exit 11) and `count > 1` (exit 36) are refused pre-submit.
 
 ### gflow_movie_run
 Run a multi-scene movie manifest (`gflow://docs/movie`): one billed generation per scene.
@@ -149,7 +150,7 @@ styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
-(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+(the date Flow retires a model, or null) and `provenance` (`live` from Flow's
 `HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 

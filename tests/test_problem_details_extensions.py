@@ -394,7 +394,7 @@ def test_task_payload_rewrites_worker_cli_docs_pointer_to_mcp(tmp_path: Path) ->
     from gflow_cli.data.repository import DataRepository
     from gflow_cli.data.store import DataStore
     from gflow_cli.mcp.tools import task_payload
-    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.worker.daemon import error_payload_for
     from gflow_cli.worker.queue import QueueRepository
 
     db_path = tmp_path / "worker.db"
@@ -407,7 +407,7 @@ def test_task_payload_rewrites_worker_cli_docs_pointer_to_mcp(tmp_path: Path) ->
             task_type="image",
             payload={"prompt": "test"},
         )
-        worker_err = _error_payload_for(RateLimitError("429"))
+        worker_err = error_payload_for(RateLimitError("429"))
         assert worker_err["docs"] == "gflow docs account-safety"
         repo.update_task_status("t-1", status="failed", error=worker_err)
     res = task_payload("default", "t-1", db_path)

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 from tests.e2e._redacted_env import RedactedEnv
 from tests.e2e.conftest import (
     NANO_PRO,
@@ -140,7 +140,7 @@ def test_mcp_nano_pro_portrait_goes_direct(
     reset_settings()
 
     result = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="a paper boat on a pond",
             model="nano-pro",
             aspect="9:16",

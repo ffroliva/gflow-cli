@@ -26,6 +26,7 @@ from gflow_cli.mcp.server import server
 from gflow_cli.movie_manifest import MovieManifest, MovieState
 from gflow_cli.paths import resolve_batch_output_dir
 from gflow_cli.services.movie_run import has_display, mcp_refusal, run_lock
+from gflow_cli.services.provider_media import refuse_provider_media
 
 _TITLE = "Invalid Movie Run"
 _RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -120,6 +121,8 @@ def _load(
         with run_lock(path, "gflow_movie_run (checking the manifest)"):
             return _checked_and_stored(path, manifest_toml, clips_dir, flow_host)
     except ConfigurationError as exc:
+        if exc.route:  # a provider refusal keeps its typed envelope
+            raise
         raise ValueError(exc.detail) from None
 
 
@@ -156,6 +159,7 @@ def _checked(path: Path, flow_host: str, state_path: Path) -> MovieManifest:
     # runs before the host refusal because it names the exact field to fix.
     state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
     manifest.check_new_character_names(state.characters)
+    refuse_provider_media(manifest.card_refs(), route="movie.run")
     refusal = mcp_refusal(manifest, flow_host)
     if refusal is not None:
         raise ValueError(refusal)

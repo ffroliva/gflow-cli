@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """``POST /v1/images/generations`` on ``gflow serve`` (#1365, images half).
 
-The route is an adapter over ``tools.gflow_generate_image``, so the tool is faked here and
+The route is an adapter over ``image_tools.gflow_generate_image``, so the tool is faked here and
 the tests pin the adapter: request validation, the size→aspect mapping, the translation of
 gflow's problem details into OpenAI's error object, and the guardrails the route must not
 bypass (token, rebinding, cross-site requests, no-spend).
@@ -26,7 +26,7 @@ from starlette.testclient import TestClient
 
 from gflow_cli.config import reset_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.mcp import openai_api, openai_errors
+from gflow_cli.mcp import image_tools, openai_api, openai_errors
 from gflow_cli.mcp import tools as mcp_tools
 from gflow_cli.mcp.server import build_app
 from gflow_cli.worker.queue import QueueRepository
@@ -309,6 +309,12 @@ MAPPING_ROWS = [
         "content_policy_violation",
     ),
     (
+        {"type": ERRORS + "model-access-denied", "detail": "not for this account"},
+        400,
+        "invalid_request_error",
+        "invalid_value",
+    ),
+    (
         {"type": ERRORS + "bad-parameter", "status": 400, "detail": "bad"},
         400,
         "invalid_request_error",
@@ -328,6 +334,12 @@ MAPPING_ROWS = [
     ),
     (
         {"type": ERRORS + "insufficient-credits", "detail": "empty"},
+        429,
+        "rate_limit_error",
+        "insufficient_quota",
+    ),
+    (
+        {"type": ERRORS + "model-quota-reached", "detail": "spent"},
         429,
         "rate_limit_error",
         "insufficient_quota",
@@ -722,6 +734,115 @@ def test_fewer_images_than_requested_are_returned_and_counted_in_a_header(
     assert resp.headers["x-gflow-images-returned"] == "1"
 
 
+def test_retiring_model_warning_is_forwarded_top_level(
+    client: TestClient, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    warning = {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
+    set_image_tool({"status": "completed", "files": png_files[:1], "warnings": [warning]})
+
+    resp = client.post(PATH, json={"prompt": "a red fox", "model": "nano-pro"})
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert set(body) == {"created", "data", "warnings"}
+    assert body["warnings"] == [warning]
+
+
+@pytest.mark.parametrize("extra", [{}, {"warnings": []}, {"warnings": None}])
+def test_no_warnings_key_when_tool_has_none(
+    client: TestClient, set_image_tool: SetTool, png_files: list[str], extra: dict[str, Any]
+) -> None:
+    set_image_tool({"status": "completed", "files": png_files[:1], **extra})
+
+    resp = client.post(PATH, json={"prompt": "x"})
+
+    assert resp.status_code == 200, resp.text
+    assert set(resp.json()) == {"created", "data"}
+
+
+def test_safe_image_warnings_pass_through_verbatim(
+    client: TestClient, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    warnings = [
+        {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"},
+        {"type": "images_missing", "requested": 2, "returned": 1},
+        {
+            "type": "aspect_mismatch",
+            "requested": "16:9",
+            "width": 512,
+            "height": 512,
+            "media_name": "m-1",
+        },
+        {"type": "echoed_reference", "media_name": "m-2"},
+        {"type": "tiny_file", "bytes": 1024, "min_bytes": 8192, "media_name": "m-3"},
+    ]
+    set_image_tool({"status": "completed", "files": png_files[:1], "warnings": warnings})
+
+    resp = client.post(PATH, json={"prompt": "x", "model": "nano-pro"})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["warnings"] == warnings
+
+
+def test_unsafe_warnings_and_unexpected_fields_are_stripped(
+    client: TestClient, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    raw_warnings: list[Any] = [
+        {
+            "type": "model_retiring",
+            "model": "GEM_PIX_2",
+            "retires_on": "2026-12-22",
+            "profile": "personal",
+            "path": "/home/user/out.png",
+        },
+        {
+            "type": "project_title_unconfirmed",
+            "project_id": "proj-1",
+            "saved_title": "Untitled",
+            "message": "Flow did not confirm the requested title.",
+        },
+        {
+            "type": "prompt_tool_fallback",
+            "tool": "creative-director",
+            "message": "Set GFLOW_CLI_LLM_API_KEY.",
+        },
+        {
+            "type": "internal_notice",
+            "profile": "personal",
+            "local_path": "C:\\Users\\user\\out.png",
+        },
+        "not-a-dict",
+    ]
+    set_image_tool({"status": "completed", "files": png_files[:1], "warnings": raw_warnings})
+
+    resp = client.post(PATH, json={"prompt": "x", "model": "nano-pro"})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["warnings"] == [
+        {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
+    ]
+
+
+def test_warnings_key_omitted_when_every_warning_is_filtered_out(
+    client: TestClient, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    raw_warnings = [
+        {
+            "type": "project_title_unconfirmed",
+            "project_id": "proj-1",
+            "saved_title": "Untitled",
+            "message": "Flow did not confirm the requested title.",
+        },
+        {"type": "internal_notice", "profile": "personal", "path": "/tmp/a.png"},
+    ]
+    set_image_tool({"status": "completed", "files": png_files[:1], "warnings": raw_warnings})
+
+    resp = client.post(PATH, json={"prompt": "x"})
+
+    assert resp.status_code == 200, resp.text
+    assert set(resp.json()) == {"created", "data"}
+
+
 def test_serve_profile_pins_the_profile_for_the_route(monkeypatch: pytest.MonkeyPatch) -> None:
     from click.testing import CliRunner
 
@@ -835,7 +956,7 @@ def test_requests_are_counted_under_their_own_telemetry_client(
         seen.append(mcp_tools.telemetry_client.get())
         return await fake(**kwargs)
 
-    monkeypatch.setattr(mcp_tools, "gflow_generate_image", spy)
+    monkeypatch.setattr(image_tools, "gflow_generate_image", spy)
     assert client.post(PATH, json={"prompt": "x"}).status_code == 200
 
     assert seen == ["openai-http"]

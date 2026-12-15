@@ -185,6 +185,37 @@ def test_get_reports_state_and_list_counts(sandbox: Sandbox) -> None:
     assert lines[-1].endswith(" keys use their defaults (gflow config list --all)")
 
 
+def test_i2v_warns_when_initial_frame_overrides_positional_image(sandbox: Sandbox) -> None:
+    """The installed command warns before the missing profile stops generation."""
+    (sandbox.work / "positional.png").touch()
+    (sandbox.work / "initial.png").touch()
+    warning = "Warning: ignoring positional.png; using --initial-frame initial.png.\n"
+    common = ["video", "i2v", "positional.png", "a slow pan", "--profile", "missing"]
+
+    overridden = sandbox.run(*common, "--initial-frame", "initial.png", expect=2)
+    assert overridden.stderr == warning
+
+    same_file = sandbox.run(*common, "--initial-frame", "./positional.png", expect=2)
+    assert "Warning:" not in same_file.stderr
+
+
+def test_i2v_refuses_an_image_where_the_prompt_should_be(sandbox: Sandbox) -> None:
+    """The installed command stops before anything is billed when PROMPT was forgotten."""
+    (sandbox.work / "positional.png").touch()
+    (sandbox.work / "initial.png").touch()
+    flags = ["--initial-frame", "initial.png", "--profile", "missing"]
+
+    refused = sandbox.run("video", "i2v", "positional.png", *flags, expect=2)
+    assert "PROMPT is missing: positional.png" in refused.stderr
+
+    prompted = sandbox.run("video", "i2v", "a slow pan", *flags, expect=2)
+    assert "PROMPT is missing" not in prompted.stderr
+
+    for command in (("video", "t2v"), ("image", "t2i")):
+        other = sandbox.run(*command, "positional.png", "--profile", "missing", expect=2)
+        assert "PROMPT is missing: positional.png" in other.stderr, command
+
+
 def test_unset_removes_an_unknown_key(sandbox: Sandbox) -> None:
     """#1735 item 4: the key `list` reports under unknown can be removed by `unset`."""
     local_env = sandbox.work / ".env"

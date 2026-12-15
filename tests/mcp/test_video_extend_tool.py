@@ -22,6 +22,7 @@ from gflow_cli.mcp import video_extend_tools as ext_tools
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 MEDIA = "b9458021-fc2d-4d95-ab53-cf844c6f1079"
 PROJECT = "7d3d6bd9-a39f-4c2d-b772-146e73e539cf"
@@ -343,7 +344,7 @@ async def test_worker_extend_respects_kill_switch_and_validates_before_create_pr
             "extend",
             {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_id": PROJECT},
         )
-        claimed = q.claim_task("kill-switch-1", "test")
+        claimed = claim_and_release_task(q, "kill-switch-1", "test")
         assert claimed is not None
 
     worker = FlowWorker("default", str(db_path))
@@ -373,7 +374,7 @@ async def test_worker_extend_respects_kill_switch_and_validates_before_create_pr
             "extend",
             {"schema_version": 1, "prompt": "go", "source_video": str(bad_video)},
         )
-        claimed2 = q.claim_task("bad-video-1", "test")
+        claimed2 = claim_and_release_task(q, "bad-video-1", "test")
         assert claimed2 is not None
 
     worker2 = FlowWorker("default", str(db_path))
@@ -442,7 +443,7 @@ async def test_worker_extend_preserves_cloud_storage_uri_without_path_mangling(
             "extend",
             {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_id": PROJECT},
         )
-        claimed = q.claim_task("cloud-ext-1", "test")
+        claimed = claim_and_release_task(q, "cloud-ext-1", "test")
         assert claimed is not None
 
     worker = FlowWorker("default", str(db_path))
@@ -496,7 +497,7 @@ async def test_worker_extend_credit_cap_error_persists_exit_45(
                 "max_credits": 0,
             },
         )
-        claimed = q.claim_task(task_id, "test")
+        claimed = claim_and_release_task(q, task_id, "test")
         assert claimed is not None
 
     worker = FlowWorker("default", str(db_path))
@@ -545,7 +546,7 @@ async def test_worker_extend_consent_dialog_persists_exit_46_and_consent(
             "extend",
             {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_id": PROJECT},
         )
-        claimed = q.claim_task("extend-consent-1", "test")
+        claimed = claim_and_release_task(q, "extend-consent-1", "test")
         assert claimed is not None
 
     worker = FlowWorker("default", str(db_path))
@@ -597,7 +598,7 @@ async def test_worker_extend_lost_upload_reply_persists_reconcile(
             "extend",
             {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_id": PROJECT},
         )
-        claimed = q.claim_task("extend-lost-1", "test")
+        claimed = claim_and_release_task(q, "extend-lost-1", "test")
         assert claimed is not None
 
     worker = FlowWorker("default", str(db_path))
@@ -664,7 +665,7 @@ async def test_worker_extend_warns_when_flow_kept_another_project_title(
             "extend",
             {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_name": "Reel"},
         )
-        claimed = q.claim_task("ext-title", "test")
+        claimed = claim_and_release_task(q, "ext-title", "test")
         assert claimed is not None
 
     worker = FlowWorker("default", str(db_path))

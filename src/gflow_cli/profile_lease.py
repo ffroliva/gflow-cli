@@ -38,6 +38,7 @@ holds the lease, so waiting on it would deadlock.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -51,8 +52,9 @@ from typing import TYPE_CHECKING, NoReturn, TypedDict, cast
 
 from gflow_cli.config import get_settings
 from gflow_cli.diagnostics import CommandHasher, emit_owner_evidence_read
-from gflow_cli.errors import OwnerEvidence, ProfileLockedError, SecurityError
+from gflow_cli.errors import ConfigurationError, OwnerEvidence, ProfileLockedError, SecurityError
 from gflow_cli.paths import locks_dir
+from gflow_cli.services.image_ports import GEMINI_PROFILE, is_reserved_profile_dir
 
 if sys.platform == "win32":
     import msvcrt
@@ -219,6 +221,7 @@ def _lock_nonblocking(fd: int) -> None:
 
 
 def _unlock(fd: int) -> None:
+    """Release the kernel advisory lock on byte 0."""
     if sys.platform == "win32":
         os.lseek(fd, 0, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
@@ -241,10 +244,19 @@ class ProfileLease:
     #: that must never treat a released lock file as free-to-delete.
     release_does_not_unlink_lock_file: bool = True
 
-    def __init__(self, profile_dir: Path | str) -> None:
+    def __init__(self, profile_dir: Path | str, *, lock_dir: Path | None = None) -> None:
+        """``lock_dir`` overrides where the lock file lives (default: the home's locks dir)."""
         settings = get_settings()
         self._canonical = _canonicalize(profile_dir)
-        self.lock_path: Path = locks_dir(settings.home) / _lock_filename(self._canonical)
+        # Every Flow profile open takes a lease first, so this covers all of them.
+        if lock_dir is None and is_reserved_profile_dir(self._canonical):
+            raise ConfigurationError(
+                detail=f"{GEMINI_PROFILE!r} is reserved for Gemini API history. "
+                "Choose another profile name."
+            )
+        self.lock_path: Path = (lock_dir or locks_dir(settings.home)) / _lock_filename(
+            self._canonical
+        )
         self._fd: int | None = None
         self._metadata: OwnerMetadata | None = None
         self._wait_seconds = float(settings.lease_wait_seconds)
@@ -336,6 +348,28 @@ class ProfileLease:
         self._metadata = None
         self._unregister()
 
+    def release_and_remove(self) -> None:
+        """Release a held lease and delete its lock file, unless another process holds it.
+
+        POSIX unlinks while this process still holds the lock, and only if the path is
+        still this file: unlinking after the release could delete a lock another process
+        has just taken. Windows cannot delete an open file, so it releases first; the
+        delete then fails while any other process has the file open. Failures are ignored.
+        """
+        if self._fd is None:  # not held here: the file may be another process's lock
+            return
+        path = self.lock_path
+        if sys.platform != "win32":
+            with contextlib.suppress(OSError):
+                held, current = os.fstat(self._fd), os.stat(path, follow_symlinks=False)
+                if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
+                    path.unlink()
+            self.release()
+            return
+        self.release()
+        with contextlib.suppress(OSError):
+            path.unlink()
+
     def __enter__(self) -> ProfileLease:
         return self.acquire()
 
@@ -403,7 +437,16 @@ class ProfileLease:
             os.lseek(fd, 0, os.SEEK_SET)
             if os.fstat(fd).st_size == 0:
                 # Windows msvcrt.locking requires the locked region to exist.
-                os.write(fd, b"\0")
+                try:
+                    os.write(fd, b"\0")
+                except PermissionError as exc:
+                    if sys.platform != "win32":
+                        raise
+                    _raise_locked(
+                        "held by another process during lock initialization",
+                        self._canonical,
+                        cause=exc,
+                    )
                 os.lseek(fd, 0, os.SEEK_SET)
             try:
                 _lock_nonblocking(fd)

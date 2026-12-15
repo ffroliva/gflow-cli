@@ -12,6 +12,7 @@ from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.data.store import DataStore
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def store(tmp_path: Path) -> Iterator[DataStore]:
 def test_submit_refused_checkpoint_resets_to_claimed(store: DataStore, tmp_path: Path) -> None:
     repo = QueueRepository(store)
     task = repo.enqueue_task("task-refusal-1", "profile", "t2i", {"prompt": "test prompt"})
-    claimed = repo.claim_task(task.task_id, claimant="worker:profile:123")
+    claimed = claim_and_release_task(repo, task.task_id, claimant="worker:profile:123")
     assert claimed is not None
 
     worker = FlowWorker("profile", str(tmp_path / "gflow_test.db"))
@@ -58,7 +59,7 @@ def test_submit_refused_checkpoint_resets_to_claimed(store: DataStore, tmp_path:
                 catalog_operation_id=catalog_operation_id,
             )
 
-        observer = worker._checkpoint_observer(
+        observer = worker.checkpoint_observer(
             task.task_id,
             claimant="worker:profile:123",
             project_id=project_holder,
@@ -115,7 +116,7 @@ async def test_worker_untyped_exception_charged_and_checkpoint_precedence_1968(
         "t2i",
         {"prompt": "test prompt", "project_id": "proj-1"},
     )
-    claimed = repo.claim_task(task.task_id, claimant="worker:profile:123")
+    claimed = claim_and_release_task(repo, task.task_id, claimant="worker:profile:123")
     assert claimed is not None
 
     async def _generate_image(*_args: Any, on_checkpoint: Any = None, **_kwargs: Any) -> Any:

@@ -15,7 +15,7 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 | Console/JSON output under `GFLOW_CLI_DEBUG_TRACEBACK` (opt-in, off by default) | Raw exception text may echo tokens/cookies present in error state, especially if piped to a shared/persistent system (CI logs, aggregators) | Medium–High (depends on destination) |
 | Generated outputs (`$GFLOW_CLI_OUTPUT_DIR/...`) | Unwanted disclosure | Medium (depends on content) |
 | Local database (`$GFLOW_CLI_HOME/gflow.db`) | Disclosure of prompt history and asset provenance | Low–Medium (depends on prompt content; use `GFLOW_CLI_HISTORY_PROMPTS=redacted` to reduce) |
-| `.env` file with `GFLOW_CLI_LLM_API_KEY` | Theft → API quota theft, billing | Medium |
+| `.env` file with `GFLOW_CLI_LLM_API_KEY`, `GFLOW_CLI_GEMINI_TTS_API_KEY` or `GFLOW_CLI_GEMINI_MEDIA_API_KEY` | Theft → API quota theft, billing | Medium (High for a key with paid image access) |
 | Project-internal logs | Leaking prompts / asset IDs | Low |
 
 ## What we don't do
@@ -41,14 +41,19 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 - **Sensitivity:** Low. The email is already visible to any process that can read Chromium cookies; it is not a credential. No passwords, tokens, or session artefacts are stored in this file.
 - **Access:** Same OS file permissions as the profile dir (`chmod 0700` on POSIX). Visible only to the current user.
 
-### Gemini API key (future official provider, planned v0.5+)
+### Gemini API keys
 
-Not used by v0.4.0a2's reverse-engineered Flow provider. Documented here in advance of `GFLOW_CLI_PROVIDER=official`.
-
-- **Location:** `$GFLOW_CLI_LLM_API_KEY` env var, optionally loaded from a `.env` file in the directory where you invoke `gflow` or from `$GFLOW_CLI_HOME/.env` (CWD wins on conflicts; see [CONFIGURATION.md](CONFIGURATION.md#env-loading)). Treat BOTH locations as secret-bearing files: keep `$GFLOW_CLI_HOME/.env` user-readable only and out of shared images/backups.
-- **In memory:** Held only in the `Settings` dataclass, never logged.
-- **In transit:** Sent only to `generativelanguage.googleapis.com` over HTTPS.
-- **Rotate:** Set a new value in `.env`, restart the CLI. No persistence beyond the env var.
+- **Keys:** `GFLOW_CLI_GEMINI_MEDIA_API_KEY` pays for `--provider gemini` images;
+  `GFLOW_CLI_GEMINI_TTS_API_KEY` is for speech; `GFLOW_CLI_LLM_API_KEY` is for the prompt tools.
+- **Location:** environment variable, optionally loaded from a `.env` file in the directory where
+  `gflow` runs or from `$GFLOW_CLI_HOME/.env` (the former wins; see
+  [CONFIGURATION.md](CONFIGURATION.md#env-loading)). Treat both files as secrets.
+- **In memory:** held in the settings object, never logged, and removed from Gemini API error text.
+- **In transit:** HTTPS only. The media key is sent only to `generativelanguage.googleapis.com`;
+  the LLM key is sent to the endpoint set in `GFLOW_CLI_LLM_BASE_URL`.
+- **Stored by Google:** with `GFLOW_CLI_GEMINI_STORE` on (the default), Google keeps each image
+  request and its result. See [USAGE.md](USAGE.md#images-through-the-gemini-api).
+- **Rotate:** set a new value in `.env` and restart the CLI.
 
 ### Operational logs
 
@@ -139,7 +144,7 @@ The `OperationRecorder.redact_metadata` method explicitly strips `signedUrl`, `c
 
 ### Database file permissions
 
-gflow creates `gflow.db` readable and writable only by its owner: mode `0600` on POSIX, an ACL naming only the current user on Windows. On Windows, a new `gflow.db` and absent `-wal` and `-shm` sidecar files are created with that ACL already in place, so no other account can open them while they carry the directory's inherited permissions. The sidecars are created empty before SQLite connects and again, if absent, before its first write; SQLite reuses them (#1559). Any pre-existing database and `-wal`/`-shm` files are also tightened when gflow opens the database for writing. On Windows, each file instance is hardened once per process and re-hardened if SQLite recreates the sidecars or replaces the file. If opening the database creates its directory on POSIX, that directory is `0700`. gflow never changes the permissions of an existing directory here, because `GFLOW_CLI_DB_PATH` can name one that other software uses. This is best-effort: a failure is logged and does not stop the command.
+gflow creates `gflow.db` readable and writable only by its owner: mode `0600` on POSIX, an ACL naming only the current user on Windows. On Windows, a new `gflow.db` and absent `-wal` and `-shm` sidecar files are created with that ACL already in place, so no other account can open them while they carry the directory's inherited permissions. The sidecars are created empty before SQLite connects and again, if absent, before its first write; SQLite reuses them (#1559). Any pre-existing database and `-wal`/`-shm` files are also tightened when gflow opens the database for writing. On Windows, a file gflow created with that ACL is not passed to `icacls` again (#2011); any other file is hardened once per process and again if it is replaced. If opening the database creates its directory on POSIX, that directory is `0700`. gflow never changes the permissions of an existing directory here, because `GFLOW_CLI_DB_PATH` can name one that other software uses. This is best-effort: a failure is logged and does not stop the command.
 
 Limits:
 

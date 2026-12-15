@@ -34,7 +34,7 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import structlog
 from playwright.async_api import (
@@ -216,6 +216,12 @@ from gflow_cli.api.transports._mc_common import (
     PROJECT_TITLE_INPUT as PROJECT_TITLE_INPUT,
 )
 from gflow_cli.api.transports._mc_common import (
+    PROJECTS_HOME_READY as PROJECTS_HOME_READY,
+)
+from gflow_cli.api.transports._mc_common import (
+    PROJECTS_TAB as PROJECTS_TAB,
+)
+from gflow_cli.api.transports._mc_common import (
     PROMO_DIALOG_CLOSE as PROMO_DIALOG_CLOSE,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -326,6 +332,9 @@ from gflow_cli.api.transports._mc_common import (
 )
 from gflow_cli.api.transports._mc_common import (
     rpc_reply as rpc_reply,
+)
+from gflow_cli.api.transports._mc_common import (
+    select_projects_tab as select_projects_tab,
 )
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
@@ -963,42 +972,36 @@ async def _open_projects_page(page: Page) -> None:
     )
 
 
-async def create_project(
-    page: Page, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
-) -> ProjectInfo:
-    """Create a project through flow.google.com's projects page, titled ``title``.
+async def _raise_pre_create_engine_error(page: Page, exc: BaseException) -> NoReturn:
+    """Translate a pre-Create browser-engine failure into a typed, uncharged error (#2014).
 
-    ``timeout_s`` bounds the create reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
-    Once Create is clicked, a failure never reads as retryable: a lost or late reply is
-    recovered from Flow's navigation to the new project, or is "outcome unknown" (#1037).
-    If only the rename was unconfirmed, a verified new project can keep its saved title.
-    Leaves ``page`` on the new project, which is where every caller goes next."""
+    Create has not been clicked, so every error raised here (session close, known landing,
+    timeout, or network error) marks ``pre_submit_navigation = True`` to keep a later
+    video-chain link's billed partials intact (#1928). Anchor-wait ``UiSelectorDriftError``
+    exits before this handler and is not marked."""
     try:
-        await _open_projects_page(page)
-        # Before any create click: the consent backdrop swallows it and the run would
-        # report selector drift for a dialog we know how to clear.
-        await _dismiss_consent_dialog(page)
-        await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        button = await _wait_anchor(
-            page,
-            NEW_PROJECT_BUTTON,
-            named="new-project button",
-            requested=MIGRATED_ROOT_URL,
-            at=_CREATE_PROJECT_AT,
-            timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
-        )
-    except retryable_engine_errors() as exc:
         if _is_target_closed(exc):
-            # Create has not been clicked, so there is no write to reconcile.
             raise BrowserSessionClosedError(
                 "The browser closed before Flow's Create was clicked; no project was created.",
                 remediation_hint="Re-run the command.",
                 charged="no",
                 retryable=True,
             ) from exc
-        if type(exc).__name__ == "TimeoutError":
-            raise
         await raise_if_known_landing(page, requested=MIGRATED_ROOT_URL, at=_CREATE_PROJECT_AT)
+        if type(exc).__name__ == "TimeoutError":
+            # The navigation and anchor waits type their own timeouts; select_projects_tab's
+            # tab.get_attribute uses Playwright's default 30 s wait and must not escape
+            # bare (#2014).
+            raise TransportTimeoutError(
+                detail=(
+                    f"A browser wait on flow.google.com's projects page timed out before "
+                    f"Create was clicked ({safe_page_url(page.url)}); no project was created."
+                ),
+                route=_CREATE_PROJECT_AT,
+                remediation_hint="Re-run the command; nothing was created or charged.",
+                charged="no",
+                retryable=True,
+            ) from exc
         raise NetworkError(
             detail=(
                 f"Browser error before Flow's Create was clicked "
@@ -1009,6 +1012,48 @@ async def create_project(
             charged="no",
             retryable=True,
         ) from exc
+    except GFlowError as typed:
+        typed.pre_submit_navigation = True
+        raise
+
+
+async def create_project(
+    page: Page, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
+) -> ProjectInfo:
+    """Create a project through flow.google.com's projects page, titled ``title``.
+
+    ``timeout_s`` bounds the create reply; each selector wait stays at ``ANCHOR_TIMEOUT_S``.
+    Once Create is clicked, a failure never reads as retryable: a lost or late reply is
+    recovered from Flow's navigation to the new project, or is "outcome unknown" (#1037).
+    If only the rename was unconfirmed, a verified new project can keep its saved title.
+    Leaves ``page`` on the new project, which is where every caller goes next."""
+    try:
+        await _open_projects_page(page)
+        # Before any create or tab click: the consent backdrop swallows it and the run
+        # would report selector drift for a dialog we know how to clear.
+        await _dismiss_consent_dialog(page)
+        await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        anchor_s = min(timeout_s, ANCHOR_TIMEOUT_S)
+        # The home opens on the tab Flow last showed; the grid renders for one of them only.
+        await _wait_anchor(
+            page,
+            PROJECTS_HOME_READY,
+            named="new-project button",
+            requested=MIGRATED_ROOT_URL,
+            at=_CREATE_PROJECT_AT,
+            timeout_s=anchor_s,
+        )
+        await select_projects_tab(page, timeout_s=anchor_s)
+        button = await _wait_anchor(
+            page,
+            NEW_PROJECT_BUTTON,
+            named="new-project button",
+            requested=MIGRATED_ROOT_URL,
+            at=_CREATE_PROJECT_AT,
+            timeout_s=anchor_s,
+        )
+    except retryable_engine_errors() as exc:
+        await _raise_pre_create_engine_error(page, exc)
     before = str(page.url)
     deadline = time.monotonic() + timeout_s
     try:
