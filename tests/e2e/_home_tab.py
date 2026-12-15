@@ -15,6 +15,7 @@ from typing import Any
 from gflow_cli.api.transports import migrated_composer as mc
 from gflow_cli.auth.strategies import async_playwright
 from gflow_cli.browser_manager import channel_for_profile, ensure_profile_engine_compatible
+from gflow_cli.config import BrowserEngine
 from gflow_cli.profile_lease import ProfileLease
 
 QUICK_FLOWS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('spark'))"
@@ -23,7 +24,9 @@ QUICK_FLOWS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('spark
 async def _open_home(pw: Any, profile_dir: Path, *, select: bool) -> None:
     """Open the profile in a new session, select the tab when asked, and check what it shows."""
     channel = channel_for_profile(profile_dir)
-    ensure_profile_engine_compatible(profile_dir, channel)  # as the CLI's own launch does
+    # As the CLI's own launch does, against the engine this helper launches: Playwright's,
+    # whatever GFLOW_CLI_BROWSER_ENGINE selects for the command under test.
+    ensure_profile_engine_compatible(profile_dir, channel, engine=BrowserEngine.PLAYWRIGHT)
     ctx = await pw.chromium.launch_persistent_context(
         str(profile_dir),
         channel=channel,
