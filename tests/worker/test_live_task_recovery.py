@@ -320,10 +320,9 @@ def test_recovery_settles_dead_row_while_skipping_live_row(db: DataStore) -> Non
     repo.enqueue_task("t-live", "default", "t2i", {"prompt": "alive"})
     repo.enqueue_task("t-dead", "default", "t2i", {"prompt": "crashed"})
     assert claim_and_release_task(repo, "t-dead", "worker:default:dead") is not None
+    assert claim_and_release_task(repo, "t-live", "worker:default:live") is not None
 
     with task_lease(db.path, "t-live"):
-        assert claim_and_release_task(repo, "t-live", "worker:default:live") is not None
-
         counts = recover_processing(repo, "default")
         assert counts == {"failed": 1, "indeterminate": 0}
 
