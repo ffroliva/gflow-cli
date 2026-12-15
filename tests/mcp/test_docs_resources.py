@@ -551,3 +551,49 @@ def test_every_section_of_the_chinese_quickstart_can_be_read_over_mcp() -> None:
     text = (_REPO_DOCS / "QUICKSTART_ZH.md").read_text(encoding="utf-8")
     headings = len(re.findall(r"^## ", text, re.MULTILINE))
     assert len(_parse_doc_sections(text)) == headings
+
+
+@pytest.mark.asyncio
+async def test_crlf_doc_and_section_measure_64kb_cap_after_lf_normalization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A CRLF file whose raw bytes exceed 64 KB while its LF bytes fit must not truncate
+    # on either gflow://docs/{topic} or gflow://docs/{topic}/{section} (#1983).
+    from gflow_cli import docs_catalog
+    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, docs_topic, docs_topic_section
+
+    lf_config = "# Configuration\n\n## Settings\n" + ("a" * 31 + "\n") * 2000
+    crlf_config = lf_config.replace("\n", "\r\n").encode("utf-8")
+    assert len(lf_config.encode("utf-8")) <= _DOC_CAP_BYTES < len(crlf_config)
+
+    alpha_lf = "## Alpha\n" + ("b" * 31 + "\n") * 2000
+    alpha_crlf = alpha_lf.replace("\n", "\r\n").encode("utf-8")
+    assert len(alpha_lf.encode("utf-8")) <= _DOC_CAP_BYTES < len(alpha_crlf)
+
+    beta_lf = "## Beta\n\n```bash\n## Not a heading\n```\n" + ("c" * 39 + "\n") * 50
+    lf_usage = f"# Usage\n\n{alpha_lf}\n{beta_lf}"
+    assert len(lf_usage.encode("utf-8")) > _DOC_CAP_BYTES
+
+    (tmp_path / "CONFIGURATION.md").write_bytes(crlf_config)
+    (tmp_path / "USAGE.md").write_bytes(lf_usage.replace("\n", "\r\n").encode("utf-8"))
+    monkeypatch.setattr(docs_catalog, "_docs_dir", lambda: tmp_path)
+    docs_catalog.clear_cache()
+
+    page = await docs_topic("configuration")
+    assert page == lf_config
+    assert "\r" not in page
+    assert "[truncated at 64 KB." not in page
+
+    truncated_usage = await docs_topic("usage")
+    assert len(truncated_usage.encode("utf-8")) <= _DOC_CAP_BYTES
+    assert "\r" not in truncated_usage
+    assert "gflow://docs/usage/beta" in truncated_usage
+
+    alpha = await docs_topic_section("usage", "alpha")
+    assert alpha == alpha_lf
+    assert "\r" not in alpha
+    assert "[truncated at 64 KB." not in alpha
+
+    beta = await docs_topic_section("usage", "beta")
+    assert beta == beta_lf
+    assert "\r" not in beta
