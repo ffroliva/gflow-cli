@@ -282,20 +282,6 @@ class QueueRepository:
             ).fetchone(),
         )
 
-    def claim_task(self, task_id: str, claimant: str) -> QueueTask | None:
-        """Atomically claim one specific task by id — same transaction and
-        decode-at-claim semantics as :meth:`hold_task`. Returns
-        ``None`` if the task is missing, not pending, or invalid."""
-        with self._store.transaction(immediate=True):
-            row = self._store.conn.execute(
-                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608 - constants and ? placeholders only, values stay bound
-                "WHERE task_id = ? AND status = 'pending'",
-                (task_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            return self._claim_row(row, claimant)
-
     def _claim_row(self, row: sqlite3.Row, claimant: str) -> QueueTask | None:
         """Decode-then-transition a selected pending row. Called INSIDE an open
         ``BEGIN IMMEDIATE`` transaction. An invalid payload is marked failed

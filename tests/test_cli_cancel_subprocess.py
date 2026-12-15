@@ -19,6 +19,7 @@ import pytest
 
 from gflow_cli.data.store import DataStore
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 @pytest.fixture
@@ -35,8 +36,8 @@ def home(tmp_path: Path) -> Path:
                 task_type="t2i",
                 payload={"prompt": "p", "aspect": "1:1", "count": 1},
             )
-        repo.claim_task("c", "worker")
-        repo.claim_task("r", "worker")
+        claim_and_release_task(repo, "c", "worker")
+        claim_and_release_task(repo, "r", "worker")
         repo.update_checkpoint(
             "r", claimant="worker", phase="submit_attempted", may_have_spent=True
         )

@@ -24,6 +24,7 @@ from gflow_cli.errors import SecurityError
 from gflow_cli.mcp import image_tools, tasks_extension, tools
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, abort_task, recover_processing
+from tests.worker.queue_helpers import claim_and_release_task
 
 _IMAGE = GeneratedImage(
     media_name="media-live-1",
@@ -115,7 +116,7 @@ class _BlockingFlowClient:
 def test_completed_status_clears_prior_recovery_error(db: DataStore) -> None:
     repo = QueueRepository(db)
     repo.enqueue_task("t-clear", "default", "t2i", {"prompt": "x"})
-    assert repo.claim_task("t-clear", "worker:default:1") is not None
+    assert claim_and_release_task(repo, "t-clear", "worker:default:1") is not None
     repo.update_checkpoint(
         "t-clear", claimant="worker:default:1", phase="submit_attempted", may_have_spent=True
     )
@@ -139,7 +140,7 @@ def test_completed_status_still_preserves_abandoned_record(db: DataStore) -> Non
     """SEP-2663 (#1198/#1199): an aborted task keeps its status and error record."""
     repo = QueueRepository(db)
     repo.enqueue_task("t-abandoned", "default", "t2i", {"prompt": "x"})
-    assert repo.claim_task("t-abandoned", "worker:default:1") is not None
+    assert claim_and_release_task(repo, "t-abandoned", "worker:default:1") is not None
     repo.update_checkpoint(
         "t-abandoned", claimant="worker:default:1", phase="submit_attempted", may_have_spent=True
     )
@@ -320,10 +321,10 @@ def test_recovery_settles_dead_row_while_skipping_live_row(db: DataStore) -> Non
     repo = QueueRepository(db)
     repo.enqueue_task("t-live", "default", "t2i", {"prompt": "alive"})
     repo.enqueue_task("t-dead", "default", "t2i", {"prompt": "crashed"})
-    assert repo.claim_task("t-dead", "worker:default:dead") is not None
+    assert claim_and_release_task(repo, "t-dead", "worker:default:dead") is not None
 
     with task_lease(db.path, "t-live"):
-        assert repo.claim_task("t-live", "worker:default:live") is not None
+        assert claim_and_release_task(repo, "t-live", "worker:default:live") is not None
 
         counts = recover_processing(repo, "default")
         assert counts == {"failed": 1, "indeterminate": 0}
@@ -344,7 +345,7 @@ def test_recovery_logs_lock_error_and_continues(
 ) -> None:
     repo = QueueRepository(db)
     repo.enqueue_task("t-lock-error", "default", "t2i", {"prompt": "x"})
-    assert repo.claim_task("t-lock-error", "worker:default:1") is not None
+    assert claim_and_release_task(repo, "t-lock-error", "worker:default:1") is not None
 
     def fail_settle(*_args: object, **_kwargs: object) -> None:
         raise error_type("lock storage unavailable")

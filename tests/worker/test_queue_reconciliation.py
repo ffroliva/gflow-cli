@@ -30,6 +30,7 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task, recover_processing
+from tests.worker.queue_helpers import claim_and_release_task
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -418,7 +419,7 @@ def _claimed(repo: QueueRepository, task_id: str) -> QueueTask:
     repo.enqueue_task(
         task_id, "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "p"}
     )
-    claimed = repo.claim_task(task_id, "worker:default:1")
+    claimed = claim_and_release_task(repo, task_id, "worker:default:1")
     assert claimed is not None
     repo.update_checkpoint(
         task_id, claimant="worker:default:1", phase="claimed", may_have_spent=False

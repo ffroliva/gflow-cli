@@ -9,7 +9,7 @@ agentic loops from burning credits. Per-call spend is capped by ``max_credits``
 on ``gflow_generate_video`` (#1355); there is no per-session or daily budget (#495).
 
 Task claiming: the direct-execution path enqueues a task then claims it via
-the atomic ``QueueRepository.claim_task`` (the same BEGIN IMMEDIATE claim the
+``QueueRepository.hold_task`` (the same atomic claim and per-task lease the
 daemon poll loop uses), so the two paths can never execute the same row. The
 former per-profile asyncio lock is gone — serialising concurrent same-profile
 BROWSER sessions is the browser lease's job (production-readiness plan slice

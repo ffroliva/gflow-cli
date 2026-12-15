@@ -103,32 +103,35 @@ def test_unknown_task_type_fails_at_claim(store: DataStore) -> None:
     assert failed.status == "failed"
 
 
-def test_claim_task_by_id(store: DataStore) -> None:
+def test_hold_task_claims_by_id_and_rejects_reclaim(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("first", "profile", "t2i", {"prompt": "a"})
     repo.enqueue_task("second", "profile", "t2i", {"prompt": "b"})
 
-    claimed = repo.claim_task("second", claimant="one")
-    assert claimed is not None
-    assert claimed.task_id == "second"
-    assert claimed.status == "processing"
+    with repo.hold_task("second", claimant="one") as claimed:
+        assert claimed is not None
+        assert claimed.task_id == "second"
+        assert claimed.status == "processing"
 
     # first is untouched, still claimable
     assert repo.get_task("first").status == "pending"  # type: ignore[union-attr]
     # re-claiming an already-claimed task yields None
-    assert repo.claim_task("second", claimant="two") is None
+    with repo.hold_task("second", claimant="two") as reclaimed:
+        assert reclaimed is None
 
 
-def test_claim_task_missing_returns_none(store: DataStore) -> None:
+def test_hold_task_missing_returns_none(store: DataStore) -> None:
     repo = QueueRepository(store)
-    assert repo.claim_task("ghost", claimant="one") is None
+    with repo.hold_task("ghost", claimant="one") as missing:
+        assert missing is None
 
 
-def test_claim_task_invalid_payload_fails(store: DataStore) -> None:
+def test_hold_task_invalid_payload_fails(store: DataStore) -> None:
     repo = QueueRepository(store)
     repo.enqueue_task("bad", "profile", "t2i", {"schema_version": 99})
 
-    assert repo.claim_task("bad", claimant="one") is None
+    with repo.hold_task("bad", claimant="one") as failed:
+        assert failed is None
     failed = repo.get_task("bad")
     assert failed is not None
     assert failed.status == "failed"

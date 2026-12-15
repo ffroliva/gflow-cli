@@ -27,6 +27,7 @@ from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task
 from tests.mcp.openai_fakes import PNG
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 class _FakeProvider:
@@ -474,7 +475,7 @@ def _strand_gemini_row(settings: Settings, task_id: str) -> None:
             task_type="t2i",
             payload={"provider": "gemini", "prompt": "a red boat"},
         )
-        claimed = repo.claim_task(task_id, claimant="dead-worker")
+        claimed = claim_and_release_task(repo, task_id, claimant="dead-worker")
         assert claimed is not None
         repo.write_checkpoint(
             claimed.task_id,

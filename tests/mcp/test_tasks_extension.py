@@ -15,6 +15,7 @@ from pydantic import TypeAdapter
 from gflow_cli.data.store import DataStore
 from gflow_cli.mcp.tasks_extension import TasksExtension
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 
 @pytest.fixture
@@ -222,8 +223,8 @@ async def test_tasks_cancel_then_get_on_the_wire_per_state(served: DataStore, mo
             task_type="t2i",
             payload={"prompt": "p", "aspect": "1:1", "count": 1},
         )
-    repo.claim_task("w", "worker")
-    repo.claim_task("r", "worker")
+    claim_and_release_task(repo, "w", "worker")
+    claim_and_release_task(repo, "r", "worker")
     repo.update_checkpoint("r", claimant="worker", phase="submit_attempted", may_have_spent=True)
     repo.update_task_status("d", "completed")
 

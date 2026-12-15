@@ -13,6 +13,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import EXIT_CODE_MAP, ServerCancelUnavailableError
 from gflow_cli.worker.queue import QueueRepository
+from tests.worker.queue_helpers import claim_and_release_task
 
 _ABANDON_EXIT = EXIT_CODE_MAP[ServerCancelUnavailableError]
 
@@ -32,8 +33,8 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
                 task_type="t2i",
                 payload={"prompt": "p", "aspect": "1:1", "count": 1},
             )
-        repo.claim_task("c", "worker")  # claimed, not submitted yet
-        repo.claim_task("r", "worker")
+        claim_and_release_task(repo, "c", "worker")  # claimed, not submitted yet
+        claim_and_release_task(repo, "r", "worker")
         repo.update_checkpoint(
             "r", claimant="worker", phase="submit_attempted", may_have_spent=True
         )
@@ -195,7 +196,7 @@ def test_cancel_after_submit_refused_reports_cancelled_with_no_charge(db: Path) 
             task_type="t2i",
             payload={"prompt": "p", "aspect": "1:1", "count": 1},
         )
-        repo.claim_task("refused", "worker")
+        claim_and_release_task(repo, "refused", "worker")
 
     worker = FlowWorker("default", str(db))
     try:
@@ -254,7 +255,7 @@ def test_an_abandoned_gemini_job_is_not_sent_to_a_flow_project(db: Path) -> None
             task_type="t2i",
             payload={"prompt": "p", "aspect": "1:1", "count": 1},
         )
-        repo.claim_task("g", "worker")
+        claim_and_release_task(repo, "g", "worker")
         repo.update_checkpoint(
             "g", claimant="worker", phase="submit_attempted", may_have_spent=True
         )
