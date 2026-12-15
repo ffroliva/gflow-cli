@@ -185,3 +185,24 @@ def test_a_very_long_unreadable_channel_is_refused_without_backtracking(tmp_path
 
     assert dict(result.degraded) == {"unreadable-color": 1}
     assert elapsed < 1.0
+
+
+@pytest.mark.parametrize("par", [" ", "\t\n", "none", "xMinYMin slice"])
+def test_a_blank_or_explicit_preserve_aspect_ratio_converts(tmp_path: Path, par: str) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buffer, "PNG")
+    (tmp_path / "p.png").write_bytes(buffer.getvalue())
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<svg x="5" y="5" width="50" height="50" viewBox="0 0 10 10" preserveAspectRatio="{par}">'
+        f'<rect width="5" height="5"/></svg>'
+        f'<image href="p.png" width="30" height="30" preserveAspectRatio="{par}"/>',
+    )
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert (result.shapes, result.pictures) == (1, 1)

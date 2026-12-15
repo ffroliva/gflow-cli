@@ -109,7 +109,7 @@ def viewport_matrix(
         return (1.0, 0.0, 0.0, 1.0, x, y), (w, h)
     vx, vy, vw, vh = box
     sx, sy = w / vw, h / vh
-    par = (el.get("preserveAspectRatio") or "xMidYMid meet").split()
+    par = _aspect_tokens(el)
     if par[0] != "none":
         s = max(sx, sy) if len(par) > 1 and par[1] == "slice" else min(sx, sy)
         ax = 0.0 if "xMin" in par[0] else 1.0 if "xMax" in par[0] else 0.5
@@ -118,6 +118,11 @@ def viewport_matrix(
         y += (h - vh * s) * ay
         sx = sy = s
     return (sx, 0.0, 0.0, sy, x - vx * sx, y - vy * sy), (vw, vh)
+
+
+def _aspect_tokens(el: ET.Element) -> list[str]:
+    """``preserveAspectRatio`` words; a missing or blank value is the SVG default."""
+    return (el.get("preserveAspectRatio") or "").split() or ["xMidYMid", "meet"]
 
 
 def place_image(
@@ -130,7 +135,7 @@ def place_image(
     w, h = length(el.get("width"), vw), length(el.get("height"), vh)
     if w <= 0 or h <= 0:
         w, h = float(iw), float(ih)
-    par = (el.get("preserveAspectRatio") or "xMidYMid meet").split()
+    par = _aspect_tokens(el)
     box_ratio, img_ratio = w / h, iw / ih
     no_crop = (0.0, 0.0, 0.0, 0.0)
     if par[0] == "none" or abs(box_ratio - img_ratio) <= 1e-3:
