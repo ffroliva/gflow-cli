@@ -54,7 +54,7 @@ class _Response:
 
 
 class _ConsentControl:
-    """The pinned consent control: what `element_handle()` returns.
+    """The pinned consent control: what `element_handles()` returns.
 
     Models the measured behaviour - a click presses it, and `consent_stall` leaves the
     dialog on the same stage (the click did not advance it).
@@ -69,8 +69,11 @@ class _ConsentControl:
             raise self.page.consent_click_error
         self.page.consent_clicks.append(self.step)
         if not self.page.consent_stall and self.page.consent_steps[:1] == [self.step]:
-            self.page.consent_steps.pop(0)
-            self.page.consent_scrolled = False
+            if self.page.consent_transition_polls:
+                self.page.consent_advance_in = self.page.consent_transition_polls
+            else:
+                self.page.consent_steps.pop(0)
+                self.page.consent_scrolled = False
 
     async def evaluate(self, _js: str, other: object) -> bool:
         """`el === other`: the same node reached twice, which must never be clicked twice."""
@@ -184,11 +187,15 @@ class _Loc:
         assert self.sel == mc.CONSENT_SCROLL_END
         self.page.consent_scrolled = True
 
-    async def element_handle(self, **kw: Any) -> object:
-        """The pinned node: clicks and readiness go through it, never through the selector."""
+    async def element_handles(self) -> list[object]:
+        """The pinned nodes currently matching the ready selector (atomic, non-waiting)."""
         assert self.sel.startswith(mc.CONSENT_FORWARD)
-        assert kw.get("timeout") == mc.CONSENT_STEP_TIMEOUT_MS
-        return _ConsentControl(self.page, self.page.consent_steps[0])
+        count = await self.count()
+        if count == 0:
+            return []
+        if count > 1:
+            return [_ConsentControl(self.page, f"ambiguous-{i}") for i in range(count)]
+        return [_ConsentControl(self.page, self.page.consent_steps[0])]
 
     async def evaluate(self, _js: str, **_: Any) -> dict[str, Any]:
         if self.page.present.get(mc.PROMO_DIALOG_CLOSE, False):
@@ -235,6 +242,10 @@ class FakePage:
         self.consent_stall = False  # the click succeeds but the dialog does not advance
         self.consent_clicks: list[str] = []
         self.consent_ambiguous = False  # two pressable controls at once
+        self.consent_ambiguous_polls = 0  # transient overlap during step transition
+        self.consent_transition_polls = 0  # polls old button stays enabled before step advances
+        self.consent_advance_in = 0
+        self.consent_close_after_polls = 0  # mid-step dialog close while waiting
         self.consent_dialog_count: int | None = None
         self.consent_click_error: BaseException | None = None
         self.consent_wait_delay_s: float = 0.0
@@ -263,6 +274,19 @@ class FakePage:
 
     async def wait_for_timeout(self, ms: int) -> None:
         self.consent_waits.append(ms)
+        if self.consent_advance_in > 0:
+            self.consent_advance_in -= 1
+            if self.consent_advance_in == 0 and self.consent_steps:
+                self.consent_steps.pop(0)
+                self.consent_scrolled = False
+        if self.consent_ambiguous_polls > 0:
+            self.consent_ambiguous_polls -= 1
+            if self.consent_ambiguous_polls == 0:
+                self.consent_ambiguous = False
+        if self.consent_close_after_polls > 0:
+            self.consent_close_after_polls -= 1
+            if self.consent_close_after_polls == 0:
+                self.consent_steps.clear()
         if self.consent_wait_delay_s:
             await asyncio.sleep(self.consent_wait_delay_s)
         return None
@@ -365,6 +389,73 @@ async def test_the_same_control_is_never_pressed_twice() -> None:
     await mc.create_project(page, "my film")  # type: ignore[arg-type]
 
     assert page.consent_clicks == ["marketing"]
+
+
+async def test_consent_transition_keeps_polling_until_new_step_appears_and_scrolls() -> None:
+    """After a click, the previous step's button can remain visible and enabled while Flow
+    animates to the next step (or closes). Polling must wait out the old control, scroll the
+    privacy notice once it mounts, press every step once, and stop when the dialog closes."""
+    from structlog.testing import capture_logs
+
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing", "privacy"]
+    page.consent_transition_polls = 2
+
+    with capture_logs() as logs:
+        info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == ["marketing", "privacy"]
+    assert page.consent_steps == []
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+    assert len(page.consent_waits) == 4  # 2 polls for marketing->privacy, 2 for privacy->closed
+    assert [e for e in logs if e.get("event") == "migrated.consent_dismissed"]
+
+
+async def test_consent_transient_overlap_waits_for_unique_new_control() -> None:
+    """While two forward controls overlap during a transition, neither is clicked; once a
+    single unpressed control remains, dismissal continues."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["marketing"]
+    page.consent_ambiguous = True
+    page.consent_ambiguous_polls = 2
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == ["marketing"]
+    assert page.consent_steps == []
+    assert len(page.consent_waits) == 2
+
+
+async def test_consent_dialog_closing_mid_step_stops_without_waiting_full_poll(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dialog that disappears mid-step stops polling on the next check instead of burning
+    the full 5 s poll window."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["privacy"]
+    page.consent_scrolled = False
+    page.consent_close_after_polls = 1
+    original_locator = page.locator
+
+    def _no_scroll(sel: str) -> Any:
+        loc = original_locator(sel)
+        if sel == mc.CONSENT_SCROLL_END:
+
+            async def _noop(**_: Any) -> None:
+                return None
+
+            loc.scroll_into_view_if_needed = _noop  # type: ignore[method-assign]
+        return loc
+
+    monkeypatch.setattr(page, "locator", _no_scroll)
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == []
+    assert len(page.consent_waits) == 1
 
 
 async def test_no_consent_dialog_costs_nothing() -> None:

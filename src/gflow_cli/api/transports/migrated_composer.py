@@ -820,32 +820,42 @@ _CREATE_RECOVERY_HINT = (
 )
 
 
-async def _next_consent_control(page: Page, pressed: list[Any]) -> Any | None:
-    """Scroll the current consent stage if needed and return its unique, unpressed control."""
-    end_target = page.locator(CONSENT_SCROLL_END)
-    if await end_target.count():
-        # Reading the notice to its end is what enables the control; there is
-        # no scrollbar, only a cue overlay, so nothing else reveals the gate.
-        await end_target.first.scroll_into_view_if_needed(timeout=CONSENT_STEP_TIMEOUT_MS)
-    ready = page.locator(CONSENT_FORWARD_READY)
-    # A scroll enables the control asynchronously, so give it a bounded wait
-    # rather than one snapshot; still inside the overall budget.
-    count = 0
-    for _attempt in range(CONSENT_READY_POLLS):
-        count = await ready.count()
-        if count:
-            break
-        await page.wait_for_timeout(CONSENT_READY_POLL_MS)
-    if count != 1:
-        return None  # nothing pressable yet, or ambiguous: press neither
-    # Pin the node: a locator re-resolves on click, so a dialog that swaps its
-    # control mid-wait would receive the click meant for the old one.
-    control = await ready.element_handle(timeout=CONSENT_STEP_TIMEOUT_MS)
+async def _is_pressed_consent_control(control: Any, pressed: list[Any]) -> bool:
     for earlier in pressed:
         if await earlier.evaluate("(el, other) => el === other", control):
-            log.info("migrated.consent_stage_repeated")
+            return True
+    return False
+
+
+async def _next_consent_control(page: Page, pressed: list[Any]) -> Any | None:
+    """Scroll the current consent stage if needed and return its unique, unpressed control."""
+    dialog = page.locator(CONSENT_DIALOG)
+    end_target = page.locator(CONSENT_SCROLL_END)
+    ready = page.locator(CONSENT_FORWARD_READY)
+    repeated = False
+    for attempt in range(CONSENT_READY_POLLS):
+        if attempt:
+            await page.wait_for_timeout(CONSENT_READY_POLL_MS)
+        if await dialog.count() != 1:
             return None
-    return control
+        # Snapshot matching handles atomically so a dialog closing mid-step never waits 5 s
+        # in element_handle(), and a transient overlap or outgoing button keeps polling.
+        handles = await ready.element_handles()
+        if not handles and await end_target.count():
+            # Reading the notice to its end is what enables the control; there is
+            # no scrollbar, only a cue overlay, so nothing else reveals the gate.
+            await end_target.first.scroll_into_view_if_needed(timeout=CONSENT_STEP_TIMEOUT_MS)
+            handles = await ready.element_handles()
+        if len(handles) != 1:
+            repeated = False
+            continue
+        if await _is_pressed_consent_control(handles[0], pressed):
+            repeated = True
+            continue
+        return handles[0]
+    if repeated:
+        log.info("migrated.consent_stage_repeated")
+    return None
 
 
 async def _dismiss_consent_dialog(page: Page) -> None:
@@ -870,22 +880,21 @@ async def _dismiss_consent_dialog(page: Page) -> None:
     Cancellation propagates (``asyncio.timeout`` re-raises only its own expiry; a cancelled
     caller keeps its CancelledError).
     """
-    dismissed = False
+    dialog = page.locator(CONSENT_DIALOG)
     #: Controls already pressed, as element handles. The same node being pressable again
     #: means the dialog did not advance (a transient disable, a re-render), and pressing it
     #: once more would be a retry of an action whose outcome is unknown.
     pressed: list[Any] = []
     async with asyncio.timeout(CONSENT_BUDGET_S):
         for _step in range(CONSENT_MAX_STEPS):
-            dialog_count = await page.locator(CONSENT_DIALOG).count()
-            if dialog_count != 1:
-                dismissed = bool(pressed) and dialog_count == 0
+            if await dialog.count() != 1:
                 break
             control = await _next_consent_control(page, pressed)
             if control is None:
                 break
             pressed.append(control)
             await control.click(timeout=CONSENT_STEP_TIMEOUT_MS)
+        dismissed = bool(pressed) and await dialog.count() == 0
     if dismissed:
         log.info("migrated.consent_dismissed")
 

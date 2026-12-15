@@ -109,17 +109,23 @@ _NOTICE = """
       window.__optInChanges = (window.__optInChanges || 0) + 1;
     }});
   }}
+  const transitionDelayMs = {transition_delay_ms};
+  const schedule = (fn) => transitionDelayMs ? setTimeout(fn, transitionDelayMs) : fn();
   document.querySelector('#next').addEventListener('click', () => {{
     window.__events.push('notice:next');
-    document.querySelector('#marketing').hidden = true;
-    document.querySelector('#privacy').hidden = false;
-    document.querySelector('#next').hidden = true;
-    document.querySelector('#previous').hidden = false;
-    document.querySelector('#continue').hidden = false;
+    schedule(() => {{
+      document.querySelector('#marketing').hidden = true;
+      document.querySelector('#privacy').hidden = false;
+      document.querySelector('#next').hidden = true;
+      document.querySelector('#previous').hidden = false;
+      document.querySelector('#continue').hidden = false;
+    }});
   }});
   document.querySelector('#continue').addEventListener('click', () => {{
     window.__events.push('notice:continue');
-    document.querySelector('.cdk-overlay-container').remove();
+    schedule(() => {{
+      document.querySelector('.cdk-overlay-container').remove();
+    }});
   }});
   if ({enables_on_scroll}) {{
     document.querySelector('#notice').addEventListener('scroll', function () {{
@@ -188,17 +194,23 @@ _REDESIGNED_HOME = """<!doctype html><html><body>
 </body></html>"""
 
 
-def _page_html(*, enables_on_scroll: bool) -> str:
+def _page_html(*, enables_on_scroll: bool, transition_delay_ms: int = 0) -> str:
     return _PAGE.format(
-        notice=_NOTICE.format(enables_on_scroll="true" if enables_on_scroll else "false"),
+        notice=_NOTICE.format(
+            enables_on_scroll="true" if enables_on_scroll else "false",
+            transition_delay_ms=transition_delay_ms,
+        ),
         batch=BATCH_URL,
         pid=PID,
     )
 
 
-def _redesigned_home_html(*, enables_on_scroll: bool = True) -> str:
+def _redesigned_home_html(*, enables_on_scroll: bool = True, transition_delay_ms: int = 0) -> str:
     return _REDESIGNED_HOME.format(
-        notice=_NOTICE.format(enables_on_scroll="true" if enables_on_scroll else "false"),
+        notice=_NOTICE.format(
+            enables_on_scroll="true" if enables_on_scroll else "false",
+            transition_delay_ms=transition_delay_ms,
+        ),
         batch=BATCH_URL,
         pid=PID,
     )
@@ -254,6 +266,11 @@ def _harness(world: dict[str, Any]) -> None:
 @given("the projects page serves the consent notice over the New project button")
 def _two_step(world: dict[str, Any]) -> None:
     world["html"] = _page_html(enables_on_scroll=True)
+
+
+@given("the projects page serves a slow-transitioning consent notice over the New project button")
+def _slow_transition_two_step(world: dict[str, Any]) -> None:
+    world["html"] = _page_html(enables_on_scroll=True, transition_delay_ms=300)
 
 
 @given("the redesigned home hydrates with the consent notice over the projects tab")
