@@ -14,6 +14,7 @@ Protocol contract.
 # pyright: reportPrivateUsage=false
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -147,7 +148,8 @@ async def _launch_own_context(pw: Any, profile_dir: Path) -> Any:
     identity = launch_browser_identity(profile_dir)
     # #477: refuse a bundled-Chromium open of a profile last written by
     # a newer Chromium — downgrade cleanup can shred the session store.
-    ensure_profile_engine_compatible(
+    await asyncio.to_thread(
+        ensure_profile_engine_compatible,
         profile_dir,
         identity.get("channel"),
         executable_path=identity.get("executable_path"),

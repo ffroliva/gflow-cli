@@ -186,7 +186,8 @@ async def _get_chrome_cookies_playwright(profile_dir: Path) -> ChromeCookieSnaps
         # The FIRST opener of the profile on macOS (the pre-read runs before the main
         # launch), so the #477 check has to happen here too: a store opened once by an
         # older engine is already damaged when the later guard would have refused.
-        ensure_profile_engine_compatible(
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
             profile_dir,
             identity.get("channel"),
             executable_path=identity.get("executable_path"),

@@ -178,7 +178,8 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
     # Lease first, then the #477 guard: a check made before the lease could
     # validate a 'Last Version' the previous holder rewrites as it releases.
     async with ProfileLease(profile_dir):
-        ensure_profile_engine_compatible(
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
             profile_dir,
             identity.get("channel"),
             executable_path=identity.get("executable_path"),

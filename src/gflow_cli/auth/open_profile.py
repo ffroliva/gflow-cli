@@ -235,7 +235,8 @@ async def open_profile_browser(
         # Vivaldi: this window is the one they sign in with, so it must be that browser.
         identity = launch_browser_identity(profile_dir)
         identity["channel"] = channel if identity.get("executable_path") is None else None
-        ensure_profile_engine_compatible(
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
             profile_dir,
             identity.get("channel"),
             engine=BrowserEngine.PLAYWRIGHT,

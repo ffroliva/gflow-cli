@@ -339,7 +339,12 @@ async def verify_flow_session(
                 launch = {"channel": None, "executable_path": binary}
             # The channel that is actually launched, not the parameter's default: passing
             # "chrome" here while launching a configured binary skipped the check.
-            ensure_profile_engine_compatible(profile_dir, launch["channel"], executable_path=binary)
+            await asyncio.to_thread(
+                ensure_profile_engine_compatible,
+                profile_dir,
+                launch["channel"],
+                executable_path=binary,
+            )
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
@@ -571,7 +576,8 @@ async def _verify_migrated_host_fallback(
     try:
         async with ProfileLease(profile_dir):
             identity = launch_browser_identity(profile_dir)
-            ensure_profile_engine_compatible(
+            await asyncio.to_thread(
+                ensure_profile_engine_compatible,
                 profile_dir,
                 identity.get("channel"),
                 executable_path=identity.get("executable_path"),

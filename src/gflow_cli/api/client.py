@@ -494,7 +494,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         # pre-wait check would validate a stale value (TOCTOU). A raise here
         # is safe post-acquire: the partial-setup leak guard releases the
         # lease via _close_browser_resources.
-        self._log_and_guard_launch(kwargs)
+        await asyncio.to_thread(self._log_and_guard_launch, kwargs)
         # We own the profile now — one-time Windows DACL sweep for profiles
         # created before #472 (marker-gated stat afterwards; no-op off Windows).
         ensure_profile_hardened(self.profile_dir)
