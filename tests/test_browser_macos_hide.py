@@ -193,7 +193,9 @@ async def test_ui_automation_launch_hides_with_the_configured_position(
     from gflow_cli.config import get_settings
 
     monkeypatch.setattr(browser_manager, "channel_for_profile", lambda _p: "chrome")
-    monkeypatch.setattr(browser_manager, "ensure_profile_engine_compatible", lambda *_a: None)
+    monkeypatch.setattr(
+        browser_manager, "ensure_profile_engine_compatible", lambda *_a, **_kw: None
+    )
     monkeypatch.setattr(browser_manager, "disable_translate_offer", lambda _p: None)
     pw = _FakePlaywright()
     assert await _launch_own_context(pw, tmp_path) == "context"
