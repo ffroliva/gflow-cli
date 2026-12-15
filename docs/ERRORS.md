@@ -195,7 +195,8 @@ place today:
   reads `yes` / `reconcile`, with the last completed link's media id as `operation_id`
   unless it already names the in-flight link.
   An untyped error, or a pre-submit navigation or pre-Create browser-engine failure (timeout,
-  `NetworkError`, session close, or known landing before Create), is wrapped in
+  `NetworkError`, session close, or a known landing found while handling that failure before
+  Create), is wrapped in
   `ChainPartialError` (exit 21) so earlier billed links keep `charged: yes` and `--resume-from`
   instead of an uncharged navigation hint. `ChainPartialError` reads `yes` only when it carries
   completed links, and lists them in `completed_media_ids`.

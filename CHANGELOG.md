@@ -39,8 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the new-project anchor wait (such as reading the projects tab state in `select_projects_tab`) now
   exits 9 (`TransportTimeoutError`, `charged="no"`, retryable) after checking for a known landing,
   instead of escaping as a bare `TimeoutError` (exit 1). On a later link of a billed `video chain`,
-  any pre-Create browser-engine failure (`TransportTimeoutError`, `NetworkError`, session close, or
-  known landing) now becomes `ChainPartialError` (exit 21) so the earlier billed links and
+  a browser-engine failure before Create (`TransportTimeoutError`, `NetworkError`, session close,
+  or a known landing found while handling that failure) now becomes `ChainPartialError` (exit 21) so the earlier billed links and
   `--resume-from` hint are preserved. On the I2V remote-frame path (a frame attached by display
   name), a name the picker does not list is `ReferenceNotFoundError` naming what the picker
   offered, and any other picker timeout, including a frame slot that cannot be clicked, is
