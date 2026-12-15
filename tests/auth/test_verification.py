@@ -1215,12 +1215,17 @@ class TestMigratedHostFallbackChannel:
         mock_ap = _migrated_mock()
         monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
 
-        def _refuse(_profile_dir: Path, _channel: str | None) -> None:
+        refused: list[dict[str, object]] = []
+
+        def _refuse(_profile_dir: Path, _channel: str | None, **kwargs: object) -> None:
+            refused.append(kwargs)
             raise ProfileEngineDowngradeError("older bundled Chromium")
 
         monkeypatch.setattr("gflow_cli.browser_manager.ensure_profile_engine_compatible", _refuse)
 
-        assert await _verify_migrated_host_fallback(tmp_path, "t") is None
+        with pytest.raises(ProfileEngineDowngradeError):
+            await _verify_migrated_host_fallback(tmp_path, "t")
+        assert refused == [{"executable_path": None}]
         pw = mock_ap.return_value.__aenter__.return_value
         pw.chromium.launch_persistent_context.assert_not_awaited()
 
