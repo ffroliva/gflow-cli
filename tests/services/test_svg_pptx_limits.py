@@ -9,6 +9,7 @@ import pytest
 
 pytest.importorskip("pptx")
 from PIL import Image  # noqa: E402
+from pptx import Presentation  # noqa: E402
 
 from gflow_cli.errors import SvgConversionError  # noqa: E402
 from gflow_cli.services.svg_pptx import convert_svgs_to_pptx, limits  # noqa: E402
@@ -144,3 +145,15 @@ def test_an_image_used_many_times_is_resolved_and_decoded_once(tmp_path: Path) -
 
     assert result.pictures == 40
     assert images.reads == ["p.png"]
+
+
+def test_shape_ids_in_a_deck_are_unique(tmp_path: Path) -> None:
+    groups = "".join(f'<g id="g{i}"><rect width="5" height="5"/></g>' for i in range(30))
+    svg = _svg(tmp_path / "s.svg", groups + '<rect width="5" height="5"/>')
+    out = tmp_path / "deck.pptx"
+    convert_svgs_to_pptx([svg], out)
+
+    xml = Presentation(str(out)).slides[0].shapes._spTree.xml  # noqa: SLF001
+    ids = [part.split('"')[1] for part in xml.split("<p:cNvPr id=")[1:]]
+
+    assert len(ids) == len(set(ids)) == 62  # the tree itself, 30 groups, 31 rectangles
