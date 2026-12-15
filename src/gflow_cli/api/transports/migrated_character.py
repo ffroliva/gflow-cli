@@ -649,6 +649,41 @@ def _collect_frames(got: dict[str, Any], text: str, rpcids: tuple[str, ...]) -> 
     return refused
 
 
+async def _record_rpc_response(
+    response: Any,
+    got: dict[str, Any],
+    rpcids: tuple[str, ...],
+    closed: asyncio.Event,
+    first: asyncio.Event,
+    done: asyncio.Event,
+    trigger: str,
+) -> None:
+    text = await _batchexecute_text(response)
+    if closed.is_set():  # a body read that outlived the collector must not change its result
+        return
+    _record_response_model(got, rpcids, response)
+    refused = _collect_frames(got, text, rpcids) if text else False
+    if refused or trigger in got:
+        first.set()
+    if refused or all(r in got for r in rpcids):
+        done.set()
+
+
+def _record_rpc_request(
+    request: Any,
+    got: dict[str, Any],
+    rpcids: tuple[str, ...],
+    closed: asyncio.Event,
+    sent: set[str] | None,
+) -> None:
+    if closed.is_set():
+        return
+    url = str(getattr(request, "url", ""))
+    if sent is not None and "batchexecute" in url:
+        sent.update(r for r in rpcids if r in url)
+    _record_observed_model(got, rpcids, request)
+
+
 async def _rpc_replies(
     page: Page,
     rpcids: tuple[str, ...],
@@ -672,26 +707,13 @@ async def _rpc_replies(
     grace wait: the upload by default, the generation for a prompt-built character."""
     got: dict[str, Any] = {}
     first, done = asyncio.Event(), asyncio.Event()
-    closed = False
+    closed = asyncio.Event()
 
     async def on_response(response: Any) -> None:
-        text = await _batchexecute_text(response)
-        if closed:  # a body read that outlived the collector must not change its result
-            return
-        _record_response_model(got, rpcids, response)
-        refused = _collect_frames(got, text, rpcids) if text else False
-        if refused or trigger in got:
-            first.set()
-        if refused or all(r in got for r in rpcids):
-            done.set()
+        await _record_rpc_response(response, got, rpcids, closed, first, done, trigger)
 
     def on_request(request: Any) -> None:
-        if closed:
-            return
-        url = str(getattr(request, "url", ""))
-        if sent is not None and "batchexecute" in url:
-            sent.update(r for r in rpcids if r in url)
-        _record_observed_model(got, rpcids, request)
+        _record_rpc_request(request, got, rpcids, closed, sent)
 
     page.on("response", on_response)
     page.on("request", on_request)
@@ -704,7 +726,7 @@ async def _rpc_replies(
                 "migrated.character_reply_missing", missing=[r for r in rpcids if r not in got]
             )
     finally:
-        closed = True
+        closed.set()
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
     return got

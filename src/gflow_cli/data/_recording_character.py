@@ -9,6 +9,7 @@ Moved out of ``recorder.py`` unchanged.
 from __future__ import annotations
 
 import mimetypes
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from gflow_cli.data.models import (
@@ -27,7 +28,7 @@ from gflow_cli.data.redaction import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from gflow_cli.data.repository import DataRepository
 
     # Both generation requests carry the tool-provenance fields the recorder reads.
 
@@ -286,8 +287,6 @@ class CharacterRecordingMixin(RecorderCore):
         or failed downloads); file uploads without local paths or models are
         skipped.
         """
-        from pathlib import Path as _Path
-
         repo = self.repository
         op_row = repo.store.conn.execute(
             "SELECT profile_name, flow_project_id, model FROM operations WHERE id = ?",
@@ -323,54 +322,79 @@ class CharacterRecordingMixin(RecorderCore):
                 if slot_timestamps is not None and slot < len(slot_timestamps)
                 else None
             )
-            if path_str is None and (not media_id or slot_model is None):
-                continue
-            # Idempotent on the (profile_name, flow_media_id) business key: under the
-            # agentic cohort the classic slot-add control is absent, so two slots can
-            # report the SAME flow_media_id. Reuse the existing asset id (mirrors
-            # record_completed_video) so upsert_asset UPDATEs instead of violating
-            # UNIQUE(profile_name, flow_media_id). See spike 2026-07-09.
-            existing_asset = (
-                repo.get_asset_by_flow_media_id(profile_name, media_id) if media_id else None
+            self._record_character_slot(
+                repo=repo,
+                row_id=row_id,
+                profile_name=profile_name,
+                project_id=project_id,
+                media_id=media_id,
+                workflow_id=workflow_id,
+                path_str=path_str,
+                model=slot_model,
+                created_at=slot_ts,
+                slot=slot,
+                linked_positions=linked_positions,
             )
-            asset_id = existing_asset.id if existing_asset is not None else _new_id()
-            repo.upsert_asset(
-                AssetRecord(
-                    id=asset_id,
-                    profile_name=profile_name,
-                    flow_project_id=project_id,
-                    flow_media_id=media_id,
-                    flow_workflow_id=workflow_id,
-                    flow_media_generation_id=None,
-                    kind=AssetKind.IMAGE,
-                    status="ready",
-                    model=slot_model,
-                    aspect_ratio=None,
-                    width=None,
-                    height=None,
-                    duration_seconds=None,
-                    seed=None,
-                    metadata_json={},
-                    created_at=slot_ts,
-                ),
-            )
-            if slot not in linked_positions:
-                repo.link_operation_asset(row_id, asset_id, OperationAssetRole.OUTPUT, slot)
-                linked_positions.add(slot)
-            if path_str is None:
-                continue
-            path = _Path(path_str)
-            media_type = mimetypes.guess_type(path.name)[0] or "image/png"
-            repo.upsert_local_file(
-                LocalFileRecord(
-                    id=_new_id(),
-                    profile_name=profile_name,
-                    asset_id=asset_id,
-                    path=path.resolve(),
-                    media_type=media_type,
-                    bytes=_file_bytes(path),
-                    sha256=_file_sha256(path),
-                    storage_provider=None,
-                    cloud_uri=None,
-                ),
-            )
+
+    @staticmethod
+    def _record_character_slot(
+        *,
+        repo: DataRepository,
+        row_id: str,
+        profile_name: str,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None,
+        path_str: str | None,
+        model: str | None,
+        created_at: str | None,
+        slot: int,
+        linked_positions: set[int],
+    ) -> None:
+        if path_str is None and (not media_id or model is None):
+            return
+        # Reuse an existing asset for repeated media ids under the natural key.
+        existing_asset = (
+            repo.get_asset_by_flow_media_id(profile_name, media_id) if media_id else None
+        )
+        asset_id = existing_asset.id if existing_asset is not None else _new_id()
+        repo.upsert_asset(
+            AssetRecord(
+                id=asset_id,
+                profile_name=profile_name,
+                flow_project_id=project_id,
+                flow_media_id=media_id,
+                flow_workflow_id=workflow_id,
+                flow_media_generation_id=None,
+                kind=AssetKind.IMAGE,
+                status="ready",
+                model=model,
+                aspect_ratio=None,
+                width=None,
+                height=None,
+                duration_seconds=None,
+                seed=None,
+                metadata_json={},
+                created_at=created_at,
+            ),
+        )
+        if slot not in linked_positions:
+            repo.link_operation_asset(row_id, asset_id, OperationAssetRole.OUTPUT, slot)
+            linked_positions.add(slot)
+        if path_str is None:
+            return
+        path = Path(path_str)
+        media_type = mimetypes.guess_type(path.name)[0] or "image/png"
+        repo.upsert_local_file(
+            LocalFileRecord(
+                id=_new_id(),
+                profile_name=profile_name,
+                asset_id=asset_id,
+                path=path.resolve(),
+                media_type=media_type,
+                bytes=_file_bytes(path),
+                sha256=_file_sha256(path),
+                storage_provider=None,
+                cloud_uri=None,
+            ),
+        )

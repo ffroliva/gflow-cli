@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from gflow_cli.data.recorder import OperationRecorder
 
 log = structlog.get_logger(__name__)
+_ObjectList = list[object]
 
 
 async def _commit_slot(
@@ -147,7 +148,7 @@ def _prior_download_state(
     if not prior:
         return 0, [], {}
     return (
-        len(cast("list[object]", prior.get("workflow_ids") or [])),
+        len(cast("_ObjectList", prior.get("workflow_ids") or [])),
         list(cast("list[str]", prior.get("download_failed_slots") or [])),
         dict(cast("dict[str, str]", prior.get("slot_paths") or {})),
     )
@@ -276,7 +277,7 @@ def _resolved_slot_models(
     body: CharacterImageRequest | None,
 ) -> list[str | None]:
     """Preserve recorded models on resumed slots; apply the request model only to new ones."""
-    prior_wfs = cast("list[object]", prior.get("workflow_ids") or []) if prior else []
+    prior_wfs = cast("_ObjectList", prior.get("workflow_ids") or []) if prior else []
     prior_models = list(cast("list[str | None]", prior.get("slot_models") or [])) if prior else []
     requested: list[str | None] = [_canonical_image_model(face.model)]
     if body is not None:
@@ -298,7 +299,7 @@ def _partial_slot_timestamps(
     prior: dict[str, object] | None, *, slot_count: int
 ) -> list[str | None]:
     """Stamp only the newly finished slot; keep resumed slots' persisted timestamps."""
-    prior_count = len(cast("list[object]", prior.get("workflow_ids") or [])) if prior else 0
+    prior_count = len(cast("_ObjectList", prior.get("workflow_ids") or [])) if prior else 0
     prior_ts = list(cast("list[str | None]", prior.get("slot_timestamps") or [])) if prior else []
     now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     out: list[str | None] = []
