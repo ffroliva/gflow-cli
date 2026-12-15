@@ -99,10 +99,8 @@ async def _fetch(meta: profile_store.ProfileMeta, *, refresh: bool = False) -> d
     log.info("credits.refresh_renewing", profile=meta.name, error_type=type(expired).__name__)
     try:
         result = await renew_profile(meta.profile_dir, source="credits_refresh")
-    except (ProfileLockedError, ProfileEngineDowngradeError):
-        raise  # typed and actionable on their own: "in use", "newer browser"
-    except BrowserSandboxUnavailableError:
-        raise  # the sandbox remediation is more useful than the original expired-session error
+    except (ProfileLockedError, ProfileEngineDowngradeError, BrowserSandboxUnavailableError):
+        raise  # typed and actionable on their own: "in use", "newer browser", "no sandbox"
     except Exception as exc:  # noqa: BLE001 — a renewal that never ran changes nothing
         # The browser could not start (the user's own Chrome holds the profile, the
         # channel is missing). The first read's diagnosis is still the accurate one.
