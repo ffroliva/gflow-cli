@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli): servidor MCP e CLI para o Google Flow (Veo 3.1, Omni, Nano Banana)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Türkçe](README.tr.md) | **Português (Brasil)** | [日本語](README.ja.md)
@@ -29,7 +33,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (HTTP direto; o navegador só gera o token do reCAPTCHA)
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `image t2i` | headless | Texto para imagem com `nano2` em uma das cinco proporções clássicas medidas (quantidade de 1 a 4); as nove proporções do menu usam a interface do Flow, ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
@@ -62,7 +66,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (interface do Flow)
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
@@ -86,7 +90,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Sem navegador**
 
-| Comando | Modo do navegador na v0.117.0 | Motivo |
+| Comando | Modo do navegador na v0.118.0 | Motivo |
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
 | `video captions` | nenhum | Processamento local com ffmpeg |
@@ -117,7 +121,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 | | |
 |---|---|
 | **O que é** | Um único pacote Python que é ao mesmo tempo uma CLI (`gflow`) e um servidor MCP (`gflow mcp run`, `gflow serve`) para o Google Flow |
-| **Para agentes de IA** | **37 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
+| **Para agentes de IA** | **38 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
 | **No terminal** | Mais de 70 comandos com códigos de saída tipados, a maioria com saída `--json`; `gflow --help --json` imprime a árvore inteira para agentes |
 | **Modelos de vídeo** | Veo 3.1 Lite, Fast e Quality; Omni Flash e Omni 1.2 Flash (até 15 s, até 7 imagens de referência) |
 | **Modelos de imagem** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -261,7 +265,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Interfaces | CLI e servidor MCP (37 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
+| Interfaces | CLI e servidor MCP (38 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
 | Instalação | `uv tool install gflow-cli` (PyPI) | git clone, build com npm | npm, binários | clone, `pip install -e`, extensão do Chrome descompactada, processo de ponte | npm | git clone, carregar extensão descompactada |
 | MCP Registry oficial | Sim | — | — | — | sem MCP | sem MCP |
 | MCP via HTTP | Sim (`gflow serve`) | — | — | SSE (segundo o `docs/MCP_GUIDE.md` dele) | sem MCP | sem MCP |
@@ -299,7 +303,7 @@ Não. Outros projetos usam esse nome, incluindo pacotes Node.js no npm e no JSR.
 
 ### Preciso de uma chave de API do Gemini ou do Vertex AI?
 
-Não. O gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso.
+Não. Por padrão, o gflow-cli usa o acesso ao Flow e os créditos do Flow da sua conta Google, não a API paga por uso. Opcionalmente, [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) usa a sua própria chave da API do Gemini, cobrada pelo Google.
 
 ### Custa alguma coisa?
 

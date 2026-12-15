@@ -123,23 +123,23 @@ sequenceDiagram
   participant API as aisandbox-pa (Bearer REST)
   participant UI as Flow character editor (UI passive-capture, reCAPTCHA)
   CLI->>SAGA: create(project, name, face_prompt, [body_prompt, voice, personality])
-  SAGA->>BFF: client.create_entity(projectId)         %% free REST
+  SAGA->>BFF: client.create_entity(projectId) (free REST)
   BFF-->>SAGA: entityId (entityType=CHARACTER)
-  SAGA->>REC: record_character_started(entityId)      %% persist-before-spend gate
-  SAGA->>UI: generate_character_image(slot 0=face)    %% credit; navigates /fx/{locale}/…/character/{entityId}
+  SAGA->>REC: record_character_started(entityId) (persist-before-spend gate)
+  SAGA->>UI: generate_character_image(slot 0=face) (credit, navigates /fx/{locale}/…/character/{entityId})
   UI-->>SAGA: media[mediaId], workflows[workflowId, parentEntityId]
-  Note over SAGA: GUARD — reject if workflows[0].parentEntityId != entityId (WireFormatError)
-  SAGA->>API: commit_workflow(wf0, primaryMediaId=m0) %% PATCH flowWorkflows — free REST
+  Note over SAGA: GUARD — reject if<br/>workflows[0].parentEntityId<br/>!= entityId<br/>(WireFormatError)
+  SAGA->>API: commit_workflow(wf0, primaryMediaId=m0) (PATCH flowWorkflows — free REST)
   SAGA->>REC: record_character_partial(face slot)
   opt body_prompt given
-    SAGA->>UI: generate_character_image(slot 1=body; imageInputs REFERENCE=face)  %% credit, SEQUENTIAL
+    SAGA->>UI: generate_character_image(slot 1=body, imageInputs REFERENCE=face) (credit, SEQUENTIAL)
     UI-->>SAGA: media, workflow (parentEntityId guard re-checked)
     SAGA->>API: commit_workflow(wf1, primaryMediaId=m1)
     SAGA->>REC: record_character_partial(body slot)
   end
-  SAGA->>API: patch_entity {displayName, characterInfo{personalityNotes, audioReferences, imageReferences}}  %% free REST
+  SAGA->>API: patch_entity {displayName, characterInfo{personalityNotes, audioReferences, imageReferences}} (free REST)
   API-->>SAGA: persisted entity
-  SAGA->>REC: record_character_completed(SUCCEEDED)
+  SAGA->>REC: record_character_completed<br/>(SUCCEEDED)
   SAGA-->>CLI: CharacterCreateResult {entityId, workflowIds, voice, personality}
 ```
 
@@ -155,7 +155,7 @@ sequenceDiagram
   participant CLI as gflow
   participant GEN as Flow gen (reCAPTCHA)
   participant API as aisandbox-pa
-  CLI->>GEN: video:batchAsyncGenerateVideoReferenceImages\n requests[].referenceEntities:[{entityId}]
+  CLI->>GEN: video:batchAsyncGenerateVideoReferenceImages<br/> requests[].referenceEntities:[{entityId}]
   GEN-->>CLI: { workflows[], media[], remainingCredits }
   loop until done
     CLI->>API: video:batchCheckAsyncVideoGenerationStatus
@@ -302,10 +302,10 @@ is **shipped** (see the table below).
 
 | Command | Maps to |
 |---|---|
-| `gflow character create --project <id> --name <name> --face-prompt … [--body-prompt …] [--voice <Name>] [--personality …] [--model nano2\|nanopro] [--format-prompt] [--profile …] [--locale en-US] [--json]` *(SHIPPED v0.12.0 — shipped option names; characters have NO aspect-ratio control)* | On flow.google.com ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)): the character editor's draft page — the typed prompt and the generate click create the entity (`C4BZMd`) and generate the face (`ogiZ0b`, Flow's default model) → name and personality (`rzMKMb`) → optional body generation into slot 1 (`ogiZ0b`) → voice picker; image quota, no credits, no resume saga; `--format-prompt` and `--locale` are driven ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)), and `--model nanopro` exits 36 before anything is created. MCP: `gflow_character_create` with `face_prompt`, `format_prompt` and `locale`. With `GFLOW_CLI_FLOW_HOST=labs.google`: createEntity → gen face (slot 0) → commit_workflow → optional gen body (slot 1) → commit_workflow → patch_entity, via the persist-before-spend saga (§4). `--body-prompt` is a **body/outfit DESCRIPTION** — gflow wraps it in a self-contained **front/side/back triptych** instruction and seeds it with the generated face (auto-attached as the body-mode reference), so one body generation yields all three angles. Generated images are **downloaded** to storage; the result reports each slot's local path. |
+| `gflow character create --project <id> --name <name> --face-prompt … [--body-prompt …] [--voice <Name>] [--personality …] [--model nano2`\|`nanopro] [--format-prompt] [--profile …] [--locale en-US] [--json]` *(SHIPPED v0.12.0 — shipped option names; characters have NO aspect-ratio control)* | On flow.google.com ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)): the character editor's draft page — the typed prompt and the generate click create the entity (`C4BZMd`) and generate the face (`ogiZ0b`, Flow's default model) → name and personality (`rzMKMb`) → optional body generation into slot 1 (`ogiZ0b`) → voice picker; image quota, no credits, no resume saga; `--format-prompt` and `--locale` are driven ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)), and `--model nanopro` exits 36 before anything is created. MCP: `gflow_character_create` with `face_prompt`, `format_prompt` and `locale`. With `GFLOW_CLI_FLOW_HOST=labs.google`: createEntity → gen face (slot 0) → commit_workflow → optional gen body (slot 1) → commit_workflow → patch_entity, via the persist-before-spend saga (§4). `--body-prompt` is a **body/outfit DESCRIPTION** — gflow wraps it in a self-contained **front/side/back triptych** instruction and seeds it with the generated face (auto-attached as the body-mode reference), so one body generation yields all three angles. Generated images are **downloaded** to storage; the result reports each slot's local path. |
 | `gflow character create --project <id> --name <name> --image FILE [--body-image FILE] [--voice <Name>] [--personality …] [--profile …] [--json]` *(flow.google.com, #639, #987)* | the character editor, no generation: the portrait upload from the draft page creates the entity (`batchexecute` `C4BZMd`, upload `maseQ` bound to slot 0) → name and personality (`rzMKMb`, each confirmed from its echo) → optional body upload into slot 1 → voice picker. A lost reply is settled by a project re-read (`Zzl0ze`), never by a blind retry that could make a second character; a failure after the portrait upload names the entity id when it is known, otherwise says a character may exist, is marked not retryable, and deletes nothing. `--face-prompt` and `--image` are mutually exclusive; generation-only flags are refused with `--image`. MCP: `gflow_character_create`. |
 | `gflow character list --project <id> [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` on `labs.google`, or `batchexecute` `Zzl0ze` on `flow.google.com` (#875, #987) → `entities[CHARACTER]` |
-| `gflow character show --project <id> (--id <entityId> \| --name <displayName>) [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` or `Zzl0ze` (single); name collision → exit 11 with disambiguation hint |
+| `gflow character show --project <id> (--id <entityId>` \| `--name <displayName>) [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` or `Zzl0ze` (single); name collision → exit 11 with disambiguation hint |
 | `gflow character voices [--json]` *(SHIPPED v0.12.0)* | list the 30 preset voices (name / description / sample-url); language-agnostic discovery, mirrors `gflow models --json` |
 | `gflow video … --character <id>` *(repeatable → multi-ref, explicit flag)* | **not yet implemented** (Phase 3) — `referenceEntities` on `video:batchAsyncGenerateVideoReferenceImages` |
 | `gflow character rm` (`--id`/`--name`) | On `flow.google.com`, moves the character to the project's Trash. Restore it from Trash in Flow. On `labs.google`, deletes the character through `flow:batchDeleteAssets`. Neither action spends credits. |

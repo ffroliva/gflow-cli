@@ -73,6 +73,8 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     # Asset references & uploads
     f"{_PREFIX}media-upload-rejected": "errors",
     f"{_PREFIX}upload-consent-required": "errors",
+    f"{_PREFIX}model-quota-reached": "errors",
+    f"{_PREFIX}model-access-denied": "errors",
     f"{_PREFIX}mention-index-unavailable": "errors",
     f"{_PREFIX}reference-not-found": "media-library",
     # Security boundaries

@@ -33,6 +33,7 @@ from gflow_cli._errors.base import (
 from gflow_cli._errors.config import (
     BrowserEngineUnavailableError,
     ConfigurationError,
+    ModelAccessDeniedError,
     ModelModeIncompatibilityError,
     OwnerEvidence,
     ProfileAccessError,
@@ -45,6 +46,7 @@ from gflow_cli._errors.config import (
     ProfileLockedError as ProfileLockedError,
 )
 from gflow_cli._errors.flow import (
+    MODEL_QUOTA_REASON_PREFIX,
     CreditCapExceededError,
     ExtendUnavailableError,
     FlowAccessUnavailableError,
@@ -55,6 +57,7 @@ from gflow_cli._errors.flow import (
     MediaAttributionError,
     MediaUploadRejectedError,
     MentionIndexUnavailableError,
+    ModelQuotaReachedError,
     QueueSchemaError,
     RecaptchaError,
     ReferenceNotFoundError,
@@ -65,6 +68,7 @@ from gflow_cli._errors.flow import (
     UiSelectorDriftError,
     UploadConsentRequiredError,
     UpscaleUnavailableError,
+    model_quota_reason,
 )
 from gflow_cli._errors.flow import (
     InsufficientCreditsError as InsufficientCreditsError,
@@ -121,6 +125,8 @@ __all__ = [
     "CHARGED_VALUES",
     "CONTENT_SAFETY_REASONS",
     "EXIT_CODE_MAP",
+    "MODEL_QUOTA_REASON_PREFIX",
+    "model_quota_reason",
     "NEXT_ACTION_VALUES",
     "RETRYABLE_ERRORS",
     "RETRY_ACTIONS",
@@ -155,7 +161,9 @@ __all__ = [
     "MediaUploadRejectedError",
     "ReferenceNotFoundError",
     "MentionIndexUnavailableError",
+    "ModelAccessDeniedError",
     "ModelModeIncompatibilityError",
+    "ModelQuotaReachedError",
     "MediaDownloadError",
     "NetworkError",
     "OwnerEvidence",
@@ -267,6 +275,10 @@ EXIT_CODE_MAP: dict[type[GFlowError], int] = {
     # confirmation. A MediaUploadRejectedError subclass, so it must stay above the
     # parent's row: exit 46 tells "ask the account owner" from "fix your file" (27).
     UploadConsentRequiredError: 46,
+    # ModelQuotaReachedError (#1999): Flow's per-model daily limit is used up. Direct
+    # GFlowError subclass; exit 47 tells "wait for the reset, nothing was charged" from a
+    # network failure (6) that may have billed.
+    ModelQuotaReachedError: 47,
     MediaUploadRejectedError: 27,
     # ReferenceNotFoundError (#493 recon): a reference name identified an asset the
     # project picker does not offer. Direct GFlowError subclass; exit 32 lets scripts

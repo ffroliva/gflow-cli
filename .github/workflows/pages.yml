@@ -11,6 +11,8 @@ on:
       - "llms.txt"
       - "README.md"
       - "sitemap.xml"
+      - "cookbook/**"
+      - "scripts/site/**"
       - "794d0aa51cfb039f0dcadd396703462a.txt"
       - "docs/assets/social/og-image.png"
       - "website/**"
@@ -48,6 +50,13 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html llms.txt sitemap.xml docs/assets/social/og-image.png _site/
+          python scripts/site/build_cookbook.py _site
+          cp -r website/landing _site/assets
+          # Video is not kept in git: the example clip is a release asset, pinned by checksum.
+          curl -fsSL --retry 3 -o _site/assets/flight.mp4 https://github.com/ffroliva/gflow-cli/releases/download/v0.117.0/gflow-site-paper-plane.mp4
+          echo "c6debbb0006f8801219f9209453103bdb33e6d631bea04b99878a5e1e9fc2422  _site/assets/flight.mp4" | sha256sum -c -
+          curl -fsSL --retry 3 -o _site/assets/zib.mp4 https://github.com/ffroliva/gflow-cli/releases/download/v0.118.0/gflow-site-zib.mp4
+          echo "092fb8fa4d3cd1dfc5b79ab155147f216918b3bde706e26d5e884b7b3862bec3  _site/assets/zib.mp4" | sha256sum -c -
           cp 794d0aa51cfb039f0dcadd396703462a.txt _site/ # IndexNow key, public by design
           tail -n +1 README.md docs/USER_GUIDE.md docs/ERRORS.md > _site/llms-full.txt
           cp -r website/site _site/docs

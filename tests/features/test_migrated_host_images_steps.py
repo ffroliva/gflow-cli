@@ -139,6 +139,7 @@ def _mcp_surfaces(image_world: dict[str, Any]) -> None:
 def _shared_request(image_world: dict[str, Any]) -> None:
     transport = image_world["transport"]
     client = FlowApiClient.__new__(FlowApiClient)
+    client.profile_dir = Path("no-such-profile")
     client.transport = transport
     client.visibility = BrowserVisibility.HEADED  # set by __init__ on a real client
     client._mint_recaptcha_token = AsyncMock(side_effect=AssertionError("page owns token"))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -93,12 +94,18 @@ def test_a_named_incident_is_read(tmp_path: Path) -> None:
 def test_an_unsafe_incident_id_is_refused_before_any_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: str
 ) -> None:
-    def no_read(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("the filesystem was read")
+    def no_read(real: Callable[..., object]) -> Callable[..., object]:
+        # Only under this test's home: coverage and pytest call os.lstat while it runs.
+        def read(path: object, *args: object, **kwargs: object) -> object:
+            if str(path).startswith(str(tmp_path)):
+                raise AssertionError("the filesystem was read")
+            return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "iterdir", no_read)
-    monkeypatch.setattr(Path, "is_dir", no_read)
-    monkeypatch.setattr(os, "lstat", no_read)
+        return read
+
+    monkeypatch.setattr(Path, "iterdir", no_read(Path.iterdir))
+    monkeypatch.setattr(Path, "is_dir", no_read(Path.is_dir))
+    monkeypatch.setattr(os, "lstat", no_read(os.lstat))
 
     with pytest.raises(ValueError, match="incident id"):
         read_manifest(tmp_path, unsafe)

@@ -213,7 +213,7 @@ def test_recovery_after_submit_refused_marks_failed_not_indeterminate(
                 catalog_operation_id=catalog_operation_id,
             )
 
-        observer = worker._checkpoint_observer(
+        observer = worker.checkpoint_observer(
             "task-refused",
             claimant="worker-1",
             project_id=project_holder,

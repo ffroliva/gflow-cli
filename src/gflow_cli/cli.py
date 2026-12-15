@@ -301,6 +301,21 @@ def _maybe_rename_first_profile(
     return profiles
 
 
+def _login_profile_name(profile: str | None) -> str:
+    """The profile `auth login` writes to; exits on the name Gemini history is kept under."""
+    from gflow_cli.errors import ConfigurationError, exit_code_for
+    from gflow_cli.services.image_ports import is_reserved_profile_dir
+
+    name = profile or _resolve_or_prompt(default_for_first_run="default")
+    if is_reserved_profile_dir(get_settings().profile_subdir(name)):
+        error = ConfigurationError(
+            detail=f"'{name}' is reserved for Gemini API history. Choose another profile name."
+        )
+        console.print(f"[red]{escape(str(error))}[/red]")
+        sys.exit(exit_code_for(error))
+    return name
+
+
 @spends_credits(False)
 @auth.command("login")
 @click.option(
@@ -325,7 +340,7 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
 
-    name = profile or _resolve_or_prompt(default_for_first_run="default")
+    name = _login_profile_name(profile)
     # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
 

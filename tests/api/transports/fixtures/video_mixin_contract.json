@@ -48,7 +48,7 @@
     "_resolve_include_action": "staticmethod (page: 'Page', tiers: 'tuple[str, ...]', tier_names: 'tuple[str, ...]', *, surface: 'str', detail: 'str', out_dir: 'Path | None', screenshot_name: 'str') -> 'Locator' sha=f4ba616df038c0a2",
     "_resolve_project_name": "staticmethod (page: 'Page', project_id: 'str') -> 'str | None' sha=1f0ec5c744d74853",
     "_run_stage": "staticmethod (coro: 'Any', *, stage: 'str', page: 'Page', out_dir: 'Path | None', timeout_s: 'float') -> 'Any' sha=f227fbf3a7011511",
-    "_save_clip": "function (self, media_id: 'str', body: 'bytes', out_dir: 'Path | None') -> 'AnyPath' sha=22f254e6456e2234",
+    "_save_clip": "function (self, media_id: 'str', body: 'bytes', out_dir: 'Path | None', source_media_id: 'str | None' = None) -> 'AnyPath' sha=c0df0e2863288738",
     "_scan_for_terminal_status": "staticmethod (captured_status: '_JsonObjList', media_name: 'str') -> 'tuple[VideoStatus | None, str | None]' sha=c6052cef334c674b",
     "_scroll_picker_grid": "staticmethod (page: 'Page', delta_px: 'int' = 500) -> 'dict[str, object] | None' sha=0dc9bf108c327215",
     "_scroll_picker_grid_until_rendered": "staticmethod (page: 'Page', tile: 'Locator') -> 'bool' sha=4a96c71d607e97b0",
@@ -70,7 +70,7 @@
     "_wait_project_menu_open": "staticmethod (page: 'Page') -> 'bool' sha=4aa56bb9b24cca8d",
     "_wait_project_menu_populated": "staticmethod (page: 'Page') -> 'int' sha=e61f368c632998d5",
     "_wait_video_editor_ready": "staticmethod (page: 'Page') -> 'None' sha=8caf9a1c5340411e",
-    "edit_video": "function (self, *, request: 'EditVideoRequest', project_id: 'str', out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, on_checkpoint: 'GenerationCheckpointObserver | None' = None) -> 'VideoResult' sha=9bfe2cde3dc85f19",
+    "edit_video": "function (self, *, request: 'EditVideoRequest', project_id: 'str', out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, on_checkpoint: 'GenerationCheckpointObserver | None' = None) -> 'VideoResult' sha=1e2e72e4b7edddb0",
     "generate_video": "function (self, *, request: 'GenerateVideoRequest', project_id: 'str | None' = None, out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'VideoResult' sha=360bf7bac59bbe03"
   },
   "module_names": {

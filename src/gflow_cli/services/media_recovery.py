@@ -11,8 +11,11 @@ Spends no credits — the generation it retrieves has already been billed.
 from __future__ import annotations
 
 import hashlib
+import mimetypes
+import shutil
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,16 +23,23 @@ import structlog
 
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord, OperationStatus
-from gflow_cli.data.repository import DataRepository
+from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import AuthMissingError, ConfigurationError, DataStoreError, free_read
+from gflow_cli.services.image_ports import GEMINI_PROFILE
 
 log = structlog.get_logger(__name__)
 
 _ROUTE = "data.download"
 _ROUTE_DATA_MEDIA = "data.media"
 
-__all__ = ["MediaCheck", "_ROUTE_DATA_MEDIA", "check_media", "download_media", "resolve_asset"]
+__all__ = [
+    "MediaCheck",
+    "_ROUTE_DATA_MEDIA",
+    "check_media",
+    "download_media",
+    "resolve_asset",
+]
 
 
 @dataclass(frozen=True)
@@ -151,7 +161,9 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     """Check a catalogued clip against Flow's route record, without downloading it."""
     from gflow_cli.api.client import FlowApiClient  # noqa: PLC0415 - import cycle
     from gflow_cli.api.transports.migrated_recover import read_clip_record  # noqa: PLC0415
+    from gflow_cli.services.provider_media import refuse_provider_media
 
+    refuse_provider_media([media_id], route=_ROUTE_DATA_MEDIA)
     asset = resolve_asset(media_id, profile=profile, route=_ROUTE_DATA_MEDIA)
     project_id = _require_video_project(
         asset, route=_ROUTE_DATA_MEDIA, command="gflow data media --check"
@@ -227,7 +239,8 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
     """
     settings = get_settings()
     with DataStore.open(settings.resolved_db_path()) as store:
-        DataRepository(store).upsert_local_file(
+        repo = DataRepository(store)
+        repo.upsert_local_file(
             LocalFileRecord(
                 id=str(uuid.uuid4()),
                 profile_name=asset.profile_name,
@@ -238,6 +251,97 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
             )
         )
+        # Flow returned the whole clip, so it is finished whatever the catalog still says.
+        repo.update_asset_status(
+            asset.profile_name, asset.flow_media_id, "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        )
+        operation = repo.get_operation_for_output_asset(
+            asset.profile_name, asset.flow_media_id, None
+        )
+        # A video operation links one output, so this clip is all it was waiting for.
+        if operation is not None and operation.status is OperationStatus.STARTED:
+            repo.update_operation_status(
+                operation.id, OperationStatus.SUCCEEDED, datetime.now(UTC).isoformat(), None, None
+            )
+
+
+def _record_copy(asset: AssetLookup, path: Path) -> None:
+    """Catalog the copied image. A fault warns: the copy is already on disk."""
+    try:
+        with DataStore.open(get_settings().resolved_db_path()) as store:
+            DataRepository(store).upsert_local_file(
+                LocalFileRecord(
+                    id=str(uuid.uuid4()),
+                    profile_name=asset.profile_name,
+                    asset_id=asset.id,
+                    path=path,
+                    media_type=mimetypes.guess_type(path.name)[0],
+                    bytes=path.stat().st_size,
+                    sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                )
+            )
+    except Exception as exc:  # noqa: BLE001 - the catalog is secondary to the delivered copy
+        log.warning("media.copy_not_recorded", error_class=type(exc).__name__, local_path=str(path))
+
+
+def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> DownloadedMedia:
+    """A Gemini image exists only where it was saved; nothing is fetched or generated."""
+    files = asset.local_files if asset.kind is AssetKind.IMAGE else ()
+    path = next((p for f in files if (p := verified_local_path(f)) is not None), None)
+    if path is None:
+        uris = [f.cloud_uri for f in files if f.cloud_uri]
+        where = f" It is stored at {', '.join(uris)}." if uris else ""
+        raise ConfigurationError(
+            detail=f"Gemini API media {media_id!r} has no verified local image to download.{where}",
+            remediation_hint=(
+                "Copy the image from that storage location."
+                if uris
+                else "Gemini API images exist only where they were saved; gflow cannot fetch "
+                "them again."
+            ),
+            route=_ROUTE,
+        )
+    source_path = path
+    try:
+        if out_dir is not None:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            target = out_dir / f"{media_id}{path.suffix}"
+            # copy2 into a directory writes a child of it. A Windows junction is not a
+            # symbolic link to is_symlink, so the destination is also compared resolved.
+            written = target / path.name if target.is_dir() else target
+            if (
+                target.is_symlink()
+                or written.is_symlink()
+                or written.resolve() != out_dir.resolve() / written.relative_to(out_dir)
+            ):
+                raise ConfigurationError(
+                    detail=f"{target.name} is or holds a link; the image was not copied.",
+                    route=_ROUTE,
+                    charged="no",
+                    next_action="fix_input",
+                )
+            if path.resolve() != target.resolve():
+                path = Path(shutil.copy2(path, target))
+            else:
+                path = target
+        size = path.stat().st_size
+    except OSError as exc:
+        raise ConfigurationError(
+            detail=f"The local Gemini image could not be read or copied ({type(exc).__name__}).",
+            route=_ROUTE,
+            charged="no",
+            next_action="retry",
+        ) from None
+    if path.resolve() != source_path.resolve():
+        _record_copy(asset, path)
+    return DownloadedMedia(
+        media_id=media_id,
+        workflow_id="",
+        profile_name=asset.profile_name,
+        project_id="",
+        path=path,
+        bytes=size,
+    )
 
 
 async def download_media(
@@ -252,10 +356,13 @@ async def download_media(
     is ambiguous across profiles), and the transport's own typed errors when Flow does
     not serve the asset.
     """
+    asset = resolve_asset(media_id, profile=profile, route=_ROUTE)
+    if asset.profile_name == GEMINI_PROFILE:
+        return _gemini_copy(asset, media_id, out_dir)
+
     from gflow_cli.api.client import FlowApiClient  # noqa: PLC0415 - import cycle
     from gflow_cli.api.transports.migrated_recover import recover_clip  # noqa: PLC0415
 
-    asset = resolve_asset(media_id, profile=profile, route=_ROUTE)
     project_id = _require_video_project(asset, route=_ROUTE, command="gflow data download")
 
     settings = get_settings()

@@ -8,7 +8,10 @@ from typing import Annotated, Any
 import structlog
 from pydantic import Field
 
-from gflow_cli.api.transports.migrated_video_edit import refuse_references_on_existing_clip
+from gflow_cli.api.transports.migrated_video_edit import (
+    refuse_count_on_existing_clip,
+    refuse_references_on_existing_clip,
+)
 from gflow_cli.api.video import EDIT_DEFAULT_MODEL, Aspect, EditVideoRequest, VideoModel
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import OutFileParam
@@ -20,17 +23,19 @@ from gflow_cli.mcp.video_extend_tools import (
     _resolve_ordered_references,  # pyright: ignore[reportPrivateUsage]
     _validate_extend_source,  # pyright: ignore[reportPrivateUsage]
 )
+from gflow_cli.services.provider_media import refuse_provider_media
 
 log = structlog.get_logger()
 
 
-def _validate_edit_options(
+def _validate_edit_options(  # noqa: PLR0913
     *,
     source_frag: dict[str, str],
     prompt: str,
     model: str,
     aspect: str | None,
     resolution: str | None,
+    count: int,
     reference_images: list[str] | None,
     max_credits: int | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -47,11 +52,12 @@ def _validate_edit_options(
             model=VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL,
             aspect=Aspect.from_cli(aspect) if aspect is not None else None,
             resolution=norm_res,
+            count=count,
             max_credits=max_credits,
         )
     except ValueError as exc:
         return None, common._bad_param("Invalid Video Edit Request", str(exc))  # pyright: ignore[reportPrivateUsage]
-    return {"model": model, "aspect": aspect, "resolution": norm_res}, None
+    return {"model": model, "aspect": aspect, "resolution": norm_res, "count": count}, None
 
 
 def _build_edit_payload(
@@ -67,7 +73,12 @@ def _build_edit_payload(
     max_credits: int | None,
     profile: str,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    payload: dict[str, Any] = {"prompt": prompt, "model": opts["model"], **source_frag}
+    payload: dict[str, Any] = {
+        "prompt": prompt,
+        "model": opts["model"],
+        "count": opts["count"],
+        **source_frag,
+    }
     for key, val in (
         ("aspect", opts["aspect"]),
         ("resolution", opts["resolution"]),
@@ -88,6 +99,25 @@ def _build_edit_payload(
     return payload, None
 
 
+def _confine_numbered_outputs(resolved: str | None, count: int) -> dict[str, Any] | None:
+    if resolved is None:
+        return None
+    from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
+    from gflow_cli.paths import numbered_path, validate_output_target  # noqa: PLC0415
+
+    base = Path(resolved)
+    if count > 1:
+        for idx in range(1, count + 1):
+            derived = common._confined_output_file(str(numbered_path(base, idx)))  # pyright: ignore[reportPrivateUsage]
+            if isinstance(derived, dict):
+                return derived
+    try:
+        validate_output_target(base, count)
+    except ConfigurationError as exc:
+        return common._bad_param("Invalid Output", str(exc))  # pyright: ignore[reportPrivateUsage]
+    return None
+
+
 def _preflight_edit_inputs(  # noqa: PLR0913
     *,
     source: str,
@@ -95,6 +125,7 @@ def _preflight_edit_inputs(  # noqa: PLR0913
     model: str,
     aspect: str | None,
     resolution: str | None,
+    count: int,
     reference_images: list[str] | None,
     max_credits: int | None,
     project: str | None,
@@ -114,12 +145,15 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         model=model,
         aspect=aspect,
         resolution=resolution,
+        count=count,
         reference_images=reference_images,
         max_credits=max_credits,
     )
     if opt_err is not None:
         return None, opt_err
     assert opts is not None
+    if (derived_err := _confine_numbered_outputs(resolved, opts["count"])) is not None:
+        return None, derived_err
     return (source_frag, opts, resolved), None
 
 
@@ -127,26 +161,31 @@ def _preflight_edit_inputs(  # noqa: PLR0913
     name="gflow_edit_video",
     description=(
         "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) "
-        "with a text prompt on flow.google.com, plus 0-5 reference_images for a local file only "
-        "(single-clip output; "
-        "Omni models only, default omni-1.2). "
+        "with a text prompt on flow.google.com, plus 0-5 reference_images and optional count "
+        "(1-4 variants in one submit) for a local file only (Omni models only, default omni-1.2). "
+        "On an existing clip Flow may offer no model choice; a model it does not show is "
+        "refused (exit 11, nothing submitted). "
         "max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit "
-        "quotes. Local files support optional aspect ('16:9'/'9:16') and resolution "
-        "('360p'/'720p'); existing Flow media UUIDs require project (or a catalogued UUID), "
-        "preserve source aspect at 720p, and refuse reference_images (exit 11, not ported "
-        "yet: download the clip with gflow data download and pass the file). "
+        "quotes. Local files support optional aspect ('16:9'/'9:16'), resolution "
+        "('360p'/'720p'), and count (1-4); existing Flow media UUIDs require project (or a "
+        "catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11) "
+        "or count > 1 (exit 36): download the clip with gflow data download and pass the file. "
         "out_file, if given, must resolve inside the configured output directory. "
-        "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
+        "Returns local file path(s) in files. Above count 1 it adds ordered results[], "
+        "requested, returned and failed_count; pending_count, partial, missing_media_ids and "
+        "fallback_files (a clip left at its download path) appear when they apply; warnings "
+        "may carry model_retiring or project_title_unconfirmed."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_edit_video(
-    source: str,
+async def gflow_edit_video(  # noqa: PLR0913
+    source: str,  # NOSONAR(S107) - one parameter per tool argument
     prompt: str,
     reference_images: list[str] | None = None,
     model: str = "omni-1.2",
     aspect: str | None = None,
     resolution: str | None = None,
+    count: Annotated[int, Field(ge=1, le=4)] = 1,
     max_credits: Annotated[int | None, Field(ge=0)] = None,
     tools: common._ToolsParam = None,  # pyright: ignore[reportPrivateUsage]
     profile: str = common._DEFAULT_PROFILE,  # pyright: ignore[reportPrivateUsage]
@@ -169,6 +208,7 @@ async def gflow_edit_video(
         model=model,
         aspect=aspect,
         resolution=resolution,
+        count=count,
         reference_images=reference_images,
         max_credits=max_credits,
         project=project,
@@ -178,8 +218,11 @@ async def gflow_edit_video(
         return pre_err
     assert checked is not None
     source_frag, opts, output = checked
-    # The CLI's and the worker's refusal, before the queue (exit 11, charged no).
+    if (source_media_id := source_frag.get("source_media_id")) is not None:
+        refuse_provider_media([source_media_id], route="mcp.video.edit")
+    # The CLI's and the worker's refusals, before the queue (charged no).
     refuse_references_on_existing_clip(source_frag.get("source_media_id"), reference_images or [])
+    refuse_count_on_existing_clip(source_frag.get("source_media_id"), count)
     adapted = common._adapt_tools(tools, category="video")  # pyright: ignore[reportPrivateUsage]
     if isinstance(adapted, dict):
         return adapted
@@ -219,6 +262,7 @@ async def gflow_edit_video(
         "model": model,
         "aspect": aspect,
         "resolution": opts["resolution"],
+        "count": count,
         "max_credits": max_credits,
         "tools": tools or [],
         "tool_specs": list(adapted),

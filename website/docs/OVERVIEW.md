@@ -131,6 +131,7 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `37` | `37` | `InsufficientCreditsError` (account credits too low for selected model) | `wait` / cheaper model |
 | `45` | `45` | `CreditCapExceededError` (quote unreadable or above `--max-credits`) | Ask user before raising cap, or pick cheaper model |
 | `46` | `46` | `UploadConsentRequiredError` (Flow's one-time upload-rights confirmation) | `consent`: ask the account owner |
+| `47` | `47` | `ModelQuotaReachedError` (Flow's model quota pool is used up) | `wait`, or `reconcile` when work was already accepted: wait for the relevant reset; Nano Banana 2.1 and 2 Lite share a pool, while Nano Banana 3 has separate 1K and 2K pools |
 | `80` | `80` | Partial `image t2i`/`i2i` save (`--count > 1`), or a `movie run` that delivered some scenes but not all | Download `missing_media_ids`; re-run the movie to fetch billed scenes |
 
 **Follow the `docs` pointer:** whenever an error includes `"docs": "gflow docs <topic>"` or `"docs": "gflow://docs/<topic>"`, fetch that single topic first rather than guessing flags or retrying blindly.

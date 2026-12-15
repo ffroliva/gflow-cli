@@ -6,18 +6,21 @@ Kept apart from :mod:`gflow_cli.winsec` because it is only reachable on Windows;
 
 from __future__ import annotations
 
+import os
 import sys
 
 
-def create(path: str, sid: str) -> None:
+def create(path: str, sid: str) -> os.stat_result | None:
     """Create an empty *path* whose protected DACL grants only *sid* full control.
 
+    Return the created file's metadata from its original handle, if available.
     Raises :class:`FileExistsError` when the name exists, a symlink included (never
-    followed), and :class:`OSError` on any other failure.
+    followed), and :class:`OSError` on any other creation failure.
     """
     if sys.platform != "win32":  # also narrows the Windows-only ctypes API for type checkers
         raise OSError("owner-only create is Windows only")
     import ctypes
+    import msvcrt
     from ctypes import wintypes
 
     class _SecurityAttributes(ctypes.Structure):
@@ -58,7 +61,7 @@ def create(path: str, sid: str) -> None:
         attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
         handle = kernel32.CreateFileW(
             path,
-            0x40000000,  # GENERIC_WRITE
+            0x40000000 | 0x80,  # GENERIC_WRITE | FILE_READ_ATTRIBUTES
             0,  # no sharing while the handle is open
             ctypes.byref(attributes),
             1,  # CREATE_NEW: fail on any existing name
@@ -67,6 +70,16 @@ def create(path: str, sid: str) -> None:
         )
         if handle is None or handle == wintypes.HANDLE(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
-        kernel32.CloseHandle(handle)
+        fd = -1
+        try:
+            fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+            return os.fstat(fd)
+        except OSError:
+            return None
+        finally:
+            if fd != -1:
+                os.close(fd)  # The descriptor owns the native handle.
+            else:
+                kernel32.CloseHandle(handle)
     finally:
         kernel32.LocalFree(descriptor)

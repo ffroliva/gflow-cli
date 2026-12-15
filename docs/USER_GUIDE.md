@@ -222,7 +222,7 @@ What happens:
 
 **Model aliases:**
 - `nano2` → `NARWHAL` (Nano Banana 2; default, fastest — on `flow.google.com` it selects Nano Banana 2.1, which replaced it there, #958)
-- `nano-pro` → `GEM_PIX_2` (Nano Banana Pro; higher quality)
+- `nano-pro` → `GEM_PIX_2` (Nano Banana Pro; higher quality; Flow lists 2026-12-22 as its retirement date)
 - `image4` → `IMAGEN_3_5` (Imagen 4; photoreal lean)
 
 **Aspect ratios:** `9:16` (default), `16:9`, `1:1`, `4:3`, `3:4`, plus Flow's 9 aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`; UI-routed on `flow.google.com`).

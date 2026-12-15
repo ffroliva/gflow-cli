@@ -131,6 +131,43 @@ except ImportError:  # pragma: no cover — Playwright is an install dependency
 log = structlog.get_logger(__name__)
 
 
+async def _launch_own_context(pw: Any, profile_dir: Path) -> Any:
+    """Launch the headed Chrome context ``setup`` drives; the caller holds the lease."""
+    from gflow_cli.browser_manager import (
+        browser_proxy_kwargs,
+        channel_for_profile,
+        disable_features_args,
+        disable_translate_offer,
+        ensure_profile_engine_compatible,
+        hide_offscreen_window_on_macos,
+        window_position_args,
+    )
+    from gflow_cli.config import get_settings
+
+    channel = channel_for_profile(profile_dir)
+    # #477: refuse a bundled-Chromium open of a profile last written by
+    # a newer Chromium — downgrade cleanup can shred the session store.
+    ensure_profile_engine_compatible(profile_dir, channel)
+    disable_translate_offer(profile_dir)  # #1695, with the lease held
+    ctx = await pw.chromium.launch_persistent_context(
+        str(profile_dir),
+        headless=False,
+        viewport=cast("ViewportSize", _VIEWPORT),
+        locale=get_settings().locale,
+        channel=channel,
+        args=[
+            "--disable-blink-features=AutomationControlled",
+            "--password-store=basic",
+            "--disable-dev-shm-usage",
+            *window_position_args(get_settings().browser_window_position),
+            *disable_features_args(),
+        ],
+        **browser_proxy_kwargs(get_settings().browser_proxy),
+    )
+    hide_offscreen_window_on_macos(profile_dir, get_settings().browser_window_position)
+    return ctx
+
+
 class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
     """D.2.4 — Playwright UI mimicry strategy.
 
@@ -214,41 +251,12 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
         pw: Any = await pw_cm.__aenter__()
         ctx = None
         try:
-            from gflow_cli.browser_manager import (
-                browser_proxy_kwargs,
-                channel_for_profile,
-                disable_features_args,
-                disable_translate_offer,
-                ensure_profile_engine_compatible,
-                window_position_args,
-            )
-            from gflow_cli.config import get_settings
-
             # Own the profile BEFORE Chrome launches (D3). Contention raises
             # ProfileLockedError here; the except below tears the driver back
             # down. aacquire so a #478 opt-in wait polls with asyncio.sleep
             # instead of blocking the event loop.
             self._lease = await ProfileLease(profile_dir).aacquire()
-            channel = channel_for_profile(profile_dir)
-            # #477: refuse a bundled-Chromium open of a profile last written by
-            # a newer Chromium — downgrade cleanup can shred the session store.
-            ensure_profile_engine_compatible(profile_dir, channel)
-            disable_translate_offer(profile_dir)  # #1695, with the lease held
-            ctx = await pw.chromium.launch_persistent_context(
-                str(profile_dir),
-                headless=False,
-                viewport=cast("ViewportSize", _VIEWPORT),
-                locale=get_settings().locale,
-                channel=channel,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--password-store=basic",
-                    "--disable-dev-shm-usage",
-                    *window_position_args(get_settings().browser_window_position),
-                    *disable_features_args(),
-                ],
-                **browser_proxy_kwargs(get_settings().browser_proxy),
-            )
+            ctx = await _launch_own_context(pw, profile_dir)
             # Hide the automation flag so reCAPTCHA Enterprise doesn't score
             # the session as a bot — navigator.webdriver=true causes low-score
             # tokens and HTTP 403 on batchGenerateImages.

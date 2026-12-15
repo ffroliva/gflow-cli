@@ -30,14 +30,18 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
+from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import is_cloud_path
 
 if TYPE_CHECKING:
@@ -237,6 +241,19 @@ async def _rollback_if_unbilled(
     recorder.record_character_abandoned(row_id=row_id, exc=exc)
 
 
+def _warn_retiring_models(profile_dir: Path, *requests: CharacterImageRequest | None) -> None:
+    """#2048: one warning per distinct model; an unknown alias is the picker's to refuse."""
+    models: dict[ImageModel, None] = {}
+    for request in requests:
+        if request is not None:
+            with contextlib.suppress(ValueError):
+                models[ImageModel.from_cli(request.model)] = None
+    if models:
+        resolution = resolve_local_catalog(profile_dir)
+        for model in models:
+            warn_if_retiring(model, today=date.today(), resolution=resolution)
+
+
 async def character_create(
     client: FlowApiClient,
     recorder: OperationRecorder,
@@ -291,6 +308,7 @@ async def character_create(
     CharacterCreateResult
     """
     name = check_name(name, field="name")
+    _warn_retiring_models(profile_dir, face, body)
     repo = recorder.repository
 
     # ------------------------------------------------------------------

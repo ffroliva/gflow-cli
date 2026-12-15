@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from gflow_cli.config import reset_settings
+from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp import video_edit_tools as edit_tools
 
@@ -45,7 +46,7 @@ def _assert_refused(result: dict[str, Any]) -> None:
 async def test_generation_tools_refuse_a_bad_tool_before_queueing(
     tool_name: str, item: dict[str, Any]
 ) -> None:
-    tool = getattr(common, tool_name)
+    tool = getattr(image_tools if tool_name == "gflow_generate_image" else common, tool_name)
     with (
         patch.object(common, "_resolve_and_validate_profile", return_value="default"),
         patch.object(common, "_run_generation_task") as submit,
@@ -109,7 +110,7 @@ async def test_a_broken_user_tool_file_is_not_reported_as_bad_input(item: dict[s
             patch.object(common, "_resolve_and_validate_profile", return_value="default"),
             patch.object(common, "_run_generation_task") as submit,
         ):
-            result = await common.gflow_generate_image(prompt="a cat", tools=[item])
+            result = await image_tools.gflow_generate_image(prompt="a cat", tools=[item])
     finally:
         reset_registry()
 

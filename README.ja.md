@@ -1,8 +1,12 @@
 <!-- mcp-name: io.github.ffroliva/gflow-cli -->
 
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli)：Google Flow の MCP サーバーとコマンドラインツール（Veo 3.1、Omni、Nano Banana）
 
-[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/main/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
+[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
 
 > **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
 
@@ -29,7 +33,7 @@
 
 **ヘッドレス**（直接 HTTP。ブラウザーは reCAPTCHA トークンの発行のみ）
 
-| コマンド | v0.117.0 でのブラウザーモード | 理由 |
+| コマンド | v0.118.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano-pro` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
@@ -62,7 +66,7 @@
 
 **ヘッド付き**（Flow の UI）
 
-| コマンド | v0.117.0 でのブラウザーモード | 理由 |
+| コマンド | v0.118.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `auth login` | headed | 対話型のサインインです。一度だけディスプレイが必要です |
 | `auth accept-upload-terms` | headed | アカウント所有者が、プロファイルごとに一度、ターミナルから Flow の動画アップロード規約への同意を記録します。ヘッドレスでこの値が保持されるかは未計測です |
@@ -86,7 +90,7 @@
 
 **ブラウザーなし**
 
-| コマンド | v0.117.0 でのブラウザーモード | 理由 |
+| コマンド | v0.118.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
@@ -117,7 +121,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | | |
 |---|---|
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
-| **エージェント向けの機能** | **37 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
+| **エージェント向けの機能** | **38 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
 | **動画モデル** | Veo 3.1 Lite、Fast、Quality。Omni Flash と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
 | **画像モデル** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
@@ -236,12 +240,12 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 | 動画 | Veo 3.1 Fast | `veo-fast` | 8 秒、参照画像 3 枚。Flow が示す提供終了日は 2026-12-07 です |
 | 動画 | Veo 3.1 Lite | `veo-lite` | 8 秒、参照画像 3 枚 |
 | 画像 | Nano Banana 2.1 | `nano2` | 参照画像 10 枚 |
-| 画像 | Nano Banana Pro | `nano-pro` | 参照画像 10 枚 |
+| 画像 | Nano Banana Pro | `nano-pro` | 参照画像 10 枚。Flow が示す提供終了日は 2026-12-22 です |
 | 画像 | Nano Banana 2 Lite | `nano2-lite` | 参照画像 3 枚 |
 | 画像 | Nano Banana 3 | `nano3` | 参照画像 14 枚 |
 | 画像 | Imagen 4（Flow 自体のメニューにはありません） | `imagen4` | 参照画像 3 枚 |
 
-Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
+Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。Nano Banana Pro の代わりには `nano2` または `nano3` を使ってください。
 
 動画は 16:9 と 9:16、画像は 16:9、4:3、1:1、3:4、9:16 に加えて、Flow のアスペクト比ドロップダウンの 9 つの比率（`flow.google.com` の 8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5）に対応しています。アカウントで表示されるモデルと長さは Flow のプランによって異なります。このインストールで操作できる機能は `gflow capabilities` で確認できます。
 
@@ -261,7 +265,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 提供形態 | CLI と MCP サーバー（37 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
+| 提供形態 | CLI と MCP サーバー（38 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
 | インストール | `uv tool install gflow-cli`（PyPI） | git clone、npm ビルド | npm、バイナリ | クローン、`pip install -e`、パッケージ化されていない Chrome 拡張機能、ブリッジプロセス | npm | git clone、パッケージ化されていない拡張機能を読み込み |
 | 公式 MCP Registry | あり | — | — | — | MCP なし | MCP なし |
 | HTTP 経由の MCP | あり（`gflow serve`） | — | — | SSE（同プロジェクトの `docs/MCP_GUIDE.md` による） | MCP なし | MCP なし |
@@ -299,7 +303,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 ### Gemini や Vertex AI の API キーは必要ですか？
 
-いいえ。gflow-cli は、従量課金の API ではなく、お使いの Google アカウントの Flow 利用権と Flow クレジットを使います。
+いいえ。gflow-cli はデフォルトでは、従量課金の API ではなく、お使いの Google アカウントの Flow 利用権と Flow クレジットを使います。任意で [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) を指定すると、ご自身の Gemini API キーを使い、料金は Google から請求されます。
 
 ### 費用はかかりますか？
 

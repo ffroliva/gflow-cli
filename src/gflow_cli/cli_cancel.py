@@ -25,8 +25,14 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ServerCancelUnavailableError, TaskNotFoundError
-from gflow_cli.worker.queue import AbortOutcome, QueueRepository, abort_task
+from gflow_cli.errors import TaskNotFoundError
+from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
+from gflow_cli.worker.queue import (
+    AbortOutcome,
+    QueueRepository,
+    abandon_error,
+    abort_task,
+)
 
 _console = Console()
 
@@ -48,7 +54,8 @@ def cancel(task_id: str, as_json: bool, output_format: str = "table") -> None:
 
     async def _run() -> None:
         # The queue write blocks on SQLite's lock (BEGIN IMMEDIATE), so it runs off the loop.
-        _report(task_id, await asyncio.to_thread(_abort, task_id), is_json, output_format)
+        outcome, gemini = await asyncio.to_thread(_abort, task_id)
+        _report(task_id, outcome, is_json, output_format, gemini=gemini)
 
     run_with_handlers(
         _run,
@@ -58,16 +65,27 @@ def cancel(task_id: str, as_json: bool, output_format: str = "table") -> None:
     )
 
 
-def _abort(task_id: str) -> AbortOutcome | None:
+def _abort(task_id: str) -> tuple[AbortOutcome | None, bool]:
+    """The outcome, and whether the job belongs to the Gemini API provider."""
     with DataStore.open(get_settings().resolved_db_path()) as store:
-        return abort_task(QueueRepository(store), task_id)
+        repo = QueueRepository(store)
+        outcome = abort_task(repo, task_id)
+        task = repo.get_task(task_id)
+        return outcome, task is not None and task.profile_name == GEMINI_PROFILE
 
 
-def _report(task_id: str, outcome: AbortOutcome | None, as_json: bool, output_format: str) -> None:
+def _report(
+    task_id: str,
+    outcome: AbortOutcome | None,
+    as_json: bool,
+    output_format: str,
+    *,
+    gemini: bool,
+) -> None:
     if outcome is None:
         raise TaskNotFoundError(detail=f"No queued job with id {task_id!r}.")
     if outcome.state == "abandoned":
-        _abandoned(task_id, outcome.previous, as_json, output_format)
+        _abandoned(task_id, outcome.previous, as_json, output_format, gemini=gemini)
     else:
         _settled(task_id, outcome.state, outcome.previous, as_json, output_format)
 
@@ -76,12 +94,11 @@ def _abandoned(
     task_id: str,
     previous: str,
     as_json: bool,
-    output_format: str = OutputFormat.TABLE.value,
+    output_format: str,
+    *,
+    gemini: bool,
 ) -> None:
-    exc = ServerCancelUnavailableError(
-        detail=f"A gflow worker had already submitted job {task_id} to Flow.",
-        operation_id=task_id,
-    )
+    exc = abandon_error(f"job {task_id}", task_id, gemini=gemini)
     if as_json:
         json_output.emit(
             {
@@ -97,10 +114,11 @@ def _abandoned(
     else:
         c = Console(stderr=True) if output_format == OutputFormat.ID.value else _console
         c.print(f"[yellow]Marked {escape(task_id)} abandoned.[/yellow]")
+        stop = "the request cannot be recalled" if gemini else "Flow cannot be told to stop it"
+        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
         c.print(
-            "A gflow worker had already submitted it, and Flow cannot be told to stop it: "
-            "it may keep running and may still be charged. A worker still running it keeps "
-            "polling so it can record the result; check the Flow project.",
+            f"A gflow worker had already submitted it, and {stop}: it may keep running and "
+            f"may still be charged. A worker still running it records the result. {check}",
             markup=False,
         )
     sys.exit(json_output.exit_code_for(exc))

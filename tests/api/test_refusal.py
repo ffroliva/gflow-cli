@@ -90,7 +90,7 @@ _UNUSUAL = "PUBLIC_ERROR_UNUSUAL_ACTIVITY"
 
 def test_a_refused_generation_submit_reads_not_charged_and_wait() -> None:
     """The hint already said nothing was charged; the fields now agree with it."""
-    from gflow_cli.api.transports._mc_common import _submit_refusal
+    from gflow_cli.api.transports._mc_refusal import _submit_refusal
 
     err = _submit_refusal(_refusal_reply("ogiZ0b"), ("ogiZ0b",))
 
@@ -122,7 +122,7 @@ def test_the_mcp_error_carries_the_same_outcome() -> None:
 def test_a_ui_refusal_with_a_generation_record_reads_maybe_and_reconcile() -> None:
     """The UI path applies the direct path's rule: a refusal frame beside a generation
     record may follow a billed submit, so it never says nothing was charged."""
-    from gflow_cli.api.transports._mc_common import _submit_refusal
+    from gflow_cli.api.transports._mc_refusal import _submit_refusal
     from tests.api.test_submit_policy import _envelope_with_error_and_record
 
     err = _submit_refusal(_envelope_with_error_and_record("ogiZ0b", _UNUSUAL), ("ogiZ0b",))
@@ -143,7 +143,7 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
     frame, which would escape the response listener and end the run as a timeout."""
     import json
 
-    from gflow_cli.api.transports._mc_common import _submit_refusal
+    from gflow_cli.api.transports._mc_refusal import _submit_refusal
     from gflow_cli.errors import CONTENT_SAFETY_REASONS, ContentPolicyError
 
     safety = sorted(CONTENT_SAFETY_REASONS)[0]
