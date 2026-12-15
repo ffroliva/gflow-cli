@@ -28,7 +28,17 @@ def _with_costs(node: Any) -> Any:
     return [_with_costs(child) for child in node]
 
 
+#: Dates Flow set after the 2026-12-04 recording (#2048: Nano Banana Pro, read 2026-12-13).
+_LATER_DATES = {"nano_banana_pro": [2026, 12, 22]}
+
+
 def recorded_families() -> list[Any]:
-    """The fixture's family entries, each tracked usage entry carrying gflow's cost slot."""
+    """The fixture's family entries, each tracked usage entry carrying gflow's cost slot, and
+    each family dated since the recording carrying its date slot."""
     families: list[Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))["families"]
-    return _with_costs(families)
+    # Only where the entry has no date slot, so a re-recorded date is still compared.
+    dated = [
+        [*f, None, None, _LATER_DATES[f[3]]] if f[3] in _LATER_DATES and len(f) == 4 else f
+        for f in families
+    ]
+    return _with_costs(dated)

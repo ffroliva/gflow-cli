@@ -832,3 +832,44 @@ def test_blank_db_path_env_is_unset_for_direct_env_readers(
 
     assert read() == tmp_path / "gflow.db"
     reset_settings()
+
+
+def test_gemini_media_key_loads_and_is_masked(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+    from gflow_cli.config import get_settings
+
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "AIza-media-0123456789")
+    key = get_settings().gemini_media_api_key
+    assert key is not None and key.get_secret_value() == "AIza-media-0123456789"
+
+    result = CliRunner().invoke(main, ["config", "list"])
+
+    assert result.exit_code == 0, result.output
+    assert "GFLOW_CLI_GEMINI_MEDIA_API_KEY" in result.output
+    assert "AIza-media-0123456789" not in result.output
+
+
+def test_gemini_store_defaults_true(clean_env: None) -> None:
+    from gflow_cli.config import get_settings
+
+    assert get_settings().gemini_store is True
+
+
+def test_new_key_does_not_trigger_removed_key_warning(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import (
+        get_settings,
+        reset_removed_gemini_key_notice,
+        warn_if_removed_gemini_key_set,
+    )
+
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "AIza-media-0123456789")
+    assert get_settings().gemini_media_api_key is not None
+    reset_removed_gemini_key_notice()
+
+    assert warn_if_removed_gemini_key_set() is False

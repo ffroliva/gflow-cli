@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import parse_qs, unquote_plus, urlsplit
@@ -23,8 +24,6 @@ from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_li
 from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.refusal import unusual_activity_refusal
-from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -52,21 +51,16 @@ from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
 )
 from gflow_cli.api.transports.batchexecute import (
-    GenerationRecord,
-    generation_records_matching,
     parse_frames,
     rpc_errors,
 )
 from gflow_cli.api.video import Aspect, Mode, VideoModel
 from gflow_cli.errors import (
-    CONTENT_SAFETY_REASONS,
     ConfigurationError,
-    ContentPolicyError,
     InsufficientCreditsError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    WafRejectionError,
     WireFormatError,
 )
 
@@ -335,7 +329,7 @@ async def _model_picker_absent(page: Page, pane: Any) -> bool:
 
     A picker that is present but hidden (#749's agent-mode shape) is *not* absent: that one
     stays a refusal. This tells the "Flow rendered no picker" shape, which a caller that has
-    already bound and read back the model may be able to go on past, from every other drift.
+    already chosen the model may be able to go on past, from every other drift.
     """
     return not await _model_picker_button(page, pane).count()
 
@@ -932,54 +926,6 @@ async def _recover_images(
     return images
 
 
-def _unusual_activity_submit(
-    text: str, rpcid: str, code: int | None, route: str
-) -> WafRejectionError | ContentPolicyError:
-    """The direct path's rule: one refusal frame and no generation record is not billed
-    (spike 2026-09-27, #1548); anything else may have been."""
-    try:
-        outcome = classify_reply(rpcid, 200, text)
-    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
-        return exc
-    billed = not isinstance(outcome, RefusedNotBilled)
-    return unusual_activity_refusal(
-        f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
-        route=route,
-        charged="maybe" if billed else "no",
-        next_action="reconcile" if billed else "wait",
-    )
-
-
-def _submit_refusal(
-    text: str, rpcids: tuple[str, ...]
-) -> WafRejectionError | ContentPolicyError | None:
-    """The typed refusal a submit reply states on the wire, or ``None``.
-
-    flow.google.com refuses a submit with HTTP 200 and an error envelope whose payload
-    is null, so ``parse_frames`` sees nothing and the run used to end as a video
-    timeout or an image "no frame" wire fault, while the grid showed "We noticed some
-    unusual activity". Measured 2026-09-27 (spike
-    2026-09-27-migrated-refusal-is-on-the-wire). Only REASONS decide: a bare status
-    is not a refusal, since the #723 entity submit Flow queued and ran replies ``[5]``.
-    """
-    for err in rpc_errors(text):
-        if err.rpcid not in rpcids:
-            continue
-        route = f"batchexecute:{err.rpcid}"
-        if err.reasons:
-            log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
-        if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            return _unusual_activity_submit(text, err.rpcid, err.code, route)
-        # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
-        # this host; the class default (exit 5, not retryable) is the REST path's answer.
-        safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)
-        if safety is not None:
-            return ContentPolicyError(
-                detail=f"Flow refused the submit: {safety} (gRPC {err.code})", route=route
-            )
-    return None
-
-
 async def _raise_if_out_of_credits(page: Any) -> None:
     """Raise :class:`InsufficientCreditsError` when Flow has swapped the submit control
     for its insufficient-credits warning.
@@ -1048,86 +994,6 @@ def body_rpcid(body: str) -> str | None:
     """
     m = re.search(r'f\.req=\[\[\["([A-Za-z0-9]+)"', body or "")
     return m.group(1) if m else None
-
-
-@dataclass
-class _ClipByPrompt:
-    """Finds a t2v clip after a lost submit reply, or refuses (#1141).
-
-    Polls only collect candidates, because a per-reply decision cannot see a second
-    same-prompt run. The listing, the one global view, decides."""
-
-    project_id: str
-    prompt: str
-    model_key: str
-    clicked_at: float
-    candidates: dict[str, GenerationRecord] = field(default_factory=lambda: {})
-
-    def _in_window(self, created: int | None) -> bool:
-        if created is None:
-            return False
-        return (
-            self.clicked_at - PROMPT_MATCH_MARGIN_S
-            <= created
-            <= time.time() + PROMPT_MATCH_MARGIN_S
-        )
-
-    def _is_older(self, created: int | None) -> bool:
-        return created is not None and created < self.clicked_at - PROMPT_MATCH_MARGIN_S
-
-    def _matches(self, rid: str, payload: Any) -> list[tuple[GenerationRecord, int | None]]:
-        return generation_records_matching(
-            rid,
-            payload,
-            project_id=self.project_id,
-            prompt=self.prompt,
-            model_key=self.model_key,
-        )
-
-    def _refusal(self, reason: str) -> TransportTimeoutError:
-        log.warning("migrated.video_recovery_refused", reason=reason)
-        return _outcome_unknown(
-            f"migrated host: the submit reply body was lost and {reason}, so this run cannot "
-            f"tell its clip from another one; it may still finish in "
-            f"{MIGRATED_PROJECT_URL.format(project_id=self.project_id)}"
-        )
-
-    def note_poll(self, rid: str, payload: Any) -> TransportTimeoutError | None:
-        """Collect running matches. A finished one is another run's, not a candidate."""
-        for rec, created in self._matches(rid, payload):
-            if rec.workflow_id in self.candidates:
-                # A clip can finish during the listing read, and no poll names it again.
-                self.candidates[rec.workflow_id] = rec
-                continue
-            if not rec.is_running:
-                continue
-            if not self._in_window(created):
-                return self._refusal(f"running clip {rec.media_id} is older than this run")
-            self.candidates[rec.workflow_id] = rec
-        return None
-
-    def decide(self, listing: Any | None) -> GenerationRecord:
-        """The one clip, or the refusal. A listing that did not answer proves nothing."""
-        if listing is None:
-            raise self._refusal("the project listing did not answer")
-        listed: set[str] = set()
-        for rec, created in self._matches(LISTING_RPC, listing):
-            if self._in_window(created):
-                listed.add(rec.workflow_id)
-                seen = self.candidates.get(rec.workflow_id)
-                if seen is None or seen.is_running:
-                    self.candidates[rec.workflow_id] = rec
-            elif rec.is_running or not self._is_older(created):
-                # Newer than the clock allows means the clock is behind, so the window
-                # cannot be trusted to have excluded an older finished clip.
-                raise self._refusal(f"clip {rec.media_id} falls outside this run's window")
-        if len(self.candidates) != 1:
-            ids = ", ".join(sorted(r.media_id for r in self.candidates.values()))
-            raise self._refusal(f"{len(self.candidates)} clips match its prompt ({ids})")
-        ((workflow_id, rec),) = self.candidates.items()
-        if workflow_id not in listed:
-            raise self._refusal(f"the project listing does not name clip {rec.media_id}")
-        return rec
 
 
 def _unreadable_rpc_error(rpcid: str, *, location: str) -> RpcResponseUnavailableError:
@@ -1634,8 +1500,19 @@ async def _select_resolution(page: Page, pane: Any, resolution: str) -> None:
 # and both replies state the outcome, so success is read from the wire, not the URL.
 
 MIGRATED_ROOT_URL = "https://flow.google.com/"
-#: The projects page's floating `add` button — the page's only creation control.
-NEW_PROJECT_BUTTON = "flow-projects-page button:has(mat-icon:text-is('add'))"
+#: The `add` button that creates a project. The redesigned home renders it in
+#: `flow-projects-grid`; the older projects page (`flow-projects-page`) is kept too.
+NEW_PROJECT_BUTTON = (
+    "flow-projects-grid button:has(mat-icon:text-is('add')), "
+    "flow-projects-page button:has(mat-icon:text-is('add'))"
+)
+#: The redesigned home's projects tab (a `button[role=tab]` with the `grid_view` ligature,
+#: `aria-selected` while active). Flow renders the projects grid, and so the New project
+#: button, only while this tab is selected, and remembers the choice between visits.
+PROJECTS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('grid_view'))"
+#: Either control proves the signed-in workspace has rendered: the button once the grid is
+#: showing, the tab pill before it is.
+PROJECTS_HOME_READY = f"{NEW_PROJECT_BUTTON}, {PROJECTS_TAB}"
 #: The project header's editable title.
 PROJECT_TITLE_INPUT = "flow-editable-text input"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
@@ -1684,6 +1561,23 @@ async def _wait_anchor(
             ),
         ) from e
     return locator
+
+
+async def select_projects_tab(page: Page, *, timeout_s: float) -> None:
+    """Show the projects grid on flow.google.com's redesigned home.
+
+    The home opens on the tab Flow last showed. While the other tab is selected the grid is
+    not rendered, so the New project button is absent (the canary's exit 23 of 2026-12-15).
+    Call once ``PROJECTS_HOME_READY`` is visible. A page already showing the button is left
+    alone, as is a tab that is already selected. A click that times out (an overlay over the
+    pill) is not raised here: the caller's own wait for the button reports it as typed drift.
+    """
+    if await page.locator(NEW_PROJECT_BUTTON).count():
+        return
+    tab = page.locator(PROJECTS_TAB).first
+    if await tab.get_attribute("aria-selected") != "true":
+        with contextlib.suppress(*engine_timeout_errors()):
+            await tab.click(timeout=int(timeout_s * 1000))
 
 
 def _navigated_project_id(url: str, before: str) -> str | None:

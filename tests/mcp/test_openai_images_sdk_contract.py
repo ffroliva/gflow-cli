@@ -135,3 +135,24 @@ def test_sdk_edit_sends_the_image_as_a_reference(
     assert base64.b64decode(result.data[0].b64_json or "") == Path(png_files[0]).read_bytes()
     assert fake.calls[0]["prompt"] == "make it blue"
     assert len(fake.calls[0]["reference_images"]) == 1
+
+
+def test_sdk_accepts_top_level_warnings_on_generate_and_edit(
+    sdk: openai.OpenAI, set_image_tool: SetTool, png_files: list[str]
+) -> None:
+    warning = {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
+    set_image_tool({"status": "completed", "files": png_files[:1], "warnings": [warning]})
+    expected_bytes = Path(png_files[0]).read_bytes()
+
+    generated = sdk.images.generate(prompt="a paper boat", model="nano-pro")
+    assert isinstance(generated, openai.types.ImagesResponse)
+    assert generated.data is not None
+    assert base64.b64decode(generated.data[0].b64_json or "") == expected_bytes
+    assert generated.model_extra == {"warnings": [warning]}
+
+    with Path(png_files[1]).open("rb") as source:
+        edited = sdk.images.edit(image=source, prompt="make it blue", model="nano-pro")
+    assert isinstance(edited, openai.types.ImagesResponse)
+    assert edited.data is not None
+    assert base64.b64decode(edited.data[0].b64_json or "") == expected_bytes
+    assert edited.model_extra == {"warnings": [warning]}

@@ -33,7 +33,7 @@ import structlog
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 
 from .test_image_uuid_ref_e2e import (
     _SELECTED_EXISTING_EVENT,
@@ -136,7 +136,7 @@ def _mcp_i2i(
         monkeypatch.setenv(key, world["env"][key])
     reset_settings()
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="the same compass, now under candlelight",
             model="nano2",
             reference_images=[world["media_id"]],

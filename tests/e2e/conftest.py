@@ -11,6 +11,7 @@ so you can run only what you can afford:
     pytest -m "e2e_auth"                         # zero credits
     pytest -m "e2e_tts"                          # network TTS, zero Flow credits
     pytest -m "e2e_audio"                        # ElevenLabs credits; GFLOW_CLI_E2E_RUN_AUDIO=1
+    pytest -m "e2e_gemini"                       # billed Gemini key; GFLOW_CLI_E2E_RUN_GEMINI=1
     pytest -m "e2e_auth" tests/e2e/test_upload_consent_e2e.py  # $0; GFLOW_CLI_E2E_RUN_CONSENT=1
     pytest -m "e2e and not e2e_batch and not e2e_video"  # cheap
     pytest -m "e2e"                              # full regression
@@ -24,6 +25,7 @@ so you can run only what you can afford:
 | e2e_data   | same as above *  | +0 s              |
 | e2e_tts    | 0 Flow credits; provider network use may apply | 1–5 min |
 | e2e_audio  | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min |
+| e2e_gemini | 0 Flow credits; ~10 US cents on the Gemini key | 1–3 min |
 
 ``e2e_data`` is combined with ``e2e_image`` or ``e2e_video`` when its
 data-layer assertions depend on a real generation having run. It also marks
@@ -38,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +55,7 @@ from typing import ParamSpec, cast
 import pytest
 
 from gflow_cli import paths
+from gflow_cli.api.image import Model
 from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings, reset_settings
@@ -319,7 +323,7 @@ def skip_on_migrated_host(
     return wrapper
 
 
-def until_retired(model: VideoModel) -> pytest.MarkDecorator:
+def until_retired(model: VideoModel | Model) -> pytest.MarkDecorator:
     """Run a test that depends on ``model`` only while Flow still offers it (#1375).
 
     From the day Flow listed it as leaving, it skips with a reason naming that date, so a
@@ -425,9 +429,23 @@ _ABOUT_SKIP_REASON = (
 )
 
 
+#: A skip reason that says a fixture of the run is missing. Account capabilities, opt-ins
+#: and missing local catalog data are not fixtures, and stay skips.
+_MISSING_FIXTURE = re.compile(
+    r"GFLOW_CLI_E2E_(?:PROFILE|PROJECT|EXTEND_MEDIA|EXTEND_SOURCE_FILE|CHARACTER|CHARACTER_ID|CHARACTER_PROJECT"
+    r"|CAST|STORAGE_URI|MEDIA_ID|SYNC_PROJECT|RPC_IMAGE|SCENE_PROJECT_ID|SCENE_WORKFLOW_ID)\b"
+    r"|(?i:profile(?: dir(?:ectory)?)? not found)"
+)
+#: A skip that asks for another tier's opt-in is not a missing fixture, whatever it names.
+_OPT_IN = re.compile(r"GFLOW_CLI_E2E_RUN_[A-Z_]+=1")
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  # type: ignore[no-untyped-def]
     """Report an /about-landing failure as a SKIP, so the canary stops crying wolf.
+
+    In a paid run (``GFLOW_CLI_E2E_RUN_VIDEO=1``) a skip for a missing fixture is reported
+    as a failure instead: a skip exits 0, so the run would read as a pass.
 
     Nine of the thirteen standing failures in #559 were this one condition: the
     canary's account is in the `/about` state, so every browser-driving e2e fails
@@ -456,6 +474,15 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  
     unexplained failure is worth less than one that stays red for two.
     """
     report = yield
+    if (
+        os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO") == "1"
+        and report.skipped
+        and isinstance(report.longrepr, tuple)
+        and _MISSING_FIXTURE.search(report.longrepr[2])
+        and not _OPT_IN.search(report.longrepr[2])
+    ):
+        report.outcome = "failed"
+        report.longrepr = f"paid run, missing fixture. {report.longrepr[2]}"
     if report.when == "call" and report.failed and ABOUT_LANDING_MARKER in str(report.longrepr):
         report.outcome = "skipped"
         report.longrepr = (str(item.path), 0, f"Skipped: {_ABOUT_SKIP_REASON}")

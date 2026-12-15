@@ -488,12 +488,13 @@ async def _verify_migrated_workspace(ctx: BrowserContext, source: str) -> FlowSe
     """Read Flow's signed-in workspace after the My Account request cannot complete.
 
     Cookie presence and HTTP 200 alone never authenticate. The real migrated app
-    must render its visible project-creation control on its own exact origin.
+    must render its visible project-creation control, or the home page's projects tab
+    that precedes it, on its own exact origin.
     No control is clicked and no login/challenge is followed.
     """
     from urllib.parse import urlsplit
 
-    from gflow_cli.api.transports.migrated_composer import NEW_PROJECT_BUTTON
+    from gflow_cli.api.transports.migrated_composer import PROJECTS_HOME_READY
 
     page = await ctx.new_page()
     try:
@@ -502,11 +503,11 @@ async def _verify_migrated_workspace(ctx: BrowserContext, source: str) -> FlowSe
         )
         if resp is None or resp.status != 200:
             return None
-        await page.locator(NEW_PROJECT_BUTTON).first.wait_for(state="visible", timeout=30_000)
+        await page.locator(PROJECTS_HOME_READY).first.wait_for(state="visible", timeout=30_000)
         landed = urlsplit(page.url)
         if (landed.scheme, landed.netloc, landed.path) != ("https", _FLOW_HOST, "/"):
             return None
-        if not await page.locator(NEW_PROJECT_BUTTON).first.is_visible():
+        if not await page.locator(PROJECTS_HOME_READY).first.is_visible():
             return None
         account = page.locator('a[href*="SignOutOptions"]').first
         label = await account.get_attribute("aria-label") if await account.count() else ""

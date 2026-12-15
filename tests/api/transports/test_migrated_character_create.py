@@ -19,6 +19,7 @@ from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 from gflow_cli.errors import (
     ConfigurationError,
+    GFlowError,
     MediaUploadRejectedError,
     ReferenceNotFoundError,
     TransportTimeoutError,
@@ -1370,3 +1371,34 @@ class TestGestureFailsAfterTheRequest:
             await _create(_Page(), tmp_path)
         assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
         assert "may have created a character" in (exc.value.remediation_hint or "")
+
+    async def test_a_body_upload_failure_after_create_from_files_stays_uncharged(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        async def nothing(*_: Any, **__: Any) -> None:
+            return None
+
+        async def body_rejected(*_: Any) -> tuple[str, str | None]:
+            raise MediaUploadRejectedError(detail="body rejected")
+
+        replies = {"C4BZMd": _create_reply(), "maseQ": _upload_reply(EID)}
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(replies))
+        monkeypatch.setattr(mc, "_open_editor", nothing)
+        monkeypatch.setattr(mc, "patch_character", nothing)
+        monkeypatch.setattr(mc, "_upload_body", body_rejected)
+
+        with pytest.raises(MediaUploadRejectedError) as exc:
+            await _create(_Page(), tmp_path, body=tmp_path / "b.png")
+        assert exc.value.charged == "no"
+        assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
+        assert EID in (exc.value.remediation_hint or "")
+
+
+def test_a_free_step_after_create_still_asks_to_reconcile_a_signed_out_error() -> None:
+    """The --image path generates nothing: its post-create marking is unchanged (#2042)."""
+    err = mc._unsafe_to_retry(  # pyright: ignore[reportPrivateUsage]
+        GFlowError(detail="signed out", charged="no", next_action="reauth"),
+        "Check the project.",
+        possibly_billed=False,
+    )
+    assert (err.charged, err.next_action, err.retryable) == ("no", "reconcile", False)

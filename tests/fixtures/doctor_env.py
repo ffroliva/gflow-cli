@@ -33,6 +33,7 @@ CHECK_IDS = (
     "env.browsers_missing",
     "env.browser_binary",
     "env.browser_proxy",
+    "env.gemini_api",
     "env.unknown_keys",
     "auth.files_present",
     "auth.wire_read",
@@ -45,6 +46,8 @@ def healthy_doctor_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Make the env-shaped checks pass: browsers installed, auth present."""
     for var in ("GFLOW_CLI_PREFER_CLASSIC", "GFLOW_CLI_FORCE_AGENT_UI", "GEMINI_API_KEY"):
         monkeypatch.delenv(var, raising=False)
+    # env.gemini_api: never the developer's own key.
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "")
     # env.unknown_keys (#1726) reads ./.env: never the developer's own.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(

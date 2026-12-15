@@ -239,6 +239,77 @@ def window_position_args(position: str) -> list[str]:
     return [f"--window-position={position}"] if position else []
 
 
+# macOS keeps every window on a display: Chrome clamps ``--window-position=-30000,-30000``
+# to the top-left corner, and every launch, new window and ``bring_to_front`` makes Chrome
+# the active app. Hiding the app (as Cmd-H does) is what removes it from the screen there.
+# This script does that for one process: it returns at once when the position lies on a
+# display (the user asked to see the window), otherwise it hides the process whenever it
+# is shown, and exits when the process does. The page keeps rendering while hidden
+# (Playwright launches Chrome with --disable-backgrounding-occluded-windows).
+_MACOS_KEEP_HIDDEN_JS = """ObjC.import('AppKit');
+function run(argv) {
+  var pid = parseInt(argv[0], 10), x = parseInt(argv[1], 10), y = parseInt(argv[2], 10);
+  var screens = $.NSScreen.screens, primaryHeight = screens.objectAtIndex(0).frame.size.height;
+  for (var i = 0; i < screens.count; i++) {
+    var f = screens.objectAtIndex(i).frame, top = primaryHeight - f.origin.y - f.size.height;
+    if (x >= f.origin.x && x < f.origin.x + f.size.width && y >= top && y < top + f.size.height) {
+      return;
+    }
+  }
+  for (;;) {
+    var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+    if (app.isNil() || app.terminated) return;
+    if (!app.hidden) app.hide;
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+  }
+}"""
+
+
+def _chrome_pid_for_profile(profile_dir: Path) -> int | None:
+    """The pid of the Chrome browser process running ``profile_dir``, or None."""
+    flag = f"--user-data-dir={os.path.abspath(profile_dir)}"  # what Playwright passes Chrome
+    listing = subprocess.run(  # noqa: S603 — fixed argv, no shell
+        ["/bin/ps", "-axww", "-o", "pid=,command="],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    ).stdout
+    for line in listing.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        # The browser process is the one without --type= (renderers, GPU, utility have it).
+        if "--type=" not in command and (f"{flag} " in command or command.endswith(flag)):
+            return int(pid)
+    return None
+
+
+def hide_offscreen_window_on_macos(profile_dir: Path, position: str) -> None:
+    """Keep the headed generation window hidden on macOS when it is placed off-screen.
+
+    Elsewhere ``--window-position`` does the job (measured on Windows, #923). Call it
+    after a headed launch of ``profile_dir``. It never aborts a launch: anything that
+    fails leaves the window as Chrome placed it, with a warning.
+    """
+    if sys.platform != "darwin" or not position:
+        return
+    try:
+        pid = _chrome_pid_for_profile(profile_dir)
+        if pid is None:
+            log.warning("browser.macos_hide_skipped", reason="browser_process_not_found")
+            return
+        x, y = position.split(",")
+        subprocess.Popen(  # noqa: S603 — fixed argv, no shell
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", _MACOS_KEEP_HIDDEN_JS, str(pid), x, y],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        log.info("browser.macos_hide_started", pid=pid, position=position)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log.warning("browser.macos_hide_skipped", reason=type(exc).__name__, error=str(exc))
+
+
 def disable_translate_offer(profile_dir: Path) -> None:
     """Turn off Chrome's offer to translate pages in this profile (#1695).
 

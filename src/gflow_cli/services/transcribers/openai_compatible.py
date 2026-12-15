@@ -12,6 +12,7 @@ import httpx
 from gflow_cli.config import DEFAULT_LLM_BASE_URL, Settings, get_settings
 from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.errors import ConfigurationError, NetworkError, RateLimitError
+from gflow_cli.llm_headers import llm_client_headers
 from gflow_cli.services.speech_ports import Transcript, TranscriptionRequest, TranscriptSegment
 
 _TIMESTAMP = re.compile(r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})")
@@ -23,7 +24,7 @@ class OpenAICompatibleTranscriber:
     api_key: str | None
 
     def transcribe(self, request: TranscriptionRequest) -> Transcript:
-        headers: dict[str, str] = {}
+        headers = llm_client_headers(self.base_url)
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         data: dict[str, str] = {"model": request.model, "response_format": "verbose_json"}

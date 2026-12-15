@@ -21,10 +21,10 @@ async def _deny() -> bool:
 async def test_rate_limited_envelope_identical_across_generate_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from gflow_cli.mcp import tools
+    from gflow_cli.mcp import image_tools, tools
 
     monkeypatch.setattr(tools._rate_limiter, "acquire", _deny)
-    image = await tools.gflow_generate_image(prompt="x")
+    image = await image_tools.gflow_generate_image(prompt="x")
     video = await tools.gflow_generate_video(prompt="x", mode="t2v")
 
     assert image == video, "#498: refusal envelopes must be identical"

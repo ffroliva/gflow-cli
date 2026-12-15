@@ -26,6 +26,7 @@ from mcp.types import (
 
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
+from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task
 
 log = structlog.get_logger()
@@ -87,14 +88,16 @@ def _status_message(task: QueueTask) -> str | None:
         from gflow_cli.services.movie_run import movie_progress_message  # noqa: PLC0415
 
         return movie_progress_message(task.payload)
+    gemini = task.profile_name == GEMINI_PROFILE
     if task.status == "indeterminate":
-        return (
-            "Stopped or failed after submit; a credit may have been spent. Check the Flow project."
-        )
+        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
+        return f"Stopped or failed after submit; a credit may have been spent. {check}"
     if task.status == "abandoned":
+        service = "the request cannot be recalled" if gemini else "Flow cannot cancel it"
+        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
         return (
-            "Cancelled after a gflow worker had submitted it: Flow cannot cancel it, so it "
-            "may still run and be charged (a credit may have been spent). Check the Flow project."
+            f"Cancelled after a gflow worker had submitted it: {service}, so it "
+            f"may still run and be charged (a credit may have been spent). {check}"
         )
     if task.status == "cancelled":
         return "Cancelled before it was submitted to Flow; nothing was charged."

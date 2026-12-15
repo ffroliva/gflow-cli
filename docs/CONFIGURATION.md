@@ -188,6 +188,15 @@ The MCP tool `gflow_movie_run` requires a cap: it uses this value when the call 
 **Values:** `flow` (default — reverse-engineered, works with any Google account that has Flow access) | `official` (planned v0.5+ — Phase 5 official Veo SDK swap, will require a Gemini API key).
 **Default:** `flow`
 **CLI override:** none yet — set the env var to switch backends once `official` is wired.
+Not connected to `gflow image --provider`.
+
+### `GFLOW_CLI_GEMINI_MEDIA_API_KEY`
+
+Gemini API key for `--provider gemini`, billed by Google; no fallback. Unset by default.
+
+### `GFLOW_CLI_GEMINI_STORE`
+
+`true` (default): Google stores each request. See [USAGE](USAGE.md#images-through-the-gemini-api).
 
 ### Prompt-tools LLM: `GFLOW_CLI_LLM_*`
 
@@ -196,10 +205,8 @@ The prompt tools (`--tool creative-director` / `reverse-engineer` / `storyboard`
 speaking the **OpenAI Chat Completions API** — OpenAI, OpenRouter, a corporate gateway, a
 self-hosted proxy, a local Ollama/LM Studio, or Google's own compatibility endpoint.
 
-> **Removed in v0.46.0:** `GFLOW_CLI_GEMINI_API_KEY` and `GFLOW_CLI_GEMINI_MODEL` are no
-> longer read and are **not** forwarded. Set `GFLOW_CLI_LLM_API_KEY` instead — an existing
-> Google `AIza…` key keeps working unchanged, because the default endpoint is Google's
-> OpenAI-compatible surface. gflow prints a one-time warning if it sees the old variable.
+> **Removed in v0.46.0:** `GFLOW_CLI_GEMINI_API_KEY` and `GFLOW_CLI_GEMINI_MODEL` are ignored, not
+> forwarded, with a one-time warning. Use `GFLOW_CLI_LLM_API_KEY`; a Google `AIza…` key works unchanged.
 
 #### `GFLOW_CLI_LLM_BASE_URL`
 
@@ -212,31 +219,28 @@ URL (`https://user:pass@host`) are rejected; pass the credential via
 `GFLOW_CLI_LLM_API_KEY`. Redirects are never followed, because `urllib` would re-send your
 `Authorization` header to whatever host a redirect names.
 
-`gflow video transcribe` and `gflow video captions` also use this base URL, but require its
-`/audio/transcriptions` route to return timed segments. The built-in Google Gemini endpoint
-does not provide that route, so gflow refuses before extracting or sending audio while it is
-the configured default. Set this value to OpenAI, Groq, or a local Whisper-compatible server;
-the audio is sent only to that configured endpoint.
+`gflow video transcribe` and `captions` use this URL too and need its `/audio/transcriptions`
+route with timed segments. The default Google endpoint lacks it, so gflow refuses before any
+audio leaves, and audio goes only to the configured endpoint. Set OpenAI, Groq, or a local Whisper-compatible server.
+Requests send `User-Agent: gflow-cli/<version>`; Google ones add `x-goog-api-client`, and
+OpenRouter ones add `HTTP-Referer: https://github.com/ffroliva/gflow-cli` and `X-Title: gflow-cli`.
 
 #### `GFLOW_CLI_LLM_API_KEY`
 
 **What:** The credential gflow presents to that endpoint, as `Authorization: Bearer`.
 **Default:** unset — and **optional**. When unset the header is omitted entirely, which is
 what a keyless local gateway expects.
-**Note:** this key is for the prompt-tools gateway; narration uses the separate
-`GFLOW_CLI_GEMINI_TTS_API_KEY` when Gemini is selected.
 
 #### `GFLOW_CLI_GEMINI_TTS_API_KEY`
 
-**What:** Dedicated Google Gemini credential for `gflow voice tts --provider gemini`.
-**Default:** unset. Gemini narration fails before sending a request when this key is absent.
-**Security:** this key is separate from `GFLOW_CLI_LLM_API_KEY`; neither setting is used as a
-fallback for the other. Narration text is sent to Google's Gemini TTS endpoint.
+**What:** Google Gemini key for `gflow voice tts --provider gemini`, which sends the narration
+text to Google.
+**Default:** unset; Gemini narration then fails before sending a request.
+**Security:** narration uses this key, not `GFLOW_CLI_LLM_API_KEY`; they are never a fallback for each other.
 
-The default Edge provider is keyless and requires the optional `gflow-cli[tts]` extra. It uses
-Microsoft's unofficial consumer Read Aloud endpoint, which has no SLA and may change. The
-`edge-tts` optional dependency carries LGPL/GPL license terms; use Gemini if those terms or the
-endpoint's availability are unsuitable.
+The default Edge provider is keyless, needs the `gflow-cli[tts]` extra and uses Microsoft's
+unofficial Read Aloud endpoint (no SLA, may change). `edge-tts` is LGPL/GPL-licensed; use
+Gemini if either is unsuitable.
 
 #### `GFLOW_CLI_LLM_MODEL`
 
@@ -244,10 +248,9 @@ endpoint's availability are unsuitable.
 doubles as the provider selector (e.g. `openai/gpt-4o-mini`, `google/gemini-2.5-flash`).
 **Default:** unset.
 **Precedence:** a tool's TOML `config.model` pin > `GFLOW_CLI_LLM_MODEL` > the default
-endpoint's own default > omitted, letting the gateway choose. The builtin tools pin
-nothing on purpose: a hardcoded vendor model name is rejected by any gateway that does not
-serve it. Note Google's compat endpoint has **no** server-side default and answers
-`400 "model is not specified"`, so the default endpoint ships a matching default model.
+endpoint's own default > omitted (the gateway chooses). Builtin tools pin no model, since
+gateways reject names they do not serve. Google's compat endpoint answers `400 "model is not specified"`
+without one, so the default endpoint supplies one.
 
 #### `GFLOW_CLI_LLM_TIMEOUT` and `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`
 
@@ -508,6 +511,9 @@ window, so this setting does not apply to it.
 | `0,0`, `1920,0`, … | the window opens there: watch a run, or park it on a second monitor |
 | empty (`GFLOW_CLI_BROWSER_WINDOW_POSITION=`) | Chrome's own placement, the behaviour before this setting existed |
 
+**On macOS the window is hidden instead**, since macOS moves an off-screen window back onto
+the display: see [BROWSER_MODES](BROWSER_MODES.md#platforms).
+
 **Login is not affected.** `gflow auth login` always opens at `0,0`, whatever this is set
 to and whatever position the profile saved from an earlier off-screen run.
 
@@ -531,7 +537,7 @@ generation window is a race. (Flow's one-time *rights to use this image* confirm
 has its own remedy: see [KNOWN_ISSUES](../KNOWN_ISSUES.md).)
 
 **What it does not do:** it does not stop Chrome **taking keyboard focus** when it
-launches: the `--no-focus-on-init` switch we tried made no measurable difference. If you are typing when a run starts, the
+launches (on macOS gflow hides it right after): the `--no-focus-on-init` switch we tried made no measurable difference. If you are typing when a run starts, the
 first keystrokes can land in the (invisible) browser. Login (`gflow auth login`) is
 unaffected and always opens where you can see it.
 

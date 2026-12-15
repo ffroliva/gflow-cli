@@ -61,6 +61,7 @@ from gflow_cli.errors import (
 from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services import config_store
 from gflow_cli.services import model_catalog as model_catalog_svc
+from gflow_cli.services.image_ports import GEMINI_PROFILE
 
 if TYPE_CHECKING:
     import sqlite3
@@ -89,6 +90,7 @@ CHECK_IDS: tuple[str, ...] = (
     "env.browsers_missing",
     "env.browser_binary",
     "env.browser_proxy",
+    "env.gemini_api",
     _UNKNOWN_KEYS,
     "auth.files_present",
     _WIRE_READ,
@@ -187,9 +189,12 @@ def _profile_suffix(counts: Counter[str]) -> str:
 
 def _check_display_name_missing(conn: sqlite3.Connection, settings: Settings) -> list[Finding]:
     rows = conn.execute(
-        "SELECT id, profile_name FROM assets WHERE metadata_json IS NULL"
+        "SELECT id, profile_name FROM assets WHERE (metadata_json IS NULL"
         " OR json_extract(metadata_json, '$.display_name') IS NULL"
-        " OR json_extract(metadata_json, '$.display_name') = ''",
+        " OR json_extract(metadata_json, '$.display_name') = '')"
+        # The Gemini API gives no name, and `data sync --names` cannot fetch one.
+        " AND profile_name != ?",
+        (GEMINI_PROFILE,),
     ).fetchall()
     if not rows:
         return []
@@ -475,7 +480,7 @@ def _check_deprecated_vars(settings: Settings) -> list[Finding]:
     return findings
 
 
-def _check_browsers_missing() -> list[Finding]:
+def _check_browsers_missing(settings: Settings) -> list[Finding]:
     # A configured binary is what every launch uses, so Playwright's bundled build is not
     # needed and telling the user to download it would be advice for a browser they do not
     # run (CHROME_BINARY).
@@ -490,6 +495,15 @@ def _check_browsers_missing() -> list[Finding]:
         # override that names a missing file. The check still runs (no exception reaches
         # the runner's guard), it just has nothing of its own to add.
         return []
+    if _is_gemini_only(settings):
+        return [
+            _finding(
+                "env.browsers_missing",
+                "info",
+                "Playwright Chromium is not installed; only Flow needs it",
+                "playwright install chromium",
+            )
+        ]
     return [
         _finding(
             "env.browsers_missing",
@@ -533,6 +547,30 @@ def _check_browser_proxy(settings: Settings) -> list[Finding]:
     ]
 
 
+def _has_gemini_key(settings: Settings) -> bool:
+    key = settings.gemini_media_api_key
+    return key is not None and bool(key.get_secret_value())
+
+
+def _is_gemini_only(settings: Settings) -> bool:
+    """A Gemini key and no Flow profile: what only Flow needs is not a finding to act on."""
+    return _has_gemini_key(settings) and not profile_store.list_profiles()
+
+
+def _check_gemini_api(settings: Settings) -> list[Finding]:
+    """Offline: whether the Gemini API image key is set and interactions are stored."""
+    has_key = _has_gemini_key(settings)
+    storage = "on" if settings.gemini_store else "off"
+    return [
+        _finding(
+            "env.gemini_api",
+            "info" if has_key else "pass",
+            f"Gemini API: {'key set' if has_key else 'no key set'}"
+            f" (GFLOW_CLI_GEMINI_MEDIA_API_KEY), interaction storage {storage}",
+        )
+    ]
+
+
 def _check_unknown_keys() -> list[Finding]:
     """Flag gflow-looking keys in either .env file that nothing reads (#1726), plus
     ``GFLOW_CLI_HOME`` in ``<home>/.env`` (#1746); names only."""
@@ -562,8 +600,16 @@ def _check_unknown_keys() -> list[Finding]:
     return findings
 
 
-def _check_auth_files_present() -> list[Finding]:
+def _check_auth_files_present(settings: Settings) -> list[Finding]:
     profiles = profile_store.list_profiles()
+    if _is_gemini_only(settings):
+        return [
+            _finding(
+                "auth.files_present",
+                "info",
+                "no Flow auth profiles; image generation with --provider gemini needs none",
+            )
+        ]
     if not profiles:
         return [
             _finding(
@@ -838,11 +884,12 @@ def run_all(
             ("operations.stuck_started", lambda: _check_stuck_started(_require(conn))),
             ("queue.stuck_processing", lambda: _check_stuck_processing(_require(conn))),
             ("env.deprecated_vars", lambda: _check_deprecated_vars(settings)),
-            ("env.browsers_missing", _check_browsers_missing),
+            ("env.browsers_missing", lambda: _check_browsers_missing(settings)),
             ("env.browser_binary", _check_browser_binary),
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
+            ("env.gemini_api", lambda: _check_gemini_api(settings)),
             (_UNKNOWN_KEYS, _check_unknown_keys),
-            ("auth.files_present", _check_auth_files_present),
+            ("auth.files_present", lambda: _check_auth_files_present(settings)),
             (_WIRE_READ, lambda: _check_wire_read(settings)),
             (_MODEL_CATALOG, lambda: check_model_catalog(settings)),
         )

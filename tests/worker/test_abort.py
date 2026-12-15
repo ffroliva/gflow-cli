@@ -208,3 +208,22 @@ def test_the_submit_gate_refuses_an_aborted_row_and_checkpoints_a_live_one(
 
     assert (repo.read_checkpoint("live") or {}).get("phase") == "submit_attempted"
     assert repo.read_checkpoint("gone") is None  # nothing written past the abort
+
+
+@pytest.mark.parametrize(("profile", "hinted"), [("default", False), ("gemini.api", True)])
+def test_only_a_gemini_interruption_points_at_the_api_key(
+    repo: QueueRepository, profile: str, hinted: bool
+) -> None:
+    if profile != "default":
+        repo.store.conn.execute(
+            "INSERT INTO profiles (name, first_seen_at) VALUES (?, CURRENT_TIMESTAMP)", (profile,)
+        )
+    repo.enqueue_task(task_id="t", profile_name=profile, task_type="t2i", payload={"prompt": "p"})
+    _submitted(repo, "t")
+
+    mark_interrupted(repo, "t", repo.read_checkpoint("t"), "daemon restart")
+
+    task = repo.get_task("t")
+    assert task is not None and task.error is not None
+    assert task.status == "indeterminate"
+    assert ("AI Studio" in task.error.get("remediation_hint", "")) is hinted

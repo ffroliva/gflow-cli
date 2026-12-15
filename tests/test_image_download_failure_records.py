@@ -310,7 +310,8 @@ def test_worker_partial_download_completes_with_every_image_at_its_position(
 def test_mcp_failed_reply_carries_the_media_and_project_id(
     temp_db: DataStore, tmp_path: Path
 ) -> None:
-    from gflow_cli.mcp.tools import _TokenBucket, gflow_generate_image
+    from gflow_cli.mcp.image_tools import gflow_generate_image
+    from gflow_cli.mcp.tools import _TokenBucket
 
     client = _worker_client([_image("w1")], fail_from=0)
     with (
@@ -426,7 +427,8 @@ def test_no_image_saved_stays_a_failure_naming_every_id(tmp_path: Path) -> None:
 
 
 def _mcp_generate(temp_db: DataStore, tmp_path: Path, client: MagicMock, **kwargs: Any) -> Any:
-    from gflow_cli.mcp.tools import _TokenBucket, gflow_generate_image
+    from gflow_cli.mcp.image_tools import gflow_generate_image
+    from gflow_cli.mcp.tools import _TokenBucket
 
     with (
         patch("gflow_cli.mcp.tools._rate_limiter", _TokenBucket(capacity=8, refill_rate=0.0)),
