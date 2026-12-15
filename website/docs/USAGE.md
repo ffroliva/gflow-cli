@@ -3134,6 +3134,7 @@ error (exit 2).
 | Verdict | Meaning | Severity |
 |---|---|---|
 | `classic` | The classic composer, ready to drive | `pass` |
+| `direct_command` | Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)): direct generation runs through its `/` command menu | `pass` |
 | `agent_mode` | Flow's Agent switch is on; a run that needs the classic composer switches it off first | `info` |
 | `agent_panel` | The agent panel is open; a run that needs the classic composer closes it and switches agent mode off first | `info` |
 | `agent_only` | The agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)): text-to-image and text-to-video only | `info` |
