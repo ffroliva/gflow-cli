@@ -146,7 +146,8 @@ def _prior_image_paths(
 ) -> list[str | None]:
     """The local path each recorded slot saved, so a retry registers its file too (#2111)."""
     saved = cast("dict[str, str]", (prior or {}).get("slot_paths") or {})
-    return [saved.get(slot) for slot, _ in zip(_SLOTS, prior_wf_ids, strict=False)]
+    refs = [saved.get(slot) for slot, _ in zip(_SLOTS, prior_wf_ids, strict=False)]
+    return [None if ref is None or is_cloud_path(ref) else ref for ref in refs]
 
 
 def _prior_download_state(

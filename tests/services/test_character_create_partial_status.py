@@ -207,3 +207,9 @@ def test_resumed_row_restores_the_saved_paths_of_its_slots(tmp_path: Path) -> No
 
 def test_a_row_with_nothing_saved_restores_no_paths() -> None:
     assert cc._prior_image_paths(None, prior_wf_ids=[]) == []  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_cloud_ref_is_not_restored_as_a_local_path() -> None:
+    prior = {"workflow_ids": ["wf-face"], "slot_paths": {"face": "gs://bucket/face.png"}}
+
+    assert cc._prior_image_paths(prior, prior_wf_ids=["wf-face"]) == [None]  # pyright: ignore[reportPrivateUsage]

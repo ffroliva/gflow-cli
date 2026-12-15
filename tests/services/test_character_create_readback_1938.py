@@ -551,3 +551,48 @@ async def test_saga_resume_warns_and_completes_when_saved_slot_image_is_gone_or_
         assert "no local copy is available" in warning["message"]
     finally:
         store.close()
+
+
+@pytest.mark.asyncio
+async def test_saga_resume_registers_the_local_file_of_a_slot_the_first_run_saved(
+    tmp_path: Path,
+) -> None:
+    """A retry completes with a local-file row for the face the crashed run downloaded (#2111)."""
+    store, recorder = _recorder(tmp_path)
+    try:
+        face_path = tmp_path / "face.png"
+        face_path.write_bytes(b"face")
+        client1 = MagicMock()
+        client1.create_entity = AsyncMock(return_value=_ENTITY)
+        client1.generate_character_image = AsyncMock(
+            side_effect=[("wf-face", "media-face", face_path), RuntimeError("body crash")]
+        )
+        client1.commit_workflow = AsyncMock(return_value=None)
+        request = {
+            "profile_name": "default",
+            "profile_dir": tmp_path,
+            "project_id": _PROJECT,
+            "name": "Aria",
+            "face": CharacterImageRequest(prompt="face"),
+            "body": CharacterImageRequest(prompt="body"),
+        }
+        with pytest.raises(RuntimeError, match="body crash"):
+            await character_create(client1, recorder, **request)
+
+        body_path = tmp_path / "body.png"
+        body_path.write_bytes(b"body")
+        client2 = MagicMock()
+        client2.generate_character_image = AsyncMock(
+            return_value=("wf-body", "media-body", body_path)
+        )
+        client2.commit_workflow = AsyncMock(return_value=None)
+        client2.patch_entity = AsyncMock(return_value=None)
+        await character_create(client2, recorder, **request)
+
+        registered = {
+            Path(r["path"]).name
+            for r in store.conn.execute("SELECT path FROM local_files").fetchall()
+        }
+        assert registered == {"face.png", "body.png"}
+    finally:
+        store.close()
