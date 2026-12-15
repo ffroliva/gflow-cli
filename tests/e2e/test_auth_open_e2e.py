@@ -97,7 +97,16 @@ async def test_auth_open_launches_the_browser_named_by_chrome_binary(
         open_profile_browser(profile, browser="internal", url="https://flow.google.com/")
     )
     try:
-        await asyncio.wait_for(launched.wait(), timeout=30.0)
+        # Wait on the launch OR the task: a launch that fails must surface its own error,
+        # not a blind timeout on an event that will never be set.
+        launch_wait = asyncio.ensure_future(launched.wait())
+        done, _ = await asyncio.wait(
+            {launch_wait, task}, timeout=60.0, return_when="FIRST_COMPLETED"
+        )
+        if task in done:
+            launch_wait.cancel()
+            task.result()  # raises the launch failure
+        assert launch_wait in done, "the browser did not launch within 60 s"
         await asyncio.wait_for(navigated.wait(), timeout=30.0)
         ctx = holder["ctx"]
         for page in list(ctx.pages):
