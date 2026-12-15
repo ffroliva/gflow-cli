@@ -613,6 +613,53 @@ def test_a_parent_that_is_a_file_is_a_conversion_error(tmp_path: Path) -> None:
         convert_svgs_to_pptx([svg], tmp_path / "blocked" / "deck.pptx")
 
 
+def test_the_fallback_publish_exposes_the_final_name_only_when_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.svg_pptx import publish as pub
+
+    def no_links(src: object, dst: object) -> None:
+        raise PermissionError("hard links not supported")
+
+    out = tmp_path / "deck.pptx"
+    real_open = Path.open
+
+    def guarded_open(self: Path, *args: object, **kwargs: object) -> object:
+        if self == out:
+            pytest.fail("the final name was created before the deck was complete")
+        return real_open(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(pub.os, "link", no_links)
+    monkeypatch.setattr(Path, "open", guarded_open)
+
+    assert pub.publish(b"deck", out) == []
+    monkeypatch.undo()
+    assert out.read_bytes() == b"deck"
+
+
+def test_without_hard_links_or_an_atomic_rename_nothing_is_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+
+    from gflow_cli.services.svg_pptx import publish as pub
+
+    def no_links(src: object, dst: object) -> None:
+        raise PermissionError("hard links not supported")
+
+    def no_rename(src: object, dst: object) -> None:
+        raise OSError(errno.ENOSYS, "no atomic no-replace rename")
+
+    monkeypatch.setattr(pub.os, "link", no_links)
+    monkeypatch.setattr(pub, "no_replace_rename", no_rename, raising=False)
+    out = tmp_path / "deck.pptx"
+
+    with pytest.raises(SvgConversionError, match="Cannot publish"):
+        pub.publish(b"deck", out)
+
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_size_limit_is_enforced_while_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
