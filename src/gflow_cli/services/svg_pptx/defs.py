@@ -59,10 +59,8 @@ def _clip_radius_of(clip_el: ET.Element) -> float | None:
     return None
 
 
-def _gradient_stops(
-    gid: str, raw: dict[str, ET.Element], report: SvgPptxResult
-) -> list[tuple[float, str, float]]:
-    """(offset, RRGGBB, alpha) stops, following ``href`` chains to the element that has them."""
+def _stop_source(gid: str, raw: dict[str, ET.Element]) -> ET.Element:
+    """The gradient that holds the stops: ``gid`` itself, or the end of its ``href`` chain."""
     source = raw[gid]
     seen: set[str] = {gid}
     while not source.findall(f"{SVG}stop"):
@@ -71,6 +69,11 @@ def _gradient_stops(
             break
         seen.add(href)
         source = raw[href]
+    return source
+
+
+def _parse_stops(source: ET.Element, report: SvgPptxResult) -> list[tuple[float, str, float]]:
+    """(offset, RRGGBB, alpha) stops of one gradient element."""
     stops: list[tuple[float, str, float]] = []
     for stop in source.findall(f"{SVG}stop"):
         style = style_map(stop)
@@ -104,8 +107,12 @@ def collect_defs(root: ET.Element, report: SvgPptxResult) -> Defs:
             defs.shadows[gid] = _shadow_of(el)
         elif tag == "clipPath":
             defs.clip_radius[gid] = _clip_radius_of(el)
+    parsed: dict[int, list[tuple[float, str, float]]] = {}  # per stop-holding element
     for gid, el in raw_gradients.items():
-        stops = _gradient_stops(gid, raw_gradients, report)
+        source = _stop_source(gid, raw_gradients)
+        if id(source) not in parsed:  # an unreadable stop is counted once, not per gradient
+            parsed[id(source)] = _parse_stops(source, report)
+        stops = parsed[id(source)]
         if stops:
             defs.gradients[gid] = Gradient(
                 kind="linear" if local(el.tag) == "linearGradient" else "radial",

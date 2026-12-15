@@ -41,6 +41,23 @@ def test_an_unreadable_gradient_stop_colour_is_counted(tmp_path: Path, stop_colo
     assert degraded == {"unreadable-color": 1}
 
 
+def test_one_unreadable_stop_is_counted_once_however_many_gradients_resolve_to_it(
+    tmp_path: Path,
+) -> None:
+    # Counted per stop element, not per gradient: a, c (via a) and unused all end at one stop.
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><linearGradient id="base"><stop offset="0" stop-color="zzz"/></linearGradient>'
+        '<linearGradient id="a" href="#base"/><linearGradient id="c" href="#a"/>'
+        '<linearGradient id="unused" href="#base"/></defs>'
+        '<rect width="50" height="50" fill="url(#c)"/>',
+    )
+
+    result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert dict(result.degraded) == {"unreadable-color": 1}
+
+
 def test_a_transparent_gradient_stop_is_fully_transparent_and_not_a_loss(tmp_path: Path) -> None:
     degraded, xml = _gradient_deck(tmp_path, "transparent")
 
