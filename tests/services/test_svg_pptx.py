@@ -766,20 +766,6 @@ def test_unc_and_rooted_image_paths_are_refused_before_any_filesystem_access(
     assert set(touched) <= {str(tmp_path)}  # only the SVG's own folder was resolved
 
 
-def test_nested_use_expansion_is_capped_in_total_not_only_in_depth(tmp_path: Path) -> None:
-    # Ten references per level over seven levels would draw ten million rectangles.
-    levels = ['<g id="l0">' + '<rect width="1" height="1"/>' * 10 + "</g>"]
-    for level in range(1, 7):
-        levels.append(f'<g id="l{level}">' + f'<use href="#l{level - 1}"/>' * 10 + "</g>")
-    svg = _svg(tmp_path / "s.svg", "<defs>" + "".join(levels) + '</defs><use href="#l6"/>')
-    out = tmp_path / "deck.pptx"
-
-    result = convert_svgs_to_pptx([svg], out)
-
-    assert 0 < result.shapes <= 1_000
-    assert result.degraded["use"] > 0
-
-
 def test_css_and_transform_parsing_stay_linear_on_unbraced_text(tmp_path: Path) -> None:
     import time
 

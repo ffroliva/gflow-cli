@@ -91,7 +91,10 @@ class SlideBuilder:
         self.use_budget = limits.MAX_USE_ELEMENTS
         self.use_cost: dict[str, int] = {}  # elements under each <use> target, counted once
         self.depth = 0
+        self.objects = 0  # shapes, pictures, text boxes and groups drawn on this slide
         self.viewport = viewport  # user-unit size that percentages resolve against
+        # href -> (bytes, probe) so one image drawn many times (through <use>) is read once
+        self._images: dict[str, tuple[bytes, tuple[tuple[int, int], str | None] | None] | None] = {}
 
     # Lengths ------------------------------------------------------------------
     def _x(self, el: ET.Element, name: str) -> float:
@@ -103,6 +106,19 @@ class SlideBuilder:
     def _diagonal(self, el: ET.Element, name: str) -> float:
         """A radius: percentages are of the viewport's normalised diagonal, as in SVG."""
         return length(el.get(name), math.hypot(*self.viewport) / math.sqrt(2))
+
+    def _draw(self, out: list[Node], node: Node) -> None:
+        """Add a drawn object to ``out``, refusing a slide that holds too many."""
+        self.objects += 1
+        if self.objects > limits.MAX_OBJECTS_PER_SLIDE:
+            raise SvgConversionError(
+                detail=(
+                    f"An SVG draws more than {limits.MAX_OBJECTS_PER_SLIDE:,} objects (shapes, "
+                    "pictures, text boxes and groups) on one slide; split it into several SVGs."
+                ),
+                route=limits.ROUTE,
+            )
+        out.append(node)
 
     # Containers ---------------------------------------------------------------
     def walk(self, element: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
@@ -176,7 +192,7 @@ class SlideBuilder:
         self.walk(el, group.children, m, style)
         if not group.children:  # every child was skipped: leave no empty group behind
             return
-        out.append(group)
+        self._draw(out, group)
         self.ctx.report.groups += 1
 
     def count_lost_effects(
@@ -267,7 +283,7 @@ class SlideBuilder:
         box = box_from_local(m, self.ctx, x, y, w, h)
         ratio = min(0.5, rx / min(w, h)) if rx > 0 else None
         kind = "rounded-rect" if rx > 0 else "rect"
-        out.append(self._shape(kind, box, el, style, None, m, (w, h), ratio))
+        self._draw(out, self._shape(kind, box, el, style, None, m, (w, h), ratio))
 
     def ellipse(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         cx, cy = self._x(el, "cx"), self._y(el, "cy")
@@ -278,7 +294,7 @@ class SlideBuilder:
         if rx <= 0 or ry <= 0:
             return
         box = box_from_local(m, self.ctx, cx - rx, cy - ry, 2 * rx, 2 * ry)
-        out.append(self._shape("oval", box, el, style, None, m, (2 * rx, 2 * ry)))
+        self._draw(out, self._shape("oval", box, el, style, None, m, (2 * rx, 2 * ry)))
 
     def line(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         segs: list[Seg] = [
@@ -315,7 +331,9 @@ class SlideBuilder:
             style = self._drop_bbox_gradients(style)
         bbox = (width / self.ctx.scale, height / self.ctx.scale)
         # The geometry is already transformed; m still scales the stroke width.
-        out.append(self._shape("custom", Box(left, top, width, height), el, style, geom, m, bbox))
+        self._draw(
+            out, self._shape("custom", Box(left, top, width, height), el, style, geom, m, bbox)
+        )
 
     def _drop_bbox_gradients(self, style: dict[str, str]) -> dict[str, str]:
         """A zero-width or zero-height shape cannot use a bounding-box gradient: the SVG
@@ -330,13 +348,13 @@ class SlideBuilder:
     # Pictures -----------------------------------------------------------------
     def image(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         href = el.get("href") or el.get(XLINK_HREF) or ""
-        data = self.images.read(href, self.svg_dir)
-        if data is None:
+        loaded = self._load_image(href)
+        if loaded is None:
             self.ctx.report.skipped_images.append(
                 href[:80] if not href.startswith("data:") else "data:…"
             )
             return
-        probed = _probe_image(data)
+        data, probed = loaded
         if probed is None:
             self.ctx.report.skipped_images.append("undecodable")
             return
@@ -346,7 +364,8 @@ class SlideBuilder:
             return
         placed, crop = place_image(el, size, self.viewport)
         alpha = opacity(style.get("_opacity"))
-        out.append(
+        self._draw(
+            out,
             Picture(
                 data=data,
                 box=box_from_local(m, self.ctx, *placed),
@@ -354,9 +373,17 @@ class SlideBuilder:
                 name=_name(el),
                 corner_adj=self._corner_adj(style, min(placed[2], placed[3])),
                 alpha_amt=round(alpha * 100000) if alpha < 0.999 else None,
-            )
+            ),
         )
         self.ctx.report.pictures += 1
+
+    def _load_image(
+        self, href: str
+    ) -> tuple[bytes, tuple[tuple[int, int], str | None] | None] | None:
+        if href not in self._images:
+            data = self.images.read(href, self.svg_dir)
+            self._images[href] = None if data is None else (data, _probe_image(data))
+        return self._images[href]
 
     def _corner_adj(self, style: dict[str, str], short_side: float) -> int | None:
         """A single-rect clip path becomes the picture's rounded-rectangle geometry."""
@@ -377,5 +404,5 @@ class SlideBuilder:
         lines, start = text_lines(el, style, self.ctx)
         if not any(run.text.strip() for line in lines for run in line.runs):
             return
-        out.append(build_text_box(el, m, style, lines, start, self.ctx))
+        self._draw(out, build_text_box(el, m, style, lines, start, self.ctx))
         self.ctx.report.text_boxes += 1

@@ -70,24 +70,35 @@ class PptxDeckWriter:
         out.slide_width, out.slide_height = Emu(deck.width), Emu(deck.height)
         for slide in deck.slides:
             page = out.slides.add_slide(out.slide_layouts[6])
+            # python-pptx scans the whole slide for a free id on every add (quadratic); turbo
+            # mode counts instead. Every shape is therefore created at slide level and groups
+            # are formed afterwards from their members (one extent calculation per group).
+            page.shapes.turbo_add_enabled = True
             self._nodes(page.shapes, slide.children)
         buffer = BytesIO()
         out.save(buffer)
         return buffer.getvalue()
 
-    def _nodes(self, shapes: Any, nodes: list[Node]) -> None:
+    def _nodes(self, shapes: Any, nodes: list[Node]) -> list[Any]:
+        """Create ``nodes`` at the end of ``shapes``; the created shapes, in order."""
+        created: list[Any] = []
         for node in nodes:
             if isinstance(node, Group):
-                group = shapes.add_group_shape()
+                members = self._nodes(shapes, node.children)
+                group = shapes.add_group_shape(members)
+                # The group took the id after the cached maximum; step past it, a re-read of
+                # every id per group would make many groups quadratic again.
+                shapes._cached_max_shape_id += 1  # pyright: ignore[reportPrivateUsage]
                 if node.name:
                     group.name = node.name
-                self._nodes(group.shapes, node.children)
+                created.append(group)
             elif isinstance(node, Shape):
-                self._shape(shapes, node)
+                created.append(self._shape(shapes, node))
             elif isinstance(node, Picture):
-                self._picture(shapes, node)
+                created.append(self._picture(shapes, node))
             else:
-                self._text_box(shapes, node)
+                created.append(self._text_box(shapes, node))
+        return created
 
     @staticmethod
     def _place(shape: Any, box: Box, name: str | None) -> None:
@@ -95,7 +106,7 @@ class PptxDeckWriter:
         if name:
             shape.name = name
 
-    def _shape(self, shapes: Any, node: Shape) -> None:
+    def _shape(self, shapes: Any, node: Shape) -> Any:
         from pptx.enum.shapes import MSO_SHAPE
 
         kind = {
@@ -114,8 +125,9 @@ class PptxDeckWriter:
             shape.name = node.name
         _set_sppr(shape, node)
         shape.text_frame.text = ""
+        return shape
 
-    def _picture(self, shapes: Any, node: Picture) -> None:
+    def _picture(self, shapes: Any, node: Picture) -> Any:
         from pptx.enum.shapes import MSO_SHAPE
         from pptx.oxml import parse_xml
 
@@ -135,8 +147,9 @@ class PptxDeckWriter:
         if node.alpha_amt is not None:
             blip = pic._element.blipFill.blip  # pyright: ignore[reportPrivateUsage]
             blip.append(parse_xml(f'<a:alphaModFix xmlns:a="{_A}" amt="{node.alpha_amt}"/>'))
+        return pic
 
-    def _text_box(self, shapes: Any, node: TextBox) -> None:
+    def _text_box(self, shapes: Any, node: TextBox) -> Any:
         from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
         from pptx.util import Emu, Pt
 
@@ -159,6 +172,7 @@ class PptxDeckWriter:
                 run = para.add_run()
                 run.text = spec.text
                 _style_run(run, spec)
+        return shape
 
 
 def _style_run(run: Any, spec: Run) -> None:

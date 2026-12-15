@@ -64,6 +64,25 @@ async def test_tool_rejects_escape_missing_input_and_existing_output(
     assert not (tmp_path / "escape.pptx").exists()
 
 
+@pytest.mark.asyncio
+async def test_tool_refuses_more_svgs_than_the_cap_before_touching_the_filesystem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.svg_pptx import limits
+
+    monkeypatch.setattr(limits, "MAX_SVGS", 2, raising=False)
+    monkeypatch.setattr(
+        tools, "get_settings", lambda: SimpleNamespace(output_dir=tmp_path, storage_uri=None)
+    )
+
+    result = await svg_pptx_tool.gflow_svg_to_pptx(
+        svgs=[str(tmp_path / f"{i}.svg") for i in range(3)], out_file="d.pptx"
+    )
+
+    assert result["status"] == "error"
+    assert "more than 2 SVG" in str(result)
+
+
 def test_svg_pptx_adapter_imports_first_in_fresh_interpreter() -> None:
     result = subprocess.run(
         [sys.executable, "-c", "import gflow_cli.mcp.svg_pptx_tool"],

@@ -448,6 +448,12 @@ gflow image pptx ./svg/*_layered.svg --out-file review.pptx
 Install with `pip install 'gflow-cli[pptx]'` (adds `python-pptx`); without it the command exits
 `1` with `SvgConversionError` and the install hint.
 
+Limits keep a hostile or runaway file from tying the converter up. Each SVG file may be at most
+32 MiB, a deck takes at most 100 SVG files, and one slide holds at most 5,000 drawn objects
+(shapes, pictures, text boxes and groups, counting what `<use>` expands to). Beyond a limit the
+command exits `1` with `SvgConversionError` naming it, nothing is written and nothing is charged;
+split the SVG instead. The output path must end in `.pptx` and must not exist yet.
+
 What becomes what:
 
 - `<text>` and its `<tspan>` lines become text boxes with one paragraph per line, keeping size,

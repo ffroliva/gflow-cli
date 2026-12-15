@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from gflow_cli.mcp.server import server
-from gflow_cli.services.svg_pptx import svg_pptx_result_payload
+from gflow_cli.services.svg_pptx import limits, svg_pptx_result_payload
 from gflow_cli.services.svg_pptx.wiring import build_converter
 
 
@@ -31,7 +31,10 @@ def _guarded(fn: Any) -> Any:
         "Convert local SVG files (for example from gflow_generate_svg_layers) into an editable "
         "PowerPoint deck, one slide per SVG: text boxes, native shapes and pictures. This is "
         "local, credit-free processing; out_file must end in .pptx, be inside the configured "
-        "output directory and not exist yet. Unsupported effects are listed under `degraded`."
+        "output directory and not exist yet. Takes at most "
+        f"{limits.MAX_SVGS} SVG files ({limits.MAX_SVG_BYTES // 2**20} MiB each), and a slide may "
+        f"hold at most {limits.MAX_OBJECTS_PER_SLIDE:,} drawn objects. Unsupported effects are "
+        "listed under `degraded`."
     ),
 )
 @_guarded
@@ -50,6 +53,12 @@ async def gflow_svg_to_pptx(svgs: list[str], out_file: str) -> dict[str, Any]:
 
     if not svgs:
         return _bad_param("Missing Input", "'svgs' needs at least one SVG file path.")
+    if len(svgs) > limits.MAX_SVGS:
+        return _bad_param(
+            "Too Many Inputs",
+            f"'svgs' takes at most {limits.MAX_SVGS} files (more than {limits.MAX_SVGS} SVG "
+            f"files given: {len(svgs)}).",
+        )
     destination = _resolve_out_file(out_file)
     if isinstance(destination, dict):
         return destination

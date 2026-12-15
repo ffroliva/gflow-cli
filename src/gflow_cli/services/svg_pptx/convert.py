@@ -42,6 +42,12 @@ def convert_svgs(
     """Convert each layered SVG into one native, editable slide of a new deck at ``output``."""
     if not svgs:
         raise SvgConversionError(detail="No SVG input given.", route=limits.ROUTE)
+    if len(svgs) > limits.MAX_SVGS:
+        raise SvgConversionError(
+            detail=f"A deck holds at most {limits.MAX_SVGS} slides (more than {limits.MAX_SVGS} "
+            f"SVG files given: {len(svgs)}).",
+            route=limits.ROUTE,
+        )
     if output.exists():
         raise SvgConversionError(detail=f"Output already exists: {output}", route=limits.ROUTE)
     if output.suffix.lower() != ".pptx":
