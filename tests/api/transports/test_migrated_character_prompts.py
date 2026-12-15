@@ -531,9 +531,10 @@ class TestReviewRound:
         monkeypatch.setattr(mc, "_rpc_replies", _replies({}, sent=("C4BZMd",)))
         with pytest.raises(GFlowError) as exc:
             await _create(_Page())
-        # The portrait request left: it may have spent quota and created a character.
+        # The portrait request left: it may have spent quota and created a character, but
+        # nothing can be reconciled until the user signs in again.
         assert (exc.value.charged, exc.value.retryable) == ("maybe", False)
-        assert exc.value.next_action == "reconcile"
+        assert exc.value.next_action == "reauth"
         assert "may have created a character" in (exc.value.remediation_hint or "")
 
     async def test_an_unreadable_create_reply_after_the_request_is_not_retryable(

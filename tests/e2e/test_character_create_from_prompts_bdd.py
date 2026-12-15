@@ -123,7 +123,8 @@ def _once_more_on_bot_refusal(
     attempt: Callable[[], _T],
     refused: Callable[[_T], bool],
 ) -> _T:
-    """Run ``attempt``; on an unbilled bot-check refusal only, retry once in a new project."""
+    """Run ``attempt``; on a bot-check refusal only (image quota, no credits), retry once in
+    a new project."""
     outcome = attempt()
     if refused(outcome):
         _new_project(world, env)

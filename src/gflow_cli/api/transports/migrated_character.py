@@ -544,7 +544,8 @@ def _unsafe_to_retry(exc: GFlowError, hint: str, *, possibly_billed: bool = True
     else:
         exc.retryable = False
     exc.remediation_hint = f"{hint} {exc.remediation_hint or ''}".strip()
-    exc.next_action = "reconcile"
+    if exc.next_action != "reauth":  # a signed-out profile cannot reconcile until it signs in
+        exc.next_action = "reconcile"
     return exc
 
 
@@ -1496,8 +1497,8 @@ async def _create_from_prompt(
             _browser_error(exc, "after the portrait request"), after_request
         ) from exc
     except GFlowError as exc:
-        # Not already marked with the entity id (that leaves "no" behind); a signed-out
-        # reread arrives not retryable but still "no", though the request left (#2042).
+        # Skip an error already marked here with the entity id (it reads "maybe"); a
+        # signed-out reread arrives not retryable but "no", though the request left (#2042).
         if sent and (exc.retryable is not False or exc.charged == "no"):
             _unsafe_to_retry(exc, after_request)
         raise
