@@ -511,6 +511,30 @@ class TestReviewRound:
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
 
+    async def test_a_lost_create_reply_whose_reread_lands_signed_out_is_possibly_billed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reads = iter([set()])
+
+        async def ids(*_: Any) -> set[str]:
+            try:
+                return next(reads)
+            except StopIteration:
+                raise GFlowError(
+                    detail="landed on the public page",
+                    retryable=False,
+                    charged="no",
+                    next_action="reauth",
+                ) from None
+
+        monkeypatch.setattr(mc, "_character_ids", ids)
+        monkeypatch.setattr(mc, "_rpc_replies", _replies({}, sent=("C4BZMd",)))
+        with pytest.raises(GFlowError) as exc:
+            await _create(_Page())
+        # The portrait request left, so it may have spent quota; the user's action stays.
+        assert (exc.value.charged, exc.value.retryable) == ("maybe", False)
+        assert exc.value.next_action == "reauth"
+
     async def test_an_unreadable_create_reply_after_the_request_is_not_retryable(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

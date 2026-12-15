@@ -1498,6 +1498,8 @@ async def _create_from_prompt(
     except GFlowError as exc:
         if sent and exc.retryable is not False:  # not already marked, with the entity id
             _unsafe_to_retry(exc, after_request)
+        elif sent:  # e.g. a signed-out reread: keep its user action, but not "charged: no"
+            mark_possibly_billed(exc)
         raise
     if (refusal := _generation_refusal(got)) is not None:
         raise _unsafe_to_retry(refusal, _maybe_created_hint(entity_id, project_id))
