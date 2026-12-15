@@ -751,7 +751,7 @@ _IMAGE_EVENTS_SQL = """
                    o.profile_name AS profile,
                    -- t2i/i2i count under the requested model; a character slot under its own.
                    CASE
-                       WHEN o.mode = 'character' THEN COALESCE(a.model, o.model)
+                       WHEN o.mode = 'character' THEN a.model
                        ELSE o.model
                    END AS model,
                    CASE
