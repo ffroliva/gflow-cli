@@ -843,7 +843,12 @@ async def _next_consent_control(page: Page, pressed: list[Any]) -> Any | None:
         if not handles and await end_target.count():
             # Reading the notice to its end is what enables the control; there is
             # no scrollbar, only a cue overlay, so nothing else reveals the gate.
-            await end_target.first.scroll_into_view_if_needed(timeout=CONSENT_STEP_TIMEOUT_MS)
+            try:
+                await end_target.first.scroll_into_view_if_needed(timeout=CONSENT_STEP_TIMEOUT_MS)
+            except engine_timeout_errors():
+                # The target detaches when the dialog closes mid-scroll: poll again, and
+                # the dialog count decides. A dialog that stays stuck ends with the budget.
+                continue
             handles = await ready.element_handles()
         if len(handles) != 1:
             repeated = False

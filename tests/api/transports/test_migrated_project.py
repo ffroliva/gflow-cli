@@ -458,6 +458,37 @@ async def test_consent_dialog_closing_mid_step_stops_without_waiting_full_poll(
     assert len(page.consent_waits) == 1
 
 
+async def test_a_dialog_closing_during_the_scroll_does_not_fail_the_create(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scroll target can detach when the dialog closes mid-scroll, so the scroll times
+    out. That is the dialog going away, not a failure: polling goes on and the create runs."""
+    page = _page_creating(title="my film")
+    page.consent_steps = ["privacy"]
+    page.consent_scrolled = False
+    original_locator = page.locator
+    engine_timeout = _engine.engine_timeout_errors()[0]
+
+    def _scroll_times_out_as_the_dialog_closes(sel: str) -> Any:
+        loc = original_locator(sel)
+        if sel == mc.CONSENT_SCROLL_END:
+
+            async def _closes(**_: Any) -> None:
+                page.consent_steps.clear()
+                raise engine_timeout("scroll_into_view_if_needed: Timeout 5000ms exceeded.")
+
+            loc.scroll_into_view_if_needed = _closes  # type: ignore[method-assign]
+        return loc
+
+    monkeypatch.setattr(page, "locator", _scroll_times_out_as_the_dialog_closes)
+
+    info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert info.project_id == PID
+    assert page.consent_clicks == []
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+
+
 async def test_no_consent_dialog_costs_nothing() -> None:
     from structlog.testing import capture_logs
 
