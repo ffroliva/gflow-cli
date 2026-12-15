@@ -1496,10 +1496,10 @@ async def _create_from_prompt(
             _browser_error(exc, "after the portrait request"), after_request
         ) from exc
     except GFlowError as exc:
-        if sent and exc.retryable is not False:  # not already marked, with the entity id
+        # Not already marked with the entity id (that leaves "no" behind); a signed-out
+        # reread arrives not retryable but still "no", though the request left (#2042).
+        if sent and (exc.retryable is not False or exc.charged == "no"):
             _unsafe_to_retry(exc, after_request)
-        elif sent:  # e.g. a signed-out reread: keep its user action, but not "charged: no"
-            mark_possibly_billed(exc)
         raise
     if (refusal := _generation_refusal(got)) is not None:
         raise _unsafe_to_retry(refusal, _maybe_created_hint(entity_id, project_id))
