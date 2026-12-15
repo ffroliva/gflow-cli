@@ -186,3 +186,21 @@ def test_writing_many_groups_does_not_scan_the_slide_once_per_group(
     convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
 
     assert scans < 5  # one scan to start turbo mode, not one per group
+
+
+def test_a_python_pptx_without_the_private_api_is_a_typed_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from importlib.metadata import version
+
+    from pptx.oxml.shapes.groupshape import CT_GroupShape
+
+    monkeypatch.delattr(CT_GroupShape, "new_grpSp")
+    svg = _svg(tmp_path / "s.svg", '<g id="g"><rect width="5" height="5"/></g>')
+
+    with pytest.raises(SvgConversionError) as caught:
+        convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
+
+    assert f"python-pptx {version('python-pptx')}" in caught.value.detail
+    assert "not supported" in caught.value.detail
+    assert not (tmp_path / "deck.pptx").exists()

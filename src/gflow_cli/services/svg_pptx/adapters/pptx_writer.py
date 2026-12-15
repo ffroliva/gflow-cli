@@ -74,7 +74,20 @@ class PptxDeckWriter:
             # mode counts instead. Every shape is therefore created at slide level and groups
             # are formed afterwards from their members (one extent calculation per group).
             page.shapes.turbo_add_enabled = True
-            self._nodes(page.shapes, slide.children)
+            try:
+                self._nodes(page.shapes, slide.children)
+            except AttributeError as exc:
+                # This module reaches into python-pptx internals (shape ids, shape elements); a
+                # release that renames them must fail as a typed error, not a raw traceback.
+                from importlib.metadata import version
+
+                raise SvgConversionError(
+                    detail=(
+                        f"python-pptx {version('python-pptx')} is not supported by this gflow "
+                        f"release ({exc}); install python-pptx 1.0.2."
+                    )[:500],
+                    route=ROUTE,
+                ) from exc
         buffer = BytesIO()
         out.save(buffer)
         return buffer.getvalue()
