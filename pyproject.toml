@@ -1,7 +1,7 @@
 [project]
 name = "gflow-cli"
-version = "0.117.0"
-description = "gflow (gflow-cli) — MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
+version = "0.118.0"
+description = "gflow (gflow-cli) — Google Flow MCP server and CLI: generate Veo 3.1 and Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
@@ -27,6 +27,8 @@ keywords = [
     "omni",
     "nano-banana",
     "google-flow-automation",
+    "google-flow-mcp",
+    "google-flow-cli",
     "claude-code",
     "cursor",
     "ai",
@@ -129,7 +131,7 @@ dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
     "pytest-xdist>=3.6",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "pyright>=1.1.0",
     # video-chain: the last-frame extractor (media.py) decodes with PyAV, and its
     # tests build synthetic mp4 fixtures with numpy. Declared here so the dev/CI
@@ -188,6 +190,7 @@ Repository = "https://github.com/ffroliva/gflow-cli"
 Changelog = "https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md"
 "Documentation (简体中文)" = "https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md"
 "Documentation (pt-BR)" = "https://github.com/ffroliva/gflow-cli/blob/develop/README.pt-BR.md"
+"Documentation (日本語)" = "https://github.com/ffroliva/gflow-cli/blob/develop/README.ja.md"
 Issues = "https://github.com/ffroliva/gflow-cli/issues"
 Funding = "https://github.com/sponsors/ffroliva"
 "LobeHub Market" = "https://lobechat.com/discover/plugin/gflow-cli"
@@ -205,7 +208,8 @@ packages = ["src/gflow_cli"]
 # treats the project root as VCS-ignored), so the sdist swept up tmp/ -- including files
 # that parallel tests delete mid-build, which failed `uv build` with FileNotFoundError.
 [tool.hatch.build.targets.sdist]
-exclude = ["/tmp", "/out"]
+# /website/landing is the web page's media; it has no use in a source distribution.
+exclude = ["/tmp", "/out", "/website/landing"]
 
 # `gflow docs` reads the pages at runtime, so they have to be IN the wheel (#861).
 # `force-include` + `exclude` does NOT work here -- hatchling ignores exclude patterns for
@@ -290,6 +294,7 @@ markers = [
     "e2e_media: local media commands (video assemble, captions) against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_config: gflow config against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_tts: network TTS providers with installed CLI and MCP — zero Flow credits, no browser or Flow account",
+    "e2e_gemini: images through the paid Gemini API with installed CLI and MCP — bills the key, zero Flow credits, no browser or Flow account; opt-in via GFLOW_CLI_E2E_RUN_GEMINI and GFLOW_CLI_GEMINI_MEDIA_API_KEY",
     "e2e_audio: sound generation through ElevenLabs with installed CLI and MCP — spends provider credits, zero Flow credits; opt-in via GFLOW_CLI_E2E_RUN_AUDIO and ELEVENLABS_API_KEY",
     "sharpit(allow_n_plus_one=False, allow_swallowed=False): per-test sharpit gate settings; inert without --sharpit",
     "smoke: golden-path live test (image gen — ZERO credits); opt-in via GFLOW_CLI_E2E_PROFILE",
@@ -310,7 +315,7 @@ dev = [
     "pytest-bdd>=8.1.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.6",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
 ]
 # Container-based integration tests — requires Docker daemon.
 # Install: uv sync --group containers

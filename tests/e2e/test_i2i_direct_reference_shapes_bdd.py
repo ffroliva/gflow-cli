@@ -24,7 +24,7 @@ import structlog
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 
 from .test_cross_project_ref_by_id_bdd import e2e_project  # noqa: F401 - shared fixture
 from .test_earlier_run_ref_in_place_bdd import _event_records
@@ -141,7 +141,7 @@ def _mcp(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: Any) 
     reset_settings()
 
     async def call() -> dict[str, Any]:
-        return await mcp_tools.gflow_generate_image(
+        return await image_tools.gflow_generate_image(
             prompt=_PROMPT,
             reference_images=world["media_ids"],
             profile=world["env"]["GFLOW_CLI_PROFILE"],

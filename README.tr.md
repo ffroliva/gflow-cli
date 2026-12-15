@@ -1,10 +1,14 @@
 <!-- mcp-name: io.github.ffroliva/gflow-cli -->
 
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli): Google Flow (Veo 3.1, Omni, Nano Banana) için MCP sunucusu ve CLI
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **Türkçe** | [Português (Brasil)](README.pt-BR.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | **Türkçe** | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md)
 
-> **gflow (`gflow-cli`), [Google Flow](https://labs.google/fx/tools/flow) platformunu otomatikleştiren açık kaynaklı bir MCP sunucusu ve komut satırı aracıdır.** Claude Code, Claude Desktop, Cursor, Codex, VS Code veya terminalinizden kendi Google hesabınızın Flow kredilerini kullanarak Veo 3.1 ve Omni videoları ile Nano Banana ve Imagen görselleri üretir. `gflow`'u Google Flow CLI veya Veo MCP sunucusu olarak kullanabilirsiniz. PyPI üzerinden `uv tool install gflow-cli` ile kurun (MIT, macOS, Windows ve Linux).
+> **gflow (`gflow-cli`), [Google Flow](https://labs.google/fx/tools/flow) platformunu otomatikleştiren açık kaynaklı bir MCP sunucusu ve komut satırı aracıdır.** Claude Code, Claude Desktop, Cursor, Codex, VS Code veya terminalinizden kendi Google hesabınızın Flow kredilerini kullanarak Veo 3.1 ve Omni videoları ile Nano Banana görselleri üretir. `gflow`'u Google Flow CLI veya Veo MCP sunucusu olarak kullanabilirsiniz. PyPI üzerinden `uv tool install gflow-cli` ile kurun (MIT, macOS, Windows ve Linux).
 
 > Bu, [README.md](README.md) belgesinin Türkçe çevirisidir. Farklılık olması durumunda İngilizce sürüm geçerlidir. Komutlar, bayraklar, ortam değişkenleri ve program çıktıları İngilizce bırakılmıştır. Bir çeviri hatası mı buldunuz? Bir [issue](https://github.com/ffroliva/gflow-cli/issues) veya pull request açın.
 
@@ -31,12 +35,12 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.117.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
 | `image i2i` | headless | Ölçülmüş referans biçimleri ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): `nano2` ile tek görsel referansı (projede, açıklamalı olsun olmasın, veya başka bir projeden; adet 1-4) ya da 2 ila 4 farklı açıklamalı referans (9:16, adet 1; proje içindeki için yerel dosya tutulmamış olmalı); `nano2-lite` / `nano-pro` / `nano3` ile başka bir projeden tek görsel (9:16, adet 1); veya `--reference-entity` ile `--reference-entity-name` birlikte verilen tek bir kayıtlı karakter (adet 1-4); hiçbiri `--thinking-level` ile değil ve yalnızca ölçülmüş beş en-boy oranında |
-| `run` | per row | Her görsel satırı kendi biçimine göre yönlendirilir; `"ref"` veya karakter içeren bir satır arayüz yolunu izler ve herhangi bir arayüz satırı olan çalıştırma, tüm çalıştırma boyunca pencereli başlar |
+| `run` | satır başına | Her görsel satırı kendi biçimine göre yönlendirilir; `"ref"` veya karakter içeren bir satır arayüz yolunu izler ve herhangi bir arayüz satırı olan çalıştırma, tüm çalıştırma boyunca pencereli başlar |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 veya 16:9, adet 1: ölçülmüş metinden videoya anahtarı. `--model` verilmezse anahtar, hesabın Flow ayarlarında seçili modelden kurulur ve bu seçim ölçülmüş bir anahtar oluşturuyorsa komut doğrudan gider |
 | `video i2v` | headless | **Yerel** bir başlangıç karesi, 9:16, varsayılan model (Veo 3.1 Lite) veya `--model veo-lite`, `--duration` / `--resolution` olmadan: ölçülmüş görselden videoya anahtarı. EXIF yönü çeyrek dönüş olan bir JPEG (dik çekilmiş telefon fotoğrafı) arayüz yolunu izler |
 | `video generate` | headless | `t2v` / `i2v` / `r2v` olarak çözümlenir; çözümlenen komutun kuralları geçerlidir |
@@ -44,9 +48,9 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `image upscale` | headless | Tarayıcıda üretilen belirteçle Flow'un yükseltme isteği üzerinden 2K, iki hesapta ölçüldü, 0 kredi ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). Başsız belirteci reddeden hesap bir kez pencereli olarak yeniden denenir. 4K karar gereği aynı yoldan gider (ölçülmedi) |
 | `image layers` | headless | `flow.google.com` üzerinde başsız belirteç üretimiyle doğrudan HTTP üzerinden tek istekte çok katmanlı ayırma (`b7qELb`), 0 Veo kredisi (vekil sunucu altında sayfa içi başsız yedek; projeyi otomatik oluşturma pencereli kalır) |
 | `image svg` | headless | `flow.google.com` üzerinde başsız belirteç üretimiyle doğrudan HTTP üzerinden tek istekte katmanlı SVG (`NY6MHc`), 0 Veo kredisi (vekil sunucu altında sayfa içi başsız yedek; projeyi otomatik oluşturma pencereli kalır) |
-| `video chain` | per clip | Her klip ölçülmüş bir biçimdeyse doğrudan; herhangi bir arayüz klibi olan zincir, tüm zincir boyunca pencereli başlar |
-| `serve` | same rules | MCP araçları ve HTTP uç noktası her isteği CLI ile tamamen aynı şekilde yönlendirir; `browser_visibility`, `--browser-visibility` bayrağının çağrı başına karşılığıdır |
-| `mcp run` | same rules | `serve` gibi |
+| `video chain` | klip başına | Her klip ölçülmüş bir biçimdeyse doğrudan; herhangi bir arayüz klibi olan zincir, tüm zincir boyunca pencereli başlar |
+| `serve` | aynı kurallar | MCP araçları ve HTTP uç noktası her isteği CLI ile tamamen aynı şekilde yönlendirir; `browser_visibility`, `--browser-visibility` bayrağının çağrı başına karşılığıdır |
+| `mcp run` | aynı kurallar | `serve` gibi |
 
 **Başsız (headless)** (Flow'un arayüzü, başsız ölçüldü)
 
@@ -64,7 +68,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.117.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -88,7 +92,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.117.0'daki tarayıcı kipi | Neden |
+| Komut | v0.118.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -119,7 +123,7 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 | | |
 |---|---|
 | **Nedir?** | Google Flow için hem CLI (`gflow`) hem de MCP sunucusu (`gflow mcp run`, `gflow serve`) olan tek bir Python paketi |
-| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **37 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
+| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **38 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
 | **Terminal yüzeyi** | Çoğu `--json` çıktılı, tipli çıkış kodlarına sahip 70+ komut; `gflow --help --json` ajanlar için tüm ağacı yazdırır |
 | **Video modelleri** | Veo 3.1 Lite, Fast ve Quality; Omni Flash ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
 | **Görsel modelleri** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -208,7 +212,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
-Çıktılar `$GFLOW_CLI_OUTPUT_DIR` altına (varsayılan: platformunuzun İndirilenler klasöründe `gflow-cli`, genellikle `~/Downloads/gflow-cli`) kaydedilir veya [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md) ile S3, MinIO ya da Google Cloud Storage'a yönlendirilebilir. İlk çağrı Chromium ısınırken 30–90 saniye sürer; sonraki çağrılar sıcak oturumu yeniden kullanır.
+Çıktılar `$GFLOW_CLI_OUTPUT_DIR` altına (varsayılan: platformunuzun İndirilenler klasöründe `gflow-cli`, genellikle `~/Downloads/gflow-cli`) kaydedilir veya [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md) ile S3, MinIO ya da Google Cloud Storage'a yönlendirilebilir. Tarayıcı gerektiren her komut kendi tarayıcısını başlatır; bu yüzden ayrı komutlar sıcak bir oturumu paylaşmaz.
 
 Tek bir sonucu belirli bir yola kaydetmek için `--out-file PATH` geçin (örneğin `gflow image t2i "..." --out-file hero.png`). Çıktı biçimini (`json|table|id`) seçmek için `-o/--output` kullanın. `-o` için biçim dışı argümanlar, `--out-file` kullanmanızı hatırlatarak çıkış kodu 2 ile hemen hata verir. Bkz. [USAGE](docs/USAGE.md#gflow-image-t2i).
 
@@ -233,9 +237,9 @@ Sorun giderme ve çoklu hesap kurulumuyla tam 10 dakikalık rehber için **[USER
 | Tür | Model | Takma Ad | Maks. süre / referans |
 |---|---|---|---|
 | Video | Omni 1.2 Flash | `omni-1.2` | 15 sn, 7 referans görsel |
-| Video | Omni Flash (1.1) | `omni-flash` | 10 sn, 7 referans görsel; Flow 2026-12-07'de kaldırıyor |
-| Video | Veo 3.1 Quality | `veo-quality` | 8 sn; Flow 2026-12-07'de kaldırıyor |
-| Video | Veo 3.1 Fast | `veo-fast` | 8 sn, 3 referans görsel; Flow 2026-12-07'de kaldırıyor |
+| Video | Omni Flash (1.1) | `omni-flash` | 10 sn, 7 referans görsel; Flow'un bildirdiği kaldırma tarihi: 2026-12-07 |
+| Video | Veo 3.1 Quality | `veo-quality` | 8 sn; Flow'un bildirdiği kaldırma tarihi: 2026-12-07 |
+| Video | Veo 3.1 Fast | `veo-fast` | 8 sn, 3 referans görsel; Flow'un bildirdiği kaldırma tarihi: 2026-12-07 |
 | Video | Veo 3.1 Lite | `veo-lite` | 8 sn, 3 referans görsel |
 | Görsel | Nano Banana 2.1 | `nano2` | 10 referans görsel |
 | Görsel | Nano Banana Pro | `nano-pro` | 10 referans görsel |
@@ -243,7 +247,7 @@ Sorun giderme ve çoklu hesap kurulumuyla tam 10 dakikalık rehber için **[USER
 | Görsel | Nano Banana 3 | `nano3` | 14 referans görsel |
 | Görsel | Imagen 4 (Flow'un kendi menüsünde yok) | `imagen4` | 3 referans görsel |
 
-Flow'un 2026-12-07 tarihinde kullanımdan kaldıracağı üç model yerine `veo-lite` veya `omni-1.2` kullanın ([bilinen sorun](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
+Flow'un kaldırma tarihini 2026-12-07 olarak gösterdiği üç model yerine `veo-lite` veya `omni-1.2` kullanın ([bilinen sorun](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
 
 Videolar 16:9 ve 9:16; görseller 16:9, 4:3, 1:1, 3:4, 9:16 ve ayrıca Flow'un 9 açılır menü en-boy oranında (`flow.google.com` üzerinde 8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5) üretilir. Hesabınızın hangi modelleri ve süreleri gördüğü Flow planınıza bağlıdır; `gflow capabilities` bu kurulumun neleri sürebileceğini raporlar.
 
@@ -252,7 +256,7 @@ Videolar 16:9 ve 9:16; görseller 16:9, 4:3, 1:1, 3:4, 9:16 ve ayrıca Flow'un 9
 - **Yalnızca video kredi harcar.** Görsel üretimi kredi harcamaz (günlük görsel kotasından düşer) ve Sahne birleştirme ücretsizdir.
 - **Harcama yapamayan sunucu.** `gflow mcp run --no-spend` kredi harcayan araçları asla kaydetmez; böylece bir ajan bunları hiç çağıramaz.
 - **Çok klipli çalıştırmalarda onay öncesi maliyet.** `video chain`, `video extend` ve `movie run` hiçbir şey göndermeden planı göstermek için `--dry-run` alır; `chain` ve `extend` harcama öncesi sorar.
-- **Asla iki kez faturalandırılmaz.** Ücretli bir istek bir kez gönderilir ve otomatik olarak yeniden denenmez; `gflow run --resume` yalnızca yerel katalogda henüz bulunmayan satırları yeniden üretir.
+- **Asla iki kez faturalandırılmaz.** Ücretli bir istek bir kez gönderilir ve otomatik olarak yeniden denenmez; `gflow run --resume` bir satırı yalnızca yazdığı tüm dosyalar hâlâ duruyor ve yerel katalogla eşleşiyorsa atlar; diğer satırları yeniden üretir.
 - **Her hata ücret kesilip kesilmediğini söyler.** gflow'un yükselttiği hatalar hem CLI'ın `--json` çıktısında hem de MCP yanıtlarında `charged: yes | no | maybe` ve neredeyse her durumda bir `next_action` (`retry`, `reauth`, `reconcile`, `fix_input`) taşır ([ERRORS](docs/ERRORS.md)). Tek istisna: CLI'ın `media trash` onay hatasında `next_action` yoktur (MCP karşılığı `fix_input` döndürür). MCP şemasının gflow çalışmadan önce reddettiği bir çağrı, MCP SDK'sının kendi hatasını alır.
 - **Tempolu çalışır, kendini gizlemez.** gflow gönderimlerini tempolu yapar ve hâlâ Flow'un arayüzünü süren komutlar rastgeleleştirilmiş etkileşim zamanlaması kullanır. Başsız tarayıcı kendini `HeadlessChrome` olarak tanıtır. IP rotasyonu yapmaz, siz ayarlamadıkça vekil sunucu kullanmaz ve varsayılan olarak parmak izi taklidi yapmaz ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Açıkça hata verir.** Flow arayüzü değiştiğinde tahmin yürütmek yerine belirgin bir çıkış koduyla durur (seçici kayması çıkış kodu 23'tür).
@@ -263,7 +267,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Yüzeyler | CLI ve MCP sunucusu (37 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
+| Yüzeyler | CLI ve MCP sunucusu (38 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
 | Kurulum | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, ikili dosyalar | klon, `pip install -e`, paketlenmemiş Chrome uzantısı, köprü süreci | npm | git clone, paketlenmemiş uzantıyı yükleme |
 | Resmî MCP Kayıt Defteri | Evet | — | — | — | MCP yok | MCP yok |
 | HTTP üzerinden MCP | Evet (`gflow serve`) | — | — | SSE (kendi `docs/MCP_GUIDE.md` belgesine göre) | MCP yok | MCP yok |
@@ -301,7 +305,7 @@ Hayır. npm ve JSR'deki Node.js paketleri dahil başka projeler de bu adı kulla
 
 ### Gemini veya Vertex AI API anahtarına ihtiyacım var mı?
 
-Hayır. gflow-cli kullandıkça öde API'sini değil, Google hesabınızın Flow erişimini ve Flow kredilerini kullanır.
+Hayır. gflow-cli varsayılan olarak kullandıkça öde API'sini değil, Google hesabınızın Flow erişimini ve Flow kredilerini kullanır. İsteğe bağlı olarak [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api) kendi Gemini API anahtarınızı kullanır; ücreti Google faturalandırır.
 
 ### Ücretli mi?
 

@@ -48,6 +48,7 @@ class ProblemDetails(TypedDict, total=False):
     charged: Charged  # gflow extension (#1201) — always present
     next_action: NextAction  # gflow extension (#1201) — always present, agrees with retryable
     operation_id: str  # gflow extension (#1201) — local job / media id, when one exists
+    resets_at: str  # gflow extension (#2000) — estimated quota reset, ISO 8601
     retry_after: float  # gflow extension (#1201) — seconds, with next_action retry_after
     completed_media_ids: list[str]  # Media Flow completed or accepted before failure (#1201).
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
@@ -73,6 +74,7 @@ class GFlowError(Exception):
     title: str = "Error"
     _default_remediation: str = ""
     completed_media_ids: list[str]  # Set by raise sites with evidence of accepted media.
+    clip_on_disk: bool  # Set when delivery failed after the download: the clip is done (#1948).
     #: Set post-raise by the incident capture boundary (diagnostics design).
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).

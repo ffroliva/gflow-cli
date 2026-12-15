@@ -302,7 +302,7 @@ In order:
      or feature-lane step 8 was skipped by its Runs-when column (the reason in the PR).
    - The PR targets `develop` and is not a release PR (release PRs follow
      [release](../release/SKILL.md) and are never squashed).
-   - The latest CI run on `develop` has finished and its SonarCloud scan passed: it can fail a
+   - The latest CI run on `develop` succeeded, its SonarCloud scan included: that scan can fail a
      branch-wide gate that every PR passed, and a scan still pending or not run is not a pass. That is
      the push run, or a fresh `workflow_dispatch` run where the push run cannot be rerun. Only the PR
      that repairs a failed one may merge without this line.

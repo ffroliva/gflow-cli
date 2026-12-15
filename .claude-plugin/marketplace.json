@@ -4,7 +4,7 @@
     "name": "Flavio Oliva",
     "url": "https://github.com/ffroliva"
   },
-  "description": "Google Flow from Claude Code: Veo 3.1 and Omni video, Nano Banana and Imagen images, Characters.",
+  "description": "Google Flow from Claude Code: Veo 3.1 and Omni video, Nano Banana images, Characters.",
   "plugins": [
     {
       "name": "gflow",

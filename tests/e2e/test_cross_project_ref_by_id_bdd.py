@@ -23,7 +23,7 @@ import structlog
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.config import reset_settings
-from gflow_cli.mcp import tools as mcp_tools
+from gflow_cli.mcp import image_tools
 
 from .test_earlier_run_ref_in_place_bdd import _event_records
 from .test_image_uuid_ref_e2e import _json_payload, _run_gflow
@@ -113,7 +113,7 @@ def _mcp_i2i(
         monkeypatch.setenv(key, world["env"][key])
     reset_settings()
     world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+        image_tools.gflow_generate_image(
             prompt="the same lighthouse at night",
             reference_images=[world["media_id"]],
             profile=world["env"]["GFLOW_CLI_PROFILE"],

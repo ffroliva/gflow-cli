@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from gflow_cli.api.image import Model as ImageModel
     from gflow_cli.api.model_catalog import ModelFamily
     from gflow_cli.api.video import VideoModel
 
@@ -155,7 +156,7 @@ def resolve_local_catalog(
 
 
 def retires_on_local(
-    model: VideoModel,
+    model: VideoModel | ImageModel,
     *,
     profile_dir: Path | None = None,
     profile_name: str | None = None,

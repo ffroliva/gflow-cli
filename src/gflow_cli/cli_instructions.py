@@ -14,6 +14,7 @@ See ``docs/INSTRUCTIONS.md`` for the approved spec this module implements.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import tomllib
 from dataclasses import replace
@@ -40,6 +41,7 @@ from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.errors import free_read
+from gflow_cli.services.provider_media import refuse_provider_media
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -160,6 +162,7 @@ async def classify_refs(
     char_ids: list[str] = []
     for ref in refs:
         if is_media_uuid(ref):
+            refuse_provider_media([ref], route="instructions")
             image_ids.append(ref)
             continue
         try:
@@ -175,6 +178,20 @@ async def classify_refs(
         else:
             char_ids.append(ref)
     return image_ids, char_ids
+
+
+def refuse_provider_refs(*ref_lists: object) -> None:
+    """Refuse Gemini media ids among refs; call before any Flow client or upload.
+
+    A value that is not a list is skipped: each caller reports that shape itself.
+    """
+    refs = [
+        str(ref)
+        for values in ref_lists
+        if isinstance(values, (list, tuple))
+        for ref in cast("list[Any]", values)
+    ]
+    refuse_provider_media([ref for ref in refs if is_media_uuid(ref)], route="instructions")
 
 
 def _select(brief: ProjectBrief, *, title: str | None, card_id: str | None) -> AgentInstruction:
@@ -264,6 +281,9 @@ def add(
     transport: str | None,
 ) -> None:
     """Add an instruction card TITLE to the project's brief."""
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_provider_refs, refs), cli_command="instructions add"
+    )
     provider_dir = _prepare(profile)
     run_with_handlers(
         lambda: _run_add(
@@ -585,6 +605,10 @@ def apply(
 ) -> None:
     """Full-sync the project's brief from FILE (TOML or JSON)."""
     entries = _load_apply_file(file)
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_provider_refs, *(e.get("ref") for e in entries)),
+        cli_command="instructions apply",
+    )
     provider_dir = _prepare(profile)
     run_with_handlers(
         lambda: _run_apply(

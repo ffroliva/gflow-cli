@@ -84,12 +84,12 @@ async def test_mcp_reference_image_reloads_past_the_agent_only_composer(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
-    from gflow_cli.mcp import tools
+    from gflow_cli.mcp import image_tools
 
     del e2e_profile_dir  # selects the real authenticated gflow home
     project = _project()
     verdicts = _force_first_verdict(monkeypatch)
-    result = await tools.gflow_generate_image(
+    result = await image_tools.gflow_generate_image(
         prompt="unused: never submitted",
         model="nano2",
         reference_images=[str(_ref(tmp_path))],

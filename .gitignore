@@ -64,6 +64,8 @@ gflow-output/
 *.jpeg
 # docs images are OK
 !docs/**/*.png
+# the website's media, published by pages.yml
+!website/landing/*.png
 !tests/fixtures/**/*.png
 !test_assets/fixtures/**/*.jpg
 !test_assets/fixtures/**/*.jpeg

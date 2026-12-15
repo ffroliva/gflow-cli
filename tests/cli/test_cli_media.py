@@ -245,6 +245,46 @@ def test_cli_media_trash_confirms_after_resolution_with_details(
     assert "Move image media-123 in project p-123 (profile: default) to Flow's Trash?" in res.output
 
 
+def test_cli_media_trash_refuses_gemini_id_before_confirmation(
+    runner: CliRunner, seeded_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now_str = datetime.now(UTC).isoformat()
+    with DataStore.open(seeded_db) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("gemini.api", seeded_db.parent / "gemini.api")
+        repo.upsert_asset(
+            AssetRecord(
+                id="gemini-asset",
+                profile_name="gemini.api",
+                flow_project_id="",
+                flow_media_id="gemini-media-123",
+                flow_workflow_id="gemini-workflow-123",
+                flow_media_generation_id=None,
+                kind=AssetKind.IMAGE,
+                status="ready",
+                model="gemini-2.5-flash-image",
+                aspect_ratio="1:1",
+                width=1024,
+                height=1024,
+                duration_seconds=None,
+                seed=None,
+                metadata_json={},
+                created_at=now_str,
+            )
+        )
+    monkeypatch.setattr("gflow_cli.cli_media._is_interactive", lambda: True)
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        "gflow_cli.cli_media.click.confirm",
+        lambda prompt, **_kw: prompts.append(prompt) or True,
+    )
+
+    res = runner.invoke(main, ["media", "trash", "gemini-media-123"])
+
+    assert res.exit_code != 0
+    assert prompts == []
+
+
 def test_cli_media_trash_non_interactive_json_returns_problem(
     runner: CliRunner, seeded_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

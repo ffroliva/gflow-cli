@@ -543,3 +543,11 @@ def test_crlf_checkout_is_read_as_the_lf_that_ships(tmp_path: Any, monkeypatch: 
     finally:
         docs_catalog.clear_cache()
     assert text == "# Usage\n\n## Section\nbody\n"
+
+
+def test_every_section_of_the_chinese_quickstart_can_be_read_over_mcp() -> None:
+    from gflow_cli.mcp.resources import _parse_doc_sections
+
+    text = (_REPO_DOCS / "QUICKSTART_ZH.md").read_text(encoding="utf-8")
+    headings = len(re.findall(r"^## ", text, re.MULTILINE))
+    assert len(_parse_doc_sections(text)) == headings

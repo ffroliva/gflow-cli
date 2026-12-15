@@ -1,8 +1,12 @@
+<p align="center">
+  <a href="https://ffroliva.github.io/gflow-cli/"><img src="https://raw.githubusercontent.com/ffroliva/gflow-cli/develop/docs/assets/social/logo.png" alt="gflow" width="260"></a>
+</p>
+
 # gflow (gflow-cli)：Google Flow 的 MCP 服务器和命令行工具（Veo 3.1、Omni、Nano Banana）
 
-[English](README.md) | **简体中文** | [Türkçe](README.tr.md) | [Português (Brasil)](README.pt-BR.md)
+[English](README.md) | **简体中文** | [Türkçe](README.tr.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md)
 
-> **gflow（`gflow-cli`）是一个开源的 MCP 服务器和命令行工具，用于自动化 [Google Flow](https://labs.google/fx/tools/flow)。** 它可以在 Claude Code、Claude Desktop、Cursor、Codex、VS Code 或终端中生成 Veo 3.1 和 Omni 视频，以及 Nano Banana 和 Imagen 图片，费用计入你自己 Google 账号的 Flow 积分。可作为 Google Flow 命令行工具或 Veo MCP 服务器使用。通过 PyPI 安装：`uv tool install gflow-cli`（MIT 许可，支持 macOS、Windows 和 Linux）。
+> **gflow（`gflow-cli`）是一个开源的 MCP 服务器和命令行工具，用于自动化 [Google Flow](https://labs.google/fx/tools/flow)。** 它可以在 Claude Code、Claude Desktop、Cursor、Codex、VS Code 或终端中生成 Veo 3.1 和 Omni 视频，以及 Nano Banana 图片，费用计入你自己 Google 账号的 Flow 积分。可作为 Google Flow 命令行工具或 Veo MCP 服务器使用。通过 PyPI 安装：`uv tool install gflow-cli`（MIT 许可，支持 macOS、Windows 和 Linux）。
 
 > 本文是 [README.md](README.md) 的中文翻译，内容以英文版为准；省略了部分状态徽章、统计数据、赞助者名单和 Star 历史，完整内容见英文版。命令、参数和程序输出保持英文。如发现翻译不准确，欢迎提交 [issue](https://github.com/ffroliva/gflow-cli/issues) 或 pull request。
 
@@ -26,9 +30,9 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.112.0 中的浏览器模式 | 原因 |
+| 命令 | v0.118.0 中的浏览器模式 | 原因 |
 |---|---|---|
-| `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro` / `nano3`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
+| `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
 | `image i2i` | headless | 已测量的参考图形态（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：使用 `nano2` 时，一张参考图（项目内，有无说明均可，或来自其他项目；数量 1-4），或 2 到 4 张不同的带说明参考图（9:16，数量 1；项目内的参考图须未保留本地文件）；使用 `nano2-lite` / `nano-pro` / `nano3` 时，一张来自其他项目的图片（9:16，数量 1）；或通过 `--reference-entity` 及其 `--reference-entity-name` 传入一个已保存的角色（数量 1-4）；均不可带 `--thinking-level`，且仅限五种实测比例 |
 | `run` | per row | 每个图片行按自身形态选择路径；带 `"ref"` 或角色的行走 UI 路径，只要有一行走 UI，整次运行都以有头模式启动 |
@@ -59,31 +63,31 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.112.0 中的浏览器模式 | 原因 |
+| 命令 | v0.118.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
 | `auth open` | headed | 以交互方式打开已有配置文件的浏览器且不自动关闭（[#1788](https://github.com/ffroliva/gflow-cli/issues/1788)） |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
-| `image upscale` (menu) | headed | 在关闭开关、使用代理或直连请求未能发送时运行下载菜单（labs.google 改为从有头浏览器发送 `upsampleImage`）；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `image upscale` (menu) | headed | 在启用回退开关（`GFLOW_CLI_TRANSPORT=ui_automation`）、使用代理或直连请求未能发送时运行下载菜单（labs.google 改为从有头浏览器发送 `upsampleImage`）；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
 | `video edit` | headed | 在 flow.google.com 账户上，编辑驱动程序会到达已校验的 `jIps6` 请求（提交被中止）：按媒体 ID 编辑已有片段时，在 $0 e2e 中以有头模式、在 $0 spike 中以无头模式验证；本地片段仅在 $0 e2e 中以有头模式验证（2026-12-08，[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；计费的无头编辑尚未测量 |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 1080p` (menu) | headed | 直连行未覆盖的片段的 1080p 驱动下载菜单；未测量无头运行 |
-| `scene create` | headed | 场景在 UI 中构建 |
-| `scene show` | headed | 在 UI 中读取场景 |
+| `scene create` | headed | 场景在 UI 中构建；在 flow.google.com 账号上无论无头还是有头均被拒绝 |
+| `scene show` | headed | 在 UI 中读取场景；同 `scene create`，在 flow.google.com 上被拒绝 |
 | `character create` | headed | 角色创建是 UI 界面 |
 | `character list` | headed | 在 UI 中读取项目的角色（`character show` 和 `character rm` 同样） |
-| `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
-| `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
+| `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令）；在 flow.google.com 账号上无论无头还是有头均被拒绝 |
+| `project create` | headed | 在 UI 中创建项目（`project rename` 同样）；设置 `GFLOW_CLI_WIRE_WRITES=1`（默认关闭）时，单独创建项目会不启动浏览器直接发送 Flow 的创建请求（[BROWSER_MODES](docs/BROWSER_MODES.md)） |
 | `doctor --composer` | headed | 打开一个项目并读取渲染的编辑器类型，不点击项目页面上的任何内容；普通 `doctor` 不打开浏览器 |
 | `video t2v --max-credits` (other shapes) | headed | 未测量形态的积分上限视频在 UI 中读取 Flow 的报价；直连视频没有线上报价 |
 
 **不使用浏览器**
 
-| 命令 | v0.112.0 中的浏览器模式 | 原因 |
+| 命令 | v0.118.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -96,7 +100,7 @@
 | `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，以及媒体标题与存在状态，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)、[#1815](https://github.com/ffroliva/gflow-cli/issues/1815)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
 | `telemetry status` | none | 本地设置和每周一次上传（所有 `telemetry` 子命令） |
 | `update` | none | 运行安装程序 |
-| `models list` | none | 静态模型目录（`models show` 同样） |
+| `models list` | none | 实时停用日期，每天最多通过默认配置（其 Cookie）读取一次；静态表作为回退；`--refresh` 强制重新读取（`models show` 同样） |
 | `capabilities` | none | 静态能力报告 |
 | `cancel` | none | 本地任务队列 |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
@@ -114,7 +118,7 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 | | |
 |---|---|
 | **它是什么** | 一个 Python 包，同时是 Google Flow 的命令行工具（`gflow`）和 MCP 服务器（`gflow mcp run`、`gflow serve`） |
-| **面向 Agent** | **37 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
+| **面向 Agent** | **38 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
 | **面向终端** | 70 多个命令，退出码有明确类型，大多数支持 `--json` 输出；`gflow --help --json` 可为 Agent 输出完整命令树 |
 | **视频模型** | Veo 3.1 Lite、Fast 和 Quality；Omni Flash 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
 | **图片模型** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
@@ -188,7 +192,7 @@ gflow auth login --browser chrome
 gflow auth status
 gflow credits user          # Veo 积分余额（开启直接读取且已保存的会话被接受时不启动浏览器；不消耗积分）
 gflow capabilities          # gflow 在这里能驱动什么：每项能力为 yes/no/partial（不访问 Flow）
-gflow models list           # 图片和视频模型、别名、时长（不访问 Flow）
+gflow models list           # 图片和视频模型、别名、时长、实时或静态停用日期（不启动浏览器，不消耗积分）
 gflow doctor                # 只读的预检：退出码 33 表示发现了需要处理的问题，不是程序崩溃
 # 每个错误都会说明 Flow 是否可能已扣费，以及下一步该怎么做：docs/ERRORS.md
 
@@ -201,13 +205,13 @@ gflow video t2v "Slow cinematic push-in on a sunlit forest clearing" --aspect 16
 gflow character create --project <project-id> --name "Aria" --face-prompt "..." --body-prompt "..."
 ```
 
-输出保存在 `$GFLOW_CLI_OUTPUT_DIR` 下（默认：系统“下载”文件夹中的 `gflow-cli`，通常是 `~/Downloads/gflow-cli`），也可以通过 [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md) 保存到 S3、MinIO 或 Google Cloud Storage。第一次调用需要 30 到 90 秒来预热 Chromium，之后的调用会复用已预热的会话。
+输出保存在 `$GFLOW_CLI_OUTPUT_DIR` 下（默认：系统“下载”文件夹中的 `gflow-cli`，通常是 `~/Downloads/gflow-cli`），也可以通过 [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md) 保存到 S3、MinIO 或 Google Cloud Storage。每个需要浏览器的命令都会启动自己的浏览器，因此不同命令之间不会共享已预热的会话。
 
 要把结果保存到指定路径，请使用 `--out-file PATH`（例如 `gflow image t2i "..." --out-file hero.png`）。`-o/--output` 用于选择输出格式（`json|table|id`）。给 `-o` 传入格式以外的值会立即以退出码 2 失败，并提示你改用 `--out-file`。详见 [USAGE](docs/USAGE.md#gflow-image-t2i)。
 
 需要根据退出码分支的脚本，现在可以通过设置 `GFLOW_CLI_EXIT_CODES=2` 启用稳定的核心退出码（0 成功，1 错误，2 用法错误，3 认证，130 中断）。它将在以后的版本中成为默认值。详见 [ERRORS：稳定核心](docs/ERRORS.md#exit-codes-the-stable-core-opt-in-in-this-release)。
 
-> **为什么要用 `--browser chrome`？** 只有指定该参数，才会把账号配置（profile）标记为真实 Chrome 配置——后续生成任务正是以这种方式打开它的。在已安装 Chrome 的机器上，默认的 `auto` 也会自动选用它，详见 [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)。
+> **为什么要用 `--browser chrome`？** 这是唯一会把账号配置（profile）标记为真实 Chrome 配置的策略——后续生成任务正是以这种方式打开它的。在已安装 Chrome 的机器上，默认的 `auto` 也会自动选用它，详见 [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)。
 
 > **从本地源码目录安装？** `uv tool install <路径>` **会忽略 `uv.lock`**，而是根据 `pyproject.toml` 中的版本范围解析依赖，因此可能装上本项目从未测试过的 Playwright 版本。Playwright 自带浏览器驱动，未经测试的小版本可能让生成悄无声息地卡住。请显式指定锁定的版本：
 >
@@ -270,14 +274,14 @@ gflow auth login --browser chrome
 
 ## gflow-cli 支持哪些 Google Flow 模型？
 
-`gflow models list` 会列出已安装版本支持的全部模型（包括低优先级的 Veo 3.1 Lite：`veo-lite-lp`），不访问 Flow。其中的 `retires on` 列显示 Flow 已宣布将停用的模型。
+`gflow models list` 会列出已安装版本支持的全部模型（包括低优先级的 Veo 3.1 Lite：`veo-lite-lp`）。当有已保存的会话时，其中的 `retires on` 列会从 Flow 的实时模型目录读取停用日期（不加载页面，每个配置缓存 24 小时；传入 `--refresh` 可重新读取），否则回退到内置静态日期，全程不启动浏览器且不消耗积分。
 
 | 类型 | 模型 | 别名 | 最长时长 / 参考图 |
 |---|---|---|---|
 | 视频 | Omni 1.2 Flash | `omni-1.2` | 15 秒，7 张参考图 |
-| 视频 | Omni Flash (1.1) | `omni-flash` | 10 秒，7 张参考图；Flow 将于 2026-12-07 停用 |
-| 视频 | Veo 3.1 Quality | `veo-quality` | 8 秒；Flow 将于 2026-12-07 停用 |
-| 视频 | Veo 3.1 Fast | `veo-fast` | 8 秒，3 张参考图；Flow 将于 2026-12-07 停用 |
+| 视频 | Omni Flash (1.1) | `omni-flash` | 10 秒，7 张参考图；Flow 给出的停用日期为 2026-12-07 |
+| 视频 | Veo 3.1 Quality | `veo-quality` | 8 秒；Flow 给出的停用日期为 2026-12-07 |
+| 视频 | Veo 3.1 Fast | `veo-fast` | 8 秒，3 张参考图；Flow 给出的停用日期为 2026-12-07 |
 | 视频 | Veo 3.1 Lite | `veo-lite` | 8 秒，3 张参考图 |
 | 图片 | Nano Banana 2.1 | `nano2` | 10 张参考图 |
 | 图片 | Nano Banana Pro | `nano-pro` | 10 张参考图 |
@@ -285,7 +289,7 @@ gflow auth login --browser chrome
 | 图片 | Nano Banana 3 | `nano3` | 14 张参考图 |
 | 图片 | Imagen 4（不在 Flow 自己的菜单中） | `imagen4` | 3 张参考图 |
 
-对于 Flow 将于 2026-12-07 停用的三个模型，请改用 `veo-lite` 或 `omni-1.2`（[已知问题](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
+对于 Flow 标注停用日期为 2026-12-07 的三个模型，请改用 `veo-lite` 或 `omni-1.2`（[已知问题](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
 
 视频支持 16:9 和 9:16；图片支持 16:9、4:3、1:1、3:4 和 9:16，以及 Flow 比例菜单中的九种比例（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5，在 `flow.google.com` 上）；没有该菜单的账号会以退出码 11 拒绝这些比例。你的账号能看到哪些模型和时长取决于你的 Flow 套餐；`gflow capabilities` 会报告当前安装能驱动的功能。
 
@@ -294,8 +298,8 @@ gflow auth login --browser chrome
 - **只有视频消耗积分。** 生成图片不消耗积分（计入每日图片配额），场景拼接免费。
 - **零扣费安全模式。** `gflow mcp run --no-spend` 不会注册任何消耗积分的工具，因此 Agent 根本无法调用它们。
 - **多片段运行先看费用。** `video chain`、`video extend` 和 `movie run` 支持 `--dry-run`，只显示计划而不提交；`chain` 和 `extend` 在花费积分前会先询问。
-- **绝不重复扣费。** 计费请求只发送一次，绝不自动重试；`gflow run --resume` 只重新生成本地媒体库中还没有的条目。
-- **每个错误都说明是否扣费。** 错误信息带有 `charged: yes | no | maybe` 和 `next_action`（`retry`、`reauth`、`reconcile`），在命令行的 `--json` 输出和 MCP 回复中都有（[ERRORS](docs/ERRORS.md)）。
+- **绝不重复扣费。** 计费请求只发送一次，绝不自动重试；`gflow run --resume` 只在某个条目写出的所有文件仍然存在且与本地媒体库一致时才跳过它，其余条目会重新生成。
+- **每个错误都说明是否扣费。** gflow 抛出的错误带有 `charged: yes | no | maybe`，且几乎所有错误都带有 `next_action`（`retry`、`reauth`、`reconcile`、`fix_input`），在命令行的 `--json` 输出和 MCP 回复中都有（[ERRORS](docs/ERRORS.md)）。唯一例外：命令行中 `media trash` 的确认错误没有 `next_action`（其 MCP 对应工具返回 `fix_input`）。在 gflow 运行前就被 MCP 模式校验拒绝的调用会返回 MCP SDK 自身的错误。
 - **控制节奏，不做伪装。** gflow 控制提交节奏，仍需驱动 Flow 界面的命令使用随机化的交互时间。无头浏览器会以 `HeadlessChrome` 标识自己。它不轮换 IP，除非你自行设置，否则不使用代理，默认也不伪造浏览器指纹（[ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)）。
 - **出错时明确报告。** 当 Flow 的界面发生变化时，运行会以专门的退出码停止（选择器失效为退出码 23），而不是去猜测。
 
@@ -305,7 +309,7 @@ gflow auth login --browser chrome
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 使用方式 | 命令行和 MCP 服务器（37 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
+| 使用方式 | 命令行和 MCP 服务器（38 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
 | 安装 | `uv tool install gflow-cli`（PyPI） | git clone，npm 构建 | npm、二进制文件 | 克隆、`pip install -e`、未打包的 Chrome 扩展、桥接进程 | npm | git clone，加载未打包的扩展 |
 | 官方 MCP Registry | 是 | — | — | — | 无 MCP | 无 MCP |
 | 通过 HTTP 提供 MCP | 是（`gflow serve`） | — | — | SSE（见其 `docs/MCP_GUIDE.md`） | 无 MCP | 无 MCP |
@@ -343,7 +347,7 @@ gflow auth login --browser chrome
 
 ### 需要 Gemini 或 Vertex AI 的 API 密钥吗？
 
-不需要。gflow-cli 使用的是你 Google 账号的 Flow 访问权限和 Flow 积分，而不是按量计费的 API。
+不需要。gflow-cli 默认使用你 Google 账号的 Flow 访问权限和 Flow 积分，而不是按量计费的 API。也可以选择 [`image t2i` / `i2i --provider gemini`](docs/USAGE.md#images-through-the-gemini-api)，使用你自己的 Gemini API 密钥，费用由 Google 收取。
 
 ### 需要付费吗？
 
@@ -355,11 +359,11 @@ gflow auth login --browser chrome
 
 ### 能在无头环境或服务器上运行吗？
 
-大部分可以。登录时需要一次图形界面。之后，已测量的图片和视频请求形态在无头 Chrome 中生成 reCAPTCHA 令牌，并通过直接 HTTP 发送给 Flow，不会出现可见窗口。仍需驱动 Flow 界面的命令（例如 `video edit`、`character create`、多张参考图的 `video r2v`）会打开有头窗口并需要图形界面（`video extend`、`media trash`/`restore`、带一张本地参考图的 `image i2i`、720p 和 270p 视频导出、限额文生视频、单张本地图片的参考图生视频以及普通的 `movie run` 也驱动界面，但以无头方式运行）；在 Linux 服务器上即需要 Xvfb。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量（见[架构与当前限制](#架构与当前限制)）。
+大部分可以。登录时需要一次图形界面。之后，已测量的图片和视频请求形态在无头 Chrome 中生成 reCAPTCHA 令牌，并通过直接 HTTP 发送给 Flow，不会出现可见窗口。仍需驱动 Flow 界面的命令（例如 `video edit`、`character create`、多张参考图的 `video r2v`）会打开有头窗口并需要图形界面（`video extend`、`media trash`/`restore`、带一张本地参考图的 `image i2i`、720p 和 270p 视频导出、显式指定已测量键的限额文生视频、单张本地图片的参考图生视频以及普通的 `movie run` 也驱动界面，但以无头方式运行）；在 Linux 服务器上即需要 Xvfb。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量（见[架构与当前限制](#架构与当前限制)）。
 
 ### 除了 labs.google，它也支持 flow.google.com 吗？
 
-支持。它可以驱动 Flow 的两个前端，并根据 Flow 为你的账号提供的域名自动选择驱动。在 flow.google.com 上，它支持基于本地文件的文生视频、图生视频和参考图生视频；还支持 Nano Banana 图片生成、单段延长、图片和视频超分，以及通过 `@Name` 引用角色。尚未移植的功能继续使用 labs 驱动（[架构与当前限制](#架构与当前限制)）。
+支持。它可以驱动 Flow 的两个前端，并根据 Flow 为你的账号提供的域名自动选择驱动。在 flow.google.com 上，它支持文生视频，以及基于本地文件的图生视频和参考图生视频；还支持 Nano Banana 图片生成、单段延长、图片和视频超分，以及通过 `@Name` 引用角色。尚未移植的功能继续使用 labs 驱动（[架构与当前限制](#架构与当前限制)）。
 
 ### 需要哪个 Python 版本？
 
@@ -430,7 +434,7 @@ gflow CLI / MCP server
    └─ other surfaces  ─→ headed Chrome drives Flow's interface (ui_automation)    ─→ Flow
 ```
 
-**当前传输方式：** 对已测量的请求形态，gflow-cli 只为生成 reCAPTCHA 令牌而以无头模式启动 Chrome，然后通过直接 HTTP 把请求发送给 Flow：文生图、带一张同项目参考图或一个已保存角色的图生图、`gflow run` 中不带参考图的图片行、在已测量设置下的文生视频、基于本地首帧的图生视频、1080p 视频放大，以及 2K 图片放大。`gflow serve` 和 `gflow mcp run` 遵循相同规则。Flow 会把部分提交判定为异常活动而拒绝，且不计费；这种拒绝会从一个新的无头浏览器进程重试一次（在 `auto` 下，图片放大改用有头浏览器重试）。`GFLOW_CLI_BROWSER_VISIBILITY`（`auto`、`headless`、`headed`；默认 `auto`）或 `--browser-visibility headed` 可显示窗口。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；证据见[直接视频与无头令牌实测](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)（[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)）。v0.108.0 之前的工作方式只在一处记录：[ARCHITECTURE § Before v0.108.0](docs/ARCHITECTURE.md#before-v01080-a-headed-browser-for-generation)。
+**当前传输方式：** 对已测量的请求形态，gflow-cli 只为生成 reCAPTCHA 令牌而以无头模式启动 Chrome，然后通过直接 HTTP 把请求发送给 Flow：文生图、带已测量参考图形态或一个已保存角色的图生图、`gflow run` 中不带参考图的图片行、在已测量设置下的文生视频、基于本地首帧的图生视频、1080p 视频放大，以及 2K 图片放大。`gflow serve` 和 `gflow mcp run` 遵循相同规则。Flow 会把部分提交判定为异常活动而拒绝，且不计费；这种拒绝会从一个新的无头浏览器进程重试一次（在 `auto` 下，图片放大改用有头浏览器重试）。`GFLOW_CLI_BROWSER_VISIBILITY`（`auto`、`headless`、`headed`；默认 `auto`）或 `--browser-visibility headed` 可显示窗口。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；证据见[直接视频与无头令牌实测](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)（[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)）。v0.108.0 之前的工作方式只在一处记录：[ARCHITECTURE § Before v0.108.0](docs/ARCHITECTURE.md#before-v01080-a-headed-browser-for-generation)。
 
 **两个 Flow 前端：** Google 正在把账号从 `labs.google` 迁移到 `flow.google.com`（[#639](https://github.com/ffroliva/gflow-cli/issues/639)）。两者是同一个产品，但界面组件库和通信协议不同（使用 `batchexecute` 而不是 `aisandbox-pa`）。flow.google.com 驱动支持：
 
@@ -445,7 +449,7 @@ gflow CLI / MCP server
 **其余限制：**
 
 - 一次性的 `auth login` 是交互式的，需要图形界面。
-- 超出一张本地图片的参考图生视频、`video edit`、带尾帧的图生视频、本地媒体库未描述的片段的视频放大、`scene create`、`character create`、`instructions`、含角色或指令卡的 `movie run`，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行，仅一张本地图片的参考图生视频和普通 `movie run` 以无头方式运行，720p、GIF 和（未测量的）4K 视频放大以无头方式运行。每个界面的无头运行已在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中测量；仍为有头的界面，其依据见 [BROWSER_MODES](docs/BROWSER_MODES.md)。
+- 超出一张本地图片的参考图生视频、`video edit`、带尾帧的图生视频、直连路径未覆盖片段的 1080p 视频放大、`scene create`、`character create`、`instructions`、含角色或指令卡的 `movie run`，以及除显式指定已测量键的文生视频之外的任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行，仅一张本地图片的参考图生视频和普通 `movie run` 以无头方式运行，720p、GIF 和（未测量的）4K 视频放大以无头方式运行。每个界面的无头运行已在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中测量；仍为有头的界面，其依据见 [BROWSER_MODES](docs/BROWSER_MODES.md)。
 - 未测量的请求形态会回退到界面路径。
 - 无头令牌生成只在 Windows 上、在 Flow 提供 flow.google.com 服务的账号上测量过。macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量。
 - 无头浏览器会以 `HeadlessChrome` 标识自己。这不是隐身技术，Google 将来也可能区别对待它。

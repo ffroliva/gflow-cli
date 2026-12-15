@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
@@ -45,8 +45,10 @@ from gflow_cli.api.transports._mc_common import (
     SUBMIT_RPCS,
     VIDEO_MODEL_MENU_MATCHERS,
     SubmitWatch,
+    _model_picker_absent,
     _select_resolution,
 )
+from gflow_cli.api.transports._mc_multi_submit import finish_video_results
 from gflow_cli.api.transports._mc_page_guards import (
     insert_prompt_text,
     normalize_prompt,
@@ -68,6 +70,7 @@ from gflow_cli.api.transports.migrated_extend import (
     _at,
     _check_extend_reference_ids,
     _confirm_editor,
+    _decode_rpc_frames,
     _single_extend_entry,
     _source_clip,
     batch_rpcids,
@@ -100,7 +103,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
     from pathlib import Path
 
     from playwright.async_api import Page
@@ -134,9 +137,13 @@ MAIN_CREDIT_LABEL = f"{SETTINGS_PANE} {CREDIT_QUOTE_LABEL}"
 
 CLIP_EDITOR_BOX = "flow-edit-video-prompt-box"
 CLIP_EDITOR_MODEL_TRIGGER = f"{CLIP_EDITOR_BOX} button:has(mat-icon:text-is('arrow_drop_down'))"
-#: The clip editor's own quote, read with every menu closed. Unmeasured: a miss is ``None``,
-#: so an active cap refuses rather than trusting a price shown in an open menu.
-CLIP_EDITOR_CREDIT_LABEL = f"{CLIP_EDITOR_BOX} flow-credit-cost-label"
+#: Shown instead of the menu trigger when the editor offers no model choice (#1996).
+CLIP_EDITOR_MODEL_CHIP = f"{CLIP_EDITOR_BOX} mat-icon.model-chip-icon + span"
+#: The clip editor's own quote: in the prompt box, or in the submit button's tooltip (#1996).
+#: A miss is ``None``, so an active cap refuses.
+CLIP_EDITOR_CREDIT_LABEL = (
+    f"{CLIP_EDITOR_BOX} flow-credit-cost-label, [role='tooltip'] flow-credit-cost-label"
+)
 
 _CAP_ROUTE = "flow.google.com video edit"
 
@@ -169,6 +176,24 @@ def refuse_references_on_existing_clip(
     )
 
 
+def refuse_count_on_existing_clip(source_media_id: str | None, count: int) -> None:
+    """Exit 36 (charged ``no``) for ``--count > 1`` when editing an existing Flow clip."""
+    if source_media_id is None or count <= 1:
+        return
+    raise FlowHostMigratedError(
+        detail=(
+            "flow.google.com's clip editor has no output count toggle; "
+            f"--count {count} is only supported when editing a local video file"
+        ),
+        remediation_hint=(
+            f"Drop --count (use 1), or download the clip first (`gflow data download "
+            f"{source_media_id} --out DIR`) and pass the local file with --count {count}."
+        ),
+        retryable=False,
+        next_action="fix_input",
+    )
+
+
 async def validate_edit_inputs(request: EditVideoRequest) -> None:
     """Refuse (nothing charged) an edit Flow must not be sent, before any project exists.
 
@@ -177,6 +202,7 @@ async def validate_edit_inputs(request: EditVideoRequest) -> None:
     worker) and again at the client entry.
     """
     refuse_references_on_existing_clip(request.source_media_id, request.reference_images)
+    refuse_count_on_existing_clip(request.source_media_id, request.count)
     if request.source_media_id is not None and request.resolution == "360p":
         raise FlowHostMigratedError(
             detail=(
@@ -270,32 +296,54 @@ def _check_aspect(
     )
 
 
-def edit_request_problem(  # noqa: PLR0913
-    rpcid: str,
-    body: str,
+def edit_request_entry_count(rpcids: Sequence[str] | str, body: str) -> int:
+    """Count submission entries carried by one ``batchexecute`` POST for submit RPC(s)."""
+    candidates = (rpcids,) if isinstance(rpcids, str) else tuple(dict.fromkeys(rpcids))
+    total = 0
+    for rpcid in candidates:
+        for frame in _decode_rpc_frames(rpcid, body):
+            entries = _at(frame, 0)
+            if isinstance(entries, list):
+                total += len(cast("list[Any]", entries))
+    return total
+
+
+def _edit_entries(
+    body: str, *, route: str, rpc: str, expected_count: int
+) -> tuple[list[Any], GFlowError | None]:
+    if expected_count <= 1:
+        entry, err = _single_extend_entry(body, route=route, rpc=rpc)
+        return ([entry] if err is None else []), err
+    frames = _decode_rpc_frames(rpc, body)
+    collected: list[Any] = []
+    for frame in frames:
+        entries = _at(frame, 0)
+        if not isinstance(entries, list) or not entries:
+            collected.clear()
+            break
+        collected.extend(cast("list[Any]", entries))
+    if 1 <= len(collected) <= expected_count:
+        return collected, None
+    return [], WireFormatError(
+        detail=(
+            f"migrated host: expected 1..{expected_count} {rpc} edit entries for "
+            f"--count {expected_count}, saw {len(collected)} — refused"
+        ),
+        route=route,
+    )
+
+
+def _validate_edit_entry(  # noqa: PLR0913
+    entry: Any,
     *,
     workflow_id: str,
-    expected_model: VideoModel | None = None,
-    expected_resolution: str | None = None,
-    expected_aspect: Aspect | None = None,
-    expected_reference_ids: tuple[str, ...] = (),
-    clip_editor: bool = False,
+    expected_model: VideoModel | None,
+    expected_resolution: str | None,
+    expected_aspect: Aspect | None,
+    expected_reference_ids: tuple[str, ...],
+    clip_editor: bool,
+    route: str,
 ) -> GFlowError | None:
-    """Return a pre-submit refusal error if *body* does not match this V2V edit request."""
-    route = f"batchexecute:{rpcid}"
-    if rpcid in _WRONG_SUBMIT_RPCS:
-        return WireFormatError(
-            detail=(
-                f"migrated host: video edit submitted on {rpcid} instead of {EDIT_SUBMIT_RPC} — "
-                "the source video was not bound; refused"
-            ),
-            route=route,
-        )
-    if rpcid != EDIT_SUBMIT_RPC:
-        return None
-    entry, entry_err = _single_extend_entry(body, route=route, rpc=EDIT_SUBMIT_RPC)
-    if entry_err is not None:
-        return entry_err
     found_wf = _at(entry, 0, 1)
     if found_wf != workflow_id:
         return WireFormatError(
@@ -327,6 +375,51 @@ def edit_request_problem(  # noqa: PLR0913
     )
 
 
+def edit_request_problem(  # noqa: PLR0913
+    rpcid: str,
+    body: str,
+    *,
+    workflow_id: str,
+    expected_model: VideoModel | None = None,
+    expected_resolution: str | None = None,
+    expected_aspect: Aspect | None = None,
+    expected_reference_ids: tuple[str, ...] = (),
+    expected_count: int = 1,
+    clip_editor: bool = False,
+) -> GFlowError | None:
+    """Return a pre-submit refusal error if *body* does not match this V2V edit request."""
+    route = f"batchexecute:{rpcid}"
+    if rpcid in _WRONG_SUBMIT_RPCS:
+        return WireFormatError(
+            detail=(
+                f"migrated host: video edit submitted on {rpcid} instead of {EDIT_SUBMIT_RPC} — "
+                "the source video was not bound; refused"
+            ),
+            route=route,
+        )
+    if rpcid != EDIT_SUBMIT_RPC:
+        return None
+    entries, entry_err = _edit_entries(
+        body, route=route, rpc=EDIT_SUBMIT_RPC, expected_count=expected_count
+    )
+    if entry_err is not None:
+        return entry_err
+    for entry in entries:
+        verdict = _validate_edit_entry(
+            entry,
+            workflow_id=workflow_id,
+            expected_model=expected_model,
+            expected_resolution=expected_resolution,
+            expected_aspect=expected_aspect,
+            expected_reference_ids=expected_reference_ids,
+            clip_editor=clip_editor,
+            route=route,
+        )
+        if verdict is not None:
+            return verdict
+    return None
+
+
 def batch_edit_request_problem(  # noqa: PLR0913
     rpcids: list[str],
     body: str,
@@ -336,6 +429,7 @@ def batch_edit_request_problem(  # noqa: PLR0913
     expected_resolution: str | None = None,
     expected_aspect: Aspect | None = None,
     expected_reference_ids: tuple[str, ...] = (),
+    expected_count: int = 1,
     clip_editor: bool = False,
 ) -> GFlowError | None:
     """Check every RPC frame in a (possibly batched) ``batchexecute`` request."""
@@ -348,6 +442,7 @@ def batch_edit_request_problem(  # noqa: PLR0913
             expected_resolution=expected_resolution,
             expected_aspect=expected_aspect,
             expected_reference_ids=expected_reference_ids,
+            expected_count=expected_count,
             clip_editor=clip_editor,
         )
         if verdict is not None:
@@ -577,20 +672,59 @@ async def _read_label(page: Page, selector: str) -> int | None:
         return None
 
 
+async def _read_clip_editor_quote(page: Page) -> int | None:
+    """Flow's price for the typed prompt, which the editor shows while submit is hovered."""
+    try:
+        await page.mouse.move(0, 0)  # a pointer left on the button reopens no tooltip
+        await page.locator(CLIP_EDITOR_SUBMIT).first.hover(timeout=2000)
+    except PlaywrightError:
+        return None
+    return await _read_label(page, CLIP_EDITOR_CREDIT_LABEL)
+
+
 async def _apply_main_edit_settings(
-    composer: MigratedComposer, page: Page, request: EditVideoRequest, *, quote: bool
+    composer: MigratedComposer,
+    page: Page,
+    request: EditVideoRequest,
+    *,
+    quote: bool,
+    after_attach: bool = False,
 ) -> int | None:
-    """Apply Main Composer video Ingredients settings; with *quote*, read the settled quote."""
+    """Apply Main Composer video Ingredients settings; with *quote*, read the settled quote.
+
+    *after_attach* is the second pass, run once the source clip and references are attached.
+    On some accounts Flow renders no model picker at that point (nothing matches
+    ``arrow_drop_down`` in the pane), so the model cannot be re-checked there. The first pass
+    has already chosen the model (it reads the picker back only when Flow already had it bound), and
+    the ``jIps6`` request is still checked on the wire for its model family, references, and for
+    resolution and aspect when asked for (:func:`batch_edit_request_problem`): that check is the
+    guard that holds on this path. So a pane with NO picker after attaching is logged and the pass
+    goes on. Every other failure still stops the run: the same drift before attaching, a picker that
+    is present but hidden or misbehaving, and any other refusal.
+    """
     pane = await composer._open_pane(page)
     try:
         await composer._select(page, pane, axis="mode", lig="videocam")
         await composer._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
-        await composer._select_model(page, pane, request.model)
+        try:
+            await composer._select_model(page, pane, request.model)
+        except UiSelectorDriftError:
+            if not after_attach or not await _model_picker_absent(page, pane):
+                raise
+            log.warning(
+                "migrated_video_edit.model_picker_absent_after_attach",
+                model=request.model.value,
+                note="relying on the pre-attach bind and the jIps6 wire check",
+            )
         if request.aspect is not None:
             await composer._select(page, pane, axis="aspect", lig=ASPECT_LIGATURE[request.aspect])
         if request.resolution is not None:
             await _select_resolution(page, pane, request.resolution)
-        await composer._select(page, pane, axis="count", text="x1")
+        await composer._select(page, pane, axis="count", text=f"x{request.count}")
+        # Flow's settings-pane DOM quote (``flow-credit-cost-label``) scales linearly
+        # with ``x1..x4`` as the batch total on the main generation composer (measured in
+        # ``docs/superpowers/spikes/2026-11-20-credit-quote-before-submit.md``); the $0
+        # edit E2E checks ``x2`` binding and non-zero live quote enforcement.
         quoted = (
             await _stable_quote(lambda: _read_label(page, MAIN_CREDIT_LABEL)) if quote else None
         )
@@ -625,12 +759,26 @@ def _model_matcher(model: VideoModel) -> Any:
 
 
 async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
-    """Select *model* in the clip editor's model menu (no-op when it is already shown)."""
+    """Select *model* in the clip editor (no-op when it is already shown).
+
+    The editor shows a menu when it offers a choice of models, and a fixed chip when it
+    does not (#1996); a chip naming another model is refused.
+    """
     matcher = _model_matcher(model)
-    trigger = await _anchor(page, CLIP_EDITOR_MODEL_TRIGGER, named="clip editor model selector")
-    if matcher.matches((await trigger.text_content() or "").strip()):
+    shown = await _anchor(
+        page,
+        f"{CLIP_EDITOR_MODEL_TRIGGER}, {CLIP_EDITOR_MODEL_CHIP}",
+        named="clip editor model selector",
+    )
+    text = (await shown.text_content() or "").strip()
+    if matcher.matches(text):
         return
-    _, items = await _open_clip_editor_model_menu(page)
+    if not await page.locator(CLIP_EDITOR_MODEL_TRIGGER).count():
+        raise ConfigurationError(
+            detail=f"migrated host: the clip editor offers no model choice and shows {text!r}, "
+            f"not {model.value!r}; nothing was submitted (host=migrated)"
+        )
+    trigger, items = await _open_clip_editor_model_menu(page)
     offered = [t.strip() for t in await items.all_text_contents()]
     hits = [i for i, text in enumerate(offered) if matcher.matches(text)]
     if len(hits) != 1:
@@ -741,7 +889,7 @@ async def _prepare_local_edit(
     await _require_prompt(page, MAIN_COMPOSER_SELECTOR, request.prompt)
     # Flow locks the duration to the attached clip: price the request as it will be sent.
     quoted = await _apply_main_edit_settings(
-        composer, page, request, quote=request.max_credits is not None
+        composer, page, request, quote=request.max_credits is not None, after_attach=True
     )
     quoted = enforce_credit_cap(quoted=quoted, max_credits=request.max_credits, route=_CAP_ROUTE)
     await _require_chips(page, selector=VIDEO_CHIP_SELECTOR, count=1, what="source video")
@@ -778,7 +926,7 @@ async def _prepare_clip_editor_edit(
     # After the model is confirmed and the prompt typed, with every menu closed: the quote
     # prices the request as it will be sent.
     quoted = (
-        await _stable_quote(lambda: _read_label(page, CLIP_EDITOR_CREDIT_LABEL))
+        await _stable_quote(lambda: _read_clip_editor_quote(page))
         if request.max_credits is not None
         else None
     )
@@ -787,6 +935,106 @@ async def _prepare_clip_editor_edit(
 
 
 # --- submit -----------------------------------------------------------------
+
+
+def _noting_started(
+    started_ids: list[str],
+    *,
+    on_started: VideoStartedCallback | None,
+    on_checkpoint: GenerationCheckpointObserver | None,
+) -> VideoStartedCallback:
+    """``on_started`` that also collects the started media ids and checkpoints them."""
+    workflow_ids: list[str] = []
+
+    def note_started(started: VideoStarted) -> Awaitable[None] | None:
+        if started.media_id and started.media_id not in started_ids:
+            started_ids.append(started.media_id)
+        if started.workflow_id and started.workflow_id not in workflow_ids:
+            workflow_ids.append(started.workflow_id)
+        if on_checkpoint is not None:
+            on_checkpoint(
+                GenerationCheckpoint(
+                    phase="remote_started",
+                    operation_id=workflow_ids[0] if workflow_ids else started.flow_operation_id,
+                    media_ids=tuple(started_ids),
+                    workflow_ids=tuple(workflow_ids),
+                )
+            )
+        return on_started(started) if on_started is not None else None
+
+    return note_started
+
+
+def _edit_request_check(
+    request: EditVideoRequest,
+    workflow_id: str,
+    reference_ids: Any,
+    clip_editor: bool,
+) -> Callable[[str, str], GFlowError | None]:
+    """The wire check every ``jIps6`` submit of this edit must pass before Flow sees it."""
+
+    def check(rpcid: str, body: str) -> GFlowError | None:
+        return batch_edit_request_problem(
+            [rpcid],
+            body,
+            workflow_id=workflow_id,
+            expected_model=request.model,
+            expected_resolution=request.resolution,
+            expected_aspect=request.aspect,
+            expected_reference_ids=reference_ids,
+            expected_count=request.count,
+            clip_editor=clip_editor,
+        )
+
+    return check
+
+
+def _lost_reply_keys(
+    request: EditVideoRequest,
+    workflow_id: str,
+    reference_ids: tuple[str, ...],
+    clip_editor: bool,
+) -> dict[str, Any]:
+    """How to find the clips if the submit reply is lost (#2041). A local run's uploads are
+    its own, so any clip naming one is its clip. An existing clip is shared with other
+    edits of it, so its edit is matched by that version, the prompt and the click time."""
+    if clip_editor:
+        return {"adopt_ids": (), "adopt_edit_of": workflow_id, "adopt_prompt": request.prompt}
+    return {"adopt_ids": reference_ids or (workflow_id,)}
+
+
+async def _click_and_observe(  # noqa: PLR0913
+    composer: MigratedComposer,
+    page: Page,
+    request: EditVideoRequest,
+    *,
+    check: Callable[[str, str], GFlowError | None],
+    adopt: dict[str, Any],
+    project_id: str,
+    clip_editor: bool,
+    poll_timeout_s: float,
+    on_started: VideoStartedCallback,
+    before_click: Callable[[], None] | None,
+) -> list[Any]:
+    """Click submit once and return one record per clip."""
+    shared: dict[str, Any] = {
+        "poll_timeout_s": poll_timeout_s,
+        "on_started": on_started,
+        "project_id": project_id,
+        "submit_rpcs": (EDIT_SUBMIT_RPC,),
+        "submit_selector": CLIP_EDITOR_SUBMIT if clip_editor else None,
+        "request_check": check,
+        **adopt,
+        "before_click": before_click,
+    }
+    if request.count > 1:
+        return await composer.submit_and_observe_many(
+            page,
+            expected_count=request.count,
+            entry_counter=edit_request_entry_count,
+            **shared,
+        )
+    return [await composer.submit_and_observe(page, **shared)]
 
 
 async def _submit_edit_and_finish(  # noqa: PLR0913
@@ -802,62 +1050,48 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     download: bool,
     on_started: VideoStartedCallback | None,
     on_checkpoint: GenerationCheckpointObserver | None,
-    watch: SubmitWatch,
+    watch: SubmitWatch | None = None,
 ) -> VideoResult:
     workflow_id, reference_ids, quoted_credits = prepared
     started_ids: list[str] = []
-
-    def note_started(started: VideoStarted) -> Awaitable[None] | None:
-        started_ids.append(started.media_id)
-        if on_checkpoint is not None:
-            on_checkpoint(
-                GenerationCheckpoint(
-                    phase="remote_started",
-                    operation_id=started.flow_operation_id,
-                    media_ids=(started.media_id,),
-                )
-            )
-        return on_started(started) if on_started is not None else None
-
-    def check(rpcid: str, body: str) -> GFlowError | None:
-        return batch_edit_request_problem(
-            [rpcid],
-            body,
-            workflow_id=workflow_id,
-            expected_model=request.model,
-            expected_resolution=request.resolution,
-            expected_aspect=request.aspect,
-            expected_reference_ids=reference_ids,
-            clip_editor=clip_editor,
-        )
-
+    note_started = _noting_started(started_ids, on_started=on_started, on_checkpoint=on_checkpoint)
     if on_checkpoint is not None:
         # Everything before this point is pre-submit (charged "no"); only the click is next.
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+    stray_seen = watch.seen if watch is not None else (lambda: False)
     try:
         # The early-submit hold ended with preparation; a stray since then overrules a `no`.
-        with overruled_by_stray_submit(watch.seen):
-            record = await composer.submit_and_observe(
+        with overruled_by_stray_submit(stray_seen):
+            records = await _click_and_observe(
+                composer,
                 page,
+                request,
+                check=_edit_request_check(request, workflow_id, reference_ids, clip_editor),
+                adopt=_lost_reply_keys(request, workflow_id, reference_ids, clip_editor),
+                project_id=project_id,
+                clip_editor=clip_editor,
                 poll_timeout_s=poll_timeout_s,
                 on_started=note_started,
-                project_id=project_id,
-                submit_rpcs=(EDIT_SUBMIT_RPC,),
-                submit_selector=CLIP_EDITOR_SUBMIT if clip_editor else None,
-                request_check=check,
-                # Not the clip uploaded in this run: its own record names it, so a lost reply
-                # would adopt the source as the edit. The reference ids are run-unique uploads.
-                adopt_ids=reference_ids,
-                before_click=watch.close,
+                before_click=watch.close if watch is not None else None,
             )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted_credits, started_ids=started_ids)
         raise
 
+    if request.count > 1:
+        return await finish_video_results(
+            composer,
+            page,
+            records,
+            project_id=project_id,
+            quoted_credits=quoted_credits,
+            save=save,
+            download=download,
+        )
     return await finish_video_result(
         composer,
         page,
-        record,
+        records[0],
         project_id=project_id,
         quoted_credits=quoted_credits,
         save=save,
@@ -925,7 +1159,8 @@ __all__ = [
     "VIDEO_CHIP_SELECTOR",
     "batch_edit_request_problem",
     "edit_request_problem",
-    "run_video_edit",
+    "refuse_count_on_existing_clip",
     "refuse_references_on_existing_clip",
+    "run_video_edit",
     "validate_edit_inputs",
 ]

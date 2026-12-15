@@ -210,7 +210,8 @@ from an agent, including through a terminal emulator. More in
 
 Read the current Google Flow balance through an existing authenticated profile. This is a
 read-only request: it does not generate media or spend credits. The displayed balance funds Veo
-video generation; image generation uses separate per-model daily quotas.
+video generation; Flow also enforces separate model quota pools for image generation and some
+other generation surfaces. See exit 47 in the error table for the affected pools and surfaces.
 
 The balance is the number flow.google.com itself loads, which is the one Flow's account menu
 shows ([#795](https://github.com/ffroliva/gflow-cli/issues/795)). When Flow accepts the
@@ -803,6 +804,8 @@ Arguments:
   PROMPT                    Text prompt. Repeat for multi-prompt mode.
 
 Options:
+  --provider [flow|gemini]  Gemini is billed to your API key.  [default: flow]
+                            See "Images through the Gemini API".
   --prompts-file FILE       UTF-8 text file: one prompt per non-empty line;
                             whole-line # comments skipped.
   --stdin                   Read prompts from stdin using the same format.
@@ -969,6 +972,8 @@ Arguments:
 
 Options:
   --ref PATH_OR_UUID        Reference image. Repeat for multiple. [required]
+  --provider [flow|gemini]  Gemini is billed to your API key.  [default: flow]
+                            See "Images through the Gemini API".
   --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
                             Image model alias.                [default: nano2]
   --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
@@ -1113,6 +1118,69 @@ be combined with a `@Name` for "this identity, in this look".
 
 See [REFERENCE_STRATEGIES.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/REFERENCE_STRATEGIES.md) for the full decision guide.
 
+## Images through the Gemini API
+
+`gflow image t2i`, `gflow image i2i` and `gflow image generate` take `--provider flow|gemini`.
+The default is `flow`. `--provider gemini` calls Google's paid Gemini API with the user's own
+key. It needs no `gflow auth login`, profile or browser. No setting changes the default, so API
+money is spent only when a command names the provider. `image batch`, `gflow run`, video
+commands and the OpenAI-compatible endpoint of `gflow serve` do not take it.
+
+```bash
+gflow config set GFLOW_CLI_GEMINI_MEDIA_API_KEY        # hidden prompt, or --stdin
+gflow image t2i "a red bicycle" --provider gemini --aspect 16:9
+gflow image i2i "make the bicycle blue" --provider gemini --ref bicycle.jpg
+```
+
+**Billing.** Google bills each call to the Google Cloud project of that key. No Flow credits are
+used. `-n N` makes N separate billed calls, one after another; each image is saved and recorded
+before the next call, and the run stops at the first failure.
+
+| `--model` | Gemini API model | Most `--ref` images |
+|---|---|---|
+| `nano2` | `gemini-nano-banana-2.1` | 10 |
+| `nano3` | `gemini-nano-banana-3` | 14 |
+| `nano-pro` | `gemini-3-pro-image` | 10 |
+| `nano2-lite` | `gemini-3.1-flash-lite-image` | 3 |
+
+The `image4` / `imagen4` aliases are refused. Every `--aspect` value is accepted and the size is always 1K.
+`--out` and `--out-file` behave as for Flow, and the extension follows the returned bytes (usually
+JPEG). `--json` adds `"provider": "gemini"`, with `"route": "api"` and `"project_id": null`.
+
+**References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
+in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
+copy is sent. When the only reference is an image the Gemini API made with the same model and
+stored, and storage is still on, gflow sends the earlier interaction id instead of the file. This
+saves the upload but is billed the same as sending the image (measured: 1140 input tokens against
+1133). If Google no longer has that interaction (HTTP 404), gflow sends the local copy once.
+
+**Storage and privacy.** Storage is on by default: Google keeps each interaction, including the
+prompt, the reference images and the result, for 55 days on the paid tier (configurable in AI
+Studio to 7, 14, 28 or 55 days) and 1 day on the free tier.
+`GFLOW_CLI_HISTORY_PROMPTS=redacted` affects the local history only and does not limit what
+Google stores. To turn storage off for later requests:
+
+```bash
+gflow config set GFLOW_CLI_GEMINI_STORE false
+```
+
+**Flow-only features.** Projects, characters, instruction cards and scenes belong to Flow. With
+`--provider gemini` the following stop the command with exit 11 before any network call:
+`--profile`, `--project`, `--project-name`, `--reference-entity`, `--reference-entity-name`,
+`@Name` mentions, `--instruction`, `--ui-mode`, `--thinking-level`, `--transport`, `--tool`,
+`--browser-visibility`, several prompts, `--prompts-file` and `--stdin`. A project set in the
+configuration is ignored.
+
+**Media ids.** Gemini images are recorded in the local catalog under the reserved profile name
+`gemini.api`. Their ids work with `gflow image i2i --provider gemini --ref ID` and with the local
+catalog commands, such as `gflow data media ID` (without `--check`). Flow commands refuse them
+before any upload or submit: Flow `image i2i`, `image upscale`, `image layers`, `image svg`,
+`instructions`, `video i2v` frames, `video extend`, `video edit`, `video upscale`,
+`media trash`, `media restore` and `data media --check`.
+
+Errors, `charged` values and partial results are listed in
+[ERRORS](ERRORS.md#gemini-api-images).
+
 ## `gflow image batch`
 
 Generate multiple images from a single manifest file. The format is dispatched by file extension (`.json` or `.tsv`). `--browser-visibility auto|headless|headed` overrides `GFLOW_CLI_BROWSER_VISIBILITY`; a batch drives Flow's UI, so `auto` runs it headed ([BROWSER_MODES.md](BROWSER_MODES.md)).
@@ -1193,6 +1261,12 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > charged nothing (on flow.google.com's composer, exit 11 with a message naming the date). Use
 > `veo-lite` or `omni-1.2` instead. A run with no `--model` on t2v or r2v uses Flow's current
 > default, which gflow cannot read yet, so it is not warned about.
+>
+> **Image models ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires
+> `nano-pro` (Nano Banana Pro) on 2026-12-22. An `image` command, `gflow run` or `image batch`
+> that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry). gflow does
+> not refuse the run; Flow may. The date is Flow's own, and `gflow models` shows it in the
+> `retires on` column for image models too.
 >
 > **`--duration` support across models**: Flow's settings
 > popover is model- and cohort-conditional: `omni-flash` renders a `4s/6s/8s/10s` row,
@@ -1390,6 +1464,8 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
+When a positional image and `--initial-frame` name different images (files or media IDs), `--initial-frame` wins and gflow warns on stderr which image it ignored. With `--initial-frame`, a lone positional argument is the PROMPT. An image file or media ID where the PROMPT belongs stops with exit 2 before anything is sent; `video t2v`, `video r2v`, `video extend`, `video edit`, `image t2i`, `image i2i` and `image svg` apply the same rule.
+
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
 [exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
@@ -1503,15 +1579,15 @@ gflow video r2v "a continuous scene" --ref scene.png \
 
 ## `gflow video edit`
 
-Video-to-video editing on `flow.google.com` (RPC `jIps6`, Omni models only, default `omni-1.2`,
-single-clip output). Accepts either a local video file (`.mp4`, `.m4v`, `.mov`, `.3gp`, `.avi`,
+Video-to-video editing on `flow.google.com` (RPC `jIps6`, Omni models only, default `omni-1.2`).
+Accepts either a local video file (`.mp4`, `.m4v`, `.mov`, `.3gp`, `.avi`,
 up to 1 GB) or an existing Flow clip media UUID, plus 0–5 `--ref` local reference images
-with a local file.
+and optional `--count 1..4` with a local file.
 
 ```text
 gflow video edit SOURCE PROMPT [--ref IMG ...] [--model {omni-1.2|omni-1.2-flash|omni-flash}] \
-  [--aspect {9:16|16:9}] [--resolution {360p|720p}] [--max-credits N] [--project ID] \
-  [--out-dir DIR] [--out-file FILE] [--json]
+  [--aspect {9:16|16:9}] [--resolution {360p|720p}] [--count 1..4] [--max-credits N] \
+  [--project ID] [--out-dir DIR] [--out-file FILE] [--json]
 ```
 
 ```bash
@@ -1524,11 +1600,23 @@ gflow video edit 11111111-2222-3333-4444-555555555555 "add light drifting snow" 
   --project <project-id> --max-credits 15 --json
 ```
 
+Flow keeps the source clip's media id when it edits an existing clip. The edited mp4 is saved as
+`<media_id>_edit-<tag>.mp4`, so the source clip's file is not replaced.
+
 A local file is uploaded with Flow's toolbar uploader and attached in the main composer's
 Ingredients mode; a media UUID is edited in the clip editor. Uploaded clips and references are
 attached through the `@` picker under a run-unique name once Flow has processed them (up to
 90 seconds each). Flow's one-time "rights to use this
 video" dialog is never accepted for you: accept it once by hand in Flow.
+
+The settings are applied twice for a local file: once before anything is attached, and once
+after, so they are in place as the request will be sent (and so the quote for `--max-credits`
+can be read). On some accounts Flow's settings pane has no model picker once a clip is attached.
+The first pass has already chosen the model, so when the second pass finds no picker button at
+all, gflow logs `migrated_video_edit.model_picker_absent_after_attach` and goes on; the submitted
+`jIps6` is still checked for its model family, and that check is the guard on this path. A picker
+that is present but hidden or misbehaving, or the same missing picker before attaching, still
+exits 23 before the submit.
 
 ### Flags
 
@@ -1536,10 +1624,11 @@ video" dialog is never accepted for you: accept it once by hand in Flow.
 |---|---|
 | `SOURCE` | A Flow media UUID (a clip in the project) or a local `.mp4`/`.m4v`/`.mov`/`.3gp`/`.avi` file of up to 1 GB |
 | `--ref PATH` | Local file SOURCE only: local reference image, repeatable, up to 5, attached in order (Flow drops references past 5 on `jIps6`). With a media UUID, `--ref` exits 11 (not ported yet); run `gflow data download MEDIA_ID --out DIR` and pass the downloaded file as SOURCE |
-| `--model` | `omni-1.2` (default), `omni-1.2-flash` or `omni-flash`; Flow edits with Omni models only |
-| `--aspect 9:16\|16:9` | Local file only: output aspect; omitted, Flow's current setting is kept. A clip is edited in its own aspect; a different `--aspect` exits 36 before the submit |
-| `--resolution 360p\|720p` | Omitted, Flow's current setting is kept. `360p` needs a local file (the clip editor has no 360p toggle, exit 36 before any click) |
-| `--max-credits N` | Refuse (exit 45, `charged: no`) unless Flow's pre-submit quote is readable and at most `N`. It is read once the settings, the clip and the references are in place, and only after it has held one value for 3 seconds. Editing an existing clip (a media UUID) under a cap currently refuses (exit 45): the clip editor's quote label is not measured yet, so its quote reads as unavailable; edit without a cap, or download the clip and edit the file. Default: `GFLOW_CLI_MAX_CREDITS`; `--no-max-credits` ignores it |
+| `--model` | `omni-1.2` (default), `omni-1.2-flash` or `omni-flash`; Flow edits with Omni models only. On an existing clip the editor may offer no model choice and show one model; another model is then refused (exit 11, nothing submitted) |
+| `--aspect 9:16`\|`16:9` | Local file only: output aspect; omitted, Flow's current setting is kept. A clip is edited in its own aspect; a different `--aspect` exits 36 before the submit |
+| `--resolution 360p`\|`720p` | Omitted, Flow's current setting is kept. `360p` needs a local file (the clip editor has no 360p toggle, exit 36 before any click) |
+| `--count N` / `-n` | Local file only (`1–4`, default `1`): number of edited clip variants to generate in one submit ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)). When some requested clips fail, time out before terminal status (`outcome: "unknown"`), or fail relocation while at least one succeeds, the command still downloads succeeded clips, prints `Saved X/N clip(s):` (`--out-file` numbers files `_1`..`_N`), adds `partial: true`, `requested`, `returned`, `failed_count`, optional `pending_count`, `missing_media_ids`, `charged: "yes"`, `next_action: "reconcile"`, `results[]`, `local_paths`, and `media_ids` in `--json` (`request.count` is emitted for multi-variant edits and omitted for default `count=1`), and exits **80**; fails (exit 1) when 0 variants are delivered. `count > 1` with a media UUID exits 36 before any upload |
+| `--max-credits N` | Refuse (exit 45, `charged: no`) unless Flow's pre-submit quote is readable and at most `N`. It is read once the settings (`x1`..`x4` quote scaling was measured on the main generation composer in [docs/superpowers/spikes/2026-11-20-credit-quote-before-submit.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-20-credit-quote-before-submit.md)), the clip, and the references are in place, and only after it has held one value for 3 seconds. On an existing clip (a media UUID) Flow may show the price only while the submit button is hovered, and it is read there. Default: `GFLOW_CLI_MAX_CREDITS`; `--no-max-credits` ignores it |
 | `--project ID` | The project owning a `MEDIA_ID` (else the catalog's record, else `GFLOW_CLI_PROJECT`); optional for a local file |
 | `--project-name NAME` | Local file: the name of the project created when none is given |
 | `--tool NAME` | Prompt tool applied before submission (as on `video t2v`) |
@@ -1549,7 +1638,7 @@ video" dialog is never accepted for you: accept it once by hand in Flow.
 Refusals that cost nothing, all before any project is created or anything is uploaded: a
 `SOURCE` that is neither a media UUID nor an existing file, or a missing `--ref` (exit 2, a
 usage error), a file that is not a supported video or image or is over the size limit
-(exit 11), a media UUID with no known project (exit 11), `--ref` with a media UUID (exit 11), and `GFLOW_CLI_FLOW_HOST=labs.google` (exit 36: video
+(exit 11), a media UUID with no known project (exit 11), `--ref` with a media UUID (exit 11), `--count > 1` with a media UUID (exit 36), and `GFLOW_CLI_FLOW_HOST=labs.google` (exit 36: video
 edit runs on `flow.google.com` only). While the edit is prepared, any submit the page sends is
 aborted, and the submitted `jIps6` is checked against the request (source workflow, model,
 resolution, aspect and reference set) before Flow sees it. The MCP twin is
@@ -1841,7 +1930,7 @@ server-side concat, which is credit-free. Without `--out-file`, render later wit
 |---|---|
 | `-n`, `--segments N` | How many 8s continuations (1–30). Default: one per prompt |
 | `--out-file PATH` | labs.google: render the whole scene (source clip + extensions) to one mp4 (free). flow.google.com: save the clip Flow returns; with an Omni key Flow grows the source clip in place, so that is the whole extended clip |
-| `--aspect 9:16\|16:9` | Portrait or landscape. **No square** — Flow has no square extend model. Default 9:16 on labs.google; flow.google.com keeps the source clip's aspect |
+| `--aspect 9:16`\|`16:9` | Portrait or landscape. **No square** — Flow has no square extend model. Default 9:16 on labs.google; flow.google.com keeps the source clip's aspect |
 | `--project ID` | The project owning a `MEDIA_ID` (else the catalog's record, else `GFLOW_CLI_PROJECT`); optional for a local file |
 | `--project-name NAME` | flow.google.com, local file: the name of the project created when none is given |
 | `--duration N` | flow.google.com: extension length, 3–10 seconds. Omitted: Flow's current setting |
@@ -2422,7 +2511,8 @@ For full schema details and JOIN semantics, see [`docs/DATA_LAYER.md § Querying
 
 `gflow data errors export` writes every recorded failed operation as JSONL, newest first
 (`--profile`, `--older-than 90d`, `--out-file FILE`; stdout by default). Archive with it, then
-reclaim the space with `gflow data errors prune`.
+reclaim the space with `gflow data errors prune`. Prune keeps a failed Gemini API operation that
+saved an image.
 
 ```bash
 gflow data errors export --older-than 90d --out-file failures.jsonl
@@ -2517,7 +2607,9 @@ carry valid MP4 magic bytes, so a magic-byte check alone would happily save the 
 file. A mismatch is an error, never a warning.
 
 On success the `local_files` row is written too, so `gflow data list videos` stops
-reporting `copy_count: 0` for an asset that is now on disk.
+reporting `copy_count: 0` for an asset that is now on disk. The asset is marked
+successful and its started operation is completed. An operation already recorded as
+failed, for example by a failed download, stays failed.
 
 **Example:**
 
@@ -2796,6 +2888,32 @@ Sync is **idempotent**: a second run over an already-reconciled catalog visits
 nothing, writes nothing, and leaves every row's metadata byte-identical — safe
 to schedule or re-run after a partial failure.
 
+## `gflow data usage`
+
+Count the images gflow generated against Flow's daily image limits, with the estimated reset
+(#2000). Read-only, from the local catalog: no browser, no request to Flow, no credits. The CLI's usual
+update check and telemetry upload still apply, as for every command.
+
+```bash
+gflow data usage [--profile NAME] [--json]
+```
+
+Flow limits image generation per model per day and resets a limit 24 hours after the first
+generation with that model ([Flow help](https://support.google.com/flow/answer/16729550)). The
+command lists each profile's open windows per limit pool (Nano Banana 2.1 and 2 Lite share one):
+the images generated, the first use and the estimated reset. `--json` prints
+`{"windows": [...], "note": "..."}` with UTC timestamps; the MCP twin `gflow_image_usage` returns
+the same object. An image refused with `model-quota-reached` carries the same estimate for its
+limit as `resets_at`.
+
+This is not Flow's quota. Flow reports no count, and the command prints no limit or remaining
+figure, because limits depend on the Google AI plan. Generations made in the web app or on
+another machine are missing, so counts are a minimum and reset times are estimates. Images made with
+`--provider gemini` use no Flow limit and are not counted. Nano Banana
+3 has separate 1K and 2K limits, which are counted together. Character images (`character
+create --face-prompt`/`--body-prompt`), image upscales, `image layers` and
+`image svg` are not counted.
+
 ## `gflow data stats`
 
 Summarize local usage statistics over the last N weeks (default: 12). Shipped in v0.94.0 (#1164).
@@ -2907,7 +3025,7 @@ Options:
   --profile NAME          Profile for --composer (default: the default profile).
 ```
 
-Fourteen checks run on every invocation:
+Fifteen checks run on every invocation:
 
 | Check id | Detects | Suggested remediation |
 |---|---|---|
@@ -2920,11 +3038,12 @@ Fourteen checks run on every invocation:
 | `queue.stuck_processing` | Queue tasks claimed as `processing` for over 24h | `gflow data prune --dry-run` |
 | `env.deprecated_vars` | Deprecated env vars still set (`GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`, `GEMINI_API_KEY`, `GFLOW_CLI_HEADLESS` — its successor is `GFLOW_CLI_BROWSER_VISIBILITY`, and `false` now maps to `auto`), or `GFLOW_CLI_DB_PATH` disagreeing with the resolved settings path | Unset the variable / switch to its successor |
 | `env.unknown_keys` | A `GFLOW_*` or `FLOW_CLI_*` key in `<home>/.env` or `./.env` that nothing reads (a misspelling, a removed setting, or `GFLOW_CLI_HOME` inside `<home>/.env`, which has no effect because the home is resolved before that file is read); the finding names the key and file, never the value, and exits `33` | Correct or remove the key in that file (`gflow config unset`); `gflow config list --all` lists the keys gflow reads |
-| `env.browsers_missing` | Playwright Chromium is not installed | `playwright install chromium` |
-| `auth.files_present` | No auth profiles, or profiles without saved cookies | `gflow auth login` |
+| `env.browsers_missing` | Playwright Chromium is not installed (only `info` with a Gemini API key and no Flow profile: a `--provider gemini` image run needs no browser) | `playwright install chromium` |
+| `auth.files_present` | No auth profiles, or profiles without saved cookies. With `GFLOW_CLI_GEMINI_MEDIA_API_KEY` set and no profile, the finding is `info` only, because image generation through the Gemini API needs none | `gflow auth login` |
+| `env.gemini_api` | Reports, offline, whether `GFLOW_CLI_GEMINI_MEDIA_API_KEY` is set and whether Gemini interaction storage (`GFLOW_CLI_GEMINI_STORE`) is on; never the key, and never changes the exit code | [Images through the Gemini API](#images-through-the-gemini-api) |
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |
 | `auth.wire_read` | Whether the default profile's direct (browser-free) credits read works: `status=accepted build=<Flow build>` passes; any other status (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, `no_profile`, …) is info only and never changes the exit code, because credits then read through the browser. `account_mismatch` is the exception: a failed `gflow auth login --account` marked the profile, every command refuses it, and the finding warns (exit 33). One of the two network checks: one GET and one POST to flow.google.com, nothing with `GFLOW_CLI_WIRE_READS=0` | The finding's own hint (e.g. close Chrome on the profile, or `gflow auth login`) ([CONFIGURATION](CONFIGURATION.md#gflow_cli_wire_reads)) |
-| `models.catalog_drift` | Whether Flow's model catalog (`HTrJv`, read directly with no browser, zero credits) still matches gflow's model list ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)): a mapped family Flow no longer lists before the retirement date gflow carries for it, an image model key Flow dropped, or a changed retirement date on a mapped video family is a `warn` naming each difference (exit `33`), as is a reply with no model families; a family, image key or retirement date Flow added that gflow does not carry, a retiring family gone on or after its date, a change to a family gflow ignores (upscalers, text-to-speech), or a changed or unreadable credit cost on a tracked usage key (`credit cost of KEY (tier N) changed WAS -> NOW` or `... unreadable`; tiers 1-2 were measured equal to Flow's quote, tier 3 is copied from the catalog and unmeasured; [#1555](https://github.com/ffroliva/gflow-cli/issues/1555); `--max-credits` still caps by Flow's own quote) is `info` only (the finding still names it) unless a warning is also present; `N families, all mapped` passes. When the catalog cannot be read (direct reads off, a proxy, no profile, a signed-out or throttled session, a reply that cannot be decoded, or an unexpected read error) the check is `info` and starts with `skipped` | `gflow update --check`: a newer gflow may know the new models |
+| `models.catalog_drift` | Whether Flow's model catalog (`HTrJv`, read directly with no browser, zero credits) still matches gflow's model list ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)): a mapped family Flow no longer lists before the retirement date gflow carries for it, an image model key Flow dropped, or a retirement date moved earlier on a mapped video or image family is a `warn` naming each difference (exit `33`), as is a reply with no model families; a family, image key or retirement date Flow added that gflow does not carry, a retiring family gone on or after its date, a change to a family gflow ignores (upscalers, text-to-speech), or a changed or unreadable credit cost on a tracked usage key (`credit cost of KEY (tier N) changed WAS -> NOW` or `... unreadable`; tiers 1-2 were measured equal to Flow's quote, tier 3 is copied from the catalog and unmeasured; [#1555](https://github.com/ffroliva/gflow-cli/issues/1555); `--max-credits` still caps by Flow's own quote) is `info` only (the finding still names it) unless a warning is also present; `N families, all mapped` passes. When the catalog cannot be read (direct reads off, a proxy, no profile, a signed-out or throttled session, a reply that cannot be decoded, or an unexpected read error) the check is `info` and starts with `skipped` | `gflow update --check`: a newer gflow may know the new models |
 
 **`--composer PROJECT_ID` (opt-in, [#1386](https://github.com/ffroliva/gflow-cli/issues/1386)).**
 Adds one check, `composer.served`, that opens the project on flow.google.com in the profile's
@@ -3179,7 +3298,9 @@ Per model the catalog reports: `name`, `label` (image models: the name Flow's
 model menu shows, read on English accounts, such as `Nano Banana Pro`; display
 only), the CLI aliases the matching generation command's `--model` choice
 actually accepts, `ref_cap` (max reference images),
-plus `default` (image models) and `max_duration` (video models). Because it is
+plus `default` and `providers` (image models) and `max_duration` (video models). `providers`
+lists what serves the model: `flow`, and `gemini` for the models `image t2i` / `i2i` also take with
+[`--provider gemini`](#images-through-the-gemini-api) (`nano2`, `nano3`, `nano-pro`, `nano2-lite`). Because it is
 built from the same `Model` / `VideoModel` enums + alias maps the generation
 commands use, any alias it prints is guaranteed to be accepted back by
 `--model` — a UI populating its model picker from `gflow models --json` can
@@ -3208,9 +3329,9 @@ resolves (`omni-flash`, `Omni Flash`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
 the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
-adds 10), next to `max_duration`, `retires_on` (the ISO date Flow retires the
-model or `null`; the table shows it as the `retires on` column), and per-model
-retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
+adds 10), next to `max_duration`. Image and video entries carry `retires_on` (the
+ISO date Flow retires the model or `null`; the table shows it as the `retires on`
+column) and per-model retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
 `retires_on_observed_at`: UTC ISO-8601 timestamp or `null`). The top-level JSON
 object carries `provenance: {"source": "live" | "static", "observed_at": ...}`
 ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
@@ -3642,7 +3763,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `6`  | `NetworkError`        | Network failure persisted across 3 attempts. A failed download of media Flow already made (`MediaDownloadError`) is `retryable: false` ([#941](https://github.com/ffroliva/gflow-cli/issues/941)): use `gflow data download` instead of re-running — including a signed-media download whose connection dropped on every attempt ([#895](https://github.com/ffroliva/gflow-cli/issues/895)), or whose signed URL answered an HTTP error such as an expired link (exit 7 until #941 part 2) | Check connectivity — **but read the error's own `remediation_hint` first.** When a *generation* download fails this way the clip was already produced and billed: the hint names it, and `gflow data download <media_id>` recovers it for free. Re-generating pays twice |
 | `7`  | `WireFormatError`     | Unexpected response shape — Flow API changed. **Also a refused video submit** (flow.google.com, [#1178](https://github.com/ffroliva/gflow-cli/issues/1178)): the submit was not the run asked for (a dropped frame, another asset) and gflow aborted it before it was sent — the hint then says *billed nothing*; without that hint it was already sent and may be billed, so check the project before re-running. **Also `RpcResponseUnavailableError`** (flow.google.com): Chrome lost the reply body of a project create, rename or upload ([#1009](https://github.com/ffroliva/gflow-cli/issues/1009)), or a project create or rename got no reply within 120 s ([#1037](https://github.com/ffroliva/gflow-cli/issues/1037)), and gflow could not confirm the outcome by reading the project back | File a bug (do NOT include captured tokens or signed URLs). **For `RpcResponseUnavailableError` the write may have saved:** open the project and check its title or the uploaded file before re-running, or you may get a duplicate (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
 | `8`  | `AuthMissingError`    | Required auth credential is absent from profile   | `gflow auth login --profile <name>`                        |
-| `9`  | `TransportTimeoutError` | Browser/API operation exceeded its timeout (incl. an i2v frame UUID not found in the media picker, #287; or a wedged submission stage — the error names the stage and your Playwright version) | Retry; raise the relevant timeout. **If the detail says `clicking submit`, `not terminal`, `unreadable` or `was lost`, or `--json` shows `retryable: false`, the submit already went out ([#1010](https://github.com/ffroliva/gflow-cli/issues/1010)): check the project in Flow before re-running, because a re-run bills again.** A lost **image** reply is recovered from the project grid since v0.89.1 ([#1075](https://github.com/ffroliva/gflow-cli/issues/1075)), so exit 9 there means the grid did not show exactly the requested images. A lost **video** reply is followed to the clip when the run uploaded a file (`--ref`, `--initial-frame`, `--end-frame`; [#1112](https://github.com/ffroliva/gflow-cli/issues/1112)), so exit 9 with `unreadable` there means no clip, or more than one, carried the upload. A one-clip t2v run is followed by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)), so `was lost` there means the project listing could not name exactly one clip; t2v with `--count` above 1 and character-only r2v still exit 9. For a frame-UUID miss verify the UUID belongs to the `--project` passed; for a `stage_stalled` abort check your Playwright is in range (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
+| `9`  | `TransportTimeoutError` | Browser/API operation exceeded its timeout (incl. an i2v frame UUID not found in the media picker, #287; or a wedged submission stage — the error names the stage and your Playwright version) | Retry; raise the relevant timeout. **If the detail says `clicking submit`, `not terminal`, `unreadable` or `was lost`, or `--json` shows `retryable: false`, the submit already went out ([#1010](https://github.com/ffroliva/gflow-cli/issues/1010)): check the project in Flow before re-running, because a re-run bills again.** A lost **image** reply is recovered from the project grid since v0.89.1 ([#1075](https://github.com/ffroliva/gflow-cli/issues/1075)), so exit 9 there means the grid did not show exactly the requested images. A lost **video** reply is followed to the clip when the run uploaded a file (`--ref`, `--initial-frame`, `--end-frame`; [#1112](https://github.com/ffroliva/gflow-cli/issues/1112)), so exit 9 with `unreadable` there means no clip, or more than one, carried the upload. A one-clip t2v run is followed by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)), so `was lost` there means the project listing could not name exactly one clip; t2v with `--count` above 1 and character-only r2v still exit 9. A video edit is followed too, a local-file edit by its `--ref` uploads (by the video it uploaded when there are none) and an existing clip's edit by the version edited and its prompt ([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)). For a frame-UUID miss verify the UUID belongs to the `--project` passed; for a `stage_stalled` abort check your Playwright is in range (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
 | `10` | `WafRejectionError`   | Flow security layer rejected the request          | A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is not caused by the prompt. Follow the error's `next_action`: `reconcile` (a 4K upscale, or a refusal after Flow accepted the request) means check the Flow project and credit balance before running again; `wait` means wait out the cooldown first. A second such refusal on a direct submit is final (`next_action: wait`): wait out the cooldown in [ACCOUNT_SAFETY.md](ACCOUNT_SAFETY.md) |
 | `11` | `ConfigurationError`  | Local configuration or browser mode is invalid, including a malformed row in a `gflow run` config, an `image batch` manifest, a `movie` manifest or a `video chain` manifest (#935: `image batch` reported these as exit 2 before); a `--project` id Flow answers with its `/404?reason=project` page, meaning not found or not accessible to this account ([#974](https://github.com/ffroliva/gflow-cli/issues/974), [#1053](https://github.com/ffroliva/gflow-cli/issues/1053)); an output folder gflow cannot write to (`--out`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_STORAGE_URI`), after a generation that succeeded: the asset is still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091); a generated video clip keeps exit 6); a cloud `GFLOW_CLI_STORAGE_URI` combined with `video t2v`/`i2v`/`r2v --out-file`, `video chain` or `movie run --stitch`, refused before billing ([#1008](https://github.com/ffroliva/gflow-cli/issues/1008)) — on the migrated `flow.google.com` host also a request the host cannot take as given (no `--project`, a model its menu does not offer, a `--duration` its settings pane renders no control for); includes `ProfileLockedError` (same-profile lease contention: another `gflow`/daemon/MCP call already owns this profile; also a Chrome window you opened yourself holding the profile, [#984](https://github.com/ffroliva/gflow-cli/issues/984) — close it or use another `--profile`), `ProfileAccessError` (Windows Chrome cannot write the profile directory; raised at the generation client's launch), and `ProfileEngineDowngradeError` (the profile was last written by a newer Chromium major than the bundled engine about to open it — see [AUTHENTICATION § Chromium downgrade guard](AUTHENTICATION.md#chromium-downgrade-guard)) | Fix the option/env var shown in the error; for lease contention wait, use a different `--profile`, or set `GFLOW_CLI_LEASE_WAIT_SECONDS=N` to wait bounded; for profile access denial grant write access to the complete profile directory or use a writable profile; upgrade gflow-cli/Playwright or re-run `gflow auth login` for a downgrade refusal |
 | `12` | `AuthLoginTimeoutError` | Browser sign-in was not completed in time       | Re-run login or raise `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`       |
@@ -3662,6 +3783,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `26` | `MediaAttributionError` | Generated media could not be reliably attributed to this request (issue #281) | Re-run; a dedicated project with fewer pre-existing assets avoids the ambiguity |
 | `27` | `MediaUploadRejectedError` | An upload of a local file failed: Flow refused the file (`uploadImage` 4xx, issue #287), or on flow.google.com the reply was lost, carried no id gflow can bind, or nothing left the page (#1914) | Follow `next_action`: `fix_input` — re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`) or reference the asset by its media UUID; `reconcile` — look in the project for the `upload="<name>"` the message gives (a copy there is not in the local catalog, so re-running is the simple path); `fix_input` with a dialog named as already open — close it by hand; `retry` — re-run; `retry_after` — wait out Flow's upload quota or rate limit; `none` — a dialog other than Flow's consent element held the upload: read it in Flow and act on it |
 | `46` | `UploadConsentRequiredError` | The upload met Flow's one-time upload-rights confirmation (#1496) | Ask the account owner: for video, `gflow auth accept-upload-terms --profile NAME` in a terminal; for an image, accept it once in Flow |
+| `47` | `ModelQuotaReachedError` | Flow refused a generation because its model quota pool is used up (#1999) | Follow the error's `charged` and `next_action`: after a later chain link or an accepted submit, check the completed work first. Otherwise wait for the relevant reset. Nano Banana 2.1 and 2 Lite share one pool; Nano Banana 3 has separate 1K and 2K pools. This can also affect video submits, `image layers`, `image svg`, and character creation |
 | `28` | `UiModeUnavailableError` | The Flow UI arm this command required (`--ui-mode`/`GFLOW_CLI_UI_MODE`; `-i` forces agentic for images; **labs video always requires classic** — no agentic labs video driver exists; an agent-only `flow.google.com` composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed before this policy and never exits 28) couldn't be reached after a switch attempt; aborted before submitting — no credits spent (issue #299) | Retry (the cohort flaps per load); try another `--profile`; for images you can also relax `GFLOW_CLI_UI_MODE` — for video there is nothing to relax |
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |
@@ -3675,7 +3797,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `38` | `FlowAccountChooserError` | The post-migration hop landed on Google's account chooser and the profile's recorded account (`.gflow_account`) could not be selected automatically (row absent, click-through did not return to the editor, or `--account` mismatch, which also marks the profile so later runs refuse it until a login signs in as the required account) | **Not retryable**: run `gflow auth login --profile <name> --account <email>`, naming the account the profile is meant to hold, and complete the chooser manually while signed in as that account (re-run it if the chooser offers a different session) |
 | `39` | `FlowAccessUnavailableError` | Flow loaded and routed to its own "you don't have access" screen (`<flow-pinhole-unavailable-screen>`): this Google account cannot open Flow (age, country, or a plan some features need). Detected by component, not by URL — the hop is client-side (`flow.google.com/` answers 200) and the path varies (`/unavailable`, `/u/8/unavailable`). Explicitly **not** auth expiry (3/8) and **not** selector drift (23): nothing expired and nothing drifted | **Not retryable, and signing in again cannot change it.** Flow needs an age-verified account (18 or older) in a supported country; a Google AI or qualifying Workspace plan is needed only for some features — check which applies at [Google's eligibility page](https://support.google.com/flow/answer/16353333) and open https://flow.google.com in a browser on this account to confirm |
 | `45` | `CreditCapExceededError` | Flow's quote is missing or exceeds `--max-credits`; includes `quoted` and `max_credits` | Choose a cheaper setting or raise the cap; when no quote is exposed, run without a cap. If submission may have occurred, reconcile before retrying. |
-| `80` | — (partial result)    | `image t2i`/`i2i` saved some of the requested images (#1477), or `movie run` delivered some scenes' clips and not others (#1717) | Download `missing_media_ids`, or re-run the movie to fetch its billed scenes; see [ERRORS.md](ERRORS.md#partial-image-results) |
+| `80` | — (partial result)    | `image t2i`/`i2i` saved some of the requested images (#1477), `video edit --count` saved some of the clips (#1948), or `movie run` delivered some scenes' clips and not others (#1717) | Download `missing_media_ids`, or re-run the movie to fetch its billed scenes; see [ERRORS.md](ERRORS.md#partial-image-results) |
 | `130`| SIGINT                | User-interrupted (Ctrl-C)                        | —                                                          |
 
 **Exit code 16 — data store / migration error.** Fires when:

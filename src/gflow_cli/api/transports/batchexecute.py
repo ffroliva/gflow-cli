@@ -290,6 +290,41 @@ def discovery_head(payload: Any) -> str:
     return _TOKEN_RE.sub("<token>", scrub_secrets(text))[:200]
 
 
+def _decode_record(rec: list[Any]) -> GenerationRecord:
+    status_cell = _as_list(_at(rec, 5, 8))
+    status: Any = status_cell[0] if status_cell else None
+    size: Any = _at(rec, 5, 13)
+    error_code, error_message = _flow_error(status_cell)
+    return GenerationRecord(
+        workflow_id=rec[0],
+        project_id=rec[1],
+        media_id=rec[2],
+        status=status if isinstance(status, int) else None,
+        video_url=_clip_url(_at(rec, 7, 0, 8)),
+        poster_url=_url(_at(rec, 5, 10)),
+        size_bytes=size if isinstance(size, int) else None,
+        error_code=error_code,
+        error_message=error_message,
+    )
+
+
+def _no_record_error(rpcid: str, payload: Any) -> WireFormatError:
+    return WireFormatError(
+        detail=(
+            f"batchexecute {rpcid}: no generation record "
+            f"([uuid, uuid, uuid, _, _, [details…], …]) in the reply"
+        ),
+        # #948: the reporters' runs that ended here were each accepted and billed.
+        remediation_hint=(
+            "Flow may already have accepted and billed this generation. Open the "
+            "project in Flow before re-running: a blind resubmit can bill twice. File "
+            "a bug at https://github.com/ffroliva/gflow-cli/issues with this error."
+        ),
+        route=f"batchexecute:{rpcid}",
+        discovery={"rpcid": rpcid, "payload_head": discovery_head(payload)},
+    )
+
+
 def generation_record(
     rpcid: str,
     payload: Any,
@@ -312,35 +347,25 @@ def generation_record(
         want = (2, media_id)
     rec = find_record(payload, want)
     if rec is None:
-        raise WireFormatError(
-            detail=(
-                f"batchexecute {rpcid}: no generation record "
-                f"([uuid, uuid, uuid, _, _, [details…], …]) in the reply"
-            ),
-            # #948: the reporters' runs that ended here were each accepted and billed.
-            remediation_hint=(
-                "Flow may already have accepted and billed this generation. Open the "
-                "project in Flow before re-running: a blind resubmit can bill twice. File "
-                "a bug at https://github.com/ffroliva/gflow-cli/issues with this error."
-            ),
-            route=f"batchexecute:{rpcid}",
-            discovery={"rpcid": rpcid, "payload_head": discovery_head(payload)},
-        )
-    status_cell = _as_list(_at(rec, 5, 8))
-    status: Any = status_cell[0] if status_cell else None
-    size: Any = _at(rec, 5, 13)
-    error_code, error_message = _flow_error(status_cell)
-    return GenerationRecord(
-        workflow_id=rec[0],
-        project_id=rec[1],
-        media_id=rec[2],
-        status=status if isinstance(status, int) else None,
-        video_url=_clip_url(_at(rec, 7, 0, 8)),
-        poster_url=_url(_at(rec, 5, 10)),
-        size_bytes=size if isinstance(size, int) else None,
-        error_code=error_code,
-        error_message=error_message,
-    )
+        raise _no_record_error(rpcid, payload)
+    return _decode_record(rec)
+
+
+def generation_records(rpcid: str, payload: Any) -> list[GenerationRecord]:
+    """Decode every distinct generation record in one frame's payload in encounter order."""
+    records: list[GenerationRecord] = []
+    seen: set[tuple[str, str]] = set()
+    for node in _walk_lists(payload):
+        if not _is_record(node):
+            continue
+        key = (node[0], node[2])
+        if key in seen:
+            continue
+        seen.add(key)
+        records.append(_decode_record(node))
+    if not records:
+        raise _no_record_error(rpcid, payload)
+    return records
 
 
 def _flow_error(status_cell: list[Any] | None) -> tuple[int | None, str | None]:
@@ -373,7 +398,8 @@ def generation_records_carrying(
     found: list[GenerationRecord] = []
     for node in _walk_lists(payload):
         request = _at(node, 5, 6, 1)
-        if not _is_record(node) or request is None:
+        # A run's own upload is an id it follows, never the clip made from it.
+        if not _is_record(node) or request is None or node[0] in wanted:
             continue
         if any(s in wanted for s in _strings(request)):
             found.append(generation_record(rpcid, node, workflow_id=node[0]))
@@ -381,18 +407,36 @@ def generation_records_carrying(
 
 
 def generation_records_matching(
-    rpcid: str, payload: Any, *, project_id: str, prompt: str, model_key: str
+    rpcid: str,
+    payload: Any,
+    *,
+    project_id: str,
+    prompt: str,
+    model_key: str,
+    source_workflow_id: str | None = None,
 ) -> list[tuple[GenerationRecord, int | None]]:
     """Every (record, ``created``) of this project with exactly this prompt and model.
 
     Finds a text-to-video clip after its submit reply was lost (#1141): no client id is
     echoed, so these are the only keys. Exact equality on purpose: a substring would match
-    a longer prompt. ``created`` is whole seconds at ``[5][0][0]``."""
+    a longer prompt. ``created`` is whole seconds at ``[5][0][0]``.
+
+    With ``source_workflow_id`` it finds an edit instead (#2041): the request list names the
+    version it edited, and an edit's model slot holds no model key. Flow was seen to pad an
+    edit's prompt with a space, so that prompt is compared stripped."""
     found: list[tuple[GenerationRecord, int | None]] = []
     for node in _walk_lists(payload):
-        if not _is_record(node) or node[1] != project_id or _at(node, 5, 1) != prompt:
+        if not _is_record(node) or node[1] != project_id:
             continue
-        if model_key in _strings(_at(node, 5, 6, 1, 0)):
+        if source_workflow_id is None:
+            matches = _at(node, 5, 1) == prompt and model_key in _strings(_at(node, 5, 6, 1, 0))
+        else:
+            matches = (
+                node[0] != source_workflow_id
+                and str(_at(node, 5, 1) or "").strip() == prompt.strip()
+                and source_workflow_id in _strings(_at(node, 5, 6, 1))
+            )
+        if matches:
             created = _at(node, 5, 0, 0)
             found.append(
                 (

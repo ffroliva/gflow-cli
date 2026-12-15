@@ -30,3 +30,12 @@ Feature: A video whose submit reply body is lost is reported as possibly billed
       | surface            |
       | the CLI            |
       | the MCP video tool |
+
+  # #2041: an edit of an existing clip uploads nothing, and its clip shares the source's media
+  # id. Its record names the version it edited, so the project listing can pick it out. Only
+  # real Flow shows the listing naming a running edit.
+  Scenario: A video edit whose submit reply body is lost is still delivered, through the CLI
+    Given a video edit submit whose reply body Chrome cannot return
+    When the CLI edits an existing clip
+    Then exactly one video submit reply reached gflow
+    And the edit is saved beside its source

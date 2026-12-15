@@ -20,6 +20,7 @@ from gflow_cli._cli_helpers import (
     default_project,
     output_format_option,
     print_result_warnings,
+    refuse_image_prompts,
     reported_on_failure,
     run_with_handlers,
     safe_path_text,
@@ -43,6 +44,7 @@ from gflow_cli.api.image_layers import (
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import ConfigurationError
+from gflow_cli.services.provider_media import refuse_provider_media
 
 if TYPE_CHECKING:
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -65,6 +67,19 @@ def _validate_image_source(raw: str, *, param_hint: str) -> Path | str:
     except ValueError as exc:
         raise click.BadParameter(str(exc), param_hint=param_hint) from exc
     return path
+
+
+def _refuse_provider_sources(
+    sources: tuple[Path | str | None, ...], *, command: str, as_json: bool
+) -> None:
+    """Refuse Gemini media IDs as a typed error, before a profile is resolved."""
+    media_ids = [source for source in sources if isinstance(source, str)]
+
+    async def refuse() -> None:
+        refuse_provider_media(media_ids, route=command.replace(" ", "."))
+
+    if media_ids:
+        run_with_handlers(refuse, cli_command=command, as_json=as_json)
 
 
 def _layer_visibility(settings: Settings, project_id: str | None) -> BrowserVisibility:
@@ -120,6 +135,7 @@ def layers(  # noqa: PLR0913
 ) -> None:
     """Split SOURCE into aligned background and transparent foreground PNG layers."""
     resolved_source = _validate_image_source(source, param_hint="SOURCE")
+    _refuse_provider_sources((resolved_source,), command="image layers", as_json=as_json)
     profile_name = _resolve_profile(profile)
     resolved_project = default_project(project_id, None, profile_name)
     provider_dir = _make_provider_dir(profile_name)
@@ -151,7 +167,7 @@ def layers(  # noqa: PLR0913
         "  gflow image svg 'Separate iris and lashes' --image ./eye.png --embed --json\n"
     ),
 )
-@click.argument("prompt")
+@click.argument("prompt", callback=refuse_image_prompts)
 @click.option(
     "--aspect",
     type=click.Choice(_ASPECT_CHOICES),
@@ -212,6 +228,7 @@ def svg(  # noqa: PLR0913
         validate_svg_image_count(base_img, ref_items)
     except ConfigurationError as exc:
         raise click.BadParameter(exc.detail, param_hint="--ref") from exc
+    _refuse_provider_sources((base_img, *ref_items), command="image svg", as_json=as_json)
     aspect_enum = Aspect.from_cli(aspect) if aspect is not None else None
     profile_name = _resolve_profile(profile)
     resolved_project = default_project(project_id, None, profile_name)

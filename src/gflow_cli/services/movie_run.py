@@ -87,6 +87,7 @@ from gflow_cli.movie_manifest import (
 )
 from gflow_cli.services.character_create import character_create
 from gflow_cli.services.media_recovery import record_local_file, resolve_asset
+from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.run_lock import run_lock
 from gflow_cli.storage import (
     cloud_info_from_path,
@@ -444,6 +445,7 @@ async def run_manifest(
         manifest = MovieManifest.from_toml_path(manifest_path)
         state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
         manifest.check_new_character_names(state.characters)  # #1808, as the tool orders it
+        refuse_provider_media(manifest.card_refs(), route="movie.run")
         refusal = check(manifest) if check is not None else None
         if refusal is not None:
             raise ConfigurationError(detail=refusal)

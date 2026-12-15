@@ -57,6 +57,7 @@ import structlog
 
 from gflow_cli.config import DEFAULT_LLM_BASE_URL
 from gflow_cli.data.redaction import redact_error_detail
+from gflow_cli.llm_headers import llm_client_headers
 
 log = structlog.get_logger(__name__)
 
@@ -227,7 +228,7 @@ def _default_transport(
     bearer token.
     """
     body = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", **llm_client_headers(url)}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     request = urllib.request.Request(  # noqa: S310 — scheme gated by Settings._validate_llm_base_url

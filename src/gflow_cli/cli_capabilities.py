@@ -79,6 +79,11 @@ _MIGRATED_VIDEO = (
     "chains, --scene and --seed. The agent-only composer (#799) takes text-to-video "
     "only."
 )
+_GEMINI_IMAGE = (
+    " Also on Google's Gemini API, billed to GFLOW_CLI_GEMINI_MEDIA_API_KEY with no Flow "
+    "profile or browser: `image t2i` / `i2i --provider gemini` (MCP `gflow_generate_image` "
+    "`provider`) with nano2, nano3, nano-pro or nano2-lite."
+)
 _CREDIT_CAP_NOTE = (
     "The billed video commands accept a per-command `--max-credits` cap (also "
     "`GFLOW_CLI_MAX_CREDITS`); gflow checks Flow's own pre-submit quote and refuses "
@@ -234,6 +239,8 @@ def build_capabilities(
         **_FIXED,
     }
     entries[UPLOAD] = host[UPLOAD]
+    value, note = entries[GENERATE_IMAGE]
+    entries[GENERATE_IMAGE] = (value, note + _GEMINI_IMAGE)
     if no_spend:
         for key in (GENERATE_IMAGE, GENERATE_VIDEO, SUBMIT_NO_WAIT):
             entries[key] = ("no", _NO_SPEND)

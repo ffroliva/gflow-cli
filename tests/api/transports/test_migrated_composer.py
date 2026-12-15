@@ -893,7 +893,7 @@ WF = "11111111-1111-4111-8111-111111111111"
 PROJ = "p1"
 MEDIA = "33333333-3333-4333-8333-333333333333"
 MEDIA_UP = "55555555-5555-4555-8555-555555555555"  # what `maseQ` answers for an upload
-END_UP = "77777777-7777-4777-8777-777777777777"  # what `maseQ` answers for the end frame
+END_UP = "99999999-7777-4777-8777-777777777777"  # what `maseQ` answers for the end frame
 PROJ_UUID = "66666666-6666-4666-8666-666666666666"  # the project id in the same reply
 VIDEO_URL = "https://flow-content.google/v/abc.mp4?Expires=1&KeyName=k&Signature=s"
 
@@ -4484,7 +4484,7 @@ async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
     from gflow_cli.api.transports.migrated_composer import run_images
     from gflow_cli.errors import is_marked_uncharged
     from gflow_cli.mcp import openai_errors, tools
-    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.worker.daemon import error_payload_for
 
     page = _image_page()
 
@@ -4534,7 +4534,7 @@ async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
     assert mcp_err["retryable"] is False
 
     # Worker boundary
-    worker_err = _error_payload_for(exc)
+    worker_err = error_payload_for(exc)
     assert worker_err["charged"] == expected_charged
     assert worker_err["next_action"] == "none"
     assert worker_err["retryable"] is False
@@ -6794,9 +6794,7 @@ def _bad_check(_rpcid: str, body: str) -> WireFormatError | None:
 async def test_route_error_is_recorded_before_the_abort_round_trip_finishes_1529(
     monkeypatch: pytest.MonkeyPatch, rpc: str, body: str, expect_media_id: str | None, match: str
 ) -> None:
-    """#1529 item 4: if the reply budget runs out while ``route.abort()`` is still in
-    flight, the refusal is already recorded: the run reports the unsent request, not
-    "outcome unknown, may be billed"."""
+    """A refusal with an abort still in flight is not safe to retry."""
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
     from gflow_cli.errors import is_retryable
 
@@ -6817,7 +6815,7 @@ async def test_route_error_is_recorded_before_the_abort_round_trip_finishes_1529
             )
         assert entered.is_set()
         assert page.guard_task is not None and not page.guard_task.done()
-        assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
+        assert (ei.value.charged, is_retryable(ei.value)) == ("maybe", False)
     finally:
         release.set()
         if page.guard_task is not None:

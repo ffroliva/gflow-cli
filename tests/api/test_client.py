@@ -319,6 +319,26 @@ async def test_client_with_string_transport_owns_lifecycle(
     assert fake.teardown_called == 1
 
 
+@pytest.mark.parametrize(
+    "dirname",
+    ["profile_gemini.api", "profile_Gemini.API. ", "profile_gemini.api/sub"],
+)
+@pytest.mark.asyncio
+async def test_client_refuses_the_reserved_gemini_profile_dir(
+    dirname: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No caller may open (and so create) the profile Gemini API history is kept under."""
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    _patch_playwright(monkeypatch)
+    monkeypatch.setattr(FlowApiClient, "_preread_flow_session_cookies", AsyncMock())
+
+    with pytest.raises(ConfigurationError):
+        async with FlowApiClient(profile_dir=tmp_path / dirname, transport=_FakeTransport()):
+            pass
+
+    assert not list(tmp_path.glob("profile_*"))
+
+
 # ---------------------------------------------------------------------------
 # Profile-lease ownership tests (Task D3)
 # ---------------------------------------------------------------------------

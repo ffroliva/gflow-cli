@@ -22,6 +22,7 @@ from gflow_cli.services.media_trash import (
     restore_media_service,
     trash_media_service,
 )
+from gflow_cli.services.provider_media import refuse_provider_asset
 
 
 def _is_interactive() -> bool:
@@ -102,6 +103,7 @@ def trash_subcommand(
             resolved_project_id = asset.flow_project_id
             resolved_profile = asset.profile_name
             kind = asset.kind.value
+            refuse_provider_asset(resolved_profile, media_id, route="media trash")
 
         if not yes:
             if not _is_interactive():
