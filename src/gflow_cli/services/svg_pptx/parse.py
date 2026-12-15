@@ -37,7 +37,7 @@ def parse_svg(path: Path, data: bytes) -> ET.Element:
 
 def _refuse_unsafe_xml(path: Path, data: bytes) -> None:
     """Only UTF-8 (or ASCII) without any DTD or entity declaration reaches the parser."""
-    declared = _XML_ENCODING.match(data.removeprefix(b"\xef\xbb\xbf")[:1024])
+    declared = _XML_ENCODING.match(data.removeprefix(b"\xef\xbb\xbf"))
     encoding = declared.group(1).decode().lower() if declared else "utf-8"
     try:
         data.decode("utf-8")

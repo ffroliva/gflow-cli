@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("pptx")
 from pptx import Presentation  # noqa: E402
 
+from gflow_cli.errors import SvgConversionError  # noqa: E402
 from gflow_cli.services.svg_pptx import convert_svgs_to_pptx, limits  # noqa: E402
 
 _NS = 'xmlns="http://www.w3.org/2000/svg"'
@@ -89,3 +90,32 @@ def test_a_missing_use_target_stays_under_the_use_key(tmp_path: Path) -> None:
     result = convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
 
     assert result.degraded == {"use": 1}
+
+
+def _declared(encoding: str, padding: int, *, bom: bool = True) -> bytes:
+    """A UTF-8 body whose XML declaration starts after ``padding`` spaces."""
+    head = (b"\xef\xbb\xbf" if bom else b"") + b'<?xml version="1.0"' + b" " * padding
+    body = f'encoding="{encoding}"?><svg {_NS} viewBox="0 0 100 100"><text>café</text></svg>'
+    return head + body.encode("utf-8")
+
+
+def _convert(tmp_path: Path, data: bytes) -> str:
+    svg = tmp_path / "s.svg"
+    svg.write_bytes(data)
+    out = tmp_path / "deck.pptx"
+    convert_svgs_to_pptx([svg], out)
+    return "".join(shape.text_frame.text for shape in Presentation(str(out)).slides[0].shapes)
+
+
+@pytest.mark.parametrize("padding", [1, 1_100])
+def test_a_utf8_declaration_converts_at_any_offset(tmp_path: Path, padding: int) -> None:
+    assert _convert(tmp_path, _declared("utf-8", padding)) == "café"
+
+
+@pytest.mark.parametrize("padding", [1, 1_100, 5_000])
+def test_a_non_utf8_declaration_is_refused_at_any_offset(tmp_path: Path, padding: int) -> None:
+    svg = tmp_path / "s.svg"
+    svg.write_bytes(_declared("ISO-8859-1", padding))
+
+    with pytest.raises(SvgConversionError, match="not UTF-8"):
+        convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
