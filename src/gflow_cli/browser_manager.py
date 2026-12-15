@@ -250,7 +250,7 @@ function run(argv) {
   for (;;) {
     var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
     if (app.isNil() || app.terminated) return;
-    if (!app.hidden) app.hide;
+    if (!app.hidden) app.hide();
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
   }
 }"""
