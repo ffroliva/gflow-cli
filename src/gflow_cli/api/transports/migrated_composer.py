@@ -885,8 +885,10 @@ async def _open_projects_page(page: Page) -> None:
 async def _raise_pre_create_engine_error(page: Page, exc: BaseException) -> NoReturn:
     """Translate a pre-Create browser-engine failure into a typed, uncharged error (#2014).
 
-    Create has not been clicked, so every error marks ``pre_submit_navigation = True`` to
-    keep a later video-chain link's billed partials intact (#1928)."""
+    Create has not been clicked, so every error raised here (session close, known landing,
+    timeout, or network error) marks ``pre_submit_navigation = True`` to keep a later
+    video-chain link's billed partials intact (#1928). Anchor-wait ``UiSelectorDriftError``
+    exits before this handler and is not marked."""
     try:
         if _is_target_closed(exc):
             raise BrowserSessionClosedError(
