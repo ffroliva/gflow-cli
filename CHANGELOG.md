@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Starting `gflow serve` no longer settles a job another process is still running
+  ([#2050](https://github.com/ffroliva/gflow-cli/issues/2050)).** At startup, recovery treated
+  every `processing` row of its profile as left over from a crash, so a job that `gflow mcp run`
+  or another worker was running could be aborted before submission or marked `indeterminate`
+  while it was still running. Every queued job now holds a per-task lease for as long as it runs,
+  and recovery settles only rows whose lease is free; a crashed process releases its lease, so
+  its rows are still settled. A job that completes no longer keeps an earlier recovery error.
+
 - **The headed generation window no longer comes to the front on macOS.** macOS moved the
   off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
   the display, and Chrome took focus at launch and on every new page. When the position lies
