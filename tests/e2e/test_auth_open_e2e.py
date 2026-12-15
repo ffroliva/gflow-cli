@@ -10,6 +10,8 @@ and verifies clean teardown releases the lease.
 from __future__ import annotations
 
 import asyncio
+import shutil
+import sys
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
@@ -34,19 +36,26 @@ async def test_auth_open_launches_the_browser_named_by_chrome_binary(
 ) -> None:
     """CHROME_BINARY is the browser `auth open` starts, not a marker or a fallback.
 
-    The value is pointed at the Chromium Playwright itself would use, because that is the only
-    real browser guaranteed to exist in a hermetic run: the assertion is that the launch
-    carries that exact path as `executable_path` with no channel, and that the page it opens
-    is served - which a binary Playwright cannot drive would fail.
+    The value names a real Chromium-family executable (the installed Chrome on Linux when
+    there is one, else the Chromium Playwright itself would use): the assertion is that the
+    launch carries that exact path as `executable_path` with no channel, and that the page it
+    opens is served - which a binary Playwright cannot drive would fail.
     """
     home = tmp_path / "gflow_home"
     profile = home / "profile_e2e"
     profile.mkdir(parents=True)
 
-    # The env is read before any launch, so it has to be set before the call. The value is
-    # the Chromium Playwright itself would use: the only real browser a hermetic run has.
-    async with strategies.async_playwright() as pw:
-        chromium_path = pw.chromium.executable_path
+    # The env is read before any launch, so it has to be set before the call. Sign-in keeps
+    # Chromium's sandbox on, and Ubuntu 23.10+ refuses it to a binary without an AppArmor
+    # profile ("No usable sandbox!", measured on the CI runner), which includes Playwright's
+    # bundled Chromium. So on Linux the installed Chrome is named when there is one; the
+    # bundled Chromium is the fallback, the only browser a hermetic run is sure to have.
+    installed = shutil.which("google-chrome") if sys.platform.startswith("linux") else None
+    if installed is not None:
+        chromium_path = installed
+    else:
+        async with strategies.async_playwright() as pw:
+            chromium_path = pw.chromium.executable_path
     monkeypatch.setenv("CHROME_BINARY", chromium_path)
 
     monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
