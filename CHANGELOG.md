@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `playwright` pin moves to `>=1.66.0,<1.67.0`
+  ([#2087](https://github.com/ffroliva/gflow-cli/issues/2087)).** The default engine's driver
+  moves from 1.65.x to 1.66.0 (Chromium 160); the `patchright` extra keeps its own exact pin.
 - **Opening the database on Windows no longer starts `icacls` for files gflow just created
   ([#2011](https://github.com/ffroliva/gflow-cli/issues/2011)).** The database and its `-wal`
   and `-shm` files are created with an owner-only ACL already, so passing them to `icacls`
@@ -19,6 +22,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **New projects on flow.google.com are no longer stopped by Flow's first-run notice
+  ([#2030](https://github.com/ffroliva/gflow-cli/issues/2030)).** The notice's backdrop
+  intercepted both the redesigned home's projects tab and the New project click, so
+  `create_project` reported selector drift without sending anything. Once the home page renders,
+  the known notice is cleared before selecting the projects tab or clicking New project: its
+  forward button is found structurally (the primary button of the actions row, never the marketing
+  step's "Sign out"), the privacy text is scrolled to its end where that is what enables the
+  button, and gflow never changes the two optional opt-in checkboxes. If a step does not
+  advance, gflow stops trying and the existing create diagnostics report what happened.
+- **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview**
+  ([#2086](https://github.com/ffroliva/gflow-cli/issues/2086)). The `ogiZ0b` reply carries the
+  bare `/asb/` token in `details[13]`, and that token redirects to a 512 px preview: a
+  1024x1024 image downloaded at 512x512 while the JSON reply still reported 1024x1024, so
+  nothing signalled the smaller file. The reply's image now goes through the same
+  original-size normaliser (`=s0`) the `Z9cAtf`/`iFxMud` status path already uses, so the
+  saved file's pixels match the reported `dimensions`.
+
+- **Starting `gflow serve` no longer settles a job another process is still running
+  ([#2050](https://github.com/ffroliva/gflow-cli/issues/2050)).** At startup, recovery treated
+  every `processing` row of its profile as left over from a crash, so a job that `gflow mcp run`
+  or another worker was running could be aborted before submission or marked `indeterminate`
+  while it was still running. Every queued job now holds a per-task lease for as long as it runs,
+  and recovery settles only rows whose lease is free; a crashed process releases its lease, so
+  its rows are still settled. A job that completes no longer keeps an earlier recovery error.
 - **The headed generation window no longer comes to the front on macOS.** macOS moved the
   off-screen window (`GFLOW_CLI_BROWSER_WINDOW_POSITION`, default `-30000,-30000`) back onto
   the display, and Chrome took focus at launch and on every new page. When the position lies
@@ -33,6 +60,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an unusual-activity hint says the attempt may have spent image quota (no credits).
   `character create --image` and `character rm` are unchanged
   ([#2042](https://github.com/ffroliva/gflow-cli/issues/2042)).
+- **Two more browser-engine timeouts are typed
+  ([#2014](https://github.com/ffroliva/gflow-cli/issues/2014)).** In `create_project`, a
+  Playwright or Patchright timeout before Create that is neither the projects-page navigation nor
+  the new-project anchor wait (such as reading the projects tab state in `select_projects_tab`) now
+  exits 9 (`TransportTimeoutError`, `charged="no"`, retryable) after checking for a known landing,
+  instead of escaping as a bare `TimeoutError` (exit 1). On a later link of a billed `video chain`,
+  a browser-engine failure before Create (`TransportTimeoutError`, `NetworkError`, session close,
+  or a known landing found while handling that failure) now becomes `ChainPartialError` (exit 21) so the earlier billed links and
+  `--resume-from` hint are preserved. On the I2V remote-frame path (a frame attached by display
+  name), a name the picker does not list is `ReferenceNotFoundError` naming what the picker
+  offered, and any other picker timeout, including a frame slot that cannot be clicked, is
+  `TransportTimeoutError` (exit 9, `charged="no"`, retryable), as on the R2V remote-reference path.
+  A debug screenshot directory that cannot be created no longer hides the original error.
+
 - **`gflow data usage` counts generated character images.** `character create --face-prompt` /
   `--body-prompt` and `movie run` characters recorded no image model, so their images were missing
   from the daily-limit count. The model is now recorded per image: on flow.google.com the one read

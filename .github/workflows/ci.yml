@@ -416,6 +416,8 @@ jobs:
       # refused with bad-parameter before anything is queued (#1831).
       # test_promo_dialog_new_project_bdd.py serves a gallery whose bonus-credit promo covers the
       # New project button, and checks the browser transport closes it and opens the editor (#1866).
+      # test_consent_dialog_new_project_bdd.py serves the first-run consent notice over the New
+      # project button and checks create_project clears it before exactly one create request.
       # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
       # checks --tool exits 11 with the configuration error, in text and --json (#1844).
       # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
@@ -449,6 +451,7 @@ jobs:
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
           tests/e2e/test_promo_dialog_new_project_bdd.py
+          tests/e2e/test_consent_dialog_new_project_bdd.py
           tests/e2e/test_engine_timeout_typing_bdd.py
           tests/e2e/test_untyped_presubmit_charged_bdd.py
           --junitxml=pytest-e2e-hermetic.xml

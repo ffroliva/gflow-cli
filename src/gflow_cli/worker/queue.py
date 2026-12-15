@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -12,6 +14,7 @@ from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
     GFlowError,
+    ProfileLockedError,
     QueueSchemaError,
     ServerCancelUnavailableError,
     exit_code_for,
@@ -21,9 +24,10 @@ from gflow_cli.errors import (
 )
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker import codec
+from gflow_cli.worker.task_lease import task_lease as make_task_lease
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from gflow_cli.data.store import DataStore
     from gflow_cli.profile_lease import ProfileLease
@@ -189,18 +193,90 @@ class QueueRepository:
         ).fetchall()
         return [_row_to_task(row) for row in rows]
 
-    def claim_next_pending(self, profile_name: str, claimant: str) -> QueueTask | None:
-        """Atomically claim the oldest pending task for a profile.
+    @contextmanager
+    def hold_next_pending(self, profile_name: str, claimant: str) -> Generator[QueueTask | None]:
+        """Claim the oldest pending task while holding its per-task lease."""
+        with self._hold_task(profile_name, claimant) as task:
+            yield task
 
-        Holds a single ``BEGIN IMMEDIATE`` write transaction across: select
-        the oldest pending row, decode+validate its payload (C2 codec), fail
-        an invalid row WITHOUT opening a browser, or conditionally transition
-        exactly that row ``pending`` -> ``processing`` with claimant metadata.
-        Returns the claimed task, or ``None`` when the queue is empty or the
-        row was rejected as invalid.
-        """
-        with self._store.transaction(immediate=True):
-            row = self._store.conn.execute(
+    @contextmanager
+    def hold_task(self, task_id: str, claimant: str) -> Generator[QueueTask | None]:
+        """Claim one pending task by id while holding the same lease as recovery."""
+        with self._hold_task(None, claimant, task_id=task_id) as task:
+            yield task
+
+    @contextmanager
+    def _hold_task(
+        self, profile_name: str | None, claimant: str, *, task_id: str | None = None
+    ) -> Generator[QueueTask | None]:
+        lease = None
+        task: QueueTask | None = None
+        try:
+            with self._store.transaction(immediate=True):
+                row = (
+                    self._select_next_pending(profile_name)
+                    if task_id is None and profile_name is not None
+                    else self._select_pending_task(task_id)
+                )
+                if row is not None:
+                    task_id = str(row["task_id"])
+                    lease, task = self._acquire_task_lease_and_claim(task_id, row, claimant)
+            yield task
+        finally:
+            if lease is not None:
+                lease.release_and_remove()
+
+    def _acquire_task_lease_and_claim(
+        self, task_id: str, row: sqlite3.Row, claimant: str
+    ) -> tuple[ProfileLease | None, QueueTask | None]:
+        try:
+            lease = make_task_lease(self._store.path, task_id)
+            if not lease.try_acquire():
+                return None, None
+        except (GFlowError, OSError) as exc:
+            logger.warning("task_lease_unavailable", task_id=task_id, exc_info=exc)
+            error = (
+                exc
+                if isinstance(exc, GFlowError)
+                else ProfileLockedError(
+                    detail="The task lease could not be acquired; nothing was submitted.",
+                    charged="no",
+                    next_action="retry",
+                )
+            )
+            self._store.conn.execute(
+                "UPDATE generation_queue SET status = 'failed', error_json = ?, "
+                "updated_at = ? WHERE task_id = ? AND status = 'pending'",
+                (json.dumps(_abort_record(error)), _utc_now(), task_id),
+            )
+            return None, None
+
+        try:
+            task = self._claim_row(row, claimant)
+        except BaseException:
+            lease.release_and_remove()
+            raise
+        if task is None:
+            lease.release_and_remove()
+            return None, None
+        return lease, task
+
+    def _select_pending_task(self, task_id: str | None) -> sqlite3.Row | None:
+        if task_id is None:
+            return None
+        return cast(
+            "sqlite3.Row | None",
+            self._store.conn.execute(
+                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608
+                "WHERE task_id = ? AND status = 'pending'",
+                (task_id,),
+            ).fetchone(),
+        )
+
+    def _select_next_pending(self, profile_name: str) -> sqlite3.Row | None:
+        return cast(
+            "sqlite3.Row | None",
+            self._store.conn.execute(
                 f"""
                 SELECT {_TASK_COLUMNS} FROM generation_queue
                 WHERE profile_name = ? AND status = 'pending'
@@ -208,24 +284,8 @@ class QueueRepository:
                 LIMIT 1
                 """,  # noqa: S608 - constants and ? placeholders only, values stay bound
                 (profile_name,),
-            ).fetchone()
-            if row is None:
-                return None
-            return self._claim_row(row, claimant)
-
-    def claim_task(self, task_id: str, claimant: str) -> QueueTask | None:
-        """Atomically claim one specific task by id — same transaction and
-        decode-at-claim semantics as :meth:`claim_next_pending`. Returns
-        ``None`` if the task is missing, not pending, or invalid."""
-        with self._store.transaction(immediate=True):
-            row = self._store.conn.execute(
-                f"SELECT {_TASK_COLUMNS} FROM generation_queue "  # noqa: S608 - constants and ? placeholders only, values stay bound
-                "WHERE task_id = ? AND status = 'pending'",
-                (task_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            return self._claim_row(row, claimant)
+            ).fetchone(),
+        )
 
     def _claim_row(self, row: sqlite3.Row, claimant: str) -> QueueTask | None:
         """Decode-then-transition a selected pending row. Called INSIDE an open
@@ -385,6 +445,7 @@ class QueueRepository:
         guard = f" AND status IN ({','.join('?' * len(only_from))})" if only_from else ""
         try:
             with self._store.transaction(immediate=True):
+                # A completed retry clears the previous attempt's error details.
                 self._store.conn.execute(
                     """
                     UPDATE generation_queue
@@ -393,6 +454,8 @@ class QueueRepository:
                         flow_media_id = COALESCE(?, flow_media_id),
                         error_json = CASE WHEN status IN ('cancelled', 'abandoned')
                                           THEN error_json
+                                          WHEN ? = 'completed'
+                                          THEN NULL
                                           ELSE COALESCE(CASE WHEN profile_name = ? THEN ? END,
                                                         ?, error_json) END,
                         checkpoint_json = CASE WHEN status IN ('cancelled', 'abandoned')
@@ -404,6 +467,7 @@ class QueueRepository:
                     (
                         status,
                         flow_media_id,
+                        status,
                         GEMINI_PROFILE,
                         gemini_str,
                         error_str,
@@ -596,43 +660,37 @@ def recover_processing(
     it is here so the no-resubmit contract stays testable (``submit_count == 0``)
     and so D3/D4's live reconciler has its seam.
 
-    ``lease`` maps a task id to the lease its running job holds: a row whose lease is
-    taken is left alone, because another process is still running it, and so is one whose
-    lease raises (logged), so a lock error never stops ``gflow serve`` from starting. A
-    lease taken here has its lock file removed once the row is settled.
+    ``lease`` maps a task id to the lease its running job holds. A live task is left
+    alone when its lease is taken. Lock errors are logged and never stop server startup.
     """
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
+    lease_for_task = lease or partial(make_task_lease, repo.store.path)
     for task in repo.get_processing_tasks(profile_name):
         held = None
-        if lease is not None:
-            try:
-                held = lease(task.task_id)
-                if not held.try_acquire():
-                    continue
-            except Exception as exc:  # the next start settles it; startup goes on
-                logger.warning("task_lease_unavailable", task_id=task.task_id, exc_info=exc)
-                continue
+        acquired = False
         try:
+            held = lease_for_task(task.task_id)
+            acquired = held.try_acquire()
+            if not acquired:
+                continue
             status = _settle_if_processing(repo.store, task.task_id)
-        except BaseException:  # the row may still be processing: keep its lock file
-            if held is not None:
-                held.release()
-            raise
-        if held is not None:  # the row is terminal now; its lock file has no use
-            held.release_and_remove()
+        except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
+            logger.warning("task_recovery_failed", task_id=task.task_id, exc_info=exc)
+            continue
+        finally:
+            if held is not None and acquired:
+                try:
+                    held.release_and_remove()
+                except (GFlowError, OSError) as exc:
+                    logger.warning("task_lease_release_failed", task_id=task.task_id, exc_info=exc)
         if status is not None:
             counts[status] += 1
     return counts
 
 
 def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
-    """Settle one interrupted row from the row as it reads inside the write; ``None`` if left.
-
-    A worker in another process may still be running the job. Between the listing and
-    here it can pass its submit gate or finish, so a status decided from the listing
-    could say "nothing spent" for a billed job, or overwrite a completed one.
-    """
+    """Settle one interrupted row from the row as it reads inside the write; ``None`` if left."""
     with store.transaction(immediate=True):
         row = store.conn.execute(
             "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
