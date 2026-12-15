@@ -225,12 +225,12 @@ def test_every_text_run_counts_toward_the_slide_cap(
         convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
 
 
-def test_a_text_with_as_many_runs_as_the_cap_converts(
+def test_a_text_box_and_its_runs_that_fit_the_cap_convert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _with_cap(monkeypatch, 20)
 
-    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", _tspans(20))], tmp_path / "d.pptx")
+    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", _tspans(19))], tmp_path / "d.pptx")
 
     assert result.text_boxes == 1
 
@@ -413,3 +413,18 @@ def test_one_picture_placed_many_times_is_added_to_the_deck_once(
     assert len(added) == 1  # not one hash of the whole blob per placement
     slide = Presentation(str(out)).slides[0]
     assert [shape.image.sha1 for shape in slide.shapes] == [slide.shapes[0].image.sha1] * 10
+
+
+def test_a_single_run_text_box_costs_two_objects_the_box_and_its_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_cap(monkeypatch, 20)
+    text = '<text x="1" y="10">one run</text>'
+
+    with pytest.raises(SvgConversionError, match="more than 20"):
+        convert_svgs_to_pptx([_svg(tmp_path / "a.svg", _RECT * 19 + text)], tmp_path / "a.pptx")
+
+    result = convert_svgs_to_pptx(
+        [_svg(tmp_path / "b.svg", _RECT * 18 + text)], tmp_path / "b.pptx"
+    )
+    assert (result.shapes, result.text_boxes) == (18, 1)
