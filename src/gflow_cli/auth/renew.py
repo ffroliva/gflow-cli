@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
+from gflow_cli.browser_manager import classify_sandbox_failure
 from gflow_cli.profile_lease import ProfileLease
 
 from .verification import (
@@ -138,6 +139,7 @@ async def _await_labs_refresh(page: Any, source: str) -> bool | None:
         await asyncio.sleep(_LABS_POLL_INTERVAL_S)
 
 
+@classify_sandbox_failure
 async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewResult:
     """Refresh ``profile_dir``'s session headlessly and report what was observed.
 
@@ -162,7 +164,6 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
         disable_features_args,
         ensure_profile_engine_compatible,
         launch_browser_identity,
-        raise_if_sandbox_unavailable,
     )
     from gflow_cli.config import BrowserEngine, get_settings
 
@@ -189,23 +190,19 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
             # Same flags as the generation context (api/client.py): the basic
             # password store is how every gflow launch seals and reads cookies,
             # and the automation flags would mark the visit as a bot.
-            try:
-                ctx = await pw.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir),
-                    **identity,
-                    headless=True,
-                    ignore_default_args=["--enable-automation", "--no-sandbox"],
-                    args=[
-                        "--password-store=basic",
-                        "--disable-blink-features=AutomationControlled",
-                        "--disable-dev-shm-usage",
-                        *disable_features_args(BrowserEngine.PLAYWRIGHT),
-                    ],
-                    **browser_proxy_kwargs(get_settings().browser_proxy),
-                )
-            except Exception as exc:
-                raise_if_sandbox_unavailable(exc)
-                raise
+            ctx = await pw.chromium.launch_persistent_context(
+                user_data_dir=str(profile_dir),
+                **identity,
+                headless=True,
+                ignore_default_args=["--enable-automation", "--no-sandbox"],
+                args=[
+                    "--password-store=basic",
+                    "--disable-blink-features=AutomationControlled",
+                    "--disable-dev-shm-usage",
+                    *disable_features_args(BrowserEngine.PLAYWRIGHT),
+                ],
+                **browser_proxy_kwargs(get_settings().browser_proxy),
+            )
             try:
                 await ctx.add_init_script(
                     "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",

@@ -70,6 +70,7 @@ _find_chrome_binary() -> str
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import re
@@ -77,7 +78,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 import structlog
 
@@ -89,6 +90,8 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
     from gflow_cli.config import BrowserEngine
 
 log = structlog.get_logger(__name__)
@@ -483,6 +486,29 @@ def raise_if_sandbox_unavailable(exc: BaseException) -> None:
     """Raise the classified sandbox failure while preserving Chromium's exception chain."""
     if (error := sandbox_unavailable_error(exc)) is not None:
         raise error from exc
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def classify_sandbox_failure(
+    func: Callable[_P, Coroutine[Any, Any, _R]],
+) -> Callable[_P, Coroutine[Any, Any, _R]]:
+    """Decorate a coroutine whose browser launch can hit the sandbox failure.
+
+    Only the sandbox failure is translated; every other exception propagates unchanged.
+    """
+
+    @functools.wraps(func)
+    async def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        try:
+            return await func(*args, **kwargs)
+        except Exception as exc:
+            raise_if_sandbox_unavailable(exc)
+            raise
+
+    return wrapper
 
 
 def browser_proxy_kwargs(proxy: str | None) -> dict[str, Any]:
