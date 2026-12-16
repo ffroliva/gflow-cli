@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`gflow image upscale --scale 8k` / `gflow_upscale_image` scale `8k`: 8K image upscale.**
   Flow's download menu offers 8K for Nano Banana 3 images; its bundle maps the upscale
   resolution enum 3 (`UPSAMPLE_IMAGE_RESOLUTION_E`) to 8K. The direct `SPrCad` request sends that
-  enum, an 8K result must have a long edge of at least 6000 px, and 8K is treated like 4K for
+  enum, the direct route requires an 8K result to have a long edge of at least 6000 px, and 8K is treated like 4K for
   refusals and billing (`charged: maybe`, never re-run automatically). Measured 2026-12-09 on an
   Ultra account: a 2048x2048 Nano Banana 3 image gave 4096x4096 at 4K and 8192x8192 at 8K, both at
   0 credits. That is one account and one image: the 6000 px floor is extrapolated from it, and 8K
