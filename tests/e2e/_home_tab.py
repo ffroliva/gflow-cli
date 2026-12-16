@@ -75,9 +75,10 @@ async def show_quick_flows_tab(profile_dir: Path) -> None:
 async def show_home_walkthrough(profile_dir: Path) -> None:
     """Put the profile where Flow's home walkthrough opens: the quick-flows tab, the tour unseen.
 
-    Flow records the tour in localStorage once it ends and opens it only over the quick-flows
-    tab, so a profile that has skipped it once never meets it again. The tour is left open when
-    this returns and was never ended, so the command under test starts where Flow would open it.
+    Flow records the tour in localStorage once it ends, and switches the home to the quick-flows
+    tab when it opens it, so a profile that has skipped it once never meets it again. The tour is
+    left open when this returns and was never ended, so the command under test starts where Flow
+    would open it.
     Holds the profile lease while it works and releases it before returning."""
     async with ProfileLease(profile_dir), async_playwright() as pw:
         await _open_home(pw, profile_dir, select=True, forget_walkthrough=True)

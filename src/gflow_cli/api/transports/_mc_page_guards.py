@@ -112,7 +112,7 @@ async def _skip_walkthrough(skip: Any) -> bool:
         skip,
         ok_event="migrated.walkthrough_skipped",
         fail_event="migrated.walkthrough_not_skipped",
-        issue_ref="home-walkthrough",
+        issue_ref="#2124",
     )
 
 
