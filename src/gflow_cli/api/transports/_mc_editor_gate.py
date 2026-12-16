@@ -173,6 +173,8 @@ class EditorGateMixin(AgentModeMixin):
                 # read and our click: the toggle is gone, and the trigger is back (#1374).
                 if await _visible_now(trigger):
                     log.info("migrated.agent_mode_left_elsewhere", issue_ref="#1374")
+                    if await is_direct_command_surface(page):
+                        require_agent_centric_opt_in()
                     log.info("migrated.editor_ready", url=safe_page_url(page.url))
                     return "classic"
                 # Nothing was toggled, so the trigger cannot have changed — spending

@@ -280,6 +280,29 @@ async def test_a_mounted_chip_with_a_visible_trigger_is_refused_by_ensure_editor
         await composer.ensure_editor(page, "00000000-0000-0000-0000-000000000001")  # type: ignore[arg-type]
 
 
+async def test_the_left_elsewhere_exit_of_ensure_editor_checks_the_opt_in_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.api.transports import _mc_editor_gate as gate
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    monkeypatch.delenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER")
+    reset_settings()
+    page = _FakePage(_FakeState())
+    page.url = "https://flow.google.com/project/00000000-0000-0000-0000-000000000001"
+    composer = MigratedComposer.__new__(MigratedComposer)
+    monkeypatch.setattr(MigratedComposer, "_dismiss_dialog", AsyncMock())
+    monkeypatch.setattr(MigratedComposer, "_dismiss_cookie_bar", AsyncMock())
+    monkeypatch.setattr(gate, "raise_if_known_landing", AsyncMock())
+    monkeypatch.setattr(
+        MigratedComposer, "_exit_agent_mode", AsyncMock(return_value=("blocked", None))
+    )
+    monkeypatch.setattr(gate, "_visible_now", AsyncMock(return_value=True))
+    monkeypatch.setattr(gate, "is_direct_command_surface", AsyncMock(return_value=True))
+    with pytest.raises(ConfigurationError, match="GFLOW_CLI_AGENT_CENTRIC_COMPOSER"):
+        await composer.ensure_editor(page, "00000000-0000-0000-0000-000000000001")  # type: ignore[arg-type]
+
+
 async def test_the_opt_in_lets_the_agent_centric_composer_through() -> None:
     page = _FakePage(_FakeState())
     assert await dc.ensure_direct_command(page, "image") is True  # type: ignore[arg-type]
