@@ -121,8 +121,9 @@ VIDEO_RESOLUTION_ENUMS: dict[int, str] = {4: "360p"}
 #: by decision, unmeasured, unless a credit cap needs the menu's quote.
 DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: Image upscale scales sent over direct HTTP (``SPrCad``) on flow.google.com. 2K was
-#: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, unmeasured.
-DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
+#: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, measured 2026-12-09 at
+#: 0 credits on a Nano Banana 3 image; 8K (enum 3, Nano Banana 3 images) likewise.
+DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k", "8k"})
 #: Most image references one direct ``ogiZ0b`` carries: 2, 3 and 4 were measured with nano2,
 #: portrait and count 1 only, from this project, another one, and both (#1906).
 DIRECT_MAX_IMAGE_REFS = 4

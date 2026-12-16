@@ -111,7 +111,7 @@ def test_upscale_fails_fast_when_project_unresolvable(runner: CliRunner) -> None
 
 
 def test_upscale_unknown_scale_rejected(runner: CliRunner) -> None:
-    result = _invoke(runner, ["image", "upscale", _MEDIA_ID, "--scale", "8k"])
+    result = _invoke(runner, ["image", "upscale", _MEDIA_ID, "--scale", "16k"])
     assert result.exit_code == 2, result.output
 
 

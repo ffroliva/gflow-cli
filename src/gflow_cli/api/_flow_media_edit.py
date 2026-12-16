@@ -445,9 +445,12 @@ class MediaEditSurface(GenerationSurface):
             # WAF/fingerprint block. Surface the distinct error (exit 22) so callers
             # can branch on "upgrade your plan" — and crucially, NEVER auto-retry it
             # (a retry only inflates per-profile WAF heat and never succeeds).
-            if target_resolution is TargetResolution.RES_4K:
+            if target_resolution is not TargetResolution.RES_2K:
                 raise UpscaleUnavailableError(
-                    detail=("4K upscale rejected (HTTP 403) — requires a Flow Ultra subscription"),
+                    detail=(
+                        f"{target_resolution.label} upscale rejected (HTTP 403) — "
+                        "requires a Flow Ultra subscription"
+                    ),
                     status=403,
                     instance=_make_instance(),
                     route="upsampleImage",
@@ -504,7 +507,7 @@ class MediaEditSurface(GenerationSurface):
             return False
         from gflow_cli.api.transports.direct_http._route import image_upscale_route
 
-        scale = "4k" if target_resolution is TargetResolution.RES_4K else "2k"
+        scale = target_resolution.label.lower()
         return image_upscale_route(scale) is Route.DIRECT
 
     async def _image_upscale_via_menu(

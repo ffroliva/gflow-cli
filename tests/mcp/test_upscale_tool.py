@@ -32,7 +32,9 @@ def _output_dir_is_tmp_path(tmp_path: Path, monkeypatch) -> Iterator[None]:
 
 @pytest.mark.asyncio
 async def test_upscale_invalid_scale() -> None:
-    res = await gflow_upscale_image(media_id=_VALID_MEDIA_ID, scale="8k", project=_VALID_PROJECT_ID)
+    res = await gflow_upscale_image(
+        media_id=_VALID_MEDIA_ID, scale="16k", project=_VALID_PROJECT_ID
+    )
     assert res["status"] == "error"
     assert "Invalid Scale" in res["error"]["title"]
 
