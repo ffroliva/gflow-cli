@@ -12,7 +12,13 @@ from typing import TYPE_CHECKING
 from gflow_cli.api.image import GenerateImageRequest, ImageRef
 
 if TYPE_CHECKING:
-    from gflow_cli.api.image import AgentInstruction, Aspect, Model, ThinkingLevel
+    from gflow_cli.api.image import (
+        AgentInstruction,
+        Aspect,
+        ImageResolution,
+        Model,
+        ThinkingLevel,
+    )
     from gflow_cli.config import UiMode
     from gflow_cli.tools.invocation import AppliedTool
 
@@ -40,6 +46,7 @@ class I2IParams:
     instructions: tuple[AgentInstruction, ...] | None = None
     ui_mode: UiMode | None = None
     thinking_level: ThinkingLevel | None = None
+    resolution: ImageResolution | None = None
 
 
 def i2i_request(params: I2IParams, uuid_refs: list[ImageRef]) -> GenerateImageRequest:
@@ -56,4 +63,5 @@ def i2i_request(params: I2IParams, uuid_refs: list[ImageRef]) -> GenerateImageRe
         instructions=params.instructions,
         ui_mode=params.ui_mode,
         thinking_level=params.thinking_level,
+        resolution=params.resolution,
     )

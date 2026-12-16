@@ -52,6 +52,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | 2 to 4 distinct captioned image references with `nano2`, 9:16, count 1: images in the project with no local file kept, images from another project, or both ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes; with one from another project, only direct | Flow's own two-reference submit captured (one chip per image, a two-space text run between them); live generations with 2 references (both from another project, both in the project), 3 (mixed) and 4 (mixed, all in the project, all from another project), the references visible in the result. A request with several references that includes a local `--ref` file stays on the composer: the references were measured as catalogued media ids only. Counts and mixes between those points (for example 2 mixed, or 3 all in the project or all from another project) are allowed as interpolation between measured points, not each measured |
 | More than 4 references, several references with count above 1, another aspect or another model, the same reference twice, several characters, or a ref plus a character | no | not measured |
 | Agent-mode instructions, `--thinking-level`, or `--ui-mode agentic` | no | not captured |
+| `--resolution` (`1k`/`2k`, `nano3`, #1985) | no | not measured: the UI run carries it as `Z9cAtf` entry slot 17 (2 = 2K, 1 = 1K), but no direct body with it has been sent |
 
 ### Video (`YhhmEf`, `eb1hJf`) and upscale (`p0UkFb`)
 

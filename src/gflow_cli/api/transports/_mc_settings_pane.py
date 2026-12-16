@@ -17,7 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
-from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
+from gflow_cli.api.image import ASPECT_TO_CLI, ImageResolution, ThinkingLevel
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports._common import unsupported_image_aspect_error
@@ -67,6 +67,16 @@ SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
 #: translated word (#1772, `id` locale): the same bar as the upscale resolution token
 #: (AGENTS.md). Matched as a whole token; a miss raises exit 23 without clicking an option.
 MENU_ITEM_RADIO = "[role='menuitemradio']"
+
+
+#: The image pane's resolution radios: a group of exactly two, no icon, whose text is a bare
+#: ``<n>k`` token (``1k``/``2k``, #1985). The group's aria-label is translated, so it is never
+#: read. The token is not a word, which is the same bar as the aspect ratio (AGENTS.md);
+#: measured in one locale so far, so a miss raises before any click.
+RESOLUTION_TOKEN = re.compile(r"\d+k", re.IGNORECASE)
+#: Seconds the clicked resolution radio gets to report ``aria-checked``.
+RESOLUTION_READBACK_S = 3.0
+RESOLUTION_CLICK_MS = 4000
 
 
 def aspect_token_pattern(token: str) -> re.Pattern[str]:
@@ -247,6 +257,8 @@ class SettingsPaneMixin(EditorGateMixin):
         try:
             await self._select(page, pane, axis="mode", lig="image")
             await self._select_image_model(page, pane, request.model)
+            if request.resolution is not None:
+                await self._select_image_resolution(page, pane, request.resolution)
             if request.thinking_level is not None:
                 await self._select_image_thinking_level(page, pane, request.thinking_level)
             await self._select_image_aspect(page, pane, request.aspect)
@@ -257,11 +269,136 @@ class SettingsPaneMixin(EditorGateMixin):
                 aspect=request.aspect.value,
                 count=request.count,
                 thinking_level=request.thinking_level.value if request.thinking_level else None,
+                resolution=request.resolution.value if request.resolution else None,
             )
         except BaseException:
             await self._close_pane(page, strict=False)
             raise
         await self._close_pane(page, strict=True)
+
+    async def _find_resolution_group(self, pane: Any) -> tuple[Any, list[str]]:
+        """The unique icon-free 2-radio group of ``<n>k`` tokens, and its tokens (#1985)."""
+        groups = pane.locator(RADIOGROUP)
+        found: list[tuple[Any, list[str]]] = []
+        for idx in range(await groups.count()):
+            group = groups.nth(idx)
+            radios = group.locator(RADIO)
+            if (
+                await group.locator("mat-icon, .google-symbols").count()
+                or await radios.count() != 2
+            ):
+                continue
+            labels = [" ".join(t.split()) for t in await radios.all_text_contents()]
+            if all(RESOLUTION_TOKEN.fullmatch(lbl) for lbl in labels):
+                found.append((group, labels))
+        if not found:
+            raise ConfigurationError(
+                detail=(
+                    "the migrated Flow host showed no image resolution control for this "
+                    f"account and model ({await groups.count()} option groups shown)"
+                ),
+                remediation_hint=(
+                    "Drop --resolution, or use Nano Banana 3 (--model nano3) on an account "
+                    "whose settings pane shows a 1k/2k row."
+                ),
+                charged="no",
+                retryable=False,
+            )
+        if len(found) > 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {len(found)} ambiguous 1k/2k radiogroups matched while "
+                    "locating the image resolution toggle (host=migrated)"
+                ),
+            )
+        return found[0]
+
+    async def _select_image_resolution(
+        self, page: Page, pane: Any, resolution: ImageResolution
+    ) -> None:
+        """Click the ``1k``/``2k`` radio by its token, then read ``aria-checked`` back."""
+        group, labels = await self._find_resolution_group(pane)
+        wanted = [i for i, lbl in enumerate(labels) if lbl.lower() == resolution.value]
+        if len(wanted) > 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {len(wanted)} ambiguous radios match image resolution "
+                    f"{resolution.value!r} (offered: {', '.join(labels)}) (host=migrated)"
+                ),
+            )
+        if not wanted:
+            # The pane may offer a token gflow does not take (`4k`): name only those it does.
+            offered = {lbl.lower() for lbl in labels}
+            usable = [r.value for r in ImageResolution if r.value in offered]
+            hint = " or ".join(f"--resolution {v}" for v in usable)
+            raise ConfigurationError(
+                detail=(
+                    f"image resolution {resolution.value!r} is not offered by this account's "
+                    f"settings pane; offered: {', '.join(labels)}"
+                ),
+                remediation_hint=(
+                    f"Use {hint}, or drop --resolution." if usable else "Drop --resolution."
+                ),
+                charged="no",
+                retryable=False,
+            )
+        token = resolution.value
+        if await self._resolution_checked(group, token):
+            log.info("migrated.image_resolution_already_selected", resolution=token)
+            return
+        radio = await self._resolution_radio(group, token)
+        await self._click(page, radio, named="image resolution option", timeout=RESOLUTION_CLICK_MS)
+        deadline = time.monotonic() + RESOLUTION_READBACK_S
+        while not await self._resolution_checked(group, token):
+            if time.monotonic() >= deadline:
+                raise UiSelectorDriftError(
+                    detail=(
+                        f"migrated host: image resolution radio {token!r} did not "
+                        "become aria-checked after the click (host=migrated)"
+                    ),
+                )
+            await asyncio.sleep(0.1)
+        log.info("migrated.image_resolution_selected", resolution=token)
+
+    @staticmethod
+    async def _resolution_radio(group: Any, token: str) -> Any:
+        """The one radio in ``group`` labelled ``token``, as a locator filtered by the token.
+
+        Playwright re-resolves a locator on every action, so an index (``nth``) read from the
+        labels would follow a reorder to the other token's radio for the click or the
+        read-back. A filter on the token keeps its identity from the label match through
+        both. ``None`` is never returned: no match or several raise, and a read-back treats
+        that as "not checked".
+        """
+        radio = group.locator(RADIO).filter(
+            has_text=re.compile(rf"^\s*{re.escape(token)}\s*$", re.IGNORECASE)
+        )
+        hits = await radio.count()
+        if hits != 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {hits} image resolution radios match {token!r} "
+                    "after re-reading the group (host=migrated)"
+                ),
+            )
+        return radio
+
+    async def _resolution_checked(self, group: Any, token: str) -> bool:
+        """``aria-checked`` of the radio labelled ``token``; a radio that went away reads False.
+
+        Bounded by 500 ms, not the engine's 30 s default, so a detached radio still ends
+        at the caller's read-back deadline. Both engines' timeout classes count; a closed
+        page is a different failure and travels unchanged.
+        """
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415 - cycle
+
+        try:
+            radio = await self._resolution_radio(group, token)
+            return await radio.get_attribute("aria-checked", timeout=500) == "true"
+        except engine_timeout_errors():
+            return False
+        except UiSelectorDriftError:
+            return False
 
     async def _find_thinking_level_group(self, pane: Any) -> Any:
         """Locate the unique locale-invariant thinking-level radiogroup in the image pane."""

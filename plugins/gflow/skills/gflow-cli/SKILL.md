@@ -89,7 +89,7 @@ gflow generations purge --dry-run                          # preview gflow data 
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|nano3|image4}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
-                            [-n 1..4] [--out DIR]
+                            [-n 1..4] [--out DIR] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
 # --provider gemini (t2i, i2i and generate only; default flow): Google's paid Gemini API, billed to
 # GFLOW_CLI_GEMINI_MEDIA_API_KEY, not Flow credits; ask before using it. One prompt, no Flow-only

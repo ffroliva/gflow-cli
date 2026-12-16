@@ -66,6 +66,15 @@ def _resolve_labs_ui_mode(request: GenerateImageRequest) -> UiMode:
             remediation_hint="Omit --thinking-level on labs.google or use flow.google.com.",
             charged="no",
         )
+    if request.resolution is not None:
+        raise ConfigurationError(
+            detail=(
+                "--resolution is only supported on migrated flow.google.com image "
+                "generation (gflow does not drive a resolution control on labs.google)"
+            ),
+            remediation_hint="Omit --resolution on labs.google or use flow.google.com.",
+            charged="no",
+        )
     base_mode = request.ui_mode if request.ui_mode is not None else resolve_ui_mode(None)
     return infer_required_ui_mode(base_mode, has_instructions=bool(request.instructions))
 

@@ -37,6 +37,7 @@ from gflow_cli._cli_helpers import (
     _validate_project_id,
     apply_tool_option,
     browser_visibility_option,
+    check_resolution_model,
     client_visibility,
     default_project,
     image_route,
@@ -45,6 +46,7 @@ from gflow_cli._cli_helpers import (
     output_format_option,
     print_result_warnings,
     refuse_image_prompts,
+    resolution_option,
     run_with_handlers,
     safe_path_text,
     slugify_project_name,
@@ -65,6 +67,7 @@ from gflow_cli.api.image import (
     Aspect,
     GenerateImageRequest,
     ImageRef,
+    ImageResolution,
     Model,
     ThinkingLevel,
     exit_if_partial,
@@ -773,6 +776,7 @@ _ui_mode_option = click.option(
 )
 @_ui_mode_option
 @thinking_level_option
+@resolution_option
 def t2i(  # NOSONAR
     prompts: tuple[str, ...],
     prompts_file: Path | None,
@@ -782,6 +786,7 @@ def t2i(  # NOSONAR
     ui_mode: str | None,
     thinking_level: str | None,
     provider: str,
+    resolution: str | None,
     model: str,
     aspect: str,
     count: int,
@@ -811,6 +816,7 @@ def t2i(  # NOSONAR
             instruction=instructions,
             ui_mode=ui_mode,
             thinking_level=thinking_level,
+            resolution=resolution,
             transport=transport,
             tool=tool_specs,
             prompts_file=prompts_file,
@@ -844,7 +850,9 @@ def t2i(  # NOSONAR
         output_format=output_format,
         ui_mode=ui_mode,
         thinking_level=thinking_level,
+        resolution=resolution,
     )
+    check_resolution_model(resolution, model)
 
     if not is_multi_prompt:
         if not prompts:
@@ -873,6 +881,7 @@ def t2i(  # NOSONAR
                     instructions=tuple(AgentInstruction(text=i) for i in instructions) or None,
                     ui_mode=UiMode(ui_mode) if ui_mode else None,
                     thinking_level=ThinkingLevel.from_cli(thinking_level),
+                    resolution=ImageResolution.from_cli(resolution),
                 ),
                 count=count,
                 out=out,
@@ -1678,6 +1687,7 @@ def batch(
 )
 @_ui_mode_option
 @thinking_level_option
+@resolution_option
 def i2i(  # NOSONAR
     prompt: str,
     refs: tuple[str, ...],
@@ -1698,6 +1708,7 @@ def i2i(  # NOSONAR
     ui_mode: str | None,
     thinking_level: str | None,
     provider: str,
+    resolution: str | None,
     output_format: str = "table",
 ) -> None:
     """Generate image(s) from PROMPT + reference image(s) (image-to-image)."""
@@ -1715,6 +1726,7 @@ def i2i(  # NOSONAR
     # 2) rather than letting the domain ValueError surface as a generic error.
     # GenerateImageRequest.__post_init__ enforces the same cap as an invariant.
     model_enum = Model.from_cli(model)
+    check_resolution_model(resolution, model)
     cap = reference_cap_for(model_enum)
     # Image refs AND character entities share one per-model reference budget.
     n_refs = len(classified_refs) + len(reference_entities)
@@ -1732,6 +1744,7 @@ def i2i(  # NOSONAR
             instruction=instructions,
             ui_mode=ui_mode,
             thinking_level=thinking_level,
+            resolution=resolution,
             transport=transport,
             tool=tool_specs,
         )
@@ -1772,6 +1785,7 @@ def i2i(  # NOSONAR
         ),
         ui_mode=UiMode(ui_mode) if ui_mode else None,
         thinking_level=ThinkingLevel.from_cli(thinking_level),
+        resolution=ImageResolution.from_cli(resolution),
     )
     is_json = as_json or output_format == OutputFormat.JSON.value
     run_with_handlers(

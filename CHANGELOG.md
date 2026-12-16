@@ -73,6 +73,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recreates both sidecars and used to start two `icacls` processes for them; it now starts
   none. A database or sidecar that gflow did not create, or that was replaced, is still
   hardened with `icacls`.
+- **`--resolution 1k|2k` on `image t2i` / `image i2i` and MCP `resolution` on `gflow_generate_image`
+  choose Nano Banana 3's native image resolution
+  ([#1985](https://github.com/ffroliva/gflow-cli/issues/1985)).** gflow supports the option on Nano
+  Banana 3, where the spike observed Flow's settings pane `1k`/`2k` radio (the Nano Banana 2 and
+  2 Lite panes showed none; Nano Banana Pro was not inspected); gflow selects it by its token (a locale-invariant
+  anchor, provisional until a second locale is measured), reads `aria-checked` back and carries it
+  through the queued payload and worker. Omitted, the pane is left as it is, which was 2K on the
+  measured account (2K and 1K draw different daily quotas). Another model is refused before a
+  browser opens; a pane without the row, or an experimental transport (`evaluate_fetch`, `bearer`,
+  `sapisidhash`, whose request carries no resolution), fails before submit (exit 11,
+  `charged: no`); an explicit value always takes Flow's UI because a direct request carrying it is
+  not measured. A 2K result's
+  size is not measured either: Flow refused the spike's submits at both resolutions with the error
+  string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`, and the spike could not tell
+  which limit or entitlement produced it.
+
+- **Documentation for new readers.** A page on image to video with Google Flow, a Chinese
+  getting-started page and a Japanese README. The two pages are also served by `gflow docs` and
+  the MCP resource `gflow://docs`.
 
 ### Fixed
 
