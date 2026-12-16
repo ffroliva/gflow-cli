@@ -96,7 +96,7 @@ gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
 # options. Exit 80 = some images billed and saved: follow the hint (missing ones only, or check
 # the key's usage when the failed call may have been billed). `gflow docs usage`.
 gflow image generate "<prompt>" [--ref ...] [...]               # bridge: no --ref -> t2i, --ref -> i2i (#1193); --json adds "mode"
-gflow image upscale <mediaId> --scale {2k|4k} [--project ID] [--out DIR] [--json]  # 4K is Ultra-only
+gflow image upscale <mediaId> --scale {2k|4k|8k} [--project ID] [--out DIR] [--json]  # 4K/8K are Ultra-only
 gflow image layers <path|media-UUID> [--prompt "..."] [--project ID] [--out-dir DIR] [--json]  # Nano Banana 3 Image Extract (b7qELb): background + transparent RGBA PNG layers, flow.google.com paid plan, 0 Veo credits
 gflow image svg "<prompt>" [--aspect ...] [--image <path|UUID>] [--ref <path|UUID> ...] [--embed] [--project ID] [--out-dir DIR] [--json]  # Nano Banana 3 SVG Editor (NY6MHc): layered SVG (<g> + <text> + RGBA PNGs, <=14 inputs), 0 Veo credits
 gflow image pptx <svg>... --out-file <deck.pptx> [--json]  # local, credit-free: layered SVGs -> editable PowerPoint (text boxes, native shapes, pictures; one slide per SVG; needs the [pptx] extra; MCP twin gflow_svg_to_pptx)

@@ -415,6 +415,60 @@ def _error_row(reason: str, code: int) -> list[object]:
 
 
 @pytest.mark.asyncio
+async def test_8k_sends_resolution_three(tmp_path: Path) -> None:
+    """8K is ``[media, 3, ctx]``: Flow's bundle maps 3 to "8K" (``UPSAMPLE_IMAGE_RESOLUTION_E``)."""
+    flow = Flow({"SPrCad": [_image_reply(_jpeg(8192, 8192))]})
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+
+    assert flow.bodies["SPrCad"][0][1] == 3
+    assert client.upscale_route is Route.DIRECT
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("edge", "saved"), [(5999, False), (6000, True)])
+async def test_the_8k_floor_is_exactly_6000_px(tmp_path: Path, edge: int, saved: bool) -> None:
+    flow = Flow({"SPrCad": [_image_reply(_jpeg(edge, edge))]})
+    client, menu = _client(tmp_path, flow)
+
+    if saved:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+        assert (tmp_path / "out").exists()
+    else:
+        with pytest.raises(WireFormatError):
+            await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+        assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_an_8k_reply_that_is_only_4k_is_not_saved(tmp_path: Path) -> None:
+    """An 8K request answered with a 4K-class image is an error that may have billed."""
+    flow = Flow({"SPrCad": [_image_reply(_JPEG_4K)]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WireFormatError) as raised:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+
+    assert (raised.value.charged, raised.value.next_action) == ("maybe", "reconcile")
+    menu.assert_not_awaited()
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_an_8k_http_4xx_goes_to_the_menu_like_4k(tmp_path: Path) -> None:
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, menu = _client(tmp_path, flow)
+    _status(flow, 400)
+    client.transport._http_transport = httpx.MockTransport(flow.answer)  # type: ignore[attr-defined]
+
+    await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+
+    menu.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_a_4k_lost_reply_stays_maybe_charged(tmp_path: Path) -> None:
     """4K billing is unmeasured: a reply lost after the send keeps ``maybe`` / reconcile."""
     flow = Flow({"SPrCad": [_image_reply()]})

@@ -32,6 +32,8 @@ _VALID_PROJECT_ID = "ffb768fb-cf2d-48b7-a135-92978667c37d"
         ("4k", TargetResolution.RES_4K),
         ("2K", TargetResolution.RES_2K),
         (" 4K ", TargetResolution.RES_4K),
+        ("8k", TargetResolution.RES_8K),
+        ("8K", TargetResolution.RES_8K),
     ],
 )
 def test_target_resolution_from_cli(cli: str, expected: TargetResolution) -> None:
@@ -41,6 +43,13 @@ def test_target_resolution_from_cli(cli: str, expected: TargetResolution) -> Non
 def test_target_resolution_wire_values() -> None:
     assert TargetResolution.RES_2K.value == "UPSAMPLE_IMAGE_RESOLUTION_2K"
     assert TargetResolution.RES_4K.value == "UPSAMPLE_IMAGE_RESOLUTION_4K"
+    # Flow's bundle names 8K "_E" (enum 3), not "_8K".
+    assert TargetResolution.RES_8K.value == "UPSAMPLE_IMAGE_RESOLUTION_E"
+
+
+def test_target_resolution_labels_match_the_download_menu() -> None:
+    labels = [r.label for r in TargetResolution]
+    assert labels == ["2K", "4K", "8K"]
 
 
 def test_target_resolution_rejects_1k() -> None:
@@ -49,7 +58,7 @@ def test_target_resolution_rejects_1k() -> None:
         TargetResolution.from_cli("1k")
 
 
-@pytest.mark.parametrize("bad", ["8k", "", "  ", "hd", "2"])
+@pytest.mark.parametrize("bad", ["16k", "", "  ", "hd", "2"])
 def test_target_resolution_rejects_unknown(bad: str) -> None:
     with pytest.raises(ValueError, match="resolution"):
         TargetResolution.from_cli(bad)

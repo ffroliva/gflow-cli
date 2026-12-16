@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
 
 ### Added
+- **`gflow image upscale --scale 8k` / `gflow_upscale_image` scale `8k`: 8K image upscale.**
+  Flow's download menu offers 8K for Nano Banana 3 images; its bundle maps the upscale
+  resolution enum 3 (`UPSAMPLE_IMAGE_RESOLUTION_E`) to 8K. The direct `SPrCad` request sends that
+  enum, the direct route requires an 8K result to have a long edge of at least 6000 px, and 8K is treated like 4K for
+  refusals and billing (`charged: maybe`, never re-run automatically). Measured 2026-12-09 on an
+  Ultra account: a 2048x2048 Nano Banana 3 image gave 4096x4096 at 4K and 8192x8192 at 8K, both at
+  0 credits. That is one account and one image: the 6000 px floor is extrapolated from it, and 8K
+  was not measured on images from other models.
 - **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
   locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
   into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface

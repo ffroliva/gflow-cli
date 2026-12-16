@@ -433,17 +433,18 @@ image.add_command(svg)
 @spends_credits(False)
 @image.command(
     "upscale",
-    short_help="Upscale a platform-generated image to 2K or 4K.",
+    short_help="Upscale a platform-generated image to 2K, 4K or 8K.",
     help=(
-        "Upscale a Flow-generated image to 2K or 4K and save it locally.\n\n"
+        "Upscale a Flow-generated image to 2K, 4K or 8K and save it locally.\n\n"
         "\b\n"
         "Examples:\n"
         "  gflow image upscale <mediaId> --scale 2k\n"
         "  gflow image upscale <mediaId> --scale 4k --out ~/Downloads\n\n"
         "MEDIA_ID is the UUID of a platform-generated image — find one with "
         "`gflow data list images`. Only images Flow generated can be upscaled "
-        "(uploaded images are not supported). 4K requires a Flow Ultra "
-        "subscription; on other plans use --scale 2k."
+        "(uploaded images are not supported). 4K and 8K require a Flow Ultra "
+        "subscription (Flow offers 8K for Nano Banana 3 images); on other plans "
+        "use --scale 2k."
     ),
 )
 @output_format_option(allow_id=False, is_upscale_out=True)
@@ -451,7 +452,7 @@ image.add_command(svg)
 @click.option(
     "--scale",
     required=True,
-    help="Target resolution: 2k or 4k (4k is Ultra-only). 1k is the original.",
+    help="Target resolution: 2k, 4k or 8k (4k/8k are Ultra-only). 1k is the original.",
 )
 @upscale_out_dir_option()
 @click.option(

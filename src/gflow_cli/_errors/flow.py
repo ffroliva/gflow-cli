@@ -30,8 +30,8 @@ class UpscaleUnavailableError(GFlowError):
     next_action = "none"
     title = "Upscale unavailable for this account"
     _default_remediation = (
-        "This upscale resolution is not available on your account. 4K upscaling "
-        "requires a Flow Ultra subscription — use --scale 2k, or upgrade your plan. "
+        "This upscale resolution is not available on your account. 4K and 8K upscaling "
+        "require a Flow Ultra subscription — use --scale 2k, or upgrade your plan. "
         "If you just upgraded, re-run `gflow auth login --profile <name>` to refresh "
         "the session."
     )

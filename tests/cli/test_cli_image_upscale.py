@@ -86,6 +86,18 @@ def test_upscale_happy_explicit_project(runner: CliRunner, tmp_path: Path) -> No
     assert "Saved" in result.output and _MEDIA_ID in result.output
 
 
+def test_upscale_8k_reaches_the_client_as_res_8k(runner: CliRunner, tmp_path: Path) -> None:
+    client = _mock_client(tmp_path / f"{_MEDIA_ID}_8k.png")
+    result = _invoke(
+        runner,
+        ["image", "upscale", _MEDIA_ID, "--scale", "8k", "--project", _PROJECT_ID],
+        client=client,
+        tmp_path=tmp_path,
+    )
+    assert result.exit_code == 0, result.output
+    assert client.upsample_image.call_args.kwargs["target_resolution"] is TargetResolution.RES_8K
+
+
 def test_upscale_resolves_project_from_catalog(runner: CliRunner, tmp_path: Path) -> None:
     client = _mock_client(tmp_path / f"{_MEDIA_ID}_2k.png")
     result = _invoke(
@@ -111,7 +123,7 @@ def test_upscale_fails_fast_when_project_unresolvable(runner: CliRunner) -> None
 
 
 def test_upscale_unknown_scale_rejected(runner: CliRunner) -> None:
-    result = _invoke(runner, ["image", "upscale", _MEDIA_ID, "--scale", "8k"])
+    result = _invoke(runner, ["image", "upscale", _MEDIA_ID, "--scale", "16k"])
     assert result.exit_code == 2, result.output
 
 
