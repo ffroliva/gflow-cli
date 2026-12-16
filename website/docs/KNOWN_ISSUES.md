@@ -36,7 +36,7 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 - **State:** Skip writes `localStorage["flow-home-walkthrough-seen"] = "true"` and removes the shield; no request is tied to it, and the tour does not return on reload. A new browser profile, or one with its site data cleared, has no such key and sees the tour again. Setting the key to `"false"` reproduces it.
 - **Fix:** A project create records the tour as seen before Flow's home loads, and a tour already open is closed with Skip.
 - **Workaround (earlier releases):** Open the profile with `gflow auth open` and press Skip once.
-- **Limits:** Measured in one locale on one account; the Skip anchor is a button style, not a label, so it should not depend on the locale (not measured in a second locale).
+- **Limits:** Measured in one locale on one account; the Skip anchor is a button style, not a label, so it should not depend on the locale (not measured in a second locale). If Flow renames the stored key, a tour that opens after the Projects tab is selected is skipped but leaves the home on the other tab, and the create can still end in exit 23.
 
 ### Chromium launches can fail when AppArmor blocks its sandbox (#2114)
 

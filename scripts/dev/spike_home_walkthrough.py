@@ -83,7 +83,7 @@ _STATE_JS = """
     card_html_head: card ? card.outerHTML.replace(/_ngcontent-[^=]+=""/g, '').slice(0, 3000) : null,
     controls,
     tabs,
-    new_project_buttons: document.querySelectorAll(
+    grid_icon_buttons: document.querySelectorAll(
       "flow-projects-grid button:has(mat-icon)").length,
   };
 }
