@@ -266,6 +266,8 @@ def _failed_attempt_line(file: str, attempt: dict[str, Any]) -> str:
     cost: Any = attempt.get("cost") or {}
     charge = f"{cost.get('amount', '?')} {cost.get('unit', 'credits')}"
     part = attempt.get("part")
+    if "job" in attempt:
+        return f"{file}: an attempt may have been charged. {attempt.get('error', '')}"
     if part is None:
         return f"{file}: a paid attempt ({charge}) was not saved."
     return (

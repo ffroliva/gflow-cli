@@ -478,7 +478,14 @@ def _generate(
         made = gen.generate(sound)
     except GFlowError as exc:
         report.halted = exc
-        return SoundOutcome(sound, path, "failed", error=f"{exc.title}: {exc.detail}")
+        error = f"{exc.title}: {exc.detail}"
+        job = vars(exc).get("accepted_job")
+        if job is None:
+            return SoundOutcome(sound, path, "failed", error=error)
+        # The charge is unstated; recorded as an attempt so a later run keeps the job and URL.
+        _count_charge(report, sound, None)
+        attempt = {"job": job, "charged": exc.charged, "cost": None, "error": error}
+        return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     provenance = replace(made.provenance, estimated_cost=expected)
     _count_charge(report, sound, provenance.cost)  # first, so a failed write reports charged
     paid = {**provenance.payload(), "sha256": hashlib.sha256(made.audio_bytes).hexdigest()}

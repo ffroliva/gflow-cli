@@ -522,3 +522,45 @@ def test_a_paid_clip_that_cannot_be_transcoded_is_reported_with_its_url(
     error = _generate_error(profile_with_music, _failing_at("nowhere", 200))
     assert error.charged == "yes"
     assert _PUBLIC_URL in error.detail
+
+
+def test_a_submit_that_times_out_is_not_retryable(profile_with_music: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/__api/producer/tool-call":
+            raise httpx.ReadTimeout("no reply", request=request)
+        return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+
+    error = _generate_error(profile_with_music, httpx.MockTransport(handler))
+    assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
+
+
+@pytest.mark.parametrize("status", [402, 429])
+def test_a_refused_submit_claims_nothing_was_charged(profile_with_music: Path, status: int) -> None:
+    error = _generate_error(profile_with_music, _failing_at("tool-call", status))
+    assert error.charged == "no"
+
+
+def test_a_paid_failure_is_counted_and_its_clip_url_survives_a_rerun(
+    profile_with_music: Path, tmp_path: Path
+) -> None:
+    plan = tmp_path / "plan.toml"
+    plan.write_text(
+        'out = "out"\n[[sounds]]\nid = "cue"\nprompt = "calm piano"\nseconds = 2\n'
+        'source = "flow-music"\n',
+        encoding="utf-8",
+    )
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("never", 500),  # every call succeeds; the clip is not audio
+        sleep=lambda _s: None,
+    )
+
+    report = generate_sounds(plan, generator=gen)
+
+    assert report.payload()["spent_is_lower_bound"] is True
+    generate_sounds(plan, generator=gen, should_stop=lambda: True)  # a rerun that skips it
+    record = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
+    [attempt] = record["sounds"]["cue"]["failed_attempts"]
+    assert (attempt["job"], attempt["charged"]) == ("job-1", "yes")
+    assert _PUBLIC_URL in attempt["error"]

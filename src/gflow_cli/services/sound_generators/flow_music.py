@@ -186,6 +186,15 @@ class FlowMusicSoundGenerator:
         return session, tokens
 
     def _submit_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
+        """The job id. A failure that cannot claim "no" may follow an accepted job."""
+        try:
+            return self._post_tool_call(client, body)
+        except GFlowError as exc:
+            if exc.charged != "no":
+                mark_possibly_billed(exc)
+            raise
+
+    def _post_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
         reply = _send(
             lambda: client.post(f"{FLOW_MUSIC_SITE}/__api/producer/tool-call", json=body),
             action="submitting Flow Music generation",
@@ -193,12 +202,7 @@ class FlowMusicSoundGenerator:
         )
         # A 4xx refused the job; a redirect or 5xx may have accepted it.
         refused = 400 <= reply.status_code < 500
-        try:
-            _check_status(reply, charged="no" if refused else "maybe")
-        except GFlowError as exc:
-            if not refused:
-                mark_possibly_billed(exc)
-            raise
+        _check_status(reply, charged="no" if refused else "maybe")
         data = _json_dict(reply, charged="maybe")
         job_id = data.get("job_id")
         if not isinstance(job_id, str) or not job_id:
@@ -349,6 +353,7 @@ def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
         if clip_urls:
             error.charged = "yes"
         mark_possibly_billed(error)
+        vars(error)["accepted_job"] = job_id  # the run records it as a paid attempt
         where = f" at {clip_urls[0]}" if clip_urls else ""
         error.detail = (
             f"{error.detail} Flow Music accepted job {job_id}{where}; "
