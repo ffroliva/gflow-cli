@@ -16,7 +16,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.auth import renew
 from gflow_cli.auth.verification import FlowSessionOutcome, FlowSessionStatus
-from gflow_cli.errors import ProfileEngineDowngradeError
+from gflow_cli.errors import BrowserSandboxUnavailableError, ProfileEngineDowngradeError
 
 _FRESH = '{"access_token": "t", "expires": "2026-10-15T00:00:00Z", "user": {}}'
 _STALE = (
@@ -101,6 +101,19 @@ async def test_visits_flow_closes_then_verifies(
     # Verifying before the close would read the pre-rotation cookie store.
     assert events == ["launch", "labs_session", "close", "verify"]
     assert "labs.google/fx/tools/flow" in page.goto.await_args_list[0].args[0]
+
+
+@pytest.mark.asyncio
+async def test_renew_classifies_chromium_sandbox_launch_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mock_ap, _, _ = _playwright_mock()
+    launch = mock_ap.return_value.__aenter__.return_value.chromium.launch_persistent_context
+    launch.side_effect = PlaywrightError("Chromium sandboxing failed! FATAL: No usable sandbox!")
+    monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
+
+    with pytest.raises(BrowserSandboxUnavailableError):
+        await renew.renew_profile(tmp_path)
 
 
 @pytest.mark.asyncio

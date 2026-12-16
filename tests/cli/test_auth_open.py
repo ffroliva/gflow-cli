@@ -10,7 +10,12 @@ from click.testing import CliRunner
 from gflow_cli.auth import OpenProfileResult
 from gflow_cli.cli import main
 from gflow_cli.config import get_settings
-from gflow_cli.errors import AuthMissingError, ConfigurationError, ProfileLockedError
+from gflow_cli.errors import (
+    AuthMissingError,
+    BrowserSandboxUnavailableError,
+    ConfigurationError,
+    ProfileLockedError,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -101,6 +106,22 @@ def test_auth_open_surfaces_profile_locked_error_and_escapes_brackets(
     assert result.exit_code == 11
     assert "profile_p[chain]" in result.output
     assert "Close the window holding profile_p[chain]" in result.output
+
+
+def test_auth_open_surfaces_browser_sandbox_remediation(monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_profile("default")
+    monkeypatch.setattr(
+        "gflow_cli.auth.open_browser",
+        AsyncMock(
+            side_effect=BrowserSandboxUnavailableError(
+                detail="Chromium reported that it cannot start its sandbox."
+            )
+        ),
+    )
+    result = CliRunner().invoke(main, ["auth", "open"])
+    assert result.exit_code == 11
+    assert "AppArmor profile" in result.output
+    assert "kernel.apparmor_restrict_unprivileged_userns=0" in result.output
 
 
 def test_auth_open_surfaces_auth_missing_and_invalid_url_exit_codes(

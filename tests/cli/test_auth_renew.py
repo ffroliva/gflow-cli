@@ -17,7 +17,11 @@ from gflow_cli.auth.renew import RenewResult
 from gflow_cli.auth.verification import FlowSessionOutcome, FlowSessionStatus
 from gflow_cli.cli import main
 from gflow_cli.config import get_settings
-from gflow_cli.errors import ProfileEngineDowngradeError, ProfileLockedError
+from gflow_cli.errors import (
+    BrowserSandboxUnavailableError,
+    ProfileEngineDowngradeError,
+    ProfileLockedError,
+)
 
 
 def _make_profile(name: str) -> Path:
@@ -60,6 +64,16 @@ def test_single_profile_renewed_exits_0(monkeypatch: pytest.MonkeyPatch) -> None
     assert result.exit_code == 0, result.output
     assert visited == ["alice"]
     assert "alice@example.com" in result.output
+
+
+def test_sandbox_launch_failure_reaches_auth_renew_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_profile("alice")
+    _mock_renew(monkeypatch, {"alice": BrowserSandboxUnavailableError()})
+
+    result = CliRunner().invoke(main, ["auth", "renew", "--profile", "alice"])
+
+    assert result.exit_code == 11
+    assert "Chromium cannot start its sandbox" in result.output
 
 
 def test_dead_session_exits_1_and_points_at_login(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -32,6 +32,7 @@ from gflow_cli._errors.base import (
 )
 from gflow_cli._errors.config import (
     BrowserEngineUnavailableError,
+    BrowserSandboxUnavailableError,
     ConfigurationError,
     ModelAccessDeniedError,
     ModelModeIncompatibilityError,
@@ -123,6 +124,7 @@ def _keep_public_identity() -> None:
 _keep_public_identity()
 
 __all__ = [
+    "BrowserSandboxUnavailableError",
     "CHARGED_VALUES",
     "CONTENT_SAFETY_REASONS",
     "EXIT_CODE_MAP",

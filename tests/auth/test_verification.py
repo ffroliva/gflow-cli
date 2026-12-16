@@ -986,6 +986,21 @@ class TestMigratedHostFallback:
     """
 
     @pytest.mark.asyncio
+    async def test_sandbox_launch_failure_propagates_as_typed_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.auth.verification import _verify_migrated_host_fallback
+        from gflow_cli.errors import BrowserSandboxUnavailableError
+
+        mock_ap = _migrated_mock()
+        launch = mock_ap.return_value.__aenter__.return_value.chromium.launch_persistent_context
+        launch.side_effect = PlaywrightError("Chromium sandboxing failed! No usable sandbox!")
+        self._patch(monkeypatch, mock_ap)
+
+        with pytest.raises(BrowserSandboxUnavailableError):
+            await _verify_migrated_host_fallback(tmp_path, "status")
+
+    @pytest.mark.asyncio
     async def test_a_bad_browser_override_propagates_as_configuration_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

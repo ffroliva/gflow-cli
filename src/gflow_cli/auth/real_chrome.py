@@ -13,6 +13,7 @@ from gflow_cli.browser_manager import (
     configured_browser_binary,
     is_playwright_chrome_channel_available,
     profile_in_use_error,
+    raise_if_sandbox_unavailable,
 )
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import (
@@ -353,6 +354,7 @@ class RealChromeStrategy(AuthStrategy):
                     ),
                 )
             except Exception as exc:
+                raise_if_sandbox_unavailable(exc)
                 # The bundled-Chromium fallback would hit the same held profile (#1059).
                 if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
                     raise in_use from exc
