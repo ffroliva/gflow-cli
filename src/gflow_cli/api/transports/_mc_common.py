@@ -1740,18 +1740,22 @@ class SubmitWatch:
         self._page = page
         self._rpcs = rpcs
         self._seen = False
+        self._agent_sent = False
         self._listening = False
 
     def _on_request(self, request: Any) -> None:
-        if self._seen:
-            return
-        if carries_rpc(request, self._rpcs):
-            self._seen = True
-            return
         if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in str(
             getattr(request, "url", "")
         ):
             self._seen = True
+            if str(getattr(request, "method", "POST")).upper() != "GET":
+                self._agent_sent = True
+        elif not self._seen and carries_rpc(request, self._rpcs):
+            self._seen = True
+
+    def agent_sent(self) -> bool:
+        """A send left over the agent channel: nothing holds it, unlike a batchexecute submit."""
+        return self._agent_sent
 
     def seen(self) -> bool:
         return self._seen
