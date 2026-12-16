@@ -630,3 +630,21 @@ async def test_not_offered_recommends_only_values_gflow_accepts(
     assert hint_has in hint
     assert hint_lacks not in hint
     assert exc.value.charged == "no"
+
+
+def test_a_resolution_sends_an_out_of_project_reference_to_the_ui_picker_not_direct() -> None:
+    """The same request goes direct-only without a resolution; with one it takes the UI, whose
+    project-scoped picker refuses the reference (exit 36), as the docs state."""
+    from gflow_cli.api.image import ImageRef
+    from gflow_cli.api.transports.direct_http._route import direct_only
+
+    ref = ImageRef("other-project-uuid", display_name="x", in_project=False)
+    model = Model.BELUGA_THINKING_MED
+    plain = GenerateImageRequest(prompt="p", model=model, refs=[ref])
+    assert direct_can_serve(plain) is True
+    assert direct_only(plain) is True
+    sized = GenerateImageRequest(
+        prompt="p", model=model, refs=[ref], resolution=ImageResolution.ONE_K
+    )
+    assert direct_can_serve(sized) is False
+    assert direct_only(sized) is False
