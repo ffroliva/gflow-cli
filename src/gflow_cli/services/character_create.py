@@ -141,6 +141,19 @@ def _prior_slot_warnings(
     return warnings
 
 
+def _prior_image_paths(
+    prior: dict[str, object] | None, *, prior_wf_ids: list[str]
+) -> list[str | None]:
+    """The local path each recorded slot saved, so a retry registers its file too (#2111)."""
+    saved = cast("dict[str, str]", (prior or {}).get("slot_paths") or {})
+    refs = [saved.get(slot) for slot, _ in zip(_SLOTS, prior_wf_ids, strict=False)]
+    # A cloud ref or a file that is gone has no local copy to register (the resume warns).
+    return [
+        ref if ref is not None and not is_cloud_path(ref) and not _local_copy_missing(ref) else None
+        for ref in refs
+    ]
+
+
 def _prior_download_state(
     prior: dict[str, object] | None,
 ) -> tuple[int, list[str], dict[str, str]]:
@@ -439,9 +452,10 @@ async def character_create(
     workflow_ids: list[str] = list(prior_wf_ids)
     media_ids: list[str] = list(prior_media_ids)
     # Local on-disk path of each downloaded reference image, in slot order.
-    # Slots reused from a recovered run start as None (their image may already
-    # be on disk from the prior run; we do NOT re-generate/re-download it).
-    image_paths: list[str | None] = [None for _ in prior_wf_ids]
+    # Slots reused from a recovered run keep the path the prior run saved (None when it
+    # saved none): we do NOT re-generate/re-download them, but completion still registers
+    # their files.
+    image_paths: list[str | None] = _prior_image_paths(prior, prior_wf_ids=prior_wf_ids)
     generated_new = False
     warnings = _prior_slot_warnings(
         prior,
