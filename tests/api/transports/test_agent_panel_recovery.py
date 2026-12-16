@@ -175,6 +175,20 @@ async def test_new_build_with_no_classic_arm_fails_closed_as_drift(page: Page) -
     assert clicks == ["flow-agent-panel:right_panel_close"]
 
 
+@pytest.mark.asyncio
+async def test_drift_without_a_classic_arm_names_the_composer_signals(page: Page) -> None:
+    """#2124: a report of this drift cannot say which agent-centric layout the account was
+    served, so the error carries what the page showed and the read-only check that names it."""
+    with pytest.raises(UiSelectorDriftError) as caught:
+        await _run(page, build="new", agent=True, panel=True, classicArm=False)
+    detail = str(caught.value.detail)
+    assert "composer signals:" in detail
+    assert "verdict=unknown" in detail
+    assert "trigger_attached=True" in detail and "trigger_visible=False" in detail
+    assert "toggle_present=False" in detail and "panel_visible=False" in detail
+    assert "gflow doctor --composer" in detail
+
+
 # --- the old build (2026-11-19): the chip ----------------------------------------------
 
 
