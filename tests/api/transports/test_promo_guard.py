@@ -6,6 +6,7 @@ from typing import Any
 
 from gflow_cli.api.transports import _mc_common as mc
 from gflow_cli.api.transports._mc_editor_gate import EditorGateMixin, clear_overlays
+from gflow_cli.api.transports._mc_page_guards import HOME_WALKTHROUGH_SKIP
 
 
 class _Loc:
@@ -78,7 +79,7 @@ async def test_a_close_that_fails_does_not_hold_later_actions() -> None:
     page = _Page()
     await mc.guard_promo(page)  # type: ignore[arg-type]
 
-    assert page.handler_kwargs == [{"no_wait_after": True}] * 2
+    assert page.handler_kwargs == [{"no_wait_after": True}] * 3
 
 
 async def test_a_failed_second_install_retries_only_the_missing_handler() -> None:
@@ -91,6 +92,7 @@ async def test_a_failed_second_install_retries_only_the_missing_handler() -> Non
     assert {sel: len(h) for sel, h in page.handlers.items()} == {
         mc.PROMO_DIALOG_CLOSE: 1,
         "#changelog-dialog button[cdkfocusinitial]": 1,
+        HOME_WALKTHROUGH_SKIP: 1,
     }
 
 

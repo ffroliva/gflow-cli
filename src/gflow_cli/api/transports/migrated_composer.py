@@ -339,7 +339,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
 )
-from gflow_cli.api.transports._mc_page_guards import goto_migrated
+from gflow_cli.api.transports._mc_page_guards import goto_migrated, mark_home_walkthrough_seen
 from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import (
@@ -1040,6 +1040,7 @@ async def create_project(
     If only the rename was unconfirmed, a verified new project can keep its saved title.
     Leaves ``page`` on the new project, which is where every caller goes next."""
     try:
+        await mark_home_walkthrough_seen(page)
         await _open_projects_page(page)
         await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         anchor_s = min(timeout_s, ANCHOR_TIMEOUT_S)
