@@ -34,6 +34,7 @@ from gflow_cli.api.transports._mc_common import (
     ASPECT_LIGATURE,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
+    DIRECT_COMMAND_SUBMIT_RPC,
     IMAGE_STATUS_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     INGREDIENTS_LIGATURE,
@@ -47,6 +48,10 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _model_picker_absent,
     _select_resolution,
+)
+from gflow_cli.api.transports._mc_direct_command import (
+    ensure_direct_command,
+    is_direct_command_surface,
 )
 from gflow_cli.api.transports._mc_multi_submit import finish_video_results
 from gflow_cli.api.transports._mc_page_guards import (
@@ -115,14 +120,14 @@ log = structlog.get_logger(__name__)
 
 EDIT_SUBMIT_RPC = "jIps6"
 #: A billed submit that is not the edit: the source was not bound, or the wrong surface.
-_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {
+_WRONG_SUBMIT_RPCS = (frozenset(SUBMIT_RPCS) - {DIRECT_COMMAND_SUBMIT_RPC}) | {
     EXTEND_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     IMAGE_STATUS_SUBMIT_RPC,
 }
 _EDIT_SUBMIT_WATCH_RPCS = SubmitWatch._RPCS | {EDIT_SUBMIT_RPC}
 #: Every RPC that bills: none may leave the page while the edit is being prepared.
-_EDIT_HELD_RPCS = _EDIT_SUBMIT_WATCH_RPCS | _WRONG_SUBMIT_RPCS
+_EDIT_HELD_RPCS = (_EDIT_SUBMIT_WATCH_RPCS | _WRONG_SUBMIT_RPCS) - {DIRECT_COMMAND_SUBMIT_RPC}
 _ASPECT_INDEX_TO_ENUM: dict[int, Aspect] = {1: Aspect.PORTRAIT, 2: Aspect.LANDSCAPE}
 _EDIT_MODEL_PREFIX: dict[VideoModel, str] = {
     VideoModel.OMNI_1_2_FLASH: "macaron_cookie_edit",
@@ -702,10 +707,12 @@ async def _apply_main_edit_settings(
     goes on. Every other failure still stops the run: the same drift before attaching, a picker that
     is present but hidden or misbehaving, and any other refusal.
     """
+    direct_chip = await ensure_direct_command(page, "videocam")
     pane = await composer._open_pane(page)
     try:
-        await composer._select(page, pane, axis="mode", lig="videocam")
-        await composer._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
+        if not direct_chip:
+            await composer._select(page, pane, axis="mode", lig="videocam")
+            await composer._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
         try:
             await composer._select_model(page, pane, request.model)
         except UiSelectorDriftError:
@@ -1012,16 +1019,20 @@ async def _click_and_observe(  # noqa: PLR0913
     adopt: dict[str, Any],
     project_id: str,
     clip_editor: bool,
+    direct_command: bool = False,
     poll_timeout_s: float,
     on_started: VideoStartedCallback,
     before_click: Callable[[], None] | None,
 ) -> list[Any]:
     """Click submit once and return one record per clip."""
+    submit_rpcs: tuple[str, ...] = (
+        (EDIT_SUBMIT_RPC, DIRECT_COMMAND_SUBMIT_RPC) if direct_command else (EDIT_SUBMIT_RPC,)
+    )
     shared: dict[str, Any] = {
         "poll_timeout_s": poll_timeout_s,
         "on_started": on_started,
         "project_id": project_id,
-        "submit_rpcs": (EDIT_SUBMIT_RPC,),
+        "submit_rpcs": submit_rpcs,
         "submit_selector": CLIP_EDITOR_SUBMIT if clip_editor else None,
         "request_check": check,
         **adopt,
@@ -1053,6 +1064,7 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     watch: SubmitWatch | None = None,
 ) -> VideoResult:
     workflow_id, reference_ids, quoted_credits = prepared
+    direct_command = (not clip_editor) and await is_direct_command_surface(page)
     started_ids: list[str] = []
     note_started = _noting_started(started_ids, on_started=on_started, on_checkpoint=on_checkpoint)
     if on_checkpoint is not None:
@@ -1066,10 +1078,16 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
                 composer,
                 page,
                 request,
-                check=_edit_request_check(request, workflow_id, reference_ids, clip_editor),
+                check=_edit_request_check(
+                    request,
+                    workflow_id,
+                    reference_ids,
+                    clip_editor,
+                ),
                 adopt=_lost_reply_keys(request, workflow_id, reference_ids, clip_editor),
                 project_id=project_id,
                 clip_editor=clip_editor,
+                direct_command=direct_command,
                 poll_timeout_s=poll_timeout_s,
                 on_started=note_started,
                 before_click=watch.close if watch is not None else None,
@@ -1123,7 +1141,10 @@ async def run_video_edit(  # noqa: PLR0913
     )
     prepare = _prepare_clip_editor_edit if clip_editor else _prepare_local_edit
     # One watch from before the early-submit hold until the click (before_click closes it).
-    with SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch:
+    with (
+        SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch,
+        overruled_by_stray_submit(watch.seen),
+    ):
         async with holding_early_submits(page, rpcs=_EDIT_HELD_RPCS, noun="video edit"):
             with nothing_submitted(sent=watch.seen):
                 try:
