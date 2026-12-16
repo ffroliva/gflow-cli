@@ -18,6 +18,25 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ## Open
 
+### Flow's agent-centric composer hides the settings trigger, and it comes in two layouts (#2109, #2124)
+
+- **Status:** Open · **Severity:** High (browser-driven image and video runs end in exit 23 before anything is sent; nothing is charged) · **Affected:** accounts that Flow serves the agent-centric composer, first seen 2026-12-15.
+- **Tracked:** [#2109](https://github.com/ffroliva/gflow-cli/issues/2109), [#2124](https://github.com/ffroliva/gflow-cli/issues/2124)
+- **Cause:** On these accounts `.settings-trigger-button` stays in the DOM but hidden, so the readiness gate times out. Two layouts have been observed; they differ in how the trigger comes back.
+  - **Layout A** (reported on contributor accounts, #2109): the prompt box carries `is-agent-centric`, there is no Agent switch, `/` opens `flow-direct-command-menu`, and choosing a command mounts a chip that reveals the trigger. The agent's own settings button uses the `settings_2` ligature where earlier builds used `tune`.
+  - **Layout B** (measured 2026-12-16 on one account, in a signed-in browser outside gflow): the project page opens a docked `flow-agent-panel` (header buttons `forum`, `settings_2`, `right_panel_close`; a chat with suggestion cards; a prompt box with `add`, the hidden trigger and `arrow_forward`). With the panel closed the prompt box is a compact floating bar holding `right_panel_open`, `add`, `settings_2`, a `flow-agent-mode-switch` button (`aria-label` "Flow agent" in English, not an anchor; `aria-pressed="true"`) and `arrow_forward`. `/` opens no menu and mounts no chip. Switching the Flow agent off makes `.settings-trigger-button` visible and shows the classic controls; the choice is stored by Flow (two `DA4VGb` and two `Kcr7Ub` calls, no localStorage change). gflow's agent-mode recovery (`_exit_agent_mode`) matches this DOM.
+- **Workaround:** Close the agent panel and switch Agent off in a browser on the affected profile (`gflow auth open`), then re-run. Layout A has no switch to turn off; a fix is in review under #2109.
+- **Limits:** Which layout the #2124 reporter has is unmeasured. The request the agent chat sends on submit (`streamCreationAgentChat`) has not been captured, so no pre-submit guard exists for it. The same account was read as the classic composer by `gflow doctor --composer` in gflow's own Chromium on the same day; whether the layout depends on the browser or the session is unmeasured.
+
+### Flow's home walkthrough covers the Projects tab on a fresh browser (#2124)
+
+- **Status:** Open · **Severity:** Medium (a command that creates a project can end in exit 23 without sending a create) · **Affected:** a profile or browser whose Flow home has not yet recorded the tour as seen, first seen 2026-12-16.
+- **Tracked:** [#2124](https://github.com/ffroliva/gflow-cli/issues/2124)
+- **Cause:** About two seconds after the home loads, Flow opens a three-step tour (`flow-home-walkthrough-card`, `1 / 3`) in the CDK overlay and selects the first home tab. Its full-viewport `.walkthrough-click-shield` takes the click on the Projects tab, so the New project button never renders. The tour's two buttons carry no label attribute: Next is `flow-button-secondary`, Skip is `flow-button-transparent`.
+- **State:** Skip writes `localStorage["flow-home-walkthrough-seen"] = "true"` and removes the shield; no request is tied to it, and the tour does not return on reload. A new browser profile, or one with its site data cleared, has no such key and sees the tour again. Setting the key to `"false"` reproduces it.
+- **Workaround:** Open the profile with `gflow auth open` and press Skip once.
+- **Limits:** Measured in one locale on one account; the Skip anchor is a button style, not a label, so it should not depend on the locale (not measured in a second locale).
+
 ### Chromium launches can fail when AppArmor blocks its sandbox (#2114)
 
 - **Status:** Open · **Severity:** Medium (Chromium does not start) · **Affected:** sign-in, `gflow auth renew`, the session check, and Flow commands on Linux with unprivileged user namespace restrictions enabled, when the selected Chromium binary has no AppArmor profile.
