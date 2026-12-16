@@ -152,9 +152,8 @@ Limits:
   name the account observed.
 - **Keys act on the page, not on the field you meant.** `keyboard.press` goes to whatever has
   focus. Before any chord (`ControlOrMeta+a`, `Backspace`, `Delete`), read
-  `document.activeElement` and continue only when it is inside the editor; a select-all on the
-  project grid followed by Backspace moved the project's images to Flow's bin (undone from the
-  snackbar). A `click` that fails must stop the script, not fall through to the keys.
+  `document.activeElement` and continue only when it is inside the editor; a select-all and Backspace on the
+  project grid moves its images to Flow's bin. A `click` that fails must stop the script, not fall through to the keys.
 - **Leave the account as found.** A flag or setting changed to read a state (the Agent switch, a
   localStorage key) is restored before the script ends, and the restore is read back. Flow
   stores some of them server-side (the Agent switch sends `DA4VGb` and `Kcr7Ub`).
