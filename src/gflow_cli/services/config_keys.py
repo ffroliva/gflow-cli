@@ -82,6 +82,7 @@ _SPECS: tuple[KeySpec, ...] = (
     _s("flow_host"),
     _s("wire_reads"),
     _s("wire_writes"),
+    _s("agent_centric_composer"),
     _s("agent_confirm"),
     _s("ui_mode"),
     _s("prefer_classic", deprecated_by="GFLOW_CLI_UI_MODE"),

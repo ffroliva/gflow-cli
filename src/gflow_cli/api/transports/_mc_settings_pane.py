@@ -46,6 +46,10 @@ from gflow_cli.api.transports._mc_common import (
     _select_resolution,
     _visible_model_picker,
 )
+from gflow_cli.api.transports._mc_direct_command import (
+    ensure_direct_command,
+    video_direct_command,
+)
 from gflow_cli.api.transports._mc_editor_gate import EditorGateMixin
 from gflow_cli.api.video import I2V_DEFAULT_MODEL, Mode, VideoModel
 from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
@@ -179,32 +183,45 @@ class SettingsPaneMixin(EditorGateMixin):
             else:
                 await self._pin_r2v_duration(page, pane)
 
+    async def _apply_video_mode(
+        self,
+        page: Page,
+        pane: Locator,
+        request: GenerateVideoRequest,
+        *,
+        direct_chip: bool,
+    ) -> None:
+        if direct_chip:
+            return
+        await self._select(page, pane, axis="mode", lig="videocam")
+        if request.mode is Mode.I2V:
+            # Frames renders the Start/End chips the attach stage binds to. Flow
+            # remembers the last submode per account, so it is set, not assumed.
+            await self._select(page, pane, axis="submode", lig=FRAMES_LIGATURE)
+        if request.mode is Mode.R2V or request.reference_entities:
+            # Ingredients is where references live, and the app derives the r2v model
+            # key from this plus the picker choice — the same run sends
+            # veo_3_1_r2v_lite_low_priority here and veo_3_1_lite_low_priority under
+            # Frames — so nothing maps that by hand.
+            #
+            # A CHARACTER reference needs it too, whatever mode the caller asked for
+            # (#723). Flow treats an attached character as reference-to-video: the
+            # 2026-09-07 payload capture, taken in Ingredients, submitted
+            # `abra_r2v_8s`. A t2v request that attached a character chip while the
+            # composer sat under Frames clicked submit and got no reply at all —
+            # measured, not inferred. So the submode follows the REFERENCE, not the
+            # mode name.
+            await self._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
+
     async def apply_video_settings(self, page: Page, request: GenerateVideoRequest) -> int | None:
         """Mode, model, aspect, duration, count — through the radios, with read-back.
 
         Model goes first: like on labs.google the duration row is model-state.
         """
+        direct_chip = await ensure_direct_command(page, video_direct_command(request.mode))
         pane = await self._open_pane(page)
         try:
-            await self._select(page, pane, axis="mode", lig="videocam")
-            if request.mode is Mode.I2V:
-                # Frames renders the Start/End chips the attach stage binds to. Flow
-                # remembers the last submode per account, so it is set, not assumed.
-                await self._select(page, pane, axis="submode", lig=FRAMES_LIGATURE)
-            if request.mode is Mode.R2V or request.reference_entities:
-                # Ingredients is where references live, and the app derives the r2v model
-                # key from this plus the picker choice — the same run sends
-                # veo_3_1_r2v_lite_low_priority here and veo_3_1_lite_low_priority under
-                # Frames — so nothing maps that by hand.
-                #
-                # A CHARACTER reference needs it too, whatever mode the caller asked for
-                # (#723). Flow treats an attached character as reference-to-video: the
-                # 2026-09-07 payload capture, taken in Ingredients, submitted
-                # `abra_r2v_8s`. A t2v request that attached a character chip while the
-                # composer sat under Frames clicked submit and got no reply at all —
-                # measured, not inferred. So the submode follows the REFERENCE, not the
-                # mode name.
-                await self._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
+            await self._apply_video_mode(page, pane, request, direct_chip=direct_chip)
             model = request.model
             if model is None and request.mode is Mode.I2V:
                 # #125: a queued MCP payload carries model=None, and without this bind
@@ -243,9 +260,11 @@ class SettingsPaneMixin(EditorGateMixin):
 
     async def apply_image_settings(self, page: Page, request: GenerateImageRequest) -> None:
         """Bind Image mode, model, thinking level, aspect, and count with read-back."""
+        direct_chip = await ensure_direct_command(page, "image")
         pane = await self._open_pane(page)
         try:
-            await self._select(page, pane, axis="mode", lig="image")
+            if not direct_chip:
+                await self._select(page, pane, axis="mode", lig="image")
             await self._select_image_model(page, pane, request.model)
             if request.thinking_level is not None:
                 await self._select_image_thinking_level(page, pane, request.thinking_level)

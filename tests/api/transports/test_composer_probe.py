@@ -19,6 +19,8 @@ from gflow_cli.api.transports._mc_common import (
     AGENT_PANEL,
     READY_ANCHOR,
 )
+from gflow_cli.api.transports._mc_direct_command import DIRECT_COMMAND_ANCHOR
+from gflow_cli.services import doctor
 
 _NONE = ComposerSignals(
     trigger_attached=False,
@@ -48,6 +50,14 @@ def _signals(**kw: bool) -> ComposerSignals:
         (_signals(trigger_attached=True, panel_visible=True), "agent_panel"),
         # #799: hidden trigger, no toggle at all, and the agent composer's own settings button.
         (_signals(trigger_attached=True, agent_only_anchor=True), "agent_only"),
+        # #2109: agent-centric composer supporting direct generation via '/' command menu.
+        (_signals(trigger_attached=True, direct_command_anchor=True), "direct_command"),
+        (
+            _signals(trigger_attached=True, trigger_visible=True, direct_command_anchor=True),
+            "direct_command",
+        ),
+        # A missing trigger stays drift even when an agent-centric anchor is present.
+        (_signals(direct_command_anchor=True), "unknown"),
         # A hidden trigger with no toggle and no agent anchor is what the gate calls drift.
         (_signals(trigger_attached=True), "unknown"),
         # Nothing rendered (a slow mount that never finished, a renamed selector).
@@ -127,6 +137,12 @@ async def test_probe_reads_classic_and_agent_only() -> None:
     assert await agent_mode.probe_composer(classic, "p1") == "classic"  # type: ignore[arg-type]
     only = _Page(attached={READY_ANCHOR}, visible={AGENT_ONLY_ANCHOR})
     assert await agent_mode.probe_composer(only, "p1") == "agent_only"  # type: ignore[arg-type]
+    direct = _Page(attached={READY_ANCHOR}, visible={DIRECT_COMMAND_ANCHOR})
+    assert await agent_mode.probe_composer(direct, "p1") == "direct_command"  # type: ignore[arg-type]
+    severity, note = doctor._COMPOSER_NOTES["direct_command"]  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    assert severity == "info"
+    assert "#2109" in note
+    assert "GFLOW_CLI_AGENT_CENTRIC_COMPOSER" in note
 
 
 async def test_probe_is_bounded_and_reports_unknown_when_nothing_renders() -> None:
