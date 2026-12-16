@@ -44,6 +44,11 @@ def fit_audio_to_mp3(raw_audio: bytes, target_seconds: float) -> tuple[bytes, fl
     raise AssertionError("unreachable")  # pragma: no cover
 
 
+def _samples(frame: Any) -> bytes:
+    """The frame's audio only: FFmpeg pads the plane past ``samples``."""
+    return bytes(frame.planes[0])[: frame.samples * _BYTES_PER_FRAME]
+
+
 def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, float]:
     import av
 
@@ -57,9 +62,9 @@ def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, floa
                 raise ValueError("no audio stream found")
             for frame in container.decode(audio_streams[0]):
                 for resampled in resampler.resample(frame):
-                    pcm_chunks.append(bytes(resampled.planes[0]))
+                    pcm_chunks.append(_samples(resampled))
             for resampled in resampler.resample(None):
-                pcm_chunks.append(bytes(resampled.planes[0]))
+                pcm_chunks.append(_samples(resampled))
     except Exception as exc:  # noqa: BLE001 - wrap PyAV/FFmpegError cleanly
         raise ConfigurationError(
             f"Could not decode Flow Music audio ({type(exc).__name__}).",

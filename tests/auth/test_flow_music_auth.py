@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import sys
@@ -314,3 +315,37 @@ async def test_login_flow_music_captures_apikey_and_persists_session(
     monkeypatch.setattr(flow_music, "extract_public_apikey_from_bundle", lambda: None)
     with pytest.raises(ConfigurationError, match="public client apikey"):
         await flow_music.login_flow_music("demo", browser="internal", timeout_s=5.0)
+
+
+def test_a_non_finite_expiry_is_not_a_crash() -> None:
+    record = {"access_token": "a", "refresh_token": "r", "apikey": "k", "expires_at": 1e309}
+    parsed = flow_music._parse_stored_session(record)
+    assert parsed is not None and parsed.expires_at is None
+
+
+def test_a_refresh_reply_that_is_not_an_object_is_a_typed_error() -> None:
+    previous = flow_music._parse_stored_session(
+        {"access_token": "a", "refresh_token": "r", "apikey": "k"}
+    )
+    assert previous is not None
+    with pytest.raises(ConfigurationError, match="no access token"):
+        flow_music._parse_refresh_reply(httpx.Response(200, json=[]), previous)
+
+
+@pytest.mark.asyncio
+async def test_a_hung_browser_call_cannot_outlast_the_login_timeout() -> None:
+    class _Page:
+        async def evaluate(self, _script: str) -> dict[str, str]:
+            await asyncio.sleep(3600)
+            return {}
+
+    class _Context:
+        pages = [object()]
+
+        async def cookies(self) -> list[dict[str, str]]:
+            return []
+
+    found = await asyncio.wait_for(
+        flow_music._poll_browser_session(_Context(), _Page(), timeout_s=0.1), 5
+    )
+    assert found is None

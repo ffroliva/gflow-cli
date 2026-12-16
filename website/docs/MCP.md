@@ -108,26 +108,26 @@ is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the sep
 `GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
 ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) or Google Flow
 Music (`source = "flow-music"`: sign in with `gflow auth login --music`, 5 Flow Music credits per
-song, needs `allow_public_clips: true` because clips have public URLs). No Flow video/image
+song, needs `allow_public_clips: true` as clips are public). No Flow video/image
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
 needs no key or session, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is
-checked against each sound's estimate (ElevenLabs 10 credits per second, Flow Music 5 per song; no
-cap on mixed-provider plans) and a request that would pass it is refused. The estimate does not
+checked against each sound's estimate (ElevenLabs 10 credits per second, Flow Music 5 per song; refused
+on mixed-provider plans) and a request that would pass it is refused. The estimate does not
 bound the charge: a sound estimated at 20 credits and charged 25 passes a cap of 20 by 5, and the run
 then stops. A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
 makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
-run with exit 45 only if a later sound needs a request; otherwise the run succeeds. A dry run applies the cap to
+run with exit 45 only if a later sound needs a request; otherwise the run succeeds. A refused plan returns just the error. A dry run caps
 the expected cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
 provider error halts the run: the result is the standard failure envelope (`status: "error"`,
 with the CLI's `exit_code` and problem `type`, and `message` and `docs` under `error`) alongside the run report (`sounds`, `spent`), with the sound that
-failed as `failed` and the remaining sounds as `skipped`. A billed call is rate limited like other
+failed as `failed` and the remaining sounds as `skipped`. A billed call is rate limited like all
 spending tools (`status: "rate_limited"`). Cancelling the
 call stops the run before its next request, and a second run on the same output folder is refused
 meanwhile. Each sound's outcome and provenance go to `manifest.json` in the
-output folder after every sound. If a pending record cannot be written, the paid `.part` keeps its name
+output folder per sound. If a pending record cannot be written, the paid `.part` keeps its name
 and the run returns the typed error (the attempt is recorded if the later result write succeeds). A pending publication resumes without a request and replaces the
-target even without `force=true`: copy a file to keep first. A dry run reports it
+target even without `force=true`: copy it first. A dry run reports it
 as kept and moves nothing. If the rename succeeded but the final manifest write failed, the
 record stays pending with its `.part` gone; the next run, with or without `force=true`, keeps
 the published file with that attempt's provenance and makes no request. If its digest

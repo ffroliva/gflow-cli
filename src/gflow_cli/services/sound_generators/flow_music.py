@@ -56,6 +56,10 @@ from gflow_cli.services.speech_ports import GeneratedSound
 _LYRICS_NAMESPACE = uuid.UUID("b8f9e3a1-7c2d-4f5e-9a8b-1c3d5e7f9a2b")
 _EXPECTED_CREDITS_PER_SONG = 5
 _TOKENS_PER_CREDIT = 12
+_ACCEPTED_HINT = (
+    "Flow Music may have accepted this song. Check www.flowmusic.app before running it again: "
+    "a re-run can bill twice."
+)
 _MIN_SECONDS, _MAX_SECONDS = 0.5, 600.0
 _SELECTED_MODEL = "Lyria 3.5"
 _LICENCE = (
@@ -192,10 +196,7 @@ class FlowMusicSoundGenerator:
         except GFlowError as exc:
             if exc.charged != "no":
                 mark_possibly_billed(exc)
-                exc.remediation_hint = (
-                    "Flow Music may have accepted this song. Check www.flowmusic.app before "
-                    "running it again: a re-run can bill twice."
-                )
+                exc.remediation_hint = _ACCEPTED_HINT
             raise
 
     def _post_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
@@ -228,11 +229,11 @@ class FlowMusicSoundGenerator:
             ) as reply:
                 _check_status(reply, charged="maybe")
                 current_event = ""
-                for line in reply.iter_lines():
+                for line in _lines_until(reply, deadline):
                     lines.append(line)
                     if line.startswith("event:"):
                         current_event = line[6:].strip()
-                    if (current_event == "final" and line == "") or time.monotonic() >= deadline:
+                    if current_event == "final" and line == "":
                         break
         except (ConfigurationError, NetworkError, ProviderCreditsError, RateLimitError):
             raise
@@ -287,6 +288,14 @@ class FlowMusicSoundGenerator:
             self.sleep(self.poll_interval_s)
 
     def _wait_for_clip_url(self, client: httpx.Client, clip_id: str) -> str:
+        """The clip's URL. The operation is complete, so every failure here was billed."""
+        try:
+            return self._poll_clip_url(client, clip_id)
+        except GFlowError as exc:
+            exc.charged = "yes"
+            raise
+
+    def _poll_clip_url(self, client: httpx.Client, clip_id: str) -> str:
         deadline = time.monotonic() + self.poll_timeout_s
         while True:
             reply = _send(
@@ -357,6 +366,7 @@ def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
         if clip_urls:
             error.charged = "yes"
         mark_possibly_billed(error)
+        error.remediation_hint = _ACCEPTED_HINT
         vars(error)["accepted_job"] = job_id  # the run records it as a paid attempt
         where = f" at {clip_urls[0]}" if clip_urls else ""
         error.detail = (
@@ -366,6 +376,18 @@ def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
         if error is exc:
             raise
         raise error from exc
+
+
+def _lines_until(reply: httpx.Response, deadline: float) -> Generator[str]:
+    """The stream's lines. The deadline is checked per chunk: a line may never end."""
+    buffer = ""
+    for chunk in reply.iter_text():
+        *lines, buffer = (buffer + chunk).split("\n")
+        yield from (line.rstrip("\r") for line in lines)
+        if time.monotonic() >= deadline:
+            return
+    if buffer:
+        yield buffer.rstrip("\r")
 
 
 def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None) -> httpx.Client:
@@ -565,7 +587,7 @@ def _parse_tokens(response: httpx.Response) -> int | None:
     if (
         isinstance(credits_rem, (int, float))
         and not isinstance(credits_rem, bool)
-        and math.isfinite(credits_rem)
+        and math.isfinite(credits_rem * _TOKENS_PER_CREDIT)
     ):
         return int(round(credits_rem * _TOKENS_PER_CREDIT))
     return None
@@ -583,6 +605,7 @@ def _compute_cost(tokens_before: int | None, tokens_after: int | None) -> Cost |
     if tokens_before is None or tokens_after is None:
         return None
     delta = tokens_before - tokens_after
-    if delta < 0:
+    # Less than a song's price: something else moved the balance, so the charge is unknown.
+    if delta < _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
         return None
     return Cost(math.ceil(delta / _TOKENS_PER_CREDIT), "credits")

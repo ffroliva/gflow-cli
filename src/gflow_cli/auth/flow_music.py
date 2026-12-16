@@ -14,6 +14,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import math
 import os
 import re
 import secrets
@@ -127,8 +128,7 @@ def _parse_stored_session(raw: Any) -> FlowMusicSession | None:
         and apikey
     ):
         return None
-    exp = data.get("expires_at")
-    expires_at = int(exp) if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None
+    expires_at = _whole(data.get("expires_at"))
     token_type = data.get("token_type")
     return FlowMusicSession(
         access_token=access,
@@ -329,13 +329,14 @@ def _parse_refresh_reply(reply: httpx.Response, previous: FlowMusicSession) -> F
             remediation_hint=_LOGIN_HINT,
         )
     try:
-        body = cast(dict[str, Any], reply.json())
+        raw: Any = reply.json()
     except ValueError as exc:
         raise ConfigurationError(
             "Flow Music session renewal returned non-JSON data.",
             charged="no",
             remediation_hint=_LOGIN_HINT,
         ) from exc
+    body = cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
     access = body.get("access_token")
     if not isinstance(access, str) or not access:
         raise ConfigurationError(
@@ -358,14 +359,19 @@ def _parse_refresh_reply(reply: httpx.Response, previous: FlowMusicSession) -> F
     )
 
 
+def _whole(value: Any) -> int | None:
+    """*value* as an int; None for anything else, including an infinite or NaN number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return int(value)
+
+
 def _resolve_expires_at(body: Mapping[str, Any]) -> int | None:
-    raw_at = body.get("expires_at")
-    if isinstance(raw_at, (int, float)) and not isinstance(raw_at, bool):
-        return int(raw_at)
-    raw_in = body.get("expires_in")
-    if isinstance(raw_in, (int, float)) and not isinstance(raw_in, bool):
-        return int(time.time() + float(raw_in))
-    return None
+    expires_at = _whole(body.get("expires_at"))
+    if expires_at is not None:
+        return expires_at
+    lifetime = _whole(body.get("expires_in"))
+    return None if lifetime is None else int(time.time()) + lifetime
 
 
 def _resolve_music_channel(profile_dir: Path, browser: str) -> str | None:
@@ -386,16 +392,21 @@ async def _poll_browser_session(
         if not context.pages:
             return None
         try:
-            stored: dict[str, str] = await page.evaluate(
-                # Only Flow Music's own origin: the sign-in passes through other sites.
-                "() => !/(^|\\.)flowmusic\\.app$/.test(location.hostname) ? {} :"
-                " Object.fromEntries(Object.entries(localStorage)"
-                ".filter(([k, v]) => /auth-token/.test(k) || /access_token/.test(v)))"
+            stored: dict[str, str] = await asyncio.wait_for(
+                page.evaluate(
+                    # Only Flow Music's own origin: the sign-in passes through other sites.
+                    "() => !/(^|\\.)flowmusic\\.app$/.test(location.hostname) ? {} :"
+                    " Object.fromEntries(Object.entries(localStorage)"
+                    ".filter(([k, v]) => /auth-token/.test(k) || /access_token/.test(v)))"
+                ),
+                timeout=max(0.0, deadline - time.monotonic()),
             )
         except Exception:  # noqa: BLE001 - page may be mid-navigation
             stored = {}
         try:
-            cookies = await context.cookies()
+            cookies = await asyncio.wait_for(
+                context.cookies(), timeout=max(0.1, deadline - time.monotonic())
+            )
         except Exception:  # noqa: BLE001 - browser closed by user
             return None
         found = decode_supabase_cookie_session(cookies, stored)

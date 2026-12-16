@@ -36,7 +36,7 @@ def _wav_bytes(seconds: float, rate: int = 48_000) -> bytes:
         wav.setnchannels(2)
         wav.setsampwidth(2)
         wav.setframerate(rate)
-        wav.writeframes(b"\x01\x00\xff\xff" * (n_frames * 2))
+        wav.writeframes(b"\x01\x00\xff\xff" * n_frames)
     return buf.getvalue()
 
 
@@ -578,3 +578,60 @@ def test_a_paid_failure_is_counted_and_its_clip_url_survives_a_rerun(
     [attempt] = record["sounds"]["cue"]["failed_attempts"]
     assert (attempt["job"], attempt["charged"]) == ("job-1", "yes")
     assert _PUBLIC_URL in attempt["error"]
+
+
+def test_resampled_audio_carries_no_frame_padding(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.services.sound_generators import _audio_fit
+
+    seen: list[int] = []
+    real = _audio_fit._slice_or_loop_pcm
+
+    def spy(pcm: bytes, target_bytes: int) -> bytes:
+        seen.append(len(pcm))
+        return real(pcm, target_bytes)
+
+    monkeypatch.setattr(_audio_fit, "_slice_or_loop_pcm", spy)
+    _audio_fit._fit_with_pyav(_wav_bytes(1.0, rate=44_100), 1.0)
+
+    assert abs(seen[0] - 48_000 * 4) <= 4 * 4  # a few samples of resampler delay, no padding
+
+
+@pytest.mark.parametrize("after", [600, 570])
+def test_a_balance_that_barely_moved_states_no_charge(after: int) -> None:
+    assert flow_music._compute_cost(600, after) is None
+
+
+def test_a_balance_too_large_to_convert_is_unknown() -> None:
+    reply = httpx.Response(200, content=b'{"data": {"credits_remaining": 1e308}}')
+    assert flow_music._parse_tokens(reply) is None
+
+
+def test_a_stream_that_never_ends_a_line_stops_at_the_deadline(
+    profile_with_music: Path,
+) -> None:
+    sent: list[int] = []
+
+    def trickle() -> Iterator[bytes]:
+        for i in range(1000):
+            sent.append(i)
+            yield b"x"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=trickle())
+
+    gen = FlowMusicSoundGenerator(profile_dir=profile_with_music, poll_timeout_s=0)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(GFlowError):
+            gen._follow_stream(client, "job-1")
+
+    assert len(sent) < 10
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_clip_read_that_fails_after_completion_is_charged(
+    profile_with_music: Path, status: int
+) -> None:
+    error = _generate_error(profile_with_music, _failing_at("clips", status))
+    assert error.charged == "yes"
+    assert "Run the plan again" not in (error.remediation_hint or "")
+    assert "check www.flowmusic.app" in (error.remediation_hint or "").lower()
