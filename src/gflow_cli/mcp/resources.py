@@ -78,7 +78,7 @@ List the models `model` accepts, with aliases, reference caps, durations, `retir
 live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
 ### gflow_upscale_image
-Use `2k` within the image quota. No-spend mode refuses `4k` before opening a browser.
+Use `2k` within the image quota. No-spend mode refuses `4k` and `8k` before opening a browser.
 
 ## Important Rules
 1. **Use tools, not shell commands.** Do NOT run `gflow ...` via the terminal.

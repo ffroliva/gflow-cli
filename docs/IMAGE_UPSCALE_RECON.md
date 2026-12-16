@@ -11,7 +11,7 @@ today saves only the 1K original (the pre-signed `fifeUrl` from the generation r
 feature adds `gflow image upscale <mediaId> --scale 2k|4k` to fetch the upscaled variant.
 
 Scope: **platform-generated images only** (referenced by `mediaId`). Uploaded images are not
-supported by this endpoint. **4K is Ultra-tier-gated**; Pro accounts see "Upgrade" in the UI.
+supported by this endpoint. **4K and 8K are Ultra-tier-gated** (8K, enum 3, is offered for Nano Banana 3 images; this recon predates it and covers 2K and 4K); Pro accounts see "Upgrade" in the UI.
 
 ## Migrated frontend wire protocol (`flow.google.com`, 2026-09-30)
 

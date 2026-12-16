@@ -1,7 +1,7 @@
 {
   "methods": {
     "__init__": "function (self, profile_dir: 'Path | None' = None) -> 'None' sha=d07d7c8a5d5a7570",
-    "_absent_chip_verdict": "function (self, page: 'Page', project_id: 'str', trigger: 'Locator', *, timeout_s: 'float', early_s: 'float', error: 'Exception') -> 'ComposerKind' sha=140eba9396e2d515",
+    "_absent_chip_verdict": "function (self, page: 'Page', project_id: 'str', trigger: 'Locator', *, timeout_s: 'float', early_s: 'float', error: 'Exception') -> 'ComposerKind' sha=c4d4632a5adf96de",
     "_agent_chip_pressed": "staticmethod (page: 'Page') -> 'bool | None' sha=60e3ae808586a483",
     "_apply_duration_setting": "function (self, page: 'Page', pane: 'Locator', request: 'GenerateVideoRequest', model: 'VideoModel | None') -> 'None' sha=33db111dce5922ea",
     "_await_submit_enabled": "function (self, page: 'Page', submit: 'Locator', *, disabled: 'str', missing: 'str | None' = None) -> 'None' sha=c8455c449ec81621",

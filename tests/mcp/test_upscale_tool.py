@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
 
@@ -32,7 +32,9 @@ def _output_dir_is_tmp_path(tmp_path: Path, monkeypatch) -> Iterator[None]:
 
 @pytest.mark.asyncio
 async def test_upscale_invalid_scale() -> None:
-    res = await gflow_upscale_image(media_id=_VALID_MEDIA_ID, scale="8k", project=_VALID_PROJECT_ID)
+    res = await gflow_upscale_image(
+        media_id=_VALID_MEDIA_ID, scale="16k", project=_VALID_PROJECT_ID
+    )
     assert res["status"] == "error"
     assert "Invalid Scale" in res["error"]["title"]
 
@@ -63,12 +65,32 @@ async def test_upscale_missing_project_not_in_catalog(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scale", ["4k", "8k"])
+async def test_no_spend_mode_refuses_the_ultra_scales(
+    monkeypatch: pytest.MonkeyPatch, scale: str
+) -> None:
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
+    reset_settings()
+    profile_lookup = Mock()
+    monkeypatch.setattr("gflow_cli.mcp.tools._resolve_and_validate_profile", profile_lookup)
+
+    res = await gflow_upscale_image(
+        media_id=_VALID_MEDIA_ID, scale=scale, project=_VALID_PROJECT_ID
+    )
+
+    assert res["status"] == "error"
+    assert "only 2k" in res["error"]["detail"]
+    profile_lookup.assert_not_called()  # refused before any profile or network access
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("no_spend", "scale", "expected"),
     [
         ("1", "2k", TargetResolution.RES_2K),
         (None, "4k", TargetResolution.RES_4K),
         ("Off", "4k", TargetResolution.RES_4K),
+        (None, "8k", TargetResolution.RES_8K),
     ],
 )
 async def test_upscale_happy_path(

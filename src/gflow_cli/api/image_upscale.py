@@ -9,12 +9,12 @@ Wire facts (reverse-engineered, see ``docs/IMAGE_UPSCALE_RECON.md``)::
     POST https://aisandbox-pa.googleapis.com/v1/flow/upsampleImage
     {
       "mediaId": "<source-image-uuid>",
-      "targetResolution": "UPSAMPLE_IMAGE_RESOLUTION_2K",   # or _4K
+      "targetResolution": "UPSAMPLE_IMAGE_RESOLUTION_2K",   # or _4K, or _E (8K)
       "clientContext": {"recaptchaContext": {"token": "<reCAPTCHA-Enterprise-token>"}}
     }
     -> 200 {"encodedImage": "<base64>"}   (synchronous; reCAPTCHA mandatory)
 
-1K is the original image and needs no API call. 4K is Ultra-tier-gated.
+1K is the original image and needs no API call. 4K and 8K are Ultra-tier-gated.
 """
 
 from __future__ import annotations
@@ -52,17 +52,25 @@ class TargetResolution(StrEnum):
     """Upscale target resolution — wire string ``UPSAMPLE_IMAGE_RESOLUTION_*``.
 
     ``RES_2K`` confirmed live (captured 2026-06-11). ``RES_4K`` follows the same
-    naming and is Ultra-tier-gated (a non-Ultra account 403s — see
+    naming and, like ``RES_8K``, is Ultra-tier-gated (a non-Ultra account 403s — see
     :class:`gflow_cli.errors.UpscaleUnavailableError`). 1K is the original image
     and is intentionally NOT an enum member: there is no upscale call for it.
     """
 
     RES_2K = "UPSAMPLE_IMAGE_RESOLUTION_2K"
     RES_4K = "UPSAMPLE_IMAGE_RESOLUTION_4K"
+    #: 8K, offered for Nano Banana 3 images: Flow's bundle names it ``_E`` (enum 3) and labels
+    #: it "8K" in the download menu (read 2026-12-09).
+    RES_8K = "UPSAMPLE_IMAGE_RESOLUTION_E"
+
+    @property
+    def label(self) -> str:
+        """The download menu's label for this resolution: ``2K``, ``4K`` or ``8K``."""
+        return _LABELS[self]
 
     @classmethod
     def from_cli(cls, cli: str) -> TargetResolution:
-        """Map a friendly CLI string (``"2k"`` / ``"4k"``) to the wire enum.
+        """Map a friendly CLI string (``"2k"`` / ``"4k"`` / ``"8k"``) to the wire enum.
 
         Case-insensitive after stripping whitespace. ``"1k"`` is rejected with a
         dedicated hint (it is the original, not an upscale); any other value is
@@ -72,7 +80,7 @@ class TargetResolution(StrEnum):
         if key == "1k":
             msg = (
                 "1k is the original image, not an upscale target; "
-                "download the original instead, or choose 2k or 4k"
+                "download the original instead, or choose 2k, 4k or 8k"
             )
             raise ValueError(msg)
         if key not in _RESOLUTION_FROM_CLI:
@@ -86,6 +94,14 @@ _RESOLUTION_FROM_CLI: MappingProxyType[str, TargetResolution] = MappingProxyType
     {
         "2k": TargetResolution.RES_2K,
         "4k": TargetResolution.RES_4K,
+        "8k": TargetResolution.RES_8K,
+    }
+)
+_LABELS: MappingProxyType[TargetResolution, str] = MappingProxyType(
+    {
+        TargetResolution.RES_2K: "2K",
+        TargetResolution.RES_4K: "4K",
+        TargetResolution.RES_8K: "8K",
     }
 )
 

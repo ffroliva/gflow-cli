@@ -48,7 +48,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
 | `video generate` | headless | Resolves to `t2v` / `i2v` / `r2v`; the rules of the resolved command apply |
 | `video upscale` | headless | A catalogued clip with a workflow id and a 16:9 or 9:16 aspect, any model: 1080p and 720p over Flow's export request (token minted in the browser), the 720p original and the 270p GIF read with no token. 4K goes the same way by decision, not measured (no Ultra account; spends credits); with `GFLOW_CLI_MAX_CREDITS` set it keeps the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
-| `image upscale` | headless | 2K over Flow's upscale request with a token minted in the browser, measured on two accounts, 0 credits ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). An account that refuses the headless token is retried once headed. 4K goes the same way by decision (not measured) |
+| `image upscale` | headless | 2K over Flow's upscale request with a token minted in the browser, measured on two accounts, 0 credits ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). An account that refuses the headless token is retried once headed. 4K and 8K go the same way (each measured once on one Ultra account, 0 credits) |
 | `image layers` | headless | Single-request multi-layer split (`b7qELb`) over direct HTTP on `flow.google.com` with a headless token mint, 0 Veo credits (in-page headless fallback under a proxy; auto-creating a project stays headed) |
 | `image svg` | headless | Single-request layered SVG (`NY6MHc`) over direct HTTP on `flow.google.com` with a headless token mint, 0 Veo credits (in-page headless fallback under a proxy; auto-creating a project stays headed) |
 | `video chain` | per clip | Direct when every clip is a measured shape; a chain with any UI clip launches headed for the whole chain |
@@ -141,7 +141,7 @@ An independent project, not affiliated with Google. It works on your own signed-
 - **Make long videos**: `gflow video extend --segments N` continues a clip past Flow's 8 s limit with a continuous join, `gflow video chain` links shots frame to frame, and `gflow scene create` stitches clips server-side for free.
 - **Generate images**: text-to-image and image-to-image, 1–4 per call, 14 aspect ratios (`gflow image t2i | i2i`); the nine dropdown ratios exit 11 on accounts without Flow's dropdown. With a paid Google AI plan, split an image into layers (`gflow image layers`) or generate a layered SVG (`gflow image svg`), then turn layered SVGs into an editable PowerPoint deck locally (`gflow image pptx`).
 - **Keep characters consistent**: `gflow character create` makes a reusable Flow Character (face, body, voice), and prompts can mention it as `@Name`.
-- **Upscale**: video to 4K where Flow offers it for the item, 1080p or a GIF; images to 2K, or 4K on an Ultra plan.
+- **Upscale**: video to 4K where Flow offers it for the item, 1080p or a GIF; images to 2K, or 4K and 8K on an Ultra plan.
 - **Run batches and pipelines**: JSON batch runs where a row can build on an earlier row (`gflow run`), multi-scene films from a manifest (`gflow movie run`), and persistent Agent-Mode briefs (`gflow instructions`).
 - **Rewrite prompts**: `--tool creative-director` and two other built-in prompt tools (`reverse-engineer`, `storyboard`), or your own ([TOOLS](https://ffroliva.github.io/gflow-cli/docs/TOOLS/)).
 - **Track spend and media**: the Veo credit balance (`gflow credits`), a local media catalog (`gflow data`), a health check (`gflow doctor`), a bug report drafted from a local incident bundle (`gflow feedback`), and output to S3, MinIO or Google Cloud Storage.
@@ -280,7 +280,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | Video, image, start/end frames, references | Yes | Yes | Yes | Text- and image-to-video, text-to-image | Yes | Yes |
 | Extend past 8 s | Yes | Yes | Yes | — | Yes (to 148 s) | — |
 | Characters | Yes | Yes, with edit | Yes, with edit | — | Yes | Yes |
-| Upscale | Video 4K/1080p, image 2K/4K | 1080p, 2K | — | — | 2K, 4K | Image 2K/4K export; video upscale not ported |
+| Upscale | Video 4K/1080p, image 2K/4K/8K | 1080p, 2K | — | — | 2K, 4K | Image 2K/4K export; video upscale not ported |
 | OpenAI-compatible API | Images (`POST /v1/images/generations` and `/v1/images/edits` on `gflow serve`); video planned ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)) | — | — | Yes | — | — |
 | Pool credits across Google accounts | No (one profile per call; switch with `gflow auth use`) | — | — | Yes | — | — |
 | Spend lockout for agents (`--no-spend`) | Yes | — | — | — | — | — |

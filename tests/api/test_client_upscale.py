@@ -135,6 +135,21 @@ async def test_upsample_4k_403_maps_to_unavailable(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_upsample_8k_403_maps_to_unavailable(tmp_path: Path) -> None:
+    """8K + HTTP 403 is the same tier refusal as 4K, and is never retried."""
+    c = _client(tmp_path, post_side_effect=WafRejectionError(detail="HTTP 403", status=403))
+
+    with pytest.raises(UpscaleUnavailableError, match="8K upscale rejected"):
+        await c.upsample_image(
+            media_id=_MEDIA_ID,
+            project_id=_PROJECT_ID,
+            target_resolution=TargetResolution.RES_8K,
+            out_path=tmp_path / "x.png",
+        )
+    c._post_json.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
 async def test_upsample_2k_403_stays_waf(tmp_path: Path) -> None:
     """A 403 on a 2K request is a genuine WAF rejection — propagated as-is."""
     c = _client(tmp_path, post_side_effect=WafRejectionError(detail="HTTP 403", status=403))
