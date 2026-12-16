@@ -643,3 +643,13 @@ def test_stream_lines_split_on_every_sse_separator_across_chunks(newline: str) -
     reply = httpx.Response(200, content=iter([bytes([b]) for b in body]))
     lines = list(flow_music._lines_until(reply, time.monotonic() + 60))
     assert lines == ["event: final", "data: x", "", "tail"]
+
+
+def test_a_final_bare_cr_is_delivered_without_another_read() -> None:
+    def body() -> Iterator[bytes]:
+        yield b"event: final\rdata: {}\r\r"
+        raise AssertionError("read past the finished event")
+
+    lines = flow_music._lines_until(httpx.Response(200, content=body()), time.monotonic() + 60)
+
+    assert [next(lines), next(lines), next(lines)] == ["event: final", "data: {}", ""]

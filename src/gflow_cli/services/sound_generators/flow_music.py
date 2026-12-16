@@ -383,16 +383,19 @@ def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
 def _lines_until(reply: httpx.Response, deadline: float) -> Generator[str]:
     """The stream's lines. The deadline is checked per chunk: a line may never end."""
     buffer = ""
+    after_cr = False
     for chunk in reply.iter_text():
-        buffer += chunk
-        held = "\r" if buffer.endswith("\r") else ""  # its "\n" may be in the next chunk
-        *lines, buffer = _SSE_NEWLINE.split(buffer.removesuffix(held))
-        buffer += held
+        if not chunk:
+            continue
+        if after_cr:
+            chunk = chunk.removeprefix("\n")  # the second half of a "\r\n" cut in two
+        after_cr = chunk.endswith("\r")
+        *lines, buffer = _SSE_NEWLINE.split(buffer + chunk)
         yield from lines
         if time.monotonic() >= deadline:
             return
     if buffer:
-        yield buffer.removesuffix("\r")
+        yield buffer
 
 
 def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None) -> httpx.Client:
