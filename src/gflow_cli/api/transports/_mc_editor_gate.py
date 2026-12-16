@@ -39,6 +39,11 @@ from gflow_cli.api.transports._mc_common import (
     guard_promo,
     is_at,
 )
+from gflow_cli.api.transports._mc_direct_command import (
+    ensure_direct_command,
+    is_direct_command_surface,
+    require_agent_centric_opt_in,
+)
 from gflow_cli.api.transports._mc_page_guards import goto_migrated
 from gflow_cli.errors import NetworkError, TransportTimeoutError, UiSelectorDriftError
 from gflow_cli.redaction import redact_sensitive_text
@@ -168,6 +173,8 @@ class EditorGateMixin(AgentModeMixin):
                 # read and our click: the toggle is gone, and the trigger is back (#1374).
                 if await _visible_now(trigger):
                     log.info("migrated.agent_mode_left_elsewhere", issue_ref="#1374")
+                    if await is_direct_command_surface(page):
+                        require_agent_centric_opt_in()
                     log.info("migrated.editor_ready", url=safe_page_url(page.url))
                     return "classic"
                 # Nothing was toggled, so the trigger cannot have changed — spending
@@ -207,6 +214,10 @@ class EditorGateMixin(AgentModeMixin):
         # re-run (the same reason #719 asks for telemetry before a fix).
         if await self._agent_chip_pressed(page):
             log.warning("migrated.agent_mode_chip_pressed_while_ready", issue_ref="#752")
+        # A direct-command chip left mounted keeps the trigger visible, so this load never
+        # reached ensure_direct_command: the opt-in is checked on this path too (#2109).
+        if await is_direct_command_surface(page):
+            require_agent_centric_opt_in()
         log.info("migrated.editor_ready", url=page.url)
         return "classic"
 
@@ -229,6 +240,10 @@ class EditorGateMixin(AgentModeMixin):
         # panel, so model/aspect/count live in Agent settings as defaults and
         # nothing gflow drives is on the page. A trigger that has LEFT the DOM is
         # the opposite finding, a renamed selector, and stays drift.
+        if await is_direct_command_surface(page):
+            await ensure_direct_command(page, "videocam")
+            log.info("migrated.editor_ready", url=safe_page_url(page.url), issue_ref="#2109")
+            return "classic"
         if await self._is_agent_only_composer(page):
             log.info("migrated.agent_only_composer", issue_ref="#799", url=page.url)
             return "agent_only"

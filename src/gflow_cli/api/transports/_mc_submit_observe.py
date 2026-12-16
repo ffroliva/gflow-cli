@@ -26,6 +26,7 @@ from gflow_cli.api.transports._mc_common import (
     ABORTED_BEFORE_SEND,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
+    DIRECT_COMMAND_SUBMIT_RPC,
     IMAGE_REPLY_BUDGET_S,
     IMAGE_STATUS_RPC,
     IMAGE_STATUS_SUBMIT_RPC,
@@ -340,9 +341,11 @@ def _image_request_listener(
     return on_request
 
 
-#: ``Z9cAtf`` / ``iFxMud`` (#1954): other accounts are still served ``ogiZ0b``, so the
-#: observer accepts both.
-_STATUS_IMAGE_RPCS = (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC)
+#: ``Z9cAtf`` / ``bOKtO`` / ``iFxMud`` (#1954, #2109): other accounts are still served
+#: ``ogiZ0b``, so the observer accepts both.
+_IMAGE_SUBMIT_WIRE_RPCS = frozenset((IMAGE_STATUS_SUBMIT_RPC, DIRECT_COMMAND_SUBMIT_RPC))
+_STATUS_IMAGE_RPCS = (IMAGE_STATUS_SUBMIT_RPC, DIRECT_COMMAND_SUBMIT_RPC, IMAGE_STATUS_RPC)
+_STATUS_IMAGE_RPC_SET = frozenset(_STATUS_IMAGE_RPCS)
 _ASB_URL = re.compile(r"https://lh3\.googleusercontent\.com/asb/[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -482,11 +485,11 @@ def _status_records(
         for rpcid, payload in frames
         for image, project in _status_frame_images(payload, request)
     ]
-    for rpcid in (IMAGE_STATUS_SUBMIT_RPC, IMAGE_STATUS_RPC):
+    for rpcid in (IMAGE_STATUS_SUBMIT_RPC, DIRECT_COMMAND_SUBMIT_RPC, IMAGE_STATUS_RPC):
         refusal = _submit_refusal(text, (rpcid,), generation_record_exempts=False)
         if refusal is None:
             continue
-        # An iFxMud refusal follows an accepted Z9cAtf submit; any status payload counts.
+        # An iFxMud refusal follows an accepted Z9cAtf/bOKtO submit; any status payload counts.
         if rpcid == IMAGE_STATUS_RPC or frames:
             mark_possibly_billed(refusal)
         raise refusal
@@ -503,9 +506,9 @@ def _public_reason(err: RpcError) -> str | None:
 def _refuses_submit(text: str) -> bool:
     """A submit reply that only refuses; it must not count as the accepted one (#2059)."""
     return any(
-        err.rpcid == IMAGE_STATUS_SUBMIT_RPC and _public_reason(err) for err in rpc_errors(text)
+        err.rpcid in _IMAGE_SUBMIT_WIRE_RPCS and _public_reason(err) for err in rpc_errors(text)
     ) and not any(
-        rpcid == IMAGE_STATUS_SUBMIT_RPC and payload is not None
+        rpcid in _IMAGE_SUBMIT_WIRE_RPCS and payload is not None
         for rpcid, payload in parse_frames(text)
     )
 
@@ -515,7 +518,7 @@ def _raise_unknown_submit_refusal(text: str) -> None:
     an accepted submit or with several submits, it does not: a later poll can carry the image."""
     for err in rpc_errors(text):
         reason = _public_reason(err)
-        if err.rpcid == IMAGE_STATUS_SUBMIT_RPC and reason:
+        if err.rpcid in _IMAGE_SUBMIT_WIRE_RPCS and reason:
             raise WireFormatError(
                 detail=f"Flow refused the image request: {reason} (gRPC {err.code})",
                 route=f"batchexecute:{err.rpcid}",
@@ -584,14 +587,16 @@ class _StatusWire:
     images: dict[str, GeneratedImage] = field(default_factory=dict[str, GeneratedImage])
 
     def on_request(self, raw_request: Any) -> None:
-        if not carries_rpc(raw_request, frozenset((IMAGE_STATUS_SUBMIT_RPC,))):
+        if not carries_rpc(raw_request, _IMAGE_SUBMIT_WIRE_RPCS):
             return
         self.submits += 1
         self.submit_seen.set()
-        problem = _status_submit_problem(request_body(raw_request), self.attached)
         # No route guard reads this body: judged here so the run does not wait for one.
         self.verdicts.judged(raw_request, aborted=False)
         self.submit_left.set()
+        if not carries_rpc(raw_request, frozenset((IMAGE_STATUS_SUBMIT_RPC,))):
+            return
+        problem = _status_submit_problem(request_body(raw_request), self.attached)
         if problem is not None:
             # Raised once the run settles, naming the finished media, as for an ogiZ0b
             # submit no guard saw.
@@ -604,7 +609,7 @@ class _StatusWire:
         image = record.image
         if image.media_name in self.known:
             return False
-        if record.rpcid == IMAGE_STATUS_SUBMIT_RPC or {image.workflow_id, image.media_name} & (
+        if record.rpcid in _IMAGE_SUBMIT_WIRE_RPCS or {image.workflow_id, image.media_name} & (
             self.submit_ids
         ):
             return True
@@ -636,11 +641,12 @@ class _StatusWire:
         if result.done() or self.body_lost.done() or not self.submit_seen.is_set():
             return
         rpcids = url_rpcids(str(getattr(response, "url", "")))
-        if not any(r in _STATUS_IMAGE_RPCS for r in rpcids):
+        if _STATUS_IMAGE_RPC_SET.isdisjoint(rpcids):
             return
+        is_submit_rpc = not _IMAGE_SUBMIT_WIRE_RPCS.isdisjoint(rpcids)
         status = int(getattr(response, "status", 0) or 0)
         if status != 200:  # noqa: PLR2004
-            if IMAGE_STATUS_SUBMIT_RPC in rpcids:  # the submit failed; a failed poll did not
+            if is_submit_rpc:  # the submit failed; a failed poll did not
                 result.set_exception(_failed_status_submit(status))
             return
         try:
@@ -657,10 +663,10 @@ class _StatusWire:
             if isinstance(exc, GFlowError):
                 self._mark_refusal_if_accepted(exc)
                 result.set_exception(exc)
-            elif IMAGE_STATUS_SUBMIT_RPC in rpcids:  # #1075: read the image off the grid
+            elif is_submit_rpc:  # #1075: read the image off the grid
                 self.body_lost.set_result(None)
             return  # an unreadable poll: a later status reply carries the image again
-        is_submit = IMAGE_STATUS_SUBMIT_RPC in rpcids and not _refuses_submit(text)
+        is_submit = is_submit_rpc and not _refuses_submit(text)
         self._take(records, _UUID_RE.findall(text) if is_submit else None)
         if len(self.images) >= self.request.count and not result.done():
             log.info("migrated.image_from_status_reply", count=len(self.images))

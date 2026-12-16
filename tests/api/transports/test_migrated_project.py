@@ -18,7 +18,7 @@ import pytest
 
 from gflow_cli.api import _engine
 from gflow_cli.api.transports import migrated_composer as mc
-from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
+from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS, HOME_WALKTHROUGH_SKIP
 from gflow_cli.errors import (
     FlowAppError,
     RpcResponseUnavailableError,
@@ -230,6 +230,7 @@ class FakePage:
         self.pending: list[Any] = []
         self.request_handlers: list[Any] = []
         self.action_timeouts: list[Any] = []
+        self.init_scripts: list[tuple[str, int]] = []
         self.url_waits: list[Any] = []
         self._handlers: list[Any] = []
         self.locator_handlers: dict[str, Any] = {}
@@ -296,6 +297,9 @@ class FakePage:
         if not predicate(self.url):
             raise mc.PlaywrightTimeoutError("waiting for navigation")
 
+    async def add_init_script(self, script: str) -> None:
+        self.init_scripts.append((script, len(self.gotos)))
+
     async def goto(self, url: str, **_: Any) -> None:
         self.gotos.append(url)
         self.url = url
@@ -335,6 +339,17 @@ def _page_creating(title: str = "Sep 17 - 17:02", pid: str = PID) -> FakePage:
 
 
 # --- create -----------------------------------------------------------------------------
+
+
+async def test_create_marks_the_home_walkthrough_seen_before_opening_the_home() -> None:
+    """Flow opens a walkthrough on the home until it is ended; the mark that ends it is
+    installed once, before the first navigation, so Flow reads it on load."""
+    page = _page_creating(title="my film")
+
+    await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert [at for _, at in page.init_scripts] == [0]
+    assert "flow-home-walkthrough-seen" in page.init_scripts[0][0]
 
 
 async def test_create_dismisses_the_consent_dialog_before_clicking_new_project() -> None:
@@ -989,7 +1004,11 @@ async def test_create_closes_the_bonus_promo_before_clicking_new_project() -> No
     assert info.project_id == PID
     assert page.clicks == [mc.PROMO_DIALOG_CLOSE, mc.NEW_PROJECT_BUTTON]
     # #1641: the guard stays for the page's life; the promo returns on every load.
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
+    assert list(page.locator_handlers) == [
+        mc.PROMO_DIALOG_CLOSE,
+        CHANGELOG_DISMISS,
+        HOME_WALKTHROUGH_SKIP,
+    ]
 
 
 async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
@@ -1006,7 +1025,11 @@ async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
     with pytest.raises(UiSelectorDriftError, match="cdk-overlay-backdrop"):
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
+    assert list(page.locator_handlers) == [
+        mc.PROMO_DIALOG_CLOSE,
+        CHANGELOG_DISMISS,
+        HOME_WALKTHROUGH_SKIP,
+    ]
     assert any(e["event"] == "migrated.promo_not_dismissed" for e in install_log_capture.entries)
 
 

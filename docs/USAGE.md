@@ -835,7 +835,7 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
 
   ```text
   $ gflow image generate "a cat" --ref a.png --stdin
-  Error: No such option '--stdin'. Did you mean '--json'?
+  Error: No such option '--stdin'. (Did you mean one of: '--json', '--resolution'?)
   `gflow image generate` resolved to `gflow image i2i` (--ref was given).
 
   $ gflow video generate "a knight" --ref a.png --ui-mode classic
@@ -936,6 +936,11 @@ Options:
                             medium, or high; when omitted, Flow's existing
                             setting is left untouched). Single-prompt only.
                             Single-prompt only; batch uses GFLOW_CLI_UI_MODE.
+  --resolution [1k|2k]      Native image resolution in Flow's settings pane,
+                            Nano Banana 3 only (--model nano3); case-
+                            insensitive. When omitted, Flow's existing setting
+                            is left untouched. Single-prompt only; always
+                            drives Flow's UI.
   --browser-visibility [auto|headless|headed]
                             Browser window policy for this command; overrides
                             GFLOW_CLI_BROWSER_VISIBILITY. auto (default) runs a
@@ -952,8 +957,29 @@ Options:
 | `nano2` (also `nano21`, `nano2.1`, `nano-2.1`) | Nano Banana 2 (`NARWHAL`) | Default. Fast, balanced quality. On `flow.google.com` Flow now offers Nano Banana 2.1 (wire `BELUGA`) in its place, and `nano2` selects it (#958). The `2.1` spellings select the same tier (#1038); a labs request for that tier carries `NARWHAL` (last seen there as Nano Banana 2). |
 | `nano-pro` | Nano Banana Pro (`GEM_PIX_2`) | Higher quality, slower. |
 | `nano2-lite` | Nano Banana 2 Lite (`HARBOR_SEAL`) | Lightweight Nano Banana 2 variant. Its i2i reference cap is a provisional 3 and its daily quota is unmeasured (#787). |
-| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (direct `ogiZ0b` defaults to 2K when omitted). |
+| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution, and its output size is not measured). |
 | `image4` | Imagen 4 (`IMAGEN_3_5`) | Photoreal-leaning Imagen variant. No longer in Flow's model menu (absent since 2026-08-26), and the flow.google.com composer refuses it before submit. |
+
+**Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
+radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
+selects one by its token and reads the choice back before submitting. Omitted, a run on Flow's UI leaves the pane as
+Flow had it: on the one account and pane measured (2026-12-12) that was **2K**, so there a Nano Banana 3
+run that does not say otherwise asked for 2K; other accounts were not measured. 2K and 1K draw different daily quotas (Google AI Plus/Pro: 75 a day at native 2K,
+150 at native 1K, per [Flow's help](https://support.google.com/flow/answer/16729550)), so an explicit `1k`
+is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana 3 pane showed the control, the `nano2` and
+`nano2-lite` panes did not, and `nano-pro` was not inspected. Any other model is refused before a browser
+opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
+renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
+the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
+field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
+carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
+size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
+the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
+which limit or entitlement produced it). `--resolution` is single-prompt
+only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
+refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
+`--project` (which only direct HTTP can send) exits 36 with it.
 
 **Multi-prompt shortcut.**
 
@@ -3147,6 +3173,7 @@ error (exit 2).
 | Verdict | Meaning | Severity |
 |---|---|---|
 | `classic` | The classic composer, ready to drive | `pass` |
+| `direct_command` | Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)): direct generation runs through its `/` command menu, and stops with exit 11 before any click unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts its unmeasured credit cost | `info` |
 | `agent_mode` | Flow's Agent switch is on; a run that needs the classic composer switches it off first | `info` |
 | `agent_panel` | The agent panel is open; a run that needs the classic composer closes it and switches agent mode off first | `info` |
 | `agent_only` | The agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)): text-to-image and text-to-video only | `info` |

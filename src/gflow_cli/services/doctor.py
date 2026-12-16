@@ -750,6 +750,11 @@ def check_model_catalog(
 _COMPOSER = "composer.served"
 _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     "classic": ("pass", ""),
+    "direct_command": (
+        "info",
+        "Flow's agent-centric composer (#2109); generation runs through its / command menu and"
+        " stops with exit 11 unless GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 accepts its unmeasured cost",
+    ),
     "agent_mode": (
         "info",
         "Flow's agent mode is on; a run that needs the classic composer switches it off first",

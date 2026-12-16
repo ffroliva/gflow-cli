@@ -402,7 +402,7 @@ def test_gemini_provider_schema_publishes_the_enum(mcp_server: Any) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["ui_mode", "thinking_level", "browser_visibility"])
+@pytest.mark.parametrize("name", ["ui_mode", "thinking_level", "resolution", "browser_visibility"])
 async def test_gemini_refuses_an_explicitly_empty_flow_option(name: str) -> None:
     result = await image_tools.gflow_generate_image(
         prompt="a red boat", provider="gemini", **{name: ""}

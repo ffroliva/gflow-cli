@@ -17,9 +17,7 @@ from gflow_cli.mcp.gemini_image_tools import generate_gemini_image
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
-from gflow_cli.mcp.generation_params import (
-    validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
-)
+from gflow_cli.mcp.generation_params import validate_image_options as _validate_image_options
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.server import server
 
@@ -71,8 +69,6 @@ def _image_reference_payload(
 def _optional_image_fields(
     *,
     instructions: list[str] | None,
-    ui_mode: str | None,
-    thinking_level: str | None,
     project: str | None,
     project_name: str | None,
     output: str | None,
@@ -83,10 +79,6 @@ def _optional_image_fields(
     fields: dict[str, Any] = {}
     if instructions:
         fields["instructions"] = list(instructions)
-    if ui_mode is not None:
-        fields["ui_mode"] = ui_mode
-    if thinking_level is not None:
-        fields["thinking_level"] = thinking_level
     if project is not None:
         fields["project_id"] = project
     if project_name is not None:
@@ -127,7 +119,8 @@ def _optional_image_fields(
         "one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, "
         "in-project ones with no local file kept, 9:16, count 1), or one with "
         "nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
-        "thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity "
+        "thinking_level or resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; "
+        "an unknown id is exit 32). Any other UUID, an entity "
         "id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 "
         "are not ported to it yet and fail before submit; retrying will not clear it. On an "
         "agent-only composer (#799) only text-to-image runs, so reference_images and character "
@@ -158,6 +151,7 @@ async def gflow_generate_image(
     instructions: list[str] | None = None,
     ui_mode: str | None = None,
     thinking_level: str | None = None,
+    resolution: str | None = None,
     out_file: OutFileParam = None,
     wait: _WaitParam = True,
     browser_visibility: BrowserVisibilityParam = None,
@@ -218,6 +212,10 @@ async def gflow_generate_image(
         thinking_level: Optional image thinking level in Flow's settings pane —
             'low', 'medium', or 'high' (mirrors CLI ``--thinking-level``; omit
             to leave Flow's current setting untouched).
+        resolution: Optional '1k' or '2k' for model 'nano3' only (mirrors CLI ``--resolution``;
+            another model is refused before a browser opens; the pane default was 2K on the
+            measured account, and 2K and 1K draw different daily quotas); always takes the UI
+            route.
         out_file: Optional file to write, inside the configured output dir: a relative path
             is taken relative to it; an escape or a directory is refused (400 Invalid Output).
         wait: Block until the generation finishes (default) or run it in the background;
@@ -269,13 +267,14 @@ async def gflow_generate_image(
             instructions=instructions,
             ui_mode=ui_mode,
             thinking_level=thinking_level,
+            resolution=resolution,
             browser_visibility=browser_visibility,
             output_file=output,
             wait=wait,
             rate_limited=_rate_limited,
         )
 
-    ui_mode, thinking_level, ui_err = _validate_image_ui_and_thinking(ui_mode, thinking_level)
+    image_opts, ui_err = _validate_image_options(ui_mode, thinking_level, resolution, model)
     if ui_err is not None:
         return ui_err
 
@@ -315,10 +314,9 @@ async def gflow_generate_image(
         "count": count,
         "browser_visibility": browser_visibility,
     }
+    payload |= image_opts
     payload |= _optional_image_fields(
         instructions=instructions,
-        ui_mode=ui_mode,
-        thinking_level=thinking_level,
         project=project,
         project_name=project_name,
         output=output,

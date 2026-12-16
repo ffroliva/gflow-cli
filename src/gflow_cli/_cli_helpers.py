@@ -1620,6 +1620,32 @@ def thinking_level_option(func: Callable[..., Any]) -> Callable[..., Any]:
     )(func)
 
 
+def resolution_option(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Shared ``--resolution`` Click option for image generation commands (#1985)."""
+    from gflow_cli.api.image import ImageResolution
+
+    return click.option(
+        "--resolution",
+        "resolution",
+        type=click.Choice([r.value for r in ImageResolution], case_sensitive=False),
+        default=None,
+        help=(
+            "Native image resolution in Flow's settings pane, Nano Banana 3 only "
+            "(--model nano3): '1k' or '2k'. When omitted, Flow's existing setting is left "
+            "untouched (2K was the pane default on the measured account). 2K and 1K count "
+            "against different daily quotas. Single-prompt only; always drives the UI."
+        ),
+    )(func)
+
+
+def check_resolution_model(resolution: str | None, model: str) -> None:
+    """Exit 2 before any browser when ``--resolution`` meets a model without the control."""
+    from gflow_cli.api.image import RESOLUTION_MODEL_REFUSAL, RESOLUTION_MODELS, Model
+
+    if resolution is not None and Model.from_cli(model) not in RESOLUTION_MODELS:
+        raise click.UsageError(RESOLUTION_MODEL_REFUSAL)
+
+
 def validate_t2i_flags(
     *,
     is_multi_prompt: bool,
@@ -1630,6 +1656,7 @@ def validate_t2i_flags(
     output_format: str,
     ui_mode: str | None,
     thinking_level: str | None,
+    resolution: str | None = None,
 ) -> None:
     """Validate single-prompt-only and arm-conflict flags on ``gflow image t2i``."""
 
@@ -1661,6 +1688,10 @@ def validate_t2i_flags(
         (
             thinking_level is not None,
             "--thinking-level is single-prompt only; remove the extra prompts.",
+        ),
+        (
+            resolution is not None,
+            "--resolution is single-prompt only; remove the extra prompts.",
         ),
     )
     for bad, msg in multi_only_errors:
