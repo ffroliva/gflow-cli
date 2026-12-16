@@ -314,14 +314,19 @@ gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 
 ## `gflow image upscale`
 
-Upscale a **platform-generated** image to 2K or 4K (the same 1K/2K/4K options Flow's
-download menu offers) and save it locally. Uploaded images are not supported.
+Upscale a **platform-generated** image to 2K, 4K or 8K (the options Flow's download menu
+offers; 8K is offered for Nano Banana 3 images) and save it locally. Uploaded images are not
+supported.
 
 > **When Flow serves `flow.google.com` (#639):** gflow sends Flow's upscale request (`SPrCad`)
 > over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
 > reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
-> refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
-> 4K request Flow refuses before upscaling anything (an error frame or an HTTP 4xx), and a 2K
+> refuses is retried once in a headed browser. 4K and 8K go the same way (Flow's resolution enum
+> 3 is 8K; measured 2026-12-09 on an Ultra account from a 2048x2048 Nano Banana 3 image: 4K gave
+> 4096x4096, 8K gave 8192x8192, both at 0 credits; one account and one image, so the 6000 px minimum long edge gflow
+> requires of an 8K result is extrapolated, and 8K is measured only on a Nano Banana 3 image). A
+> 4K or 8K request Flow refuses before
+> upscaling anything (an error frame or an HTTP 4xx), and a 2K
 > request it refuses as an invalid argument, fall back to the download menu, which reports a
 > disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
 > throttle (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) is exit 4, `retry_after`; both are
@@ -332,15 +337,15 @@ download menu offers) and save it locally. Uploaded images are not supported.
 > from the page's own download (#1027).
 
 ```text
-gflow image upscale MEDIA_ID --scale 2k|4k [OPTIONS]
+gflow image upscale MEDIA_ID --scale 2k|4k|8k [OPTIONS]
 
 Arguments:
   MEDIA_ID                  UUID of a Flow-generated image (find one with
                             `gflow data list images`).
 
 Options:
-  --scale 2k|4k             Target resolution (required). 4k requires a Flow Ultra
-                            subscription; 1k is the original (no upscale).
+  --scale 2k|4k|8k          Target resolution (required). 4k and 8k require a Flow
+                            Ultra subscription; 1k is the original (no upscale).
   --project ID              Project that owns the image. Resolved from the local
                             catalog when omitted; pass it explicitly for images
                             gflow didn't record (e.g. generated in the web UI).
@@ -3839,7 +3844,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `8`  | `AuthMissingError`    | Required auth credential is absent from profile   | `gflow auth login --profile <name>`                        |
 | `9`  | `TransportTimeoutError` | Browser/API operation exceeded its timeout (incl. an i2v frame UUID not found in the media picker, #287; or a wedged submission stage — the error names the stage and your Playwright version) | Retry; raise the relevant timeout. **If the detail says `clicking submit`, `not terminal`, `unreadable` or `was lost`, or `--json` shows `retryable: false`, the submit already went out ([#1010](https://github.com/ffroliva/gflow-cli/issues/1010)): check the project in Flow before re-running, because a re-run bills again.** A lost **image** reply is recovered from the project grid since v0.89.1 ([#1075](https://github.com/ffroliva/gflow-cli/issues/1075)), so exit 9 there means the grid did not show exactly the requested images. A lost **video** reply is followed to the clip when the run uploaded a file (`--ref`, `--initial-frame`, `--end-frame`; [#1112](https://github.com/ffroliva/gflow-cli/issues/1112)), so exit 9 with `unreadable` there means no clip, or more than one, carried the upload. A one-clip t2v run is followed by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)), so `was lost` there means the project listing could not name exactly one clip; t2v with `--count` above 1 and character-only r2v still exit 9. A video edit is followed too, a local-file edit by its `--ref` uploads (by the video it uploaded when there are none) and an existing clip's edit by the version edited and its prompt ([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)). For a frame-UUID miss verify the UUID belongs to the `--project` passed; for a `stage_stalled` abort check your Playwright is in range (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
 | `10` | `WafRejectionError`   | Flow security layer rejected the request          | A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is not caused by the prompt. Follow the error's `next_action`: `reconcile` (a 4K upscale, or a refusal after Flow accepted the request) means check the Flow project and credit balance before running again; `wait` means wait out the cooldown first. A second such refusal on a direct submit is final (`next_action: wait`): wait out the cooldown in [ACCOUNT_SAFETY.md](ACCOUNT_SAFETY.md) |
-| `11` | `ConfigurationError`  | Local configuration or browser mode is invalid, including a malformed row in a `gflow run` config, an `image batch` manifest, a `movie` manifest or a `video chain` manifest (#935: `image batch` reported these as exit 2 before); a `--project` id Flow answers with its `/404?reason=project` page, meaning not found or not accessible to this account ([#974](https://github.com/ffroliva/gflow-cli/issues/974), [#1053](https://github.com/ffroliva/gflow-cli/issues/1053)); an output folder gflow cannot write to (`--out`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_STORAGE_URI`), after a generation that succeeded: the asset is still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091); a generated video clip keeps exit 6); a cloud `GFLOW_CLI_STORAGE_URI` combined with `video t2v`/`i2v`/`r2v --out-file`, `video chain` or `movie run --stitch`, refused before billing ([#1008](https://github.com/ffroliva/gflow-cli/issues/1008)) — on the migrated `flow.google.com` host also a request the host cannot take as given (no `--project`, a model its menu does not offer, a `--duration` its settings pane renders no control for); includes `ProfileLockedError` (same-profile lease contention: another `gflow`/daemon/MCP call already owns this profile; also a Chrome window you opened yourself holding the profile, [#984](https://github.com/ffroliva/gflow-cli/issues/984) — close it or use another `--profile`), `ProfileAccessError` (Windows Chrome cannot write the profile directory; raised at the generation client's launch), and `ProfileEngineDowngradeError` (the profile was last written by a newer Chromium major than the bundled engine about to open it — see [AUTHENTICATION § Chromium downgrade guard](AUTHENTICATION.md#chromium-downgrade-guard)) | Fix the option/env var shown in the error; for lease contention wait, use a different `--profile`, or set `GFLOW_CLI_LEASE_WAIT_SECONDS=N` to wait bounded; for profile access denial grant write access to the complete profile directory or use a writable profile; upgrade gflow-cli/Playwright or re-run `gflow auth login` for a downgrade refusal |
+| `11` | `ConfigurationError`  | Local configuration or browser mode is invalid, including a malformed row in a `gflow run` config, an `image batch` manifest, a `movie` manifest or a `video chain` manifest (#935: `image batch` reported these as exit 2 before); a `--project` id Flow answers with its `/404?reason=project` page, meaning not found or not accessible to this account ([#974](https://github.com/ffroliva/gflow-cli/issues/974), [#1053](https://github.com/ffroliva/gflow-cli/issues/1053)); an output folder gflow cannot write to (`--out`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_STORAGE_URI`), after a generation that succeeded: the asset is still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091); a generated video clip keeps exit 6); a cloud `GFLOW_CLI_STORAGE_URI` combined with `video t2v`/`i2v`/`r2v --out-file`, `video chain` or `movie run --stitch`, refused before billing ([#1008](https://github.com/ffroliva/gflow-cli/issues/1008)) — on the migrated `flow.google.com` host also a request the host cannot take as given (no `--project`, a model its menu does not offer, a `--duration` its settings pane renders no control for); includes `ProfileLockedError` (same-profile lease contention: another `gflow`/daemon/MCP call already owns this profile; also a Chrome window you opened yourself holding the profile, [#984](https://github.com/ffroliva/gflow-cli/issues/984) — close it or use another `--profile`), `ProfileAccessError` (Windows Chrome cannot write the profile directory; raised at the generation client's launch), `BrowserSandboxUnavailableError` (Chromium cannot start its sandbox during sign-in, `gflow auth renew`, the session check, or Flow commands), and `ProfileEngineDowngradeError` (the profile was last written by a newer Chromium major than the bundled engine about to open it — see [AUTHENTICATION § Chromium downgrade guard](AUTHENTICATION.md#chromium-downgrade-guard)) | Fix the option/env var shown in the error; for lease contention wait, use a different `--profile`, or set `GFLOW_CLI_LEASE_WAIT_SECONDS=N` to wait bounded; for profile access denial grant write access to the complete profile directory or use a writable profile; upgrade gflow-cli/Playwright or re-run `gflow auth login` for a downgrade refusal; for `BrowserSandboxUnavailableError`, follow its AppArmor remediation |
 | `12` | `AuthLoginTimeoutError` | Browser sign-in was not completed in time       | Re-run login or raise `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`       |
 | `13` | `SecurityError`       | Unsafe local profile or secret handling blocked   | Follow the error's safety guidance                         |
 | `14` | `AuthBrowserRejectedError` | Sign-in rejected the browser for `navigator.webdriver` | Raised only from the internal browser, which `auth login` uses when Google Chrome is not installed or with `--browser internal`, so a plain re-run repeats it: install Chrome, then `gflow auth login --browser chrome` with the same `--profile` |

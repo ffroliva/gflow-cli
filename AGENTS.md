@@ -79,7 +79,7 @@ In v0.119.0:
 - **`image upload --project`** uploads into an existing project with the same write and follows the
   `image i2i --ref` row: headless under `auto`, by decision (#1200).
 - **`image upscale` goes over direct HTTP:** `SPrCad` with a token minted headless (2K measured on
-  two accounts, 0 credits; 4K by decision, not measured, #1592). One account refuses a headless
+  two accounts, 0 credits; 4K and 8K each measured once on one Ultra account, #1592). One account refuses a headless
   token for it, in the page and direct alike, so under `auto` a refusal is retried once headed; the
   download menu (headed) remains for the kill switch and a request that could not be sent.
 - **`video upscale` of a clip with a workflow id and a 16:9 or 9:16 aspect** (from the project

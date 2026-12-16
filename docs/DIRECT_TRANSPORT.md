@@ -76,7 +76,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 |---|---|---|
 | `image upscale --scale 2k` on flow.google.com | yes | the menu's captured request replayed with a freshly minted `IMAGE_GENERATION` token, 3/3 on each of two accounts, 0 credits ([spike script](../scripts/dev/spike_direct_image_upscale.py), #1592) |
 | The same request with no token (cookies and `at` only) | no | refused as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on both accounts |
-| `image upscale --scale 4k` | yes, by decision | not measured (Ultra only; may spend credits); resolution `2` is the value Flow's bundle maps to 4K. A request Flow refuses before upscaling anything falls back to the download menu |
+| `image upscale --scale 4k` / `--scale 8k` | yes | measured once on one Ultra account (2026-12-09, 0 credits; Ultra only; may spend credits); resolution `2` and `3` are the values Flow's bundle maps to 4K and 8K, and 8K is offered for Nano Banana 3 images. A request Flow refuses before upscaling anything falls back to the download menu |
 | `image layers` (`b7qELb`) on flow.google.com | yes | splits one image (local upload via `maseQ` or Flow media UUID) into full-canvas layers with a freshly minted `IMAGE_GENERATION` token, then fetches signed layer URLs via `as29s`; 0 Veo credits (paid Google AI plan required) |
 | `image svg` (`NY6MHc`) on flow.google.com | yes | generates a structured layered SVG (`SVG_EDITOR` applet context, `<g>` + `<text>` + aligned RGBA PNGs) from prompt + up to 14 combined images with a freshly minted `IMAGE_GENERATION` token; 0 Veo credits (paid Google AI plan required) |
 
@@ -91,8 +91,9 @@ HTTP 4xx) or a gRPC 3 refusal at either scale goes to the download menu, and gRP
 is a rate limit, not resent. Any other failure after the send (a lost reply, HTTP 5xx, a
 transient gRPC 13 or 14) is `charged: no`, `next_action: retry` at 2K and keeps `reconcile` at
 4K. The image's long edge is checked against the scale before it is saved: at least 2000 px for
-2K (the measured output of a 768x1376 image is 1536x2752) and more than 3000 px for the
-unmeasured 4K; a smaller image is a `WireFormatError`, not resent (#1894).
+2K (the measured output of a 768x1376 image is 1536x2752) and more than 3000 px for 4K
+and at least 6000 px for 8K (a 2048x2048 image measured 4096x4096 and 8192x8192; the 6000 px floor is
+extrapolated from that one run); a smaller image is a `WireFormatError`, not resent (#1894).
 
 ### Every request
 

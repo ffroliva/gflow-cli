@@ -97,6 +97,24 @@ async def read_composer_signals(page: Page) -> ComposerSignals:
     )
 
 
+async def composer_signals_note(page: Page) -> str:
+    """What the page showed, for a drift report that cannot say which layout it hit (#2124).
+
+    Reads only, and never raises: a note must not replace the error it annotates.
+    """
+    try:
+        s = await read_composer_signals(page)
+    except Exception as exc:  # noqa: BLE001 - an unreadable page is not an answer
+        return f"composer signals: unreadable ({type(exc).__name__})."
+    return (
+        f"composer signals: verdict={classify_composer(s)} "
+        f"trigger_attached={s.trigger_attached} trigger_visible={s.trigger_visible} "
+        f"toggle_present={s.toggle_present} toggle_pressed={s.toggle_pressed} "
+        f"panel_visible={s.panel_visible} agent_only_anchor={s.agent_only_anchor}; "
+        "run `gflow doctor --composer PROJECT_ID` and attach its output to the report."
+    )
+
+
 async def probe_composer(
     page: Page, project_id: str, *, timeout_s: float = COMPOSER_PROBE_TIMEOUT_S
 ) -> ComposerVerdict:

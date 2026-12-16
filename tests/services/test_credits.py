@@ -6,7 +6,12 @@ from typing import Any
 import pytest
 
 from gflow_cli.api.dto import CreditsInfo
-from gflow_cli.errors import AisandboxAuthError, AuthExpiredError, SecurityError
+from gflow_cli.errors import (
+    AisandboxAuthError,
+    AuthExpiredError,
+    BrowserSandboxUnavailableError,
+    SecurityError,
+)
 from gflow_cli.profile_store import ProfileMeta
 
 
@@ -203,6 +208,20 @@ async def test_refresh_renews_an_expired_session_and_retries_the_fast_path(
     assert renewals == ["one"]
     assert result["authenticated"] is True
     assert result["credits"] == 7
+
+
+async def test_refresh_surfaces_sandbox_error_from_renewal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.services import credits
+
+    _install_expiring_fast_path(monkeypatch, [_meta("one")])
+
+    async def fail_renewal(*_args: object, **_kwargs: object) -> object:
+        raise BrowserSandboxUnavailableError()
+
+    monkeypatch.setattr(credits, "renew_profile", fail_renewal)
+
+    with pytest.raises(BrowserSandboxUnavailableError):
+        await credits.inspect_profile(None, refresh=True)
 
 
 async def test_without_refresh_an_expired_session_is_never_renewed(

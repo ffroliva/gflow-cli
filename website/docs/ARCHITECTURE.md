@@ -572,7 +572,7 @@ used only where it is strictly necessary.
   otherwise go direct); several files keep the headed composer: `image_visibility` in
   `_cli_helpers.py`.
 - **Image upscale goes direct** (`choose_image_upscale_route`, `direct_http/_image_upscale.py`,
-  #1592): `SPrCad` with a token minted headless; 2K measured, 4K by decision. The account that
+  #1592): `SPrCad` with a token minted headless; 2K measured; 4K and 8K measured once on one Ultra account. The account that
   refused a headless 2K in the page refuses the headless token over direct HTTP too and accepts
   a headed one, so `_flow_media_edit` runs the refusal retry and the menu fallback headed under
   `auto`. The download menu stays headed (no image upscale scale is in `HEADLESS_UI_SURFACES`);

@@ -376,7 +376,7 @@ class MediaEditSurface(GenerationSurface):
         out_path: Path,
         recaptcha_action: str = "IMAGE_GENERATION",
     ) -> AnyPath:
-        """Upscale a platform-generated image to 2K/4K via Flow's ``upsampleImage``.
+        """Upscale a platform-generated image to 2K/4K/8K via Flow's ``upsampleImage``.
 
         reCAPTCHA-gated (a Bearer-only call is 403-walled — REST is not viable),
         so this mints a fresh single-use token, POSTs, and decodes the synchronous
@@ -445,9 +445,12 @@ class MediaEditSurface(GenerationSurface):
             # WAF/fingerprint block. Surface the distinct error (exit 22) so callers
             # can branch on "upgrade your plan" — and crucially, NEVER auto-retry it
             # (a retry only inflates per-profile WAF heat and never succeeds).
-            if target_resolution is TargetResolution.RES_4K:
+            if target_resolution is not TargetResolution.RES_2K:
                 raise UpscaleUnavailableError(
-                    detail=("4K upscale rejected (HTTP 403) — requires a Flow Ultra subscription"),
+                    detail=(
+                        f"{target_resolution.label} upscale rejected (HTTP 403) — "
+                        "requires a Flow Ultra subscription"
+                    ),
                     status=403,
                     instance=_make_instance(),
                     route="upsampleImage",
@@ -504,7 +507,7 @@ class MediaEditSurface(GenerationSurface):
             return False
         from gflow_cli.api.transports.direct_http._route import image_upscale_route
 
-        scale = "4k" if target_resolution is TargetResolution.RES_4K else "2k"
+        scale = target_resolution.label.lower()
         return image_upscale_route(scale) is Route.DIRECT
 
     async def _image_upscale_via_menu(
@@ -528,9 +531,10 @@ class MediaEditSurface(GenerationSurface):
     ) -> bytes:
         """``SPrCad`` through the refusal retry loop; its UI step is the download menu.
 
-        A request Flow refuses before upscaling anything (any 4K refusal, or gRPC 3) goes to
-        the menu, which reads what the account offers (4K direct is unmeasured); a 2K refused
-        with a named reason is final. An error from the retry loop's own menu step propagates.
+        A request Flow refuses before upscaling anything (any 4K or 8K refusal, or gRPC 3) goes
+        to the menu, which reads what the account offers (4K and 8K direct were measured once);
+        a 2K refused with a named reason is final. An error from the retry loop's own menu step
+        propagates.
         """
         from gflow_cli.api.transports.direct_http._image_upscale import (
             IMAGE_REFUSED_BEFORE_UPSCALE,

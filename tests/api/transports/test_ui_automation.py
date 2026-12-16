@@ -21,6 +21,8 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 import structlog
+from playwright.async_api import Error as PlaywrightError
+from structlog.testing import capture_logs
 
 from gflow_cli.api.image import AgentInstruction, Aspect, GenerateImageRequest, Model
 from gflow_cli.api.transports.ui_automation import (
@@ -486,6 +488,100 @@ class TestEnterEditor:
             f"Expected icon-class selector probed; saw {all_selectors}"
         )
         assert "/project/" in page.url
+
+    @pytest.mark.asyncio
+    async def test_gallery_clears_consent_once_before_the_new_project_sweep(self) -> None:
+        t = UiAutomationTransport()
+        page = _make_editor_page()
+        events: list[str] = []
+        original_locator = page.locator
+
+        def _locator(selector: str) -> MagicMock:
+            if selector in NEW_PROJECT_SELECTORS:
+                events.append("sweep")
+            return original_locator(selector)
+
+        page.locator = MagicMock(side_effect=_locator)
+        page.wait_for_timeout = AsyncMock()
+        t._dismiss_blocking_overlays = AsyncMock()  # type: ignore[attr-defined]
+        t._bypass_onboarding = AsyncMock()  # type: ignore[attr-defined]
+        t._require_unblocked = AsyncMock()  # type: ignore[attr-defined]
+
+        async def _dismiss(_page: object) -> None:
+            events.append("consent")
+
+        with patch(
+            "gflow_cli.api.transports._ui_navigation._dismiss_consent_dialog",
+            new=AsyncMock(side_effect=_dismiss),
+        ) as dismiss:
+            await t._enter_editor(page)  # type: ignore[attr-defined]
+
+        dismiss.assert_awaited_once_with(page)
+        assert events.index("consent") < events.index("sweep")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failure", [TimeoutError("secret details"), PlaywrightError("secret")])
+    async def test_gallery_consent_failure_falls_through_to_new_project_sweep(
+        self, failure: Exception
+    ) -> None:
+        t = UiAutomationTransport()
+        page = _make_editor_page(locator_visible=False)
+        selectors: list[str] = []
+        original_locator = page.locator
+
+        def _locator(selector: str) -> MagicMock:
+            selectors.append(selector)
+            return original_locator(selector)
+
+        page.locator = MagicMock(side_effect=_locator)
+        page.wait_for_timeout = AsyncMock()
+        t._dismiss_blocking_overlays = AsyncMock()  # type: ignore[attr-defined]
+        t._bypass_onboarding = AsyncMock()  # type: ignore[attr-defined]
+        t._require_unblocked = AsyncMock()  # type: ignore[attr-defined]
+        with (
+            capture_logs() as logs,
+            patch(
+                "gflow_cli.api.transports._ui_navigation._dismiss_consent_dialog",
+                new=AsyncMock(side_effect=failure),
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="Could not find 'New project' CTA"):
+                await t._enter_editor(page)  # type: ignore[attr-defined]
+        assert any(selector in NEW_PROJECT_SELECTORS for selector in selectors)
+        warning = next(
+            log for log in logs if log["event"] == "ui_automation.consent_dismiss_failed"
+        )
+        assert warning["error_type"] == type(failure).__name__
+        assert "secret" not in str(warning)
+
+    @pytest.mark.asyncio
+    async def test_gallery_consent_dismissal_does_not_swallow_cancellation(self) -> None:
+        t = UiAutomationTransport()
+        page = _make_editor_page()
+        page.wait_for_timeout = AsyncMock()
+        t._dismiss_blocking_overlays = AsyncMock()  # type: ignore[attr-defined]
+        t._bypass_onboarding = AsyncMock()  # type: ignore[attr-defined]
+        t._require_unblocked = AsyncMock()  # type: ignore[attr-defined]
+        with patch(
+            "gflow_cli.api.transports._ui_navigation._dismiss_consent_dialog",
+            new=AsyncMock(side_effect=asyncio.CancelledError),
+        ):
+            with pytest.raises(asyncio.CancelledError):
+                await t._enter_editor(page)  # type: ignore[attr-defined]
+
+    @pytest.mark.asyncio
+    async def test_existing_project_path_does_not_probe_new_project_consent(self) -> None:
+        t = UiAutomationTransport()
+        t._dismiss_blocking_overlays = AsyncMock()  # type: ignore[attr-defined]
+        t._require_unblocked = AsyncMock()  # type: ignore[attr-defined]
+        page = _make_editor_page()
+        page.goto = AsyncMock()
+        with patch(
+            "gflow_cli.api.transports._ui_navigation._dismiss_consent_dialog",
+            new=AsyncMock(),
+        ) as dismiss:
+            await t._enter_editor(page, project_id="existing")  # type: ignore[attr-defined]
+        dismiss.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_falls_back_through_selectors_on_visibility_miss(self) -> None:

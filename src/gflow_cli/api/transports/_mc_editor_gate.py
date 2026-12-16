@@ -18,7 +18,7 @@ from gflow_cli.api.transports._common import (
     raise_if_known_landing,
     safe_page_url,
 )
-from gflow_cli.api.transports._mc_agent_mode import AgentModeMixin
+from gflow_cli.api.transports._mc_agent_mode import AgentModeMixin, composer_signals_note
 from gflow_cli.api.transports._mc_common import (
     _CLICK_POSTMORTEM_JS,
     AGENT_MODE_REMEDIATION,
@@ -244,11 +244,12 @@ class EditorGateMixin(AgentModeMixin):
             # Neither composer yet — a slow mount. Spend the rest of the gate on a
             # full re-entry, so the chip and the discriminator get asked again.
             return await self.ensure_editor(page, project_id, timeout_s=timeout_s - early_s)
+        signals = await composer_signals_note(page)
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the settings trigger ({READY_ANCHOR}) did not "
                 f"become visible within {timeout_s:.0f}s on {safe_page_url(page.url)} "
-                f"(host=migrated): {error}"
+                f"(host=migrated): {signals} {error}"
             ),
         ) from error
 

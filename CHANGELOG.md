@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The settings-trigger timeout on flow.google.com names the composer it found** ([#2124](https://github.com/ffroliva/gflow-cli/issues/2124)). Flow serves more than one agent-centric composer layout, and the exit 23 "settings trigger did not become visible" error could not say which one a report came from. The error now carries, ahead of Playwright's own message, the signals the page showed (trigger attached and visible, Agent switch present and pressed, agent panel visible) and the verdict `gflow doctor --composer` would give, and points to that command. No selector, route or exit code changes; the underlying layout support is tracked in #2109.
+- **Creating a project no longer fails on flow.google.com's home walkthrough.** Since 2026-12-16 Flow's home opens a three-step tour a few seconds after load until the tour is ended. Opening it switches the home to the quick-flows tab, even from the projects tab, and its full-viewport click shield takes the Projects tab click. Every command that creates a project (`project create`, and `image`/`video` runs without `--project`) could end in exit 23 (`UiSelectorDriftError`) without sending a create. gflow now records the tour as ended, the value Flow's own Skip button stores (`flow-home-walkthrough-seen` in the page's local storage), before it opens the home to create a project, so the tour does not open. If it opens anyway, the overlay guard that closes the bonus-credit promo and the changelog presses the tour's Skip button, matched by its button style and never by its label; Next is never clicked.
+- **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
+
 ### Added
+- **`gflow image upscale --scale 8k` / `gflow_upscale_image` scale `8k`: 8K image upscale.**
+  Flow's download menu offers 8K for Nano Banana 3 images; its bundle maps the upscale
+  resolution enum 3 (`UPSAMPLE_IMAGE_RESOLUTION_E`) to 8K. The direct `SPrCad` request sends that
+  enum, the direct route requires an 8K result to have a long edge of at least 6000 px, and 8K is treated like 4K for
+  refusals and billing (`charged: maybe`, never re-run automatically). Measured 2026-12-09 on an
+  Ultra account: a 2048x2048 Nano Banana 3 image gave 4096x4096 at 4K and 8192x8192 at 8K, both at
+  0 credits. That is one account and one image: the 6000 px floor is extrapolated from it, and 8K
+  was not measured on images from other models.
 - **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
   locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
   into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface
@@ -24,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Needs
   the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
   `charged: no`).
+
+### Fixed
+- **Sign-in reports an actionable error when Chromium cannot start its sandbox** ([#2114](https://github.com/ffroliva/gflow-cli/issues/2114)). The exit-11 error identifies the AppArmor restriction and lists browser, profile, or administrator remediation.
 
 ## [0.119.0] — 2026-12-15
 
@@ -73,6 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chooser from `flow-add-menu-popover-content`'s upload control without clicking the nav rail.
   Direct-command submissions are observed across the streaming WebChannel endpoint, `bOKtO`
   record fetch, and `iFxMud` status polls for both image and video runs.
+- **The browser transport clears Flow's first-run notice before its New project sweep
+  ([#2110](https://github.com/ffroliva/gflow-cli/issues/2110)).** The browser transport's
+  gallery path now uses the same structural, bounded dismissal as migrated project creation
+  before clicking New project. The absent-dialog path keeps its single-count probe, and the
+  Sign out control and optional opt-ins remain untouched.
 - **New projects on flow.google.com are no longer stopped by Flow's first-run notice
   ([#2030](https://github.com/ffroliva/gflow-cli/issues/2030)).** The notice's backdrop
   intercepted both the redesigned home's projects tab and the New project click, so

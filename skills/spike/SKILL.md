@@ -58,31 +58,45 @@ collected deletes the evidence that would correct it. If you must fail fast, fai
    transport, so you see exactly what gflow sees. Use when you can already reach the
    surface, or want to observe the production path's own traffic. `$0` unless you
    submit.
-3. **HAR + DOM harness** — [`scripts/dev/har-spike/`](../../scripts/dev/har-spike/README.md).
+3. **ego lite, when `ego-browser` is installed** —
+   [DOM and network capture in the user's own signed-in browser](#reading-the-dom-and-the-wire-with-ego-lite).
+   It is the default whenever the question is "what does this surface render" or "which
+   call does this action make" and the account is signed in there. It reaches accounts and
+   layouts that no gflow profile is served (a new UI cohort), and one run reads the DOM and
+   the requests together.
+4. **HAR + DOM harness** — [`scripts/dev/har-spike/`](../../scripts/dev/har-spike/README.md).
    CDP-attached **real Chrome**; a **human** drives the failing action by hand and you
-   get the complete HAR. Use when the driver cannot get far enough to observe anything,
-   or when an in-process capture is ambiguous. This is the tiebreaker.
-4. **Only then** form a conclusion.
-
-To learn which call a UI action makes, so that gflow can send it directly,
-[ego lite](#mapping-the-web-ui-to-its-api-with-ego-lite-optional) is an optional tool for
-rung 2's question on a machine that has it installed.
+   get the complete HAR. Use when ego lite is not installed or cannot reach the account,
+   when the driver cannot get far enough to observe anything, or when a capture is
+   ambiguous. This is the tiebreaker.
+5. **Only then** form a conclusion.
 
 Start at 1. Escalate only when the rung below cannot answer it.
 
-## Mapping the web UI to its API with ego lite (optional)
+## Reading the DOM and the wire with ego lite
 
-gflow drives Flow by sending its RPC and REST calls directly, headless. Finding those calls
-means performing an operation in the web UI and reading what it sends. `ego-browser` (ego
-lite), a separately installed Chromium that agents drive beside its user's signed-in
-sessions, does that loop without writing a driver first. Run `ego-browser skill` and follow
-the guide for the installed version.
+gflow drives Flow by sending its RPC and REST calls directly, headless, and by selectors in
+a browser where a request shape is not measured. Both start from observation: the structure
+the page renders, and the calls an operation sends. `ego-browser` (ego lite), a separately
+installed Chromium that agents drive beside its user's signed-in sessions, does that loop
+without writing a driver first. When it is installed, use it here before asking a person to
+drive a HAR capture. Run `ego-browser skill` and follow the guide for the installed version.
 
+0. **Sign-in.** A signed-out session, or Google's identity re-verification page, is a step
+   only the account's owner can do: call `task.handOff()`, say what is needed and stop.
+   Never enter credentials. Measured 2026-12-16 (guide v2.2.1): the Flow landing page of a
+   session with no live Flow login led to that re-verification. Resuming after the person
+   has acted (`takeOverTaskSpace`) is untried here.
 1. **Start capture** over CDP before the operation, or its requests are never recorded.
 2. **Act.** Perform one UI operation from the script. For a step a person must do, call
    `task.handOff()` and then `task.waitForControl()` in the same script: captured events are
    lost when the script ends. That manual path is untried here.
-3. **Read** the request, and its reply once loading has finished:
+3. **Read the DOM** before and after the operation: `page.snapshot()` for the accessibility
+   tree, and `page.evaluate()` for the structural facts a selector would anchor on (tag and
+   class names, icon ligatures, ARIA roles, whether an element is visible). Record
+   locale-invariant anchors only (AGENTS.md, Locale-Invariance Discipline), and note which
+   elements are absent or hidden, not only which are present.
+4. **Read the wire:** the request, and its reply once loading has finished:
 
    ```js
    const fs = await import("node:fs/promises");
@@ -116,9 +130,9 @@ the guide for the installed version.
    from the repository root, in PowerShell:
    `icacls scripts\dev\_spike_out /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F"`
 
-4. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
+5. **Correlate.** Record the DOM anchor acted on, the RPC id or REST route, the payload and
    the reply. Vary one input at a time to learn which field carries it.
-5. **Confirm.** Send the same call from gflow on a gflow profile (rung 2). That is the step
+6. **Confirm.** Send the same call from gflow on a gflow profile (rung 2). That is the step
    that shows it works headless, on the account and in the driver gflow uses.
 
 Measured on flow.google.com (2026-12-12, guide v2.2.1): opening the home page sent 12
@@ -136,6 +150,18 @@ Limits:
 - `page.fetch()` runs `window.fetch()` in the page; replaying a Flow call with it is untried.
 - ego lite's sessions are not a gflow profile, and capabilities differ between accounts, so
   name the account observed.
+- **Keys act on the page, not on the field you meant.** `keyboard.press` goes to whatever has
+  focus. Before any chord (`ControlOrMeta+a`, `Backspace`, `Delete`), read
+  `document.activeElement` and continue only when it is inside the editor; a select-all and Backspace on the
+  project grid moves its images to Flow's bin. A `click` that fails must stop the script, not fall through to the keys.
+- **Leave the account as found.** A flag or setting changed to read a state (the Agent switch, a
+  localStorage key) is restored before the script ends, and the restore is read back. Flow
+  stores some of them server-side (the Agent switch sends `DA4VGb` and `Kcr7Ub`).
+- A toast (`flow-snackbar`) can sit over a control and make `click` fail with "intercepts
+  pointer events"; read its text, wait for it to close, then retry. Do not click through it.
+- Record which **layout** the account was served (`flow-agent-panel`, `flow-prompt-box` classes,
+  the controls' ligatures), not only the account: Flow serves more than one agent-centric layout
+  and a conclusion measured on one does not carry to the other.
 - Events carry the signed-in person's cookies and tokens. Work in one task space, save only
   to the gitignored output folder, and submit nothing billed without being asked to.
 

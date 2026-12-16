@@ -459,6 +459,8 @@ not Google Chrome. Read from the process environment only (not `.env`); a value 
 executable file exits 11. See [BROWSER_MODES](BROWSER_MODES.md#chrome_binary) for the details, and
 `gflow doctor`'s `env.browser_binary` for the value in effect.
 
+A launch that fails with `BrowserSandboxUnavailableError` (exit 11) needs a browser with an AppArmor profile; see [BROWSER_MODES](BROWSER_MODES.md#chrome_binary).
+
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
 **What:** Whether the browser gflow launches for a Flow command is headless or headed (visible).

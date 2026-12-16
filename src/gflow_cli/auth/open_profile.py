@@ -26,6 +26,7 @@ from gflow_cli.browser_manager import (
     is_playwright_chrome_channel_available,
     launch_browser_identity,
     profile_in_use_error,
+    raise_if_sandbox_unavailable,
 )
 from gflow_cli.config import BrowserEngine, Settings, get_settings
 from gflow_cli.data.redaction import scrub_secrets
@@ -131,6 +132,12 @@ def _attach_close_listener(ctx: Any) -> asyncio.Event:
     return closed
 
 
+def _prepare_open_url(url: str | None) -> tuple[str, str]:
+    """Validate the target once and return its safe console representation."""
+    target = _validate_open_url(DEFAULT_OPEN_URL if url is None else url)
+    return target, _sanitize_url_for_display(target)
+
+
 async def _wait_until_context_closed(ctx: Any, closed: asyncio.Event) -> None:
     """Suspend until the user closes the browser window or all pages close."""
     while not closed.is_set():
@@ -226,8 +233,7 @@ async def open_profile_browser(
             ),
         )
 
-    target_url = _validate_open_url(DEFAULT_OPEN_URL if url is None else url)
-    display_url = _sanitize_url_for_display(target_url)
+    target_url, display_url = _prepare_open_url(url)
 
     async with ProfileLease(profile_dir):
         channel = _resolve_open_channel(profile_dir, browser)
@@ -276,6 +282,7 @@ async def open_profile_browser(
                     ),
                 )
             except Exception as exc:
+                raise_if_sandbox_unavailable(exc)
                 if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
                     raise in_use from exc
                 raise

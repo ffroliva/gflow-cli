@@ -219,7 +219,7 @@ place today:
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,
   720p and the 270p GIF for video, 2K for image;
   [spike](superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
-  4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  4K (a 4K video bills on click; 4K and 8K image billing was measured once at 0 credits and is still treated
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
@@ -382,6 +382,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/character-not-found` | `CharacterNotFoundError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/configuration` | `ConfigurationError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-access` | `ProfileAccessError` | 11 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/browser-sandbox-unavailable` | `BrowserSandboxUnavailableError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-engine-downgrade` | `ProfileEngineDowngradeError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-locked` | `ProfileLockedError` | 11 | `no` | `wait` |
 | `https://gflow-cli.dev/errors/auth-login-timeout` | `AuthLoginTimeoutError`, `IdentityRecheckPendingError` | 12 | `no` | `reauth` |

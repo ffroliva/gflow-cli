@@ -18,6 +18,33 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ## Open
 
+### Flow's agent-centric composer hides the settings trigger, and it comes in two layouts (#2109, #2124)
+
+- **Status:** Open · **Severity:** High (browser-driven image and video runs end in exit 23 before anything is sent; nothing is charged) · **Affected:** accounts that Flow serves the agent-centric composer, first seen 2026-12-15.
+- **Tracked:** [#2109](https://github.com/ffroliva/gflow-cli/issues/2109), [#2124](https://github.com/ffroliva/gflow-cli/issues/2124)
+- **Cause:** On these accounts `.settings-trigger-button` stays in the DOM but hidden, so the readiness gate times out. Two layouts have been observed; they differ in how the trigger comes back.
+  - **Layout A** (reported on contributor accounts, #2109): the prompt box carries `is-agent-centric`, there is no Agent switch, `/` opens `flow-direct-command-menu`, and choosing a command mounts a chip that reveals the trigger. The agent's own settings button uses the `settings_2` ligature where earlier builds used `tune`.
+  - **Layout B** (measured 2026-12-16 on one account, in a signed-in browser outside gflow): the project page opens a docked `flow-agent-panel` (header buttons `forum`, `settings_2`, `right_panel_close`; a chat with suggestion cards; a prompt box with `add`, the hidden trigger and `arrow_forward`). With the panel closed the prompt box is a compact floating bar holding `right_panel_open`, `add`, `settings_2`, a `flow-agent-mode-switch` button (`aria-label` "Flow agent" in English, not an anchor; `aria-pressed="true"`) and `arrow_forward`. `/` opens no menu and mounts no chip. Switching the Flow agent off makes `.settings-trigger-button` visible and shows the classic controls; the choice is stored by Flow (two `DA4VGb` and two `Kcr7Ub` calls, no localStorage change). gflow's agent-mode recovery (`_exit_agent_mode`) matches this DOM.
+- **Workaround:** Close the agent panel and switch Agent off in a browser on the affected profile (`gflow auth open`), then re-run. Layout A has no switch to turn off; a fix is in review under #2109.
+- **Limits:** Which layout the #2124 reporter has is unmeasured. The request the agent chat sends on submit (`streamCreationAgentChat`) has not been captured, so no pre-submit guard exists for it. The same account was read as the classic composer by `gflow doctor --composer` in gflow's own Chromium on the same day; whether the layout depends on the browser or the session is unmeasured.
+
+### Flow's home walkthrough covers the Projects tab on a fresh browser (#2124)
+
+- **Status:** Open · **Severity:** Medium (a command that creates a project can end in exit 23 without sending a create) · **Affected:** a profile or browser whose Flow home has not yet recorded the tour as seen, first seen 2026-12-16.
+- **Tracked:** [#2124](https://github.com/ffroliva/gflow-cli/issues/2124)
+- **Cause:** About two seconds after the home loads, Flow opens a three-step tour (`flow-home-walkthrough-card`, `1 / 3`) in the CDK overlay and selects the first home tab. Its full-viewport `.walkthrough-click-shield` takes the click on the Projects tab, so the New project button never renders. The tour's two buttons carry no label attribute: Next is `flow-button-secondary`, Skip is `flow-button-transparent`.
+- **State:** Skip writes `localStorage["flow-home-walkthrough-seen"] = "true"` and removes the shield; no request is tied to it, and the tour does not return on reload. A new browser profile, or one with its site data cleared, has no such key and sees the tour again. Setting the key to `"false"` reproduces it.
+- **Workaround:** Open the profile with `gflow auth open` and press Skip once.
+- **Limits:** Measured in one locale on one account; the Skip anchor is a button style, not a label, so it should not depend on the locale (not measured in a second locale).
+
+### Chromium launches can fail when AppArmor blocks its sandbox (#2114)
+
+- **Status:** Open · **Severity:** Medium (Chromium does not start) · **Affected:** sign-in, `gflow auth renew`, the session check, and Flow commands on Linux with unprivileged user namespace restrictions enabled, when the selected Chromium binary has no AppArmor profile.
+- **Tracked:** [#2114](https://github.com/ffroliva/gflow-cli/issues/2114)
+- **Cause:** Chromium cannot start its sandbox when AppArmor restricts unprivileged user namespaces and the binary has no usable AppArmor profile. Playwright reports the exited browser as `TargetClosedError`.
+- **Workaround:** Use a browser that ships an AppArmor profile (Google Chrome, or the distribution's Chromium); add an AppArmor profile for the binary; or, as an administrator, set `kernel.apparmor_restrict_unprivileged_userns=0`.
+- **Limits:** The failure was measured on the Ubuntu 26.04 CI runner with Playwright's bundled Chromium. Desktop Ubuntu systems using third-party Chromium builds are unmeasured.
+
 ### Flow retires Nano Banana Pro on 2026-12-22
 
 - **Status:** Open until Flow removes the model · **Severity:** Medium · **Affected:** `--model nano-pro` on `image` commands, `gflow run` and `image batch`; `model` `nano-pro` over MCP; `character create --model nanopro` with `GFLOW_CLI_FLOW_HOST=labs.google`, and a movie character on `nanopro`.
@@ -744,14 +771,16 @@ library (plus your locale) on that issue.
 ### 4K image upscale requires a Flow Ultra subscription
 
 - **Status:** **Open** (by design — a Flow platform limit, not a gflow bug)
-- **Severity:** Low · **Affects:** `gflow image upscale --scale 4k` on non-Ultra accounts
+- **Severity:** Low · **Affects:** `gflow image upscale --scale 4k` and `--scale 8k` on non-Ultra accounts
 
-`gflow image upscale <mediaId> --scale 4k` returns **exit code 22**
+`gflow image upscale <mediaId> --scale 4k` (or `8k`) returns **exit code 22**
 (`UpscaleUnavailableError`) on accounts below the Ultra tier — Flow gates 4K
 upscaling behind Ultra (the web UI shows an "Upgrade" button instead of an active 4K
-option). On `flow.google.com`, gflow inspects the menu item's disabled state directly
-in the UI and fails fast before submitting; on the legacy labs REST endpoint, the
-account tier is enforced server-side. gflow cannot grant 4K locally.
+option). On `flow.google.com`, the default direct route sends the request to Flow, which
+refuses it below Ultra, and gflow then reads the download menu (which it also uses as
+its route when asked to or when the request cannot be sent): a disabled item or a scale
+not listed is exit 22. On the legacy labs REST
+endpoint, the account tier is enforced server-side. gflow cannot grant 4K locally.
 
 **Workaround:** use `--scale 2k` (available on all tiers), or upgrade the Flow
 account to Ultra. If you just upgraded, re-run `gflow auth login --profile <name>`
