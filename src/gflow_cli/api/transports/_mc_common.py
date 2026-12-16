@@ -1734,7 +1734,13 @@ class SubmitWatch:
     A pre-submit region types into the composer; a stray Enter there can submit. The
     region's ``charged: no`` claim is withheld once this has seen a submit."""
 
-    _RPCS = frozenset((*SUBMIT_RPCS, IMAGE_SUBMIT_RPC, IMAGE_STATUS_SUBMIT_RPC))
+    _RPCS = frozenset(
+        (
+            *(r for r in SUBMIT_RPCS if r != DIRECT_COMMAND_SUBMIT_RPC),
+            IMAGE_SUBMIT_RPC,
+            IMAGE_STATUS_SUBMIT_RPC,
+        )
+    )
 
     def __init__(self, page: Any, rpcs: frozenset[str] = _RPCS) -> None:
         self._page = page
@@ -1748,9 +1754,7 @@ class SubmitWatch:
         if carries_rpc(request, self._rpcs):
             self._seen = True
             return
-        if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in str(
-            getattr(request, "url", "")
-        ):
+        if DIRECT_COMMAND_CHANNEL_FRAGMENT in str(getattr(request, "url", "")):
             self._seen = True
 
     def seen(self) -> bool:

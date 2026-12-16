@@ -34,6 +34,7 @@ from gflow_cli.api.transports._mc_common import (
     ASPECT_LIGATURE,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
+    DIRECT_COMMAND_SUBMIT_RPC,
     IMAGE_STATUS_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     INGREDIENTS_LIGATURE,
@@ -115,7 +116,9 @@ log = structlog.get_logger(__name__)
 
 EDIT_SUBMIT_RPC = "jIps6"
 #: A billed submit that is not the edit: the source was not bound, or the wrong surface.
-_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {
+#: ``DIRECT_COMMAND_SUBMIT_RPC`` (``bOKtO``) is excluded because it is a read-only record
+#: fetch that Flow's clip editor also fires on page load (#2109).
+_WRONG_SUBMIT_RPCS = (frozenset(SUBMIT_RPCS) - {DIRECT_COMMAND_SUBMIT_RPC}) | {
     EXTEND_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     IMAGE_STATUS_SUBMIT_RPC,

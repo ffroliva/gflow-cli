@@ -450,6 +450,17 @@ def test_direct_command_video_wire_rpcs_and_record_decode() -> None:
 
 
 def test_submit_watch_detects_direct_command_webchannel_request() -> None:
+    from gflow_cli.api.transports.migrated_video_edit import (
+        _EDIT_HELD_RPCS,  # pyright: ignore[reportPrivateUsage]
+        edit_request_problem,
+    )
+
+    assert DIRECT_COMMAND_SUBMIT_RPC not in SubmitWatch._RPCS  # noqa: SLF001
+    assert DIRECT_COMMAND_SUBMIT_RPC not in _EDIT_HELD_RPCS
+    assert (
+        edit_request_problem(DIRECT_COMMAND_SUBMIT_RPC, "f.req=%5B%5D", workflow_id="wf-1") is None
+    )
+
     listeners: list[Any] = []
     fake_page = SimpleNamespace(
         on=lambda event, fn: listeners.append(fn) if event == "request" else None,
@@ -457,6 +468,13 @@ def test_submit_watch_detects_direct_command_webchannel_request() -> None:
     )
     watch = SubmitWatch(fake_page)
     with watch:
+        assert not watch.seen()
+        listeners[0](
+            SimpleNamespace(
+                url=f"https://flow.google.com/_/FlowUi/data/batchexecute?rpcids={DIRECT_COMMAND_SUBMIT_RPC}",
+                post_data="f.req=%5B%5D",
+            )
+        )
         assert not watch.seen()
         listeners[0](
             SimpleNamespace(
