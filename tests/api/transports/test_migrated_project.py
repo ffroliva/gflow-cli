@@ -18,7 +18,11 @@ import pytest
 
 from gflow_cli.api import _engine
 from gflow_cli.api.transports import migrated_composer as mc
-from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS, HOME_WALKTHROUGH_SKIP
+from gflow_cli.api.transports._mc_page_guards import (
+    _MARK_WALKTHROUGH_SEEN_JS,
+    CHANGELOG_DISMISS,
+    HOME_WALKTHROUGH_SKIP,
+)
 from gflow_cli.errors import (
     FlowAppError,
     RpcResponseUnavailableError,
@@ -207,6 +211,7 @@ class FakePage:
     def __init__(self, *, url: str = "about:blank") -> None:
         self.url = url
         self.gotos: list[str] = []
+        self.init_scripts: list[tuple[str, list[str]]] = []  # (script, gotos before it)
         self.clicks: list[str] = []
         self.filled: str | None = None
         self.current_title = ""
@@ -260,6 +265,9 @@ class FakePage:
         if sel in self.present or ", " not in sel:
             return self.present.get(sel, False)
         return any(on and key in sel for key, on in self.present.items())
+
+    async def add_init_script(self, script: str) -> None:
+        self.init_scripts.append((script, list(self.gotos)))
 
     async def add_locator_handler(self, locator: _Loc, handler: Any, **_: Any) -> None:
         if not self.locator_handlers_disabled:
@@ -637,6 +645,14 @@ async def test_create_reads_id_and_title_from_the_rpc_reply() -> None:
     assert page.gotos[0] == "https://flow.google.com/"
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]
     assert page.filled == "my film"  # the requested title was applied by rename
+
+
+async def test_create_marks_the_walkthrough_seen_before_the_home_loads() -> None:
+    page = _page_creating(title="my film")
+
+    await mc.create_project(page, "my film")  # type: ignore[arg-type]
+
+    assert page.init_scripts == [(_MARK_WALKTHROUGH_SEEN_JS, [])]
 
 
 async def test_create_skips_rename_when_the_reply_already_carries_the_title() -> None:

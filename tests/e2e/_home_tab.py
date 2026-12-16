@@ -13,14 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports._mc_page_guards import HOME_WALKTHROUGH_SEEN_KEY
 from gflow_cli.auth.strategies import async_playwright
 from gflow_cli.browser_manager import channel_for_profile, ensure_profile_engine_compatible
 from gflow_cli.config import BrowserEngine
 from gflow_cli.profile_lease import ProfileLease
 
 QUICK_FLOWS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('spark'))"
-#: Where Flow records that the home walkthrough was shown and ended (measured 2026-12-16).
-WALKTHROUGH_SEEN_KEY = "flow-home-walkthrough-seen"
 WALKTHROUGH_BUTTON = "flow-home-walkthrough-card .walkthrough-actions button"
 
 
@@ -50,7 +49,7 @@ async def _open_home(
             await tab.click(timeout=15_000)
         await page.wait_for_timeout(2_000)
         if forget_walkthrough:
-            await page.evaluate(f"() => localStorage.removeItem('{WALKTHROUGH_SEEN_KEY}')")
+            await page.evaluate(f"() => localStorage.removeItem('{HOME_WALKTHROUGH_SEEN_KEY}')")
             await page.reload(wait_until="domcontentloaded", timeout=60_000)
             await page.locator(WALKTHROUGH_BUTTON).first.wait_for(state="visible", timeout=45_000)
         assert await tab.get_attribute("aria-selected") == "true"
@@ -78,7 +77,7 @@ async def show_home_walkthrough(profile_dir: Path) -> None:
 
     Flow records the tour in localStorage once it ends and opens it only over the quick-flows
     tab, so a profile that has skipped it once never meets it again. The tour is left open when
-    this returns, and Flow shows it again to the command under test, since it was never ended.
+    this returns and was never ended, so the command under test starts where Flow would open it.
     Holds the profile lease while it works and releases it before returning."""
     async with ProfileLease(profile_dir), async_playwright() as pw:
         await _open_home(pw, profile_dir, select=True, forget_walkthrough=True)

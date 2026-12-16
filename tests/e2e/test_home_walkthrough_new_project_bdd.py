@@ -38,6 +38,9 @@ def _walkthrough_up(e2e_profile_dir: Path) -> None:
 
 @when('the user runs "gflow project create"', target_fixture="created")
 def _create(e2e_env: dict[str, str]) -> dict[str, Any]:
+    # A browserless create would pass without ever meeting the tour. Set in place: copying
+    # the mapping would drop its redaction.
+    e2e_env["GFLOW_CLI_WIRE_WRITES"] = "0"
     return _gflow(e2e_env, "project", "create", "--name", _title("walkthrough"))
 
 
