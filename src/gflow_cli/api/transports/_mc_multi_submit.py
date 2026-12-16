@@ -756,7 +756,7 @@ class VideoSubmitSession:
             log.warning("migrated.video_recovery_ambiguous", rpc=rid, media_ids=ids)
             self.submitted.set_exception(
                 _outcome_unknown(
-                    f"migrated host: the {self.lost['rpc']} submit reply body was lost and "
+                    "migrated host: no usable submit reply and "
                     f"{len(matches)} clips carry this run's upload ({ids})"
                 )
             )
@@ -1131,7 +1131,8 @@ class VideoSubmitSession:
             )
         raise _outcome_unknown(
             f"migrated host: no {'/'.join(self.cfg.submit_rpcs)} reply within "
-            f"{budget:.0f}s of clicking submit (rpcs seen: {self.rpc_log.describe()})"
+            f"{self.cfg.poll_timeout_s if self.agent_send_seen else budget:.0f}s of clicking "
+            f"submit (rpcs seen: {self.rpc_log.describe()})"
         )
 
     async def _finish_single(

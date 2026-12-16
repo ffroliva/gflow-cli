@@ -47,6 +47,7 @@ from gflow_cli.api.transports._mc_common import (
     VIDEO_MODEL_MENU_MATCHERS,
     SubmitWatch,
     _model_picker_absent,
+    _outcome_unknown,
     _select_resolution,
 )
 from gflow_cli.api.transports._mc_direct_command import (
@@ -1073,12 +1074,10 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
     stray_seen = watch.seen if watch is not None else (lambda: False)
     # A batchexecute submit is aborted while preparing; the agent channel send is not held, so
     # one that already left would be sent a second time by this click.
-    if direct_command and stray_seen():
-        error = UiSelectorDriftError(
-            detail=(
-                "migrated host: Flow sent a video edit before gflow clicked submit, so the "
-                "click was not made (host=migrated)"
-            ),
+    if direct_command and watch is not None and watch.agent_sent():
+        error = _outcome_unknown(
+            "migrated host: Flow sent a video edit before gflow clicked submit, so the click "
+            "was not made (host=migrated)"
         )
         mark_possibly_billed(error)
         raise error

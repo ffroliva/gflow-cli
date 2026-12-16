@@ -3629,3 +3629,53 @@ async def test_a_single_agent_send_with_no_submit_reply_is_recovered_from_status
         adopt_ids=(_WF,),
     )
     assert rec.video_url == "https://x/1.mp4"
+
+
+@pytest.mark.asyncio
+async def test_a_record_fetch_during_preparation_does_not_block_the_click(
+    files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``bOKtO`` also fetches records: only an agent channel send means the edit already left."""
+    page = _WatchPage()
+
+    async def fetching_settings(*_a: Any, **_kw: Any) -> int:
+        page.emit_request_event(_FakeReq("bOKtO", _freq("bOKtO", [])))
+        return 0
+
+    monkeypatch.setattr(edit_mod, "_apply_main_edit_settings", fetching_settings)
+    monkeypatch.setattr(edit_mod, "is_direct_command_surface", AsyncMock(return_value=True))
+    composer.submit_and_observe = AsyncMock(return_value=_done_record())
+    await _run(
+        EditVideoRequest(prompt="g", source_video=files["clip"], reference_images=(files["ref"],)),
+        page=page,
+    )
+    composer.submit_and_observe.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_two_clips_for_one_agent_send_are_reported_not_crashed() -> None:
+    page = _SubmitPage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+    comp._read_listing = AsyncMock(return_value=[])
+    twins = [_wire_record(i, status=STATUS_RUNNING, carry_ref=_WF) for i in (1, 2)]
+
+    async def click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            channel = f"https://x/v1{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel"
+            await page.emit_request(SimpleNamespace(url=channel, method="POST", post_data=""))  # type: ignore[arg-type]
+            await page.emit_response(_FakeResp("iFxMud", _reply("iFxMud", [twins])))
+
+        asyncio.create_task(drive())
+
+    comp._click = AsyncMock(side_effect=click)
+    with pytest.raises(TransportTimeoutError, match="2 clips carry"):
+        await _observe_one(
+            comp,
+            page,  # type: ignore[arg-type]
+            poll_timeout_s=2.0,
+            on_started=None,
+            project_id=_PID,
+            submit_rpcs=("jIps6", "bOKtO"),
+            adopt_ids=(_WF,),
+        )
