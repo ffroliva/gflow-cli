@@ -5,7 +5,7 @@
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
-  "icon": "🎬",
+  "icon": "\ud83c\udfac",
   "category": "media-generate",
   "description": "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana images from Claude Code, Claude Desktop, Cursor, Codex or the terminal, on your own Google account's Flow credits.",
   "tags": [
@@ -840,7 +840,7 @@
     },
     {
       "name": "gflow_character_voices",
-      "description": "List the preset voices available for a Flow Character's TTS. Static lookup — no network, no browser, no cost. Call it before creating a character to choose a valid voice name.",
+      "description": "List the preset voices available for a Flow Character's TTS. Static lookup \u2014 no network, no browser, no cost. Call it before creating a character to choose a valid voice name.",
       "inputSchema": {
         "properties": {},
         "title": "gflow_character_voicesArguments",
@@ -895,7 +895,7 @@
     },
     {
       "name": "gflow_download_media",
-      "description": "Fetch an already-generated VIDEO from Flow by its media ID and write it to disk. For a generation that finished and was billed but whose download failed — the clip is in the Flow project and the local catalog shows no file for it. Spends no credits: the generation was already paid for. The bytes are verified against the size Flow reports before the file is written. out_dir, if given, must resolve inside the configured output directory. Video only: an image media ID is refused immediately (exit 11) because the signed URL this needs comes from a record only a clip's route emits. See issue #877. The transfer already retries a dropped connection internally, so a failure marked retryable means wait a moment and call again — never immediately, and never in a tight loop: each call opens a browser under a per-profile lease, and a second concurrent call fails on that lease instead (exit 11).",
+      "description": "Fetch an already-generated VIDEO from Flow by its media ID and write it to disk. For a generation that finished and was billed but whose download failed \u2014 the clip is in the Flow project and the local catalog shows no file for it. Spends no credits: the generation was already paid for. The bytes are verified against the size Flow reports before the file is written. out_dir, if given, must resolve inside the configured output directory. Video only: an image media ID is refused immediately (exit 11) because the signed URL this needs comes from a record only a clip's route emits. See issue #877. The transfer already retries a dropped connection internally, so a failure marked retryable means wait a moment and call again \u2014 never immediately, and never in a tight loop: each call opens a browser under a per-profile lease, and a second concurrent call fails on that lease instead (exit 11).",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1208,7 +1208,7 @@
     },
     {
       "name": "gflow_instructions_add",
-      "description": "Add a persistent instruction card to a Flow project's Agent-Mode brief (credits-free). Each ref is classified automatically: local image path → uploaded as an image reference; asset UUID → image reference; anything else → character id/name.",
+      "description": "Add a persistent instruction card to a Flow project's Agent-Mode brief (credits-free). Each ref is classified automatically: local image path \u2192 uploaded as an image reference; asset UUID \u2192 image reference; anything else \u2192 character id/name.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -1384,7 +1384,7 @@
     },
     {
       "name": "gflow_instructions_apply",
-      "description": "Declaratively FULL-SYNC a Flow project's brief: REPLACES all existing instruction cards with the given set (destructive — cards not listed are removed). Each card is {'title', 'text', 'ref': [...], 'enabled'}. Credits-free.",
+      "description": "Declaratively FULL-SYNC a Flow project's brief: REPLACES all existing instruction cards with the given set (destructive \u2014 cards not listed are removed). Each card is {'title', 'text', 'ref': [...], 'enabled'}. Credits-free.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -1630,7 +1630,7 @@
     },
     {
       "name": "gflow_generate_audio",
-      "description": "Generate the sound effects listed in a TOML plan file (twin of `gflow audio generate`). The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs), optional `influence` (0 to 1) and optional `source` (`elevenlabs`). Each sound is sent to ElevenLabs (ELEVENLABS_API_KEY), which bills the provider account in its own credits (about 10 per second); no Flow credits are used. Existing files are kept unless force=true. dry_run=true needs no key, sends nothing and returns the seconds and expected cost. max_credits refuses a request whose estimated cost would bring the summed provider cost over the cap (a dry run applies it to the expected cost); a reply that charges more than its estimate can pass the cap by the difference, and the run then stops. A reply that states no charge leaves that sound's cost null (estimated_cost kept), makes spent a lower bound (spent_is_lower_bound); with max_credits, exit 45 occurs only if a later sound needs a request. If the last request has unknown cost, or all later sounds are kept, the run succeeds with the lower-bound flag. An authentication, quota or validation refusal, or the cap, halts the run: the result has status 'error' with the problem details, message, docs and exit_code under 'error', alongside the run report (sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run before its next request. One run per output folder at a time. manifest.json in the output folder records each sound's status and provenance (source, licence, cost, seconds), rewritten after every sound; a charged sound that could not be saved stays in its 'failed_attempts' (provenance, cost and the .part file holding it) until the sound is made. While the attempt is still listed there, renaming its .part file to the sound's file keeps its provenance on the next run only when exactly one matching attempt has a missing part file. A sound left 'pending' (stopped between payment and rename) resumes without a request and replaces the target even without force=true; copy any existing file to keep first. A dry run reports it as kept and moves nothing. If its digest mismatches and the target is absent, the next run may make another paid request. A failed pending-record write returns the typed error and leaves the paid .part in place; a later manifest write records its charge when possible. The plan path stays inside the configured output directory.",
+      "description": "Generate the sound effects and music cues listed in a TOML plan file (twin of `gflow audio generate`). The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs; 0.5 to 600 for Flow Music), optional `influence` (0 to 1, ElevenLabs only) and optional `source` (`elevenlabs` or `flow-music`). ElevenLabs uses ELEVENLABS_API_KEY and bills ElevenLabs credits (about 10 per second; no Flow credits are used). Flow Music (`source = \"flow-music\"`) uses the Flow Music session saved in `profile` via `gflow auth login --music`, bills Flow Music credits (5 per song, 60 tokens), trims or loops the clip to `seconds`, and requires `allow_public_clips=true` because Flow Music clips are reachable by public URL. Existing files are kept unless force=true. dry_run=true needs no key or session, sends nothing and returns the seconds and expected cost. max_credits refuses a request whose estimated cost would bring the summed provider cost over the cap (a dry run applies it to the expected cost, and a plan mixing multiple providers cannot use max_credits); a reply that charges more than its estimate can pass the cap by the difference, and the run then stops. A reply that states no charge leaves that sound's cost null (estimated_cost kept), makes spent a lower bound (spent_is_lower_bound); with max_credits, exit 45 occurs only if a later sound needs a request. If the last request has unknown cost, or all later sounds are kept, the run succeeds with the lower-bound flag. An authentication, quota or validation refusal, or the cap, halts the run: the result has status 'error' with the problem details, message, docs and exit_code under 'error', alongside the run report (sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run before its next request. One run per output folder at a time. manifest.json in the output folder records each sound's status and provenance (source, licence, cost, seconds, public_url), rewritten after every sound; a charged sound that could not be saved stays in its 'failed_attempts' (provenance, cost and the .part file holding it) until the sound is made. While the attempt is still listed there, renaming its .part file to the sound's file keeps its provenance on the next run only when exactly one matching attempt has a missing part file. A sound left 'pending' (stopped between payment and rename) resumes without a request and replaces the target even without force=true; copy any existing file to keep first. A dry run reports it as kept and moves nothing. If its digest mismatches and the target is absent, the next run may make another paid request. A failed pending-record write returns the typed error and leaves the paid .part in place; a later manifest write records its charge when possible. The plan path stays inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "plan": {
@@ -1658,6 +1658,23 @@
             ],
             "default": null,
             "title": "Max Credits"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "allow_public_clips": {
+            "default": false,
+            "title": "Allow Public Clips",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1775,7 +1792,7 @@
     },
     {
       "name": "gflow_video_transcribe",
-      "description": "Transcribe a local video or catalog video UUID to an .srt file using the configured OpenAI-compatible audio transcription endpoint. Credit-free; output stays inside the configured output directory. Google’s default endpoint is refused before audio is sent.",
+      "description": "Transcribe a local video or catalog video UUID to an .srt file using the configured OpenAI-compatible audio transcription endpoint. Credit-free; output stays inside the configured output directory. Google\u2019s default endpoint is refused before audio is sent.",
       "inputSchema": {
         "properties": {
           "file": {

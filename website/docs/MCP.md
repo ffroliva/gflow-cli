@@ -103,13 +103,17 @@ with the same input schema. Both stay registered under `--no-spend`. Narration t
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
-`gflow_generate_audio(plan, force, dry_run, max_credits)` is the twin of `gflow audio generate`
+`gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
 `GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
-ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
+ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) or Google Flow
+Music (`source = "flow-music"`, session saved in `profile` via `gflow auth login --music`, 5 Flow
+Music credits / 60 tokens per song, trimmed or looped to `seconds` as MP3, requiring
+`allow_public_clips: true` because clips are reachable by public URL). No Flow video/image
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
-needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is checked
-against each sound's estimated cost (10 credits per second): a request whose estimate would
+needs no key or session, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is checked
+against each sound's estimated cost (10 credits per second for ElevenLabs, 5 credits per song for
+Flow Music; mixed-provider plans cannot set `max_credits`): a request whose estimate would
 bring the run's spend over the cap is refused. The estimate does not bound the charge: a sound
 estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
 A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),

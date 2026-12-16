@@ -130,6 +130,25 @@ async def test_an_invalid_plan_is_a_configuration_error(output_dir: Path) -> Non
     assert response["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
 
 
+@pytest.mark.asyncio
+async def test_flow_music_plan_requires_allow_public_clips_and_supports_dry_run(
+    output_dir: Path,
+) -> None:
+    (output_dir / "music.toml").write_text(
+        'out = "sounds"\n[[sounds]]\nid = "cue"\nprompt = "calm piano"\n'
+        'seconds = 15\nsource = "flow-music"\n',
+        encoding="utf-8",
+    )
+    refused = await gflow_generate_audio("music.toml", dry_run=True)
+    assert refused["status"] == "error"
+    assert "allow-public-clips" in json.dumps(refused)
+
+    allowed = await gflow_generate_audio("music.toml", dry_run=True, allow_public_clips=True)
+    assert allowed["status"] == "ok"
+    assert allowed["expected_cost"] == 5
+    assert [s["status"] for s in allowed["sounds"]] == ["planned"]
+
+
 def test_the_tool_spends_and_is_hidden_by_no_spend(mcp_server: Any) -> None:
     assert "gflow_generate_audio" in mcp_server_module._SPEND_TOOLS
     tool = mcp_server._tool_manager._tools["gflow_generate_audio"]

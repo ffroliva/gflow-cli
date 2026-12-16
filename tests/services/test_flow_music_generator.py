@@ -1,0 +1,411 @@
+"""Google Flow Music sound-generation adapter and PyAV audio fitting tests (#1539)."""
+
+from __future__ import annotations
+
+import io
+import json
+import time
+import uuid
+import wave
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import av
+import httpx
+import pytest
+
+from gflow_cli import config
+from gflow_cli.auth.flow_music import FlowMusicSession, save_music_session
+from gflow_cli.errors import ConfigurationError, ProviderCreditsError, exit_code_for
+from gflow_cli.services.sound_generation import generate_sounds
+from gflow_cli.services.sound_generators import FlowMusicSoundGenerator
+from gflow_cli.services.sound_generators._audio_fit import fit_audio_to_mp3
+from gflow_cli.services.sound_plan import Cost, Sound
+
+_LYRICS_NS = uuid.UUID("b8f9e3a1-7c2d-4f5e-9a8b-1c3d5e7f9a2b")
+_PUBLIC_URL = "https://storage.googleapis.com/producer-app-public/clips/clip-1.m4a"
+_ACCESS = "eyJsecret-flow-music-access-token"
+_REFRESH = "secret-flow-music-refresh-token"
+
+
+def _wav_bytes(seconds: float, rate: int = 48_000) -> bytes:
+    buf = io.BytesIO()
+    n_frames = max(1, round(seconds * rate))
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(b"\x01\x00\xff\xff" * (n_frames * 2))
+    return buf.getvalue()
+
+
+def _mp3_duration(mp3_bytes: bytes) -> float:
+    with av.open(io.BytesIO(mp3_bytes), mode="r") as container:
+        stream = next(s for s in container.streams if s.type == "audio")
+        samples = sum(frame.samples for frame in container.decode(stream))
+        return samples / float(stream.rate)
+
+
+@pytest.fixture
+def profile_with_music(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    config.reset_settings()
+    pdir = home / "profile_demo"
+    save_music_session(
+        pdir,
+        FlowMusicSession(
+            access_token=_ACCESS,
+            refresh_token=_REFRESH,
+            apikey="public-anon",
+            expires_at=int(time.time()) + 3600,
+        ),
+    )
+    yield pdir
+    config.reset_settings()
+
+
+def _sse_body() -> str:
+    return (
+        'event: conversation_id\ndata: {"id":"conv-1"}\n\n'
+        'event: part\ndata: {"status":"final","part":{"part_kind":"tool-return",'
+        '"tool_name":"audio__create_song","content":{"operation_id":"op-1","clip_id":"clip-1"}}}\n\n'
+        "event: final\ndata: {}\n\n"
+    )
+
+
+def test_fit_audio_to_mp3_trims_longer_and_loops_shorter_audio() -> None:
+    trimmed_mp3, trimmed_s = fit_audio_to_mp3(_wav_bytes(4.0), 2.0)
+    assert trimmed_s == 2.0
+    assert abs(_mp3_duration(trimmed_mp3) - 2.0) <= 0.15
+
+    looped_mp3, looped_s = fit_audio_to_mp3(_wav_bytes(0.6), 2.0)
+    assert looped_s == 2.0
+    assert abs(_mp3_duration(looped_mp3) - 2.0) <= 0.15
+
+
+def test_check_enforces_public_clips_flag_range_and_no_influence() -> None:
+    sound = Sound("cue", "ambient piano", 30.0, source="flow-music")
+    with pytest.raises(ConfigurationError, match="allow-public-clips") as caught:
+        FlowMusicSoundGenerator(allow_public_clips=False).check(sound)
+    assert caught.value.charged == "no"
+
+    with pytest.raises(ConfigurationError, match="influence"):
+        FlowMusicSoundGenerator(allow_public_clips=True).check(
+            Sound("cue", "ambient piano", 30.0, influence=0.4, source="flow-music")
+        )
+
+    with pytest.raises(ConfigurationError, match="0.5 to 600"):
+        FlowMusicSoundGenerator(allow_public_clips=True).check(
+            Sound("cue", "ambient piano", 601.0, source="flow-music")
+        )
+
+    assert FlowMusicSoundGenerator(allow_public_clips=True).expected_cost(sound) == 5
+
+
+def test_generate_full_wire_roundtrip_trims_audio_and_keeps_bearer_off_gcs(
+    profile_with_music: Path,
+) -> None:
+    audio_fixture = _wav_bytes(3.5)
+    state: dict[str, Any] = {"tokens": 600, "requests": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        state["requests"].append(request)
+        host, path = request.url.host, request.url.path
+        if host == "storage.googleapis.com":
+            assert "authorization" not in {k.lower() for k in request.headers}
+            return httpx.Response(200, content=audio_fixture)
+        assert request.headers["Authorization"] == f"Bearer {_ACCESS}"
+        if path == "/__api/billing/credits":
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "tokens_remaining": state["tokens"],
+                        "credits_remaining": state["tokens"] // 12,
+                    }
+                },
+            )
+        if path == "/__api/producer/tool-call":
+            body = json.loads(request.content)
+            expected_lyrics = "[Instrumental]\n[End - 0:02]"
+            expected_id = str(uuid.uuid5(_LYRICS_NS, expected_lyrics))
+            assert body["part"]["tool_name"] == "audio__create_song"
+            assert body["part"]["args"]["sound_prompt"] == "calm felt piano"
+            assert body["part"]["args"]["lyrics_id"] == expected_id
+            assert body["client_context"]["lyrics_id_map"] == {expected_id: expected_lyrics}
+            return httpx.Response(200, json={"job_id": "job-1"})
+        if path == "/__api/messages/job-1/stream":
+            return httpx.Response(
+                200, text=_sse_body(), headers={"content-type": "text/event-stream"}
+            )
+        if path == "/__api/audio-create-song-status/op-1":
+            state["tokens"] = 540
+            return httpx.Response(200, json={"status": "complete"})
+        if path == "/__api/clips":
+            return httpx.Response(
+                200,
+                json={
+                    "clips": {
+                        "clip-1": {
+                            "duration": {"status": "completed", "value": 3.5},
+                            "audio_url": _PUBLIC_URL,
+                        }
+                    }
+                },
+            )
+        raise AssertionError(f"unexpected request {request.method} {request.url}")
+
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(handler),
+        sleep=lambda _s: None,
+    )
+    made = gen.generate(Sound("cue", "calm felt piano", 2.0, source="flow-music"))
+    assert abs(_mp3_duration(made.audio_bytes) - 2.0) <= 0.15
+    prov = made.provenance
+    assert prov.source == "flow-music"
+    assert prov.cost == Cost(5, "credits")
+    assert prov.requested_seconds == 2.0
+    assert prov.delivered_seconds == 2.0
+    assert prov.public_url == _PUBLIC_URL
+    assert "Google Terms of Service" in prov.licence
+
+
+def test_preflight_refuses_insufficient_credits_without_submitting(
+    profile_with_music: Path,
+) -> None:
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"data": {"tokens_remaining": 36, "credits_remaining": 3}})
+
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ProviderCreditsError) as caught:
+        gen.generate(Sound("cue", "ambient", 10.0, source="flow-music"))
+    assert exit_code_for(caught.value) == 37
+    assert paths == ["/__api/billing/credits"]
+
+
+def test_401_on_balance_refreshes_session_once_and_retries(profile_with_music: Path) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.host, request.url.path))
+        if request.url.host == "sb.flowmusic.app":
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "fresh-access",
+                    "refresh_token": "fresh-refresh",
+                    "expires_in": 3600,
+                },
+            )
+        if request.headers.get("Authorization") == f"Bearer {_ACCESS}":
+            return httpx.Response(401)
+        return httpx.Response(200, json={"data": {"tokens_remaining": 12, "credits_remaining": 1}})
+
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ProviderCreditsError):
+        gen.generate(Sound("cue", "ambient", 10.0, source="flow-music"))
+    assert calls == [
+        ("www.flowmusic.app", "/__api/billing/credits"),
+        ("sb.flowmusic.app", "/auth/v1/token"),
+        ("www.flowmusic.app", "/__api/billing/credits"),
+    ]
+
+
+def test_mixed_source_plan_with_max_credits_is_refused_before_any_request(
+    tmp_path: Path,
+) -> None:
+    plan = tmp_path / "mixed.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "sfx"\nprompt = "knock"\nseconds = 2\nsource = "elevenlabs"\n'
+        '[[sounds]]\nid = "cue"\nprompt = "piano"\nseconds = 10\nsource = "flow-music"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigurationError, match="mixes multiple providers") as caught:
+        generate_sounds(plan, max_credits=20, allow_public_clips=True)
+    assert caught.value.charged == "no"
+
+
+def test_audio_fit_errors_and_ffmpeg_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.services.sound_generators import _audio_fit
+
+    with pytest.raises(ConfigurationError, match="Could not decode"):
+        fit_audio_to_mp3(b"not-audio", 1.0)
+
+    monkeypatch.setattr(_audio_fit.importlib.util, "find_spec", lambda _name: None)
+    monkeypatch.setattr(_audio_fit.shutil, "which", lambda _name: None)
+    with pytest.raises(ConfigurationError, match="requires PyAV"):
+        _audio_fit.require_audio_transcoder()
+
+    monkeypatch.setattr(_audio_fit.shutil, "which", lambda _name: "ffmpeg")
+
+    def fake_run(argv: list[str], **_kw: Any) -> Any:
+        Path(argv[-1]).write_bytes(b"ID3ffmpeg")
+        return type("Proc", (), {"returncode": 0})()
+
+    monkeypatch.setattr(_audio_fit.subprocess, "run", fake_run)
+    mp3, delivered = _audio_fit.fit_audio_to_mp3(b"raw", 1.5)
+    assert mp3 == b"ID3ffmpeg"
+    assert delivered == 1.5
+
+    monkeypatch.setattr(
+        _audio_fit.subprocess, "run", lambda _argv, **_kw: type("Proc", (), {"returncode": 1})()
+    )
+    with pytest.raises(ConfigurationError, match="ffmpeg could not trim"):
+        _audio_fit.fit_audio_to_mp3(b"raw", 1.5)
+
+
+def test_flow_music_wire_helpers_and_error_mappings(profile_with_music: Path) -> None:
+    from gflow_cli.errors import NetworkError, RateLimitError, TransportTimeoutError
+    from gflow_cli.services.sound_generators import flow_music as fm
+
+    parts = fm.parse_sse_parts(
+        [
+            ": keep-alive",
+            "id: 1",
+            "event: message",
+            'data: {"parts":[{"part_kind":"tool-return","tool_name":"audio__create_song",'
+            '"content":"{\\"operation_id\\":\\"o9\\",\\"clip_id\\":\\"c9\\"}"}]}',
+            "",
+        ]
+    )
+    assert fm.extract_song_tool_return(parts) == {"operation_id": "o9", "clip_id": "c9"}
+    assert fm._compute_cost(None, 50) is None  # noqa: SLF001
+    assert fm._compute_cost(50, 60) is None  # noqa: SLF001
+
+    with pytest.raises(ProviderCreditsError):
+        fm._check_status(httpx.Response(402), charged="no")  # noqa: SLF001
+    with pytest.raises(RateLimitError):
+        fm._check_status(httpx.Response(429, headers={"Retry-After": "10"}), charged="no")  # noqa: SLF001
+    with pytest.raises(NetworkError):
+        fm._check_status(httpx.Response(502), charged="maybe")  # noqa: SLF001
+    with pytest.raises(ConfigurationError, match="redirected"):
+        fm._check_status(httpx.Response(302), charged="no")  # noqa: SLF001
+    with pytest.raises(ConfigurationError, match="refused"):
+        fm._check_status(httpx.Response(400), charged="no")  # noqa: SLF001
+    with pytest.raises(ConfigurationError, match="non-JSON"):
+        fm._json_dict(httpx.Response(200, text="oops"), charged="maybe")  # noqa: SLF001
+    with pytest.raises(ConfigurationError, match="unexpected JSON shape"):
+        fm._json_dict(httpx.Response(200, json=[1, 2]), charged="maybe")  # noqa: SLF001
+
+    def timeout_handler(_r: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timeout")
+
+    def connect_handler(_r: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    gen_to = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(timeout_handler),
+    )
+    with pytest.raises(TransportTimeoutError):
+        gen_to.generate(Sound("cue", "piano", 2.0, source="flow-music"))
+
+    gen_net = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(connect_handler),
+    )
+    with pytest.raises(NetworkError):
+        gen_net.generate(Sound("cue", "piano", 2.0, source="flow-music"))
+
+    def failed_op_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"credits_remaining": 20}})
+        if request.url.path == "/__api/producer/tool-call":
+            return httpx.Response(200, json={"job_id": "job-x"})
+        if request.url.path == "/__api/messages/job-x/stream":
+            return httpx.Response(200, text=_sse_body())
+        return httpx.Response(200, json={"status": "failed"})
+
+    gen_fail = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(failed_op_handler),
+    )
+    with pytest.raises(ConfigurationError, match="status=failed"):
+        gen_fail.generate(Sound("cue", "piano", 2.0, source="flow-music"))
+
+
+def test_flow_music_edge_responses_and_profile_resolution(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing_job_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+        return httpx.Response(200, json={})
+
+    with pytest.raises(ConfigurationError, match="job_id"):
+        FlowMusicSoundGenerator(
+            profile_dir=profile_with_music,
+            allow_public_clips=True,
+            transport=httpx.MockTransport(missing_job_handler),
+        ).generate(Sound("cue", "piano", 2.0, source="flow-music"))
+
+    def empty_stream_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+        if request.url.path == "/__api/producer/tool-call":
+            return httpx.Response(200, json={"job_id": "job-empty"})
+        return httpx.Response(200, text="event: final\ndata: {}\n\n")
+
+    with pytest.raises(ConfigurationError, match="without an audio__create_song"):
+        FlowMusicSoundGenerator(
+            profile_dir=profile_with_music,
+            allow_public_clips=True,
+            transport=httpx.MockTransport(empty_stream_handler),
+        ).generate(Sound("cue", "piano", 2.0, source="flow-music"))
+
+    def empty_download_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "storage.googleapis.com":
+            return httpx.Response(200, content=b"")
+        if request.url.path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+        if request.url.path == "/__api/producer/tool-call":
+            return httpx.Response(200, json={"job_id": "job-dl"})
+        if request.url.path == "/__api/messages/job-dl/stream":
+            return httpx.Response(200, text=_sse_body())
+        if request.url.path == "/__api/audio-create-song-status/op-1":
+            return httpx.Response(200, json={"status": "complete"})
+        return httpx.Response(
+            200,
+            json={
+                "clips": {
+                    "clip-1": {
+                        "duration": {"status": "completed"},
+                        "audio_url": _PUBLIC_URL,
+                    }
+                }
+            },
+        )
+
+    with pytest.raises(ConfigurationError, match="empty bytes"):
+        FlowMusicSoundGenerator(
+            profile_dir=profile_with_music,
+            allow_public_clips=True,
+            transport=httpx.MockTransport(empty_download_handler),
+        ).generate(Sound("cue", "piano", 2.0, source="flow-music"))
+
+    empty_home = tmp_path / "empty_home"
+    empty_home.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(empty_home))
+    config.reset_settings()
+    with pytest.raises(ConfigurationError):
+        FlowMusicSoundGenerator(allow_public_clips=True)._resolved_profile_dir()  # noqa: SLF001

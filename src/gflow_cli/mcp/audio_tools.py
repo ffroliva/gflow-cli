@@ -99,15 +99,20 @@ async def gflow_narrate(
 @server.tool(
     name="gflow_generate_audio",
     description=(
-        "Generate the sound effects listed in a TOML plan file (twin of `gflow audio generate`). "
-        "The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with "
-        "`id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs), optional `influence` (0 to 1) "
-        "and optional `source` (`elevenlabs`). Each sound is sent to ElevenLabs "
-        "(ELEVENLABS_API_KEY), which bills the provider account in its own credits (about 10 "
-        "per second); no Flow credits are used. Existing files are kept unless force=true. "
-        "dry_run=true needs no key, sends nothing and returns the seconds and expected cost. "
-        "max_credits refuses a request whose estimated cost would bring the summed provider "
-        "cost over the cap (a dry run applies it to the expected cost); a reply that charges "
+        "Generate the sound effects and music cues listed in a TOML plan file (twin of `gflow "
+        "audio generate`). The plan holds `out` (output folder, relative to the plan) and "
+        "[[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs; 0.5 to 600 "
+        "for Flow Music), optional `influence` (0 to 1, ElevenLabs only) and optional `source` "
+        "(`elevenlabs` or `flow-music`). ElevenLabs uses ELEVENLABS_API_KEY and bills ElevenLabs "
+        "credits (about 10 per second; no Flow credits are used). Flow Music (`source = "
+        '"flow-music"`) uses the Flow Music session saved in `profile` via `gflow auth login '
+        "--music`, bills Flow Music credits (5 per song, 60 tokens), trims or loops the clip to "
+        "`seconds`, and requires `allow_public_clips=true` because Flow Music clips are reachable "
+        "by public URL. Existing files are kept unless force=true. "
+        "dry_run=true needs no key or session, sends nothing and returns the seconds and expected "
+        "cost. max_credits refuses a request whose estimated cost would bring the summed provider "
+        "cost over the cap (a dry run applies it to the expected cost, and a plan mixing multiple "
+        "providers cannot use max_credits); a reply that charges "
         "more than its estimate can pass the cap by the difference, and the run then stops. "
         "A reply that states no charge leaves that sound's cost null (estimated_cost kept), "
         "makes spent a lower bound (spent_is_lower_bound); with max_credits, exit 45 occurs "
@@ -119,7 +124,8 @@ async def gflow_narrate(
         "(sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run "
         "before its next request. One run per output folder at a time. manifest.json in the "
         "output folder records each sound's status and provenance (source, licence, cost, "
-        "seconds), rewritten after every sound; a charged sound that could not be saved stays in "
+        "seconds, public_url), rewritten after every sound; a charged sound that could not be "
+        "saved stays in "
         "its 'failed_attempts' (provenance, cost and the .part file holding it) until the "
         "sound is made. While the attempt is still listed there, renaming its .part file to "
         "the sound's file keeps its provenance on the next run only when exactly one matching "
@@ -140,6 +146,8 @@ async def gflow_generate_audio(
     force: bool = False,
     dry_run: bool = False,
     max_credits: int | None = None,
+    profile: str | None = None,
+    allow_public_clips: bool = False,
 ) -> dict[str, Any]:
     """Generate every sound of a plan file."""
     try:
@@ -154,12 +162,23 @@ async def gflow_generate_audio(
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Parameter", "max_credits must be 0 or more."
         )
-    check_sound_plan(plan_path)  # pure checks: a refused plan takes no token
+    check_sound_plan(
+        plan_path,
+        profile=profile,
+        allow_public_clips=allow_public_clips,
+        max_credits=max_credits,
+    )  # pure checks: a refused plan takes no token
     if not dry_run and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool="gflow_generate_audio")
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
     report = await generate_sounds_until_cancelled(  # a cancel stops before the next request
-        generate_sounds, plan_path, force=force, dry_run=dry_run, max_credits=max_credits
+        generate_sounds,
+        plan_path,
+        force=force,
+        dry_run=dry_run,
+        max_credits=max_credits,
+        profile=profile,
+        allow_public_clips=allow_public_clips,
     )
     return _mcp_result(report)
 

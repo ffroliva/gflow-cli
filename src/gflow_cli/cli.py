@@ -336,26 +336,32 @@ def _login_profile_name(profile: str | None) -> str:
     default=None,
     help="Assert that login authenticates as this exact Google account (email address).",
 )
-def auth_login(profile: str | None, browser: str | None, account: str | None = None) -> None:
+@click.option(
+    "--music",
+    is_flag=True,
+    default=False,
+    help="Sign in to Google Flow Music (www.flowmusic.app) in this profile.",
+)
+def auth_login(
+    profile: str | None,
+    browser: str | None,
+    account: str | None = None,
+    music: bool = False,
+) -> None:
     """One-time interactive sign-in. Opens a browser window."""
-    from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
+
+    if music and account:
+        raise click.UsageError("--account cannot be combined with --music.")
 
     name = _login_profile_name(profile)
     # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
+    _announce_login_browser(selected_browser)
 
-    # Announce the launch strategy (peek at Chrome availability for auto mode)
-    if selected_browser == "internal":
-        console.print("Launching internal Chromium...")
-    elif selected_browser == "chrome":
-        console.print("Launching real Chrome...")
-    else:  # auto
-        console.print(
-            "Launching real Chrome..."
-            if is_chrome_available()
-            else "Launching internal Chromium...",
-        )
+    if music:
+        _run_music_login(name, selected_browser)
+        return
 
     try:
         pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))
@@ -413,6 +419,41 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     if len(profiles) == 1:
         profile_store.set_default_profile(profiles[0].name)
         console.print(f"[dim]Set [bold]{profiles[0].name}[/bold] as default profile.[/dim]")
+
+
+def _announce_login_browser(selected_browser: str) -> None:
+    """Print which browser strategy ``gflow auth login`` will launch."""
+    from gflow_cli.browser_manager import is_chrome_available
+
+    if selected_browser == "internal":
+        console.print("Launching internal Chromium...")
+    elif selected_browser == "chrome":
+        console.print("Launching real Chrome...")
+    else:
+        console.print(
+            "Launching real Chrome..."
+            if is_chrome_available()
+            else "Launching internal Chromium...",
+        )
+
+
+def _run_music_login(name: str, selected_browser: str) -> None:
+    """Sign in to www.flowmusic.app in profile *name* and persist the session."""
+    from gflow_cli.errors import GFlowError, exit_code_for
+
+    console.print("Sign in with Google on www.flowmusic.app in the opened browser window...")
+    try:
+        pdir = asyncio.run(auth_mod.login_flow_music(name, browser=selected_browser))
+    except GFlowError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        if e.remediation_hint:
+            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        sys.exit(exit_code_for(e))
+    except Exception as e:
+        console.print(f"[red]Unexpected error during Flow Music login: {escape(str(e))}[/red]")
+        sys.exit(1)
+    console.print(f"[green]Flow Music session saved.[/green] Profile dir: {pdir}")
+    telemetry.maybe_show_notice()
 
 
 @spends_credits(False)
