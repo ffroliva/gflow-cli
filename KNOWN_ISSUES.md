@@ -26,12 +26,13 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 
 ### Flow's home walkthrough covers the Projects tab on a fresh browser (#2124)
 
-- **Status:** Open · **Severity:** Medium (a command that creates a project can end in exit 23 without sending a create) · **Affected:** a profile or browser whose Flow home has not yet recorded the tour as seen, first seen 2026-12-16.
+- **Status:** Fixed, in the next release · **Severity:** Medium (a command that creates a project could end in exit 23 without sending a create) · **Affected:** a profile or browser whose Flow home has not yet recorded the tour as seen, first seen 2026-12-16.
 - **Tracked:** [#2124](https://github.com/ffroliva/gflow-cli/issues/2124)
 - **Cause:** About two seconds after the home loads, Flow opens a three-step tour (`flow-home-walkthrough-card`, `1 / 3`) in the CDK overlay and selects the first home tab. Its full-viewport `.walkthrough-click-shield` takes the click on the Projects tab, so the New project button never renders. The tour's two buttons carry no label attribute: Next is `flow-button-secondary`, Skip is `flow-button-transparent`.
 - **State:** Skip writes `localStorage["flow-home-walkthrough-seen"] = "true"` and removes the shield; no request is tied to it, and the tour does not return on reload. A new browser profile, or one with its site data cleared, has no such key and sees the tour again. Setting the key to `"false"` reproduces it.
-- **Workaround:** Open the profile with `gflow auth open` and press Skip once.
-- **Limits:** Measured in one locale on one account; the Skip anchor is a button style, not a label, so it should not depend on the locale (not measured in a second locale).
+- **Fix:** A project create records the tour as seen before Flow's home loads, and a tour already open is closed with Skip.
+- **Workaround (earlier releases):** Open the profile with `gflow auth open` and press Skip once.
+- **Limits:** Measured in one locale on one account; the Skip anchor is a button style, not a label, so it should not depend on the locale (not measured in a second locale). If Flow renames the stored key, a tour that opens after the Projects tab is selected is skipped but leaves the home on the other tab, and the create can still end in exit 23.
 
 ### Chromium launches can fail when AppArmor blocks its sandbox (#2114)
 
@@ -220,8 +221,7 @@ requested model NARWHAL"; fixed in v0.83.1, #958), 2 Lite, Pro, or 3, any suppor
 `ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path, and captioned image UUIDs
 catalogued in the same `--project` bind in place (#995), and one UUID from another project
 (or not catalogued) can only go by id over direct HTTP at measured aspects (#933: up to 4 with `nano2`, captioned, 9:16 and count 1 when several, or one with
-`nano2-lite`/`nano-pro`/`nano3` at 9:16 and count 1, #1906/#1922; never with `--thinking-level` or
-`--resolution`, which always take Flow's UI, #1985); every referenced id must appear in
+`nano2-lite`/`nano-pro`/`nano3` at 9:16 and count 1, #1906/#1922; never with `--thinking-level`); every referenced id must appear in
 the submit body before the result is trusted. Other UUID/entity references, Agent
 instructions, and Imagen 4 remain pre-submit refusals on this host.
 
