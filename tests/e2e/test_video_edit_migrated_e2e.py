@@ -35,6 +35,7 @@ from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports import migrated_extend as mx
 from gflow_cli.api.transports import migrated_video_edit as ve
 from gflow_cli.api.transports._mc_common import DIRECT_COMMAND_CHANNEL_FRAGMENT
+from gflow_cli.api.transports._mc_direct_command import is_direct_command_surface
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.api.video import EditVideoRequest
@@ -74,10 +75,15 @@ async def _live_page(
             return
         await route.fallback()
 
-    async def block_webchannel(route: Any, _request: Any) -> None:
-        if attempted is not None:
+    async def block_webchannel(route: Any, request: Any) -> None:
+        await route.abort()  # first: nothing below may leave the send unaborted
+        # Only an agent-centric send counts, so a classic run that lost its jIps6 cannot skip.
+        if (
+            attempted is not None
+            and request.method != "GET"
+            and await is_direct_command_surface(request.frame.page)
+        ):
             attempted.append("webchannel")
-        await route.abort()
 
     transport = UiAutomationTransport()
     await transport.setup(profile)

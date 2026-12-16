@@ -52,6 +52,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_direct_command import (
     ensure_direct_command,
     is_direct_command_surface,
+    require_agent_centric_opt_in,
 )
 from gflow_cli.api.transports._mc_multi_submit import finish_video_results
 from gflow_cli.api.transports._mc_page_guards import (
@@ -918,6 +919,9 @@ async def _prepare_clip_editor_edit(
     )
     _confirm_editor(page, project_id=project_id, media_id=media_id)
     await _anchor(page, CLIP_EDITOR_PROMPT, named="clip editor prompt box")
+    # Unmeasured on the agent-centric layout, so the same opt-in applies here (#2109).
+    if await is_direct_command_surface(page):
+        require_agent_centric_opt_in()
     model = request.model
     await _select_clip_editor_model(page, model)
     await _clear_editor_prompt(page, CLIP_EDITOR_PROMPT)
