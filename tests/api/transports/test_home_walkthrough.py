@@ -73,11 +73,13 @@ async def test_a_tour_opening_over_the_projects_tab_takes_the_button_away(page: 
     # The second failure: the projects tab is already selected, so there is nothing to click,
     # and the tour switches the home away while the create waits for the button. The guard
     # skips the tour during that wait but cannot bring the projects tab back.
-    await _open_home(page, tab="projects", tour_delay_ms=300)
+    # The test opens the tour itself: a timer could fire before the tab selection below.
+    await _open_home(page, tab="projects", tour_delay_ms=600_000)
     await guards.guard_promo(page)
     await mc.select_projects_tab(page, timeout_s=1)
+    assert await page.locator(mc.NEW_PROJECT_BUTTON).count() == 1
 
-    await page.wait_for_function("window.tourLog.includes('open')")
+    await page.evaluate("openTour()")
 
     assert await page.locator(mc.NEW_PROJECT_BUTTON).count() == 0
 

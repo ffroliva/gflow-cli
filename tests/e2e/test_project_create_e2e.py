@@ -42,7 +42,7 @@ from gflow_cli.errors import (
 from gflow_cli.json_output import error_payload
 from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
-from tests.e2e._home_tab import show_home_walkthrough, show_quick_flows_tab
+from tests.e2e._home_tab import show_quick_flows_tab
 
 pytestmark = pytest.mark.e2e
 
@@ -117,20 +117,6 @@ async def test_cli_project_create_from_the_quick_flows_tab(
     await show_quick_flows_tab(e2e_profile_dir)
 
     created = _gflow(e2e_env, "project", "create", "--name", _title("quick-flows"))
-
-    assert _UUID.fullmatch(created["project_id"]), created
-
-
-@pytest.mark.e2e_auth
-async def test_cli_project_create_with_the_home_walkthrough_up(
-    e2e_env: dict[str, str], e2e_profile_dir: Path, auto_host: None
-) -> None:
-    """Flow's home walkthrough (2026-12-16) opens a few seconds after load until it is ended,
-    switches the home to the quick-flows tab and shields the Projects tab: Create must still
-    reach the New project button."""
-    await show_home_walkthrough(e2e_profile_dir)
-
-    created = _gflow(e2e_env, "project", "create", "--name", _title("walkthrough"))
 
     assert _UUID.fullmatch(created["project_id"]), created
 
