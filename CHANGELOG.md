@@ -9,11 +9,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Main-composer `gflow video edit` and `--count 1-4` multi-clip edits work on Flow's agent-centric composer** ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109), building on [#2123](https://github.com/ffroliva/gflow-cli/pull/2123)). When opted in via `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`, video edits activate `/video` to reveal settings without retired top-level mode/submode clicks and observe per-variant `bOKtO` fetches, retries, and `iFxMud`/`Zzl0ze` recovery across single- and multi-clip runs while keeping Clip Editor (`--media-id`) and classic runs unchanged.
+
+- **The browser transport clears Flow's first-run notice before its New project sweep
+  ([#2110](https://github.com/ffroliva/gflow-cli/issues/2110)).** The browser transport's
+  gallery path now uses the same structural, bounded dismissal as migrated project creation
+  before clicking New project. The absent-dialog path keeps its single-count probe, and the
+  Sign out control and optional opt-ins remain untouched.
+
+- **Direct image and video generation work on Flow's agent-centric project composer
+  ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).** On accounts served Flow's
+  `flow-prompt-box.is-agent-centric` layout, `.settings-trigger-button` mounts hidden with no
+  Agent switch to turn off, so `ensure_editor` failed with `UiSelectorDriftError` (exit 23) and
+  `gflow doctor --composer` reported `composer=unknown`. gflow now detects the agent-centric
+  composer (`composer=direct_command` in `gflow doctor --composer`), activates direct generation
+  through Flow's `/` command menu (`flow-direct-command-menu`: `image`, `videocam`, or
+  `motion_blur` for image-to-video frames) to un-hide `.settings-trigger-button`, omits the
+  retired top-level mode/submode radio clicks while `flow-direct-command-chip` is mounted, and
+  excludes `flow-agent-centric-nav-rail` from `TOOLBAR_ADD` so local uploads open the file
+  chooser from `flow-add-menu-popover-content`'s upload control without clicking the nav rail.
+  Direct-command submissions are observed across the streaming WebChannel endpoint, `bOKtO`
+  record fetch, and `iFxMud` status polls for both image and video runs.
+  The composer's submit is Flow's agent chat send, which runs the generation server-side with no
+  model, count or credit field and an unmeasured cost, so gflow cannot read or cap a quote
+  before it: a run that meets this layout stops with exit 11 (`charged: no`) before any click
+  unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts that cost. A local reference upload on
+  this layout always goes through the composer's add menu, never the add button of a historical
+  image card. Measured by two reporters on accounts served this layout; no account available
+  to the maintainer is served it, so the end-to-end run is not reproduced here.
+
 - **The settings-trigger timeout on flow.google.com names the composer it found** ([#2124](https://github.com/ffroliva/gflow-cli/issues/2124)). Flow serves more than one agent-centric composer layout, and the exit 23 "settings trigger did not become visible" error could not say which one a report came from. The error now carries, ahead of Playwright's own message, the signals the page showed (trigger attached and visible, Agent switch present and pressed, agent panel visible) and the verdict `gflow doctor --composer` would give, and points to that command. No selector, route or exit code changes; the underlying layout support is tracked in #2109.
 - **Creating a project no longer fails on flow.google.com's home walkthrough.** Since 2026-12-16 Flow's home opens a three-step tour a few seconds after load until the tour is ended. Opening it switches the home to the quick-flows tab, even from the projects tab, and its full-viewport click shield takes the Projects tab click. Every command that creates a project (`project create`, and `image`/`video` runs without `--project`) could end in exit 23 (`UiSelectorDriftError`) without sending a create. gflow now records the tour as ended, the value Flow's own Skip button stores (`flow-home-walkthrough-seen` in the page's local storage), before it opens the home to create a project, so the tour does not open. If it opens anyway, the overlay guard that closes the bonus-credit promo and the changelog presses the tour's Skip button, matched by its button style and never by its label; Next is never clicked.
 - **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
 
 ### Added
+
+- **`--resolution 1k|2k` on `image t2i` / `image i2i` and MCP `resolution` on `gflow_generate_image`
+  choose Nano Banana 3's native image resolution
+  ([#1985](https://github.com/ffroliva/gflow-cli/issues/1985)).** gflow supports the option on Nano
+  Banana 3, where the spike observed Flow's settings pane `1k`/`2k` radio (the Nano Banana 2 and
+  2 Lite panes showed none; Nano Banana Pro was not inspected); gflow selects it by its token (a locale-invariant
+  anchor, provisional until a second locale is measured), reads `aria-checked` back and carries it
+  through the queued payload and worker. Omitted, the pane is left as it is, which was 2K on the
+  measured account (2K and 1K draw different daily quotas). Another model is refused before a
+  browser opens; a pane without the row, or an experimental transport (`evaluate_fetch`, `bearer`,
+  `sapisidhash`, whose request carries no resolution), fails before submit (exit 11,
+  `charged: no`); an explicit value always takes Flow's UI because a direct request carrying it is
+  not measured. A 2K result's
+  size is not measured either: Flow refused the spike's submits at both resolutions with the error
+  string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`, and the spike could not tell
+  which limit or entitlement produced it.
+
 - **`gflow image upscale --scale 8k` / `gflow_upscale_image` scale `8k`: 8K image upscale.**
   Flow's download menu offers 8K for Nano Banana 3 images; its bundle maps the upscale
   resolution enum 3 (`UPSAMPLE_IMAGE_RESOLUTION_E`) to 8K. The direct `SPrCad` request sends that
@@ -77,31 +122,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Direct image and video generation work on Flow's agent-centric project composer
-  ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).** On accounts served Flow's
-  `flow-prompt-box.is-agent-centric` layout, `.settings-trigger-button` mounts hidden with no
-  Agent switch to turn off, so `ensure_editor` failed with `UiSelectorDriftError` (exit 23) and
-  `gflow doctor --composer` reported `composer=unknown`. gflow now detects the agent-centric
-  composer (`composer=direct_command` in `gflow doctor --composer`), activates direct generation
-  through Flow's `/` command menu (`flow-direct-command-menu`: `image`, `videocam`, or
-  `motion_blur` for image-to-video frames) to un-hide `.settings-trigger-button`, omits the
-  retired top-level mode/submode radio clicks while `flow-direct-command-chip` is mounted, and
-  excludes `flow-agent-centric-nav-rail` from `TOOLBAR_ADD` so local uploads open the file
-  chooser from `flow-add-menu-popover-content`'s upload control without clicking the nav rail.
-  Direct-command submissions are observed across the streaming WebChannel endpoint, `bOKtO`
-  record fetch, and `iFxMud` status polls for both image and video runs.
-  The composer's submit is Flow's agent chat send, which runs the generation server-side with no
-  model, count or credit field and an unmeasured cost, so gflow cannot read or cap a quote
-  before it: a run that meets this layout stops with exit 11 (`charged: no`) before any click
-  unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts that cost. A local reference upload on
-  this layout always goes through the composer's add menu, never the add button of a historical
-  image card. Measured by two reporters on accounts served this layout; no account available
-  to the maintainer is served it, so the end-to-end run is not reproduced here.
-- **The browser transport clears Flow's first-run notice before its New project sweep
-  ([#2110](https://github.com/ffroliva/gflow-cli/issues/2110)).** The browser transport's
-  gallery path now uses the same structural, bounded dismissal as migrated project creation
-  before clicking New project. The absent-dialog path keeps its single-count probe, and the
-  Sign out control and optional opt-ins remain untouched.
 - **New projects on flow.google.com are no longer stopped by Flow's first-run notice
   ([#2030](https://github.com/ffroliva/gflow-cli/issues/2030)).** The notice's backdrop
   intercepted both the redesigned home's projects tab and the New project click, so
