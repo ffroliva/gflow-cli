@@ -506,11 +506,15 @@ def _parse_tokens(response: httpx.Response) -> int | None:
     if not isinstance(data, dict):
         return None
     tokens = cast(dict[str, Any], data).get("tokens_remaining")
-    if isinstance(tokens, int) and not isinstance(tokens, bool):
-        return tokens
+    if isinstance(tokens, (int, float)) and not isinstance(tokens, bool) and math.isfinite(tokens):
+        return int(tokens)
     credits_rem = cast(dict[str, Any], data).get("credits_remaining")
-    if isinstance(credits_rem, int) and not isinstance(credits_rem, bool):
-        return credits_rem * _TOKENS_PER_CREDIT
+    if (
+        isinstance(credits_rem, (int, float))
+        and not isinstance(credits_rem, bool)
+        and math.isfinite(credits_rem)
+    ):
+        return int(round(credits_rem * _TOKENS_PER_CREDIT))
     return None
 
 

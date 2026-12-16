@@ -409,3 +409,54 @@ def test_flow_music_edge_responses_and_profile_resolution(
     config.reset_settings()
     with pytest.raises(ConfigurationError):
         FlowMusicSoundGenerator(allow_public_clips=True)._resolved_profile_dir()  # noqa: SLF001
+
+
+def test_flow_music_parses_float_billing_credits(profile_with_music: Path) -> None:
+    audio_bytes = _wav_bytes(3.0)
+    calls = {"credits": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "storage.googleapis.com":
+            return httpx.Response(200, content=audio_bytes)
+        if request.url.path == "/__api/billing/credits":
+            calls["credits"] += 1
+            tokens = 360360.0 if calls["credits"] == 1 else 360300.0
+            credits_rem = 30030.0 if calls["credits"] == 1 else 30025.0
+            return httpx.Response(
+                200, json={"data": {"tokens_remaining": tokens, "credits_remaining": credits_rem}}
+            )
+        if request.url.path == "/__api/producer/tool-call":
+            return httpx.Response(200, json={"job_id": "job-float"})
+        if request.url.path == "/__api/messages/job-float/stream":
+            return httpx.Response(200, text=_sse_body())
+        if request.url.path == "/__api/audio-create-song-status/op-1":
+            return httpx.Response(200, json={"status": "complete"})
+        return httpx.Response(
+            200,
+            json={
+                "clips": {
+                    "clip-1": {
+                        "duration": {"status": "completed"},
+                        "audio_url": _PUBLIC_URL,
+                    }
+                }
+            },
+        )
+
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(handler),
+    )
+    generated = gen.generate(Sound("float_cue", "ambient strings", 2.0, source="flow-music"))
+    assert generated.provenance.cost == Cost(5, "credits")
+
+    low_gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json={"data": {"tokens_remaining": 24.0}})
+        ),
+    )
+    with pytest.raises(ProviderCreditsError):
+        low_gen.generate(Sound("low_float", "piano", 2.0, source="flow-music"))

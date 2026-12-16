@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.conftest import InstalledGFlow
+from tests.e2e.conftest import InstalledGFlow, _restore_real_home
 
 pytestmark = [
     pytest.mark.e2e,
@@ -45,6 +45,8 @@ def test_cli_generates_and_trims_a_flow_music_cue(
         'seconds = 15.0\nsource = "flow-music"\n',
         encoding="utf-8",
     )
+    child_env = dict(os.environ)
+    _restore_real_home(child_env)
     result = subprocess.run(
         [
             str(installed_gflow.gflow),
@@ -58,6 +60,7 @@ def test_cli_generates_and_trims_a_flow_music_cue(
             "5",
             "--json",
         ],
+        env=child_env,
         capture_output=True,
         text=True,
         timeout=480,
