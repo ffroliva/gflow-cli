@@ -376,7 +376,7 @@ class MediaEditSurface(GenerationSurface):
         out_path: Path,
         recaptcha_action: str = "IMAGE_GENERATION",
     ) -> AnyPath:
-        """Upscale a platform-generated image to 2K/4K via Flow's ``upsampleImage``.
+        """Upscale a platform-generated image to 2K/4K/8K via Flow's ``upsampleImage``.
 
         reCAPTCHA-gated (a Bearer-only call is 403-walled — REST is not viable),
         so this mints a fresh single-use token, POSTs, and decodes the synchronous
@@ -531,9 +531,10 @@ class MediaEditSurface(GenerationSurface):
     ) -> bytes:
         """``SPrCad`` through the refusal retry loop; its UI step is the download menu.
 
-        A request Flow refuses before upscaling anything (any 4K refusal, or gRPC 3) goes to
-        the menu, which reads what the account offers (4K direct is unmeasured); a 2K refused
-        with a named reason is final. An error from the retry loop's own menu step propagates.
+        A request Flow refuses before upscaling anything (any 4K or 8K refusal, or gRPC 3) goes
+        to the menu, which reads what the account offers (4K and 8K direct were measured once);
+        a 2K refused with a named reason is final. An error from the retry loop's own menu step
+        propagates.
         """
         from gflow_cli.api.transports.direct_http._image_upscale import (
             IMAGE_REFUSED_BEFORE_UPSCALE,

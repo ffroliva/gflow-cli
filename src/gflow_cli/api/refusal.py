@@ -96,8 +96,9 @@ def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejection
     """The refusal of an upscale or export RPC at ``scale`` (``1080p``, ``4k``, ``2k``, ...).
 
     A free scale (1080p, 720p, 270p, 2K) reads ``no`` / ``wait``; an unmeasured one ``maybe`` /
-    ``wait``; 4K (video bills on click; image is unmeasured and treated the same) and the
-    post-accept status poll read ``maybe`` / ``reconcile``.
+    ``wait``; 4K and 8K (a 4K video bills on click; 4K and 8K image billing was measured once at 0
+    credits and is still treated the same) and the post-accept status poll read ``maybe`` /
+    ``reconcile``.
     """
     scale = scale.strip().lower()
     charged: Charged
@@ -129,9 +130,9 @@ def upscale_failure_outcome(scale: str) -> UpscaleFailureOutcome:
     """The outcome of an upscale that timed out or returned the wrong bytes after its click.
 
     A free scale (1080p, 720p and 270p video, 2K image) is a free retry: ``no`` / ``retry``.
-    4K may have billed (a 4K video bills on click; 4K image billing is unmeasured and treated
-    the same): ``maybe`` / ``reconcile``, never retried. Any other scale keeps its error
-    class's own outcome (#1571).
+    4K and 8K may have billed (a 4K video bills on click; 4K and 8K image billing was measured
+    once at 0 credits and is still treated the same): ``maybe`` / ``reconcile``, never retried.
+    Any other scale keeps its error class's own outcome (#1571).
     """
     scale = scale.strip().lower()
     if scale in _FREE_UPSCALES:
