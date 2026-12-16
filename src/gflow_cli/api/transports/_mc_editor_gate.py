@@ -241,7 +241,7 @@ class EditorGateMixin(AgentModeMixin):
             detail=(
                 f"migrated host: the settings trigger ({READY_ANCHOR}) did not "
                 f"become visible within {timeout_s:.0f}s on {safe_page_url(page.url)} "
-                f"(host=migrated): {error} {signals}"
+                f"(host=migrated): {signals} {error}"
             ),
         ) from error
 

@@ -39,6 +39,7 @@ import pytest
 
 from gflow_cli.api.transports import _mc_agent_mode, _mc_editor_gate
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
+from gflow_cli.data.redaction import ERROR_DETAIL_MAX_CHARS
 from gflow_cli.errors import UiSelectorDriftError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -187,6 +188,10 @@ async def test_drift_without_a_classic_arm_names_the_composer_signals(page: Page
     assert "trigger_attached=True" in detail and "trigger_visible=False" in detail
     assert "toggle_present=False" in detail and "panel_visible=False" in detail
     assert "gflow doctor --composer" in detail
+    # Persisted records cap the detail (ERROR_DETAIL_MAX_CHARS), and Playwright's call log
+    # is long, so the note leads the error text instead of trailing it.
+    assert "gflow doctor --composer" in detail[:ERROR_DETAIL_MAX_CHARS]
+    assert detail.index("composer signals:") < detail.index("locator resolved to hidden")
 
 
 # --- the old build (2026-11-19): the chip ----------------------------------------------
