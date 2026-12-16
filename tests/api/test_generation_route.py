@@ -940,23 +940,41 @@ def test_direct_can_serve_rules() -> None:
     )
     assert direct_can_serve(req_beluga_ref) is True
 
-    # Harbor Seal and Beluga Thinking Med (Nano Banana 3): portrait count 1, no refs -> True;
+    # Harbor Seal: portrait count 1, no refs or one cross-project ref -> True;
     # landscape, count 2, or in-project ref -> False
-    for non_narwhal in (ImageModel.HARBOR_SEAL, ImageModel.BELUGA_THINKING_MED):
-        req_m = GenerateImageRequest(
-            prompt="a cat",
-            model=non_narwhal,
-            aspect=ImageAspect.PORTRAIT,
-            count=1,
-        )
-        assert direct_can_serve(req_m) is True
-        assert direct_can_serve(replace(req_m, aspect=ImageAspect.LANDSCAPE)) is False
-        assert direct_can_serve(replace(req_m, count=2)) is False
-        req_m_ref = replace(req_m, refs=[ImageRef("uuid-1")])
-        assert direct_can_serve(req_m_ref) is True
-        in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
-        assert direct_can_serve(replace(req_m_ref, refs=in_project)) is False
-        assert direct_can_serve(replace(req_m_ref, count=2)) is False
+    req_hs = GenerateImageRequest(
+        prompt="a cat",
+        model=ImageModel.HARBOR_SEAL,
+        aspect=ImageAspect.PORTRAIT,
+        count=1,
+    )
+    assert direct_can_serve(req_hs) is True
+    assert direct_can_serve(replace(req_hs, aspect=ImageAspect.LANDSCAPE)) is False
+    assert direct_can_serve(replace(req_hs, count=2)) is False
+    req_hs_ref = replace(req_hs, refs=[ImageRef("uuid-1")])
+    assert direct_can_serve(req_hs_ref) is True
+    in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
+    assert direct_can_serve(replace(req_hs_ref, refs=in_project)) is False
+    assert direct_can_serve(replace(req_hs_ref, count=2)) is False
+
+    # Beluga Thinking Med (Nano Banana 3): all 5 measured aspects and up to 5 refs (count 1)
+    # go direct; count 2, >5 refs, or unmeasured aspect stay UI.
+    req_n3 = GenerateImageRequest(
+        prompt="a cat",
+        model=ImageModel.BELUGA_THINKING_MED,
+        aspect=ImageAspect.PORTRAIT_THREE_FOUR,
+        count=1,
+    )
+    assert direct_can_serve(req_n3) is True
+    assert direct_can_serve(replace(req_n3, aspect=ImageAspect.LANDSCAPE)) is True
+    assert direct_can_serve(replace(req_n3, count=2)) is False
+    assert direct_can_serve(replace(req_n3, refs=in_project)) is True
+    five_refs = [
+        ImageRef(f"uuid-{i}", in_project=True, display_name=f"img{i}")
+        for i in range(DIRECT_MAX_IMAGE_REFS)
+    ]
+    assert direct_can_serve(replace(req_n3, refs=five_refs)) is True
+    assert direct_can_serve(replace(req_n3, refs=five_refs, count=2)) is False
 
     # Agentic UI mode -> False
     req_agentic = GenerateImageRequest(
@@ -1116,12 +1134,12 @@ def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> 
                 ),
             ],
         ),
-        # several references at another aspect: measured portrait only
+        # several references at an unmeasured aspect
         GenerateImageRequest(
             prompt="a cat",
             model=ImageModel.NARWHAL,
-            aspect=ImageAspect.LANDSCAPE,
-            refs=[ImageRef("uuid-1"), ImageRef("uuid-2")],
+            aspect=ImageAspect.LANDSCAPE_THREE_TWO,
+            refs=[ImageRef("uuid-1", display_name="a"), ImageRef("uuid-2", display_name="b")],
         ),
         # the same reference twice
         GenerateImageRequest(
@@ -1161,11 +1179,12 @@ def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> 
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 only)"),
-        ({"model": ImageModel.BELUGA_THINKING_MED}, "with nano3 (nano2 only)"),
+        ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2/nano3 only)"),
+        ({"model": ImageModel.BELUGA_THINKING_MED}, None),
         ({"count": 2}, "count"),
-        ({"aspect": ImageAspect.LANDSCAPE}, "at 16:9 (9:16 only)"),
-        ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),
+        ({"aspect": ImageAspect.LANDSCAPE}, None),
+        ({"aspect": ImageAspect.LANDSCAPE_THREE_TWO}, "at 3:2 (unmeasured aspect)"),
+        ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(6)]}, "more than 5"),
         ({"refs": [ImageRef("u1", display_name="c"), ImageRef("U1", display_name="c")]}, "twice"),
         ({"refs": [ImageRef("u1", display_name="c"), ImageRef("u2")]}, "uncaptioned"),
         ({"refs": [ImageRef("u1", display_name="c")]}, None),
