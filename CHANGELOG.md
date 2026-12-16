@@ -95,6 +95,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Direct image and video generation work on Flow's agent-centric project composer
+  ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).** On accounts served Flow's
+  `flow-prompt-box.is-agent-centric` layout, `.settings-trigger-button` mounts hidden with no
+  Agent switch to turn off, so `ensure_editor` failed with `UiSelectorDriftError` (exit 23) and
+  `gflow doctor --composer` reported `composer=unknown`. gflow now detects the agent-centric
+  composer (`composer=direct_command` in `gflow doctor --composer`), activates direct generation
+  through Flow's `/` command menu (`flow-direct-command-menu`: `image`, `videocam`, or
+  `motion_blur` for image-to-video frames) to un-hide `.settings-trigger-button`, omits the
+  retired top-level mode/submode radio clicks while `flow-direct-command-chip` is mounted, and
+  excludes `flow-agent-centric-nav-rail` from `TOOLBAR_ADD` so local uploads open the file
+  chooser from `flow-add-menu-popover-content`'s upload control without clicking the nav rail.
+  Direct-command submissions are observed across the streaming WebChannel endpoint, `bOKtO`
+  record fetch, and `iFxMud` status polls for both image and video runs.
+  The composer's submit is Flow's agent chat send, which runs the generation server-side with no
+  model, count or credit field and an unmeasured cost, so gflow cannot read or cap a quote
+  before it: a run that meets this layout stops with exit 11 (`charged: no`) before any click
+  unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts that cost. A local reference upload on
+  this layout always goes through the composer's add menu, never the add button of a historical
+  image card. Measured by two reporters on accounts served this layout; no account available
+  to the maintainer is served it, so the end-to-end run is not reproduced here.
 - **The browser transport clears Flow's first-run notice before its New project sweep
   ([#2110](https://github.com/ffroliva/gflow-cli/issues/2110)).** The browser transport's
   gallery path now uses the same structural, bounded dismissal as migrated project creation
