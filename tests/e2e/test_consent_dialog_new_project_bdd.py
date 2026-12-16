@@ -22,13 +22,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 from playwright.async_api import Route, async_playwright
 from pytest_bdd import given, scenarios, then, when
 
-from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports import _ui_navigation, migrated_composer
+from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 
 scenarios("../features/consent_dialog_new_project.feature")
 
@@ -221,8 +223,10 @@ def world() -> dict[str, Any]:
     return {}
 
 
-async def _create(html: str) -> dict[str, Any]:
-    """Run the real create path in a real browser, with the RPC answered locally."""
+async def _run_in_browser(
+    html: str, action: Callable[[Any], Awaitable[dict[str, Any]]]
+) -> dict[str, Any]:
+    """Run an action in a real browser, with Flow requests answered locally."""
     create_requests: list[str] = []
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True)
@@ -238,9 +242,9 @@ async def _create(html: str) -> dict[str, Any]:
 
             await page.route("https://flow.google.com/**", _handler)
             error: BaseException | None = None
-            info = None
+            result: dict[str, Any] = {}
             try:
-                info = await migrated_composer.create_project(page, TITLE, timeout_s=10)
+                result = await action(page)
             except BaseException as exc:  # noqa: BLE001 - the failure IS the assertion
                 error = exc
             state = await page.evaluate(
@@ -250,12 +254,31 @@ async def _create(html: str) -> dict[str, Any]:
             )
             return {
                 "error": error,
-                "project_id": getattr(info, "project_id", None),
                 "create_requests": create_requests,
+                **result,
                 **state,
             }
         finally:
             await browser.close()
+
+
+async def _create(html: str) -> dict[str, Any]:
+    async def _action(page: Any) -> dict[str, Any]:
+        info = await migrated_composer.create_project(page, TITLE, timeout_s=10)
+        return {"project_id": getattr(info, "project_id", None)}
+
+    return await _run_in_browser(html, _action)
+
+
+async def _enter_browser_transport(html: str) -> dict[str, Any]:
+    """Exercise the browser transport's gallery New-project sweep locally."""
+
+    async def _action(page: Any) -> dict[str, Any]:
+        await page.goto(GALLERY, wait_until="domcontentloaded")
+        await UiAutomationTransport()._enter_editor(page)  # noqa: SLF001
+        return {}
+
+    return await _run_in_browser(html, _action)
 
 
 @given("a real browser whose Flow requests are served locally, spending nothing")
@@ -288,6 +311,12 @@ def _run(world: dict[str, Any]) -> None:
     world.update(asyncio.run(_create(world["html"])))
 
 
+@when("the browser transport enters a new project")
+def _run_browser_transport(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_ui_navigation, "_NEW_PROJECT_PROBE_TIMEOUT_MS", 250)
+    world.update(asyncio.run(_enter_browser_transport(world["html"])))
+
+
 @then("the project is created and exactly one create request was sent")
 def _created(world: dict[str, Any]) -> None:
     assert world["error"] is None, world["error"]
@@ -298,9 +327,22 @@ def _created(world: dict[str, Any]) -> None:
 @then("the notice was handled before that request, without touching Sign out or the opt-ins")
 def _order(world: dict[str, Any]) -> None:
     assert world["events"] == ["notice:next", "notice:continue", "create"], world["events"]
+    _assert_untouched(world)
+
+
+def _assert_untouched(world: dict[str, Any]) -> None:
+    assert world["notice"] == 0
     assert world["signedOut"] is False
     assert world["optInChanges"] == 0
-    assert world["notice"] == 0
+
+
+@then(
+    "the notice was handled before the New project click, without touching Sign out or the opt-ins"
+)
+def _browser_order(world: dict[str, Any]) -> None:
+    assert world["error"] is None, world["error"]
+    assert world["events"] == ["notice:next", "notice:continue", "create"], world["events"]
+    _assert_untouched(world)
 
 
 @then(
@@ -311,9 +353,7 @@ def _order_redesigned(world: dict[str, Any]) -> None:
     assert world["events"] == ["notice:next", "notice:continue", "tab:projects", "create"], world[
         "events"
     ]
-    assert world["signedOut"] is False
-    assert world["optInChanges"] == 0
-    assert world["notice"] == 0
+    _assert_untouched(world)
 
 
 @then("no create request is sent and the failure names the covered button")

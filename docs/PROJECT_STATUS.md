@@ -16,7 +16,9 @@
 
 **Fixed.**
 - **A direct `gflow image t2i` saves the full-size image instead of a 512 px preview (#2086).**
-- **New projects on flow.google.com get past Flow's first-run notice (#2030).**
+- **New projects on flow.google.com get past Flow's first-run notice (#2030, #2110).** Both
+  migrated project creation and the browser transport's gallery click path use the same
+  bounded, structural dismissal before selecting or clicking a New project control.
 - **`gflow data usage` counts generated character images (#2043).**
 - **The worker application's startup recovery (`gflow_cli.ui.app`) no longer settles a job another process is running (#2050)**; post-create character refusals report `charged: "maybe"` (#2042); two more browser-engine timeouts are typed (#2014); the headed window stays hidden on macOS.
 
