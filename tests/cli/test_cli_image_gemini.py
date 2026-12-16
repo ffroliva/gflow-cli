@@ -446,6 +446,29 @@ def test_gemini_empty_prompt_is_a_typed_refusal(monkeypatch: Any, args: list[str
     assert not called
 
 
+@pytest.mark.parametrize("command", ["t2i", "i2i"])
+def test_gemini_refuses_resolution_before_any_provider_call(monkeypatch: Any, command: str) -> None:
+    """--resolution drives Flow's settings pane; Gemini has no such control."""
+    called = False
+
+    def provider(_settings: Any) -> object:
+        nonlocal called
+        called = True
+        return object()
+
+    monkeypatch.setattr("gflow_cli.cli_image_gemini.gemini_image_provider", provider)
+    ref = ["--ref", "00000000-0000-4000-8000-000000000001"] if command == "i2i" else []
+    result = CliRunner().invoke(
+        main,
+        ["image", command, "a red boat", *ref, "--provider", "gemini", "--model", "nano3"]
+        + ["--resolution", "2k", "--json"],
+    )
+
+    assert result.exit_code == 11, result.output
+    assert "--resolution is not available with --provider gemini" in result.output
+    assert not called
+
+
 def test_i2i_gemini_sends_mixed_references_in_typed_order(monkeypatch: Any, tmp_path: Path) -> None:
     import hashlib
 
