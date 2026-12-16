@@ -140,8 +140,9 @@ async def test_probe_reads_classic_and_agent_only() -> None:
     direct = _Page(attached={READY_ANCHOR}, visible={DIRECT_COMMAND_ANCHOR})
     assert await agent_mode.probe_composer(direct, "p1") == "direct_command"  # type: ignore[arg-type]
     severity, note = doctor._COMPOSER_NOTES["direct_command"]  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
-    assert severity == "pass"
+    assert severity == "info"
     assert "#2109" in note
+    assert "GFLOW_CLI_AGENT_CENTRIC_COMPOSER" in note
 
 
 async def test_probe_is_bounded_and_reports_unknown_when_nothing_renders() -> None:
