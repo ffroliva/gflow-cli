@@ -1600,8 +1600,7 @@ async def gflow_download_media(
     description=(
         "Upscale a platform-generated Flow image to 2K, 4K or 8K and save it locally. "
         "media_id is the UUID of the image to upscale. "
-        "scale is '2k', '4k' or '8k' (4k/8k require Ultra; 8k is for Nano Banana 3 "
-        "images; Pro/Plus accounts support 2k). "
+        "scale is '2k', '4k' or '8k' (4k/8k are Ultra-only; Pro/Plus accounts support 2k). "
         "project is optional (resolved from the local catalog when omitted). "
         "out_dir is the output directory (defaults to configured images directory; "
         "must resolve inside the configured output directory). "
