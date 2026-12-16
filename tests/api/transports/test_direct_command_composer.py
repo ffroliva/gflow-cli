@@ -465,3 +465,68 @@ def test_submit_watch_detects_direct_command_webchannel_request() -> None:
             )
         )
         assert watch.seen()
+
+
+class _Unreadable:
+    """A locator whose count and visibility reads fail, as on a page that is closing."""
+
+    async def count(self) -> int:
+        raise RuntimeError("page closed")
+
+    async def is_visible(self) -> bool:
+        raise RuntimeError("page closed")
+
+
+class _NotCoroutine:
+    """A locator stand-in whose reads are not coroutines (nothing to read)."""
+
+    count = None
+    is_visible = None
+
+
+async def test_unreadable_locators_fail_closed() -> None:
+    assert await dc._safe_count(_Unreadable()) == 0  # pyright: ignore[reportPrivateUsage]
+    assert await dc._safe_visible(_Unreadable()) is False  # pyright: ignore[reportPrivateUsage]
+    assert await dc._safe_count(_NotCoroutine()) == 0  # pyright: ignore[reportPrivateUsage]
+    assert await dc._safe_visible(_NotCoroutine()) is False  # pyright: ignore[reportPrivateUsage]
+    assert await dc._async_count(_NotCoroutine()) == 0  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_active_direct_command_is_none_without_a_visible_chip() -> None:
+    page = _FakePage(_FakeState(active_chip=None))
+    assert await dc.active_direct_command(page) is None  # type: ignore[arg-type]
+
+
+async def test_page_without_locator_is_not_a_direct_command_surface() -> None:
+    assert await dc.is_direct_command_surface(SimpleNamespace()) is False  # type: ignore[arg-type]
+
+
+async def test_page_that_raises_while_probed_is_not_a_direct_command_surface() -> None:
+    class _Broken:
+        def locator(self, _css: str) -> Any:
+            raise RuntimeError("page closed")
+
+    assert await dc.is_direct_command_surface(_Broken()) is False  # type: ignore[arg-type]
+
+
+async def test_classic_composer_is_not_a_direct_command_surface() -> None:
+    page = _FakePage(_FakeState(agent_centric=False))
+    assert await dc.is_direct_command_surface(page) is False  # type: ignore[arg-type]
+
+
+async def test_upload_popover_without_any_add_trigger_is_selector_drift() -> None:
+    page = _FakePage(_FakeState(toolbar_add=False, prompt_box_add=False, empty_chip=False))
+    with pytest.raises(UiSelectorDriftError, match="add/frame trigger"):
+        await dc.open_upload_chooser(page)  # type: ignore[arg-type]
+
+
+async def test_upload_popover_without_an_upload_button_is_selector_drift() -> None:
+    page = _FakePage(_FakeState(toolbar_add=False, prompt_box_add=True, popover_upload=False))
+    with pytest.raises(UiSelectorDriftError, match="no upload button"):
+        await dc.open_upload_chooser(page)  # type: ignore[arg-type]
+
+
+async def test_missing_toolbar_add_on_a_classic_page_is_selector_drift() -> None:
+    page = _FakePage(_FakeState(agent_centric=False, toolbar_add=False))
+    with pytest.raises(UiSelectorDriftError, match="toolbar add button"):
+        await dc.open_upload_chooser(page)  # type: ignore[arg-type]
