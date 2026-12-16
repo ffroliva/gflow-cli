@@ -793,6 +793,18 @@ class Settings(BaseSettings):
             "prompt). Set GFLOW_CLI_WIRE_READS=0 to always use the browser."
         ),
     )
+    agent_centric_composer: bool = Field(
+        default=False,
+        description=(
+            "Allow generation on Flow's agent-centric project composer "
+            "(`gflow doctor --composer` reports `composer=direct_command`). Its submit is "
+            "Flow's agent chat send: the agent decides and runs the generation server-side, "
+            "the request carries no model, count or credit field, and its credit cost is "
+            "unmeasured, so gflow cannot read or cap a quote before it. Default off: a run "
+            "that meets that layout stops with exit 11 before any click. "
+            "GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 accepts the unmeasured cost."
+        ),
+    )
     wire_writes: bool = Field(
         default=False,
         description=(

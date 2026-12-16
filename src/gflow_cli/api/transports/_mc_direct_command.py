@@ -48,7 +48,8 @@ from gflow_cli.api.transports._mc_common import (
     _ligature,
 )
 from gflow_cli.api.video import Mode
-from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.config import get_settings
+from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -172,6 +173,27 @@ async def _clear_direct_command_chip(page: Page) -> None:
         ) from exc
 
 
+def _require_agent_centric_opt_in() -> None:
+    """Refuse the agent-centric composer unless ``GFLOW_CLI_AGENT_CENTRIC_COMPOSER`` is on.
+
+    Its submit is Flow's agent chat send: the generation runs server-side, the request
+    carries no credit field and its cost is unmeasured (#2109), so there is no quote to read
+    or cap. Raised before any click, so nothing is charged."""
+    if get_settings().agent_centric_composer:
+        return
+    raise ConfigurationError(
+        detail=(
+            "migrated host: this account is served Flow's agent-centric composer, whose "
+            "submit is an agent chat send with an unmeasured credit cost "
+            "(GFLOW_CLI_AGENT_CENTRIC_COMPOSER=0)"
+        ),
+        remediation_hint=(
+            "Set GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 to accept that cost, or use the Flow "
+            "web app for this generation. Nothing was charged."
+        ),
+    )
+
+
 async def ensure_direct_command(page: Page, command: DirectCommandLigature) -> bool:
     """Ensure *command* is mounted on the agent-centric composer so settings unlock.
 
@@ -180,6 +202,7 @@ async def ensure_direct_command(page: Page, command: DirectCommandLigature) -> b
     """
     if not await is_direct_command_surface(page):
         return False
+    _require_agent_centric_opt_in()
     trigger = page.locator(READY_ANCHOR).first
     if await active_direct_command(page) == command and await _safe_visible(trigger):
         return True
@@ -266,10 +289,12 @@ async def open_upload_chooser(page: Page) -> tuple[Any, bool]:
     2026-12-15 agent-centric layout: prompt-box ``+`` (or empty frame chip under
     ``/animate``) -> ``flow-add-menu-popover-content`` sidebar upload button -> file chooser.
     """
+    # On the agent-centric layout TOOLBAR_ADD also matches the add button of a historical
+    # image card, so that layout never reads it.
+    if await is_direct_command_surface(page):
+        return await _open_popover_upload_chooser(page), True
     add = page.locator(TOOLBAR_ADD).first
     if not await _safe_count(add):
-        if await is_direct_command_surface(page):
-            return await _open_popover_upload_chooser(page), True
         raise UiSelectorDriftError(
             detail=(
                 "migrated host: the toolbar add button (mat-icon 'add' outside "

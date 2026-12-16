@@ -37,7 +37,8 @@ from gflow_cli.api.transports.batchexecute import STATUS_DONE, STATUS_RUNNING, g
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.video import Aspect as VideoAspect
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoModel
-from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.config import reset_settings
+from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
 
 
 @dataclass
@@ -238,6 +239,33 @@ def test_toolbar_add_excludes_agent_centric_nav_rail() -> None:
     assert "not(ancestor::flow-agent-centric-nav-rail)" in TOOLBAR_ADD
 
 
+@pytest.fixture(autouse=True)
+def _agent_centric_composer_opted_in(monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER", "1")
+    reset_settings()
+    yield
+    reset_settings()
+
+
+async def test_the_agent_centric_composer_is_refused_before_any_click_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its submit is an agent chat send with no quote to read; without the opt-in the run
+    stops with exit 11 and charged no, before a single DOM write."""
+    monkeypatch.delenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER")
+    reset_settings()
+    page = _FakePage(_FakeState())
+    with pytest.raises(ConfigurationError, match="GFLOW_CLI_AGENT_CENTRIC_COMPOSER") as exc:
+        await dc.ensure_direct_command(page, "image")  # type: ignore[arg-type]
+    assert exc.value.charged == "no"
+    assert page.state.clicks == [] and page.state.typed == []
+
+
+async def test_the_opt_in_lets_the_agent_centric_composer_through() -> None:
+    page = _FakePage(_FakeState())
+    assert await dc.ensure_direct_command(page, "image") is True  # type: ignore[arg-type]
+
+
 async def test_ensure_direct_command_is_noop_on_classic_composer() -> None:
     page = _FakePage(_FakeState(agent_centric=False, trigger_visible=True, toggle_present=True))
     assert await dc.ensure_direct_command(page, "image") is False  # type: ignore[arg-type]
@@ -278,6 +306,17 @@ async def test_open_upload_chooser_uses_popover_on_agent_centric_layout() -> Non
 
     await dc.dismiss_upload_popover(page)  # type: ignore[arg-type]
     assert page.state.popover_open is False
+
+
+async def test_a_historical_image_add_button_is_never_clicked_on_the_agent_centric_layout() -> None:
+    """With generated images in the project, TOOLBAR_ADD also matches the add button of a
+    historical image card; on this layout the upload goes through the composer's popover."""
+    page = _FakePage(_FakeState(toolbar_add=True, prompt_box_add=True))
+    chooser, opened_popover = await dc.open_upload_chooser(page)  # type: ignore[arg-type]
+    assert chooser is page.chooser
+    assert opened_popover is True
+    assert "toolbar_add:" not in page.state.clicks
+    assert "prompt_box_add:" in page.state.clicks
 
 
 async def test_open_upload_chooser_uses_empty_chip_under_animate_mode() -> None:

@@ -180,6 +180,17 @@ window.openAddPopover = () => {
 </body></html>"""
 
 
+@pytest.fixture(autouse=True)
+def _agent_centric_composer_opted_in(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The composer's agent send has an unmeasured cost, so it is off unless opted in."""
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.setenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER", "1")
+    reset_settings()
+    yield
+    reset_settings()
+
+
 @pytest.fixture
 def world() -> dict[str, Any]:
     return {}
