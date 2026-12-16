@@ -1,0 +1,95 @@
+<!doctype html>
+<!--
+  flow.google.com's redesigned home and its walkthrough, reduced from captures of 2026-12-16
+  (scripts/dev/spike_home_walkthrough.py). As measured there:
+
+  * The tour opens a few seconds after load unless localStorage holds
+    `flow-home-walkthrough-seen = "true"` (Flow writes "false" on load while it is unseen).
+  * Opening it switches the home to the quick-flows tab, even from the projects tab, so the
+    projects grid and its New project button go away.
+  * It sits in the CDK overlay: a full-viewport `.walkthrough-click-shield` under a
+    `role=dialog` card with two unlabelled buttons, tonal Next (`flow-button-secondary`) and
+    Skip (`flow-button-transparent`). Skip ends the tour and records it as seen.
+
+  Query: `tab=projects` starts on the projects tab (default quick flows); `tourDelay=<ms>`.
+  Served at https://flow.google.com/ by a Playwright route, so the origin is Flow's.
+-->
+<html>
+<head>
+<style>
+  body { margin: 0; font-family: sans-serif; }
+  /* As Angular CDK styles it: the container passes clicks through, its children take them. */
+  .cdk-overlay-container { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+  .walkthrough-click-shield { position: fixed; inset: 0; pointer-events: auto; }
+  .walkthrough-dialog {
+    position: fixed; top: 144px; left: 20px; background: #fff; pointer-events: auto;
+  }
+  .home-tab-pill { margin: 4px; }
+</style>
+</head>
+<body>
+  <flow-home-page>
+    <button role="tab" class="home-tab-pill" id="quick" aria-selected="false"
+            onclick="showTab(false)"><mat-icon>spark</mat-icon> Quick Flows</button>
+    <button role="tab" class="home-tab-pill" id="projects" aria-selected="false"
+            onclick="showTab(true)"><mat-icon>grid_view</mat-icon> Projects</button>
+    <div id="tab-body"></div>
+  </flow-home-page>
+  <div class="cdk-overlay-container"></div>
+
+  <template id="tour">
+    <flow-home-walkthrough>
+      <div aria-hidden="true" class="walkthrough-click-shield"></div>
+      <flow-home-walkthrough-card>
+        <div role="dialog" aria-modal="true" class="walkthrough-dialog is-placed">
+          <span aria-hidden="true" class="walkthrough-progress"> 1 / 3 </span>
+          <p class="walkthrough-text">Welcome to the new Flow homepage.</p>
+          <div class="walkthrough-actions">
+            <button type="button" id="next" onclick="nextStep()"
+              class="mdc-button walkthrough-action-button mat-tonal-button flow-button-secondary flow-button">
+              <span class="mdc-button__label"> Next </span></button>
+            <button type="button" id="skip" onclick="endTour()"
+              class="mdc-button walkthrough-action-button mat-mdc-button flow-button-transparent flow-button">
+              <span class="mdc-button__label"> Skip </span></button>
+          </div>
+        </div>
+      </flow-home-walkthrough-card>
+    </flow-home-walkthrough>
+  </template>
+
+<script>
+  const SEEN = "flow-home-walkthrough-seen";
+  const query = new URLSearchParams(location.search);
+  window.tourLog = [];
+  function showTab(projects) {
+    document.getElementById("quick").setAttribute("aria-selected", String(!projects));
+    document.getElementById("projects").setAttribute("aria-selected", String(projects));
+    document.getElementById("tab-body").innerHTML = projects
+      ? '<flow-projects-grid><button class="projects-grid-new-project-button">' +
+        '<mat-icon>add</mat-icon> New project</button></flow-projects-grid>'
+      : "";
+  }
+  function openTour() {
+    window.tourLog.push("open");
+    showTab(false);
+    const tour = document.getElementById("tour").content.cloneNode(true);
+    document.querySelector(".cdk-overlay-container").appendChild(tour);
+  }
+  function nextStep() {
+    window.tourLog.push("next");
+    const p = document.querySelector(".walkthrough-progress");
+    p.textContent = " " + (parseInt(p.textContent, 10) + 1) + " / 3 ";
+  }
+  function endTour() {
+    window.tourLog.push("skip");
+    localStorage.setItem(SEEN, "true");
+    document.querySelector("flow-home-walkthrough").remove();
+  }
+  showTab(query.get("tab") === "projects");
+  if (localStorage.getItem(SEEN) !== "true") {
+    localStorage.setItem(SEEN, "false");
+    setTimeout(openTour, Number(query.get("tourDelay") || 0));
+  }
+</script>
+</body>
+</html>
