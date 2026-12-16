@@ -262,10 +262,6 @@ async def test_extend_prepare_prompt_recovers_with_and_without_references(
 async def test_clip_editor_edit_recovers_when_dialog_steals_focus(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # This fake counts every selector, so say the clip editor is not the agent-centric layout.
-    monkeypatch.setattr(
-        migrated_video_edit, "is_direct_command_surface", AsyncMock(return_value=False)
-    )
     page = _FakePromptPage(
         migrated_video_edit.CLIP_EDITOR_PROMPT,
         initial_text="old clip prompt",
@@ -542,10 +538,6 @@ async def test_character_generate_recovers_when_the_dialog_takes_the_clear(
 async def test_clip_editor_replaces_text_left_by_a_lost_clear(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # This fake counts every selector, so say the clip editor is not the agent-centric layout.
-    monkeypatch.setattr(
-        migrated_video_edit, "is_direct_command_surface", AsyncMock(return_value=False)
-    )
     page = _FakePromptPage(migrated_video_edit.CLIP_EDITOR_PROMPT, initial_text="old clip prompt")
     monkeypatch.setattr(migrated_video_edit, "_source_clip", AsyncMock(return_value={"wf": "1"}))
     monkeypatch.setattr(migrated_video_edit, "require_video_source", lambda *_a, **_k: "wf-1")

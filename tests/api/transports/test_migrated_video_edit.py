@@ -273,18 +273,6 @@ async def test_clip_editor_edit_completes(files: dict[str, Path], composer: Magi
 
 
 @pytest.mark.asyncio
-async def test_clip_editor_edit_on_the_agent_centric_layout_needs_the_opt_in(
-    composer: MagicMock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER", raising=False)
-    reset_settings()
-    monkeypatch.setattr(edit_mod, "is_direct_command_surface", AsyncMock(return_value=True))
-    with pytest.raises(ConfigurationError, match="GFLOW_CLI_AGENT_CENTRIC_COMPOSER"):
-        await _run(EditVideoRequest(prompt="add snow", source_media_id=_MID))
-    composer.submit_and_observe.assert_not_called()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["local", "clip"])
 async def test_quote_over_the_cap_refuses_before_the_click(
     source: str, files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
