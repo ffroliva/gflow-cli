@@ -1609,7 +1609,7 @@ async def gflow_download_media(
         "(GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once "
         "headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a "
         "refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. "
-        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured."
+        "No-spend mode allows only 2K, which spends no credits. 4K and 8K may spend credits."
     ),
 )
 @_guarded
@@ -1620,7 +1620,7 @@ async def gflow_upscale_image(
     out_dir: str | None = None,
     profile: str = _DEFAULT_PROFILE,
 ) -> dict[str, Any]:
-    """Upscale a platform-generated image to 2K or 4K.
+    """Upscale a platform-generated image to 2K, 4K or 8K.
 
     Args:
         media_id: The Flow media ID (UUID) of the generated image.

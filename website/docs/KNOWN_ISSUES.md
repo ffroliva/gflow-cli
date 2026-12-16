@@ -771,9 +771,9 @@ library (plus your locale) on that issue.
 ### 4K image upscale requires a Flow Ultra subscription
 
 - **Status:** **Open** (by design — a Flow platform limit, not a gflow bug)
-- **Severity:** Low · **Affects:** `gflow image upscale --scale 4k` on non-Ultra accounts
+- **Severity:** Low · **Affects:** `gflow image upscale --scale 4k` and `--scale 8k` on non-Ultra accounts
 
-`gflow image upscale <mediaId> --scale 4k` returns **exit code 22**
+`gflow image upscale <mediaId> --scale 4k` (or `8k`) returns **exit code 22**
 (`UpscaleUnavailableError`) on accounts below the Ultra tier — Flow gates 4K
 upscaling behind Ultra (the web UI shows an "Upgrade" button instead of an active 4K
 option). On `flow.google.com`, gflow inspects the menu item's disabled state directly

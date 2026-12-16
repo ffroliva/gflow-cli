@@ -428,6 +428,21 @@ async def test_8k_sends_resolution_three(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("edge", "saved"), [(5999, False), (6000, True)])
+async def test_the_8k_floor_is_exactly_6000_px(tmp_path: Path, edge: int, saved: bool) -> None:
+    flow = Flow({"SPrCad": [_image_reply(_jpeg(edge, edge))]})
+    client, menu = _client(tmp_path, flow)
+
+    if saved:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+        assert (tmp_path / "out").exists()
+    else:
+        with pytest.raises(WireFormatError):
+            await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+        assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
 async def test_an_8k_reply_that_is_only_4k_is_not_saved(tmp_path: Path) -> None:
     """An 8K request answered with a 4K-class image is an error that may have billed."""
     flow = Flow({"SPrCad": [_image_reply(_JPEG_4K)]})

@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enum, an 8K result must have a long edge of at least 6000 px, and 8K is treated like 4K for
   refusals and billing (`charged: maybe`, never re-run automatically). Measured 2026-12-09 on an
   Ultra account: a 2048x2048 Nano Banana 3 image gave 4096x4096 at 4K and 8192x8192 at 8K, both at
-  0 credits.
+  0 credits. That is one account and one image: the 6000 px floor is extrapolated from it, and 8K
+  was not measured on images from other models.
 - **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
   locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
   into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface

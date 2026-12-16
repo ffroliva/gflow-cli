@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
 
@@ -71,6 +71,8 @@ async def test_no_spend_mode_refuses_the_ultra_scales(
 ) -> None:
     monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
     reset_settings()
+    profile_lookup = Mock()
+    monkeypatch.setattr("gflow_cli.mcp.tools._resolve_and_validate_profile", profile_lookup)
 
     res = await gflow_upscale_image(
         media_id=_VALID_MEDIA_ID, scale=scale, project=_VALID_PROJECT_ID
@@ -78,6 +80,7 @@ async def test_no_spend_mode_refuses_the_ultra_scales(
 
     assert res["status"] == "error"
     assert "only 2k" in res["error"]["detail"]
+    profile_lookup.assert_not_called()  # refused before any profile or network access
 
 
 @pytest.mark.asyncio

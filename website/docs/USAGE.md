@@ -323,7 +323,9 @@ supported.
 > reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
 > refuses is retried once in a headed browser. 4K and 8K go the same way (Flow's resolution enum
 > 3 is 8K; measured 2026-12-09 on an Ultra account from a 2048x2048 Nano Banana 3 image: 4K gave
-> 4096x4096, 8K gave 8192x8192, both at 0 credits). A 4K or 8K request Flow refuses before
+> 4096x4096, 8K gave 8192x8192, both at 0 credits; one account and one image, so the 6000 px minimum long edge gflow
+> requires of an 8K result is extrapolated, and 8K is measured only on a Nano Banana 3 image). A
+> 4K or 8K request Flow refuses before
 > upscaling anything (an error frame or an HTTP 4xx), and a 2K
 > request it refuses as an invalid argument, fall back to the download menu, which reports a
 > disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
