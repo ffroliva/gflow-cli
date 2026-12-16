@@ -192,6 +192,10 @@ class FlowMusicSoundGenerator:
         except GFlowError as exc:
             if exc.charged != "no":
                 mark_possibly_billed(exc)
+                exc.remediation_hint = (
+                    "Flow Music may have accepted this song. Check www.flowmusic.app before "
+                    "running it again: a re-run can bill twice."
+                )
             raise
 
     def _post_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:

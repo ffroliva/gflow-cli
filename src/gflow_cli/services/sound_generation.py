@@ -479,11 +479,12 @@ def _generate(
     except GFlowError as exc:
         report.halted = exc
         error = f"{exc.title}: {exc.detail}"
+        if exc.charged in ("yes", "maybe"):
+            _count_charge(report, sound, None)  # no stated charge: ``spent`` is a lower bound
         job = vars(exc).get("accepted_job")
         if job is None:
             return SoundOutcome(sound, path, "failed", error=error)
-        # The charge is unstated; recorded as an attempt so a later run keeps the job and URL.
-        _count_charge(report, sound, None)
+        # Recorded as an attempt so a later run keeps the job and the clip URL.
         attempt = {"job": job, "charged": exc.charged, "cost": None, "error": error}
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     provenance = replace(made.provenance, estimated_cost=expected)

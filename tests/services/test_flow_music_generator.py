@@ -532,6 +532,20 @@ def test_a_submit_that_times_out_is_not_retryable(profile_with_music: Path) -> N
 
     error = _generate_error(profile_with_music, httpx.MockTransport(handler))
     assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
+    assert "retry" not in (error.remediation_hint or "")
+    plan = profile_with_music / "plan.toml"
+    plan.write_text(
+        'out = "out"\n[[sounds]]\nid = "cue"\nprompt = "calm piano"\nseconds = 2\n'
+        'source = "flow-music"\n',
+        encoding="utf-8",
+    )
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(handler),
+        sleep=lambda _s: None,
+    )
+    assert generate_sounds(plan, generator=gen).payload()["spent_is_lower_bound"] is True
 
 
 @pytest.mark.parametrize("status", [402, 429])
