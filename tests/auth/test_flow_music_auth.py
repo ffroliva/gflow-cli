@@ -349,3 +349,9 @@ async def test_a_hung_browser_call_cannot_outlast_the_login_timeout() -> None:
         flow_music._poll_browser_session(_Context(), _Page(), timeout_s=0.1), 5
     )
     assert found is None
+
+
+def test_a_huge_integer_expiry_is_not_a_crash() -> None:
+    record = {"access_token": "a", "refresh_token": "r", "apikey": "k", "expires_at": 10**400}
+    parsed = flow_music._parse_stored_session(record)
+    assert parsed is not None and parsed.expires_at == 10**400

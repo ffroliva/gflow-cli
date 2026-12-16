@@ -361,7 +361,9 @@ def _parse_refresh_reply(reply: httpx.Response, previous: FlowMusicSession) -> F
 
 def _whole(value: Any) -> int | None:
     """*value* as an int; None for anything else, including an infinite or NaN number."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
         return None
     return int(value)
 

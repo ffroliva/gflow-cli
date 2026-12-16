@@ -635,3 +635,11 @@ def test_a_clip_read_that_fails_after_completion_is_charged(
     assert error.charged == "yes"
     assert "Run the plan again" not in (error.remediation_hint or "")
     assert "check www.flowmusic.app" in (error.remediation_hint or "").lower()
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+def test_stream_lines_split_on_every_sse_separator_across_chunks(newline: str) -> None:
+    body = newline.join(["event: final", "data: x", "", "tail"]).encode()
+    reply = httpx.Response(200, content=iter([bytes([b]) for b in body]))
+    lines = list(flow_music._lines_until(reply, time.monotonic() + 60))
+    assert lines == ["event: final", "data: x", "", "tail"]

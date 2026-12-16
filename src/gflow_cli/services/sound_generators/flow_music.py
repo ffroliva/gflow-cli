@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 import uuid
 from collections.abc import Callable, Generator
@@ -56,6 +57,7 @@ from gflow_cli.services.speech_ports import GeneratedSound
 _LYRICS_NAMESPACE = uuid.UUID("b8f9e3a1-7c2d-4f5e-9a8b-1c3d5e7f9a2b")
 _EXPECTED_CREDITS_PER_SONG = 5
 _TOKENS_PER_CREDIT = 12
+_SSE_NEWLINE = re.compile(r"\r\n|\r|\n")  # not splitlines(): JSON data may hold U+2028
 _ACCEPTED_HINT = (
     "Flow Music may have accepted this song. Check www.flowmusic.app before running it again: "
     "a re-run can bill twice."
@@ -382,12 +384,15 @@ def _lines_until(reply: httpx.Response, deadline: float) -> Generator[str]:
     """The stream's lines. The deadline is checked per chunk: a line may never end."""
     buffer = ""
     for chunk in reply.iter_text():
-        *lines, buffer = (buffer + chunk).split("\n")
-        yield from (line.rstrip("\r") for line in lines)
+        buffer += chunk
+        held = "\r" if buffer.endswith("\r") else ""  # its "\n" may be in the next chunk
+        *lines, buffer = _SSE_NEWLINE.split(buffer.removesuffix(held))
+        buffer += held
+        yield from lines
         if time.monotonic() >= deadline:
             return
     if buffer:
-        yield buffer.rstrip("\r")
+        yield buffer.removesuffix("\r")
 
 
 def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None) -> httpx.Client:
