@@ -22,6 +22,7 @@ from gflow_cli.errors import WafRejectionError, exit_code_for, is_retryable
         ("360p", "p0UkFb", "maybe", "wait"),  # not a valid scale: exercises the unmeasured fallback
         ("4k", "p0UkFb", "maybe", "reconcile"),
         ("4k", "SPrCad", "maybe", "reconcile"),
+        ("8k", "SPrCad", "maybe", "reconcile"),
         ("1080p", "jwpduf", "maybe", "reconcile"),
         ("720p", "jwpduf", "maybe", "reconcile"),
     ],
@@ -166,6 +167,7 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
         ("1080p", {"charged": "no", "next_action": "retry"}),
         ("2K", {"charged": "no", "next_action": "retry"}),
         ("4k", {"charged": "maybe", "next_action": "reconcile"}),
+        ("8k", {"charged": "maybe", "next_action": "reconcile"}),
         ("720p", {"charged": "no", "next_action": "retry"}),
         ("270p", {"charged": "no", "next_action": "retry"}),
         ("360p", {}),  # not a valid scale: exercises the unmeasured fallback
@@ -184,3 +186,4 @@ def test_upscale_cost_note_claims_no_cost_only_for_measured_scales() -> None:
     assert upscale_cost_note("720p") == "it spends no credits"
     assert "not been measured" in upscale_cost_note("360p")
     assert "credit balance" in upscale_cost_note("4K")
+    assert "8K upscale may spend credits" in upscale_cost_note("8k")

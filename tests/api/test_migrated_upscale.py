@@ -103,6 +103,13 @@ async def test_migrated_upscale_4k_disabled_raises_unavailable() -> None:
         await _run(page, TargetResolution.RES_4K)
 
 
+async def test_migrated_upscale_8k_disabled_raises_unavailable() -> None:
+    page = fake_page([FakeItem("2K"), FakeItem("4K"), FakeItem("8K", disabled=True)])
+
+    with pytest.raises(UpscaleUnavailableError, match="8K upscale requires a Flow Ultra"):
+        await _run(page, TargetResolution.RES_8K)
+
+
 async def test_migrated_upscale_scale_flow_does_not_list_is_unavailable() -> None:
     page = fake_page([FakeItem("1K"), FakeItem("2K"), FakeItem("14K")])
 
@@ -169,6 +176,7 @@ async def test_migrated_upscale_rpc_error_raises_wireformat() -> None:
     [
         (TargetResolution.RES_2K, "2K", "no", "wait"),
         (TargetResolution.RES_4K, "4K", "maybe", "reconcile"),
+        (TargetResolution.RES_8K, "8K", "maybe", "reconcile"),
     ],
 )
 # The menu click sends SPrCad or, since 2026-12-12, LcEY2c (#559).
@@ -280,6 +288,7 @@ async def test_migrated_upscale_closes_the_promo_over_the_menu() -> None:
     [
         (TargetResolution.RES_2K, "2K", "no", "retry"),
         (TargetResolution.RES_4K, "4K", "maybe", "reconcile"),
+        (TargetResolution.RES_8K, "8K", "maybe", "reconcile"),
     ],
 )
 async def test_image_upscale_timeout_outcome_follows_the_scale(

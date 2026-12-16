@@ -6,16 +6,17 @@ Measured at 2K over direct HTTP at 0 credits on two accounts (spike 2026-12-08,
 ``[media_id, 1, clientContext]``, with a reCAPTCHA token minted for ``IMAGE_GENERATION`` on a
 project page. Without a token Flow refuses it as unusual activity.
 
-4K goes the same way by decision, unmeasured (Ultra only): resolution ``2``, the value Flow's
-own bundle maps to ``4K``. Failures before the POST end ``NotSent`` (the retry loop then runs
-the download menu); a failure after it is never resent.
+4K and 8K (Ultra only) go the same way: resolution ``2`` and ``3``, the values Flow's own
+bundle maps to ``4K`` and ``8K``; each was measured once on 2026-12-09 on one Ultra account.
+Failures before the POST end ``NotSent`` (the retry loop then runs the download menu); a
+failure after it is never resent.
 
 An image upscale produces, and so spends, nothing until Flow answers with the image: a refusal
 is ``charged: no`` and is raised outside the attempt, so the retry loop does not turn it into a
-reconcile. A 4K refusal (or HTTP 4xx) and a gRPC 3 (INVALID_ARGUMENT) refusal go to the download
-menu, which reads what the account offers; gRPC 8 (RESOURCE_EXHAUSTED) is a throttle. At 2K any
-other failure after the send is a free rerun as well (``no`` / ``retry``); at 4K it keeps the
-retry loop's reconcile. The image's size is checked against the scale (#1894).
+reconcile. A 4K or 8K refusal (or HTTP 4xx) and a gRPC 3 (INVALID_ARGUMENT) refusal go to the
+download menu, which reads what the account offers; gRPC 8 (RESOURCE_EXHAUSTED) is a throttle.
+At 2K any other failure after the send is a free rerun as well (``no`` / ``retry``); at 4K and
+8K it keeps the retry loop's reconcile. The image's size is checked against the scale (#1894).
 """
 
 from __future__ import annotations
@@ -75,8 +76,8 @@ _RESOURCE_EXHAUSTED = 8
 #: gRPC INTERNAL / UNAVAILABLE: transient, whatever reason they name.
 _TRANSIENT = frozenset({13, 14})
 #: The shortest long edge accepted per scale: the measured 2K output of a 768x1376 image is
-#: 1536x2752; 4K of a 2048x2048 image measured 4096x4096 (2026-12-09); 8K is unmeasured, so
-#: anything not clearly above 4K is refused.
+#: 1536x2752; a 2048x2048 image measured 4096x4096 at 4K and 8192x8192 at 8K (2026-12-09, one
+#: account), so a result not clearly above the scale below it is refused.
 _MIN_LONG_EDGE = {"2K": 2000, "4K": 3000, "8K": 6000}
 
 
@@ -169,22 +170,22 @@ def _refusal(outcome: SubmitOutcome, *, media_id: str, scale: str) -> GFlowError
             charged="no",
             remediation_hint="Flow is throttling this profile; wait a few minutes, then rerun it.",
         )
-    route = _refused_route(outcome, outcome.status, four_k=scale != "2K")
+    route = _refused_route(outcome, outcome.status, ultra=scale != "2K")
     if route is None:
         return None
     return _unavailable(media_id, scale, ", ".join(outcome.reasons) or outcome.cause, route)
 
 
-def _refused_route(outcome: Indeterminate, status: int, *, four_k: bool) -> str | None:
-    """A 4K HTTP 4xx, or an error frame naming reasons (or gRPC 3): the menu decides at 4K
-    and on gRPC 3; a 2K refusal with a named reason is final. Unusual activity refuses the
+def _refused_route(outcome: Indeterminate, status: int, *, ultra: bool) -> str | None:
+    """A 4K or 8K HTTP 4xx, or an error frame naming reasons (or gRPC 3): the menu decides at
+    4K, 8K and on gRPC 3; a 2K refusal with a named reason is final. Unusual activity refuses the
     token, not the scale, and a transient code is no refusal: both are left to the caller."""
-    if four_k and 400 <= status < 500:
+    if ultra and 400 <= status < 500:
         return IMAGE_REFUSED_BEFORE_UPSCALE
     invalid = outcome.code == _INVALID_ARGUMENT
     if status != 200 or not (outcome.reasons or invalid) or _not_a_refusal(outcome):
         return None
-    return IMAGE_REFUSED_BEFORE_UPSCALE if four_k or invalid else IMAGE_UPSCALE_REFUSED
+    return IMAGE_REFUSED_BEFORE_UPSCALE if ultra or invalid else IMAGE_UPSCALE_REFUSED
 
 
 def _not_a_refusal(outcome: Indeterminate) -> bool:

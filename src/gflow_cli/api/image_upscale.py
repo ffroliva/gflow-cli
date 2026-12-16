@@ -14,7 +14,7 @@ Wire facts (reverse-engineered, see ``docs/IMAGE_UPSCALE_RECON.md``)::
     }
     -> 200 {"encodedImage": "<base64>"}   (synchronous; reCAPTCHA mandatory)
 
-1K is the original image and needs no API call. 4K is Ultra-tier-gated.
+1K is the original image and needs no API call. 4K and 8K are Ultra-tier-gated.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ class TargetResolution(StrEnum):
     """Upscale target resolution — wire string ``UPSAMPLE_IMAGE_RESOLUTION_*``.
 
     ``RES_2K`` confirmed live (captured 2026-06-11). ``RES_4K`` follows the same
-    naming and is Ultra-tier-gated (a non-Ultra account 403s — see
+    naming and, like ``RES_8K``, is Ultra-tier-gated (a non-Ultra account 403s — see
     :class:`gflow_cli.errors.UpscaleUnavailableError`). 1K is the original image
     and is intentionally NOT an enum member: there is no upscale call for it.
     """
@@ -70,7 +70,7 @@ class TargetResolution(StrEnum):
 
     @classmethod
     def from_cli(cls, cli: str) -> TargetResolution:
-        """Map a friendly CLI string (``"2k"`` / ``"4k"``) to the wire enum.
+        """Map a friendly CLI string (``"2k"`` / ``"4k"`` / ``"8k"``) to the wire enum.
 
         Case-insensitive after stripping whitespace. ``"1k"`` is rejected with a
         dedicated hint (it is the original, not an upscale); any other value is
