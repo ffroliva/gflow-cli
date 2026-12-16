@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import click
+
 from gflow_cli.api.image import GenerateImageRequest, ImageRef
 
 if TYPE_CHECKING:
@@ -65,3 +67,35 @@ def i2i_request(params: I2IParams, uuid_refs: list[ImageRef]) -> GenerateImageRe
         thinking_level=params.thinking_level,
         resolution=params.resolution,
     )
+
+
+def count_t2i_sources(
+    prompts: tuple[str, ...],
+    prompts_file: Path | None,
+    read_stdin: bool,
+) -> int:
+    return int(bool(prompts)) + int(prompts_file is not None) + int(read_stdin)
+
+
+def validate_t2i_input(
+    prompts: tuple[str, ...],
+    prompts_file: Path | None,
+    read_stdin: bool,
+) -> None:
+    """Raise click.UsageError for invalid t2i flag combinations.
+
+    Click's IntRange already bounds count to [1, 4]; this enforces that
+    exactly one prompt source is used.
+    """
+    source_count = count_t2i_sources(prompts, prompts_file, read_stdin)
+    if source_count == 0:
+        msg = "Provide a prompt, multiple prompts, --prompts-file, or --stdin."
+        raise click.UsageError(msg)
+    if source_count > 1:
+        msg = (
+            "Prompt sources are mutually exclusive: use positional prompts, "
+            "--prompts-file, or --stdin."
+        )
+        raise click.UsageError(
+            msg,
+        )

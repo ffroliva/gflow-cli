@@ -86,7 +86,12 @@ from gflow_cli.cli_image_gemini import (
     run_gemini_image,
 )
 from gflow_cli.cli_image_layers import layers, svg
-from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
+from gflow_cli.cli_image_params import (
+    I2I_PROJECT_TITLE,
+    I2IParams,
+    i2i_request,
+    validate_t2i_input,
+)
 from gflow_cli.cli_image_upload import upload
 from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
@@ -805,7 +810,7 @@ def t2i(  # NOSONAR
 ) -> None:
     """Generate image(s) from one or more text prompts."""
     is_multi_prompt = len(prompts) > 1 or prompts_file is not None or read_stdin
-    _validate_t2i_input(prompts, prompts_file, read_stdin)
+    validate_t2i_input(prompts, prompts_file, read_stdin)
     if provider.lower() == "gemini":
         refuse_gemini_options(
             profile=profile,
@@ -1053,38 +1058,6 @@ def _execute_t2i_batch(
     print_result_warnings(console, title_warnings)
     if exit_code != 0:
         sys.exit(exit_code)
-
-
-def _count_t2i_sources(
-    prompts: tuple[str, ...],
-    prompts_file: Path | None,
-    read_stdin: bool,
-) -> int:
-    return int(bool(prompts)) + int(prompts_file is not None) + int(read_stdin)
-
-
-def _validate_t2i_input(
-    prompts: tuple[str, ...],
-    prompts_file: Path | None,
-    read_stdin: bool,
-) -> None:
-    """Raise click.UsageError for invalid t2i flag combinations.
-
-    Click's IntRange already bounds count to [1, 4]; this enforces that
-    exactly one prompt source is used.
-    """
-    source_count = _count_t2i_sources(prompts, prompts_file, read_stdin)
-    if source_count == 0:
-        msg = "Provide a prompt, multiple prompts, --prompts-file, or --stdin."
-        raise click.UsageError(msg)
-    if source_count > 1:
-        msg = (
-            "Prompt sources are mutually exclusive: use positional prompts, "
-            "--prompts-file, or --stdin."
-        )
-        raise click.UsageError(
-            msg,
-        )
 
 
 def _as_usage_error(exc: ConfigurationError) -> click.UsageError:
