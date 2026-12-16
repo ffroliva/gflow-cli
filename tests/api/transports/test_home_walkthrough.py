@@ -20,9 +20,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import pytest
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-
 from gflow_cli.api.transports import _mc_common as mc
 from gflow_cli.api.transports import _mc_page_guards as guards
 
@@ -83,10 +80,11 @@ async def test_a_tour_opening_over_the_projects_tab_takes_the_button_away(page: 
     assert await page.locator(mc.NEW_PROJECT_BUTTON).count() == 1
 
     await page.evaluate("openTour()")
-    with pytest.raises(PlaywrightTimeoutError):
-        await page.locator(mc.NEW_PROJECT_BUTTON).wait_for(state="visible", timeout=2000)
+    # Waiting on the card runs the handler and ends as soon as it has skipped the tour.
+    await page.locator(_TOUR).wait_for(state="detached", timeout=10_000)
 
     assert await page.evaluate("window.tourLog") == ["open", "skip"]
+    assert await page.locator(mc.NEW_PROJECT_BUTTON).count() == 0
 
 
 async def test_a_tour_marked_seen_never_opens(page: Page) -> None:
