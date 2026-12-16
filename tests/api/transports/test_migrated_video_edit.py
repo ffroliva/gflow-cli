@@ -40,6 +40,7 @@ from gflow_cli.errors import (
     CreditCapExceededError,
     FlowApiError,
     FlowHostMigratedError,
+    GFlowError,
     ReferenceNotFoundError,
     TransportTimeoutError,
     UiSelectorDriftError,
@@ -3571,3 +3572,60 @@ async def test_null_bokto_payload_does_not_fail_single_or_multi_edit(
         adopt_ids=(_WF,),
     )
     assert [r.video_url for r in recs] == ["https://x/1.mp4", "https://x/2.mp4"]
+
+
+@pytest.mark.asyncio
+async def test_a_stray_agent_send_during_preparation_stops_the_planned_click(
+    files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The agent channel is not held like a batchexecute submit, so a second send would go out."""
+    page = _WatchPage()
+    channel = f"https://x/v1{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel"
+
+    async def stray_settings(*_a: Any, **_kw: Any) -> int:
+        page.emit_request_event(SimpleNamespace(url=channel, method="POST", post_data=""))
+        return 0
+
+    monkeypatch.setattr(edit_mod, "_apply_main_edit_settings", stray_settings)
+    monkeypatch.setattr(edit_mod, "is_direct_command_surface", AsyncMock(return_value=True))
+    with pytest.raises(GFlowError) as info:
+        await _run(
+            EditVideoRequest(
+                prompt="g", source_video=files["clip"], reference_images=(files["ref"],)
+            ),
+            page=page,
+        )
+    assert "before gflow clicked" in info.value.detail
+    assert info.value.charged == "maybe"
+    assert info.value.retryable is False
+    composer.submit_and_observe.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_single_agent_send_with_no_submit_reply_is_recovered_from_status() -> None:
+    page = _SubmitPage()
+    comp = MagicMock()
+    comp._await_submit_enabled = AsyncMock()
+    comp._read_listing = AsyncMock(return_value=[])
+    comp._await_terminal = AsyncMock(side_effect=_wait_terminal_in_test)
+    done = _wire_record(1, status=3, url="https://x/1.mp4", carry_ref=_WF)
+
+    async def click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            channel = f"https://x/v1{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel"
+            await page.emit_request(SimpleNamespace(url=channel, method="POST", post_data=""))  # type: ignore[arg-type]
+            await page.emit_response(_FakeResp("iFxMud", _reply("iFxMud", [[done]])))
+
+        asyncio.create_task(drive())
+
+    comp._click = AsyncMock(side_effect=click)
+    rec = await _observe_one(
+        comp,
+        page,  # type: ignore[arg-type]
+        poll_timeout_s=2.0,
+        on_started=None,
+        project_id=_PID,
+        submit_rpcs=("jIps6", "bOKtO"),
+        adopt_ids=(_WF,),
+    )
+    assert rec.video_url == "https://x/1.mp4"

@@ -560,6 +560,7 @@ class VideoSubmitSession:
         self.clicked_at = 0.0
         self.lost: dict[str, str] = {}
         self.direct_command_seen = False
+        self.agent_send_seen = False
         ids = (
             cfg.expect_media_id,
             cfg.expect_end_media_id,
@@ -598,6 +599,7 @@ class VideoSubmitSession:
                 and str(getattr(request, "method", "POST")).upper() != "GET"
             ):
                 self.direct_command_seen = True
+                self.agent_send_seen = True
                 self.submit_left.set()
             return
         body = request_body(request)
@@ -991,7 +993,12 @@ class VideoSubmitSession:
             )
             self.submitted.set_result(rec)
             self.status_watch.settle(rec)
-        elif rid in STATUS_RPCS and self.lost and not self.workflow and not self.submitted.done():
+        elif (
+            rid in STATUS_RPCS
+            and self._reply_missing()
+            and not self.workflow
+            and not self.submitted.done()
+        ):
             if self.by_prompt is not None:
                 self._note_poll(rid, payload)
             else:
@@ -1001,6 +1008,11 @@ class VideoSubmitSession:
         ) and self.workflow:
             self.status_watch.note_frame(rid, payload)
         return True
+
+    def _reply_missing(self) -> bool:
+        """The submit left but its reply may never come: lost, or an agent channel send. A
+        ``bOKtO`` record fetch alone does not count: a classic page makes those too."""
+        return bool(self.lost) or self.agent_send_seen
 
     def _can_adopt_more(self) -> bool:
         """A lost reply can still be recovered by id: fewer clips are known than were asked for."""
@@ -1073,7 +1085,12 @@ class VideoSubmitSession:
                 self.submit_refused,
             )
         refused = _obs._refused(self.route_error, self.submit_left)
-        if self.lost and not self.submitted.done() and not refused and self.cfg.project_id:
+        if (
+            self._reply_missing()
+            and not self.submitted.done()
+            and not refused
+            and self.cfg.project_id
+        ):
             listing = await composer._read_listing(
                 page,
                 self.cfg.project_id,
@@ -1083,7 +1100,7 @@ class VideoSubmitSession:
                 self._decide_by_prompt(listing)
             elif listing is not None and not self.submitted.done():
                 self._adopt_single(LISTING_RPC, listing)
-        if self.lost and not self.submitted.done() and not refused:
+        if self._reply_missing() and not self.submitted.done() and not refused:
             await _obs._wait_for_outcome(
                 {self.submitted, closed},
                 self.route_error,

@@ -28,7 +28,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.dto import GenerationCheckpoint
-from gflow_cli.api.submit_policy import overruled_by_stray_submit
+from gflow_cli.api.submit_policy import mark_possibly_billed, overruled_by_stray_submit
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ASPECT_LIGATURE,
@@ -1071,6 +1071,17 @@ async def _submit_edit_and_finish(  # noqa: PLR0913
         # Everything before this point is pre-submit (charged "no"); only the click is next.
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
     stray_seen = watch.seen if watch is not None else (lambda: False)
+    # A batchexecute submit is aborted while preparing; the agent channel send is not held, so
+    # one that already left would be sent a second time by this click.
+    if direct_command and stray_seen():
+        error = UiSelectorDriftError(
+            detail=(
+                "migrated host: Flow sent a video edit before gflow clicked submit, so the "
+                "click was not made (host=migrated)"
+            ),
+        )
+        mark_possibly_billed(error)
+        raise error
     try:
         # The early-submit hold ended with preparation; a stray since then overrules a `no`.
         with overruled_by_stray_submit(stray_seen):

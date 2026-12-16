@@ -220,7 +220,7 @@ async def test_e2e_edit_request_targets_the_source_and_carries_the_ref_at_zero_c
 
     # Exactly one jIps6 left the page, and the production check let it through: it targets
     # the source's workflow, carries an Omni edit key and exactly the uploaded reference.
-    if "webchannel" in attempted and not captured:
+    if "webchannel" in attempted and "jIps6" not in attempted and not captured:
         pytest.skip(
             "direct_command composer submits over WebChannel instead of jIps6 (aborted at $0)"
         )
@@ -392,7 +392,7 @@ async def test_e2e_local_edit_count_two_request_contract_at_zero_cost(
     finally:
         await transport.teardown()
 
-    if "webchannel" in attempted and not captured:
+    if "webchannel" in attempted and "jIps6" not in attempted and not captured:
         pytest.skip(
             "direct_command composer submits over WebChannel instead of jIps6 (aborted at $0)"
         )
