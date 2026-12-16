@@ -20,7 +20,8 @@ import json
 import math
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -29,6 +30,7 @@ import httpx
 
 from gflow_cli import profile_store
 from gflow_cli.api._retry import parse_retry_after
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.auth import profile_dir as resolve_profile_dir
 from gflow_cli.auth.flow_music import (
     FLOW_MUSIC_SITE,
@@ -38,6 +40,7 @@ from gflow_cli.auth.flow_music import (
 from gflow_cli.errors import (
     Charged,
     ConfigurationError,
+    GFlowError,
     NetworkError,
     ProviderCreditsError,
     RateLimitError,
@@ -109,18 +112,24 @@ class FlowMusicSoundGenerator:
     def generate(self, sound: Sound) -> GeneratedSound:
         self.check(sound)
         pdir = self._resolved_profile_dir()
-        session = ensure_valid_music_session(pdir, transport=self.transport)
+        # One token has to outlast the three polls after the submit: a 401 there loses a paid clip.
+        session = ensure_valid_music_session(
+            pdir, transport=self.transport, skew_s=int(3 * self.poll_timeout_s)
+        )
         session, tokens_before = self._preflight_balance(pdir, session)
         body = _tool_call_body(sound)
         with _api_client(session, self.transport) as client:
             job_id = self._submit_tool_call(client, body)
-            ret = self._follow_stream(client, job_id)
-            op_id, clip_id = _extract_job_ids(ret)
-            self._wait_for_operation(client, op_id)
-            audio_url = self._wait_for_clip_url(client, clip_id)
-            raw_audio = self._download_public_audio(audio_url)
-            tokens_after = _read_tokens_best_effort(client)
-        mp3_bytes, delivered_seconds = fit_audio_to_mp3(raw_audio, sound.seconds)
+            clip_urls: list[str] = []
+            with _after_submit(job_id, clip_urls):
+                ret = self._follow_stream(client, job_id)
+                op_id, clip_id = _extract_job_ids(ret)
+                self._wait_for_operation(client, op_id)
+                audio_url = self._wait_for_clip_url(client, clip_id)
+                clip_urls.append(audio_url)
+                raw_audio = self._download_public_audio(audio_url)
+                tokens_after = _read_tokens_best_effort(client)
+                mp3_bytes, delivered_seconds = fit_audio_to_mp3(raw_audio, sound.seconds)
         cost = _compute_cost(tokens_before, tokens_after)
         return GeneratedSound(
             mp3_bytes,
@@ -182,7 +191,14 @@ class FlowMusicSoundGenerator:
             action="submitting Flow Music generation",
             charged_on_error="maybe",
         )
-        _check_status(reply, charged="no")
+        # A 4xx refused the job; a redirect or 5xx may have accepted it.
+        refused = 400 <= reply.status_code < 500
+        try:
+            _check_status(reply, charged="no" if refused else "maybe")
+        except GFlowError as exc:
+            if not refused:
+                mark_possibly_billed(exc)
+            raise
         data = _json_dict(reply, charged="maybe")
         job_id = data.get("job_id")
         if not isinstance(job_id, str) or not job_id:
@@ -313,6 +329,34 @@ class FlowMusicSoundGenerator:
                 remediation_hint="Download the clip from www.flowmusic.app or retry.",
             )
         return reply.content
+
+
+@contextmanager
+def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
+    """Flow Music accepted the job: no later failure may read as free, and each names it.
+
+    ``clip_urls`` holds the clip's URL once it exists, which also makes the charge certain.
+    """
+    try:
+        yield
+    except Exception as exc:
+        error = exc if isinstance(exc, GFlowError) else None
+        if error is None:
+            error = ConfigurationError(
+                f"Flow Music clip processing failed ({type(exc).__name__}).",
+                remediation_hint="Check www.flowmusic.app before retrying.",
+            )
+        if clip_urls:
+            error.charged = "yes"
+        mark_possibly_billed(error)
+        where = f" at {clip_urls[0]}" if clip_urls else ""
+        error.detail = (
+            f"{error.detail} Flow Music accepted job {job_id}{where}; "
+            "check www.flowmusic.app before running this sound again."
+        )
+        if error is exc:
+            raise
+        raise error from exc
 
 
 def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None) -> httpx.Client:

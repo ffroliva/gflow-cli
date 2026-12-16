@@ -34,10 +34,11 @@ from gflow_cli.auth.internal_chromium import login_launch_kwargs
 from gflow_cli.browser_manager import (
     channel_for_profile,
     configured_browser_binary,
+    ensure_profile_engine_compatible,
     is_playwright_chrome_channel_available,
     raise_if_sandbox_unavailable,
 )
-from gflow_cli.config import get_settings
+from gflow_cli.config import BrowserEngine, get_settings
 from gflow_cli.errors import ConfigurationError, NetworkError, SecurityError, TransportTimeoutError
 from gflow_cli.profile_lease import ProfileLease
 from gflow_cli.services.run_lock import run_lock
@@ -204,7 +205,9 @@ def decode_supabase_cookie_session(
     for cookie in cookies:
         domain = str(cookie.get("domain", ""))
         name = str(cookie.get("name", ""))
-        if "flowmusic" in domain and "auth-token" in name:
+        host = domain.lstrip(".")
+        ours = host == "flowmusic.app" or host.endswith(".flowmusic.app")
+        if ours and "auth-token" in name:
             groups.setdefault(name.split(".")[0], []).append(cookie)
     for chunks in groups.values():
         ordered = sorted(chunks, key=lambda c: _chunk_sort_key(str(c.get("name", ""))))
@@ -384,7 +387,9 @@ async def _poll_browser_session(
             return None
         try:
             stored: dict[str, str] = await page.evaluate(
-                "() => Object.fromEntries(Object.entries(localStorage)"
+                # Only Flow Music's own origin: the sign-in passes through other sites.
+                "() => !/(^|\\.)flowmusic\\.app$/.test(location.hostname) ? {} :"
+                " Object.fromEntries(Object.entries(localStorage)"
                 ".filter(([k, v]) => /auth-token/.test(k) || /access_token/.test(v)))"
             )
         except Exception:  # noqa: BLE001 - page may be mid-navigation
@@ -415,12 +420,8 @@ async def login_flow_music(
     winsec.ensure_profile_hardened(pdir)
     channel = _resolve_music_channel(pdir, browser)
     executable = configured_browser_binary()
-    launch_kw = login_launch_kwargs(
-        pdir,
-        headless=False,
-        channel=None if executable is not None else channel,
-        executable_path=str(executable) if executable is not None else None,
-    )
+    browser_channel = None if executable is not None else channel
+    executable_path = str(executable) if executable is not None else None
     seen_apikey: list[str] = []
 
     def on_request(request: Any) -> None:
@@ -433,8 +434,24 @@ async def login_flow_music(
             seen_apikey.append(str(headers["apikey"]))
 
     async with ProfileLease(pdir), async_playwright() as pw:
+        # A profile written by a newer browser engine must not be opened by an older one (#477).
+        await asyncio.to_thread(
+            ensure_profile_engine_compatible,
+            pdir,
+            browser_channel,
+            engine=BrowserEngine.PLAYWRIGHT,
+            executable_path=executable_path,
+        )
         try:
-            context = await pw.chromium.launch_persistent_context(**launch_kw)
+            context = await pw.chromium.launch_persistent_context(
+                **login_launch_kwargs(
+                    pdir,
+                    headless=False,
+                    channel=browser_channel,
+                    executable_path=executable_path,
+                    proxy=get_settings().browser_proxy,
+                )
+            )
         except Exception as exc:
             raise_if_sandbox_unavailable(exc)
             raise

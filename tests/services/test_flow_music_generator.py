@@ -17,9 +17,9 @@ import pytest
 
 from gflow_cli import config
 from gflow_cli.auth.flow_music import FlowMusicSession, save_music_session
-from gflow_cli.errors import ConfigurationError, ProviderCreditsError, exit_code_for
+from gflow_cli.errors import ConfigurationError, GFlowError, ProviderCreditsError, exit_code_for
 from gflow_cli.services.sound_generation import generate_sounds
-from gflow_cli.services.sound_generators import FlowMusicSoundGenerator
+from gflow_cli.services.sound_generators import FlowMusicSoundGenerator, flow_music
 from gflow_cli.services.sound_generators._audio_fit import fit_audio_to_mp3
 from gflow_cli.services.sound_plan import Cost, Sound
 
@@ -460,3 +460,65 @@ def test_flow_music_parses_float_billing_credits(profile_with_music: Path) -> No
     )
     with pytest.raises(ProviderCreditsError):
         low_gen.generate(Sound("low_float", "piano", 2.0, source="flow-music"))
+
+
+def _failing_at(stage: str, status: int) -> httpx.MockTransport:
+    """The happy wire, except that *stage* (a path fragment) answers *status*."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if stage in path:
+            return httpx.Response(status)
+        if path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+        if path == "/__api/producer/tool-call":
+            return httpx.Response(200, json={"job_id": "job-1"})
+        if path == "/__api/messages/job-1/stream":
+            return httpx.Response(200, text=_sse_body())
+        if path == "/__api/audio-create-song-status/op-1":
+            return httpx.Response(200, json={"status": "complete"})
+        if path == "/__api/clips":
+            done = {"duration": {"status": "completed"}, "audio_url": _PUBLIC_URL}
+            return httpx.Response(200, json={"clips": {"clip-1": done}})
+        return httpx.Response(200, content=b"not audio")
+
+    return httpx.MockTransport(handler)
+
+
+def _generate_error(profile: Path, transport: httpx.MockTransport) -> GFlowError:
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile,
+        allow_public_clips=True,
+        transport=transport,
+        sleep=lambda _s: None,
+    )
+    with pytest.raises(GFlowError) as raised:
+        gen.generate(Sound("cue", "calm felt piano", 2.0, source="flow-music"))
+    return raised.value
+
+
+def test_a_5xx_submit_may_have_billed_and_is_not_retryable(profile_with_music: Path) -> None:
+    error = _generate_error(profile_with_music, _failing_at("tool-call", 503))
+    assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
+
+
+@pytest.mark.parametrize("status", [402, 429])
+def test_no_failure_after_an_accepted_job_claims_nothing_was_charged(
+    profile_with_music: Path, status: int
+) -> None:
+    error = _generate_error(profile_with_music, _failing_at("song-status", status))
+    assert error.charged == "maybe"
+    assert error.retryable is False
+    assert "job-1" in error.detail
+
+
+def test_a_paid_clip_that_cannot_be_transcoded_is_reported_with_its_url(
+    profile_with_music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(_raw: bytes, _seconds: float) -> tuple[bytes, float]:
+        raise RuntimeError("encoder exploded")
+
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", boom)
+    error = _generate_error(profile_with_music, _failing_at("nowhere", 200))
+    assert error.charged == "yes"
+    assert _PUBLIC_URL in error.detail
