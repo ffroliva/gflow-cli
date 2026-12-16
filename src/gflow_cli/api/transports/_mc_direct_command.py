@@ -173,7 +173,7 @@ async def _clear_direct_command_chip(page: Page) -> None:
         ) from exc
 
 
-def _require_agent_centric_opt_in() -> None:
+def require_agent_centric_opt_in() -> None:
     """Refuse the agent-centric composer unless ``GFLOW_CLI_AGENT_CENTRIC_COMPOSER`` is on.
 
     Its submit is Flow's agent chat send: the generation runs server-side, the request
@@ -202,7 +202,7 @@ async def ensure_direct_command(page: Page, command: DirectCommandLigature) -> b
     """
     if not await is_direct_command_surface(page):
         return False
-    _require_agent_centric_opt_in()
+    require_agent_centric_opt_in()
     trigger = page.locator(READY_ANCHOR).first
     if await active_direct_command(page) == command and await _safe_visible(trigger):
         return True

@@ -751,8 +751,9 @@ _COMPOSER = "composer.served"
 _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     "classic": ("pass", ""),
     "direct_command": (
-        "pass",
-        "Flow's agent-centric composer; direct generation runs through its / command menu (#2109)",
+        "info",
+        "Flow's agent-centric composer (#2109); generation runs through its / command menu and"
+        " stops with exit 11 unless GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 accepts its unmeasured cost",
     ),
     "agent_mode": (
         "info",

@@ -261,6 +261,25 @@ async def test_the_agent_centric_composer_is_refused_before_any_click_by_default
     assert page.state.clicks == [] and page.state.typed == []
 
 
+async def test_a_mounted_chip_with_a_visible_trigger_is_refused_by_ensure_editor_without_the_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A chip left mounted keeps the trigger visible, so ensure_direct_command never runs;
+    ensure_editor checks the opt-in on its happy path too."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    monkeypatch.delenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER")
+    reset_settings()
+    page = _FakePage(_FakeState(active_chip="image", trigger_visible=True))
+    page.url = "https://flow.google.com/project/00000000-0000-0000-0000-000000000001"
+    composer = MigratedComposer.__new__(MigratedComposer)
+    monkeypatch.setattr(MigratedComposer, "_dismiss_dialog", AsyncMock())
+    monkeypatch.setattr(MigratedComposer, "_dismiss_cookie_bar", AsyncMock())
+    monkeypatch.setattr(MigratedComposer, "_agent_chip_pressed", AsyncMock(return_value=False))
+    with pytest.raises(ConfigurationError, match="GFLOW_CLI_AGENT_CENTRIC_COMPOSER"):
+        await composer.ensure_editor(page, "00000000-0000-0000-0000-000000000001")  # type: ignore[arg-type]
+
+
 async def test_the_opt_in_lets_the_agent_centric_composer_through() -> None:
     page = _FakePage(_FakeState())
     assert await dc.ensure_direct_command(page, "image") is True  # type: ignore[arg-type]

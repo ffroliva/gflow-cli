@@ -42,6 +42,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_direct_command import (
     ensure_direct_command,
     is_direct_command_surface,
+    require_agent_centric_opt_in,
 )
 from gflow_cli.api.transports._mc_page_guards import goto_migrated
 from gflow_cli.errors import NetworkError, TransportTimeoutError, UiSelectorDriftError
@@ -211,6 +212,10 @@ class EditorGateMixin(AgentModeMixin):
         # re-run (the same reason #719 asks for telemetry before a fix).
         if await self._agent_chip_pressed(page):
             log.warning("migrated.agent_mode_chip_pressed_while_ready", issue_ref="#752")
+        # A direct-command chip left mounted keeps the trigger visible, so this load never
+        # reached ensure_direct_command: the opt-in is checked on this path too (#2109).
+        if await is_direct_command_surface(page):
+            require_agent_centric_opt_in()
         log.info("migrated.editor_ready", url=page.url)
         return "classic"
 
