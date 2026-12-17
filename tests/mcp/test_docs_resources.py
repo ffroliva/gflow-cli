@@ -380,12 +380,28 @@ def test_cap_doc_closes_the_fence_left_open_after_the_recut(
 
     cap = 4096
     monkeypatch.setattr(resources, "_DOC_CAP_BYTES", cap)
-    for n in range(2100):
-        doc = "````md\n" + "a\n" * n + "````\n```\n" + "b\n" * 3000 + "```\n"
+    reserve = len(resources._truncation_footer("synthetic", []).encode("utf-8"))  # pyright: ignore[reportPrivateUsage]
+    budget = cap - reserve - 2
+    boundary = (budget - len("````md\n````\n")) // 2
+    transitions: set[tuple[str, str]] = set()
+    tail = "b\n" * 100  # enough after the second fence so every sample exceeds `cap`
+    for n in range(max(0, boundary - 12), boundary + 12):
+        doc = "````md\n" + "a\n" * n + "````\n```\n" + tail + "```\n"
+        encoded = doc.encode("utf-8")
+        first_fence = resources._unclosed_fence(resources._utf8_line_prefix(encoded, budget))  # pyright: ignore[reportPrivateUsage]
+        recut_fence = (
+            resources._unclosed_fence(  # pyright: ignore[reportPrivateUsage]
+                resources._utf8_line_prefix(encoded, budget - len(first_fence) - 1)  # pyright: ignore[reportPrivateUsage]
+            )
+            if first_fence
+            else ""
+        )
+        transitions.add((first_fence, recut_fence))
         capped = resources._cap_doc(doc, "synthetic")  # pyright: ignore[reportPrivateUsage]
         assert len(capped.encode("utf-8")) <= cap, n
         body = capped[: capped.rindex("[truncated at 64 KB.")]
         assert resources._unclosed_fence(body) == "", n  # pyright: ignore[reportPrivateUsage]
+    assert {("```", "```"), ("```", ""), ("", ""), ("````", "````")} <= transitions
 
 
 def test_docs_catalog_topics_caches_per_directory(
