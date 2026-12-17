@@ -532,3 +532,12 @@ def test_rate_limit_or_network_error_on_first_file_stops_without_trying_next(
 
     assert [r.url.path for r in requests[1:]] == ["/close.mp3"]
     assert getattr(caught.value, "charged", None) == "no"
+
+
+@pytest.mark.parametrize("url", ["https://a\u00ad.example/a.mp3", "https://xn--a.example/a.mp3"])
+def test_a_file_url_httpx_cannot_send_is_refused_as_charging_nothing(url: str) -> None:
+    with pytest.raises(ConfigurationError) as caught:
+        _generator([_hit("a", 2.0, url=url)], []).generate(_SOUND)
+
+    assert caught.value.charged == "no"
+

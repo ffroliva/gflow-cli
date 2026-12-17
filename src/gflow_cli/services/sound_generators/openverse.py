@@ -278,6 +278,12 @@ def _download(client: httpx.Client, clip: _Clip) -> bytes:
                         charged="no",
                         remediation_hint=_ANOTHER_MATCH,
                     )
+    except (httpx.InvalidURL, UnicodeError) as exc:  # passed our host check, not httpx's IDNA
+        raise ConfigurationError(
+            "Openverse's file address cannot be fetched.",
+            charged="no",
+            remediation_hint=_ANOTHER_MATCH,
+        ) from exc
     except httpx.TimeoutException as exc:
         raise TransportTimeoutError(
             "Openverse timed out.",
