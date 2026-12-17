@@ -1790,7 +1790,12 @@ class SubmitWatch:
                     "migrated host: a generation submit left the page while the prompt was "
                     "composed (e.g. a stray Enter); gflow did not click Create, so Flow may run "
                     "that submit alone - check the project before retrying"
-                )
+                ),
+                remediation_hint=(
+                    "A submit already left while the prompt was composed, so Flow may have made "
+                    "and billed this generation. Open the project in Flow and check before "
+                    "re-running: a re-run may bill again."
+                ),
             )
             mark_possibly_billed(err)
             raise err

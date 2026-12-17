@@ -4700,6 +4700,17 @@ async def test_a_record_fetch_while_composing_does_not_block_the_video_click_215
     assert clicked == [True]
 
 
+async def test_the_stray_submit_refusal_says_to_check_the_project_first_2152() -> None:
+    """The refusal is not selector drift: a re-run could bill again, so check first."""
+    page, exc = await _run_images_firing(_batch_url("ogiZ0b"))
+    assert page.dom.submit_clicked == 0
+    assert isinstance(exc, GFlowError)
+    hint = exc.remediation_hint
+    assert "check" in hint.lower() and "project" in hint.lower()
+    assert "re-run" in hint.lower()
+    assert "upgrade" not in hint.lower()
+
+
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(
     tmp_path: Path,
 ) -> None:
