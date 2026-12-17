@@ -9,7 +9,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from gflow_cli.api.image_upscale import TargetResolution
-from gflow_cli.api.transports.migrated_upscale import menu_token_pattern, upscale_image_migrated
+from gflow_cli.api.transports.migrated_upscale import (
+    IMAGE_UPSCALE_WRONG_SIZE,
+    menu_token_pattern,
+    upscale_image_migrated,
+)
 from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
@@ -17,18 +21,19 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
-from tests.api._upscale_fakes import BATCHEXECUTE_URL, FakeItem, emit_response, fake_page
+from tests.api._upscale_fakes import (
+    BATCHEXECUTE_URL,
+    FakeItem,
+    emit_response,
+    fake_page,
+    png_bytes,
+)
+from tests.api._upscale_fakes import sprcad_body as _make_sprcad_body
 
 _PROJECT_ID = "00000000-0000-4000-8000-000000000001"
 _MEDIA_ID = "00000000-0000-4000-8000-000000000002"
-_PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+_PNG_BYTES = png_bytes(2048, 2048)
 _PNG_B64 = base64.b64encode(_PNG_BYTES).decode("ascii")
-
-
-def _make_sprcad_body(b64_data: str) -> str:
-    inner = json.dumps([["metadata"], b64_data])
-    row = json.dumps([["wrb.fr", "SPrCad", inner]])
-    return ")]}'\n\n1234\n" + row
 
 
 def _make_sprcad_error_body() -> str:
@@ -323,3 +328,72 @@ async def test_an_unresponsive_image_download_button_is_drift_not_an_unexpected_
     with pytest.raises(UiSelectorDriftError, match="download button .* did not respond") as exc:
         await _run(page)
     assert exc.value.charged == "no"
+
+
+# --- the minimum long edge per scale on the download menu route (#2130) -------------
+
+
+@pytest.mark.parametrize(
+    ("resolution", "label", "floor", "charged", "next_action"),
+    [
+        (TargetResolution.RES_2K, "2K", 2000, "no", "retry"),
+        (TargetResolution.RES_4K, "4K", 3000, "maybe", "reconcile"),
+        (TargetResolution.RES_8K, "8K", 6000, "maybe", "reconcile"),
+    ],
+)
+async def test_migrated_upscale_rejects_an_image_below_the_scale_floor(
+    resolution: TargetResolution,
+    label: str,
+    floor: int,
+    charged: str,
+    next_action: str,
+) -> None:
+    undersized = png_bytes(floor - 1, floor // 2)
+    b64 = base64.b64encode(undersized).decode("ascii")
+    item, holder = _replying_item(label, _make_sprcad_body(b64))
+    page = fake_page([item])
+    holder.append(page)
+
+    with pytest.raises(WireFormatError) as exc_info:
+        await _run(page, resolution=resolution)
+
+    err = exc_info.value
+    assert err.route == IMAGE_UPSCALE_WRONG_SIZE
+    assert (err.charged, err.next_action) == (charged, next_action)
+    assert err.detail.startswith("Flow returned a ")
+    assert f"for a {label} upscale" in err.detail
+
+
+@pytest.mark.parametrize(
+    ("resolution", "label", "floor"),
+    [
+        (TargetResolution.RES_2K, "2K", 2000),
+        (TargetResolution.RES_4K, "4K", 3000),
+        (TargetResolution.RES_8K, "8K", 6000),
+    ],
+)
+async def test_migrated_upscale_accepts_an_image_at_the_scale_floor(
+    resolution: TargetResolution, label: str, floor: int
+) -> None:
+    sized = png_bytes(floor, floor // 2)
+    b64 = base64.b64encode(sized).decode("ascii")
+    item, holder = _replying_item(label, _make_sprcad_body(b64))
+    page = fake_page([item])
+    holder.append(page)
+
+    assert await _run(page, resolution=resolution) == sized
+
+
+async def test_migrated_upscale_rejects_an_unreadable_image_as_wrong_size() -> None:
+    """An image whose dimensions cannot be read is refused like the direct route does."""
+    unreadable = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    b64 = base64.b64encode(unreadable).decode("ascii")
+    item, holder = _replying_item("2K", _make_sprcad_body(b64))
+    page = fake_page([item])
+    holder.append(page)
+
+    with pytest.raises(WireFormatError) as exc_info:
+        await _run(page)
+
+    assert exc_info.value.route == IMAGE_UPSCALE_WRONG_SIZE
+    assert "unreadable" in exc_info.value.detail

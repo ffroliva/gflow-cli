@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **`gflow video r2v` with several local `--ref` files no longer stops at the second upload on
+  Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).**
+  Flow detaches the prompt box's add button after each attachment and mounts it again a moment
+  later; gflow read it once, landed in that gap, and raised `UiSelectorDriftError` (exit 23).
+  gflow now waits up to 5 seconds for the add button or an empty frame chip to become visible
+  before reporting drift. Selectors, routes and exit codes are unchanged. Not reproduced live
+  here, since no account available to the maintainer is served this layout.
+
+- **On flow.google.com, an image or video run no longer clicks Create after a submit already
+  left the page while the prompt was composed
+  ([#2018](https://github.com/ffroliva/gflow-cli/issues/2018)).** A stray submit, such as an
+  Enter that reaches the composer after a mention picker closed, could be followed by gflow's
+  own click, and Flow could bill both. The run now stops before its click with exit 23,
+  `charged: maybe`, `next_action: reconcile`, not retryable, and its hint says to check the
+  project in Flow before re-running. A `bOKtO` record fetch, a GET on the agent-centric
+  composer's chat channel, or any chat-channel request on a page without the direct-command
+  surface does not stop the run.
+
 - **Main-composer `gflow video edit` and `--count 1-4` multi-clip edits work on Flow's agent-centric composer** ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109), building on [#2123](https://github.com/ffroliva/gflow-cli/pull/2123)). When opted in via `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`, video edits activate `/video` to reveal settings without retired top-level mode/submode clicks and observe per-variant `bOKtO` fetches, retries, and `iFxMud`/`Zzl0ze` recovery across single- and multi-clip runs while keeping Clip Editor (`--media-id`) and classic runs unchanged.
   On this layout the main composer's submit is the agent chat send, so the pre-submit request
   check (source clip, model, reference and count) cannot see it; gflow checks the chips on the

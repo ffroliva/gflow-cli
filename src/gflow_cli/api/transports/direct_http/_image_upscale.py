@@ -35,11 +35,11 @@ from gflow_cli.api.transports.direct_http._session import _project_shell, _sessi
 from gflow_cli.api.transports.frame_builder import build_rpc_body
 from gflow_cli.api.transports.migrated_upscale import (
     UPSCALE_RPCID,
+    check_upscaled_image_size,
     decode_upscaled_image,
     sprcad_image_b64,
 )
 from gflow_cli.errors import GFlowError, RateLimitError, UpscaleUnavailableError, WireFormatError
-from gflow_cli.paths import image_dimensions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,16 +69,10 @@ IMAGE_UPSCALE_REFUSED = f"batchexecute:{UPSCALE_RPCID}:refused"
 IMAGE_UPSCALE_NO_IMAGE = f"batchexecute:{UPSCALE_RPCID}:no_image"
 #: Flow throttled the request (gRPC 8 or HTTP 429).
 IMAGE_UPSCALE_THROTTLED = f"batchexecute:{UPSCALE_RPCID}:throttled"
-#: The image's long edge does not match the scale asked for (#1894).
-IMAGE_UPSCALE_WRONG_SIZE = f"batchexecute:{UPSCALE_RPCID}:size"
 _INVALID_ARGUMENT = 3
 _RESOURCE_EXHAUSTED = 8
 #: gRPC INTERNAL / UNAVAILABLE: transient, whatever reason they name.
 _TRANSIENT = frozenset({13, 14})
-#: The shortest long edge accepted per scale: the measured 2K output of a 768x1376 image is
-#: 1536x2752; a 2048x2048 image measured 4096x4096 at 4K and 8192x8192 at 8K (2026-12-09, one
-#: account), so a result not clearly above the scale below it is refused.
-_MIN_LONG_EDGE = {"2K": 2000, "4K": 3000, "8K": 6000}
 
 
 async def run_direct_image_upscale(
@@ -120,7 +114,7 @@ async def run_direct_image_upscale(
             **upscale_failure_outcome(scale),
         )
     data = decode_upscaled_image(b64, scale)
-    _check_size(data, scale)
+    check_upscaled_image_size(data, scale)
     log.info(
         "direct.image_upscale",
         media_id=media_id,
@@ -141,17 +135,6 @@ def _ended_error(ended: DirectAttemptEnded, *, media_id: str, scale: str) -> GFl
     # A 2K upscale spends nothing, so whatever happened after the send, a rerun is free.
     ended.error.charged, ended.error.next_action, ended.error.retryable = "no", "retry", True
     return ended.error
-
-
-def _check_size(data: bytes, scale: str) -> None:
-    size = image_dimensions(data)
-    if size is not None and max(size) >= _MIN_LONG_EDGE[scale]:
-        return
-    raise WireFormatError(
-        detail=f"SPrCad returned a {size or 'unreadable'} image for a {scale} upscale",
-        route=IMAGE_UPSCALE_WRONG_SIZE,
-        **upscale_failure_outcome(scale),
-    )
 
 
 def _refusal(outcome: SubmitOutcome, *, media_id: str, scale: str) -> GFlowError | None:
