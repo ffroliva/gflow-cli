@@ -1269,6 +1269,50 @@ async def test_rename_with_the_sidenav_open_clicks_no_toggle() -> None:
     assert page.clicks == []
 
 
+async def test_rename_waits_grace_before_clicking_toggle_when_title_renders_late() -> None:
+    """#2145: when the toggle paints ahead of the title on an expanded rail, the title input
+    gets a short grace wait before any toggle click."""
+    page = _collapsed_sidenav_page("wanted")
+
+    def reveal_during_grace(sel: str, _ms: Any) -> None:
+        if sel == f"{mc.PROJECT_TITLE_INPUT}:visible":
+            page.present[mc.PROJECT_TITLE_INPUT] = True
+
+    page.on_wait_for = reveal_during_grace
+
+    assert await mc.rename_project(page, PID, "wanted", timeout_s=30.0) == "wanted"  # type: ignore[arg-type]
+
+    assert page.clicks == []
+    assert page.filled == "wanted"
+    assert page.wait_timeouts[1] == (f"{mc.PROJECT_TITLE_INPUT}:visible", 1_000)
+
+
+async def test_rename_bounds_grace_wait_to_remaining_timeout_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grace wait never exceeds the remaining timeout_s budget."""
+    now = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+
+    page = _collapsed_sidenav_page("t")
+
+    def advance(sel: str, _ms: Any) -> None:
+        if ", " in sel:
+            now[0] += 29.5
+        else:
+            now[0] += 0.5
+
+    page.on_wait_for = advance
+
+    with pytest.raises(UiSelectorDriftError, match="title"):
+        await mc.rename_project(page, PID, "t", timeout_s=30.0)  # type: ignore[arg-type]
+
+    assert page.wait_timeouts[0][1] == 30_000
+    assert page.wait_timeouts[1] == (f"{mc.PROJECT_TITLE_INPUT}:visible", 500)
+    assert page.clicks == []
+    assert 0 < page.wait_timeouts[2][1] <= 50
+
+
 async def test_rename_whose_opened_sidenav_shows_no_title_input_is_drift() -> None:
     page = _collapsed_sidenav_page("t")
     page.sidenav_reveals_title = False
@@ -1283,26 +1327,27 @@ async def test_rename_whose_opened_sidenav_shows_no_title_input_is_drift() -> No
 async def test_rename_collapsed_sidenav_bounds_all_waits_to_single_timeout_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Wait 1 + toggle click + final title wait share a single timeout_s budget (never 3x,
-    and never passing 0 ms to Playwright)."""
+    """Wait 1 + title grace + toggle click + final title wait share a single timeout_s budget
+    (never 3x, and never passing 0 ms to Playwright)."""
     now = [0.0]
     monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
 
     page = _collapsed_sidenav_page("t")
     page.toggle_click_times_out = True
-    # Wait 1 takes 12 s of the 30 s budget; the stalled toggle click consumes the remaining 18 s.
-    page.on_wait_for = lambda sel, _ms: now.__setitem__(0, now[0] + (12.0 if ", " in sel else 0.0))
-    page.on_toggle_click = lambda _sel, _ms: now.__setitem__(0, now[0] + 18.0)
+    # Wait 1 takes 12 s, grace takes 1 s, and the stalled toggle click uses the remaining 17 s.
+    page.on_wait_for = lambda sel, _ms: now.__setitem__(0, now[0] + (12.0 if ", " in sel else 1.0))
+    page.on_toggle_click = lambda _sel, _ms: now.__setitem__(0, now[0] + 17.0)
 
     with pytest.raises(UiSelectorDriftError, match="title"):
         await mc.rename_project(page, PID, "t", timeout_s=30.0)  # type: ignore[arg-type]
 
     assert len(page.click_timeouts) == 1
-    assert page.click_timeouts[0][1] == 18_000
-    assert len(page.wait_timeouts) == 2
+    assert page.click_timeouts[0][1] == 17_000
+    assert len(page.wait_timeouts) == 3
     assert page.wait_timeouts[0][1] == 30_000
+    assert page.wait_timeouts[1][1] == 1_000
     # Budget exhausted after click: final wait gets a small positive floor, never 0 or 30_000 ms.
-    final_ms = page.wait_timeouts[1][1]
+    final_ms = page.wait_timeouts[2][1]
     assert 0 < final_ms <= 50
 
 

@@ -26,12 +26,25 @@ _PROJECT = "11111111-1111-4111-8111-111111111111"
 _TITLE = "Renamed title"
 
 
-def _project_page(*, collapsed_prefix: str = "", persistent_prefix: str = "") -> str:
+def _project_page(
+    *, collapsed_prefix: str = "", persistent_prefix: str = "", title_delay_ms: int = 0
+) -> str:
     prefix_js = json.dumps(collapsed_prefix)
     return f"""{persistent_prefix}<div id="header"></div>
 <script>
 const header = document.getElementById("header");
 const collapsedPrefix = {prefix_js};
+const titleDelayMs = {int(title_delay_ms)};
+const renderExpanded = () => {{
+  header.className = "project-header-row";
+  header.innerHTML =
+    '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>' +
+    '<button><i class="google-symbols">left_panel_close</i></button>' +
+    '<flow-editable-text><input value="Flow default"></flow-editable-text>';
+  header.querySelector("input").onkeydown = (event) => {{
+    if (event.key === "Enter") fetch("/batchexecute?rpcids=o8DA4").catch(() => {{}});
+  }};
+}};
 const render = () => {{
   if (localStorage.getItem("flow-sidenav-collapsed") === "true") {{
     header.className = "project-header-row is-collapsed";
@@ -44,68 +57,77 @@ const render = () => {{
     }};
     return;
   }}
-  header.className = "project-header-row";
-  header.innerHTML =
-    '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>' +
-    '<button><i class="google-symbols">left_panel_close</i></button>' +
-    '<flow-editable-text><input value="Flow default"></flow-editable-text>';
-  header.querySelector("input").onkeydown = (event) => {{
-    if (event.key === "Enter") fetch("/batchexecute?rpcids=o8DA4").catch(() => {{}});
-  }};
+  if (titleDelayMs > 0) {{
+    header.className = "project-header-row";
+    header.innerHTML = '<button id="open"><i class="google-symbols">left_panel_open</i></button>';
+    setTimeout(renderExpanded, titleDelayMs);
+    return;
+  }}
+  renderExpanded();
 }};
 render();
 </script>"""
 
 
 @given("a project page whose left rail is collapsed", target_fixture="page_setup")
-def rail_collapsed() -> tuple[bool, str, str, float]:
-    return (True, "", "", 10.0)
+def rail_collapsed() -> tuple[bool, str, str, float, int]:
+    return (True, "", "", 10.0, 0)
 
 
 @given("a project page whose left rail is open", target_fixture="page_setup")
-def rail_open() -> tuple[bool, str, str, float]:
-    return (False, "", "", 10.0)
+def rail_open() -> tuple[bool, str, str, float, int]:
+    return (False, "", "", 10.0, 0)
+
+
+@given(
+    "an open project page whose expand toggle renders before the title input",
+    target_fixture="page_setup",
+)
+def rail_open_toggle_renders_first() -> tuple[bool, str, str, float, int]:
+    return (False, "", "", 10.0, 300)
 
 
 @given(
     "a collapsed project page with a hidden expand toggle ahead of the visible one",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, str, float]:
+def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, str, float, int]:
     decoy = '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>'
-    return (True, decoy, "", 2.0)
+    return (True, decoy, "", 2.0, 0)
 
 
 @given(
     "a collapsed project page with a CSS-hidden title input",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, str, float]:
+def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, str, float, int]:
     decoy = (
         '<flow-editable-text style="display:none"><input value="Flow default"></flow-editable-text>'
     )
-    return (True, decoy, "", 2.0)
+    return (True, decoy, "", 2.0, 0)
 
 
 @given(
     "a collapsed project page with a persistent CSS-hidden title input",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_persistent_hidden_title_input() -> tuple[bool, str, str, float]:
+def rail_collapsed_with_persistent_hidden_title_input() -> tuple[bool, str, str, float, int]:
     decoy = (
         '<flow-editable-text style="display:none">'
         '<input id="hidden-title" value="Hidden decoy"></flow-editable-text>'
     )
-    return (True, "", decoy, 2.0)
+    return (True, "", decoy, 2.0, 0)
 
 
 @when("the project is renamed", target_fixture="outcome")
 def rename(
-    page_setup: tuple[bool, str, str, float],
+    page_setup: tuple[bool, str, str, float, int],
 ) -> tuple[str, Counter[str], str | None, str | None]:
-    collapsed, collapsed_prefix, persistent_prefix, timeout_s = page_setup
+    collapsed, collapsed_prefix, persistent_prefix, timeout_s, title_delay_ms = page_setup
     page_html = _project_page(
-        collapsed_prefix=collapsed_prefix, persistent_prefix=persistent_prefix
+        collapsed_prefix=collapsed_prefix,
+        persistent_prefix=persistent_prefix,
+        title_delay_ms=title_delay_ms,
     )
     counts: Counter[str] = Counter()
 
