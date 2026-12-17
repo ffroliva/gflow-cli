@@ -40,7 +40,6 @@ from gflow_cli.errors import (
 )
 from gflow_cli.mcp import image_tools
 from gflow_cli.mcp import tools as mcp_tools
-from tests.e2e.conftest import skip_if_nano_pro_unavailable
 
 pytestmark = pytest.mark.e2e
 
@@ -799,7 +798,7 @@ async def test_e2e_mcp_i2i_runs_on_the_migrated_host(
 
     result = await image_tools.gflow_generate_image(
         prompt="turn the gradient reference into a folded-paper landscape",
-        model="nano-pro",
+        model="nano3",  # an image model Flow still offers; nano-pro leaves on 2026-12-22
         aspect="16:9",
         reference_images=[str(reference)],
         profile=profile,
@@ -807,7 +806,6 @@ async def test_e2e_mcp_i2i_runs_on_the_migrated_host(
         wait=True,
     )
 
-    skip_if_nano_pro_unavailable(result["status"] == "failed", str(result.get("error")))
     assert result["status"] == "completed", result
     assert result["params"]["reference_images"] == [str(reference)]
     files = [Path(path) for path in result["files"]]
