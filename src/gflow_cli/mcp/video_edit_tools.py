@@ -14,7 +14,7 @@ from gflow_cli.api.transports.migrated_video_edit import (
 )
 from gflow_cli.api.video import EDIT_DEFAULT_MODEL, Aspect, EditVideoRequest, VideoModel
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import OutFileParam
+from gflow_cli.mcp.out_file import OutFileParam, is_network_path
 from gflow_cli.mcp.server import server
 
 # One source, reference and project resolution for both clip tools, so they cannot drift.
@@ -131,6 +131,11 @@ def _preflight_edit_inputs(  # noqa: PLR0913
     project: str | None,
     out_file: str | None,
 ) -> tuple[tuple[dict[str, str], dict[str, Any], str | None] | None, dict[str, Any] | None]:
+    for value in (source, *(reference_images or ())):
+        if is_network_path(value):
+            return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
+                "Invalid Input", f"Input '{value}' is a network path; use a local file."
+            )
     if (proj_err := common._validate_project(project)) is not None:  # pyright: ignore[reportPrivateUsage]
         return None, proj_err
     if isinstance(resolved := common._resolve_out_file(out_file, local_only=True), dict):  # pyright: ignore[reportPrivateUsage]
