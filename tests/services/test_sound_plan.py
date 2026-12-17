@@ -144,3 +144,8 @@ def test_an_id_too_long_for_its_attempt_file_name_is_refused() -> None:
     # <id>.<attempt>.mp3.part adds 32 characters; file names stop at 255 bytes.
     assert "at most 200 characters" in _refusal(_plan(_sound(id="a" * 201)))
     assert parse_sound_plan(_plan(_sound(id="a" * 200))).sounds[0].id == "a" * 200
+
+
+def test_openverse_source_is_accepted() -> None:
+    (sound,) = parse_sound_plan(_plan(_sound(source="openverse"))).sounds
+    assert sound.source == "openverse"

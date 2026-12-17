@@ -102,9 +102,9 @@ is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the sep
 `gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
 `GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
-ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) or Google Flow
+ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) or Flow
 Music (`source = "flow-music"`: sign in with `gflow auth login --music`, 5 Flow Music credits per
-song, needs `allow_public_clips: true` as clips are public). No Flow video/image
+song, needs `allow_public_clips: true`) or Openverse (`source = "openverse"`, free). No Flow video/image
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
 needs no key or session, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is
 checked against each sound's estimate (ElevenLabs 10 credits per second, Flow Music 5 per song; refused

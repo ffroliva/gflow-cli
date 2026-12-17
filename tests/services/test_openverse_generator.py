@@ -1,0 +1,246 @@
+"""The Openverse sound-effect adapter over a mocked HTTP transport (#1797)."""
+
+from __future__ import annotations
+
+import io
+import wave
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+
+from gflow_cli.errors import ConfigurationError, NetworkError, RateLimitError
+from gflow_cli.services.sound_generators import (
+    OpenverseSoundGenerator,
+    SourceRouterSoundGenerator,
+)
+from gflow_cli.services.sound_generators import openverse as openverse_module
+from gflow_cli.services.sound_generators._audio_fit import has_audio_transcoder
+from gflow_cli.services.sound_plan import Cost, Sound
+
+_SOUND = Sound("door", "door slam", 2.0, source="openverse")
+
+
+def _hit(
+    ident: str,
+    seconds: float | None,
+    *,
+    licence: str = "by",
+    version: str = "4.0",
+    url: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": ident,
+        "title": f"Title {ident}",
+        "creator": "bennstir",
+        "license": licence,
+        "license_version": version,
+        "url": url or f"https://cdn.example/{ident}.mp3",
+        "foreign_landing_url": f"https://freesound.example/{ident}",
+        "attribution": f'"Title {ident}" by bennstir is licensed under CC BY {version}.',
+        "duration": None if seconds is None else int(seconds * 1000),
+    }
+
+
+def _wav(seconds: float) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(22_050)
+        out.writeframes(b"\x00\x00" * int(22_050 * seconds))
+    return buffer.getvalue()
+
+
+def _generator(
+    hits: list[dict[str, Any]],
+    requests: list[httpx.Request],
+    *,
+    audio: bytes = b"ID3audio",
+    content_type: str = "audio/mpeg",
+) -> OpenverseSoundGenerator:
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.host == "api.openverse.org":
+            return httpx.Response(200, json={"results": hits})
+        return httpx.Response(200, content=audio, headers={"content-type": content_type})
+
+    return OpenverseSoundGenerator(transport=httpx.MockTransport(handle))
+
+
+def _failing(response: Callable[[], httpx.Response]) -> OpenverseSoundGenerator:
+    return OpenverseSoundGenerator(transport=httpx.MockTransport(lambda _r: response()))
+
+
+def test_a_sound_is_searched_with_the_prompt_and_only_reusable_licences() -> None:
+    requests: list[httpx.Request] = []
+    _generator([_hit("a", 2.0)], requests).generate(_SOUND)
+
+    query = parse_qs(requests[0].url.query.decode())
+    assert query["q"] == ["door slam"]
+    assert query["license"] == ["cc0,by"]
+    assert query["license_type"] == ["commercial,modification"]
+    assert "gflow" in requests[0].headers["user-agent"]
+
+
+def test_the_clip_closest_above_the_requested_length_is_downloaded_unchanged() -> None:
+    requests: list[httpx.Request] = []
+    hits = [_hit("long", 9.0), _hit("close", 2.0), _hit("short", 1.0)]
+
+    made = _generator(hits, requests).generate(_SOUND)
+
+    assert requests[1].url.path == "/close.mp3"
+    assert made.audio_bytes == b"ID3audio"
+    assert made.provenance.delivered_seconds == 2.0
+    assert made.provenance.requested_seconds == 2.0
+
+
+def test_when_every_clip_is_shorter_the_longest_is_kept_and_its_length_recorded() -> None:
+    requests: list[httpx.Request] = []
+
+    made = _generator([_hit("a", 0.5), _hit("b", 1.4)], requests).generate(_SOUND)
+
+    assert requests[1].url.path == "/b.mp3"
+    assert made.provenance.delivered_seconds == 1.4
+
+
+def test_provenance_carries_the_licence_credit_and_a_zero_cost() -> None:
+    made = _generator([_hit("a", 2.0)], []).generate(_SOUND)
+
+    provenance = made.provenance
+    assert provenance.source == "openverse"
+    assert provenance.licence == "CC BY 4.0"
+    assert provenance.attribution == '"Title a" by bennstir is licensed under CC BY 4.0.'
+    assert provenance.public_url == "https://freesound.example/a"
+    assert provenance.cost == Cost(0, "credits")
+    assert provenance.prompt == "door slam"
+
+
+def test_a_cc0_clip_is_recorded_as_cc0() -> None:
+    hit = _hit("a", 2.0, licence="cc0", version="1.0")
+
+    made = _generator([hit], []).generate(_SOUND)
+
+    assert made.provenance.licence == "CC0 1.0"
+
+
+@pytest.mark.parametrize("licence", ["by-sa", "by-nc", "by-nd", "pdm"])
+def test_a_licence_a_film_cannot_carry_is_never_chosen(licence: str) -> None:
+    requests: list[httpx.Request] = []
+
+    with pytest.raises(ConfigurationError) as caught:
+        _generator([_hit("a", 2.0, licence=licence)], requests).generate(_SOUND)
+
+    assert caught.value.charged == "no"
+    assert len(requests) == 1  # nothing was downloaded
+
+
+def test_a_clip_without_a_length_is_skipped() -> None:
+    requests: list[httpx.Request] = []
+
+    made = _generator([_hit("blank", None), _hit("b", 2.0)], requests).generate(_SOUND)
+
+    assert requests[1].url.path == "/b.mp3"
+    assert made.provenance.delivered_seconds == 2.0
+
+
+def test_no_match_is_a_refusal_naming_the_prompt_and_charging_nothing() -> None:
+    with pytest.raises(ConfigurationError) as caught:
+        _generator([], []).generate(_SOUND)
+
+    assert "door slam" in caught.value.detail
+    assert caught.value.charged == "no"
+
+
+def test_a_reply_that_is_not_audio_is_refused() -> None:
+    generator = _generator([_hit("a", 2.0)], [], audio=b"<html>", content_type="text/html")
+
+    with pytest.raises(ConfigurationError) as caught:
+        generator.generate(_SOUND)
+
+    assert caught.value.charged == "no"
+
+
+def test_the_search_rate_limit_is_a_rate_limit_error() -> None:
+    generator = _failing(lambda: httpx.Response(429, headers={"retry-after": "7"}))
+
+    with pytest.raises(RateLimitError):
+        generator.generate(_SOUND)
+
+
+def test_a_server_failure_is_a_network_error_that_charged_nothing() -> None:
+    with pytest.raises(NetworkError) as caught:
+        _failing(lambda: httpx.Response(503)).generate(_SOUND)
+
+    assert caught.value.charged == "no"
+
+
+def test_an_unreachable_host_is_a_network_error_that_charged_nothing() -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    generator = OpenverseSoundGenerator(transport=httpx.MockTransport(refuse))
+
+    with pytest.raises(NetworkError) as caught:
+        generator.generate(_SOUND)
+
+    assert caught.value.charged == "no"
+
+
+def test_a_malformed_search_reply_is_refused() -> None:
+    generator = _failing(lambda: httpx.Response(200, content=b"not json"))
+
+    with pytest.raises(ConfigurationError):
+        generator.generate(_SOUND)
+
+
+def test_a_redirect_is_not_followed() -> None:
+    generator = _failing(lambda: httpx.Response(302, headers={"location": "https://evil.example"}))
+
+    with pytest.raises(ConfigurationError):
+        generator.generate(_SOUND)
+
+
+def test_the_source_is_free_and_has_no_limits_to_check() -> None:
+    generator = OpenverseSoundGenerator()
+
+    generator.check(Sound("x", "rain", 600.0, source="openverse"))
+    assert generator.expected_cost(_SOUND) == 0
+
+
+@pytest.mark.skipif(not has_audio_transcoder(), reason="needs PyAV or ffmpeg")
+def test_a_clip_longer_than_requested_is_trimmed_to_the_requested_length() -> None:
+    generator = _generator([_hit("long", 4.0)], [], audio=_wav(4.0), content_type="audio/wav")
+
+    made = generator.generate(_SOUND)
+
+    assert made.provenance.delivered_seconds == pytest.approx(2.0, abs=0.1)
+    assert made.audio_bytes != _wav(4.0)
+
+
+def test_the_trim_is_asked_for_only_when_the_clip_is_longer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[float] = []
+
+    def fit(raw: bytes, seconds: float) -> tuple[bytes, float]:
+        asked.append(seconds)
+        return b"trimmed", seconds
+
+    monkeypatch.setattr(openverse_module, "fit_audio_to_mp3", fit)
+
+    _generator([_hit("a", 2.0)], []).generate(_SOUND)
+    assert asked == []
+    made = _generator([_hit("a", 5.0)], []).generate(_SOUND)
+
+    assert asked == [2.0]
+    assert made.audio_bytes == b"trimmed"
+
+
+def test_the_router_dispatches_the_openverse_source() -> None:
+    router = SourceRouterSoundGenerator({"openverse": _generator([_hit("a", 2.0)], [])})
+
+    assert router.expected_cost(_SOUND) == 0
+    assert router.generate(_SOUND).provenance.source == "openverse"

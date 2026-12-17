@@ -28,6 +28,7 @@ from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.sound_generators import (
     ElevenLabsSoundGenerator,
     FlowMusicSoundGenerator,
+    OpenverseSoundGenerator,
     SourceRouterSoundGenerator,
 )
 from gflow_cli.services.sound_plan import (
@@ -41,6 +42,7 @@ from gflow_cli.services.sound_plan import (
 from gflow_cli.services.speech_ports import SoundGenerator
 
 MANIFEST = "manifest.json"
+_FREE_SOURCES = frozenset({"openverse"})
 
 
 @dataclass(frozen=True)
@@ -211,7 +213,8 @@ def check_sound_plan(
             charged="no",
             remediation_hint="Use a relative out folder without '..'.",
         )
-    sources = sorted({sound.source for sound in plan.sounds})
+    # a free source spends no credits, so it never mixes units with a paid one
+    sources = sorted({sound.source for sound in plan.sounds} - _FREE_SOURCES)
     if max_credits is not None and len(sources) > 1:
         raise ConfigurationError(
             f"Sound plan mixes multiple providers ({', '.join(sources)}); "
@@ -534,6 +537,7 @@ def _default_generator(
             "flow-music": FlowMusicSoundGenerator(
                 profile=profile, allow_public_clips=allow_public_clips
             ),
+            "openverse": OpenverseSoundGenerator(),
         }
     )
 

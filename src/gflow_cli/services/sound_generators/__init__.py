@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.services.sound_generators.elevenlabs import ElevenLabsSoundGenerator
 from gflow_cli.services.sound_generators.flow_music import FlowMusicSoundGenerator
+from gflow_cli.services.sound_generators.openverse import OpenverseSoundGenerator
 from gflow_cli.services.sound_plan import Sound
 from gflow_cli.services.speech_ports import GeneratedSound, SoundGenerator
 
@@ -41,5 +42,6 @@ class SourceRouterSoundGenerator:
 __all__ = [
     "ElevenLabsSoundGenerator",
     "FlowMusicSoundGenerator",
+    "OpenverseSoundGenerator",
     "SourceRouterSoundGenerator",
 ]

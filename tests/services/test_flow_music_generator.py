@@ -242,6 +242,21 @@ def test_mixed_source_plan_with_max_credits_is_refused_before_any_request(
     assert caught.value.charged == "no"
 
 
+def test_a_free_source_does_not_make_a_plan_mixed_for_max_credits(tmp_path: Path) -> None:
+    plan = tmp_path / "free.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "sfx"\nprompt = "knock"\nseconds = 2\nsource = "elevenlabs"\n'
+        '[[sounds]]\nid = "door"\nprompt = "door slam"\nseconds = 3\nsource = "openverse"\n',
+        encoding="utf-8",
+    )
+
+    report = generate_sounds(plan, max_credits=20, dry_run=True)
+
+    assert report.expected_cost == 20  # the free sound adds nothing
+    assert report.halted is None
+
+
 def test_audio_fit_errors_and_ffmpeg_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     from gflow_cli.services.sound_generators import _audio_fit
 

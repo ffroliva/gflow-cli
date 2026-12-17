@@ -208,8 +208,10 @@ def generate_command(
 
     Each sound is sent to its declared source: ElevenLabs (key in ELEVENLABS_API_KEY) or
     Flow Music (`source = "flow-music"`, signed in via `gflow auth login --music` and
-    requiring --allow-public-clips). Existing files are kept unless --force, and
-    manifest.json in the output folder records every sound's provenance.
+    requiring --allow-public-clips) or Openverse (`source = "openverse"`, free, no account:
+    the prompt is a search for a CC0 or CC BY recording, credited in manifest.json). Existing
+    files are kept unless --force, and manifest.json in the output folder records every
+    sound's provenance.
     """
     is_json = as_json or output_format == OutputFormat.JSON.value
 
