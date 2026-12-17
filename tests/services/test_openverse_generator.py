@@ -379,3 +379,30 @@ def test_the_files_own_rate_limit_is_a_rate_limit_error() -> None:
 
     with pytest.raises(RateLimitError):
         OpenverseSoundGenerator(transport=httpx.MockTransport(handle)).generate(_SOUND)
+
+
+@pytest.mark.parametrize("attribution", [None, "", "   "])
+def test_a_cc_by_clip_without_a_credit_line_is_never_chosen(attribution: str | None) -> None:
+    uncredited = {**_hit("a", 2.0), "attribution": attribution}
+    credited = _hit("b", 2.0)
+
+    made = _generator([uncredited, credited], []).generate(_SOUND)
+
+    assert made.provenance.public_url == "https://freesound.example/b"
+
+
+def test_a_cc0_clip_needs_no_credit_line() -> None:
+    hit = {**_hit("a", 2.0, licence="cc0", version="1.0"), "attribution": None}
+
+    made = _generator([hit], []).generate(_SOUND)
+
+    assert made.provenance.attribution == ""
+
+
+def test_a_clip_that_cannot_be_decoded_charged_nothing() -> None:
+    generator = _generator([_hit("a", 9.0)], [], audio=b"ID3 not really audio")
+
+    with pytest.raises(ConfigurationError) as caught:
+        generator.generate(_SOUND)
+
+    assert caught.value.charged == "no"

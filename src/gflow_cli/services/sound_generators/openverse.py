@@ -78,7 +78,7 @@ class OpenverseSoundGenerator:
             audio = _download(client, clip)
         delivered = clip.seconds
         if delivered > sound.seconds + _TRIM_TOLERANCE or not _is_mp3(audio):
-            audio, delivered = fit_audio_to_mp3(audio, min(sound.seconds, clip.seconds))
+            audio, delivered = _converted(audio, min(sound.seconds, clip.seconds))
         return GeneratedSound(
             audio,
             Provenance(
@@ -92,6 +92,18 @@ class OpenverseSoundGenerator:
                 public_url=clip.landing_url,
             ),
         )
+
+
+def _converted(audio: bytes, seconds: float) -> tuple[bytes, float]:
+    """``fit_audio_to_mp3`` for a free download: its decode failure charged nothing here."""
+    try:
+        return fit_audio_to_mp3(audio, seconds)
+    except ConfigurationError as exc:
+        raise ConfigurationError(
+            exc.detail,
+            charged="no",
+            remediation_hint="Run the plan again; another clip may be chosen.",
+        ) from exc
 
 
 def _get(client: httpx.Client, url: str, params: dict[str, str] | None = None) -> httpx.Response:
@@ -170,12 +182,15 @@ def _clip(entry: Any) -> _Clip | None:
         return None
     if not isinstance(millis, (int, float)) or isinstance(millis, bool) or millis <= 0:
         return None
+    attribution = str(fields.get("attribution") or "").strip()
+    if slug != "cc0" and not attribution:  # CC BY needs the credit the manifest will carry
+        return None
     licence = f"{_LICENCES[slug]} {version}".strip()
     return _Clip(
         url=url,
         seconds=millis / 1000,
         licence=licence,
-        attribution=str(fields.get("attribution") or ""),
+        attribution=attribution,
         landing_url=str(fields.get("foreign_landing_url") or url),
     )
 

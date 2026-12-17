@@ -569,7 +569,7 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 - **Openverse (`source = "openverse"`).** Free, no account and no key: the prompt is a search of
   [Openverse](https://openverse.org)'s audio library (Freesound and Jamendo recordings), not a
   generation, so write it as plain search words (`door slam`, `rain on a window`) and expect a
-  recording, not a bespoke sound. Only CC0 and CC BY clips are chosen, because a film cannot easily
+  recording, not a bespoke sound. Only CC0 and CC BY clips are chosen (a CC BY clip Openverse gives no credit line for is skipped), because a film cannot easily
   carry CC BY-SA's share-alike terms. gflow takes the shortest clip that covers `seconds` and trims
   it to that length; when every match is shorter, it delivers the longest one as it is and records
   the real length in `delivered_seconds`. A CC BY clip must be credited: `manifest.json` records its

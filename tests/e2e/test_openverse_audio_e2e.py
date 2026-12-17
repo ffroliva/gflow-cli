@@ -21,8 +21,21 @@ from tests.e2e.conftest import InstalledGFlow, _restore_real_home
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_audio]
 
 
+@pytest.fixture
+def installed_chain_gflow(installed_gflow: InstalledGFlow) -> InstalledGFlow:
+    """Add PyAV, which trims the clip, to the installed wheel's venv."""
+    result = subprocess.run(
+        ["uv", "pip", "install", "--python", str(installed_gflow.python), "av>=12"],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert result.returncode == 0, f"installing PyAV failed:\n{result.stderr}"
+    return installed_gflow
+
+
 def test_cli_fetches_a_credited_library_sound_trimmed_to_the_requested_length(
-    installed_gflow: InstalledGFlow, tmp_path: Path
+    installed_chain_gflow: InstalledGFlow, tmp_path: Path
 ) -> None:
     plan = tmp_path / "plan.toml"
     plan.write_text(
@@ -34,7 +47,7 @@ def test_cli_fetches_a_credited_library_sound_trimmed_to_the_requested_length(
     _restore_real_home(child_env)
     result = subprocess.run(
         [
-            str(installed_gflow.gflow),
+            str(installed_chain_gflow.gflow),
             "audio",
             "generate",
             str(plan),

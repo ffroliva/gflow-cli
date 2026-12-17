@@ -67,7 +67,7 @@ def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, floa
                 pcm_chunks.append(_samples(resampled))
     except Exception as exc:  # noqa: BLE001 - wrap PyAV/FFmpegError cleanly
         raise ConfigurationError(
-            f"Could not decode Flow Music audio ({type(exc).__name__}).",
+            f"Could not decode the audio ({type(exc).__name__}).",
             charged="yes",
             remediation_hint="Retry the plan; check that the downloaded clip is valid audio.",
         ) from exc
@@ -150,7 +150,7 @@ def _fit_with_ffmpeg(ffmpeg: str, raw_audio: bytes, target_seconds: float) -> tu
         )
         if proc.returncode != 0 or not dst.is_file():
             raise ConfigurationError(
-                f"ffmpeg could not trim/encode Flow Music audio (exit {proc.returncode}).",
+                f"ffmpeg could not trim/encode the audio (exit {proc.returncode}).",
                 charged="yes",
                 remediation_hint="Install `gflow-cli[chain]` or verify ffmpeg libmp3lame support.",
             )
