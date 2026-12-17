@@ -27,7 +27,7 @@ def require_audio_transcoder() -> None:
     if has_audio_transcoder():
         return
     raise ConfigurationError(
-        "Flow Music audio trimming requires PyAV (`gflow-cli[chain]`) or `ffmpeg` on PATH.",
+        "Audio trimming requires PyAV (`gflow-cli[chain]`) or `ffmpeg` on PATH.",
         charged="no",
         remediation_hint='Install PyAV with `pip install "gflow-cli[chain]"` or install `ffmpeg`.',
     )

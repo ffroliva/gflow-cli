@@ -15,6 +15,7 @@ from gflow_cli.errors import ConfigurationError, NetworkError, RateLimitError
 from gflow_cli.services.sound_generators import (
     OpenverseSoundGenerator,
     SourceRouterSoundGenerator,
+    _audio_fit,
 )
 from gflow_cli.services.sound_generators import openverse as openverse_module
 from gflow_cli.services.sound_generators._audio_fit import has_audio_transcoder
@@ -203,11 +204,83 @@ def test_a_redirect_is_not_followed() -> None:
         generator.generate(_SOUND)
 
 
-def test_the_source_is_free_and_has_no_limits_to_check() -> None:
+def test_the_source_is_free_and_any_length_is_accepted() -> None:
     generator = OpenverseSoundGenerator()
 
     generator.check(Sound("x", "rain", 600.0, source="openverse"))
     assert generator.expected_cost(_SOUND) == 0
+
+
+def test_influence_is_refused_because_a_search_cannot_follow_it() -> None:
+    with pytest.raises(ConfigurationError, match="influence") as caught:
+        OpenverseSoundGenerator().check(Sound("x", "rain", 2.0, 0.5, source="openverse"))
+
+    assert caught.value.charged == "no"
+
+
+def test_a_missing_transcoder_is_refused_before_any_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_audio_fit, "has_audio_transcoder", lambda: False)
+
+    with pytest.raises(ConfigurationError, match="PyAV") as caught:
+        OpenverseSoundGenerator().check(_SOUND)
+
+    assert caught.value.charged == "no"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://cdn.example/a.mp3",
+        "https://127.0.0.1/a.mp3",
+        "https://169.254.169.254/a.mp3",
+        "file:///etc/passwd",
+    ],
+)
+def test_a_file_url_that_is_not_a_public_https_host_is_never_fetched(url: str) -> None:
+    requests: list[httpx.Request] = []
+
+    with pytest.raises(ConfigurationError):
+        _generator([_hit("a", 2.0, url=url)], requests).generate(_SOUND)
+
+    assert len(requests) == 1  # only the search
+
+
+def test_a_file_over_the_size_cap_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openverse_module, "_MAX_BYTES", 10)
+
+    with pytest.raises(ConfigurationError) as caught:
+        _generator([_hit("a", 2.0)], [], audio=b"ID3" + b"x" * 50).generate(_SOUND)
+
+    assert caught.value.charged == "no"
+
+
+def test_audio_that_is_not_mp3_is_converted_rather_than_saved_under_an_mp3_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[float] = []
+
+    def fit(raw: bytes, seconds: float) -> tuple[bytes, float]:
+        asked.append(seconds)
+        return b"ID3converted", 1.9
+
+    monkeypatch.setattr(openverse_module, "fit_audio_to_mp3", fit)
+
+    made = _generator([_hit("a", 2.0)], [], audio=b"RIFFwav", content_type="audio/wav").generate(
+        _SOUND
+    )
+
+    assert asked == [2.0]
+    assert made.audio_bytes == b"ID3converted"
+    assert made.provenance.delivered_seconds == 1.9
+
+
+def test_a_rate_limit_charged_nothing() -> None:
+    with pytest.raises(RateLimitError) as caught:
+        _failing(lambda: httpx.Response(429)).generate(_SOUND)
+
+    assert caught.value.charged == "no"
 
 
 @pytest.mark.skipif(not has_audio_transcoder(), reason="needs PyAV or ffmpeg")

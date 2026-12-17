@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clip that covers `seconds` and trims it to that length; when every match is shorter, the longest
   is delivered as it is and `delivered_seconds` records its real length. `manifest.json` records
   each clip's licence, its ready-made credit line and the recording's page. A free source costs 0
-  and does not make a plan "mixed" for `--max-credits`. `influence` is ignored.
+  and does not make a plan "mixed" for `--max-credits`. `influence` is refused, as a search cannot follow it.
 
 - **Google Flow Music (`source = "flow-music"`) in `gflow audio generate` / `gflow_generate_audio` and `gflow auth login --music`** ([#1539](https://github.com/ffroliva/gflow-cli/issues/1539)).
   `gflow auth login --music` signs an existing gflow profile in to `www.flowmusic.app` once

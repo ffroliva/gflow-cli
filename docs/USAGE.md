@@ -571,9 +571,10 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   the real length in `delivered_seconds`. A CC BY clip must be credited: `manifest.json` records its
   `licence`, ready-made `attribution` line and `public_url` (the recording's page), and the file
   is Freesound's high-quality preview MP3, not the original. The sound costs 0 and never makes a plan
-  "mixed" for `--max-credits`. `influence` is ignored. Openverse limits anonymous use to 100
-  requests a minute and 1,000 a day (exit 4 when reached). Trimming needs PyAV
-  (`gflow-cli[chain]`) or `ffmpeg`.
+  "mixed" for `--max-credits`. `influence` is refused (exit 11), as a search cannot follow it. Openverse limits anonymous use to 100
+  requests a minute and 1,000 a day (exit 4 when reached). A clip that is not MP3 is converted. Both need PyAV
+  (`gflow-cli[chain]`) or `ffmpeg`, which is checked before any request. Only https file addresses
+  on a host name are fetched, up to 25 MiB.
 - **Validation first.** The plan is checked in stages before any request, each failing with
   exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
   non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
