@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
-- **MCP network inputs are accepted only when they are textually inside the configured output directory.** This permits reusing files gflow wrote to a network output share while refusing other network paths before filesystem access.
+- **An MCP network input or `out_file` is accepted only when it is textually inside the
+  configured output directory, as configured or as resolved.** A mapped-drive output directory
+  (`Z:\gflow`) resolves to its UNC share, which is the form gflow returns its outputs in, so
+  those paths can be passed back. Every other network path is refused before any filesystem
+  access to it. `gflow_svg_to_pptx` still refuses every network SVG path.
 - **MCP `out_file` and `out_dir` refuse UNC, device, and NT-namespace network paths before calling
   `resolve()` ([#2118](https://github.com/ffroliva/gflow-cli/issues/2118)).** `_confine_to_output_dir`
   now shares the `is_network_path` check in `gflow_cli.mcp.out_file` with `gflow_svg_to_pptx`, so
