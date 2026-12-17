@@ -286,6 +286,20 @@ def test_audio_fit_errors_and_ffmpeg_fallback(monkeypatch: pytest.MonkeyPatch) -
         _audio_fit.fit_audio_to_mp3(b"raw", 1.5)
 
 
+def test_fit_audio_to_mp3_empty_frames_message_is_source_neutral() -> None:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(48_000)
+        wav.writeframes(b"")
+
+    with pytest.raises(ConfigurationError, match="empty audio frames") as caught:
+        fit_audio_to_mp3(buf.getvalue(), 1.0)
+
+    assert "Flow Music" not in caught.value.detail
+
+
 def test_flow_music_wire_helpers_and_error_mappings(profile_with_music: Path) -> None:
     from gflow_cli.errors import NetworkError, RateLimitError, TransportTimeoutError
     from gflow_cli.services.sound_generators import flow_music as fm

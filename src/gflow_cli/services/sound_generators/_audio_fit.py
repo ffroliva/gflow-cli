@@ -75,7 +75,7 @@ def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, floa
     pcm = b"".join(pcm_chunks)
     if not pcm:
         raise ConfigurationError(
-            "Flow Music returned empty audio frames.",
+            "Audio source returned empty audio frames.",
             charged="yes",
             remediation_hint="Run the plan again.",
         )
