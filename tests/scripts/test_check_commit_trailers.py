@@ -32,6 +32,7 @@ from scripts.ci import check_commit_trailers as trailers
         "Co-Authored-By: Claude (noreply@anthropic.com)",
         "Co-authored-by: Amp <amp@ampcode.com>",
         "Co-Authored-By: opencode <noreply@opencode.ai>",
+        "Co-authored-by: multica-agent <github@multica.ai>",
         "Co-authored-by: Windsurf <windsurf@codeium.com>",
         "Co-authored-by: Cursor <1+cursor[bot]@users.noreply.github.com>",
         "Co-authored-by: Droid <1+factory-droid[bot]@users.noreply.github.com>",
