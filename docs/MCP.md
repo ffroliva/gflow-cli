@@ -643,7 +643,7 @@ still spend credits.
 
 Setting `GFLOW_MCP_NO_SPEND=1` in the environment, or in a `.env` file, does the same
 thing and also covers `gflow serve`. An MCP client starts the server from a working
-directory it chooses, so put the line in `$GFLOW_CLI_HOME/.env` rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. A value in the process environment, such as one the client sets, wins over every `.env` file, so use the `--no-spend` flag when no-spend must hold. `gflow mcp setup` writes the plain (spending) entry —
+directory it chooses, so put the line in the home `.env` file, whose location `gflow config path` prints, rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. A value in the process environment, such as one the client sets, wins over every `.env` file, so use the `--no-spend` flag when no-spend must hold. `gflow mcp setup` writes the plain (spending) entry —
 add the flag or the env var yourself if you want the read-only server.
 
 ### HTTP Daemon Setup (`gflow serve`)
