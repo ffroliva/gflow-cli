@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ import pytest
 from gflow_cli.mcp import tools
 from gflow_cli.mcp import video_captions_tools as captions
 from gflow_cli.mcp.out_file import network_input_is_refused
-from gflow_cli.mcp.video_edit_tools import _preflight_edit_inputs
+from gflow_cli.mcp.video_edit_tools import _confine_numbered_outputs, _preflight_edit_inputs
 from gflow_cli.mcp.video_extend_tools import _validate_extend_source
 
 _NETWORK = [r"\\host\share\x.png", "//host/share/x.png", r"\??\UNC\host\share\x.png"]
@@ -84,3 +85,26 @@ async def test_caption_srt_rejected_before_path(value: str) -> None:
         result = await captions.gflow_video_captions("clip.mp4", srt=value)
     assert result["status"] == "error"
     assert result["error"]["title"] == "Invalid Input"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="drive-letter mapping is Windows-only")
+def test_edit_numbered_outputs_on_mapped_drive_are_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``Z:`` maps to ``\\\\nas\\share``: resolving must not turn numbered outputs into refusals."""
+    real_resolve = Path.resolve
+
+    def _mapped(self: Path, strict: bool = False) -> Path:
+        text = str(self)
+        if text[:2].casefold() == "z:":
+            return Path(r"\\nas\share" + text[2:])
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", _mapped)
+    monkeypatch.setattr(Path, "is_dir", lambda self: False)  # pyright: ignore[reportUnknownLambdaType]
+    monkeypatch.setattr("gflow_cli.paths.validate_output_target", lambda *a, **k: None)  # pyright: ignore[reportUnknownLambdaType]
+    with patch.object(tools, "get_settings") as settings:
+        settings.return_value.output_dir = Path(r"Z:\gflow")
+        resolved = tools._resolve_out_file(r"Z:\gflow\e.mp4")
+        assert resolved == r"\\nas\share\gflow\e.mp4"
+        assert _confine_numbered_outputs(resolved, 2, r"Z:\gflow\e.mp4") is None
