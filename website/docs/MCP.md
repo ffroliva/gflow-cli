@@ -8,6 +8,25 @@ The gflow-cli MCP server connects Claude Code, Claude Desktop, Cursor, VS Code, 
 
 This document describes the design, configuration, security model, and developer setup for the `gflow-cli` MCP server.
 
+## Quick start
+
+Run these three commands, then restart the app:
+
+```bash
+uv tool install gflow-cli
+gflow auth login --browser chrome
+gflow mcp setup            # Claude Desktop; add --target cursor or --target vscode
+```
+
+After the first two commands, Cursor and VS Code users can click a button instead of running the
+third, and confirm in the app:
+
+[![Add gflow to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=gflow&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJnZmxvdy1jbGkiLCJtY3AiLCJydW4iXX0%3D) [![Add gflow to VS Code](https://img.shields.io/badge/VS_Code-Add_gflow_MCP-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522gflow%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522gflow-cli%2522%252C%2522mcp%2522%252C%2522run%2522%255D%257D)
+
+The server can spend Veo credits on video generation. For one that cannot, see
+[Read-only server](#read-only-server). For other clients and manual configuration, see
+[Setup Instructions](#4-setup-instructions).
+
 ---
 
 ## 1. Architecture
@@ -488,8 +507,8 @@ billed by Google to your own key.
 >
 > **The hard guarantee, if you want one, is `--no-spend`.** It is not a policy the model is asked
 > to respect: the credit-spending tools are never registered, so they do not appear in
-> `tools/list` at all. Register the server yourself with `gflow mcp run --no-spend` (see the
-> manual setup below) instead of using the bundled entry.
+> `tools/list` at all. Register the server yourself with `gflow mcp run --no-spend` (see
+> [Read-only server](#read-only-server)) instead of using the bundled entry.
 
 The plugin runs `gflow mcp run`, so `gflow` must be on your `PATH` (`uv tool install gflow-cli`)
 and you must have authenticated once with `gflow auth login --browser chrome`.
@@ -501,56 +520,126 @@ and you must have authenticated once with `gflow auth login --browser chrome`.
 > released state. If you want a released revision, install from a tag instead of the default
 > branch, or use the manual MCP setup below and a pinned `gflow-cli` from PyPI.
 
-### Claude Desktop Integration
-Run the configuration helper command in your terminal:
+### Claude Desktop, Cursor and VS Code
+
+There are two ways to register the server, and both have the same result: an entry in the client's
+MCP config file that tells the client to start `gflow mcp run`. There is no need to run
+`gflow mcp run` yourself, because the client launches it. Restart the client after either method.
+
+#### Option 1: the setup command
+
 ```bash
-gflow mcp setup
+gflow mcp setup                    # Claude Desktop
+gflow mcp setup --target cursor    # Cursor
+gflow mcp setup --target vscode    # VS Code (user profile)
 ```
-This merges the server entry into your Claude Desktop configuration file — existing content is preserved, and a pre-existing file is backed up as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never overwritten:
-* **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
-* **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-* **Linux:** `~/.config/Claude/claude_desktop_config.json`
 
-Other targets: `gflow mcp setup --target cursor` (`~/.cursor/mcp.json`) and `--target vscode` (the user-profile `mcp.json`, written with VS Code's `servers` + `"type": "stdio"` schema).
+The command adds a `gflow` entry and preserves the rest of the file, backing up a pre-existing file
+as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never overwritten.
 
-> **Existing entries are preserved:** if your config already has a `gflow` or `gflow-cli` server entry (including the local-clone `uv --directory` variant below), `gflow mcp setup` leaves it completely untouched and reports "Already configured" — it only ever adds a missing entry.
+> **Existing entries are preserved:** if the config already has a `gflow` or `gflow-cli` server
+> entry, `gflow mcp setup` leaves it untouched and reports "Already configured".
 
-#### Manual Configuration
-Depending on how you installed `gflow-cli`, add one of the following configuration blocks under the `mcpServers` key of your `claude_desktop_config.json`:
+#### Option 2: edit the config file
 
-##### Option A: Global Installation (Recommended)
-Use this if you installed `gflow-cli` globally (e.g. via `uv tool install gflow-cli` or `pip install gflow-cli`):
+Add the same entry by hand.
+
+| Client | Config file |
+|---|---|
+| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Claude Desktop, Linux | `~/.config/Claude/claude_desktop_config.json` |
+| Cursor | `~/.cursor/mcp.json` |
+| VS Code, Windows | `%APPDATA%\Code\User\mcp.json` |
+| VS Code, macOS | `~/Library/Application Support/Code/User/mcp.json` |
+| VS Code, Linux | `~/.config/Code/User/mcp.json` |
+
+On Linux, `$XDG_CONFIG_HOME`, when set, takes the place of `~/.config`; `gflow mcp setup` follows it.
+
+Claude Desktop and Cursor:
+
 ```json
 {
   "mcpServers": {
-    "gflow-cli": {
+    "gflow": {
       "command": "gflow",
-      "args": [
-        "mcp",
-        "run"
-      ]
+      "args": ["mcp", "run"]
     }
   }
 }
 ```
 
-##### Option A2: Read-only server
+VS Code uses the root key `servers` and requires `type`:
 
-Use this when the agent must never be able to spend credits (#496). The seven
-credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
+```json
+{
+  "servers": {
+    "gflow": {
+      "type": "stdio",
+      "command": "gflow",
+      "args": ["mcp", "run"]
+    }
+  }
+}
+```
+
+If the file already lists other servers, add only the `gflow` entry inside the existing
+`mcpServers` or `servers` object.
+
+### Codex
+
+`gflow mcp setup` has no Codex target. Register the server with the Codex CLI:
+
+```bash
+codex mcp add gflow -- gflow mcp run
+```
+
+Then raise the tool timeout. Codex allows a tool call 60 seconds by default, and video generation
+takes longer. In `~/.codex/config.toml`, add the last line to the `[mcp_servers.gflow]` table that
+the command created (do not add a second table with the same name):
+
+```toml
+[mcp_servers.gflow]
+command = "gflow"
+args = ["mcp", "run"]
+tool_timeout_sec = 900
+```
+
+### Claude Code without the plugin
+
+```bash
+claude mcp add --scope user gflow -- gflow mcp run
+```
+
+### Variations
+
+These apply to any client. The examples use the `mcpServers` shape.
+
+- **The client reports that `gflow` is not found.** Desktop apps often do not inherit the terminal's
+  `PATH`. Use the full path as `command`, as printed by `which gflow` (Windows: `where.exe gflow`).
+- **`gflow` is not installed.** Set `"command": "uvx"` and `"args": ["gflow-cli", "mcp", "run"]`.
+  Sign in once with `uvx gflow-cli auth login --browser chrome`.
+- **Local clone (development).** Set `"command": "uv"` and
+  `"args": ["--directory", "/path/to/gflow-cli", "run", "gflow", "mcp", "run"]`.
+
+#### Read-only server
+
+Use this when the agent must never be able to spend credits (#496). The nine
+credit-spending tools (`gflow_generate_image`, `gflow_decompose_image_layers`, `gflow_generate_svg_layers`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
 **never registered**, so they do not appear in `tools/list` at all — invisible
 rather than refused. Every read-only tool stays available. Image upscale stays available for `2k` only.
+
+In VS Code, keep the `servers` root key and `"type": "stdio"`, and add `"--no-spend"` to `args`.
+
+Replace any existing `gflow` or `gflow-cli` entry with this one. A second entry kept beside it can
+still spend credits.
 
 ```json
 {
   "mcpServers": {
-    "gflow-cli": {
+    "gflow": {
       "command": "gflow",
-      "args": [
-        "mcp",
-        "run",
-        "--no-spend"
-      ]
+      "args": ["mcp", "run", "--no-spend"]
     }
   }
 }
@@ -558,41 +647,8 @@ rather than refused. Every read-only tool stays available. Image upscale stays a
 
 Setting `GFLOW_MCP_NO_SPEND=1` in the environment, or in a `.env` file, does the same
 thing and also covers `gflow serve`. An MCP client starts the server from a working
-directory it chooses, so put the line in `$GFLOW_CLI_HOME/.env` rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. `gflow mcp setup` writes the plain (spending) block above —
+directory it chooses, so put the line in the home `.env` file, whose location `gflow config path` prints, rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. A value in the process environment, such as one the client sets, wins over every `.env` file, so use the `--no-spend` flag when no-spend must hold. `gflow mcp setup` writes the plain (spending) entry —
 add the flag or the env var yourself if you want the read-only server.
-
-##### Option B: Local Clone (Development)
-Use this if you cloned the repository locally and run it via `uv`:
-```json
-{
-  "mcpServers": {
-    "gflow-cli": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/path/to/gflow-cli",
-        "run",
-        "gflow",
-        "mcp",
-        "run"
-      ]
-    }
-  }
-}
-```
-
-### Cursor Setup
-1. Open Cursor Settings -> Features -> MCP.
-2. Click **+ Add New MCP Server**.
-3. Configure depending on your installation:
-   * **Global Installation:**
-     * **Name:** `gflow-cli`
-     * **Type:** `command`
-     * **Command:** `gflow mcp run`
-   * **Local Clone (Development):**
-     * **Name:** `gflow-cli`
-     * **Type:** `command`
-     * **Command:** `uv --directory /path/to/gflow-cli run gflow mcp run`
 
 ### HTTP Daemon Setup (`gflow serve`)
 For decoupled clients, local web interfaces, or multi-process frontends, run the daemon as an HTTP service:

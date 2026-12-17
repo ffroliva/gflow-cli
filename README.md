@@ -152,12 +152,19 @@ Features on the way are tracked in [#1367](https://github.com/ffroliva/gflow-cli
 
 ## How do I connect Claude Code, Cursor or Codex to Google Flow?
 
-Install gflow-cli and sign in once, then register the MCP server with your client.
+Install gflow-cli, sign in once, register the MCP server, then restart your app.
 
 ```bash
 uv tool install gflow-cli
 gflow auth login --browser chrome
+gflow mcp setup            # Claude Desktop; add --target cursor or --target vscode
 ```
+
+After the first two commands, Cursor and VS Code users can click instead of running the third:
+
+[![Add gflow to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=gflow&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJnZmxvdy1jbGkiLCJtY3AiLCJydW4iXX0%3D) [![Add gflow to VS Code](https://img.shields.io/badge/VS_Code-Add_gflow_MCP-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522gflow%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522gflow-cli%2522%252C%2522mcp%2522%252C%2522run%2522%255D%257D)
+
+The server these register can spend your Veo credits on video. Other clients:
 
 | Client | One step |
 |---|---|
