@@ -18,3 +18,8 @@ Feature: Direct generation unlocks on Flow's agent-centric composer via slash co
   Scenario: local upload avoids the agent-centric nav rail and opens the popover file chooser
     When gflow opens the upload chooser on the agent-centric project
     Then the file chooser opens from the add-menu popover without clicking the nav rail
+
+  @e2e @e2e_auth
+  Scenario: consecutive uploads wait for the add button Angular remounts after each attachment
+    When gflow uploads three local references while the prompt box remounts its add button after each one
+    Then every upload opens the file chooser from the add-menu popover

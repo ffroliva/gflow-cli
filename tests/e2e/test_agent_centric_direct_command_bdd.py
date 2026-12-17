@@ -281,6 +281,39 @@ async def _run_upload_flow() -> dict[str, Any]:
             await browser.close()
 
 
+#: Flow detaches the prompt box's add button after an attachment and mounts it again a moment
+#: later (#2109); gflow's next upload starts inside that gap.
+_REMOUNT_PROMPT_ADD = """() => {
+  const btn = document.getElementById('prompt-add');
+  const parent = btn.parentNode;
+  const next = btn.nextSibling;
+  btn.remove();
+  setTimeout(() => parent.insertBefore(btn, next), 300);
+}"""
+
+
+async def _run_remount_uploads_flow() -> dict[str, Any]:
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True)
+        try:
+            page = await (await browser.new_context()).new_page()
+
+            async def _handler(route: Route) -> None:
+                await route.fulfill(status=200, content_type="text/html", body=_AGENT_CENTRIC_HTML)
+
+            await page.route("https://flow.google.com/**", _handler)
+            await page.goto(PROJECT_URL, wait_until="domcontentloaded")
+            opened: list[bool] = []
+            for _ in range(3):
+                chooser, opened_popover = await open_upload_chooser(page)
+                opened.append(chooser is not None and opened_popover)
+                await dismiss_upload_popover(page)
+                await page.evaluate(_REMOUNT_PROMPT_ADD)
+            return {"uploads_opened": opened}
+        finally:
+            await browser.close()
+
+
 @given("a real browser serving the agent-centric project page locally, spending nothing")
 def _given_browser(world: dict[str, Any]) -> None:
     world["ready"] = True
@@ -320,3 +353,16 @@ def _then_upload_clean(world: dict[str, Any]) -> None:
     assert world["opened_popover"] is True
     assert world["nav_clicked"] is False
     assert world["popover_left"] == 0
+
+
+@when(
+    "gflow uploads three local references while the prompt box remounts its add button "
+    "after each one"
+)
+def _when_remount_uploads(world: dict[str, Any]) -> None:
+    world.update(asyncio.run(_run_remount_uploads_flow()))
+
+
+@then("every upload opens the file chooser from the add-menu popover")
+def _then_every_upload_opened(world: dict[str, Any]) -> None:
+    assert world["uploads_opened"] == [True, True, True]
