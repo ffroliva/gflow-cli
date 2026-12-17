@@ -47,7 +47,7 @@ _FREE_SOURCES = frozenset({"openverse"})
 
 def is_free_source(source: object) -> bool:
     """Whether *source* is a free library that never charges credits."""
-    return source in _FREE_SOURCES
+    return isinstance(source, str) and source in _FREE_SOURCES
 
 
 @dataclass(frozen=True)

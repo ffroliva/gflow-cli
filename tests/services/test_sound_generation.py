@@ -23,6 +23,7 @@ from gflow_cli.errors import (
 from gflow_cli.services.sound_generation import (
     generate_sounds,
     generate_sounds_until_cancelled,
+    is_free_source,
     load_sound_plan,
 )
 from gflow_cli.services.sound_plan import Cost, Provenance, Sound
@@ -285,6 +286,11 @@ def test_a_free_library_miss_fails_that_sound_only(tmp_path: Path) -> None:
     assert _statuses(report) == {"wind": "failed", "door": "made"}
     assert generator.made == ["door"]
     assert report.halted is miss  # the run still ends in error, after the later sounds ran
+
+
+@pytest.mark.parametrize("source", [["openverse"], None, 3])
+def test_a_source_that_is_not_text_is_not_free(source: object) -> None:
+    assert is_free_source(source) is False
 
 
 def test_a_free_library_network_failure_still_halts_the_run(tmp_path: Path) -> None:

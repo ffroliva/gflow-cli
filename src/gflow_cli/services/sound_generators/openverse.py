@@ -217,7 +217,9 @@ def _clip(entry: Any) -> _Clip | None:
     millis, url = fields.get("duration"), fields.get("url")
     if slug not in _LICENCES or not _is_https_hostname(url):
         return None
-    if not isinstance(millis, (int, float)) or isinstance(millis, bool) or millis <= 0:
+    if not isinstance(millis, (int, float)) or isinstance(millis, bool):
+        return None
+    if not math.isfinite(millis) or millis <= 0:
         return None
     attribution = str(fields.get("attribution") or "").strip()
     if slug != "cc0" and not attribution:  # CC BY needs the credit the manifest will carry

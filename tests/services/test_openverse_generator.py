@@ -555,6 +555,11 @@ def test_a_malformed_result_is_skipped_and_the_rest_are_kept(broken: dict[str, A
     assert requests[1].url.path == "/good.mp3"
 
 
+def test_a_result_with_a_length_that_is_not_a_number_is_not_a_clip() -> None:
+    # Python's JSON reader accepts a bare NaN, so a reply can carry one.
+    assert openverse_module._clip({**_hit("bad", 2.0), "duration": float("nan")}) is None
+
+
 @pytest.mark.parametrize("seconds", [float("inf"), float("nan")])
 def test_a_length_that_is_not_finite_is_refused_before_any_request(seconds: float) -> None:
     with pytest.raises(ConfigurationError) as caught:
