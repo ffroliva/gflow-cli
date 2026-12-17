@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- **MCP setup is documented per client.** `docs/MCP.md` shows that `gflow mcp setup` and a manual
+  config edit register the same server, covers Codex and Claude Code without the plugin, and adds a
+  three-command quick start with Cursor and VS Code install buttons, also in the README.
+
 ### Fixed
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
