@@ -10,6 +10,8 @@
 
 > **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
+
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
 [![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
 [![Python versions](https://img.shields.io/pypi/pyversions/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
