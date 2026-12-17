@@ -80,6 +80,34 @@ def test_rejects_network_paths_before_realpath(
     assert touched == []
 
 
+def test_network_output_dir_accepts_absolute_path_textually_inside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network_dir = r"\\nas\share\gflow"
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", network_dir)
+    reset_settings()
+    try:
+        expected = Path(network_dir) / "x.png"
+        with patch("gflow_cli.mcp.out_file.Path.resolve", return_value=expected) as resolve:
+            assert _confine_to_output_dir(network_dir + r"\x.png") == expected
+            assert resolve.called
+    finally:
+        reset_settings()
+
+
+def test_network_value_outside_network_output_dir_refused_before_resolve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", r"\\nas\share\gflow")
+    reset_settings()
+    try:
+        with patch("gflow_cli.mcp.out_file.Path.resolve", side_effect=AssertionError):
+            with pytest.raises(ValueError, match="network path"):
+                _confine_to_output_dir(r"\\other\share\x.png")
+    finally:
+        reset_settings()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "network_path",
