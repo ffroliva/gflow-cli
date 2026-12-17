@@ -455,6 +455,8 @@ def _attempt(
 def _cap_refusal(
     sound: Sound, expected: int, report: SoundReport, max_credits: int | None
 ) -> CreditCapExceededError | None:
+    if is_free_source(sound.source):  # spends nothing, so no earlier charge can push it over
+        return None
     if max_credits is not None and report.unknown:
         return CreditCapExceededError(
             f"The charge for {', '.join(report.unknown)} is unknown (the reply stated none), "

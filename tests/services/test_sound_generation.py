@@ -214,6 +214,23 @@ def test_an_unknown_charge_under_a_cap_stops_the_run_before_the_next_request(
     assert (tmp_path / "sounds" / "door.mp3").read_bytes() == b"audio:door"
 
 
+def test_an_unknown_charge_under_a_cap_does_not_stop_a_later_free_sound(
+    tmp_path: Path,
+) -> None:
+    plan = tmp_path / "sounds.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "door"\nprompt = "door sound"\nseconds = 2\n'
+        '[[sounds]]\nid = "wind"\nprompt = "wind sound"\nseconds = 1\nsource = "openverse"\n',
+        encoding="utf-8",
+    )
+    generator = FakeGenerator(report_cost=False)
+    report = generate_sounds(plan, generator=generator, max_credits=100)
+    assert _statuses(report) == {"door": "made", "wind": "made"}
+    assert generator.made == ["door", "wind"]
+    assert report.halted is None
+
+
 def test_an_unknown_charge_without_a_cap_is_a_lower_bound_and_the_run_continues(
     tmp_path: Path,
 ) -> None:
