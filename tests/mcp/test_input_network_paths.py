@@ -10,11 +10,9 @@ import pytest
 
 from gflow_cli.mcp import tools
 from gflow_cli.mcp import video_captions_tools as captions
-from gflow_cli.mcp import video_edit_tools as edit_tools
 from gflow_cli.mcp.out_file import is_network_path, network_input_is_refused
 from gflow_cli.mcp.video_edit_tools import _confine_numbered_outputs, _preflight_edit_inputs
 from gflow_cli.mcp.video_extend_tools import _validate_extend_source
-from gflow_cli.paths import numbered_path
 
 _NETWORK = [r"\\host\share\x.png", "//host/share/x.png", r"\??\UNC\host\share\x.png"]
 
@@ -111,21 +109,25 @@ async def test_caption_srt_rejected_before_path(value: str) -> None:
     assert result["error"]["title"] == "Invalid Input"
 
 
-def test_edit_numbered_outputs_are_confined_from_the_callers_text(
+def test_edit_numbered_outputs_are_confined_resolved_to_resolved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Platform-neutral twin of the mapped-drive test below: never derive from ``resolved``."""
-    confined: list[str] = []
+    """Platform-neutral twin of the mapped-drive test below: the worker's own check.
 
-    def _record(output: str) -> str:
-        confined.append(output)
-        return output
+    ``validate_output_target`` numbers from the resolved base (the paths written) and
+    resolves both the target and ``output_root`` before comparing them.
+    """
+    calls: list[tuple[Path, int, Path | None]] = []
 
-    monkeypatch.setattr(edit_tools.common, "_confined_output_file", _record)
-    monkeypatch.setattr("gflow_cli.paths.validate_output_target", lambda *a, **k: None)  # pyright: ignore[reportUnknownLambdaType]
-    out_file = r"Z:\gflow\e.mp4"
-    assert _confine_numbered_outputs(r"\\nas\share\gflow\e.mp4", 2, out_file) is None
-    assert confined == [str(numbered_path(Path(out_file), idx)) for idx in (1, 2)]
+    def _record(output_file: Path, count: int, *, output_root: Path | None = None) -> None:
+        calls.append((output_file, count, output_root))
+
+    monkeypatch.setattr("gflow_cli.paths.validate_output_target", _record)
+    resolved = r"\\nas\share\gflow\e.mp4"
+    with patch.object(tools, "get_settings") as settings:
+        settings.return_value.output_dir = Path(r"Z:\gflow")
+        assert _confine_numbered_outputs(resolved, 2) is None
+    assert calls == [(Path(resolved), 2, Path(r"Z:\gflow"))]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="drive-letter mapping is Windows-only")
@@ -148,7 +150,7 @@ def test_edit_numbered_outputs_on_mapped_drive_are_not_refused(
         settings.return_value.output_dir = Path(r"Z:\gflow")
         resolved = tools._resolve_out_file(r"Z:\gflow\e.mp4")
         assert resolved == r"\\nas\share\gflow\e.mp4"
-        assert _confine_numbered_outputs(resolved, 2, r"Z:\gflow\e.mp4") is None
+        assert _confine_numbered_outputs(resolved, 2) is None
 
 
 @pytest.mark.asyncio
@@ -191,3 +193,46 @@ def test_network_input_inside_resolved_network_output_dir_with_dotdot_is_allowed
     assert not network_input_is_refused(r"\\nas\share\gflow\clip.mp4", output_dir)
     assert network_input_is_refused(r"\\nas\share\cache\..\gflow\clip.mp4", output_dir)
     assert network_input_is_refused(r"\\nas\share\other\clip.mp4", output_dir)
+
+
+def _symlinked_alias(tmp_path: Path) -> Path:
+    """``alias.mp4`` -> ``real.mp4``, with a directory named ``alias_1.mp4`` beside them."""
+    (tmp_path / "alias_1.mp4").mkdir()
+    return tmp_path / "alias.mp4"
+
+
+def test_edit_numbered_outputs_follow_a_symlinked_out_file(tmp_path: Path) -> None:
+    """The validated paths are the written ones: ``real_N``, not the alias's ``alias_N``."""
+    alias = _symlinked_alias(tmp_path)
+    try:
+        alias.symlink_to(tmp_path / "real.mp4")
+    except OSError:
+        pytest.skip("symlinks are unavailable")
+    with patch.object(tools, "get_settings") as settings:
+        settings.return_value.output_dir = tmp_path
+        resolved = tools._resolve_out_file(str(alias))
+        assert resolved == str((tmp_path / "real.mp4").resolve())
+        assert _confine_numbered_outputs(resolved, 2) is None
+        (tmp_path / "real_2.mp4").mkdir()
+        refused = _confine_numbered_outputs(resolved, 2)
+    assert refused is not None
+    assert "real_2.mp4" in refused["error"]["detail"]
+
+
+def test_edit_numbered_outputs_follow_a_resolved_out_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Patched-resolve twin of the symlink test, for hosts without symlinks."""
+    alias = _symlinked_alias(tmp_path)
+    real_resolve = Path.resolve
+
+    def _follow(self: Path, strict: bool = False) -> Path:
+        return real_resolve(tmp_path / "real.mp4" if self == alias else self, strict)
+
+    monkeypatch.setattr(Path, "resolve", _follow)
+    with patch.object(tools, "get_settings") as settings:
+        settings.return_value.output_dir = tmp_path
+        resolved = tools._resolve_out_file(str(alias))
+        assert isinstance(resolved, str)
+        assert Path(resolved).name == "real.mp4"
+        assert _confine_numbered_outputs(resolved, 2) is None

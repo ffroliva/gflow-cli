@@ -99,23 +99,16 @@ def _build_edit_payload(
     return payload, None
 
 
-def _confine_numbered_outputs(
-    resolved: str | None, count: int, out_file: str | None
-) -> dict[str, Any] | None:
-    if resolved is None or out_file is None:
+def _confine_numbered_outputs(resolved: str | None, count: int) -> dict[str, Any] | None:
+    if resolved is None:
         return None
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
-    from gflow_cli.paths import numbered_path, validate_output_target  # noqa: PLC0415
+    from gflow_cli.paths import validate_output_target  # noqa: PLC0415
 
-    base = Path(resolved)
-    if count > 1:
-        for idx in range(1, count + 1):
-            # From the caller's text, not ``resolved``: resolving a mapped drive yields UNC (#2150).
-            derived = common._confined_output_file(str(numbered_path(Path(out_file), idx)))  # pyright: ignore[reportPrivateUsage]
-            if isinstance(derived, dict):
-                return derived
     try:
-        validate_output_target(base, count)
+        # The worker's check: numbered from ``resolved`` (the paths written) and confined
+        # resolved-to-resolved, so a mapped drive's UNC form stays inside (#2150).
+        validate_output_target(Path(resolved), count, output_root=common.get_settings().output_dir)
     except ConfigurationError as exc:
         return common._bad_param("Invalid Output", str(exc))  # pyright: ignore[reportPrivateUsage]
     return None
@@ -160,7 +153,7 @@ def _preflight_edit_inputs(  # noqa: PLR0913
     if opt_err is not None:
         return None, opt_err
     assert opts is not None
-    if (derived_err := _confine_numbered_outputs(resolved, opts["count"], out_file)) is not None:
+    if (derived_err := _confine_numbered_outputs(resolved, opts["count"])) is not None:
         return None, derived_err
     return (source_frag, opts, resolved), None
 
