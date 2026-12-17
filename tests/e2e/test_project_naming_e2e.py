@@ -18,6 +18,7 @@ from click.testing import CliRunner
 
 from gflow_cli._cli_helpers import slugify_project_name
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.cli import main
 from gflow_cli.data.models import ProjectRecord
 from gflow_cli.data.repository import DataRepository
@@ -113,7 +114,7 @@ def test_project_cli_subcommands_e2e(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # 3. gflow project rename
     new_title = "Updated CLI Title"
     mock_client = AsyncMock()
-    mock_client.rename_project.return_value = {"result": {"data": {"json": {}}}}
+    mock_client.rename_project.return_value = ProjectInfo(project_id=project_id, title=new_title)
     mock_client.__aenter__.return_value = mock_client
 
     with (
