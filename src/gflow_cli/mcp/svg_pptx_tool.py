@@ -6,15 +6,10 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from gflow_cli.mcp.out_file import is_network_path
 from gflow_cli.mcp.server import server
 from gflow_cli.services.svg_pptx import limits, svg_pptx_result_payload
 from gflow_cli.services.svg_pptx.wiring import build_converter
-
-
-def _is_network_path(value: str) -> bool:
-    """A UNC, device or NT-namespace (``\\??\\``) path, which opening can send to an SMB server."""
-    head = value[:4].replace("/", "\\")
-    return head.startswith(("\\\\", "\\??\\"))
 
 
 def _guarded(fn: Any) -> Any:
@@ -66,7 +61,7 @@ async def gflow_svg_to_pptx(svgs: list[str], out_file: str) -> dict[str, Any]:
             f"'svgs' takes at most {limits.MAX_SVGS} files (more than {limits.MAX_SVGS} SVG "
             f"files given: {len(svgs)}).",
         )
-    network = next((v for v in svgs if _is_network_path(v)), None)
+    network = next((v for v in svgs if is_network_path(v)), None)
     if network is not None:  # refused before any filesystem call can open a network share
         return _bad_param(
             "Network Path", f"SVG path {network!r} is a network (UNC) path; use a local file."
