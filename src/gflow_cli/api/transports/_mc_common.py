@@ -1026,13 +1026,8 @@ async def _project_snapshot(
             wait_until="domcontentloaded",
             timeout=45_000,
         )
-        field = await _wait_anchor(
-            probe,
-            PROJECT_TITLE_INPUT,
-            named="project title input",
-            requested=project_id,
-            at="migrated.rpc_readback",
-            timeout_s=15,
+        field = await _wait_title_input(
+            probe, requested=project_id, at="migrated.rpc_readback", timeout_s=15
         )
         deadline = time.monotonic() + 15.0
         while True:
@@ -1056,7 +1051,9 @@ async def _project_snapshot(
             # The upload's follow-up library write may finish after its response event.
             await probe.wait_for_timeout(1000)
             await probe.reload(wait_until="domcontentloaded", timeout=15_000)
-            await field.wait_for(state="visible", timeout=15_000)
+            field = await _wait_title_input(
+                probe, requested=project_id, at="migrated.rpc_readback", timeout_s=15
+            )
         title = await field.input_value()
         if not is_at(probe.url, target):
             msg = "Project readback did not stay on the requested project."
@@ -1532,6 +1529,10 @@ PROJECTS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('grid_vie
 PROJECTS_HOME_READY = f"{NEW_PROJECT_BUTTON}, {PROJECTS_TAB}"
 #: The project header's editable title.
 PROJECT_TITLE_INPUT = "flow-editable-text input"
+#: The collapsed left rail's expand toggle. While the profile keeps the rail collapsed
+#: (`flow-sidenav-collapsed`), Flow's agent-centric layout unmounts the header title; this
+#: toggle mounts it and Flow stores the rail as open (reported on that layout, #2145).
+SIDENAV_EXPAND = "button:has(i.google-symbols:text-is('left_panel_open'))"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
 CREATE_PROJECT_RPC = "jHPbke"
 #: `["projects/<id>", [title], [["project_title"]], …]` -> `[title]`
@@ -1550,6 +1551,8 @@ PAGE_RPC_TIMEOUT_S = 120.0
 ANCHOR_TIMEOUT_S = 30.0
 #: The least time given to Flow's navigation to a new project after its reply was lost.
 NAVIGATION_GRACE_S = 5.0
+#: Grace given to the visible title input when the rail toggle paints first on an open rail (#2145).
+SIDENAV_TITLE_GRACE_S = 1.0
 
 
 def _write_outcome_unknown(
@@ -1564,20 +1567,75 @@ def _write_outcome_unknown(
 
 
 async def _wait_anchor(
-    page: Page, selector: str, *, named: str, requested: str, at: str, timeout_s: float
+    page: Page,
+    selector: str,
+    *,
+    named: str,
+    requested: str,
+    at: str,
+    timeout_s: float,
+    budget_s: float | None = None,
 ) -> Any:
     locator = page.locator(selector).first
     try:
         await locator.wait_for(state="visible", timeout=int(timeout_s * 1000))
     except engine_timeout_errors() as e:
         await raise_if_known_landing(page, requested=requested, at=at)
+        shown = timeout_s if budget_s is None else budget_s
+        window = f"{shown:.0f}s" if shown >= 1 else f"{max(shown, 0.01):.2g}s"
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the {named} ({selector}) did not become visible within "
-                f"{timeout_s:.0f}s on {safe_page_url(page.url)} (host=migrated)"
+                f"{window} on {safe_page_url(page.url)} (host=migrated)"
             ),
         ) from e
     return locator
+
+
+async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: float) -> Any:
+    """The project header's title input, opening a collapsed left rail first (#2145).
+
+    Waits for whichever shows first. When the rail toggle wins the first wait, the visible
+    title input gets a short grace wait (``SIDENAV_TITLE_GRACE_S``, bounded by the remaining
+    budget) before clicking the toggle so a toggle that paints ahead of the title on an open
+    rail is left alone; a click that times out is left to the title wait, which reports typed
+    drift. All waits share the single ``timeout_s`` budget."""
+    named = "project title input"
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    await _wait_anchor(
+        page,
+        f"{PROJECT_TITLE_INPUT}:visible, {SIDENAV_EXPAND}:visible",
+        named=named,
+        requested=requested,
+        at=at,
+        timeout_s=timeout_s,
+    )
+    if not await page.locator(f"{PROJECT_TITLE_INPUT}:visible").count():
+        grace = min(SIDENAV_TITLE_GRACE_S, deadline - loop.time())
+        if grace > 0:
+            try:
+                locator = page.locator(f"{PROJECT_TITLE_INPUT}:visible").first
+                await locator.wait_for(state="visible", timeout=max(1, int(grace * 1000)))
+                return locator
+            except engine_timeout_errors():
+                pass
+        remaining = deadline - loop.time()
+        if remaining > 0:
+            with contextlib.suppress(*engine_timeout_errors()):
+                await page.locator(f"{SIDENAV_EXPAND}:visible").first.click(
+                    timeout=max(1, int(remaining * 1000))
+                )
+                log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
+    return await _wait_anchor(
+        page,
+        f"{PROJECT_TITLE_INPUT}:visible",
+        named=named,
+        requested=requested,
+        at=at,
+        timeout_s=max(0.01, deadline - loop.time()),
+        budget_s=timeout_s,
+    )
 
 
 async def select_projects_tab(page: Page, *, timeout_s: float) -> None:

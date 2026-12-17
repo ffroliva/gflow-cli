@@ -237,6 +237,9 @@ from gflow_cli.api.transports._mc_common import (
     RENAME_PROJECT_RPC as RENAME_PROJECT_RPC,
 )
 from gflow_cli.api.transports._mc_common import (
+    SIDENAV_EXPAND as SIDENAV_EXPAND,
+)
+from gflow_cli.api.transports._mc_common import (
     STATUS_RPCS as STATUS_RPCS,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -313,6 +316,9 @@ from gflow_cli.api.transports._mc_common import (
 )
 from gflow_cli.api.transports._mc_common import (
     _wait_anchor as _wait_anchor,
+)
+from gflow_cli.api.transports._mc_common import (
+    _wait_title_input as _wait_title_input,
 )
 from gflow_cli.api.transports._mc_common import (
     body_rpcid as body_rpcid,
@@ -1337,10 +1343,8 @@ async def rename_project(
             no_write_note="No rename request was sent.",
         )
     await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    field = await _wait_anchor(
+    field = await _wait_title_input(
         page,
-        PROJECT_TITLE_INPUT,
-        named="project title input",
         requested=target,
         at="migrated.rename_project",
         timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
