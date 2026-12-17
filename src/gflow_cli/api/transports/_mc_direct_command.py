@@ -144,7 +144,9 @@ async def is_direct_command_surface(page: Page) -> bool:
         if not await _async_count(page.locator(READY_ANCHOR).first):
             return False
         return not await _async_count(page.locator(AGENT_MODE_CHIP_ANY).first)
-    except Exception:  # noqa: BLE001 - fail-closed on an unreadable page
+    # An unreadable page is not a direct-command surface. For the stray-submit guard that
+    # fails open (a channel POST does not refuse the click), as on the edit path.
+    except Exception:  # noqa: BLE001
         return False
 
 
