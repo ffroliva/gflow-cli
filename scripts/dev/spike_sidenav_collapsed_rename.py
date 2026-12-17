@@ -19,7 +19,9 @@ Pre-registered reading:
 | after click (or already_open): input visible, flag false | the click (or fix) opens the rail   |
 
 Raw captures go to ``scripts/dev/_spike_out/`` (gitignored). The script restores the flag it
-found before exiting.
+found before exiting. Run it on a profile whose rail is expanded: the flag is read after
+``create_project``, which can itself open a collapsed rail, so a profile that starts collapsed
+is restored to expanded.
 
     uv run python scripts/dev/spike_sidenav_collapsed_rename.py --profile <name>
 """
