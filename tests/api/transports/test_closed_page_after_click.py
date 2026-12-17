@@ -144,8 +144,12 @@ def _assert_reconcile(error: BaseException) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("close_at", ["click", "after_click", "listing"])
 async def test_a_page_closed_after_the_video_click_reads_reconcile(
-    composer: MigratedComposer, close_at: str
+    composer: MigratedComposer, monkeypatch: pytest.MonkeyPatch, close_at: str
 ) -> None:
+    if close_at == "listing":
+        # The listing case waits out the reply budget before reading the project listing;
+        # a short budget reaches _read_listing without idling for BUDGET_S (8 s).
+        monkeypatch.setattr(_mc_submit_observe, "SUBMIT_REPLY_BUDGET_S", 0.05)
     page = _Page(close_at)
     started = time.monotonic()
     with pytest.raises(Exception) as caught:

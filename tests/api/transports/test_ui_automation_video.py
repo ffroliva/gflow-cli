@@ -3562,6 +3562,16 @@ class TestSelectVideoDurationLocale:
     """#1273: the classic duration tab is matched by its NUMBER as a whole token,
     the rule `migrated_composer._duration` already uses (#963). Real Chromium."""
 
+    @pytest.fixture(autouse=True)
+    def _fast_static_dom_probes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Static HTML set via ``page.set_content`` is already settled; avoid 4 s miss timeouts
+        and the 400 ms post-click settle wait while keeping real Chromium selector matching."""
+        import gflow_cli.api.transports._video_editor_mode as editor_mode
+        import gflow_cli.api.transports._video_settings as video_settings
+
+        monkeypatch.setattr(editor_mode, "_PROBE_TIMEOUT_MS", 150)
+        monkeypatch.setattr(video_settings, "_DURATION_SETTLE_MS", 0)
+
     async def test_translated_unit_is_matched_by_number(self, page: Any) -> None:
         await page.set_content(
             _DURATION_TABS_HTML.format(tabs=_tabs("480p", "4K", "1080p", "8 giây"))
@@ -3597,17 +3607,25 @@ class TestSelectVideoDurationLocale:
         await VideoGenerationMixin._select_video_duration(page, 8, out_dir=None)
         assert await page.evaluate("window.clicked") == ["t1"]
 
-    async def test_only_resolution_siblings_is_a_drift_miss(
-        self, page: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import gflow_cli.api.transports._video_editor_mode as editor_mode
-
-        monkeypatch.setattr(editor_mode, "_PROBE_TIMEOUT_MS", 100)
+    async def test_only_resolution_siblings_is_a_drift_miss(self, page: Any) -> None:
         await page.set_content(_DURATION_TABS_HTML.format(tabs=_tabs("480p", "4K")))
         with pytest.raises(UiSelectorDriftError, match="4s duration tab") as info:
             await VideoGenerationMixin._select_video_duration(page, 4, out_dir=None)
         assert info.value.charged == "no"
         assert await page.evaluate("window.clicked") == []
+
+    async def test_duration_select_honours_probe_and_settle_knobs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.api.transports._video_editor_mode as editor_mode
+        import gflow_cli.api.transports._video_settings as video_settings
+
+        assert hasattr(video_settings, "_DURATION_SETTLE_MS")
+        assert editor_mode._PROBE_TIMEOUT_MS <= 200
+        monkeypatch.setattr(video_settings, "_DURATION_SETTLE_MS", 0)
+        page = _cascade_page({"[role='tab']:text-is('8s')"})
+        await VideoGenerationMixin._select_video_duration(page, 8, out_dir=None)
+        page.wait_for_timeout.assert_awaited_once_with(0)
 
 
 class TestCaptureDebugScreenshotFailure:
