@@ -26,6 +26,7 @@ from gflow_cli.services.sound_generation import (
     SoundReport,
     generate_sounds,
     generate_sounds_until_cancelled,
+    is_free_source,
 )
 
 _log = structlog.get_logger(__name__)
@@ -208,8 +209,10 @@ def generate_command(
 
     Each sound is sent to its declared source: ElevenLabs (key in ELEVENLABS_API_KEY) or
     Flow Music (`source = "flow-music"`, signed in via `gflow auth login --music` and
-    requiring --allow-public-clips). Existing files are kept unless --force, and
-    manifest.json in the output folder records every sound's provenance.
+    requiring --allow-public-clips) or Openverse (`source = "openverse"`, free, no account:
+    the prompt is a search for a CC0 or CC BY recording, credited in manifest.json). Existing
+    files are kept unless --force, and manifest.json in the output folder records every
+    sound's provenance.
     """
     is_json = as_json or output_format == OutputFormat.JSON.value
 
@@ -268,6 +271,9 @@ def _failed_attempt_line(file: str, attempt: dict[str, Any]) -> str:
     part = attempt.get("part")
     if "job" in attempt:
         return f"{file}: an attempt may have been charged. {attempt.get('error', '')}"
+    if is_free_source(attempt.get("source")):
+        kept = f"is in {part}; rename it to {file} and run again to keep it."
+        return f"{file}: a free attempt " + ("was not saved." if part is None else kept)
     if part is None:
         return f"{file}: a paid attempt ({charge}) was not saved."
     return (

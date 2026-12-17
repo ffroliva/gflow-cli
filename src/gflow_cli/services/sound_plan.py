@@ -16,7 +16,7 @@ from gflow_cli.errors import ConfigurationError
 # "pending" is only ever in manifest.json: a sound paid for and saved as .part, not renamed yet
 SoundStatus = Literal["made", "kept", "planned", "skipped", "failed", "pending"]
 
-SUPPORTED_SOURCES = ("elevenlabs", "flow-music")
+SUPPORTED_SOURCES = ("elevenlabs", "flow-music", "openverse")
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # File names stop at 255 bytes; a paid attempt is saved as <id>.<attempt>.mp3.part (+32).

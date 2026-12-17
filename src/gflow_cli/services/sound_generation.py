@@ -28,6 +28,7 @@ from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.sound_generators import (
     ElevenLabsSoundGenerator,
     FlowMusicSoundGenerator,
+    OpenverseSoundGenerator,
     SourceRouterSoundGenerator,
 )
 from gflow_cli.services.sound_plan import (
@@ -41,6 +42,12 @@ from gflow_cli.services.sound_plan import (
 from gflow_cli.services.speech_ports import SoundGenerator
 
 MANIFEST = "manifest.json"
+_FREE_SOURCES = frozenset({"openverse"})
+
+
+def is_free_source(source: object) -> bool:
+    """Whether *source* is a free library that never charges credits."""
+    return isinstance(source, str) and source in _FREE_SOURCES
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,7 @@ class SoundReport:
     unknown: list[str] = field(default_factory=list[str])  # sounds charged an unstated amount
     expected_cost: int = 0
     halted: GFlowError | None = None
+    missed: GFlowError | None = None  # a free library's miss; reported once the run ends
     stopped: bool = False  # the caller asked the run to stop (Ctrl-C, an MCP cancel)
     previous: dict[str, Any] = field(default_factory=dict[str, Any])  # the manifest's records
 
@@ -180,6 +188,7 @@ def generate_sounds(
                 _write_manifest(report)
             if progress is not None:
                 progress(_progress_line(outcome))
+        report.halted = report.halted or report.missed
 
     if dry_run:
         run_all()
@@ -211,7 +220,8 @@ def check_sound_plan(
             charged="no",
             remediation_hint="Use a relative out folder without '..'.",
         )
-    sources = sorted({sound.source for sound in plan.sounds})
+    # a free source spends no credits, so it never mixes units with a paid one
+    sources = sorted({sound.source for sound in plan.sounds} - _FREE_SOURCES)
     if max_credits is not None and len(sources) > 1:
         raise ConfigurationError(
             f"Sound plan mixes multiple providers ({', '.join(sources)}); "
@@ -330,7 +340,7 @@ def _resume_pending(
     if report.dry_run:  # moves nothing; the real run would keep it without a request
         return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
     try:
-        _rename(part, path)
+        _rename(part, path, free=is_free_source(attempt.get("source")))
     except _NotPublishedError as exc:
         report.halted = exc.error
         error = f"{exc.error.title}: {exc.error.detail}"
@@ -447,6 +457,8 @@ def _attempt(
 def _cap_refusal(
     sound: Sound, expected: int, report: SoundReport, max_credits: int | None
 ) -> CreditCapExceededError | None:
+    if is_free_source(sound.source):  # spends nothing, so no earlier charge can push it over
+        return None
     if max_credits is not None and report.unknown:
         return CreditCapExceededError(
             f"The charge for {', '.join(report.unknown)} is unknown (the reply stated none), "
@@ -477,7 +489,12 @@ def _generate(
     try:
         made = gen.generate(sound)
     except GFlowError as exc:
-        report.halted = exc
+        # A free library's miss (no match, unusable file) fails that sound only; a network,
+        # rate-limit or provider error still stops the run.
+        if is_free_source(sound.source) and isinstance(exc, ConfigurationError):
+            report.missed = report.missed or exc
+        else:
+            report.halted = exc
         error = f"{exc.title}: {exc.detail}"
         if exc.charged in ("yes", "maybe"):
             _count_charge(report, sound, None)  # no stated charge: ``spent`` is a lower bound
@@ -495,6 +512,7 @@ def _generate(
             path,
             made.audio_bytes,
             lambda part: _record_pending(report, sound, path, {**paid, "part": str(part)}),
+            free=is_free_source(provenance.source),
         )
     except _NotPublishedError as exc:
         report.halted = exc.error
@@ -534,6 +552,7 @@ def _default_generator(
             "flow-music": FlowMusicSoundGenerator(
                 profile=profile, allow_public_clips=allow_public_clips
             ),
+            "openverse": OpenverseSoundGenerator(),
         }
     )
 
@@ -547,7 +566,9 @@ def _record_pending(report: SoundReport, sound: Sound, path: Path, attempt: dict
     _write_manifest(report, SoundOutcome(sound, path, "pending", failed_attempts=attempts))
 
 
-def _publish(path: Path, data: bytes, record: Callable[[Path], None]) -> None:
+def _publish(
+    path: Path, data: bytes, record: Callable[[Path], None], *, free: bool = False
+) -> None:
     """Write ``<stem>.<attempt>.<suffix>.part`` (unique to this paid attempt), *record*, rename.
 
     The sound is paid for once it arrives, so no failing step drops paid bytes or overwrites
@@ -562,32 +583,34 @@ def _publish(path: Path, data: bytes, record: Callable[[Path], None]) -> None:
         with contextlib.suppress(OSError):  # best effort: the write error is the one to report
             part.unlink(missing_ok=True)
         error = ConfigurationError(
-            f"Could not write {part}; the sound was charged and was not saved.",
-            charged="yes",
-            remediation_hint=(
-                "Free disk space or fix the folder's permissions; "
-                "generating the sound again is charged again."
-            ),
+            f"Could not write {part}; the sound was "
+            + ("downloaded free of charge" if free else "charged")
+            + " and was not saved.",
+            charged="no" if free else "yes",
+            remediation_hint="Free disk space or fix the folder's permissions"
+            + ("." if free else "; generating the sound again is charged again."),
         )
         raise _NotPublishedError(error, None) from exc
     try:
         record(part)
     except ConfigurationError as exc:
         raise _NotPublishedError(exc, part) from exc
-    _rename(part, path)
+    _rename(part, path, free=free)
 
 
-def _rename(part: Path, path: Path) -> None:
+def _rename(part: Path, path: Path, *, free: bool = False) -> None:
     try:
         os.replace(part, path)
     except OSError as exc:
         error = ConfigurationError(
-            f"Could not rename {part} to {path.name}; the paid sound is kept in {part}.",
-            charged="yes",
+            f"Could not rename {part} to {path.name}; the "
+            + ("free" if free else "paid")
+            + f" sound is kept in {part}.",
+            charged="no" if free else "yes",
             remediation_hint=(
                 f"Close any program holding {path.name}, then rename {part.name} to "
-                f"{path.name}; the next run keeps it with its provenance. Generating the sound "
-                "again is charged again."
+                f"{path.name}; the next run keeps it with its provenance."
+                + ("" if free else " Generating the sound again is charged again.")
             ),
         )
         raise _NotPublishedError(error, part) from exc

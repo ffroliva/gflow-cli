@@ -27,19 +27,24 @@ def require_audio_transcoder() -> None:
     if has_audio_transcoder():
         return
     raise ConfigurationError(
-        "Flow Music audio trimming requires PyAV (`gflow-cli[chain]`) or `ffmpeg` on PATH.",
+        "Audio trimming requires PyAV (`gflow-cli[chain]`) or `ffmpeg` on PATH.",
         charged="no",
         remediation_hint='Install PyAV with `pip install "gflow-cli[chain]"` or install `ffmpeg`.',
     )
 
 
-def fit_audio_to_mp3(raw_audio: bytes, target_seconds: float) -> tuple[bytes, float]:
-    """Trim or loop *raw_audio* to *target_seconds* and return ``(mp3_bytes, delivered_s)``."""
+def fit_audio_to_mp3(
+    raw_audio: bytes, target_seconds: float, *, loop: bool = True
+) -> tuple[bytes, float]:
+    """Trim or loop *raw_audio* to *target_seconds* and return ``(mp3_bytes, delivered_s)``.
+
+    With ``loop=False`` shorter audio is kept at its measured length, never repeated.
+    """
     if importlib.util.find_spec("av") is not None:
-        return _fit_with_pyav(raw_audio, target_seconds)
+        return _fit_with_pyav(raw_audio, target_seconds, loop=loop)
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is not None:
-        return _fit_with_ffmpeg(ffmpeg, raw_audio, target_seconds)
+        return _fit_with_ffmpeg(ffmpeg, raw_audio, target_seconds, loop=loop)
     require_audio_transcoder()
     raise AssertionError("unreachable")  # pragma: no cover
 
@@ -49,7 +54,9 @@ def _samples(frame: Any) -> bytes:
     return bytes(frame.planes[0])[: frame.samples * _BYTES_PER_FRAME]
 
 
-def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, float]:
+def _fit_with_pyav(
+    raw_audio: bytes, target_seconds: float, *, loop: bool = True
+) -> tuple[bytes, float]:
     import av
 
     _av: Any = av
@@ -67,7 +74,7 @@ def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, floa
                 pcm_chunks.append(_samples(resampled))
     except Exception as exc:  # noqa: BLE001 - wrap PyAV/FFmpegError cleanly
         raise ConfigurationError(
-            f"Could not decode Flow Music audio ({type(exc).__name__}).",
+            f"Could not decode the audio ({type(exc).__name__}).",
             charged="yes",
             remediation_hint="Retry the plan; check that the downloaded clip is valid audio.",
         ) from exc
@@ -75,11 +82,13 @@ def _fit_with_pyav(raw_audio: bytes, target_seconds: float) -> tuple[bytes, floa
     pcm = b"".join(pcm_chunks)
     if not pcm:
         raise ConfigurationError(
-            "Flow Music returned empty audio frames.",
+            "Audio source returned empty audio frames.",
             charged="yes",
             remediation_hint="Run the plan again.",
         )
     target_frames = max(1, round(target_seconds * _SAMPLE_RATE))
+    if not loop:
+        target_frames = min(target_frames, max(1, len(pcm) // _BYTES_PER_FRAME))
     fitted = _slice_or_loop_pcm(pcm, target_frames * _BYTES_PER_FRAME)
     mp3_bytes = _encode_pcm_to_mp3(_av, fitted, target_frames)
     return mp3_bytes, round(target_frames / _SAMPLE_RATE, 3)
@@ -114,7 +123,9 @@ def _encode_pcm_to_mp3(_av: Any, pcm: bytes, total_frames: int) -> bytes:
     return out_buf.getvalue()
 
 
-def _fit_with_ffmpeg(ffmpeg: str, raw_audio: bytes, target_seconds: float) -> tuple[bytes, float]:
+def _fit_with_ffmpeg(
+    ffmpeg: str, raw_audio: bytes, target_seconds: float, *, loop: bool = True
+) -> tuple[bytes, float]:
     with tempfile.TemporaryDirectory(prefix="gflow-music-") as tmp:
         root = Path(tmp)
         src = root / "source.audio"
@@ -126,8 +137,8 @@ def _fit_with_ffmpeg(ffmpeg: str, raw_audio: bytes, target_seconds: float) -> tu
                 "-y",
                 "-v",
                 "error",
-                "-stream_loop",
-                "-1",
+                # looping, or reporting the encoded length on stdout instead
+                *(("-stream_loop", "-1") if loop else ("-progress", "pipe:1")),
                 "-i",
                 str(src),
                 "-t",
@@ -150,8 +161,18 @@ def _fit_with_ffmpeg(ffmpeg: str, raw_audio: bytes, target_seconds: float) -> tu
         )
         if proc.returncode != 0 or not dst.is_file():
             raise ConfigurationError(
-                f"ffmpeg could not trim/encode Flow Music audio (exit {proc.returncode}).",
+                f"ffmpeg could not trim/encode the audio (exit {proc.returncode}).",
                 charged="yes",
                 remediation_hint="Install `gflow-cli[chain]` or verify ffmpeg libmp3lame support.",
             )
-        return dst.read_bytes(), round(target_seconds, 3)
+        delivered = target_seconds if loop else _encoded_seconds(proc.stdout, target_seconds)
+        return dst.read_bytes(), round(delivered, 3)
+
+
+def _encoded_seconds(progress: str, target_seconds: float) -> float:
+    """The last ``out_time_us`` ffmpeg's ``-progress`` reported, capped at *target_seconds*."""
+    times = [
+        line.split("=", 1)[1] for line in progress.splitlines() if line.startswith("out_time_us=")
+    ]
+    measured = times[-1] if times else ""
+    return min(target_seconds, int(measured) / 1_000_000) if measured.isdigit() else target_seconds

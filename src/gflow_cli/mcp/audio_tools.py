@@ -106,12 +106,15 @@ async def gflow_narrate(
         "audio generate`). The plan holds `out` (output folder, relative to the plan) and "
         "[[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs; 0.5 to 600 "
         "for Flow Music), optional `influence` (0 to 1, ElevenLabs only) and optional `source` "
-        "(`elevenlabs` or `flow-music`). ElevenLabs uses ELEVENLABS_API_KEY and bills ElevenLabs "
-        "credits (about 10 per second; no Flow credits are used). Flow Music (`source = "
+        "(`elevenlabs`, `flow-music` or `openverse`). ElevenLabs uses ELEVENLABS_API_KEY and bills "
+        "ElevenLabs credits (about 10 per second; no Flow credits are used). Flow Music (`source = "
         '"flow-music"`) uses the Flow Music session saved in `profile` via `gflow auth login '
         "--music`, bills Flow Music credits (5 per song, 60 tokens), trims or loops the clip to "
         "`seconds`, and requires `allow_public_clips=true` because Flow Music clips are reachable "
-        "by public URL. Existing files are kept unless force=true. "
+        'by public URL. Openverse (`source = "openverse"`) is free and needs no key or session: '
+        "the prompt is a search for a CC0 or CC BY recording, delivered at its own length (trimmed "
+        "when longer than `seconds`), with its licence and credit line in manifest.json; it "
+        "costs 0 and can be mixed with `max_credits`. Existing files are kept unless force=true. "
         "dry_run=true needs no key or session, sends nothing and returns the seconds and expected "
         "cost. max_credits refuses a request whose estimated cost would bring the summed provider "
         "cost over the cap (a dry run applies it to the expected cost, and a plan mixing multiple "

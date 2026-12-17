@@ -554,7 +554,7 @@ id = "door-kick"        # file name: sounds/door-kick.mp3
 prompt = "a wooden door kicked open, splintering"
 seconds = 2.0           # ElevenLabs accepts 0.5 to 30
 influence = 0.3         # optional, 0 to 1 (ElevenLabs only)
-source = "elevenlabs"   # optional: "elevenlabs" (default) or "flow-music"
+source = "elevenlabs"   # optional: "elevenlabs" (default), "flow-music" or "openverse"
 
 [[sounds]]
 id = "calm-cue"         # file name: sounds/calm-cue.mp3 (trimmed or looped to 30 s)
@@ -564,6 +564,21 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 ```
 
 - **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit.
+- **Openverse (`source = "openverse"`).** Free, no account and no key: the prompt is a search of
+  [Openverse](https://openverse.org)'s audio library (Freesound and Jamendo recordings), not a
+  generation, so write it as plain search words (`door slam`, `rain on a window`) and expect a
+  recording, not a bespoke sound. Only CC0 and CC BY clips are chosen (a CC BY clip Openverse gives no credit line for is skipped), because a film cannot easily
+  carry CC BY-SA's share-alike terms. gflow takes the shortest clip that covers `seconds` and trims
+  it to that length; when every match is shorter, it delivers the longest one as it is and records
+  the real length in `delivered_seconds`. A CC BY clip must be credited: `manifest.json` records its
+  `licence`, ready-made `attribution` line and `public_url` (the recording's page). The file is
+  the one Openverse links to, which for a Freesound recording is its high-quality preview MP3, not
+  the original upload. When a chosen file is refused, moved, too large or not decodable audio, gflow
+  tries the next match, up to three in all, before failing the sound. The sound costs 0 and never makes a plan
+  "mixed" for `--max-credits`. `influence` is refused (exit 11), as a search cannot follow it. Openverse limits anonymous use to 100
+  requests a minute and 1,000 a day (exit 4 when reached). A clip that is not MP3 is converted. Both need PyAV
+  (`gflow-cli[chain]`) or `ffmpeg`, which is checked before any request. Only https file addresses
+  on a host name are fetched, up to 25 MiB.
 - **Validation first.** The plan is checked in stages before any request, each failing with
   exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
   non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
@@ -591,7 +606,9 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   apply: it counts Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
-  rest `skipped`, and sounds already made are kept.
+  rest `skipped`, and sounds already made are kept. An Openverse sound with no usable match
+  fails on its own: the run goes on to the next sound and ends in error (exit 11, unless a later
+  refusal stops it first with its own code).
 - **One run per output folder.** A run holds a lock in the output folder; a second run on the
   same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
   generation rate limit the other billed tools use (a dry run does not).

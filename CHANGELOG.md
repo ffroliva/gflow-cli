@@ -87,6 +87,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
 
 ### Added
+- **Free library sounds: `source = "openverse"` in `gflow audio generate` / `gflow_generate_audio`** ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).
+  The prompt is a search of Openverse's audio library (Freesound and Jamendo recordings), which
+  needs no account, key or credits. Only CC0 and CC BY clips are chosen. gflow takes the shortest
+  clip that covers `seconds` and trims it to that length; when every match is shorter, the longest
+  is delivered as it is and `delivered_seconds` records its real length. `manifest.json` records
+  each clip's licence, its ready-made credit line and the recording's page. A free source costs 0
+  and does not make a plan "mixed" for `--max-credits`. `influence` is refused, as a search cannot follow it.
+
 - **Google Flow Music (`source = "flow-music"`) in `gflow audio generate` / `gflow_generate_audio` and `gflow auth login --music`** ([#1539](https://github.com/ffroliva/gflow-cli/issues/1539)).
   `gflow auth login --music` signs an existing gflow profile in to `www.flowmusic.app` once
   through the profile's browser and stores the Supabase bearer/refresh session in an owner-only
