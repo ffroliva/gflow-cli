@@ -550,7 +550,7 @@ Add the same entry by hand.
 | VS Code, macOS | `~/Library/Application Support/Code/User/mcp.json` |
 | VS Code, Linux | `~/.config/Code/User/mcp.json` |
 
-On Linux, `gflow mcp setup` uses `$XDG_CONFIG_HOME` in place of `~/.config` when it is set.
+On Linux, `$XDG_CONFIG_HOME`, when set, takes the place of `~/.config`; `gflow mcp setup` follows it.
 
 Claude Desktop and Cursor:
 
@@ -620,10 +620,12 @@ These apply to any client. The examples use the `mcpServers` shape.
 
 #### Read-only server
 
-Use this when the agent must never be able to spend credits (#496). The seven
-credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
+Use this when the agent must never be able to spend credits (#496). The nine
+credit-spending tools (`gflow_generate_image`, `gflow_decompose_image_layers`, `gflow_generate_svg_layers`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
 **never registered**, so they do not appear in `tools/list` at all — invisible
 rather than refused. Every read-only tool stays available. Image upscale stays available for `2k` only.
+
+In VS Code, keep the `servers` root key and `"type": "stdio"`, and add `"--no-spend"` to `args`.
 
 Replace any existing `gflow` or `gflow-cli` entry with this one. A second entry kept beside it can
 still spend credits.
@@ -641,7 +643,7 @@ still spend credits.
 
 Setting `GFLOW_MCP_NO_SPEND=1` in the environment, or in a `.env` file, does the same
 thing and also covers `gflow serve`. An MCP client starts the server from a working
-directory it chooses, so put the line in `$GFLOW_CLI_HOME/.env` rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. `gflow mcp setup` writes the plain (spending) entry —
+directory it chooses, so put the line in `$GFLOW_CLI_HOME/.env` rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. A value in the process environment, such as one the client sets, wins over every `.env` file, so use the `--no-spend` flag when no-spend must hold. `gflow mcp setup` writes the plain (spending) entry —
 add the flag or the env var yourself if you want the read-only server.
 
 ### HTTP Daemon Setup (`gflow serve`)
