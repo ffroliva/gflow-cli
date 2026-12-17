@@ -47,16 +47,19 @@ def confine_to_output_dir(value: str, output_dir: Path) -> Path:
 
 def _network_value_is_inside_output(value: str, output_dir: Path) -> bool:
     """Compare two network paths lexically; only the configured output dir is ever resolved."""
-    base_text = str(output_dir)
-    if not is_network_path(base_text):
-        # A mapped drive (Z:) resolves to UNC, and gflow returns its outputs resolved (#2150).
-        base_text = str(output_dir.resolve())
-        if not is_network_path(base_text):
-            return False
     candidate = PureWindowsPath(value.replace("/", "\\"))
-    base = PureWindowsPath(base_text.replace("/", "\\"))
-    if ".." in candidate.parts or candidate.anchor.casefold() != base.anchor.casefold():
+    if ".." in candidate.parts:
         return False
-    candidate_parts = tuple(part.casefold() for part in candidate.parts)
-    base_parts = tuple(part.casefold() for part in base.parts)
-    return candidate_parts[: len(base_parts)] == base_parts
+    # Configured, then resolved: a mapped drive (Z:) or a `..` in the configured dir resolves
+    # to the UNC form gflow returns its outputs in (#2150).
+    return _lexically_inside(candidate, str(output_dir)) or _lexically_inside(
+        candidate, str(output_dir.resolve())
+    )
+
+
+def _lexically_inside(candidate: PureWindowsPath, base_text: str) -> bool:
+    if not is_network_path(base_text):
+        return False
+    base_parts = PureWindowsPath(base_text.replace("/", "\\")).parts
+    candidate_parts = candidate.parts[: len(base_parts)]
+    return [p.casefold() for p in candidate_parts] == [p.casefold() for p in base_parts]

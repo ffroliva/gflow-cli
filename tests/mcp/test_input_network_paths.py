@@ -173,3 +173,21 @@ async def test_instruction_refs_rejected_before_resolve(value: str) -> None:
     for result in (added, applied):
         assert result["status"] == "error"
         assert result["error"]["title"] == "Invalid Input"
+
+
+def test_network_input_inside_resolved_network_output_dir_with_dotdot_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured ``\\\\nas\\share\\cache\\..\\gflow`` still accepts its resolved outputs."""
+    configured = r"\\nas\share\cache\..\gflow"
+
+    def _resolve(self: Path, strict: bool = False) -> Path:
+        if str(self) != configured:
+            raise AssertionError(f"candidate resolved: {self}")
+        return Path(r"\\nas\share\gflow")
+
+    monkeypatch.setattr(Path, "resolve", _resolve)
+    output_dir = Path(configured)
+    assert not network_input_is_refused(r"\\nas\share\gflow\clip.mp4", output_dir)
+    assert network_input_is_refused(r"\\nas\share\cache\..\gflow\clip.mp4", output_dir)
+    assert network_input_is_refused(r"\\nas\share\other\clip.mp4", output_dir)

@@ -98,10 +98,18 @@ def test_network_output_dir_accepts_absolute_path_textually_inside(
 def test_network_value_outside_network_output_dir_refused_before_resolve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", r"\\nas\share\gflow")
+    configured = r"\\nas\share\gflow"
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", configured)
     reset_settings()
+
+    def _configured_only(self: Path, strict: bool = False) -> Path:
+        # The trusted output dir may be resolved (#2150); the caller's value never.
+        if str(self) != str(Path(configured)):
+            raise AssertionError(f"resolved {self}")
+        return self
+
     try:
-        with patch("gflow_cli.mcp.out_file.Path.resolve", side_effect=AssertionError):
+        with patch.object(Path, "resolve", _configured_only):
             with pytest.raises(ValueError, match="network path"):
                 _confine_to_output_dir(r"\\other\share\x.png")
     finally:
