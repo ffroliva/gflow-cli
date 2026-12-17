@@ -1469,6 +1469,9 @@ def _recovery_detail(page: Page, pressed: bool | None, error: Exception) -> str:
     )
 
 
+_RESOLUTION_SETTLE_S: float = 0.2
+
+
 async def _select_resolution(page: Page, pane: Any, resolution: str) -> None:
     """Select 360p or 720p on models that offer a resolution control (Omni Flash)."""
     radios = pane.locator(RADIO)
@@ -1490,7 +1493,7 @@ async def _select_resolution(page: Page, pane: Any, resolution: str) -> None:
         log.info("migrated.resolution_already_selected", resolution=resolution)
         return
     await target.click(timeout=4000)
-    await asyncio.sleep(0.2)
+    await asyncio.sleep(_RESOLUTION_SETTLE_S)
     if await matches.first.get_attribute("aria-checked") == "true":
         log.info("migrated.resolution_selected", resolution=resolution)
         return

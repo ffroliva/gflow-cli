@@ -81,6 +81,11 @@ RESOLUTION_TOKEN = re.compile(r"\d+k", re.IGNORECASE)
 #: Seconds the clicked resolution radio gets to report ``aria-checked``.
 RESOLUTION_READBACK_S = 3.0
 RESOLUTION_CLICK_MS = 4000
+_RADIO_SETTLE_S: float = 0.2
+_SLIDER_SETTLE_S: float = 0.2
+_DROPDOWN_POLL_S: float = 0.2
+_PANE_CLOSE_SETTLE_S: float = 0.3
+_READBACK_POLL_S: float = 0.1
 
 
 def aspect_token_pattern(token: str) -> re.Pattern[str]:
@@ -133,7 +138,7 @@ async def press_slider(slider: Any, steps: int) -> None:
     await slider.press("Home")
     for _ in range(steps):
         await slider.press("ArrowRight")
-    await asyncio.sleep(0.2)
+    await asyncio.sleep(_SLIDER_SETTLE_S)
 
 
 async def _read_credit_quote(page: Page, max_credits: int | None) -> int | None:
@@ -376,7 +381,7 @@ class SettingsPaneMixin(EditorGateMixin):
                         "become aria-checked after the click (host=migrated)"
                     ),
                 )
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(_READBACK_POLL_S)
         log.info("migrated.image_resolution_selected", resolution=token)
 
     @staticmethod
@@ -486,7 +491,7 @@ class SettingsPaneMixin(EditorGateMixin):
                         "(host=migrated)"
                     ),
                 )
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(_READBACK_POLL_S)
         log.info(
             "migrated.image_thinking_level_selected",
             thinking_level=thinking_level.value,
@@ -604,7 +609,7 @@ class SettingsPaneMixin(EditorGateMixin):
             if not await self._blocking_overlays(page).count():
                 return
             await page.keyboard.press("Escape")
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(_PANE_CLOSE_SETTLE_S)
         remaining = await self._blocking_overlays(page).count()
         if not remaining:
             return
@@ -729,7 +734,7 @@ class SettingsPaneMixin(EditorGateMixin):
         if await target.get_attribute("aria-checked") == "true":
             return
         await target.click(timeout=4000)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(_RADIO_SETTLE_S)
         if await matches.first.get_attribute("aria-checked") == "true":
             return
         raise UiSelectorDriftError(
@@ -843,7 +848,7 @@ class SettingsPaneMixin(EditorGateMixin):
             shown = await trigger.text_content() or ""
             if pattern.search(shown):
                 break
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(_DROPDOWN_POLL_S)
         else:
             raise UiSelectorDriftError(
                 detail=(

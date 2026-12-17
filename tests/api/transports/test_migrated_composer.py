@@ -32,8 +32,10 @@ from gflow_cli.api.image import Model as ImageModel
 
 # --- a tiny DOM -------------------------------------------------------------
 from gflow_cli.api.transports import (
+    _mc_agent_mode,
     _mc_common,
     _mc_direct_command,
+    _mc_settings_pane,
     _mc_submit_observe,
     _mc_upload_frame,
     migrated_composer,
@@ -55,6 +57,19 @@ from gflow_cli.errors import (
     UiSelectorDriftError,
     WireFormatError,
 )
+
+
+@pytest.fixture(autouse=True)
+def _fast_fake_pane_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Collapse fixed settle sleeps against the synchronous in-memory FakePage DOM."""
+    monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_READBACK_POLL_S", 0.005)
+    monkeypatch.setattr(_mc_common, "_RESOLUTION_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_upload_frame, "FRAME_SEARCH_RETRY_PAUSE_S", 0.01)
+    monkeypatch.setattr(_mc_agent_mode, "AGENT_ONLY_SETTLE_S", 0.05)
 
 
 @dataclass
@@ -7604,3 +7619,30 @@ async def test_a_wrong_image_submit_behind_another_rpc_is_aborted_before_it_is_s
     predicate = page.routes[0][0]
     assert predicate is _mc_submit_observe._is_image_submit  # pyright: ignore[reportPrivateUsage]
     assert predicate(_batch_url("WuwhI,ogiZ0b"))
+
+
+async def test_settings_pane_settle_waits_honour_module_constants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.api.transports import _mc_settings_pane
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    assert hasattr(_mc_settings_pane, "_RADIO_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_SLIDER_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_DROPDOWN_POLL_S")
+    assert hasattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_READBACK_POLL_S")
+    assert hasattr(_mc_common, "_RESOLUTION_SETTLE_S")
+    monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_common, "_RESOLUTION_SETTLE_S", 0.0)
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    page = FakePage()
+    await MigratedComposer().apply_video_settings(page, _t2v(resolution="360p", count=1))
+
+    assert len(sleep.await_args_list) >= 3
+    assert all(call.args == (0.0,) for call in sleep.await_args_list)
