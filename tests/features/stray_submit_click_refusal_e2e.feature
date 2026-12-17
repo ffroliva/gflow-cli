@@ -11,6 +11,12 @@ Feature: gflow does not click Create after a submit already left the page (#2018
     When the prompt is composed and the submit step clicks Create
     Then Create was clicked once
 
+  Scenario: A record fetch left while composing
+    Given a composer page served locally
+    When the page fetches a record while the prompt is composed
+    And the submit step clicks Create
+    Then Create was clicked once
+
   Scenario: A stray submit left while composing
     Given a composer page served locally
     When the page sends a submit request while the prompt is composed

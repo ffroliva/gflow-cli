@@ -38,6 +38,7 @@ from gflow_cli.api.transports import (
     _mc_upload_frame,
     migrated_composer,
 )
+from gflow_cli.api.transports._mc_common import DIRECT_COMMAND_CHANNEL_FRAGMENT
 from gflow_cli.api.transports._mc_common import TOOLBAR_ADD as TOOLBAR_ADD_XPATH
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
 from gflow_cli.errors import (
@@ -4629,7 +4630,7 @@ def test_an_agent_channel_get_alone_does_not_refuse_the_click_2018() -> None:
     with SubmitWatch(page) as watch:
         url = f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x"
         watch._on_request(SimpleNamespace(url=url, method="GET"))  # pyright: ignore[reportPrivateUsage]
-        watch.close_before_click()
+        watch.close_before_click(direct_command=True)
     assert watch.seen()
 
 
@@ -4709,6 +4710,27 @@ async def test_the_stray_submit_refusal_says_to_check_the_project_first_2152() -
     assert "check" in hint.lower() and "project" in hint.lower()
     assert "re-run" in hint.lower()
     assert "upgrade" not in hint.lower()
+
+
+async def test_an_agent_channel_post_on_a_classic_page_does_not_refuse_the_click_2152() -> None:
+    """A WebChannel reconnect POST is not a send on a page without the direct-command surface."""
+    page, _ = await _run_images_firing(f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x")
+    assert page.dom.submit_clicked == 1
+
+
+async def test_an_agent_channel_post_on_the_direct_command_surface_refuses_2152(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        migrated_composer, "is_direct_command_surface", AsyncMock(return_value=True)
+    )
+    page, exc = await _run_images_firing(
+        f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x"
+    )
+    assert page.dom.submit_clicked == 0
+    assert isinstance(exc, GFlowError)
+    assert exc.charged == "maybe"
+    assert exc.next_action == "reconcile"
 
 
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(

@@ -35,6 +35,8 @@ scenarios("../features/stray_submit_click_refusal_e2e.feature")
 
 _ORIGIN = "https://composer.test/"
 _SUBMIT = "/data/batchexecute?rpcids=ogiZ0b"
+#: A classic page fetches records with bOKtO as well (#2152): that is not a submit.
+_RECORD_FETCH = "/data/batchexecute?rpcids=bOKtO"
 _PAGE = "<button id='create' onclick='window.__clicks = (window.__clicks || 0) + 1'>Create</button>"
 
 
@@ -52,10 +54,15 @@ async def _drive(world: dict[str, Any]) -> None:
             with SubmitWatch(page) as watch:
                 if world["stray"]:
                     await page.evaluate(
-                        "url => fetch(url, {method: 'POST', body: 'f.req='})", _SUBMIT
+                        "url => fetch(url, {method: 'POST', body: 'f.req='})", world["stray"]
                     )
             try:
-                with watch, _closed_after_click(page, watch.close_before_click):
+                with (
+                    watch,
+                    _closed_after_click(
+                        page, lambda: watch.close_before_click(direct_command=False)
+                    ),
+                ):
                     await page.click("#create")
             except Exception as exc:  # noqa: BLE001 - the failure IS the assertion
                 world["error"] = exc
@@ -66,7 +73,7 @@ async def _drive(world: dict[str, Any]) -> None:
 
 @pytest.fixture
 def world() -> dict[str, Any]:
-    return {"stray": False, "error": None}
+    return {"stray": None, "error": None}
 
 
 @given("a composer page served locally")
@@ -76,7 +83,12 @@ def _local_page() -> None:
 
 @when("the page sends a submit request while the prompt is composed")
 def _stray(world: dict[str, Any]) -> None:
-    world["stray"] = True
+    world["stray"] = _SUBMIT
+
+
+@when("the page fetches a record while the prompt is composed")
+def _record_fetch(world: dict[str, Any]) -> None:
+    world["stray"] = _RECORD_FETCH
 
 
 @when("the prompt is composed and the submit step clicks Create")

@@ -1779,12 +1779,13 @@ class SubmitWatch:
             self._listening = False
             self._page.remove_listener("request", self._on_request)
 
-    def close_before_click(self) -> None:
+    def close_before_click(self, *, direct_command: bool) -> None:
         """Close, then refuse gflow's own click if a submit already left (#2018): Flow may
         bill that one, and a second click could be billed again. An agent-channel GET alone
-        is not a send, so it withholds a ``no`` claim but does not refuse."""
+        is not a send, and a POST is one only on the direct-command surface (elsewhere it
+        may be a reconnect), so those withhold a ``no`` claim but do not refuse."""
         self.close()
-        if self._batch_sent or self._agent_sent:
+        if self._batch_sent or (direct_command and self._agent_sent):
             err = UiSelectorDriftError(
                 detail=(
                     "migrated host: a generation submit left the page while the prompt was "
