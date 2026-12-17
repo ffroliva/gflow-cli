@@ -157,10 +157,10 @@ gflow auth login --browser chrome
 | クライアント | 手順 |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` の後に `/plugin install gflow@gflow-cli`（MCP サーバーと `gflow-cli`、`video-production` の各スキルを追加） |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | スキル：クローンしたリポジトリで `codex plugin marketplace add .`、続いて `codex plugin add gflow@gflow-cli`。MCP：`gflow mcp run` を stdio サーバーとして登録 |
+| **Codex** | スキル：クローンしたリポジトリで `codex plugin marketplace add .`、続いて `codex plugin add gflow@gflow-cli`。MCP：`gflow mcp setup --target codex` |
 | **任意の MCP クライアント** | コマンド `uvx`、引数 `gflow-cli mcp run`。または `gflow serve` で `/mcp` の Streamable HTTP を利用 |
 | **OpenAI SDK のコード** | `gflow serve` を実行し、`base_url="http://127.0.0.1:8000/v1"` を指定：Flow の画像モデルを使う `POST /v1/images/generations` と `POST /v1/images/edits`、`b64_json` 形式の応答、`GET /v1/models`（[docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)） |
 

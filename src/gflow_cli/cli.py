@@ -986,45 +986,66 @@ def mcp_run(profile: str | None, no_spend: bool) -> None:
 @mcp.command("setup")
 @click.option(
     "--target",
-    type=click.Choice(["claude-desktop", "cursor", "vscode"]),
-    default="claude-desktop",
-    help="Target IDE/agent to configure.",
+    type=click.Choice(["claude-desktop", "cursor", "vscode", "codex", "claude-code"]),
+    help="Configure only this client. Default: every client found on this machine.",
 )
-def mcp_setup(target: str) -> None:
-    """Auto-configure the gflow MCP server for a supported IDE/agent.
+def mcp_setup(target: str | None) -> None:
+    """Add the gflow MCP server to your AI clients.
 
-    Merges the server entry into the target's config file (existing content
-    is preserved; a pre-existing file is backed up as <name>.gflow-backup).
+    Without --target, configures every supported client found on this machine.
+    An existing gflow entry is left untouched, and a config file that changes
+    is first backed up as <name>.gflow-backup (Claude Code is configured
+    through its own `claude mcp add` command).
     """
+    from gflow_cli.mcp import setup as setup_mod
+
+    targets = [target] if target else setup_mod.detect()
+    if not targets:
+        console.print(
+            "[yellow]No supported MCP client found.[/yellow] Name one with "
+            f"--target ({', '.join(setup_mod.TARGETS)})."
+        )
+        sys.exit(11)
+    results = [_setup_mcp_client(name) for name in targets]  # a failure never skips the rest
+    if not all(results):
+        sys.exit(11)
+    telemetry.maybe_show_notice()
+
+
+def _setup_mcp_client(target: str) -> bool:
+    """Configure one client and report it; False when it could not be done."""
     from gflow_cli.errors import ConfigurationError
     from gflow_cli.mcp import setup as setup_mod
 
     try:
         path, changed = setup_mod.apply(target)
     except ConfigurationError as exc:
-        console.print(f"[red]{ConfigurationError.title}:[/red] {escape(str(exc.detail or exc))}")
         console.print(
-            "[dim]Fix (or move away) the existing config file and re-run "
-            "gflow mcp setup — it never overwrites a file it cannot parse.[/dim]"
+            f"[red]{ConfigurationError.title} ({target}):[/red] {escape(str(exc.detail or exc))}"
         )
-        sys.exit(11)
+        return False
     except OSError as exc:
         # Read-only/locked config file, permission problems, disk errors.
         console.print(
-            f"[red]Could not write the client config:[/red] "
+            f"[red]Could not write the client config ({target}):[/red] "
             f"{type(exc).__name__}: {escape(str(exc))}"
         )
-        sys.exit(11)
-    if changed:
+        return False
+    if not changed and path.name == "settings.json":
+        console.print(
+            f"[green]Already configured[/green] ({target}) — the gflow plugin already "
+            "provides the server."
+        )
+    elif changed:
         console.print(f"[green]gflow MCP server configured for {target}.[/green]")
-        console.print(f"  config: {path}")
+        console.print(f"  config: {escape(str(path))}")
         console.print(f"[dim]Restart {target} to load the server.[/dim]")
     else:
         console.print(
-            f"[green]Already configured[/green] — an existing gflow entry in {path} "
-            "was left untouched."
+            f"[green]Already configured[/green] ({target}) — an existing gflow entry in "
+            f"{escape(str(path))} was left untouched."
         )
-    telemetry.maybe_show_notice()
+    return True
 
 
 # --- serve ------------------------------------------------------------------

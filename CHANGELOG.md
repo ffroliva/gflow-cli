@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`gflow mcp setup` without `--target` configures every supported client found on the machine**
+  ([#2162](https://github.com/ffroliva/gflow-cli/issues/2162)), not only Claude Desktop. Pass
+  `--target claude-desktop` for the previous behaviour. It exits 11 when no client is found.
+- **`gflow mcp setup` writes the full path to `gflow`**, because desktop apps often do not inherit
+  the terminal's `PATH`. Existing entries are left untouched.
+
+### Added
+- **`gflow mcp setup --target codex` and `--target claude-code`** (#2162). The Codex entry sets
+  `tool_timeout_sec = 900`; Claude Code is configured at user scope through `claude mcp add`.
+
 ### Documentation
 - **MCP setup is documented per client.** `docs/MCP.md` shows that `gflow mcp setup` and a manual
   config edit register the same server, covers Codex and Claude Code without the plugin, and adds a

@@ -157,10 +157,10 @@ gflow auth login --browser chrome
 | Cliente | Um passo |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` e depois `/plugin install gflow@gflow-cli` (adiciona o servidor MCP e as skills `gflow-cli` e `video-production`) |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Skills: a partir de um clone, `codex plugin marketplace add .` e depois `codex plugin add gflow@gflow-cli`; MCP: registre `gflow mcp run` como servidor stdio |
+| **Codex** | Skills: a partir de um clone, `codex plugin marketplace add .` e depois `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` |
 | **Qualquer cliente MCP** | comando `uvx`, argumentos `gflow-cli mcp run`; ou `gflow serve` para Streamable HTTP em `/mcp` |
 | **Código com o SDK da OpenAI** | `gflow serve` e depois `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` e `POST /v1/images/edits` com os modelos de imagem do Flow, respostas `b64_json` e `GET /v1/models` ([docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)) |
 
