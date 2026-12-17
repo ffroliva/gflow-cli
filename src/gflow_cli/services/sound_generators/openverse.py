@@ -166,7 +166,7 @@ def _clip(entry: Any) -> _Clip | None:
     fields = cast(dict[str, Any], entry)
     slug, version = fields.get("license"), fields.get("license_version")
     millis, url = fields.get("duration"), fields.get("url")
-    if slug not in _LICENCES or not _is_public_https(url):
+    if slug not in _LICENCES or not _is_https_hostname(url):
         return None
     if not isinstance(millis, (int, float)) or isinstance(millis, bool) or millis <= 0:
         return None
@@ -180,8 +180,8 @@ def _clip(entry: Any) -> _Clip | None:
     )
 
 
-def _is_public_https(url: Any) -> TypeGuard[str]:
-    """A file URL the API names must be https on a host name, never an address or a file."""
+def _is_https_hostname(url: Any) -> TypeGuard[str]:
+    """An https address on a host name; not an IP address, a file or plain http (no DNS check)."""
     if not isinstance(url, str):
         return False
     parts = urlsplit(url)
@@ -196,8 +196,10 @@ def _is_public_https(url: Any) -> TypeGuard[str]:
 
 
 def _is_mp3(audio: bytes) -> bool:
-    """An ID3 tag or an MPEG frame sync: the bytes may be saved under an .mp3 name as they are."""
-    return audio[:3] == b"ID3" or (len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)
+    """An ID3 tag or an MPEG audio frame sync (layer bits set, which an AAC stream lacks)."""
+    if audio[:3] == b"ID3":
+        return True
+    return len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0 and audio[1] & 0x06 != 0
 
 
 def _best_clip(clips: list[_Clip], sound: Sound) -> _Clip:

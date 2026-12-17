@@ -11,7 +11,12 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from gflow_cli.errors import ConfigurationError, NetworkError, RateLimitError
+from gflow_cli.errors import (
+    ConfigurationError,
+    NetworkError,
+    RateLimitError,
+    TransportTimeoutError,
+)
 from gflow_cli.services.sound_generators import (
     OpenverseSoundGenerator,
     SourceRouterSoundGenerator,
@@ -317,3 +322,60 @@ def test_the_router_dispatches_the_openverse_source() -> None:
 
     assert router.expected_cost(_SOUND) == 0
     assert router.generate(_SOUND).provenance.source == "openverse"
+
+
+@pytest.mark.parametrize(
+    ("head", "is_mp3"),
+    [(b"ID3\x04", True), (b"\xff\xfb\x90", True), (b"\xff\xf1\x50", False), (b"RIFF", False)],
+)
+def test_only_mp3_bytes_are_saved_unconverted(head: bytes, is_mp3: bool) -> None:
+    assert openverse_module._is_mp3(head + b"\x00" * 8) is is_mp3  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_shorter_non_mp3_clip_is_converted_at_its_own_length_never_looped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[float] = []
+
+    def fit(raw: bytes, seconds: float) -> tuple[bytes, float]:
+        asked.append(seconds)
+        return b"ID3converted", seconds
+
+    monkeypatch.setattr(openverse_module, "fit_audio_to_mp3", fit)
+
+    _generator([_hit("a", 1.4)], [], audio=b"RIFFwav", content_type="audio/wav").generate(_SOUND)
+
+    assert asked == [1.4]
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (httpx.ReadTimeout("slow"), TransportTimeoutError),
+        (httpx.ConnectError("down"), NetworkError),
+    ],
+)
+def test_a_failure_fetching_the_file_is_mapped_and_charged_nothing(
+    failure: httpx.HTTPError, error: type[Exception]
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.openverse.org":
+            return httpx.Response(200, json={"results": [_hit("a", 2.0)]})
+        raise failure
+
+    generator = OpenverseSoundGenerator(transport=httpx.MockTransport(handle))
+
+    with pytest.raises(error) as caught:
+        generator.generate(_SOUND)
+
+    assert getattr(caught.value, "charged", None) == "no"
+
+
+def test_the_files_own_rate_limit_is_a_rate_limit_error() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.openverse.org":
+            return httpx.Response(200, json={"results": [_hit("a", 2.0)]})
+        return httpx.Response(429)
+
+    with pytest.raises(RateLimitError):
+        OpenverseSoundGenerator(transport=httpx.MockTransport(handle)).generate(_SOUND)
