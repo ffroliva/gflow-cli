@@ -45,6 +45,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     CreditCapExceededError,
     FlowHostMigratedError,
+    GFlowError,
     InsufficientCreditsError,
     MediaDownloadError,
     MediaUploadRejectedError,
@@ -4548,6 +4549,90 @@ async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
     assert http_err["retryable"] is False
 
 
+async def test_run_images_does_not_click_after_a_stray_submit_left_2018(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2018: a submit that left while composing, followed by a composition that succeeds,
+    must stop before gflow's own click: a second submit could be billed again."""
+    from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+    from gflow_cli.api.transports.migrated_composer import run_images
+
+    page = _image_page()
+    select_model = SettingsPaneMixin._select_image_model  # pyright: ignore[reportPrivateUsage]
+
+    async def _stray_then_select(self: Any, target_page: Any, pane: Any, model: Any) -> None:
+        target_page._fire_request(_batch_url("ogiZ0b"))
+        await asyncio.sleep(0)
+        await select_model(self, target_page, pane, model)
+
+    monkeypatch.setattr(SettingsPaneMixin, "_select_image_model", _stray_then_select)
+
+    with pytest.raises(GFlowError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    assert page.dom.submit_clicked == 0
+    assert info.value.charged == "maybe"
+    assert info.value.retryable is False
+    assert info.value.next_action == "reconcile"
+
+
+async def test_run_video_does_not_click_after_a_stray_submit_left_2018(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2018, video arm: the click step's ``before_click`` refuses once a submit was seen."""
+    from unittest.mock import MagicMock
+
+    page = FakePage(url=f"https://flow.google.com/project/{PROJ}")
+    clicked: list[bool] = []
+
+    async def _stray_prompt(*_: Any, **__: Any) -> None:
+        page._fire_request(_batch_url("ogiZ0b"))
+        await asyncio.sleep(0)
+
+    async def _submit(*_: Any, before_click: Callable[[], None], **__: Any) -> Any:
+        before_click()
+        clicked.append(True)
+        raise AssertionError("clicked Create after a stray submit")
+
+    composer = MagicMock()
+    composer.apply_video_settings = AsyncMock(return_value=None)
+    composer.send_prompt = AsyncMock(side_effect=_stray_prompt)
+    composer.submit_and_observe = _submit
+    monkeypatch.setattr(
+        migrated_composer,
+        "_prepare_video_composer",
+        AsyncMock(return_value=(PROJ, composer, "classic")),
+    )
+    with pytest.raises(GFlowError) as info:
+        await migrated_composer.run_video(
+            page,
+            GenerateVideoRequest(prompt="a crane"),
+            project_id=PROJ,
+            save=AsyncMock(),
+            poll_timeout_s=2.0,
+            download=True,
+            on_started=None,
+        )
+    assert clicked == []
+    assert info.value.charged == "maybe"
+    assert info.value.retryable is False
+    assert info.value.next_action == "reconcile"
+
+
+def test_an_agent_channel_get_alone_does_not_refuse_the_click_2018() -> None:
+    """A GET on the agent channel withholds a ``no`` claim, but sends nothing to refuse."""
+    from types import SimpleNamespace
+
+    from gflow_cli.api.transports._mc_common import DIRECT_COMMAND_CHANNEL_FRAGMENT, SubmitWatch
+
+    page = FakePage()
+    with SubmitWatch(page) as watch:
+        url = f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x"
+        watch._on_request(SimpleNamespace(url=url, method="GET"))  # pyright: ignore[reportPrivateUsage]
+        watch.close_before_click()
+    assert watch.seen()
+
+
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(
     tmp_path: Path,
 ) -> None:
@@ -7221,7 +7306,8 @@ async def test_a_stray_submit_from_composition_overrules_a_video_no_1968(
         AsyncMock(return_value=(PROJ, composer, "classic")),
     )
 
-    with pytest.raises(FlowAppError) as info:
+    # A stray before the click stops it there (#2018); after it, Flow's own error stands.
+    with pytest.raises((FlowAppError, UiSelectorDriftError)) as info:
         await migrated_composer.run_video(
             page,
             GenerateVideoRequest(prompt="a crane"),

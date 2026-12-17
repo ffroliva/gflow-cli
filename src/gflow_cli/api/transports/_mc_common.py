@@ -24,6 +24,7 @@ from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_li
 from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -1741,6 +1742,7 @@ class SubmitWatch:
         self._rpcs = rpcs
         self._seen = False
         self._agent_sent = False
+        self._batch_sent = False
         self._listening = False
 
     def _on_request(self, request: Any) -> None:
@@ -1750,8 +1752,8 @@ class SubmitWatch:
             self._seen = True
             if str(getattr(request, "method", "POST")).upper() != "GET":
                 self._agent_sent = True
-        elif not self._seen and carries_rpc(request, self._rpcs):
-            self._seen = True
+        elif not self._batch_sent and carries_rpc(request, self._rpcs):
+            self._seen = self._batch_sent = True
 
     def agent_sent(self) -> bool:
         """A send left over the agent channel: nothing holds it, unlike a batchexecute submit."""
@@ -1774,6 +1776,22 @@ class SubmitWatch:
         if self._listening:
             self._listening = False
             self._page.remove_listener("request", self._on_request)
+
+    def close_before_click(self) -> None:
+        """Close, then refuse gflow's own click if a submit already left (#2018): Flow may
+        bill that one, and a second click could be billed again. An agent-channel GET alone
+        is not a send, so it withholds a ``no`` claim but does not refuse."""
+        self.close()
+        if self._batch_sent or self._agent_sent:
+            err = UiSelectorDriftError(
+                detail=(
+                    "migrated host: a generation submit left the page while the prompt was "
+                    "composed (e.g. a stray Enter); gflow did not click Create, so Flow may run "
+                    "that submit alone - check the project before retrying"
+                )
+            )
+            mark_possibly_billed(err)
+            raise err
 
 
 async def _open_upload_chooser(page: Page) -> Any:

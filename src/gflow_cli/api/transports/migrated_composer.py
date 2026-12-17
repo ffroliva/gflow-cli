@@ -643,7 +643,7 @@ async def run_video(
             expect_end_media_id=end_media_id,
             reference_ids=reference_ids,
             entity_ids=entity_ids,
-            before_click=watch.close,
+            before_click=watch.close_before_click,
         )
     return await finish_video_result(
         composer,
@@ -785,7 +785,7 @@ async def run_images(
             request,
             reference_ids=reference_ids,
             entity_ids=tuple(e for e in entity_ids if e),
-            before_click=watch.close,
+            before_click=watch.close_before_click,
         )
 
 

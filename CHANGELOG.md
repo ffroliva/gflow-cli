@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **On flow.google.com, an image or video run no longer clicks Create after a submit already
+  left the page while the prompt was composed
+  ([#2018](https://github.com/ffroliva/gflow-cli/issues/2018)).** A stray submit, such as an
+  Enter that reaches the composer after a mention picker closed, could be followed by gflow's
+  own click, and Flow could bill both. The run now stops before its click with exit 23,
+  `charged: maybe`, `next_action: reconcile`, not retryable. A GET on the agent-centric
+  composer's chat channel alone does not stop the run.
+
 - **Main-composer `gflow video edit` and `--count 1-4` multi-clip edits work on Flow's agent-centric composer** ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109), building on [#2123](https://github.com/ffroliva/gflow-cli/pull/2123)). When opted in via `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`, video edits activate `/video` to reveal settings without retired top-level mode/submode clicks and observe per-variant `bOKtO` fetches, retries, and `iFxMud`/`Zzl0ze` recovery across single- and multi-clip runs while keeping Clip Editor (`--media-id`) and classic runs unchanged.
   On this layout the main composer's submit is the agent chat send, so the pre-submit request
   check (source clip, model, reference and count) cannot see it; gflow checks the chips on the
