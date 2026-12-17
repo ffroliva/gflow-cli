@@ -1753,7 +1753,9 @@ class SubmitWatch:
             if str(getattr(request, "method", "POST")).upper() != "GET":
                 self._agent_sent = True
         elif not self._batch_sent and carries_rpc(request, self._rpcs):
-            self._seen = self._batch_sent = True
+            self._seen = True
+            # A classic page fetches records with bOKtO too: it withholds `no`, never refuses.
+            self._batch_sent = carries_rpc(request, self._rpcs - {DIRECT_COMMAND_SUBMIT_RPC})
 
     def agent_sent(self) -> bool:
         """A send left over the agent channel: nothing holds it, unlike a batchexecute submit."""

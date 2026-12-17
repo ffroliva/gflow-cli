@@ -4633,6 +4633,73 @@ def test_an_agent_channel_get_alone_does_not_refuse_the_click_2018() -> None:
     assert watch.seen()
 
 
+async def _run_images_firing(url: str) -> tuple[FakePage, BaseException | None]:
+    """Run images on a classic page whose composition sends ``url``; the click count shows."""
+    from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+    from gflow_cli.api.transports.migrated_composer import run_images
+
+    page = _image_page()
+    select_model = SettingsPaneMixin._select_image_model  # pyright: ignore[reportPrivateUsage]
+
+    async def _fire_then_select(self: Any, target_page: Any, pane: Any, model: Any) -> None:
+        target_page._fire_request(url)
+        await asyncio.sleep(0)
+        await select_model(self, target_page, pane, model)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(SettingsPaneMixin, "_select_image_model", _fire_then_select)
+        try:
+            await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+        except Exception as exc:  # noqa: BLE001 - the caller asserts on it
+            return page, exc
+    return page, None
+
+
+async def test_a_record_fetch_while_composing_does_not_block_the_image_click_2152() -> None:
+    """``bOKtO`` is also a record fetch a classic page makes: it must not refuse the click."""
+    page, _ = await _run_images_firing(_batch_url("bOKtO"))
+    assert page.dom.submit_clicked == 1
+
+
+async def test_a_record_fetch_while_composing_does_not_block_the_video_click_2152(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    page = FakePage(url=f"https://flow.google.com/project/{PROJ}")
+    clicked: list[bool] = []
+
+    async def _fetch_prompt(*_: Any, **__: Any) -> None:
+        page._fire_request(_batch_url("bOKtO"))
+        await asyncio.sleep(0)
+
+    async def _submit(*_: Any, before_click: Callable[[], None], **__: Any) -> Any:
+        before_click()
+        clicked.append(True)
+        raise RuntimeError("stop after the click")
+
+    composer = MagicMock()
+    composer.apply_video_settings = AsyncMock(return_value=None)
+    composer.send_prompt = AsyncMock(side_effect=_fetch_prompt)
+    composer.submit_and_observe = _submit
+    monkeypatch.setattr(
+        migrated_composer,
+        "_prepare_video_composer",
+        AsyncMock(return_value=(PROJ, composer, "classic")),
+    )
+    with pytest.raises(RuntimeError, match="stop after the click"):
+        await migrated_composer.run_video(
+            page,
+            GenerateVideoRequest(prompt="a crane"),
+            project_id=PROJ,
+            save=AsyncMock(),
+            poll_timeout_s=2.0,
+            download=True,
+            on_started=None,
+        )
+    assert clicked == [True]
+
+
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(
     tmp_path: Path,
 ) -> None:
