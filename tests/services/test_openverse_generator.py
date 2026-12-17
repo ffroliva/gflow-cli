@@ -554,3 +554,10 @@ def test_a_malformed_result_is_skipped_and_the_rest_are_kept(broken: dict[str, A
 
     assert requests[1].url.path == "/good.mp3"
 
+
+@pytest.mark.parametrize("seconds", [float("inf"), float("nan")])
+def test_a_length_that_is_not_finite_is_refused_before_any_request(seconds: float) -> None:
+    with pytest.raises(ConfigurationError) as caught:
+        OpenverseSoundGenerator().check(Sound("door", "door slam", seconds, source="openverse"))
+
+    assert caught.value.charged == "no"

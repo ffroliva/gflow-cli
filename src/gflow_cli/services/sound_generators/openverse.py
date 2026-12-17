@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
+import math
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard, cast
 from urllib.parse import urlsplit
@@ -68,6 +69,12 @@ class OpenverseSoundGenerator:
                 "omit it.",
                 charged="no",
                 remediation_hint="Remove the influence field from Openverse sounds.",
+            )
+        if not math.isfinite(sound.seconds):
+            raise ConfigurationError(
+                f"{sound.id}: seconds must be a finite number.",
+                charged="no",
+                remediation_hint="Give the sound a length in seconds, such as 3.",
             )
         require_audio_transcoder()  # a clip longer than `seconds` is trimmed after download
 
