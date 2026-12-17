@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Project rename and title readback open Flow's collapsed left rail
+  ([#2145](https://github.com/ffroliva/gflow-cli/issues/2145)).** On Flow's agent-centric
+  layout, a profile that keeps the left rail collapsed (`flow-sidenav-collapsed`) has no
+  `flow-editable-text` in the project header, so `gflow project rename`, and the rename that
+  follows a browser `project create`, failed with `UiSelectorDriftError` (exit 23) after the
+  project had been created. When the title input is absent, gflow now clicks the rail's
+  expand toggle (the `left_panel_open` ligature) before waiting for it; Flow then stores the
+  rail as open in that profile. Reported by @jixing475; a hermetic browser test pins the
+  reported page shape. Not reproduced live here, since no account available to the maintainer
+  is served this layout.
+
 - **Main-composer `gflow video edit` and `--count 1-4` multi-clip edits work on Flow's agent-centric composer** ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109), building on [#2123](https://github.com/ffroliva/gflow-cli/pull/2123)). When opted in via `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`, video edits activate `/video` to reveal settings without retired top-level mode/submode clicks and observe per-variant `bOKtO` fetches, retries, and `iFxMud`/`Zzl0ze` recovery across single- and multi-clip runs while keeping Clip Editor (`--media-id`) and classic runs unchanged.
   On this layout the main composer's submit is the agent chat send, so the pre-submit request
   check (source clip, model, reference and count) cannot see it; gflow checks the chips on the

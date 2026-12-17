@@ -1025,13 +1025,8 @@ async def _project_snapshot(
             wait_until="domcontentloaded",
             timeout=45_000,
         )
-        field = await _wait_anchor(
-            probe,
-            PROJECT_TITLE_INPUT,
-            named="project title input",
-            requested=project_id,
-            at="migrated.rpc_readback",
-            timeout_s=15,
+        field = await _wait_title_input(
+            probe, requested=project_id, at="migrated.rpc_readback", timeout_s=15
         )
         deadline = time.monotonic() + 15.0
         while True:
@@ -1528,6 +1523,10 @@ PROJECTS_TAB = "flow-home-page button[role='tab']:has(mat-icon:text-is('grid_vie
 PROJECTS_HOME_READY = f"{NEW_PROJECT_BUTTON}, {PROJECTS_TAB}"
 #: The project header's editable title.
 PROJECT_TITLE_INPUT = "flow-editable-text input"
+#: The collapsed left rail's expand toggle. While the profile keeps the rail collapsed
+#: (`flow-sidenav-collapsed`), Flow's agent-centric layout unmounts the header title; this
+#: toggle mounts it and Flow stores the rail as open (reported on that layout, #2145).
+SIDENAV_EXPAND = "button:has(i.google-symbols:text-is('left_panel_open'))"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
 CREATE_PROJECT_RPC = "jHPbke"
 #: `["projects/<id>", [title], [["project_title"]], …]` -> `[title]`
@@ -1574,6 +1573,29 @@ async def _wait_anchor(
             ),
         ) from e
     return locator
+
+
+async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: float) -> Any:
+    """The project header's title input, opening a collapsed left rail first (#2145).
+
+    Waits for whichever shows first. Only a page without the title input gets the toggle
+    clicked; a click that times out is left to the title wait, which reports typed drift."""
+    named = "project title input"
+    await _wait_anchor(
+        page,
+        f"{PROJECT_TITLE_INPUT}:visible, {SIDENAV_EXPAND}:visible",
+        named=named,
+        requested=requested,
+        at=at,
+        timeout_s=timeout_s,
+    )
+    if not await page.locator(PROJECT_TITLE_INPUT).count():
+        with contextlib.suppress(*engine_timeout_errors()):
+            await page.locator(SIDENAV_EXPAND).first.click(timeout=int(timeout_s * 1000))
+            log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
+    return await _wait_anchor(
+        page, PROJECT_TITLE_INPUT, named=named, requested=requested, at=at, timeout_s=timeout_s
+    )
 
 
 async def select_projects_tab(page: Page, *, timeout_s: float) -> None:

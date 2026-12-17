@@ -1,0 +1,135 @@
+"""A real browser with every request intercepted. No account or Flow writes.
+
+The page reproduces the DOM reported in #2145 for Flow's agent-centric layout: with
+``localStorage['flow-sidenav-collapsed'] === 'true'`` the header shows only the rail's
+``left_panel_open`` toggle and no ``flow-editable-text``; the toggle stores the rail as open and
+mounts the title input. The open layout keeps a hidden expand toggle ahead of the input, so a
+wait that took the first match in document order would stall on it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections import Counter
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.async_api import Route, async_playwright
+from pytest_bdd import given, scenarios, then, when
+
+from gflow_cli.api.transports import migrated_composer as mc
+
+scenarios("../features/collapsed_sidenav_rename.feature")
+
+_PROJECT = "11111111-1111-4111-8111-111111111111"
+_TITLE = "Renamed title"
+_PROJECT_PAGE = """<div id="header"></div>
+<script>
+const header = document.getElementById("header");
+const render = () => {
+  if (localStorage.getItem("flow-sidenav-collapsed") === "true") {
+    header.className = "project-header-row is-collapsed";
+    header.innerHTML =
+      '<button id="open"><i class="google-symbols">left_panel_open</i></button>';
+    document.getElementById("open").onclick = () => {
+      localStorage.setItem("flow-sidenav-collapsed", "false");
+      render();
+    };
+    return;
+  }
+  header.className = "project-header-row";
+  header.innerHTML =
+    '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>' +
+    '<button><i class="google-symbols">left_panel_close</i></button>' +
+    '<flow-editable-text><input value="Flow default"></flow-editable-text>';
+  header.querySelector("input").onkeydown = (event) => {
+    if (event.key === "Enter") fetch("/batchexecute?rpcids=o8DA4").catch(() => {});
+  };
+};
+render();
+</script>"""
+
+
+@given("a project page whose left rail is collapsed", target_fixture="collapsed")
+def rail_collapsed() -> bool:
+    return True
+
+
+@given("a project page whose left rail is open", target_fixture="collapsed")
+def rail_open() -> bool:
+    return False
+
+
+@when("the project is renamed", target_fixture="outcome")
+def rename(collapsed: bool) -> tuple[str, Counter[str], str | None]:
+    counts: Counter[str] = Counter()
+
+    async def drive() -> tuple[str, str | None]:
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                args=["--host-resolver-rules=MAP flow.google.com ~NOTFOUND"],
+            )
+            try:
+                context = await browser.new_context()
+                flag = "true" if collapsed else "false"
+                await context.add_init_script(
+                    f"localStorage.getItem('flow-sidenav-collapsed') === null && "
+                    f"localStorage.setItem('flow-sidenav-collapsed', '{flag}');"
+                )
+                page = await context.new_page()
+
+                async def respond(route: Route) -> None:
+                    url = urlsplit(route.request.url)
+                    rpc = parse_qs(url.query).get("rpcids", [""])[0]
+                    if rpc == mc.RENAME_PROJECT_RPC:
+                        counts["rename"] += 1
+                        frame = [["wrb.fr", rpc, json.dumps([_TITLE]), None, None, None, "1"]]
+                        await route.fulfill(body=")]}'\n10\n" + json.dumps(frame) + "\n")
+                    elif url.path == f"/project/{_PROJECT}":
+                        await route.fulfill(body=_PROJECT_PAGE, content_type="text/html")
+                    else:
+                        counts["unexpected"] += 1
+                        await route.abort()
+
+                await context.route("**/*", respond)
+
+                async def toggle_clicked(_: Any) -> None:
+                    counts["toggle"] += 1
+
+                await page.expose_function("__toggleClicked", toggle_clicked)
+                await page.add_init_script(
+                    "document.addEventListener('click', (e) => {"
+                    " if (e.target.closest('#open')) window.__toggleClicked(1); }, true);"
+                )
+                saved = await mc.rename_project(page, _PROJECT, _TITLE, timeout_s=10.0)
+                stored = await page.evaluate("localStorage.getItem('flow-sidenav-collapsed')")
+                return saved, stored
+            finally:
+                await browser.close()
+
+    saved, stored = asyncio.run(drive())
+    return saved, counts, stored
+
+
+@then("the rail's expand toggle was clicked once")
+def toggle_clicked_once(outcome: tuple[str, Counter[str], str | None]) -> None:
+    _, counts, stored = outcome
+    assert counts["toggle"] == 1
+    assert stored == "false"  # Flow itself stores the rail as open
+
+
+@then("the rail's expand toggle was not clicked")
+def toggle_not_clicked(outcome: tuple[str, Counter[str], str | None]) -> None:
+    _, counts, stored = outcome
+    assert counts["toggle"] == 0
+    assert stored == "false"
+
+
+@then("the rename was sent once and Flow's title is returned")
+def renamed(outcome: tuple[str, Counter[str], str | None]) -> None:
+    saved, counts, _ = outcome
+    assert saved == _TITLE
+    assert counts["rename"] == 1
+    assert counts["unexpected"] == 0
