@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from gflow_cli.api.transports.ui_automation_video import VideoGenerationMixin
 
 log = structlog.get_logger(__name__)
+_DURATION_SETTLE_MS: int = 400
 
 
 class VideoSettingsMixin(EditorModeMixin):
@@ -248,7 +249,7 @@ class VideoSettingsMixin(EditorModeMixin):
                     )
                 )
         await tab.click()
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(_DURATION_SETTLE_MS)
         log.info("ui_automation_video.duration_set", seconds=seconds)
 
     @staticmethod
