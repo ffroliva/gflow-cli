@@ -43,8 +43,8 @@ async def test_project_creation_and_rename_live_browser_e2e(
     ``GFLOW_CLI_E2E_PROFILE`` is unset or absent, and asserts the ``ProjectInfo``
     returned by ``FlowApiClient`` (the client API does not write to the local catalog).
     """
-    initial_title = f"Live Browser Project {uuid.uuid4().hex[:6]}"
-    renamed_title = f"Renamed Live Browser {uuid.uuid4().hex[:6]}"
+    initial_title = f"gflow-e2e-rename {uuid.uuid4().hex[:6]}"
+    renamed_title = f"gflow-e2e-renamed {uuid.uuid4().hex[:6]}"
 
     async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
         # 1. Create project via live Flow transport

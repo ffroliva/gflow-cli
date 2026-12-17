@@ -369,7 +369,7 @@ def test_project_create_prints_a_title_with_brackets_literally(
 def test_project_list_show_and_rename_json_syncs_flow_saved_title(
     runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Folded from test_project_naming_e2e: list -> show -> rename (--json) with autospec.
+    """list -> show -> rename (--json) against an autospecced client.
 
     Mocks ``FlowApiClient.rename_project`` with ``create_autospec`` and returns a title
     different from the requested one so both the CLI JSON output and the catalog row are
