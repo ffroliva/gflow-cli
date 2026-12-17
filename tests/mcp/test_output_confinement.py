@@ -64,7 +64,6 @@ _NETWORK_PATHS = [
 def test_rejects_network_paths_before_realpath(
     output_dir: Path, monkeypatch: pytest.MonkeyPatch, network_path: str
 ) -> None:
-    del output_dir
     touched: list[str] = []
     real_realpath = os.path.realpath
 
@@ -77,7 +76,8 @@ def test_rejects_network_paths_before_realpath(
     with pytest.raises(ValueError, match="network path"):
         _confine_to_output_dir(network_path)
 
-    assert touched == []
+    # Only the configured local output dir may be resolved (mapped drives, #2150).
+    assert set(touched) <= {str(output_dir)}
 
 
 def test_network_output_dir_accepts_absolute_path_textually_inside(
@@ -120,7 +120,6 @@ def test_network_value_outside_network_output_dir_refused_before_resolve(
 async def test_tools_refuse_network_out_file_and_out_dir_before_realpath(
     output_dir: Path, monkeypatch: pytest.MonkeyPatch, network_path: str
 ) -> None:
-    del output_dir
     real_realpath = os.path.realpath
     touched: list[str] = []
 
@@ -149,7 +148,8 @@ async def test_tools_refuse_network_out_file_and_out_dir_before_realpath(
     run.assert_not_called()
     download.assert_not_called()
     client.assert_not_called()
-    assert touched == []
+    # Only the configured local output dir may be resolved (mapped drives, #2150).
+    assert set(touched) <= {str(output_dir)}
 
 
 def test_rejects_a_link_that_leads_out(output_dir: Path) -> None:

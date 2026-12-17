@@ -10,7 +10,7 @@ import pytest
 
 from gflow_cli.mcp import tools
 from gflow_cli.mcp import video_captions_tools as captions
-from gflow_cli.mcp.out_file import network_input_is_refused
+from gflow_cli.mcp.out_file import is_network_path, network_input_is_refused
 from gflow_cli.mcp.video_edit_tools import _confine_numbered_outputs, _preflight_edit_inputs
 from gflow_cli.mcp.video_extend_tools import _validate_extend_source
 
@@ -23,6 +23,28 @@ def test_network_input_inside_network_output_dir_is_allowed() -> None:
 
 def test_network_input_outside_network_output_dir_is_refused() -> None:
     assert network_input_is_refused(r"\\host\share\other\clip.mp4", Path(r"\\host\share\out"))
+
+
+def _map_z_drive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``Z:`` maps to ``\\\\nas\\share``, as Windows resolves a mapped drive (#2150)."""
+    real_resolve = Path.resolve
+
+    def _mapped(self: Path, strict: bool = False) -> Path:
+        text = str(self)
+        if text[:2].casefold() == "z:":
+            return Path(r"\\nas\share" + text[2:])
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", _mapped)
+
+
+def test_network_input_inside_resolved_mapped_output_dir_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _map_z_drive(monkeypatch)
+    output_dir = Path(r"Z:\gflow")
+    assert not network_input_is_refused(r"\\nas\share\gflow\clip.mp4", output_dir)
+    assert network_input_is_refused(r"\\nas\share\other\clip.mp4", output_dir)
 
 
 @pytest.mark.parametrize("value", _NETWORK)
@@ -113,8 +135,16 @@ def test_edit_numbered_outputs_on_mapped_drive_are_not_refused(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("value", _NETWORK)
 async def test_instruction_refs_rejected_before_resolve(value: str) -> None:
+    real_resolve = Path.resolve
+
+    def _only_local(self: Path, strict: bool = False) -> Path:
+        # The configured output dir may be resolved (a mapped drive, #2150); the ref never.
+        if is_network_path(str(self)):
+            raise AssertionError("network ref resolved")
+        return real_resolve(self, strict)
+
     with (
-        patch.object(Path, "resolve", side_effect=AssertionError("resolve called")),
+        patch.object(Path, "resolve", _only_local),
         patch.object(tools, "_run_instructions_op", side_effect=AssertionError("client used")),
     ):
         added = await tools.gflow_instructions_add(project="p", title="t", text="x", refs=[value])

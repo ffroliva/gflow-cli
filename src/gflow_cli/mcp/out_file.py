@@ -46,10 +46,13 @@ def confine_to_output_dir(value: str, output_dir: Path) -> Path:
 
 
 def _network_value_is_inside_output(value: str, output_dir: Path) -> bool:
-    """Compare two network paths lexically without resolving or contacting their share."""
+    """Compare two network paths lexically; only the configured output dir is ever resolved."""
     base_text = str(output_dir)
     if not is_network_path(base_text):
-        return False
+        # A mapped drive (Z:) resolves to UNC, and gflow returns its outputs resolved (#2150).
+        base_text = str(output_dir.resolve())
+        if not is_network_path(base_text):
+            return False
     candidate = PureWindowsPath(value.replace("/", "\\"))
     base = PureWindowsPath(base_text.replace("/", "\\"))
     if ".." in candidate.parts or candidate.anchor.casefold() != base.anchor.casefold():
