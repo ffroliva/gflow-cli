@@ -76,7 +76,7 @@ from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
-from gflow_cli.mcp.out_file import OutFileParam
+from gflow_cli.mcp.out_file import OutFileParam, confine_to_output_dir
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.mcp.tasks_extension import detach
@@ -683,19 +683,8 @@ async def _run_generation_task(
 
 
 def _confine_to_output_dir(value: str) -> Path:
-    """Resolve a caller-supplied path and require it to stay inside the output directory.
-
-    MCP callers may be driven by untrusted content, so ``output`` / ``out_dir`` must not be
-    able to write outside ``settings.output_dir``. Relative values are taken relative to it.
-    Raises ``ValueError`` for escapes (``..``, absolute paths elsewhere, symlinks out).
-    """
-    base = get_settings().output_dir.resolve()
-    candidate = (base / Path(value)).resolve()  # absolute `value` replaces base; checked below
-    if not candidate.is_relative_to(base):
-        raise ValueError(
-            f"path {value!r} is outside the configured output directory; pass a path relative to it"
-        )
-    return candidate
+    """Resolve a caller-supplied path and require it to stay inside the output directory."""
+    return confine_to_output_dir(value, get_settings().output_dir)
 
 
 def _confined_output_file(output: str) -> str | dict[str, Any]:

@@ -1,5 +1,6 @@
 """GHSA-hqfj-4jww-76f2: MCP ``output``, ``out_dir`` and ``profile`` stay inside gflow's dirs."""
 
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -43,6 +44,84 @@ def test_rejects_relative_escape(output_dir: Path, bad: str) -> None:
 def test_rejects_absolute_path_elsewhere(output_dir: Path) -> None:
     with pytest.raises(ValueError):
         _confine_to_output_dir(str(output_dir.parent / "elsewhere" / "x.png"))
+
+
+_NETWORK_PATHS = [
+    "\\\\attacker.invalid\\share\\deck.pptx",
+    "//attacker.invalid/share/deck.pptx",
+    "\\\\?\\UNC\\attacker.invalid\\share\\deck.pptx",
+    "/\\attacker.invalid/share/deck.pptx",
+    "\\/attacker.invalid/share/deck.pptx",
+    "\\??\\UNC\\attacker.invalid\\share\\deck.pptx",
+    "/??/UNC/attacker.invalid/share/deck.pptx",
+    "\\\\.\\C:\\deck.pptx",
+    "//?/UNC/attacker.invalid/share/deck.pptx",
+    "//./C:/deck.pptx",
+]
+
+
+@pytest.mark.parametrize("network_path", _NETWORK_PATHS)
+def test_rejects_network_paths_before_realpath(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch, network_path: str
+) -> None:
+    del output_dir
+    touched: list[str] = []
+    real_realpath = os.path.realpath
+
+    def spy_realpath(path: Any, *args: Any, **kwargs: Any) -> Any:
+        touched.append(str(path))
+        return real_realpath(path, *args, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", spy_realpath)
+
+    with pytest.raises(ValueError, match="network path"):
+        _confine_to_output_dir(network_path)
+
+    assert touched == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "network_path",
+    [
+        "\\\\attacker.invalid\\share\\deck.pptx",
+        "//attacker.invalid/share/deck.pptx",
+        "\\??\\UNC\\attacker.invalid\\share\\deck.pptx",
+    ],
+)
+async def test_tools_refuse_network_out_file_and_out_dir_before_realpath(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch, network_path: str
+) -> None:
+    del output_dir
+    real_realpath = os.path.realpath
+    touched: list[str] = []
+
+    def spy_realpath(path: Any, *args: Any, **kwargs: Any) -> Any:
+        touched.append(str(path))
+        return real_realpath(path, *args, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", spy_realpath)
+
+    with (
+        patch.object(tools_mod, "_run_generation_task", AsyncMock()) as run,
+        patch.object(tools_mod, "download_media", AsyncMock()) as download,
+        patch.object(tools_mod, "FlowApiClient") as client,
+        patch.object(tools_mod, "_resolve_and_validate_profile", return_value="default"),
+    ):
+        img_res = await image_tools.gflow_generate_image(prompt="a dog", out_file=network_path)
+        vid_res = await tools_mod.gflow_generate_video(prompt="a dog", out_file=network_path)
+        dl_res = await tools_mod.gflow_download_media(media_id=_MEDIA, out_dir=network_path)
+        up_res = await tools_mod.gflow_upscale_image(
+            media_id=_MEDIA, project=_MEDIA, out_dir=network_path
+        )
+
+    assert all(r["status"] == "error" for r in (img_res, vid_res, dl_res, up_res))
+    assert "network" in img_res["error"]["detail"].lower()
+    assert "network" in dl_res["error"]["detail"].lower()
+    run.assert_not_called()
+    download.assert_not_called()
+    client.assert_not_called()
+    assert touched == []
 
 
 def test_rejects_a_link_that_leads_out(output_dir: Path) -> None:
