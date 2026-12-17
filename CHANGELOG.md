@@ -47,6 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
 
 ### Added
+- **Google Flow Music (`source = "flow-music"`) in `gflow audio generate` / `gflow_generate_audio` and `gflow auth login --music`** ([#1539](https://github.com/ffroliva/gflow-cli/issues/1539)).
+  `gflow auth login --music` signs an existing gflow profile in to `www.flowmusic.app` once
+  through the profile's browser and stores the Supabase bearer/refresh session in an owner-only
+  file inside the profile directory (omitting Google OAuth provider tokens). Subsequent runs renew
+  the session without a browser and atomically persist the rotated refresh token.
+  `gflow audio generate` and `gflow_generate_audio` now accept `source = "flow-music"` (plus
+  `--profile` / `profile` and `--allow-public-clips` / `allow_public_clips`), sending direct
+  `audio__create_song` tool calls to `www.flowmusic.app`, billing Flow Music credits (estimated at
+  5 credits / 60 tokens per song and measured via before/after credit reads), trimming or looping
+  delivered clips to the requested length as MP3 (`requested_seconds` and `delivered_seconds`
+  both recorded alongside `public_url`), and refusing Flow Music runs pre-submit when
+  `--allow-public-clips` is omitted or when a mixed-provider plan sets `--max-credits`.
 
 - **`--resolution 1k|2k` on `image t2i` / `image i2i` and MCP `resolution` on `gflow_generate_image`
   choose Nano Banana 3's native image resolution

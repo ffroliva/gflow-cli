@@ -103,7 +103,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video transcribe` | none | Calls the configured transcription endpoint |
 | `voice tts` | none | Calls the configured text-to-speech service |
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
-| `audio generate` | none | Calls ElevenLabs sound generation (`ELEVENLABS_API_KEY`); no Flow account or credits |
+| `audio generate` | none | Calls ElevenLabs (`ELEVENLABS_API_KEY`) or Google Flow Music (`www.flowmusic.app`, renewing the saved bearer session over HTTP after a one-time headed `gflow auth login --music`) |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on flow.google.com; headed on labs.google | Project titles, then captions and presence, read directly on flow.google.com ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); on labs.google, reads each project in the profile's browser |

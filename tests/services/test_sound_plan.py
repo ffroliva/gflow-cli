@@ -97,6 +97,12 @@ def test_an_unknown_source_is_refused() -> None:
     assert "source 'freesound'" in _refusal(_plan(_sound(source="freesound")))
 
 
+def test_flow_music_source_is_accepted() -> None:
+    (sound,) = parse_sound_plan(_plan(_sound(source="flow-music", seconds=30))).sounds
+    assert sound.source == "flow-music"
+    assert sound.seconds == 30.0
+
+
 def test_an_unknown_field_is_refused_so_a_typo_is_not_ignored() -> None:
     assert "door: unknown field 'second'" in _refusal(_plan(_sound(second=2)))
 

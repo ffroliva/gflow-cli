@@ -536,14 +536,16 @@ MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the sam
 
 ## `gflow audio generate`
 
-Generate sound effects and ambience from a TOML plan file through ElevenLabs
-(`POST /v1/sound-generation`). Each sound's prompt is sent to ElevenLabs and billed to that
-account in ElevenLabs credits (measured: 20 for a 2-second sound); no Flow credit is used and no
-browser opens. The key is read from `ELEVENLABS_API_KEY` (environment or `.env`) and is never
-printed.
+Generate sound effects, ambience, and music cues from a TOML plan file through ElevenLabs
+(`POST /v1/sound-generation`) or Google Flow Music (`source = "flow-music"`, direct
+`audio__create_song` on `www.flowmusic.app`). ElevenLabs bills in ElevenLabs credits (measured:
+20 for a 2-second sound; key in `ELEVENLABS_API_KEY`). Flow Music bills in Flow Music credits
+(measured: 5 credits / 60 tokens per song; session saved via `gflow auth login --music` and
+renewed without a browser). Neither uses Veo/Flow video credits and neither opens a browser
+during generation.
 
 ```text
-gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--json]
+gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--profile NAME] [--allow-public-clips] [--json]
 ```
 
 ```toml
@@ -553,15 +555,25 @@ out = "sounds"          # output folder, relative to the plan file (default ".")
 id = "door-kick"        # file name: sounds/door-kick.mp3
 prompt = "a wooden door kicked open, splintering"
 seconds = 2.0           # ElevenLabs accepts 0.5 to 30
-influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
-source = "elevenlabs"   # optional; the only source today
+influence = 0.3         # optional, 0 to 1 (ElevenLabs only)
+source = "elevenlabs"   # optional: "elevenlabs" (default) or "flow-music"
+
+[[sounds]]
+id = "calm-cue"         # file name: sounds/calm-cue.mp3 (trimmed or looped to 30 s)
+prompt = "calm ambient felt piano, soft warm pads, slow tempo"
+seconds = 30.0          # Flow Music accepts 0.5 to 600
+source = "flow-music"   # requires --allow-public-clips and `gflow auth login --music`
 ```
 
+- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit.
 - **Validation first.** The plan is checked in stages before any request, each failing with
   exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
   non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
   or invalid is reported for its `id` only. Once the structure is valid, every length outside
-  0.5–30 s is reported together. A folder at a sound's path (`<id>.mp3`) is then refused.
+  its source's range (0.5–30 s for ElevenLabs, 0.5–600 s for Flow Music) and any missing
+  `--allow-public-clips` flag are reported together. A plan mixing multiple sources cannot use
+  `--max-credits` because each provider counts its own credit unit. A folder at a sound's path
+  (`<id>.mp3`) is then refused.
 - **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it and
   replaces that file, so copy the file first to keep it.
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected

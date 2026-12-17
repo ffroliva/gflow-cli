@@ -20,6 +20,13 @@ from gflow_cli.paths import get_cookies_path
 from gflow_cli.winsec import ensure_profile_hardened, restrict_dir_to_current_user
 
 from .factory import AuthStrategyFactory
+from .flow_music import (
+    FlowMusicSession,
+    ensure_valid_music_session,
+    load_music_session,
+    login_flow_music,
+    save_music_session,
+)
 from .internal_chromium import InternalChromiumStrategy
 from .open_profile import OpenProfileResult, open_profile_browser
 from .real_chrome import RealChromeStrategy
@@ -29,15 +36,20 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AuthStrategyFactory",
+    "FlowMusicSession",
     "InternalChromiumStrategy",
     "OpenProfileResult",
     "RealChromeStrategy",
     "default_profile_root",
     "ensure_profile_hardened",
+    "ensure_valid_music_session",
+    "load_music_session",
     "login",
+    "login_flow_music",
     "open_browser",
     "profile_dir",
     "restrict_dir_to_current_user",
+    "save_music_session",
     "status",
 ]
 
