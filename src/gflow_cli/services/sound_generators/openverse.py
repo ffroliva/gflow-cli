@@ -33,6 +33,7 @@ from gflow_cli.services.sound_plan import Cost, Provenance, Sound
 from gflow_cli.services.speech_ports import GeneratedSound
 
 _SEARCH_URL = "https://api.openverse.org/v1/audio/"
+_SOURCES = ("freesound", "jamendo")  # measured libraries; excludes hosts that answer 403
 _LICENCES = {"cc0": "CC0", "by": "CC BY"}  # the reusable ones; the API's `license` slug -> name
 _PAGE_SIZE = 20
 _TRIM_TOLERANCE = 0.25  # seconds a clip may run past the request before it is trimmed
@@ -171,6 +172,7 @@ def _search(client: httpx.Client, sound: Sound) -> list[_Clip]:
         _SEARCH_URL,
         {
             "q": sound.prompt,
+            "source": ",".join(_SOURCES),
             "license": ",".join(_LICENCES),
             "license_type": "commercial,modification",
             "page_size": str(_PAGE_SIZE),

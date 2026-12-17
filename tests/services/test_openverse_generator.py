@@ -91,6 +91,14 @@ def test_a_sound_is_searched_with_the_prompt_and_only_reusable_licences() -> Non
     assert "gflow" in requests[0].headers["user-agent"]
 
 
+def test_search_limits_sources_to_freesound_and_jamendo() -> None:
+    requests: list[httpx.Request] = []
+    _generator([_hit("a", 2.0)], requests).generate(_SOUND)
+
+    query = parse_qs(requests[0].url.query.decode())
+    assert query["source"] == ["freesound,jamendo"]
+
+
 def test_the_clip_closest_above_the_requested_length_is_downloaded_unchanged() -> None:
     requests: list[httpx.Request] = []
     hits = [_hit("long", 9.0), _hit("close", 2.0), _hit("short", 1.0)]
@@ -464,3 +472,36 @@ def test_a_licence_without_a_version_names_only_the_licence() -> None:
     made = _generator([hit], []).generate(_SOUND)
 
     assert made.provenance.licence == "CC BY"
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [
+        (httpx.Response(429, headers={"retry-after": "5"}), RateLimitError),
+        (httpx.Response(503), NetworkError),
+        (httpx.ConnectError("down"), NetworkError),
+    ],
+)
+def test_rate_limit_or_network_error_on_first_file_stops_without_trying_next(
+    outcome: httpx.Response | httpx.HTTPError, expected: type[Exception]
+) -> None:
+    requests: list[httpx.Request] = []
+    hits = [_hit("close", 2.0), _hit("next", 2.2)]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.host == "api.openverse.org":
+            return httpx.Response(200, json={"results": hits})
+        if request.url.path == "/close.mp3":
+            if isinstance(outcome, httpx.HTTPError):
+                raise outcome
+            return outcome
+        return _GOOD
+
+    generator = OpenverseSoundGenerator(transport=httpx.MockTransport(handle))
+
+    with pytest.raises(expected) as caught:
+        generator.generate(_SOUND)
+
+    assert [r.url.path for r in requests[1:]] == ["/close.mp3"]
+    assert getattr(caught.value, "charged", None) == "no"
