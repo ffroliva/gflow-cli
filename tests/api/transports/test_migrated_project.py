@@ -284,9 +284,16 @@ class FakePage:
 
     def shows(self, sel: str) -> bool:
         """Whether Playwright would find *sel*; a selector list matches when any part does."""
-        if sel in self.present or ", " not in sel:
-            return self.present.get(sel, False)
-        return any(on and key in sel for key, on in self.present.items())
+        if sel in self.present:
+            return False if sel in self.hidden else self.present[sel]
+        if ", " not in sel:
+            if sel.endswith(":visible"):
+                return self.present.get(sel.removesuffix(":visible"), False)
+            return False
+        return any(
+            on and key in sel and (f"{key}:visible" in sel or key not in self.hidden)
+            for key, on in self.present.items()
+        )
 
     async def add_locator_handler(self, locator: _Loc, handler: Any, **_: Any) -> None:
         if not self.locator_handlers_disabled:
@@ -1299,6 +1306,46 @@ async def test_rename_collapsed_sidenav_bounds_all_waits_to_single_timeout_budge
     assert 0 < final_ms <= 50
 
 
+async def test_rename_with_persistent_hidden_title_input_uses_visible_input() -> None:
+    """A hidden title input that stays earlier in the DOM after the rail opens must not stall
+    the final wait or capture typing."""
+    page = _collapsed_sidenav_page("wanted")
+    page.hidden.add(mc.PROJECT_TITLE_INPUT)
+
+    assert await mc.rename_project(page, PID, "wanted") == "wanted"  # type: ignore[arg-type]
+
+    assert page.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+    assert page.wait_timeouts[-1][0] == f"{mc.PROJECT_TITLE_INPUT}:visible"
+    assert page.filled == "wanted"
+
+
+async def test_rename_collapsed_sidenav_drift_message_never_reports_zero_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The 0.01 s floor must not render 'within 0s' in the drift message."""
+    now = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+
+    page = _collapsed_sidenav_page("t")
+    page.toggle_click_times_out = True
+    page.on_wait_for = lambda sel, _ms: now.__setitem__(0, now[0] + (12.0 if ", " in sel else 0.0))
+    page.on_toggle_click = lambda _sel, _ms: now.__setitem__(0, now[0] + 18.0)
+
+    with pytest.raises(UiSelectorDriftError, match="title") as exc:
+        await mc.rename_project(page, PID, "t", timeout_s=30.0)  # type: ignore[arg-type]
+
+    assert "within 0s" not in exc.value.detail
+    assert "within 30s" in exc.value.detail
+
+    short = FakePage()
+    short.present[mc.PROJECT_TITLE_INPUT] = False
+    with pytest.raises(UiSelectorDriftError, match="title") as exc_short:
+        await mc.rename_project(short, PID, "t", timeout_s=0.01)  # type: ignore[arg-type]
+
+    assert "within 0s" not in exc_short.value.detail
+    assert "within 0.01s" in exc_short.value.detail
+
+
 async def test_standalone_rename_keeps_the_known_landing_diagnosis(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1586,6 +1633,12 @@ class _Field:
         self.first = self
 
     async def wait_for(self, **_: Any) -> None:
+        if (
+            self.probe.collapsed
+            and ", " not in self.sel
+            and self.sel.removesuffix(":visible") == mc.PROJECT_TITLE_INPUT
+        ):
+            raise mc.PlaywrightTimeoutError(f"waiting for {self.sel}")
         return None
 
     async def count(self) -> int:
@@ -1608,6 +1661,7 @@ class _Probe:
         self.reloads = 0
         self.closed = False
         self.collapsed = False
+        self.collapse_on_reload = False
         self.clicks: list[str] = []
 
     async def goto(self, url: str, **_: Any) -> None:
@@ -1625,6 +1679,8 @@ class _Probe:
 
     async def reload(self, **_: Any) -> None:
         self.reloads += 1
+        if self.collapse_on_reload:
+            self.collapsed = True
 
     async def close(self) -> None:
         self.closed = True
@@ -1668,6 +1724,18 @@ async def test_snapshot_opens_a_collapsed_sidenav_to_read_the_title() -> None:
     probe.collapsed = True
     title, _ = await mc._project_snapshot(_Owner(probe), PID)  # type: ignore[arg-type]
     assert title == "t"
+    assert probe.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+
+
+async def test_snapshot_reopens_a_collapsed_sidenav_after_reload() -> None:
+    """#2145: a rail that collapses on reload is reopened via _wait_title_input."""
+    named = [{"name": "u.png", "id": ""}]
+    ready = [{"name": "u.png", "id": MEDIA}]
+    probe = _Probe([named, ready], title="t")
+    probe.collapse_on_reload = True
+    title, tiles = await mc._project_snapshot(_Owner(probe), PID, upload_name="u.png")  # type: ignore[arg-type]
+    assert (title, tiles) == ("t", ready)
+    assert probe.reloads == 1
     assert probe.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
 
 

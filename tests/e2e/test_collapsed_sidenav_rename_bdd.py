@@ -26,9 +26,9 @@ _PROJECT = "11111111-1111-4111-8111-111111111111"
 _TITLE = "Renamed title"
 
 
-def _project_page(*, collapsed_prefix: str = "") -> str:
+def _project_page(*, collapsed_prefix: str = "", persistent_prefix: str = "") -> str:
     prefix_js = json.dumps(collapsed_prefix)
-    return f"""<div id="header"></div>
+    return f"""{persistent_prefix}<div id="header"></div>
 <script>
 const header = document.getElementById("header");
 const collapsedPrefix = {prefix_js};
@@ -58,42 +58,58 @@ render();
 
 
 @given("a project page whose left rail is collapsed", target_fixture="page_setup")
-def rail_collapsed() -> tuple[bool, str, float]:
-    return (True, "", 10.0)
+def rail_collapsed() -> tuple[bool, str, str, float]:
+    return (True, "", "", 10.0)
 
 
 @given("a project page whose left rail is open", target_fixture="page_setup")
-def rail_open() -> tuple[bool, str, float]:
-    return (False, "", 10.0)
+def rail_open() -> tuple[bool, str, str, float]:
+    return (False, "", "", 10.0)
 
 
 @given(
     "a collapsed project page with a hidden expand toggle ahead of the visible one",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, float]:
+def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, str, float]:
     decoy = '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>'
-    return (True, decoy, 2.0)
+    return (True, decoy, "", 2.0)
 
 
 @given(
     "a collapsed project page with a CSS-hidden title input",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, float]:
+def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, str, float]:
     decoy = (
         '<flow-editable-text style="display:none"><input value="Flow default"></flow-editable-text>'
     )
-    return (True, decoy, 2.0)
+    return (True, decoy, "", 2.0)
+
+
+@given(
+    "a collapsed project page with a persistent CSS-hidden title input",
+    target_fixture="page_setup",
+)
+def rail_collapsed_with_persistent_hidden_title_input() -> tuple[bool, str, str, float]:
+    decoy = (
+        '<flow-editable-text style="display:none">'
+        '<input id="hidden-title" value="Hidden decoy"></flow-editable-text>'
+    )
+    return (True, "", decoy, 2.0)
 
 
 @when("the project is renamed", target_fixture="outcome")
-def rename(page_setup: tuple[bool, str, float]) -> tuple[str, Counter[str], str | None]:
-    collapsed, collapsed_prefix, timeout_s = page_setup
-    page_html = _project_page(collapsed_prefix=collapsed_prefix)
+def rename(
+    page_setup: tuple[bool, str, str, float],
+) -> tuple[str, Counter[str], str | None, str | None]:
+    collapsed, collapsed_prefix, persistent_prefix, timeout_s = page_setup
+    page_html = _project_page(
+        collapsed_prefix=collapsed_prefix, persistent_prefix=persistent_prefix
+    )
     counts: Counter[str] = Counter()
 
-    async def drive() -> tuple[str, str | None]:
+    async def drive() -> tuple[str, str | None, str | None]:
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
                 headless=True,
@@ -133,31 +149,40 @@ def rename(page_setup: tuple[bool, str, float]) -> tuple[str, Counter[str], str 
                 )
                 saved = await mc.rename_project(page, _PROJECT, _TITLE, timeout_s=timeout_s)
                 stored = await page.evaluate("localStorage.getItem('flow-sidenav-collapsed')")
-                return saved, stored
+                hidden_val = await page.evaluate(
+                    "document.getElementById('hidden-title')?.value ?? null"
+                )
+                return saved, stored, hidden_val
             finally:
                 await browser.close()
 
-    saved, stored = asyncio.run(drive())
-    return saved, counts, stored
+    saved, stored, hidden_val = asyncio.run(drive())
+    return saved, counts, stored, hidden_val
 
 
 @then("the rail's expand toggle was clicked once")
-def toggle_clicked_once(outcome: tuple[str, Counter[str], str | None]) -> None:
-    _, counts, stored = outcome
+def toggle_clicked_once(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
+    _, counts, stored, _ = outcome
     assert counts["toggle"] == 1
     assert stored == "false"  # Flow itself stores the rail as open
 
 
 @then("the rail's expand toggle was not clicked")
-def toggle_not_clicked(outcome: tuple[str, Counter[str], str | None]) -> None:
-    _, counts, stored = outcome
+def toggle_not_clicked(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
+    _, counts, stored, _ = outcome
     assert counts["toggle"] == 0
     assert stored == "false"
 
 
 @then("the rename was sent once and Flow's title is returned")
-def renamed(outcome: tuple[str, Counter[str], str | None]) -> None:
-    saved, counts, _ = outcome
+def renamed(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
+    saved, counts, _, _ = outcome
     assert saved == _TITLE
     assert counts["rename"] == 1
     assert counts["unexpected"] == 0
+
+
+@then("the hidden title input was not typed into")
+def hidden_input_untouched(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
+    _, _, _, hidden_val = outcome
+    assert hidden_val == "Hidden decoy"

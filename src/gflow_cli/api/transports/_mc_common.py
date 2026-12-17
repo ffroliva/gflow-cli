@@ -1050,7 +1050,9 @@ async def _project_snapshot(
             # The upload's follow-up library write may finish after its response event.
             await probe.wait_for_timeout(1000)
             await probe.reload(wait_until="domcontentloaded", timeout=15_000)
-            await field.wait_for(state="visible", timeout=15_000)
+            field = await _wait_title_input(
+                probe, requested=project_id, at="migrated.rpc_readback", timeout_s=15
+            )
         title = await field.input_value()
         if not is_at(probe.url, target):
             msg = "Project readback did not stay on the requested project."
@@ -1559,17 +1561,26 @@ def _write_outcome_unknown(
 
 
 async def _wait_anchor(
-    page: Page, selector: str, *, named: str, requested: str, at: str, timeout_s: float
+    page: Page,
+    selector: str,
+    *,
+    named: str,
+    requested: str,
+    at: str,
+    timeout_s: float,
+    budget_s: float | None = None,
 ) -> Any:
     locator = page.locator(selector).first
     try:
         await locator.wait_for(state="visible", timeout=int(timeout_s * 1000))
     except engine_timeout_errors() as e:
         await raise_if_known_landing(page, requested=requested, at=at)
+        shown = timeout_s if budget_s is None else budget_s
+        window = f"{shown:.0f}s" if shown >= 1 else f"{max(shown, 0.01):.2g}s"
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the {named} ({selector}) did not become visible within "
-                f"{timeout_s:.0f}s on {safe_page_url(page.url)} (host=migrated)"
+                f"{window} on {safe_page_url(page.url)} (host=migrated)"
             ),
         ) from e
     return locator
@@ -1602,11 +1613,12 @@ async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: f
                 log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
     return await _wait_anchor(
         page,
-        PROJECT_TITLE_INPUT,
+        f"{PROJECT_TITLE_INPUT}:visible",
         named=named,
         requested=requested,
         at=at,
         timeout_s=max(0.01, deadline - loop.time()),
+        budget_s=timeout_s,
     )
 
 
