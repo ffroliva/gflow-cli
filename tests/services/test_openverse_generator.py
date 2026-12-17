@@ -301,7 +301,7 @@ def test_audio_that_is_not_mp3_is_converted_rather_than_saved_under_an_mp3_name(
 ) -> None:
     asked: list[float] = []
 
-    def fit(raw: bytes, seconds: float) -> tuple[bytes, float]:
+    def fit(raw: bytes, seconds: float, *, loop: bool = True) -> tuple[bytes, float]:
         asked.append(seconds)
         return b"ID3converted", 1.9
 
@@ -338,7 +338,7 @@ def test_the_trim_is_asked_for_only_when_the_clip_is_longer(
 ) -> None:
     asked: list[float] = []
 
-    def fit(raw: bytes, seconds: float) -> tuple[bytes, float]:
+    def fit(raw: bytes, seconds: float, *, loop: bool = True) -> tuple[bytes, float]:
         asked.append(seconds)
         return b"trimmed", seconds
 
@@ -372,7 +372,7 @@ def test_a_shorter_non_mp3_clip_is_converted_at_its_own_length_never_looped(
 ) -> None:
     asked: list[float] = []
 
-    def fit(raw: bytes, seconds: float) -> tuple[bytes, float]:
+    def fit(raw: bytes, seconds: float, *, loop: bool = True) -> tuple[bytes, float]:
         asked.append(seconds)
         return b"ID3converted", seconds
 
@@ -561,3 +561,24 @@ def test_a_length_that_is_not_finite_is_refused_before_any_request(seconds: floa
         OpenverseSoundGenerator().check(Sound("door", "door slam", seconds, source="openverse"))
 
     assert caught.value.charged == "no"
+
+
+@pytest.mark.skipif(not has_audio_transcoder(), reason="needs PyAV or ffmpeg")
+@pytest.mark.parametrize("transcoder", ["pyav", "ffmpeg"])
+def test_a_clip_shorter_than_its_reported_length_is_never_looped(
+    transcoder: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if transcoder == "ffmpeg":
+        if _audio_fit.shutil.which("ffmpeg") is None:
+            pytest.skip("needs ffmpeg")
+        real_find_spec = _audio_fit.importlib.util.find_spec
+        monkeypatch.setattr(
+            _audio_fit.importlib.util,
+            "find_spec",
+            lambda name, *a: None if name == "av" else real_find_spec(name, *a),  # pyright: ignore[reportUnknownLambdaType]
+        )
+    generator = _generator([_hit("a", 4.0)], [], audio=_wav(1.0), content_type="audio/wav")
+
+    made = generator.generate(_SOUND)
+
+    assert made.provenance.delivered_seconds == pytest.approx(1.0, abs=0.1)

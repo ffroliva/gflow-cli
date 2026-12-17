@@ -118,7 +118,7 @@ def _fetched(client: httpx.Client, clip: _Clip, sound: Sound) -> GeneratedSound:
 def _converted(audio: bytes, seconds: float) -> tuple[bytes, float]:
     """``fit_audio_to_mp3`` for a free download: its decode failure charged nothing here."""
     try:
-        return fit_audio_to_mp3(audio, seconds)
+        return fit_audio_to_mp3(audio, seconds, loop=False)  # reported length can overstate
     except ConfigurationError as exc:
         raise ConfigurationError(
             exc.detail,
