@@ -10,6 +10,7 @@ share-alike licence a derivative of CC BY-SA needs.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard, cast
@@ -36,6 +37,8 @@ _LICENCES = {"cc0": "CC0", "by": "CC BY"}  # the reusable ones; the API's `licen
 _PAGE_SIZE = 20
 _TRIM_TOLERANCE = 0.25  # seconds a clip may run past the request before it is trimmed
 _MAX_BYTES = 25 * 1024 * 1024  # a sound effect is far smaller; a bigger reply is not one
+_MAX_TRIES = 3  # ranked clips tried before a refused file fails the sound
+_ANOTHER_MATCH = "Rephrase the prompt to match other recordings, or use another source."
 _HEADERS = {"user-agent": "gflow-cli"}
 _HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 
@@ -74,24 +77,31 @@ class OpenverseSoundGenerator:
             headers=_HEADERS,
             transport=self.transport,
         ) as client:
-            clip = _best_clip(_search(client, sound), sound)
-            audio = _download(client, clip)
-        delivered = clip.seconds
-        if delivered > sound.seconds + _TRIM_TOLERANCE or not _is_mp3(audio):
-            audio, delivered = _converted(audio, min(sound.seconds, clip.seconds))
-        return GeneratedSound(
-            audio,
-            Provenance(
-                source="openverse",
-                prompt=sound.prompt,
-                licence=clip.licence,
-                attribution=clip.attribution,
-                cost=Cost(0, "credits"),
-                requested_seconds=sound.seconds,
-                delivered_seconds=delivered,
-                public_url=clip.landing_url,
-            ),
-        )
+            *fallbacks, last = _ranked(_search(client, sound), sound)[:_MAX_TRIES]
+            for clip in fallbacks:
+                with contextlib.suppress(ConfigurationError):  # a refused file: try the next
+                    return _fetched(client, clip, sound)
+            return _fetched(client, last, sound)
+
+
+def _fetched(client: httpx.Client, clip: _Clip, sound: Sound) -> GeneratedSound:
+    audio = _download(client, clip)
+    delivered = clip.seconds
+    if delivered > sound.seconds + _TRIM_TOLERANCE or not _is_mp3(audio):
+        audio, delivered = _converted(audio, min(sound.seconds, clip.seconds))
+    return GeneratedSound(
+        audio,
+        Provenance(
+            source="openverse",
+            prompt=sound.prompt,
+            licence=clip.licence,
+            attribution=clip.attribution,
+            cost=Cost(0, "credits"),
+            requested_seconds=sound.seconds,
+            delivered_seconds=delivered,
+            public_url=clip.landing_url,
+        ),
+    )
 
 
 def _converted(audio: bytes, seconds: float) -> tuple[bytes, float]:
@@ -102,7 +112,7 @@ def _converted(audio: bytes, seconds: float) -> tuple[bytes, float]:
         raise ConfigurationError(
             exc.detail,
             charged="no",
-            remediation_hint="Run the plan again; another clip may be chosen.",
+            remediation_hint=_ANOTHER_MATCH,
         ) from exc
 
 
@@ -125,7 +135,7 @@ def _get(client: httpx.Client, url: str, params: dict[str, str] | None = None) -
     return response
 
 
-def _check_status(response: httpx.Response) -> None:
+def _check_status(response: httpx.Response, *, file: bool = False) -> None:
     status = response.status_code
     if status < 300:
         return
@@ -141,6 +151,12 @@ def _check_status(response: httpx.Response) -> None:
             f"Openverse failed (HTTP {status}).",
             charged="no",
             remediation_hint="Run the plan again after a moment; sounds already made are kept.",
+        )
+    if file:  # a redirect is never followed, so a moved file is a refusal
+        raise ConfigurationError(
+            f"Openverse's file could not be fetched (HTTP {status}).",
+            charged="no",
+            remediation_hint=_ANOTHER_MATCH,
         )
     raise ConfigurationError(
         f"Openverse refused the request (HTTP {status}).",
@@ -185,7 +201,7 @@ def _clip(entry: Any) -> _Clip | None:
     attribution = str(fields.get("attribution") or "").strip()
     if slug != "cc0" and not attribution:  # CC BY needs the credit the manifest will carry
         return None
-    licence = f"{_LICENCES[slug]} {version}".strip()
+    licence = f"{_LICENCES[slug]} {version or ''}".strip()
     return _Clip(
         url=url,
         seconds=millis / 1000,
@@ -217,24 +233,23 @@ def _is_mp3(audio: bytes) -> bool:
     return len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0 and audio[1] & 0x06 != 0
 
 
-def _best_clip(clips: list[_Clip], sound: Sound) -> _Clip:
-    """The shortest clip that covers the request, else the longest there is."""
+def _ranked(clips: list[_Clip], sound: Sound) -> list[_Clip]:
+    """Clips that cover the request, shortest first, then the rest, longest first."""
     if not clips:
         raise ConfigurationError(
             f"{sound.id}: Openverse has no reusable sound for {sound.prompt!r}.",
             charged="no",
             remediation_hint="Rephrase the prompt as plain search words, or use another source.",
         )
-    covering = [clip for clip in clips if clip.seconds >= sound.seconds]
-    if covering:
-        return min(covering, key=lambda clip: clip.seconds)
-    return max(clips, key=lambda clip: clip.seconds)
+    covering = sorted((c for c in clips if c.seconds >= sound.seconds), key=lambda c: c.seconds)
+    short = sorted((c for c in clips if c.seconds < sound.seconds), key=lambda c: -c.seconds)
+    return covering + short
 
 
 def _download(client: httpx.Client, clip: _Clip) -> bytes:
     try:
         with client.stream("GET", clip.url) as response:
-            _check_status(response)
+            _check_status(response, file=True)
             if not response.headers.get("content-type", "").startswith("audio/"):
                 raise _not_audio()
             body = bytearray()
@@ -244,7 +259,7 @@ def _download(client: httpx.Client, clip: _Clip) -> bytes:
                     raise ConfigurationError(
                         "Openverse's file is larger than a sound effect can be.",
                         charged="no",
-                        remediation_hint="Rephrase the prompt; another clip may be chosen.",
+                        remediation_hint=_ANOTHER_MATCH,
                     )
     except httpx.TimeoutException as exc:
         raise TransportTimeoutError(
@@ -267,5 +282,5 @@ def _not_audio() -> ConfigurationError:
     return ConfigurationError(
         "Openverse's file is not audio.",
         charged="no",
-        remediation_hint="Run the plan again; another clip may be chosen.",
+        remediation_hint=_ANOTHER_MATCH,
     )

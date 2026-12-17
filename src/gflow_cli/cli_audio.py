@@ -270,6 +270,9 @@ def _failed_attempt_line(file: str, attempt: dict[str, Any]) -> str:
     part = attempt.get("part")
     if "job" in attempt:
         return f"{file}: an attempt may have been charged. {attempt.get('error', '')}"
+    if cost.get("amount") == 0:  # a free source (Openverse)
+        kept = f"is in {part}; rename it to {file} and run again to keep it."
+        return f"{file}: a free attempt " + ("was not saved." if part is None else kept)
     if part is None:
         return f"{file}: a paid attempt ({charge}) was not saved."
     return (

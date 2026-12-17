@@ -157,3 +157,14 @@ def test_profile_and_allow_public_clips_flags_reach_generate_sounds(
     assert result.exit_code == 0, result.output
     assert seen["profile"] == "demo"
     assert seen["allow_public_clips"] is True
+
+
+def test_a_free_attempt_that_was_not_saved_is_not_called_paid() -> None:
+    from gflow_cli.cli_audio import _failed_attempt_line
+
+    free = {"cost": {"amount": 0, "unit": "credits"}}
+    kept = _failed_attempt_line("door.mp3", {**free, "part": "door.x.mp3.part"})
+    lost = _failed_attempt_line("door.mp3", {**free, "part": None})
+
+    assert "paid" not in kept + lost
+    assert "charge" not in kept

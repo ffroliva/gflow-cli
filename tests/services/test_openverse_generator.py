@@ -406,3 +406,61 @@ def test_a_clip_that_cannot_be_decoded_charged_nothing() -> None:
         generator.generate(_SOUND)
 
     assert caught.value.charged == "no"
+
+
+def _generator_by_path(
+    hits: list[dict[str, Any]],
+    files: dict[str, httpx.Response],
+    requests: list[httpx.Request],
+) -> OpenverseSoundGenerator:
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.host == "api.openverse.org":
+            return httpx.Response(200, json={"results": hits})
+        return files[request.url.path]
+
+    return OpenverseSoundGenerator(transport=httpx.MockTransport(handle))
+
+
+_GOOD = httpx.Response(200, content=b"ID3audio", headers={"content-type": "audio/mpeg"})
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        httpx.Response(404),
+        httpx.Response(302, headers={"location": "https://evil.example"}),
+        httpx.Response(200, content=b"<html>", headers={"content-type": "text/html"}),
+    ],
+)
+def test_a_refused_file_falls_back_to_the_next_ranked_clip(refused: httpx.Response) -> None:
+    requests: list[httpx.Request] = []
+    hits = [_hit("close", 2.0), _hit("next", 2.2)]  # within the trim tolerance
+    files = {"/close.mp3": refused, "/next.mp3": _GOOD}
+
+    made = _generator_by_path(hits, files, requests).generate(_SOUND)
+
+    assert [r.url.path for r in requests[1:]] == ["/close.mp3", "/next.mp3"]
+    assert made.provenance.public_url == "https://freesound.example/next"
+
+
+def test_at_most_three_clips_are_tried_before_the_last_refusal_is_raised() -> None:
+    requests: list[httpx.Request] = []
+    hits = [_hit(name, 2.0 + i) for i, name in enumerate("abcd")]
+    files = {f"/{name}.mp3": httpx.Response(404) for name in "abcd"}
+
+    with pytest.raises(ConfigurationError) as caught:
+        _generator_by_path(hits, files, requests).generate(_SOUND)
+
+    assert [r.url.path for r in requests[1:]] == ["/a.mp3", "/b.mp3", "/c.mp3"]
+    assert caught.value.charged == "no"
+    assert "file" in caught.value.detail
+    assert "run the plan again" not in (caught.value.remediation_hint or "").lower()
+
+
+def test_a_licence_without_a_version_names_only_the_licence() -> None:
+    hit = {**_hit("a", 2.0), "license_version": None}
+
+    made = _generator([hit], []).generate(_SOUND)
+
+    assert made.provenance.licence == "CC BY"

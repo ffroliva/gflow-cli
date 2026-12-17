@@ -498,6 +498,7 @@ def _generate(
             path,
             made.audio_bytes,
             lambda part: _record_pending(report, sound, path, {**paid, "part": str(part)}),
+            free=provenance.cost is not None and provenance.cost.amount == 0,
         )
     except _NotPublishedError as exc:
         report.halted = exc.error
@@ -551,7 +552,9 @@ def _record_pending(report: SoundReport, sound: Sound, path: Path, attempt: dict
     _write_manifest(report, SoundOutcome(sound, path, "pending", failed_attempts=attempts))
 
 
-def _publish(path: Path, data: bytes, record: Callable[[Path], None]) -> None:
+def _publish(
+    path: Path, data: bytes, record: Callable[[Path], None], *, free: bool = False
+) -> None:
     """Write ``<stem>.<attempt>.<suffix>.part`` (unique to this paid attempt), *record*, rename.
 
     The sound is paid for once it arrives, so no failing step drops paid bytes or overwrites
@@ -566,32 +569,34 @@ def _publish(path: Path, data: bytes, record: Callable[[Path], None]) -> None:
         with contextlib.suppress(OSError):  # best effort: the write error is the one to report
             part.unlink(missing_ok=True)
         error = ConfigurationError(
-            f"Could not write {part}; the sound was charged and was not saved.",
-            charged="yes",
-            remediation_hint=(
-                "Free disk space or fix the folder's permissions; "
-                "generating the sound again is charged again."
-            ),
+            f"Could not write {part}; the sound was "
+            + ("downloaded free of charge" if free else "charged")
+            + " and was not saved.",
+            charged="no" if free else "yes",
+            remediation_hint="Free disk space or fix the folder's permissions"
+            + ("." if free else "; generating the sound again is charged again."),
         )
         raise _NotPublishedError(error, None) from exc
     try:
         record(part)
     except ConfigurationError as exc:
         raise _NotPublishedError(exc, part) from exc
-    _rename(part, path)
+    _rename(part, path, free=free)
 
 
-def _rename(part: Path, path: Path) -> None:
+def _rename(part: Path, path: Path, *, free: bool = False) -> None:
     try:
         os.replace(part, path)
     except OSError as exc:
         error = ConfigurationError(
-            f"Could not rename {part} to {path.name}; the paid sound is kept in {part}.",
-            charged="yes",
+            f"Could not rename {part} to {path.name}; the "
+            + ("free" if free else "paid")
+            + f" sound is kept in {part}.",
+            charged="no" if free else "yes",
             remediation_hint=(
                 f"Close any program holding {path.name}, then rename {part.name} to "
-                f"{path.name}; the next run keeps it with its provenance. Generating the sound "
-                "again is charged again."
+                f"{path.name}; the next run keeps it with its provenance."
+                + ("" if free else " Generating the sound again is charged again.")
             ),
         )
         raise _NotPublishedError(error, part) from exc

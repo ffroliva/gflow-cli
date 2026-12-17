@@ -362,6 +362,25 @@ def test_a_failed_write_says_the_charged_sound_was_not_saved_and_removes_its_par
     assert attempt["part"] is None
 
 
+def test_a_failed_write_of_a_free_sound_says_nothing_was_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 0.04))  # FakeGenerator charges round(0.4) = 0
+    real_write = Path.write_bytes
+
+    def refuse_sound(self: Path, data: bytes) -> int:
+        if self.name.endswith(".part"):
+            raise OSError("disk full")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_sound)
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "no"
+    assert "charged" not in report.halted.detail
+    assert "charged" not in (report.halted.remediation_hint or "")
+
+
 def test_the_default_generator_reads_the_key_from_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
