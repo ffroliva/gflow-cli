@@ -330,7 +330,9 @@ supported.
 >
 > The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
 > request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG
-> from the page's own download (#1027).
+> from the page's own download (#1027). On both routes an image whose long edge is below the
+> scale's floor (2000 px for 2K, 3000 px for 4K, 6000 px for 8K) is rejected with a
+> `WireFormatError` and never saved (#1894, #2130).
 
 ```text
 gflow image upscale MEDIA_ID --scale 2k|4k|8k [OPTIONS]
