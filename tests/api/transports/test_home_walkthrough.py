@@ -80,7 +80,10 @@ async def test_a_tour_opening_over_the_projects_tab_takes_the_button_away(page: 
     assert await page.locator(mc.NEW_PROJECT_BUTTON).count() == 1
 
     await page.evaluate("openTour()")
+    # Waiting on the card runs the handler and ends as soon as it has skipped the tour.
+    await page.locator(_TOUR).wait_for(state="detached", timeout=10_000)
 
+    assert await page.evaluate("window.tourLog") == ["open", "skip"]
     assert await page.locator(mc.NEW_PROJECT_BUTTON).count() == 0
 
 

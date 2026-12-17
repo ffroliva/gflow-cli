@@ -339,6 +339,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
 )
+from gflow_cli.api.transports._mc_direct_command import is_direct_command_surface
 from gflow_cli.api.transports._mc_page_guards import goto_migrated, mark_home_walkthrough_seen
 from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
 from gflow_cli.api.transports.batchexecute import GenerationRecord
@@ -629,6 +630,7 @@ async def run_video(
                     ),
                 )
         quoted_credits = await _refresh_credit_quote(page, request.max_credits, quoted_credits)
+        direct_command = await is_direct_command_surface(page)
     # Listening again up to the click: a late stray can leave while the gates are proven.
     with watch, overruled_by_stray_submit(watch.seen):
         record = await _submit_video_with_evidence(
@@ -643,7 +645,7 @@ async def run_video(
             expect_end_media_id=end_media_id,
             reference_ids=reference_ids,
             entity_ids=entity_ids,
-            before_click=watch.close,
+            before_click=lambda: watch.close_before_click(direct_command=direct_command),
         )
     return await finish_video_result(
         composer,
@@ -777,6 +779,7 @@ async def run_images(
         await composer.send_prompt(
             page, request.prompt, append=bool(reference_ids) or bool(entity_ids)
         )
+        direct_command = await is_direct_command_surface(page)
     # The submit guard holds the body to EXACTLY these references: a lost character, or
     # any reference that is not on this list, aborts the run before Flow generates it.
     with watch, overruled_by_stray_submit(watch.seen):
@@ -785,7 +788,7 @@ async def run_images(
             request,
             reference_ids=reference_ids,
             entity_ids=tuple(e for e in entity_ids if e),
-            before_click=watch.close,
+            before_click=lambda: watch.close_before_click(direct_command=direct_command),
         )
 
 

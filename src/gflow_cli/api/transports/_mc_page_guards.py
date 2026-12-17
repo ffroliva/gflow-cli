@@ -126,8 +126,9 @@ async def mark_home_walkthrough_seen(page: Page) -> None:
     The same value Skip stores, written by an init script so it is in place before Flow
     reads it, on flow.google.com only. Without it the tour can open after the projects tab
     was selected and switch the home away from it, with nothing clicked for the Skip guard
-    to act on. Call before navigating; the guard stays as the fallback if Flow renames the
-    key. Best-effort, like the guards: a mark that cannot install is logged."""
+    to act on. Call before navigating. If Flow renames the key, the Skip guard still closes
+    a tour that is up at the tab click, but cannot bring the projects tab back after one
+    that opens later. Best-effort, like the guards: a mark that cannot install is logged."""
     if page in _WALKTHROUGH_MARKED:
         return
     try:
