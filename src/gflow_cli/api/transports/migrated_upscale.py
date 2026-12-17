@@ -371,7 +371,7 @@ def check_upscaled_image_size(data: bytes, scale: str) -> None:
     if size is not None and max(size) >= _MIN_LONG_EDGE[scale]:
         return
     raise WireFormatError(
-        detail=f"SPrCad returned a {size or 'unreadable'} image for a {scale} upscale",
+        detail=f"Flow returned a {size or 'unreadable'} image for a {scale} upscale",
         route=IMAGE_UPSCALE_WRONG_SIZE,
         **upscale_failure_outcome(scale),
     )

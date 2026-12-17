@@ -360,6 +360,7 @@ async def test_migrated_upscale_rejects_an_image_below_the_scale_floor(
     err = exc_info.value
     assert err.route == IMAGE_UPSCALE_WRONG_SIZE
     assert (err.charged, err.next_action) == (charged, next_action)
+    assert err.detail.startswith("Flow returned a ")
     assert f"for a {label} upscale" in err.detail
 
 

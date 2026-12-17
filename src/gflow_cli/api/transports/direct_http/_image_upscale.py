@@ -34,9 +34,6 @@ from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client
 from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
 from gflow_cli.api.transports.frame_builder import build_rpc_body
 from gflow_cli.api.transports.migrated_upscale import (
-    IMAGE_UPSCALE_WRONG_SIZE as IMAGE_UPSCALE_WRONG_SIZE,  # re-exported for callers
-)
-from gflow_cli.api.transports.migrated_upscale import (
     UPSCALE_RPCID,
     check_upscaled_image_size,
     decode_upscaled_image,
