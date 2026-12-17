@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `resolve()` ([#2118](https://github.com/ffroliva/gflow-cli/issues/2118)).** `_confine_to_output_dir`
   now shares the `is_network_path` check in `gflow_cli.mcp.out_file` with `gflow_svg_to_pptx`, so
   Windows never contacts a network share before the escape check rejects it.
+- **`gflow video r2v` with several local `--ref` files no longer stops at the second upload on
+  Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).**
+  Flow detaches the prompt box's add button after each attachment and mounts it again a moment
+  later; gflow read it once, landed in that gap, and raised `UiSelectorDriftError` (exit 23).
+  gflow now waits up to 5 seconds for the add button or an empty frame chip to become visible
+  before reporting drift. Selectors, routes and exit codes are unchanged. Not reproduced live
+  here, since no account available to the maintainer is served this layout.
+
 - **On flow.google.com, an image or video run no longer clicks Create after a submit already
   left the page while the prompt was composed
   ([#2018](https://github.com/ffroliva/gflow-cli/issues/2018)).** A stray submit, such as an
