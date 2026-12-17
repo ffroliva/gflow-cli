@@ -606,7 +606,8 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   apply: it counts Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
-  rest `skipped`, and sounds already made are kept.
+  rest `skipped`, and sounds already made are kept. An Openverse sound with no usable match
+  fails on its own: the run goes on to the next sound and ends with that error (exit 11).
 - **One run per output folder.** A run holds a lock in the output folder; a second run on the
   same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
   generation rate limit the other billed tools use (a dry run does not).

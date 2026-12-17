@@ -96,6 +96,7 @@ class SoundReport:
     unknown: list[str] = field(default_factory=list[str])  # sounds charged an unstated amount
     expected_cost: int = 0
     halted: GFlowError | None = None
+    missed: GFlowError | None = None  # a free library's miss; reported once the run ends
     stopped: bool = False  # the caller asked the run to stop (Ctrl-C, an MCP cancel)
     previous: dict[str, Any] = field(default_factory=dict[str, Any])  # the manifest's records
 
@@ -187,6 +188,7 @@ def generate_sounds(
                 _write_manifest(report)
             if progress is not None:
                 progress(_progress_line(outcome))
+        report.halted = report.halted or report.missed
 
     if dry_run:
         run_all()
@@ -487,7 +489,12 @@ def _generate(
     try:
         made = gen.generate(sound)
     except GFlowError as exc:
-        report.halted = exc
+        # A free library's miss (no match, unusable file) fails that sound only; a network,
+        # rate-limit or provider error still stops the run.
+        if is_free_source(sound.source) and isinstance(exc, ConfigurationError):
+            report.missed = report.missed or exc
+        else:
+            report.halted = exc
         error = f"{exc.title}: {exc.detail}"
         if exc.charged in ("yes", "maybe"):
             _count_charge(report, sound, None)  # no stated charge: ``spent`` is a lower bound

@@ -270,6 +270,37 @@ def test_a_refusal_halts_the_run(tmp_path: Path, error: GFlowError) -> None:
     assert manifest["sounds"]["wind"]["error"]
 
 
+def test_a_free_library_miss_fails_that_sound_only(tmp_path: Path) -> None:
+    plan = tmp_path / "sounds.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "wind"\nprompt = "a sentence nothing matches"\nseconds = 1\n'
+        'source = "openverse"\n'
+        '[[sounds]]\nid = "door"\nprompt = "door sound"\nseconds = 2\n',
+        encoding="utf-8",
+    )
+    miss = ConfigurationError("wind: Openverse has no reusable sound", charged="no")
+    generator = FakeGenerator(fail={"wind": miss})
+    report = generate_sounds(plan, generator=generator)
+    assert _statuses(report) == {"wind": "failed", "door": "made"}
+    assert generator.made == ["door"]
+    assert report.halted is miss  # the run still ends in error, after the later sounds ran
+
+
+def test_a_free_library_network_failure_still_halts_the_run(tmp_path: Path) -> None:
+    plan = tmp_path / "sounds.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "wind"\nprompt = "wind"\nseconds = 1\nsource = "openverse"\n'
+        '[[sounds]]\nid = "door"\nprompt = "door sound"\nseconds = 2\n',
+        encoding="utf-8",
+    )
+    down = NetworkError("Openverse could not be reached", charged="no")
+    report = generate_sounds(plan, generator=FakeGenerator(fail={"wind": down}))
+    assert _statuses(report) == {"wind": "failed", "door": "skipped"}
+    assert report.halted is down
+
+
 def test_records_of_sounds_outside_the_plan_are_preserved(tmp_path: Path) -> None:
     generate_sounds(_write_plan(tmp_path, ("door", 2)), generator=FakeGenerator())
     plan = _write_plan(tmp_path, ("wind", 3))
