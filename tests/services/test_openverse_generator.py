@@ -541,3 +541,16 @@ def test_a_file_url_httpx_cannot_send_is_refused_as_charging_nothing(url: str) -
 
     assert caught.value.charged == "no"
 
+
+@pytest.mark.parametrize(
+    "broken",
+    [{"license": ["by"]}, {"url": "https://[bad"}],
+)
+def test_a_malformed_result_is_skipped_and_the_rest_are_kept(broken: dict[str, Any]) -> None:
+    requests: list[httpx.Request] = []
+    hits = [{**_hit("bad", 2.0), **broken}, _hit("good", 2.0)]
+
+    _generator(hits, requests).generate(_SOUND)
+
+    assert requests[1].url.path == "/good.mp3"
+

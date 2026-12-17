@@ -17,6 +17,7 @@ from typing import Any, TypeGuard, cast
 from urllib.parse import urlsplit
 
 import httpx
+import structlog
 
 from gflow_cli.api._retry import parse_retry_after
 from gflow_cli.errors import (
@@ -42,6 +43,8 @@ _MAX_TRIES = 3  # ranked clips tried before a refused file fails the sound
 _ANOTHER_MATCH = "Rephrase the prompt to match other recordings, or use another source."
 _HEADERS = {"user-agent": "gflow-cli"}
 _HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+
+log = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -187,8 +190,17 @@ def _search(client: httpx.Client, sound: Sound) -> list[_Clip]:
             remediation_hint="Run the plan again; if it persists, report it.",
         ) from exc
     entries = cast(list[Any], results) if isinstance(results, list) else []
-    clips = (_clip(entry) for entry in entries if isinstance(entry, dict))
+    clips = (_readable_clip(entry) for entry in entries if isinstance(entry, dict))
     return [clip for clip in clips if clip is not None]
+
+
+def _readable_clip(entry: Any) -> _Clip | None:
+    """``_clip``, with a result of an unexpected shape skipped rather than failing the search."""
+    try:
+        return _clip(entry)
+    except (TypeError, ValueError) as exc:
+        log.warning("openverse_result_skipped", reason=str(exc))
+        return None
 
 
 def _clip(entry: Any) -> _Clip | None:
