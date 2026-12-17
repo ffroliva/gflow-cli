@@ -24,45 +24,73 @@ scenarios("../features/collapsed_sidenav_rename.feature")
 
 _PROJECT = "11111111-1111-4111-8111-111111111111"
 _TITLE = "Renamed title"
-_PROJECT_PAGE = """<div id="header"></div>
+
+
+def _project_page(*, collapsed_prefix: str = "") -> str:
+    prefix_js = json.dumps(collapsed_prefix)
+    return f"""<div id="header"></div>
 <script>
 const header = document.getElementById("header");
-const render = () => {
-  if (localStorage.getItem("flow-sidenav-collapsed") === "true") {
+const collapsedPrefix = {prefix_js};
+const render = () => {{
+  if (localStorage.getItem("flow-sidenav-collapsed") === "true") {{
     header.className = "project-header-row is-collapsed";
     header.innerHTML =
+      collapsedPrefix +
       '<button id="open"><i class="google-symbols">left_panel_open</i></button>';
-    document.getElementById("open").onclick = () => {
+    document.getElementById("open").onclick = () => {{
       localStorage.setItem("flow-sidenav-collapsed", "false");
       render();
-    };
+    }};
     return;
-  }
+  }}
   header.className = "project-header-row";
   header.innerHTML =
     '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>' +
     '<button><i class="google-symbols">left_panel_close</i></button>' +
     '<flow-editable-text><input value="Flow default"></flow-editable-text>';
-  header.querySelector("input").onkeydown = (event) => {
-    if (event.key === "Enter") fetch("/batchexecute?rpcids=o8DA4").catch(() => {});
-  };
-};
+  header.querySelector("input").onkeydown = (event) => {{
+    if (event.key === "Enter") fetch("/batchexecute?rpcids=o8DA4").catch(() => {{}});
+  }};
+}};
 render();
 </script>"""
 
 
-@given("a project page whose left rail is collapsed", target_fixture="collapsed")
-def rail_collapsed() -> bool:
-    return True
+@given("a project page whose left rail is collapsed", target_fixture="page_setup")
+def rail_collapsed() -> tuple[bool, str, float]:
+    return (True, "", 10.0)
 
 
-@given("a project page whose left rail is open", target_fixture="collapsed")
-def rail_open() -> bool:
-    return False
+@given("a project page whose left rail is open", target_fixture="page_setup")
+def rail_open() -> tuple[bool, str, float]:
+    return (False, "", 10.0)
+
+
+@given(
+    "a collapsed project page with a hidden expand toggle ahead of the visible one",
+    target_fixture="page_setup",
+)
+def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, float]:
+    decoy = '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>'
+    return (True, decoy, 2.0)
+
+
+@given(
+    "a collapsed project page with a CSS-hidden title input",
+    target_fixture="page_setup",
+)
+def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, float]:
+    decoy = (
+        '<flow-editable-text style="display:none"><input value="Flow default"></flow-editable-text>'
+    )
+    return (True, decoy, 2.0)
 
 
 @when("the project is renamed", target_fixture="outcome")
-def rename(collapsed: bool) -> tuple[str, Counter[str], str | None]:
+def rename(page_setup: tuple[bool, str, float]) -> tuple[str, Counter[str], str | None]:
+    collapsed, collapsed_prefix, timeout_s = page_setup
+    page_html = _project_page(collapsed_prefix=collapsed_prefix)
     counts: Counter[str] = Counter()
 
     async def drive() -> tuple[str, str | None]:
@@ -88,7 +116,7 @@ def rename(collapsed: bool) -> tuple[str, Counter[str], str | None]:
                         frame = [["wrb.fr", rpc, json.dumps([_TITLE]), None, None, None, "1"]]
                         await route.fulfill(body=")]}'\n10\n" + json.dumps(frame) + "\n")
                     elif url.path == f"/project/{_PROJECT}":
-                        await route.fulfill(body=_PROJECT_PAGE, content_type="text/html")
+                        await route.fulfill(body=page_html, content_type="text/html")
                     else:
                         counts["unexpected"] += 1
                         await route.abort()
@@ -103,7 +131,7 @@ def rename(collapsed: bool) -> tuple[str, Counter[str], str | None]:
                     "document.addEventListener('click', (e) => {"
                     " if (e.target.closest('#open')) window.__toggleClicked(1); }, true);"
                 )
-                saved = await mc.rename_project(page, _PROJECT, _TITLE, timeout_s=10.0)
+                saved = await mc.rename_project(page, _PROJECT, _TITLE, timeout_s=timeout_s)
                 stored = await page.evaluate("localStorage.getItem('flow-sidenav-collapsed')")
                 return saved, stored
             finally:

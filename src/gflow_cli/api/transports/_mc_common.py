@@ -1578,9 +1578,12 @@ async def _wait_anchor(
 async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: float) -> Any:
     """The project header's title input, opening a collapsed left rail first (#2145).
 
-    Waits for whichever shows first. Only a page without the title input gets the toggle
-    clicked; a click that times out is left to the title wait, which reports typed drift."""
+    Waits for whichever shows first. Only a page without a visible title input gets the
+    visible toggle clicked; a click that times out is left to the title wait, which
+    reports typed drift. All waits share the single ``timeout_s`` budget."""
     named = "project title input"
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
     await _wait_anchor(
         page,
         f"{PROJECT_TITLE_INPUT}:visible, {SIDENAV_EXPAND}:visible",
@@ -1589,12 +1592,21 @@ async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: f
         at=at,
         timeout_s=timeout_s,
     )
-    if not await page.locator(PROJECT_TITLE_INPUT).count():
-        with contextlib.suppress(*engine_timeout_errors()):
-            await page.locator(SIDENAV_EXPAND).first.click(timeout=int(timeout_s * 1000))
-            log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
+    if not await page.locator(f"{PROJECT_TITLE_INPUT}:visible").count():
+        remaining = deadline - loop.time()
+        if remaining > 0:
+            with contextlib.suppress(*engine_timeout_errors()):
+                await page.locator(f"{SIDENAV_EXPAND}:visible").first.click(
+                    timeout=max(1, int(remaining * 1000))
+                )
+                log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
     return await _wait_anchor(
-        page, PROJECT_TITLE_INPUT, named=named, requested=requested, at=at, timeout_s=timeout_s
+        page,
+        PROJECT_TITLE_INPUT,
+        named=named,
+        requested=requested,
+        at=at,
+        timeout_s=max(0.01, deadline - loop.time()),
     )
 
 

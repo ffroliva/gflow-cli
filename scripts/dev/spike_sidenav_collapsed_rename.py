@@ -4,18 +4,19 @@ One run creates one empty project, then on its project page:
 
   1. records the title input count and every ligature button in the expanded layout;
   2. sets ``localStorage['flow-sidenav-collapsed'] = 'true'`` and reloads, records the same;
-  3. runs ``migrated_composer.rename_project`` as shipped (expected: selector drift if the
-     input is unmounted);
-  4. clicks the expand candidate (``button`` carrying the ``left_panel_open`` ligature) and
-     records the title input and the stored flag again.
+  3. runs ``migrated_composer.rename_project`` as shipped (before #2145: selector drift
+     when the input is unmounted; after #2145: opens the rail and renames);
+  4. if the expand candidate (``button`` carrying the ``left_panel_open`` ligature) is
+     still visible after step 3, clicks it and records the title input and the stored
+     flag again; if step 3 already opened the rail, records ``already_open`` instead.
 
 Pre-registered reading:
 
-| Observation                                              | Reading                            |
-|----------------------------------------------------------|------------------------------------|
-| collapsed: input count 0, one visible left_panel_open    | #2145 reproduced; toggle is anchor |
-| expanded: left_panel_open count 0                        | the anchor never matches expanded  |
-| after click: input visible, flag 'false'                 | the click is the remedy            |
+| Observation                                              | Reading                             |
+|----------------------------------------------------------|-------------------------------------|
+| collapsed: input count 0, one visible left_panel_open    | #2145 reproduced; toggle is anchor  |
+| expanded: left_panel_open count 0                        | the anchor never matches expanded   |
+| after click (or already_open): input visible, flag false | the click (or fix) opens the rail   |
 
 Raw captures go to ``scripts/dev/_spike_out/`` (gitignored). The script restores the flag it
 found before exiting.
@@ -62,9 +63,8 @@ _DOM_JS = """() => {
 async def _snap(page: Any, label: str) -> dict[str, Any]:
     await page.wait_for_timeout(4000)
     dom = await page.evaluate(_DOM_JS)
-    loc = page.locator(_TOGGLE)
-    dom["toggle_count"] = await loc.count()
-    dom["toggle_visible"] = bool(dom["toggle_count"]) and await loc.first.is_visible()
+    dom["toggle_count"] = await page.locator(_TOGGLE).count()
+    dom["toggle_visible"] = bool(await page.locator(f"{_TOGGLE}:visible").count())
     step(label, json.dumps(dom))
     return dom
 
@@ -101,8 +101,21 @@ async def main() -> None:
                 result["rename"] = {"ok": False, "error": type(exc).__name__, "detail": str(exc)}
             step("rename as shipped", json.dumps(result["rename"]))
             if result["collapsed"]["toggle_count"]:
-                await page.locator(_TOGGLE).first.click(timeout=10_000)
-                result["after_click"] = await _snap(page, "after click")
+                visible_toggle = page.locator(f"{_TOGGLE}:visible")
+                if await visible_toggle.count():
+                    try:
+                        await visible_toggle.first.click(timeout=10_000)
+                        result["after_click"] = await _snap(page, "after click")
+                    except Exception as exc:  # noqa: BLE001 - a spike records, never fails
+                        result["after_click"] = {
+                            "ok": False,
+                            "error": type(exc).__name__,
+                            "detail": str(exc),
+                        }
+                        step("after click failed", json.dumps(result["after_click"]))
+                else:
+                    after_rename = await _snap(page, "after rename (already open)")
+                    result["after_click"] = {"already_open": True, **after_rename}
         finally:
             if original is None:
                 await page.evaluate(f"localStorage.removeItem('{_KEY}')")

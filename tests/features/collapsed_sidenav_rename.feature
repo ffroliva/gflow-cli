@@ -11,3 +11,15 @@ Feature: Renaming a project while Flow's left rail is collapsed (#2145)
     When the project is renamed
     Then the rail's expand toggle was not clicked
     And the rename was sent once and Flow's title is returned
+
+  Scenario: A hidden expand toggle ahead of the visible one does not stall the click
+    Given a collapsed project page with a hidden expand toggle ahead of the visible one
+    When the project is renamed
+    Then the rail's expand toggle was clicked once
+    And the rename was sent once and Flow's title is returned
+
+  Scenario: A CSS-hidden title input still opens the collapsed rail
+    Given a collapsed project page with a CSS-hidden title input
+    When the project is renamed
+    Then the rail's expand toggle was clicked once
+    And the rename was sent once and Flow's title is returned
