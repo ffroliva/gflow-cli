@@ -214,18 +214,33 @@ def _clip(entry: Any) -> _Clip | None:
 
 
 def _is_https_hostname(url: Any) -> TypeGuard[str]:
-    """An https address on a host name; not an IP address, a file or plain http (no DNS check)."""
+    """An https address on a multi-label host name; not localhost or any IP form (no DNS check)."""
     if not isinstance(url, str):
         return False
     parts = urlsplit(url)
-    host = parts.hostname
-    if parts.scheme != "https" or not host:
+    raw_host = parts.hostname
+    if parts.scheme != "https" or not raw_host:
+        return False
+    host = raw_host.rstrip(".")
+    if not host or host == "localhost" or host.endswith(".localhost"):
         return False
     try:
         ipaddress.ip_address(host)
     except ValueError:
-        return True
-    return False
+        pass
+    else:
+        return False
+    labels = host.split(".")
+    if len(labels) < 2 or any(not label for label in labels):
+        return False
+    return not all(_is_int_label(label) for label in labels)
+
+
+def _is_int_label(label: str) -> bool:
+    """A decimal, ``0x``-hex or leading-zero octal label (all numeric IP address forms)."""
+    if label.startswith("0x"):
+        return len(label) > 2 and all(ch in "0123456789abcdef" for ch in label[2:])
+    return label.isascii() and label.isdigit()
 
 
 def _is_mp3(audio: bytes) -> bool:

@@ -260,6 +260,33 @@ def test_a_file_url_that_is_not_a_public_https_host_is_never_fetched(url: str) -
     assert len(requests) == 1  # only the search
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://localhost/a.mp3",
+        "https://localhost./a.mp3",
+        "https://sub.localhost/a.mp3",
+        "https://intranet/a.mp3",
+        "https://intranet./a.mp3",
+        "https://[::1]/a.mp3",
+        "https://127.0.0.1./a.mp3",
+        "https://127.1/a.mp3",
+        "https://2852039166/a.mp3",
+        "https://0x7f000001/a.mp3",
+        "https://0x7f.0.0.1/a.mp3",
+        "https://0x7f.0x00.0x00.0x01/a.mp3",
+        "https://0177.0.0.1/a.mp3",
+        "https://0177.0000.0000.0001/a.mp3",
+    ],
+)
+def test_localhost_single_label_and_alternate_ip_hosts_are_refused(url: str) -> None:
+    assert not openverse_module._is_https_hostname(url)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_multi_label_https_host_with_numeric_subdomain_is_accepted() -> None:
+    assert openverse_module._is_https_hostname("https://01.cdn.example/a.mp3")  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_file_over_the_size_cap_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(openverse_module, "_MAX_BYTES", 10)
 
