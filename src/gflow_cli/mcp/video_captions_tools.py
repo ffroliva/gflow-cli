@@ -10,7 +10,7 @@ from pydantic import BeforeValidator, Field
 
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import OutFileParam, is_network_path
+from gflow_cli.mcp.out_file import OutFileParam, network_input_is_refused
 from gflow_cli.mcp.server import server
 from gflow_cli.services.video_captions import (
     DEFAULT_CAPTION_STYLE,
@@ -65,7 +65,7 @@ async def gflow_video_transcribe(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Transcribe FILE and return the SRT path and timed segments."""
-    if is_network_path(file):
+    if network_input_is_refused(file, common.get_settings().output_dir):
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Input", f"Input '{file}' is a network path; use a local file."
         )
@@ -108,7 +108,7 @@ async def gflow_video_captions(
 ) -> dict[str, Any]:
     """Burn SRT captions into FILE, optionally transcribing first."""
     for value in (file, srt):
-        if value is not None and is_network_path(value):
+        if value is not None and network_input_is_refused(value, common.get_settings().output_dir):
             return common._bad_param(  # pyright: ignore[reportPrivateUsage]
                 "Invalid Input", f"Input '{value}' is a network path; use a local file."
             )

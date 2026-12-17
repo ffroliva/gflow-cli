@@ -14,7 +14,7 @@ from gflow_cli.api.transports.migrated_video_edit import (
 )
 from gflow_cli.api.video import EDIT_DEFAULT_MODEL, Aspect, EditVideoRequest, VideoModel
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import OutFileParam, is_network_path
+from gflow_cli.mcp.out_file import OutFileParam, network_input_is_refused
 from gflow_cli.mcp.server import server
 
 # One source, reference and project resolution for both clip tools, so they cannot drift.
@@ -108,7 +108,7 @@ def _confine_numbered_outputs(resolved: str | None, count: int) -> dict[str, Any
     base = Path(resolved)
     if count > 1:
         for idx in range(1, count + 1):
-            derived = common._confined_output_file(str(numbered_path(base, idx)))  # pyright: ignore[reportPrivateUsage]
+            derived = common._confined_output_file(str(numbered_path(Path(resolved), idx)))  # pyright: ignore[reportPrivateUsage]
             if isinstance(derived, dict):
                 return derived
     try:
@@ -132,7 +132,7 @@ def _preflight_edit_inputs(  # noqa: PLR0913
     out_file: str | None,
 ) -> tuple[tuple[dict[str, str], dict[str, Any], str | None] | None, dict[str, Any] | None]:
     for value in (source, *(reference_images or ())):
-        if is_network_path(value):
+        if network_input_is_refused(value, common.get_settings().output_dir):
             return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
                 "Invalid Input", f"Input '{value}' is a network path; use a local file."
             )

@@ -10,7 +10,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-__all__ = ["OutFileParam", "confine_to_output_dir", "is_network_path"]
+__all__ = ["OutFileParam", "confine_to_output_dir", "is_network_path", "network_input_is_refused"]
 
 _OUT_FILE_DESCRIPTION = (
     "Optional file to write, inside the configured output dir: a relative path "
@@ -23,6 +23,11 @@ def is_network_path(value: str) -> bool:
     """A UNC, device or NT-namespace (``\\??\\``) path, which resolving can send to SMB."""
     head = value[:4].replace("/", "\\")
     return head.startswith(("\\\\", "\\??\\"))
+
+
+def network_input_is_refused(value: str, output_dir: Path) -> bool:
+    """Whether a network input is outside the configured output directory."""
+    return is_network_path(value) and not _network_value_is_inside_output(value, output_dir)
 
 
 def confine_to_output_dir(value: str, output_dir: Path) -> Path:

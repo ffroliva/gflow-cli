@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from gflow_cli.mcp import tools
 from gflow_cli.mcp import video_captions_tools as captions
+from gflow_cli.mcp.out_file import network_input_is_refused
 from gflow_cli.mcp.video_edit_tools import _preflight_edit_inputs
 from gflow_cli.mcp.video_extend_tools import _validate_extend_source
 
 _NETWORK = [r"\\host\share\x.png", "//host/share/x.png", r"\??\UNC\host\share\x.png"]
+
+
+def test_network_input_inside_network_output_dir_is_allowed() -> None:
+    assert not network_input_is_refused(r"\\host\share\out\clip.mp4", Path(r"\\host\share\out"))
+
+
+def test_network_input_outside_network_output_dir_is_refused() -> None:
+    assert network_input_is_refused(r"\\host\share\other\clip.mp4", Path(r"\\host\share\out"))
 
 
 @pytest.mark.parametrize("value", _NETWORK)

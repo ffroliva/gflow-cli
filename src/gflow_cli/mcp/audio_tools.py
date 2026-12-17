@@ -8,9 +8,10 @@ from typing import Any, Literal
 
 import structlog
 
+from gflow_cli.config import get_settings
 from gflow_cli.errors import exit_code_for
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import is_network_path
+from gflow_cli.mcp.out_file import network_input_is_refused
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
 from gflow_cli.services.sound_generation import (
@@ -161,7 +162,7 @@ async def gflow_generate_audio(
             "Invalid Plan", f"Plan file '{plan}' does not exist."
         )
     sound_plan = load_sound_plan(plan_path)
-    if is_network_path(sound_plan.out):
+    if network_input_is_refused(sound_plan.out, get_settings().output_dir):
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Plan", f"Sound plan output folder {sound_plan.out!r} is a network path."
         )

@@ -76,7 +76,11 @@ from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
-from gflow_cli.mcp.out_file import OutFileParam, confine_to_output_dir, is_network_path
+from gflow_cli.mcp.out_file import (
+    OutFileParam,
+    confine_to_output_dir,
+    network_input_is_refused,
+)
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.mcp.tasks_extension import detach
@@ -898,7 +902,7 @@ def _resolve_image_path(
     ``(None, error_dict)`` with an RFC 9457 bad-parameter error otherwise.
     Shared by the image and video tools so the validation message stays uniform.
     """
-    if is_network_path(raw):
+    if network_input_is_refused(raw, get_settings().output_dir):
         return None, _bad_param(title, f"{label} '{raw}' is a network path; use a local file.")
     path = Path(raw).resolve()
     if not path.is_file():
@@ -2215,6 +2219,10 @@ async def gflow_instructions_add(
     """
 
     await asyncio.to_thread(refuse_provider_refs, refs)
+    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in refs or ()):
+        return _bad_param(
+            "Invalid Input", "Instruction reference is a network path outside the output directory."
+        )
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         brief = await client.get_agent_info(project)
@@ -2386,6 +2394,14 @@ async def gflow_instructions_apply(
     """
 
     await asyncio.to_thread(refuse_provider_refs, *(card.get("ref") for card in cards))
+    if any(
+        network_input_is_refused(str(ref), get_settings().output_dir)
+        for card in cards
+        for ref in (card.get("ref") or [])
+    ):
+        return _bad_param(
+            "Invalid Input", "Instruction reference is a network path outside the output directory."
+        )
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
