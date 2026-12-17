@@ -61,6 +61,8 @@ from gflow_cli.errors import (
 def _fast_fake_pane_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Collapse fixed settle sleeps against the synchronous in-memory FakePage DOM."""
     monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.0)
     monkeypatch.setattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S", 0.0)
     monkeypatch.setattr(_mc_settings_pane, "_READBACK_POLL_S", 0.005)
     monkeypatch.setattr(_mc_common, "_RESOLUTION_SETTLE_S", 0.0)
@@ -7440,10 +7442,14 @@ async def test_settings_pane_settle_waits_honour_module_constants(
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
     assert hasattr(_mc_settings_pane, "_RADIO_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_SLIDER_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_DROPDOWN_POLL_S")
     assert hasattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S")
     assert hasattr(_mc_settings_pane, "_READBACK_POLL_S")
     assert hasattr(_mc_common, "_RESOLUTION_SETTLE_S")
     monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.0)
     monkeypatch.setattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S", 0.0)
     monkeypatch.setattr(_mc_common, "_RESOLUTION_SETTLE_S", 0.0)
     sleep = AsyncMock()

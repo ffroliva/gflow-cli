@@ -82,6 +82,8 @@ RESOLUTION_TOKEN = re.compile(r"\d+k", re.IGNORECASE)
 RESOLUTION_READBACK_S = 3.0
 RESOLUTION_CLICK_MS = 4000
 _RADIO_SETTLE_S: float = 0.2
+_SLIDER_SETTLE_S: float = 0.2
+_DROPDOWN_POLL_S: float = 0.2
 _PANE_CLOSE_SETTLE_S: float = 0.3
 _READBACK_POLL_S: float = 0.1
 
@@ -136,7 +138,7 @@ async def press_slider(slider: Any, steps: int) -> None:
     await slider.press("Home")
     for _ in range(steps):
         await slider.press("ArrowRight")
-    await asyncio.sleep(_RADIO_SETTLE_S)
+    await asyncio.sleep(_SLIDER_SETTLE_S)
 
 
 async def _read_credit_quote(page: Page, max_credits: int | None) -> int | None:
@@ -846,7 +848,7 @@ class SettingsPaneMixin(EditorGateMixin):
             shown = await trigger.text_content() or ""
             if pattern.search(shown):
                 break
-            await asyncio.sleep(_RADIO_SETTLE_S)
+            await asyncio.sleep(_DROPDOWN_POLL_S)
         else:
             raise UiSelectorDriftError(
                 detail=(

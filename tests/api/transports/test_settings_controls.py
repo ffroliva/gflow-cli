@@ -13,13 +13,14 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from gflow_cli.api.transports import _mc_settings_pane
+from gflow_cli.api.image import Aspect as ImageAspect
+from gflow_cli.api.transports import _mc_common, _mc_settings_pane
 from gflow_cli.api.transports import migrated_extend as mx
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import ConfigurationError, CreditCapExceededError, UiSelectorDriftError
@@ -537,6 +538,63 @@ async def test_press_slider_settles_after_every_key(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(asyncio, "sleep", sleep)
     await _mc_settings_pane.press_slider(slider, 3)
     sleep.assert_awaited_once_with(0.2)
+
+
+@pytest.mark.asyncio
+async def test_slider_radio_and_dropdown_waits_have_independent_constants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slider, radio, and aspect-dropdown waits each own a 0.2 s constant."""
+    assert getattr(_mc_settings_pane, "_SLIDER_SETTLE_S", None) == 0.2
+    assert getattr(_mc_settings_pane, "_RADIO_SETTLE_S", None) == 0.2
+    assert getattr(_mc_settings_pane, "_DROPDOWN_POLL_S", None) == 0.2
+
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.11)
+    monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.22)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.33)
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    slider = _Slider(value=4, minimum="3", maximum="10")
+    await _mc_settings_pane.press_slider(slider, 1)
+    assert sleep.await_args_list == [call(0.11)]
+
+    sleep.reset_mock()
+    radio = MagicMock()
+    radio.count = AsyncMock(return_value=1)
+    radio_states = iter(["false", "true"])
+    radio.get_attribute = AsyncMock(side_effect=lambda _attr: next(radio_states))
+    radio.click = AsyncMock()
+    matches = MagicMock(first=radio)
+    radio_pane = MagicMock()
+    radio_pane.locator.return_value.filter.return_value = matches
+    await MigratedComposer()._select(MagicMock(), radio_pane, axis="aspect", lig="crop_9_16")  # noqa: SLF001
+    assert sleep.await_args_list == [call(0.22)]
+
+    sleep.reset_mock()
+    trigger = MagicMock()
+    trigger.count = AsyncMock(return_value=1)
+    reads = iter(["16:9 arrow_drop_down", "16:9 arrow_drop_down", "9:16 arrow_drop_down"])
+    trigger.text_content = AsyncMock(side_effect=lambda: next(reads))
+    trigger.click = AsyncMock()
+    dropdown_pane = MagicMock()
+    dropdown_pane.locator.side_effect = lambda sel: (
+        MagicMock(first=trigger) if sel == _mc_common.IMAGE_ASPECT_MENU_TRIGGER else MagicMock()
+    )
+    option = MagicMock()
+    option.click = AsyncMock()
+    items = MagicMock()
+    items.first.wait_for = AsyncMock()
+    items.all_text_contents = AsyncMock(return_value=["16:9", "9:16"])
+    items.nth.return_value = option
+    dropdown_page = MagicMock()
+    dropdown_page.locator.side_effect = lambda sel: (
+        items if sel == _mc_settings_pane.MENU_ITEM_RADIO else None
+    )
+    await MigratedComposer()._select_image_aspect(  # noqa: SLF001
+        dropdown_page, dropdown_pane, ImageAspect.PORTRAIT
+    )
+    assert sleep.await_args_list == [call(0.33)]
 
 
 @pytest.mark.asyncio
