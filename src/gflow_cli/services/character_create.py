@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger(__name__)
 _ObjectList = list[object]
+_StrDict = dict[str, str]
 
 
 async def _commit_slot(
@@ -129,7 +130,7 @@ def _prior_slot_warnings(
     if prior is None:
         return []
     prior_missing = cast("list[str]", prior.get("download_failed_slots") or [])
-    prior_paths = cast("dict[str, str]", prior.get("slot_paths") or {})
+    prior_paths = cast(_StrDict, prior.get("slot_paths") or {})
     warnings: list[dict[str, str]] = []
     for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False):
         if not media:
@@ -145,7 +146,7 @@ def _prior_image_paths(
     prior: dict[str, object] | None, *, prior_wf_ids: list[str]
 ) -> list[str | None]:
     """The local path each recorded slot saved, so a retry registers its file too (#2111)."""
-    saved = cast("dict[str, str]", (prior or {}).get("slot_paths") or {})
+    saved = cast(_StrDict, (prior or {}).get("slot_paths") or {})
     refs = [saved.get(slot) for slot, _ in zip(_SLOTS, prior_wf_ids, strict=False)]
     # A cloud ref or a file that is gone has no local copy to register (the resume warns).
     return [
@@ -163,7 +164,7 @@ def _prior_download_state(
     return (
         len(cast("_ObjectList", prior.get("workflow_ids") or [])),
         list(cast("list[str]", prior.get("download_failed_slots") or [])),
-        dict(cast("dict[str, str]", prior.get("slot_paths") or {})),
+        dict(cast(_StrDict, prior.get("slot_paths") or {})),
     )
 
 
