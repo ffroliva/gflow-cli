@@ -166,8 +166,11 @@ def test_a_free_attempt_that_was_not_saved_is_not_called_paid() -> None:
     kept = _failed_attempt_line("door.mp3", {**free, "part": "door.x.mp3.part"})
     lost = _failed_attempt_line("door.mp3", {**free, "part": None})
 
-    assert "paid" not in kept + lost
-    assert "charge" not in kept
+    assert kept == (
+        "door.mp3: a free attempt is in door.x.mp3.part; rename it to door.mp3 and run again "
+        "to keep it."
+    )
+    assert lost == "door.mp3: a free attempt was not saved."
 
 
 def test_elevenlabs_attempt_with_zero_cost_keeps_paid_wording() -> None:
