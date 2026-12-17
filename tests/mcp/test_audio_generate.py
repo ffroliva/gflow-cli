@@ -111,6 +111,29 @@ async def test_a_plan_outside_the_output_directory_is_refused(output_dir: Path) 
 
 
 @pytest.mark.asyncio
+async def test_network_plan_output_folder_is_refused_before_resolve(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (output_dir / "plan.toml").write_text(
+        'out = \'\\\\nas\\share\\sounds\'\n[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 2\n',
+        encoding="utf-8",
+    )
+
+    real_resolve = Path.resolve
+
+    def refuse_network_resolve(path: Path, *args: Any, **kwargs: Any) -> Path:
+        if "nas" in str(path).lower() and "share" in str(path).lower():
+            raise AssertionError(f"resolved network output: {path}")
+        return real_resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", refuse_network_resolve)
+    response = await gflow_generate_audio("plan.toml", dry_run=True)
+    assert response["status"] == "error"
+    assert response["error"]["title"] == "Invalid Plan"
+    assert "network" in response["error"]["detail"].lower()
+
+
+@pytest.mark.asyncio
 async def test_a_missing_plan_is_refused(output_dir: Path) -> None:
     response = await gflow_generate_audio("nope.toml")
     assert response["status"] == "error"
