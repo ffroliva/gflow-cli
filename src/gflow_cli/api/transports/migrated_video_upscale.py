@@ -51,6 +51,7 @@ log = structlog.get_logger(__name__)
 
 #: Default MP4 export budget; slower 720p/1080p upscales on longer clips can exceed 120s.
 _DEFAULT_TIMEOUT_S = 240.0
+_CAPTURE_POLL_INTERVAL_S: float = 1.0
 _MENU_ITEM = '[role="menuitem"]'
 #: The first click waits up to ``_HYDRATION_POLLS * _HYDRATION_POLL_MS`` for the editor's data.
 _HYDRATION_POLLS = 15
@@ -292,7 +293,7 @@ async def _await_capture(
     while loop.time() < deadline:
         if failed.done():
             await failed  # re-raises the export refusal / unreadable reply
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(_CAPTURE_POLL_INTERVAL_S)
         b64_data: str | None = await page.evaluate("() => window._gflowCapturedBase64")
         if b64_data:
             return b64_data

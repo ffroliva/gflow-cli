@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 
 import av
 import numpy as np
@@ -13,6 +15,23 @@ import pytest
 
 from gflow_cli.mcp import tools
 from gflow_cli.mcp import video_assembly as assembly_tool
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("parameter", ["clips", "music", "voiceover"])
+@pytest.mark.parametrize(
+    "value", [r"\\host\share\x.mp4", "//host/share/x.mp4", r"\??\UNC\host\share\x.mp4"]
+)
+async def test_assembly_rejects_network_input_before_path(parameter: str, value: str) -> None:
+    with (
+        patch("gflow_cli.mcp.video_assembly.Path", side_effect=AssertionError("Path called")),
+        patch("gflow_cli.mcp.tools.Path", side_effect=AssertionError("Path called")),
+    ):
+        kwargs: dict[str, Any] = {parameter: [value] if parameter == "clips" else value}
+        kwargs.setdefault("clips", [])
+        result = await assembly_tool.gflow_video_assemble(out_file="x.mp4", **kwargs)
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Input"
 
 
 def _clip(path: Path) -> None:

@@ -32,12 +32,15 @@ from gflow_cli.api.image import Model as ImageModel
 
 # --- a tiny DOM -------------------------------------------------------------
 from gflow_cli.api.transports import (
+    _mc_agent_mode,
     _mc_common,
     _mc_direct_command,
+    _mc_settings_pane,
     _mc_submit_observe,
     _mc_upload_frame,
     migrated_composer,
 )
+from gflow_cli.api.transports._mc_common import DIRECT_COMMAND_CHANNEL_FRAGMENT
 from gflow_cli.api.transports._mc_common import TOOLBAR_ADD as TOOLBAR_ADD_XPATH
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
 from gflow_cli.errors import (
@@ -45,6 +48,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     CreditCapExceededError,
     FlowHostMigratedError,
+    GFlowError,
     InsufficientCreditsError,
     MediaDownloadError,
     MediaUploadRejectedError,
@@ -53,6 +57,19 @@ from gflow_cli.errors import (
     UiSelectorDriftError,
     WireFormatError,
 )
+
+
+@pytest.fixture(autouse=True)
+def _fast_fake_pane_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Collapse fixed settle sleeps against the synchronous in-memory FakePage DOM."""
+    monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_READBACK_POLL_S", 0.005)
+    monkeypatch.setattr(_mc_common, "_RESOLUTION_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_upload_frame, "FRAME_SEARCH_RETRY_PAUSE_S", 0.01)
+    monkeypatch.setattr(_mc_agent_mode, "AGENT_ONLY_SETTLE_S", 0.05)
 
 
 @dataclass
@@ -4548,6 +4565,189 @@ async def test_untyped_timeout_inside_run_images_presubmit_marks_charged_1968(
     assert http_err["retryable"] is False
 
 
+async def test_run_images_does_not_click_after_a_stray_submit_left_2018(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2018: a submit that left while composing, followed by a composition that succeeds,
+    must stop before gflow's own click: a second submit could be billed again."""
+    from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+    from gflow_cli.api.transports.migrated_composer import run_images
+
+    page = _image_page()
+    select_model = SettingsPaneMixin._select_image_model  # pyright: ignore[reportPrivateUsage]
+
+    async def _stray_then_select(self: Any, target_page: Any, pane: Any, model: Any) -> None:
+        target_page._fire_request(_batch_url("ogiZ0b"))
+        await asyncio.sleep(0)
+        await select_model(self, target_page, pane, model)
+
+    monkeypatch.setattr(SettingsPaneMixin, "_select_image_model", _stray_then_select)
+
+    with pytest.raises(GFlowError) as info:
+        await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+
+    assert page.dom.submit_clicked == 0
+    assert info.value.charged == "maybe"
+    assert info.value.retryable is False
+    assert info.value.next_action == "reconcile"
+
+
+async def test_run_video_does_not_click_after_a_stray_submit_left_2018(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2018, video arm: the click step's ``before_click`` refuses once a submit was seen."""
+    from unittest.mock import MagicMock
+
+    page = FakePage(url=f"https://flow.google.com/project/{PROJ}")
+    clicked: list[bool] = []
+
+    async def _stray_prompt(*_: Any, **__: Any) -> None:
+        page._fire_request(_batch_url("ogiZ0b"))
+        await asyncio.sleep(0)
+
+    async def _submit(*_: Any, before_click: Callable[[], None], **__: Any) -> Any:
+        before_click()
+        clicked.append(True)
+        raise AssertionError("clicked Create after a stray submit")
+
+    composer = MagicMock()
+    composer.apply_video_settings = AsyncMock(return_value=None)
+    composer.send_prompt = AsyncMock(side_effect=_stray_prompt)
+    composer.submit_and_observe = _submit
+    monkeypatch.setattr(
+        migrated_composer,
+        "_prepare_video_composer",
+        AsyncMock(return_value=(PROJ, composer, "classic")),
+    )
+    with pytest.raises(GFlowError) as info:
+        await migrated_composer.run_video(
+            page,
+            GenerateVideoRequest(prompt="a crane"),
+            project_id=PROJ,
+            save=AsyncMock(),
+            poll_timeout_s=2.0,
+            download=True,
+            on_started=None,
+        )
+    assert clicked == []
+    assert info.value.charged == "maybe"
+    assert info.value.retryable is False
+    assert info.value.next_action == "reconcile"
+
+
+def test_an_agent_channel_get_alone_does_not_refuse_the_click_2018() -> None:
+    """A GET on the agent channel withholds a ``no`` claim, but sends nothing to refuse."""
+    from types import SimpleNamespace
+
+    from gflow_cli.api.transports._mc_common import DIRECT_COMMAND_CHANNEL_FRAGMENT, SubmitWatch
+
+    page = FakePage()
+    with SubmitWatch(page) as watch:
+        url = f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x"
+        watch._on_request(SimpleNamespace(url=url, method="GET"))  # pyright: ignore[reportPrivateUsage]
+        watch.close_before_click(direct_command=True)
+    assert watch.seen()
+
+
+async def _run_images_firing(url: str) -> tuple[FakePage, BaseException | None]:
+    """Run images on a classic page whose composition sends ``url``; the click count shows."""
+    from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+    from gflow_cli.api.transports.migrated_composer import run_images
+
+    page = _image_page()
+    select_model = SettingsPaneMixin._select_image_model  # pyright: ignore[reportPrivateUsage]
+
+    async def _fire_then_select(self: Any, target_page: Any, pane: Any, model: Any) -> None:
+        target_page._fire_request(url)
+        await asyncio.sleep(0)
+        await select_model(self, target_page, pane, model)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(SettingsPaneMixin, "_select_image_model", _fire_then_select)
+        try:
+            await run_images(page, GenerateImageRequest(prompt="a blue cup"), project_id="p1")
+        except Exception as exc:  # noqa: BLE001 - the caller asserts on it
+            return page, exc
+    return page, None
+
+
+async def test_a_record_fetch_while_composing_does_not_block_the_image_click_2152() -> None:
+    """``bOKtO`` is also a record fetch a classic page makes: it must not refuse the click."""
+    page, _ = await _run_images_firing(_batch_url("bOKtO"))
+    assert page.dom.submit_clicked == 1
+
+
+async def test_a_record_fetch_while_composing_does_not_block_the_video_click_2152(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    page = FakePage(url=f"https://flow.google.com/project/{PROJ}")
+    clicked: list[bool] = []
+
+    async def _fetch_prompt(*_: Any, **__: Any) -> None:
+        page._fire_request(_batch_url("bOKtO"))
+        await asyncio.sleep(0)
+
+    async def _submit(*_: Any, before_click: Callable[[], None], **__: Any) -> Any:
+        before_click()
+        clicked.append(True)
+        raise RuntimeError("stop after the click")
+
+    composer = MagicMock()
+    composer.apply_video_settings = AsyncMock(return_value=None)
+    composer.send_prompt = AsyncMock(side_effect=_fetch_prompt)
+    composer.submit_and_observe = _submit
+    monkeypatch.setattr(
+        migrated_composer,
+        "_prepare_video_composer",
+        AsyncMock(return_value=(PROJ, composer, "classic")),
+    )
+    with pytest.raises(RuntimeError, match="stop after the click"):
+        await migrated_composer.run_video(
+            page,
+            GenerateVideoRequest(prompt="a crane"),
+            project_id=PROJ,
+            save=AsyncMock(),
+            poll_timeout_s=2.0,
+            download=True,
+            on_started=None,
+        )
+    assert clicked == [True]
+
+
+async def test_the_stray_submit_refusal_says_to_check_the_project_first_2152() -> None:
+    """The refusal is not selector drift: a re-run could bill again, so check first."""
+    page, exc = await _run_images_firing(_batch_url("ogiZ0b"))
+    assert page.dom.submit_clicked == 0
+    assert isinstance(exc, GFlowError)
+    hint = exc.remediation_hint
+    assert "check" in hint.lower() and "project" in hint.lower()
+    assert "re-run" in hint.lower()
+    assert "upgrade" not in hint.lower()
+
+
+async def test_an_agent_channel_post_on_a_classic_page_does_not_refuse_the_click_2152() -> None:
+    """A WebChannel reconnect POST is not a send on a page without the direct-command surface."""
+    page, _ = await _run_images_firing(f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x")
+    assert page.dom.submit_clicked == 1
+
+
+async def test_an_agent_channel_post_on_the_direct_command_surface_refuses_2152(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        migrated_composer, "is_direct_command_surface", AsyncMock(return_value=True)
+    )
+    page, exc = await _run_images_firing(
+        f"https://flow.google.com{DIRECT_COMMAND_CHANNEL_FRAGMENT}x"
+    )
+    assert page.dom.submit_clicked == 0
+    assert isinstance(exc, GFlowError)
+    assert exc.charged == "maybe"
+    assert exc.next_action == "reconcile"
+
+
 async def test_run_images_refuses_when_a_reference_uploaded_but_never_bound(
     tmp_path: Path,
 ) -> None:
@@ -7221,7 +7421,8 @@ async def test_a_stray_submit_from_composition_overrules_a_video_no_1968(
         AsyncMock(return_value=(PROJ, composer, "classic")),
     )
 
-    with pytest.raises(FlowAppError) as info:
+    # A stray before the click stops it there (#2018); after it, Flow's own error stands.
+    with pytest.raises((FlowAppError, UiSelectorDriftError)) as info:
         await migrated_composer.run_video(
             page,
             GenerateVideoRequest(prompt="a crane"),
@@ -7418,3 +7619,30 @@ async def test_a_wrong_image_submit_behind_another_rpc_is_aborted_before_it_is_s
     predicate = page.routes[0][0]
     assert predicate is _mc_submit_observe._is_image_submit  # pyright: ignore[reportPrivateUsage]
     assert predicate(_batch_url("WuwhI,ogiZ0b"))
+
+
+async def test_settings_pane_settle_waits_honour_module_constants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.api.transports import _mc_settings_pane
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    assert hasattr(_mc_settings_pane, "_RADIO_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_SLIDER_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_DROPDOWN_POLL_S")
+    assert hasattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S")
+    assert hasattr(_mc_settings_pane, "_READBACK_POLL_S")
+    assert hasattr(_mc_common, "_RESOLUTION_SETTLE_S")
+    monkeypatch.setattr(_mc_settings_pane, "_RADIO_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_SLIDER_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_DROPDOWN_POLL_S", 0.0)
+    monkeypatch.setattr(_mc_settings_pane, "_PANE_CLOSE_SETTLE_S", 0.0)
+    monkeypatch.setattr(_mc_common, "_RESOLUTION_SETTLE_S", 0.0)
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    page = FakePage()
+    await MigratedComposer().apply_video_settings(page, _t2v(resolution="360p", count=1))
+
+    assert len(sleep.await_args_list) >= 3
+    assert all(call.args == (0.0,) for call in sleep.await_args_list)

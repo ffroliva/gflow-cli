@@ -294,7 +294,12 @@ place today:
   (such as a raw browser-driver timeout) raised inside one of those steps, or inside a
   free-read region, also reads `charged: no`, keeping `next_action: none`,
   `retryable: false` and exit 1 (withheld if a submit request was observed leaving the
-  page). Outside them, for example on the first page load, it still reads `maybe`. On the
+  page). If such a submit left while an image or video prompt was composed (for example a
+  stray Enter in a mention picker), gflow does not click Create: the run stops with exit 23,
+  `charged: maybe`, `next_action: reconcile`, not retryable, because Flow may run that submit
+  and a second click could be billed again
+  ([#2018](https://github.com/ffroliva/gflow-cli/issues/2018)). Outside them, for example on
+  the first page load, it still reads `maybe`. On the
   MCP, worker and `serve` surfaces, an image or video generation that drives Flow's UI (not
   `video extend` or `video edit`, which record it at the click) records
   `submit_attempted` before the drive starts, so an unclassified exception raised during

@@ -8,6 +8,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
+- **An MCP network input or `out_file` is accepted only when it is textually inside the
+  configured output directory, as configured or as resolved.** A mapped-drive output directory
+  (`Z:\gflow`) resolves to its UNC share, which is the form gflow returns its outputs in, so
+  those paths can be passed back. Every other network path is refused before any filesystem
+  access to it. `gflow_svg_to_pptx` still refuses every network SVG path.
+- **MCP `out_file` and `out_dir` refuse UNC, device, and NT-namespace network paths before calling
+  `resolve()` ([#2118](https://github.com/ffroliva/gflow-cli/issues/2118)).** `_confine_to_output_dir`
+  now shares the `is_network_path` check in `gflow_cli.mcp.out_file` with `gflow_svg_to_pptx`, so
+  Windows never contacts a network share before the escape check rejects it.
+
+- **Project rename and title readback open Flow's collapsed left rail
+  ([#2145](https://github.com/ffroliva/gflow-cli/issues/2145)).** On Flow's agent-centric
+  layout, a profile that keeps the left rail collapsed (`flow-sidenav-collapsed`) has no
+  `flow-editable-text` in the project header, so `gflow project rename`, and the rename that
+  follows a browser `project create`, failed with `UiSelectorDriftError` (exit 23) after the
+  project had been created. When the title input is absent, gflow now clicks the rail's
+  expand toggle (the `left_panel_open` ligature) before waiting for it; Flow then stores the
+  rail as open in that profile. Reported by @jixing475; a hermetic browser test pins the
+  reported page shape. Not reproduced live here, since no account available to the maintainer
+  is served this layout.
+
+- **`gflow video r2v` with several local `--ref` files no longer stops at the second upload on
+  Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).**
+  Flow detaches the prompt box's add button after each attachment and mounts it again a moment
+  later; gflow read it once, landed in that gap, and raised `UiSelectorDriftError` (exit 23).
+  gflow now waits up to 5 seconds for the add button or an empty frame chip to become visible
+  before reporting drift. Selectors, routes and exit codes are unchanged. Not reproduced live
+  here, since no account available to the maintainer is served this layout.
+
+- **On flow.google.com, an image or video run no longer clicks Create after a submit already
+  left the page while the prompt was composed
+  ([#2018](https://github.com/ffroliva/gflow-cli/issues/2018)).** A stray submit, such as an
+  Enter that reaches the composer after a mention picker closed, could be followed by gflow's
+  own click, and Flow could bill both. The run now stops before its click with exit 23,
+  `charged: maybe`, `next_action: reconcile`, not retryable, and its hint says to check the
+  project in Flow before re-running. A `bOKtO` record fetch, a GET on the agent-centric
+  composer's chat channel, or any chat-channel request on a page without the direct-command
+  surface does not stop the run.
+
 - **Main-composer `gflow video edit` and `--count 1-4` multi-clip edits work on Flow's agent-centric composer** ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109), building on [#2123](https://github.com/ffroliva/gflow-cli/pull/2123)). When opted in via `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`, video edits activate `/video` to reveal settings without retired top-level mode/submode clicks and observe per-variant `bOKtO` fetches, retries, and `iFxMud`/`Zzl0ze` recovery across single- and multi-clip runs while keeping Clip Editor (`--media-id`) and classic runs unchanged.
   On this layout the main composer's submit is the agent chat send, so the pre-submit request
   check (source clip, model, reference and count) cannot see it; gflow checks the chips on the

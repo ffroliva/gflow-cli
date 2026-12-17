@@ -88,7 +88,10 @@ class _Loc:
     def first(self) -> _Loc:
         return self
 
-    async def wait_for(self, **_: Any) -> None:
+    async def wait_for(self, **kw: Any) -> None:
+        self.page.wait_timeouts.append((self.sel, kw.get("timeout")))
+        if self.page.on_wait_for is not None:
+            self.page.on_wait_for(self.sel, kw.get("timeout"))
         if not self.page.shows(self.sel):
             raise mc.PlaywrightTimeoutError(f"waiting for {self.sel}")
 
@@ -97,7 +100,20 @@ class _Loc:
             return "true" if self.page.tab_selected else "false"
         return None
 
-    async def click(self, **_: Any) -> None:
+    async def click(self, **kw: Any) -> None:
+        base = self.sel.removesuffix(":visible")
+        if base == mc.SIDENAV_EXPAND:  # #2145: opening the rail mounts the title input
+            self.page.click_timeouts.append((self.sel, kw.get("timeout")))
+            if self.page.on_toggle_click is not None:
+                self.page.on_toggle_click(self.sel, kw.get("timeout"))
+            if not self.sel.endswith(":visible") and mc.SIDENAV_EXPAND in self.page.hidden:
+                raise mc.PlaywrightTimeoutError("Locator.click: Timeout exceeded (hidden decoy)")
+            if self.page.toggle_click_times_out:
+                raise mc.PlaywrightTimeoutError("Locator.click: Timeout exceeded")
+            self.page.clicks.append(self.sel)
+            self.page.present[mc.SIDENAV_EXPAND] = False
+            self.page.present[mc.PROJECT_TITLE_INPUT] = self.page.sidenav_reveals_title
+            return
         if self.sel == HOME_TAB:  # the redesigned home renders its grid for this tab only
             if self.page.consent_steps:
                 raise mc.PlaywrightTimeoutError("Locator.click: Timeout 30000ms exceeded")
@@ -181,7 +197,10 @@ class _Loc:
             return 1 if self.page.consent_steps else 0
         if self.sel == mc.CONSENT_SCROLL_END:
             return 1 if self.page.consent_steps[:1] == ["privacy"] else 0
-        return 1 if self.page.present.get(self.sel, False) else 0
+        if self.sel.endswith(":visible"):
+            base = self.sel.removesuffix(":visible")
+            return 1 if self.page.present.get(base, False) else 0
+        return 1 if (self.page.present.get(self.sel, False) or self.sel in self.page.hidden) else 0
 
     async def scroll_into_view_if_needed(self, **_: Any) -> None:
         assert self.sel == mc.CONSENT_SCROLL_END
@@ -218,7 +237,14 @@ class FakePage:
         self.read_after_fill_times_out = False
         self.title_after_enter: str | None = None
         self.present: dict[str, bool] = {mc.NEW_PROJECT_BUTTON: True, mc.PROJECT_TITLE_INPUT: True}
+        self.hidden: set[str] = set()
         self.tab_selected = False
+        self.sidenav_reveals_title = True
+        self.toggle_click_times_out = False
+        self.wait_timeouts: list[tuple[str, Any]] = []
+        self.click_timeouts: list[tuple[str, Any]] = []
+        self.on_wait_for: Any = None
+        self.on_toggle_click: Any = None
         self.on_click: dict[str, tuple[str, str] | None] = {}
         self.on_enter: tuple[str, str] | None = None
         self.navigate_on_create: str | None = None
@@ -258,9 +284,16 @@ class FakePage:
 
     def shows(self, sel: str) -> bool:
         """Whether Playwright would find *sel*; a selector list matches when any part does."""
-        if sel in self.present or ", " not in sel:
-            return self.present.get(sel, False)
-        return any(on and key in sel for key, on in self.present.items())
+        if sel in self.present:
+            return False if sel in self.hidden else self.present[sel]
+        if ", " not in sel:
+            if sel.endswith(":visible"):
+                return self.present.get(sel.removesuffix(":visible"), False)
+            return False
+        return any(
+            on and key in sel and (f"{key}:visible" in sel or key not in self.hidden)
+            for key, on in self.present.items()
+        )
 
     async def add_locator_handler(self, locator: _Loc, handler: Any, **_: Any) -> None:
         if not self.locator_handlers_disabled:
@@ -1207,6 +1240,157 @@ async def test_rename_without_the_title_input_is_drift() -> None:
         await mc.rename_project(page, PID, "t", timeout_s=0.1)  # type: ignore[arg-type]
 
 
+def _collapsed_sidenav_page(title: str) -> FakePage:
+    page = FakePage()
+    page.present[mc.PROJECT_TITLE_INPUT] = False
+    page.present[mc.SIDENAV_EXPAND] = True
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", [title]))
+    return page
+
+
+async def test_rename_opens_a_collapsed_sidenav_to_reach_the_title_input() -> None:
+    """#2145: with Flow's left rail collapsed the header title input is not mounted; the
+    rail's expand toggle mounts it, and the rename proceeds."""
+    page = _collapsed_sidenav_page("wanted")
+
+    assert await mc.rename_project(page, PID, "wanted") == "wanted"  # type: ignore[arg-type]
+
+    assert page.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+    assert page.filled == "wanted"
+
+
+async def test_rename_with_the_sidenav_open_clicks_no_toggle() -> None:
+    page = FakePage()
+    page.present[mc.SIDENAV_EXPAND] = True  # a stray toggle elsewhere is never clicked
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["t"]))
+
+    await mc.rename_project(page, PID, "t")  # type: ignore[arg-type]
+
+    assert page.clicks == []
+
+
+async def test_rename_waits_grace_before_clicking_toggle_when_title_renders_late() -> None:
+    """#2145: when the toggle paints ahead of the title on an expanded rail, the title input
+    gets a short grace wait before any toggle click."""
+    page = _collapsed_sidenav_page("wanted")
+
+    def reveal_during_grace(sel: str, _ms: Any) -> None:
+        if sel == f"{mc.PROJECT_TITLE_INPUT}:visible":
+            page.present[mc.PROJECT_TITLE_INPUT] = True
+
+    page.on_wait_for = reveal_during_grace
+
+    assert await mc.rename_project(page, PID, "wanted", timeout_s=30.0) == "wanted"  # type: ignore[arg-type]
+
+    assert page.clicks == []
+    assert page.filled == "wanted"
+    assert page.wait_timeouts[1] == (f"{mc.PROJECT_TITLE_INPUT}:visible", 1_000)
+
+
+async def test_rename_bounds_grace_wait_to_remaining_timeout_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grace wait never exceeds the remaining timeout_s budget."""
+    now = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+
+    page = _collapsed_sidenav_page("t")
+
+    def advance(sel: str, _ms: Any) -> None:
+        if ", " in sel:
+            now[0] += 29.5
+        else:
+            now[0] += 0.5
+
+    page.on_wait_for = advance
+
+    with pytest.raises(UiSelectorDriftError, match="title"):
+        await mc.rename_project(page, PID, "t", timeout_s=30.0)  # type: ignore[arg-type]
+
+    assert page.wait_timeouts[0][1] == 30_000
+    assert page.wait_timeouts[1] == (f"{mc.PROJECT_TITLE_INPUT}:visible", 500)
+    assert page.clicks == []
+    assert 0 < page.wait_timeouts[2][1] <= 50
+
+
+async def test_rename_whose_opened_sidenav_shows_no_title_input_is_drift() -> None:
+    page = _collapsed_sidenav_page("t")
+    page.sidenav_reveals_title = False
+
+    with pytest.raises(UiSelectorDriftError, match="title"):
+        await mc.rename_project(page, PID, "t", timeout_s=0.1)  # type: ignore[arg-type]
+
+    assert page.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+    assert page.filled is None
+
+
+async def test_rename_collapsed_sidenav_bounds_all_waits_to_single_timeout_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Wait 1 + title grace + toggle click + final title wait share a single timeout_s budget
+    (never 3x, and never passing 0 ms to Playwright)."""
+    now = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+
+    page = _collapsed_sidenav_page("t")
+    page.toggle_click_times_out = True
+    # Wait 1 takes 12 s, grace takes 1 s, and the stalled toggle click uses the remaining 17 s.
+    page.on_wait_for = lambda sel, _ms: now.__setitem__(0, now[0] + (12.0 if ", " in sel else 1.0))
+    page.on_toggle_click = lambda _sel, _ms: now.__setitem__(0, now[0] + 17.0)
+
+    with pytest.raises(UiSelectorDriftError, match="title"):
+        await mc.rename_project(page, PID, "t", timeout_s=30.0)  # type: ignore[arg-type]
+
+    assert len(page.click_timeouts) == 1
+    assert page.click_timeouts[0][1] == 17_000
+    assert len(page.wait_timeouts) == 3
+    assert page.wait_timeouts[0][1] == 30_000
+    assert page.wait_timeouts[1][1] == 1_000
+    # Budget exhausted after click: final wait gets a small positive floor, never 0 or 30_000 ms.
+    final_ms = page.wait_timeouts[2][1]
+    assert 0 < final_ms <= 50
+
+
+async def test_rename_with_persistent_hidden_title_input_uses_visible_input() -> None:
+    """A hidden title input that stays earlier in the DOM after the rail opens must not stall
+    the final wait or capture typing."""
+    page = _collapsed_sidenav_page("wanted")
+    page.hidden.add(mc.PROJECT_TITLE_INPUT)
+
+    assert await mc.rename_project(page, PID, "wanted") == "wanted"  # type: ignore[arg-type]
+
+    assert page.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+    assert page.wait_timeouts[-1][0] == f"{mc.PROJECT_TITLE_INPUT}:visible"
+    assert page.filled == "wanted"
+
+
+async def test_rename_collapsed_sidenav_drift_message_never_reports_zero_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The 0.01 s floor must not render 'within 0s' in the drift message."""
+    now = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+
+    page = _collapsed_sidenav_page("t")
+    page.toggle_click_times_out = True
+    page.on_wait_for = lambda sel, _ms: now.__setitem__(0, now[0] + (12.0 if ", " in sel else 0.0))
+    page.on_toggle_click = lambda _sel, _ms: now.__setitem__(0, now[0] + 18.0)
+
+    with pytest.raises(UiSelectorDriftError, match="title") as exc:
+        await mc.rename_project(page, PID, "t", timeout_s=30.0)  # type: ignore[arg-type]
+
+    assert "within 0s" not in exc.value.detail
+    assert "within 30s" in exc.value.detail
+
+    short = FakePage()
+    short.present[mc.PROJECT_TITLE_INPUT] = False
+    with pytest.raises(UiSelectorDriftError, match="title") as exc_short:
+        await mc.rename_project(short, PID, "t", timeout_s=0.01)  # type: ignore[arg-type]
+
+    assert "within 0s" not in exc_short.value.detail
+    assert "within 0.01s" in exc_short.value.detail
+
+
 async def test_standalone_rename_keeps_the_known_landing_diagnosis(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1228,6 +1412,7 @@ def test_anchors_are_structural_not_labels() -> None:
     assert "flow-projects-page" in mc.NEW_PROJECT_BUTTON
     assert "'add'" in mc.NEW_PROJECT_BUTTON or '"add"' in mc.NEW_PROJECT_BUTTON
     assert mc.PROJECT_TITLE_INPUT.startswith("flow-editable-text")
+    assert "i.google-symbols:text-is('left_panel_open')" in mc.SIDENAV_EXPAND
 
 
 @pytest.mark.parametrize("rpcid", [mc.CREATE_PROJECT_RPC, mc.RENAME_PROJECT_RPC])
@@ -1488,12 +1673,26 @@ async def test_a_failing_readback_keeps_the_unknown_outcome(
 
 
 class _Field:
-    def __init__(self, probe: _Probe) -> None:
-        self.probe = probe
+    def __init__(self, probe: _Probe, sel: str = "") -> None:
+        self.probe, self.sel = probe, sel
         self.first = self
 
     async def wait_for(self, **_: Any) -> None:
+        if (
+            self.probe.collapsed
+            and ", " not in self.sel
+            and self.sel.removesuffix(":visible") == mc.PROJECT_TITLE_INPUT
+        ):
+            raise mc.PlaywrightTimeoutError(f"waiting for {self.sel}")
         return None
+
+    async def count(self) -> int:
+        base = self.sel.removesuffix(":visible")
+        return 0 if self.probe.collapsed and base == mc.PROJECT_TITLE_INPUT else 1
+
+    async def click(self, **_: Any) -> None:
+        self.probe.clicks.append(self.sel)
+        self.probe.collapsed = False
 
     async def input_value(self) -> str:
         return self.probe.title
@@ -1506,13 +1705,16 @@ class _Probe:
         self.url = "about:blank"
         self.reloads = 0
         self.closed = False
+        self.collapsed = False
+        self.collapse_on_reload = False
+        self.clicks: list[str] = []
 
     async def goto(self, url: str, **_: Any) -> None:
         self.url = url
         self.gotos.append(url)
 
-    def locator(self, _sel: str) -> _Field:
-        return _Field(self)
+    def locator(self, sel: str) -> _Field:
+        return _Field(self, sel)
 
     async def evaluate(self, _js: str) -> list[dict[str, str]]:
         return self.reads[min(self.reloads, len(self.reads) - 1)]
@@ -1522,6 +1724,8 @@ class _Probe:
 
     async def reload(self, **_: Any) -> None:
         self.reloads += 1
+        if self.collapse_on_reload:
+            self.collapsed = True
 
     async def close(self) -> None:
         self.closed = True
@@ -1557,6 +1761,27 @@ async def test_snapshot_polls_until_the_tile_has_its_media_id() -> None:
     assert probe.reloads == 2
     assert probe.gotos == [mc.MIGRATED_PROJECT_URL.format(project_id=PID)]
     assert probe.closed and owner.fronted
+
+
+async def test_snapshot_opens_a_collapsed_sidenav_to_read_the_title() -> None:
+    """#2145: the readback tab shares the profile's collapsed rail, so it opens it too."""
+    probe = _Probe([[]], title="t")
+    probe.collapsed = True
+    title, _ = await mc._project_snapshot(_Owner(probe), PID)  # type: ignore[arg-type]
+    assert title == "t"
+    assert probe.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+
+
+async def test_snapshot_reopens_a_collapsed_sidenav_after_reload() -> None:
+    """#2145: a rail that collapses on reload is reopened via _wait_title_input."""
+    named = [{"name": "u.png", "id": ""}]
+    ready = [{"name": "u.png", "id": MEDIA}]
+    probe = _Probe([named, ready], title="t")
+    probe.collapse_on_reload = True
+    title, tiles = await mc._project_snapshot(_Owner(probe), PID, upload_name="u.png")  # type: ignore[arg-type]
+    assert (title, tiles) == ("t", ready)
+    assert probe.reloads == 1
+    assert probe.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
 
 
 async def test_snapshot_gives_up_at_its_deadline_and_still_closes(

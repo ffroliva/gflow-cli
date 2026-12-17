@@ -92,9 +92,10 @@ HTTP 4xx) or a gRPC 3 refusal at either scale goes to the download menu, and gRP
 is a rate limit, not resent. Any other failure after the send (a lost reply, HTTP 5xx, a
 transient gRPC 13 or 14) is `charged: no`, `next_action: retry` at 2K and keeps `reconcile` at
 4K. The image's long edge is checked against the scale before it is saved: at least 2000 px for
-2K (the measured output of a 768x1376 image is 1536x2752) and more than 3000 px for 4K
+2K (the measured output of a 768x1376 image is 1536x2752), at least 3000 px for 4K,
 and at least 6000 px for 8K (a 2048x2048 image measured 4096x4096 and 8192x8192; the 6000 px floor is
 extrapolated from that one run); a smaller image is a `WireFormatError`, not resent (#1894).
+The download-menu route applies the same size check before saving (#2130).
 
 ### Every request
 

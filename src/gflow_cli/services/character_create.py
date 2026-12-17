@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger(__name__)
 _ObjectList = list[object]
+_StrDict = dict[str, str]
 
 
 async def _commit_slot(
@@ -129,7 +130,7 @@ def _prior_slot_warnings(
     if prior is None:
         return []
     prior_missing = cast("list[str]", prior.get("download_failed_slots") or [])
-    prior_paths = cast("dict[str, str]", prior.get("slot_paths") or {})
+    prior_paths = cast(_StrDict, prior.get("slot_paths") or {})
     warnings: list[dict[str, str]] = []
     for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False):
         if not media:
@@ -145,7 +146,7 @@ def _prior_image_paths(
     prior: dict[str, object] | None, *, prior_wf_ids: list[str]
 ) -> list[str | None]:
     """The local path each recorded slot saved, so a retry registers its file too (#2111)."""
-    saved = cast("dict[str, str]", (prior or {}).get("slot_paths") or {})
+    saved = cast(_StrDict, (prior or {}).get("slot_paths") or {})
     refs = [saved.get(slot) for slot, _ in zip(_SLOTS, prior_wf_ids, strict=False)]
     # A cloud ref or a file that is gone has no local copy to register (the resume warns).
     return [
@@ -161,9 +162,9 @@ def _prior_download_state(
     if not prior:
         return 0, [], {}
     return (
-        len(cast("_ObjectList", prior.get("workflow_ids") or [])),
+        len(cast(_ObjectList, prior.get("workflow_ids") or [])),
         list(cast("list[str]", prior.get("download_failed_slots") or [])),
-        dict(cast("dict[str, str]", prior.get("slot_paths") or {})),
+        dict(cast(_StrDict, prior.get("slot_paths") or {})),
     )
 
 
@@ -290,7 +291,7 @@ def _resolved_slot_models(
     body: CharacterImageRequest | None,
 ) -> list[str | None]:
     """Preserve recorded models on resumed slots; apply the request model only to new ones."""
-    prior_wfs = cast("_ObjectList", prior.get("workflow_ids") or []) if prior else []
+    prior_wfs = cast(_ObjectList, prior.get("workflow_ids") or []) if prior else []
     prior_models = list(cast("list[str | None]", prior.get("slot_models") or [])) if prior else []
     requested: list[str | None] = [_canonical_image_model(face.model)]
     if body is not None:
@@ -312,7 +313,7 @@ def _partial_slot_timestamps(
     prior: dict[str, object] | None, *, slot_count: int
 ) -> list[str | None]:
     """Stamp only the newly finished slot; keep resumed slots' persisted timestamps."""
-    prior_count = len(cast("_ObjectList", prior.get("workflow_ids") or [])) if prior else 0
+    prior_count = len(cast(_ObjectList, prior.get("workflow_ids") or [])) if prior else 0
     prior_ts = list(cast("list[str | None]", prior.get("slot_timestamps") or [])) if prior else []
     now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     out: list[str | None] = []

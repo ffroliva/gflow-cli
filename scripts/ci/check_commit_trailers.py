@@ -37,7 +37,7 @@ _EMAIL = re.compile(r"[\w.+\[\]-]+@[\w-]+(?:\.[\w-]+)+")
 # An AI vendor's own domain (or a subdomain of it), so raider.com and cursor.example.org pass.
 _AI_DOMAIN = re.compile(
     r"@([\w-]+\.)*(anthropic\.com|openai\.com|cursor\.com|aider\.chat|ampcode\.com"
-    r"|opencode\.ai|codeium\.com|windsurf\.com|factory\.ai)$",
+    r"|opencode\.ai|codeium\.com|windsurf\.com|factory\.ai|multica\.ai)$",
     re.IGNORECASE,
 )
 # On the shared domains bots use (github.com, google.com), only an exact bot login or a
