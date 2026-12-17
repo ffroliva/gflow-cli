@@ -108,3 +108,19 @@ def test_edit_numbered_outputs_on_mapped_drive_are_not_refused(
         resolved = tools._resolve_out_file(r"Z:\gflow\e.mp4")
         assert resolved == r"\\nas\share\gflow\e.mp4"
         assert _confine_numbered_outputs(resolved, 2, r"Z:\gflow\e.mp4") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", _NETWORK)
+async def test_instruction_refs_rejected_before_resolve(value: str) -> None:
+    with (
+        patch.object(Path, "resolve", side_effect=AssertionError("resolve called")),
+        patch.object(tools, "_run_instructions_op", side_effect=AssertionError("client used")),
+    ):
+        added = await tools.gflow_instructions_add(project="p", title="t", text="x", refs=[value])
+        applied = await tools.gflow_instructions_apply(
+            project="p", cards=[{"title": "t", "text": "x", "ref": [value]}]
+        )
+    for result in (added, applied):
+        assert result["status"] == "error"
+        assert result["error"]["title"] == "Invalid Input"
