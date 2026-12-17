@@ -10,9 +10,11 @@ import pytest
 
 from gflow_cli.mcp import tools
 from gflow_cli.mcp import video_captions_tools as captions
+from gflow_cli.mcp import video_edit_tools as edit_tools
 from gflow_cli.mcp.out_file import is_network_path, network_input_is_refused
 from gflow_cli.mcp.video_edit_tools import _confine_numbered_outputs, _preflight_edit_inputs
 from gflow_cli.mcp.video_extend_tools import _validate_extend_source
+from gflow_cli.paths import numbered_path
 
 _NETWORK = [r"\\host\share\x.png", "//host/share/x.png", r"\??\UNC\host\share\x.png"]
 
@@ -107,6 +109,23 @@ async def test_caption_srt_rejected_before_path(value: str) -> None:
         result = await captions.gflow_video_captions("clip.mp4", srt=value)
     assert result["status"] == "error"
     assert result["error"]["title"] == "Invalid Input"
+
+
+def test_edit_numbered_outputs_are_confined_from_the_callers_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Platform-neutral twin of the mapped-drive test below: never derive from ``resolved``."""
+    confined: list[str] = []
+
+    def _record(output: str) -> str:
+        confined.append(output)
+        return output
+
+    monkeypatch.setattr(edit_tools.common, "_confined_output_file", _record)
+    monkeypatch.setattr("gflow_cli.paths.validate_output_target", lambda *a, **k: None)  # pyright: ignore[reportUnknownLambdaType]
+    out_file = r"Z:\gflow\e.mp4"
+    assert _confine_numbered_outputs(r"\\nas\share\gflow\e.mp4", 2, out_file) is None
+    assert confined == [str(numbered_path(Path(out_file), idx)) for idx in (1, 2)]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="drive-letter mapping is Windows-only")
