@@ -18,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `resolve()` ([#2118](https://github.com/ffroliva/gflow-cli/issues/2118)).** `_confine_to_output_dir`
   now shares the `is_network_path` check in `gflow_cli.mcp.out_file` with `gflow_svg_to_pptx`, so
   Windows never contacts a network share before the escape check rejects it.
+
+- **Project rename and title readback open Flow's collapsed left rail
+  ([#2145](https://github.com/ffroliva/gflow-cli/issues/2145)).** On Flow's agent-centric
+  layout, a profile that keeps the left rail collapsed (`flow-sidenav-collapsed`) has no
+  `flow-editable-text` in the project header, so `gflow project rename`, and the rename that
+  follows a browser `project create`, failed with `UiSelectorDriftError` (exit 23) after the
+  project had been created. When the title input is absent, gflow now clicks the rail's
+  expand toggle (the `left_panel_open` ligature) before waiting for it; Flow then stores the
+  rail as open in that profile. Reported by @jixing475; a hermetic browser test pins the
+  reported page shape. Not reproduced live here, since no account available to the maintainer
+  is served this layout.
+
 - **`gflow video r2v` with several local `--ref` files no longer stops at the second upload on
   Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)).**
   Flow detaches the prompt box's add button after each attachment and mounts it again a moment
