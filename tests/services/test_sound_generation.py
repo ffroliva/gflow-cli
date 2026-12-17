@@ -37,6 +37,7 @@ class FakeGenerator:
     report_cost: bool = True
     overcharge: int = 0  # added to the charge the reply reports, above the estimate
     variant: str = ""  # appended to the bytes, so two takes of one sound can differ
+    source: str = "elevenlabs"
     made: list[str] = field(default_factory=list[str])
 
     def check(self, sound: Sound) -> None:
@@ -44,7 +45,7 @@ class FakeGenerator:
             raise ConfigurationError(f"{sound.id}: too long", charged="no")
 
     def expected_cost(self, sound: Sound) -> int:
-        return round(sound.seconds * 10)
+        return 0 if self.source == "openverse" else round(sound.seconds * 10)
 
     def generate(self, sound: Sound) -> GeneratedSound:
         if sound.id in self.fail:
@@ -53,7 +54,7 @@ class FakeGenerator:
         return GeneratedSound(
             f"audio:{sound.id}{self.variant}".encode(),
             Provenance(
-                source="elevenlabs",
+                source=self.source,
                 prompt=sound.prompt,
                 licence="terms",
                 attribution="",
@@ -365,7 +366,26 @@ def test_a_failed_write_says_the_charged_sound_was_not_saved_and_removes_its_par
 def test_a_failed_write_of_a_free_sound_says_nothing_was_charged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plan = _write_plan(tmp_path, ("door", 0.04))  # FakeGenerator charges round(0.4) = 0
+    plan = _write_plan(tmp_path, ("door", 2))
+    real_write = Path.write_bytes
+
+    def refuse_sound(self: Path, data: bytes) -> int:
+        if self.name.endswith(".part"):
+            raise OSError("disk full")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_sound)
+    report = generate_sounds(plan, generator=FakeGenerator(source="openverse"))
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "no"
+    assert "charged" not in report.halted.detail
+    assert "charged" not in (report.halted.remediation_hint or "")
+
+
+def test_a_paid_source_reporting_zero_cost_keeps_paid_wording_on_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 0.04))  # elevenlabs with round(0.4) = 0 cost
     real_write = Path.write_bytes
 
     def refuse_sound(self: Path, data: bytes) -> int:
@@ -376,8 +396,30 @@ def test_a_failed_write_of_a_free_sound_says_nothing_was_charged(
     monkeypatch.setattr(Path, "write_bytes", refuse_sound)
     report = generate_sounds(plan, generator=FakeGenerator())
     assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "yes"
+    assert "was charged and was not saved" in report.halted.detail
+    assert "charged again" in (report.halted.remediation_hint or "")
+
+
+def test_resuming_a_pending_free_sound_whose_rename_fails_reports_not_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    real_replace = os.replace
+
+    def die_before_the_rename(source: Path, target: Path) -> None:
+        if Path(target).suffix == ".mp3":
+            raise RuntimeError("process killed")
+        real_replace(source, target)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", die_before_the_rename)
+    with pytest.raises(RuntimeError):
+        generate_sounds(plan, generator=FakeGenerator(source="openverse"))
+    _refuse_mp3_renames(monkeypatch)
+    report = generate_sounds(plan, generator=FakeGenerator(source="openverse"))
+    assert isinstance(report.halted, ConfigurationError)
     assert report.halted.charged == "no"
-    assert "charged" not in report.halted.detail
+    assert "free sound" in report.halted.detail
     assert "charged" not in (report.halted.remediation_hint or "")
 
 

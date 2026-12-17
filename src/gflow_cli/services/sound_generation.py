@@ -45,6 +45,11 @@ MANIFEST = "manifest.json"
 _FREE_SOURCES = frozenset({"openverse"})
 
 
+def is_free_source(source: object) -> bool:
+    """Whether *source* is a free library that never charges credits."""
+    return source in _FREE_SOURCES
+
+
 @dataclass(frozen=True)
 class SoundOutcome:
     sound: Sound
@@ -333,7 +338,7 @@ def _resume_pending(
     if report.dry_run:  # moves nothing; the real run would keep it without a request
         return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
     try:
-        _rename(part, path)
+        _rename(part, path, free=is_free_source(attempt.get("source")))
     except _NotPublishedError as exc:
         report.halted = exc.error
         error = f"{exc.error.title}: {exc.error.detail}"
@@ -498,7 +503,7 @@ def _generate(
             path,
             made.audio_bytes,
             lambda part: _record_pending(report, sound, path, {**paid, "part": str(part)}),
-            free=provenance.cost is not None and provenance.cost.amount == 0,
+            free=is_free_source(provenance.source),
         )
     except _NotPublishedError as exc:
         report.halted = exc.error
