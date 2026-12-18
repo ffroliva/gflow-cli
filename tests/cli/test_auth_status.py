@@ -181,9 +181,9 @@ def test_bracketed_email_renders_without_markup_crash(monkeypatch: pytest.Monkey
 def test_status_prints_paths_verbatim_without_markup_or_wrapping(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A long profile path with brackets and an emoji code prints as it is: no markup,
+    """A long profile path with brackets, an emoji code and a tab prints as it is: no markup,
     no emoji substitution, no line wrap."""
-    long_dir = "/tmp/" + "long-directory-" * 12 + "[literal]/:smile:/profile_x"
+    long_dir = "/tmp/" + "long-directory-" * 12 + "[literal]/:smile:/tab\there/profile_x"
     fake = {
         "profile": long_dir,
         "exists": True,
