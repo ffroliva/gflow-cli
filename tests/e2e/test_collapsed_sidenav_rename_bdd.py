@@ -14,8 +14,7 @@ import json
 from collections import Counter
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
-from playwright.async_api import Locator, Route, async_playwright
+from playwright.async_api import Route, async_playwright
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.api.transports import migrated_composer as mc
@@ -140,37 +139,6 @@ def rail_collapsed_mat_icon_toggle() -> tuple[bool, str, str, float, int, str]:
 def rail_collapsed_with_visible_decoy() -> tuple[bool, str, str, float, int, str]:
     decoy = '<button id="decoy"><i class="google-symbols">left_panel_open</i></button>'
     return (True, decoy, "", 2.0, 0, "i")
-
-
-_ADD_DECOY_JS = """
-if (!document.getElementById("decoy")) {
-  document.getElementById("header").insertAdjacentHTML(
-    "afterbegin",
-    '<button id="decoy"><i class="google-symbols">left_panel_open</i></button>',
-  );
-}
-"""
-
-
-@given(
-    "a collapsed project page that adds a second visible expand toggle once the toggles are"
-    " counted",
-    target_fixture="page_setup",
-)
-def rail_collapsed_decoy_after_count(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[bool, str, str, float, int, str]:
-    """The decoy lands between the unique-toggle count and the click."""
-    real_count = Locator.count
-
-    async def count_then_add_decoy(self: Locator) -> int:
-        shown = await real_count(self)
-        if "left_panel_open" in str(self) and shown == 1:
-            await self.page.evaluate(_ADD_DECOY_JS)
-        return shown
-
-    monkeypatch.setattr(Locator, "count", count_then_add_decoy)
-    return (True, "", "", 2.0, 0, "i")
 
 
 @when("the project is renamed", target_fixture="outcome")

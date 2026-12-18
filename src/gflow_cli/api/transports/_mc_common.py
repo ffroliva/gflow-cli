@@ -1624,22 +1624,22 @@ async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: f
             except engine_timeout_errors():
                 pass
         remaining = deadline - loop.time()
-        toggles = page.locator(f"{SIDENAV_EXPAND}:visible")
-        if remaining > 0 and (shown := await toggles.count()) != 1:
-            # Two visible toggles leave the rail's own one unknown: clicking the wrong one
-            # would report the rail as opened. The title wait below reports the drift.
-            log.warning("migrated.sidenav_toggle_ambiguous", at=at, visible=shown)
-        elif remaining > 0:
+        if remaining > 0:
             try:
-                # No ``.first``: the click itself refuses a toggle that is no longer unique.
-                await toggles.click(timeout=max(1, int(remaining * 1000)))
+                # No ``.first``: with two visible toggles the rail's own one is unknown, and
+                # strict mode refuses the click instead of opening the wrong one. A toggle not
+                # mounted yet is waited for by the click itself, within the remaining budget.
+                await page.locator(f"{SIDENAV_EXPAND}:visible").click(
+                    timeout=max(1, int(remaining * 1000))
+                )
                 log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
             except engine_timeout_errors():
                 pass
             except retryable_engine_errors() as exc:
+                # Playwright's strict-mode error text; not a UI label, so locale-invariant
                 if "strict mode violation" not in str(exc):
                     raise
-                log.warning("migrated.sidenav_toggle_ambiguous", at=at, visible="changed")
+                log.warning("migrated.sidenav_toggle_ambiguous", at=at)
     return await _wait_anchor(
         page,
         f"{PROJECT_TITLE_INPUT}:visible",
