@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
-- **Renaming a project opens a collapsed left rail whose toggle icon is a `<mat-icon>`** (Refs #2145). The expand toggle added in #2154 was matched as `i.google-symbols`; another account's build draws the same `left_panel_open` ligature in a `<mat-icon>`, so the rename still timed out with selector drift there. The toggle is now matched by its `google-symbols` class, whatever the tag.
+- **Renaming a project opens a collapsed left rail whose toggle icon is a `<mat-icon>`** (Refs #2145). The expand toggle added in #2154 was matched as `i.google-symbols`; an account served the collapsible rail draws the same `left_panel_open` ligature in a `<mat-icon>`, so the rename still timed out with selector drift there. The toggle is now matched by its `google-symbols` class, whatever the tag, and clicked only when exactly one is visible.
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory
