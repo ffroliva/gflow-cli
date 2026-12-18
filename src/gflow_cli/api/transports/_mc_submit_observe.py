@@ -24,6 +24,8 @@ from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ABORTED_BEFORE_SEND,
+    AGENT_COMPOSER_ERROR,
+    AGENT_COMPOSER_ERROR_POLL_S,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
     DIRECT_COMMAND_SUBMIT_RPC,
@@ -84,6 +86,9 @@ if TYPE_CHECKING:
     from gflow_cli.api.video import VideoStartedCallback
 
 log = structlog.get_logger(__name__)
+
+#: Ends the reply wait early: ``None`` when the page closed, else the error to raise.
+Ended = asyncio.Future["TransportTimeoutError | None"]
 
 #: At most this many ``Zzl0ze`` reads recover one run whose status replies are lost
 #: (#1484), the last read at the poll deadline included; each opens a second tab.
@@ -189,39 +194,78 @@ async def _raise_if_ended(
     route_error: asyncio.Future[Any],
     verdicts: _VerdictTracker,
     submit_left: asyncio.Event,
-    closed: asyncio.Future[None],
+    closed: Ended,
     outcomes: Sequence[asyncio.Future[Any]],
     *,
     accepted: Sequence[str] | None = None,
 ) -> None:
-    """:func:`_raise_if_refused`, then a page that closed before any of ``outcomes``."""
+    """:func:`_raise_if_refused`, then a page that closed, or a composer that reported an
+    error, before any of ``outcomes``."""
     await _raise_if_refused(route_error, verdicts, submit_left, accepted=accepted)
     if closed.done() and not any(f.done() for f in outcomes):
-        raise _page_closed()
+        raise closed.result() or _page_closed()
 
 
 def _is_image_submit(url: str) -> bool:
     return IMAGE_SUBMIT_RPC in url_rpcids(url)
 
 
+def _composer_error() -> TransportTimeoutError:
+    """Flow's agent composer showed its error row after the submit click (#2168).
+
+    Flow sends no further reply for that run. Whether it billed is not known from the
+    page, so the outcome stays the one a reply timeout reports, without the wait."""
+    unknown = _outcome_unknown(
+        "migrated host: Flow's composer reported an error after submit was clicked "
+        "and sent no reply for this run"
+    )
+    unknown.next_action = "reconcile"
+    return unknown
+
+
+async def _watch_composer_error(page: Page, ended: Ended) -> None:
+    """Set ``ended`` to :func:`_composer_error` once the composer's error row appears.
+
+    A row already showing before the click belongs to an earlier run and is not watched.
+    Best effort: a page that cannot be read leaves the reply wait as it was."""
+    row = page.locator(AGENT_COMPOSER_ERROR)
+    try:
+        if await row.first.is_visible():
+            return
+        while not ended.done():
+            await asyncio.sleep(AGENT_COMPOSER_ERROR_POLL_S)
+            if await row.first.is_visible():
+                if not ended.done():
+                    log.warning("migrated.composer_error_row")
+                    ended.set_result(_composer_error())
+                return
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the reply wait still bounds the run
+        log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+
+
 @contextlib.contextmanager
 def _closed_after_click(
     page: Page, before_click: Callable[[], None] | None = None
-) -> Generator[asyncio.Future[None]]:
+) -> Generator[Ended]:
     """Report a closed page inside as :func:`_page_closed`; any other failure travels
-    unchanged. Yields a future set by the page's ``close`` event: a click that lands
-    before the page closes raises nothing, and the reply wait would sit out its budget.
+    unchanged. Yields a future set by the page's ``close`` event, or to the error when
+    the agent composer shows its error row (#2168): a click that lands before either
+    raises nothing, and the reply wait would sit out its budget.
 
     ``before_click`` runs on entry, the last step before gflow's own submit click."""
     if before_click is not None:
         before_click()
-    closed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    loop = asyncio.get_running_loop()
+    closed: Ended = loop.create_future()
 
     def on_close(*_: Any) -> None:
         if not closed.done():
             closed.set_result(None)
 
     page.on("close", on_close)
+    watch = loop.create_task(_watch_composer_error(page, closed))
     try:
         yield closed
     except Exception as exc:
@@ -229,6 +273,7 @@ def _closed_after_click(
             raise
         raise _page_closed() from exc
     finally:
+        watch.cancel()
         page.remove_listener("close", on_close)
 
 

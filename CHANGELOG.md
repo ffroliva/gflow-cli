@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
+- **A run ends as soon as Flow's agent composer shows its error row** (Refs #2168). On the agent-centric layout Flow can answer a submit with "Something went wrong, please try again" and send no reply for the run; gflow then waited out the whole reply budget (180 s for an image, 600 s for a video chain) before exit 9. The reply wait now watches for that row after the submit click and ends with the same exit 9, `charged: maybe` and `next_action: reconcile`, without the wait. A row already showing before the click is not taken as the run's error.
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory
