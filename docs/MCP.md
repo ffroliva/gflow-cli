@@ -349,7 +349,7 @@ finished result on `tasks/get` has `isError: true` unless the job completed (see
 
 MCP tool failures return a structured error object built from the same RFC 9457
 Problem Details as the CLI, plus a **`retryable`** boolean. Beside `type`, `title`, `detail`
-and `remediation_hint`, the object carries `charged` (`no` / `maybe` / `yes`), `next_action`,
+and `remediation` (also sent as the deprecated `remediation_hint`), the object carries `charged` (`no` / `maybe` / `yes`), `next_action`,
 `docs` (a `gflow://docs/<topic>` resource to read) and, when Flow accepted clips before the
 failure, `completed_media_ids`; [ERRORS](ERRORS.md) is the full member table. `retryable: true`
 marks a transient failure a scheduler can re-run without operator intervention —

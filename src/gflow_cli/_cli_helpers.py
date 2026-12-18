@@ -1213,8 +1213,8 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
     console = Console(stderr=True) if stderr else _console
     print_result_warnings(console, exc.result_warnings or [])  # #1804
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
-    if exc.remediation_hint:
-        console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")
+    if exc.remediation:
+        console.print(f"[yellow]-> {escape(exc.remediation)}[/yellow]")
     console.print(f"Docs: {cli_docs_pointer(exc.problem_type)}", markup=False)
     _print_incident_ref(exc.incident_ref, console=console)
     return exit_code_for(exc)

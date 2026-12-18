@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
 
 ### Added
+- Problem details expose `remediation` alongside the deprecated `remediation_hint` alias (Refs #2140). Reading `remediation_hint` on an error emits a `DeprecationWarning`; the alias is removed in the next major release.
 - **Free library sounds: `source = "openverse"` in `gflow audio generate` / `gflow_generate_audio`** ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).
   The prompt is a search of Openverse's audio library (Freesound and Jamendo recordings), which
   needs no account, key or credits. Only CC0 and CC BY clips are chosen. gflow takes the shortest

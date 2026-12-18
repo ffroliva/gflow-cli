@@ -18,7 +18,8 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `title` | yes | Short human summary of the class |
 | `detail` | no | What happened this time |
 | `status` | no | The literal HTTP status of the failed call, when there was one |
-| `remediation_hint` | no | What a person should do, in prose |
+| `remediation` | no | What a person should do, in prose |
+| `remediation_hint` | no | Deprecated alias of `remediation`, same value; removal planned for the next major release. In Python, `GFlowError.remediation_hint` is a property over `remediation` that warns when read; a subclass outside gflow that overrides that property is not consulted when the error is serialised or constructed |
 | `route` | no | Sanitized route name (never a full URL) |
 | `class` | CLI `--json`, worker | The concrete error class name (the worker's `errors/unknown` gives the qualified name, such as `playwright._impl._errors.TimeoutError`) |
 | `exit_code` | CLI `--json`, worker | The process exit code (table below) |
