@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Renaming a project opens a collapsed left rail whose toggle icon is a `<mat-icon>`** (Refs #2145). The expand toggle added in #2154 was matched as `i.google-symbols`; an account served the collapsible rail draws the same `left_panel_open` ligature in a `<mat-icon>`, so the rename still timed out with selector drift there. The toggle is now matched by its `google-symbols` class, whatever the tag, and clicked once exactly one is visible (the click waits for a toggle that mounts late); with two or more, nothing is clicked and the rename reports selector drift.
+- **`gflow auth status` prints its fields as they are.** A path such as `profile` or `cookies_path`
+  lost a bracketed part to Rich markup (`[literal]`), had `:smile:` turned into an emoji, and was
+  wrapped across lines at the terminal width, so a script matching `  profile: <path>` missed it.
+  The fields are now printed without markup, emoji codes or inserted line breaks.
 - **Command metadata (`gflow --help --json`) now marks `image upscale` as `spends_credits: true`
   ([#2131](https://github.com/ffroliva/gflow-cli/issues/2131)).** `--scale 4k` and `--scale 8k`
   may spend credits, so the leaf carries the conservative spend classification (`gflow_upscale_image`
