@@ -183,7 +183,11 @@ def test_status_prints_paths_verbatim_without_markup_or_wrapping(
 ) -> None:
     """A long profile path with brackets, an emoji code and a tab prints as it is: no markup,
     no emoji substitution, no line wrap."""
-    long_dir = "/tmp/" + "long-directory-" * 12 + "[literal]/:smile:/tab\there/profile_x"
+    long_dir = (
+        "/tmp/"
+        + "long-directory-" * 12
+        + "[literal]/:smile:/tab\there/\x1b[31mred\x1b[0m/profile_x"
+    )
     fake = {
         "profile": long_dir,
         "exists": True,
