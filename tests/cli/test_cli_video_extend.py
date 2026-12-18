@@ -1241,6 +1241,7 @@ def test_declining_the_confirmation_submits_nothing(
     abort before a profile is resolved or a browser is opened."""
     called: list[object] = []
     monkeypatch.setattr("gflow_cli.cli_video._run_extend", lambda **kw: called.append(kw))
+    monkeypatch.setattr("gflow_cli._cli_helpers._stdin_is_terminal", lambda: True)
 
     result = runner.invoke(
         cli,
@@ -1250,6 +1251,37 @@ def test_declining_the_confirmation_submits_nothing(
 
     assert result.exit_code != 0
     assert called == []
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_off_a_terminal_without_yes_refuses_before_submitting(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, as_json: bool
+) -> None:
+    """A script or agent has no one to answer the prompt: refuse with exit 2
+    instead of a bare ``Aborted!`` (exit 1) or an answer read from stdin."""
+    called: list[object] = []
+    monkeypatch.setattr("gflow_cli.cli_video._run_extend", lambda **kw: called.append(kw))
+    monkeypatch.setattr("gflow_cli._cli_helpers._stdin_is_terminal", lambda: False)
+    monkeypatch.setattr("gflow_cli.cli_video._resolve_profile", lambda _p: "p")
+    monkeypatch.setattr("gflow_cli.cli_video._make_provider_dir", lambda _p: Path("."))
+    args = ["video", "extend", MEDIA, "a wave recedes", "--project", PROJECT]
+
+    result = runner.invoke(cli, [*args, "--json"] if as_json else args, input="y\n")
+
+    assert result.exit_code == 2, result.output
+    assert called == []
+    assert "[y/N]" not in result.output
+    if as_json:
+        envelope = json.loads(result.stdout)
+        assert envelope["status"] == "fail"
+        problem = envelope["error"]
+        assert problem["type"].endswith("/confirmation-required")
+        assert problem["charged"] == "no"
+        assert problem["next_action"] == "fix_input"
+        assert "status" not in problem
+        assert problem["exit_code"] == 2
+    else:
+        assert "--yes is required" in result.output
 
 
 def test_segments_defaults_to_one_per_prompt(

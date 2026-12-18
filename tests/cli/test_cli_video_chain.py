@@ -207,7 +207,10 @@ def test_chain_resume_with_all_links_completed_returns_before_external_work(
     mock_run.assert_not_awaited()
 
 
-def test_chain_declined_confirmation_performs_no_external_work(tmp_path: Path) -> None:
+def test_chain_declined_confirmation_performs_no_external_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("gflow_cli._cli_helpers._stdin_is_terminal", lambda: True)
     runner = CliRunner()
     manifest = _manifest(tmp_path, 2)
     p_resolve, p_provider, p_rec, _ = _patches(tmp_path)
@@ -234,6 +237,41 @@ def test_chain_declined_confirmation_performs_no_external_work(tmp_path: Path) -
     assert "2 pending video operations" in prompt_line
     _assert_no_numeric_credit_claim(result.output)
     assert "one per link" not in result.output.lower()
+
+
+@pytest.mark.parametrize("json_flag", [None, "--json", "--output=json"])
+def test_chain_off_a_terminal_without_yes_refuses_before_any_external_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, json_flag: str | None
+) -> None:
+    monkeypatch.setattr("gflow_cli._cli_helpers._stdin_is_terminal", lambda: False)
+    runner = CliRunner()
+    manifest = _manifest(tmp_path, 2)
+    p_resolve, p_provider, p_rec, _ = _patches(tmp_path)
+    with (
+        p_resolve,
+        p_provider,
+        p_rec,
+        patch("gflow_cli.cli_video.FlowApiClient") as mock_client,
+        patch("gflow_cli.chain.run_chain", new_callable=AsyncMock) as mock_run,
+    ):
+        args = ["chain", str(manifest), *([json_flag] if json_flag else [])]
+        result = runner.invoke(video, args, input="y\n")
+
+    assert result.exit_code == 2, result.output
+    mock_client.assert_not_called()
+    mock_run.assert_not_awaited()
+    assert "[y/N]" not in result.output
+    if json_flag:
+        envelope = json.loads(result.stdout)
+        assert envelope["status"] == "fail"
+        problem = envelope["error"]
+        assert problem["type"].endswith("/confirmation-required")
+        assert problem["charged"] == "no"
+        assert problem["next_action"] == "fix_input"
+        assert "status" not in problem
+        assert problem["exit_code"] == 2
+    else:
+        assert "--yes is required" in result.stderr
 
 
 def test_chain_max_links_rejects_overlong_manifest(tmp_path: Path) -> None:
