@@ -1228,3 +1228,138 @@ def test_a_declared_suffix_never_takes_a_dangling_junction(
     provider = FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-1", {})])
     outcome = _run(provider, _request(), settings, output_file=work / "hero.png")
     assert (outcome.error, (work / "hero.png").read_bytes()) == (None, b"not-a-known-magic")
+
+
+def test_cloud_declared_suffix_checks_existing_object(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cloud destinations with unknown bytes check declared-suffix existence first (#2073)."""
+    import gflow_cli.services.api_image_generation as use_case
+    from gflow_cli.api.image import describe_result_warning
+
+    class _FakeCloudPath:
+        def __init__(
+            self, uri: str, backing: Path, *, boom_on_exists: BaseException | None = None
+        ) -> None:
+            self._uri = uri
+            self._backing = backing
+            self._boom_on_exists = boom_on_exists
+
+        def __str__(self) -> str:
+            return self._uri
+
+        @property
+        def name(self) -> str:
+            return self._backing.name
+
+        @property
+        def suffix(self) -> str:
+            return self._backing.suffix
+
+        def with_suffix(self, suffix: str) -> _FakeCloudPath:
+            stem_uri = (
+                self._uri[: -len(self.suffix)]
+                if self.suffix and self._uri.endswith(self.suffix)
+                else self._uri
+            )
+            return _FakeCloudPath(
+                stem_uri + suffix,
+                self._backing.with_suffix(suffix),
+                boom_on_exists=self._boom_on_exists,
+            )
+
+        def exists(self) -> bool:
+            if self._boom_on_exists is not None:
+                raise self._boom_on_exists
+            return self._backing.exists()
+
+        def write_bytes(self, data: bytes) -> int:
+            self._backing.parent.mkdir(parents=True, exist_ok=True)
+            return self._backing.write_bytes(data)
+
+    bucket_exists = tmp_path / "bucket_exists"
+    bucket_exists.mkdir()
+    (bucket_exists / "hero.bmp").write_bytes(b"existing-bmp")
+    cloud_settings = settings.model_copy(update={"storage_uri": "gs://bucket/gflow/"})
+
+    def _use_bucket(root: Path, *, boom: BaseException | None = None) -> None:
+        def fake_storage(uri: str, _output_dir: Path, key: str) -> Path:
+            return _FakeCloudPath(f"{uri}{key}", root / key, boom_on_exists=boom)  # type: ignore[return-value]
+
+        monkeypatch.setattr(use_case._flow_session, "storage_path", fake_storage)
+
+    # 1. Existing declared-suffix object is kept; new image writes to requested suffix + warns.
+    _use_bucket(bucket_exists)
+    outcome = _run(
+        FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-1", {})]),
+        _request(),
+        cloud_settings,
+        output_file=Path("hero.png"),
+    )
+    assert (bucket_exists / "hero.bmp").read_bytes() == b"existing-bmp"
+    assert (bucket_exists / "hero.png").read_bytes() == b"not-a-known-magic"
+    [warning] = [w for w in outcome.warnings if w["type"] == "declared_suffix_kept_existing"]
+    assert warning["mime_type"] == "image/bmp"
+    assert "already exists and was kept" in describe_result_warning(warning)
+
+    # 2. Absent declared-suffix object takes the declared suffix cleanly without warning.
+    bucket_empty = tmp_path / "bucket_empty"
+    bucket_empty.mkdir()
+    _use_bucket(bucket_empty)
+    outcome_clean = _run(
+        FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-2", {})]),
+        _request(),
+        cloud_settings,
+        output_file=Path("hero.png"),
+    )
+    assert (bucket_empty / "hero.bmp").read_bytes() == b"not-a-known-magic"
+    assert not [w for w in outcome_clean.warnings if w["type"] == "declared_suffix_kept_existing"]
+
+    # 3. Cloud exists() failures (OSError and non-OSError like gcsfs HttpError) fall back
+    # safely without aborting saving the billed image or claiming existence was confirmed.
+    for tag, err in (("oserror", OSError("stat failed")), ("http500", RuntimeError("HTTP 500"))):
+        bucket_err = tmp_path / f"bucket_err_{tag}"
+        bucket_err.mkdir()
+        _use_bucket(bucket_err, boom=err)
+        outcome_err = _run(
+            FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", f"int-3-{tag}", {})]),
+            _request(),
+            cloud_settings,
+            output_file=Path("hero.png"),
+        )
+        assert (bucket_err / "hero.png").read_bytes() == b"not-a-known-magic"
+        [err_warning] = [
+            w for w in outcome_err.warnings if w["type"] == "declared_suffix_unverified"
+        ]
+        assert "Could not verify whether" in describe_result_warning(err_warning)
+        assert not [w for w in outcome_err.warnings if w["type"] == "declared_suffix_kept_existing"]
+
+
+def test_repeated_out_file_with_unknown_magic_warns_when_keeping_declared_suffix(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """Re-running `--out-file hero.png` with unknown bytes keeps `hero.bmp` and warns (#2073)."""
+    from gflow_cli.api.image import describe_result_warning
+
+    target = tmp_path / "hero.png"
+    first = _run(
+        FakeProvider([ImageResult(b"first-unknown", "image/bmp", "int-1", {})]),
+        _request(),
+        settings,
+        output_file=target,
+    )
+    assert (tmp_path / "hero.bmp").read_bytes() == b"first-unknown"
+    assert not [w for w in first.warnings if w["type"] == "declared_suffix_kept_existing"]
+
+    second = _run(
+        FakeProvider([ImageResult(b"second-unknown", "image/bmp", "int-2", {})]),
+        _request(),
+        settings,
+        output_file=target,
+    )
+    assert (tmp_path / "hero.bmp").read_bytes() == b"first-unknown"
+    assert target.read_bytes() == b"second-unknown"
+    [warning] = [w for w in second.warnings if w["type"] == "declared_suffix_kept_existing"]
+    assert warning["path"] == str(target)
+    assert warning["existing_path"] == str(tmp_path / "hero.bmp")
+    assert "already exists and was kept" in describe_result_warning(warning)

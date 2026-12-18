@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Renaming a project opens a collapsed left rail whose toggle icon is a `<mat-icon>`** (Refs #2145). The expand toggle added in #2154 was matched as `i.google-symbols`; an account served the collapsible rail draws the same `left_panel_open` ligature in a `<mat-icon>`, so the rename still timed out with selector drift there. The toggle is now matched by its `google-symbols` class, whatever the tag, and clicked once exactly one is visible (the click waits for a toggle that mounts late); with two or more, nothing is clicked and the rename reports selector drift.
+- **`video extend` and `video chain` refuse to prompt off a terminal.** Without `--yes`, when stdin is not a terminal, they now stop at the confirmation, before any generation request or browser start, with exit 2 and, under `--json` or `--output json`, a `confirmation-required` failure envelope marked `charged: no` with `next_action: fix_input`. Before, `extend` exited 1 with a bare `Aborted!`, `chain` exited 130, and a `y` waiting on stdin was taken as the answer. The prompt now goes to stderr, so JSON on stdout stays clean, and a closed or `NUL` stdin counts as not a terminal.
+- **Gemini API image target and recovery edge cases fixed
+  ([#2073](https://github.com/ffroliva/gflow-cli/issues/2073)).** `gflow data download`
+  now compares the written destination (`<media_id>.<ext>` or nested file inside a matching
+  directory) with the stored image before checking links or copying, so a sole-source nested
+  copy (avoiding `SameFileError`) and a symlink, junction or hard link to the stored image
+  succeed cleanly, and a directory at the nested path is refused as `fix_input` (exit 11)
+  instead of `retry`;
+  cloud destinations (`GFLOW_CLI_STORAGE_URI`) with unrecognised bytes check declared-suffix
+  existence before renaming; and reusing `--out-file` when the declared-suffix target already
+  exists keeps the earlier file, writes to the requested suffix, and emits a
+  `declared_suffix_kept_existing` (or `declared_suffix_unverified` on cloud check error) warning.
 - **`gflow auth status` prints its fields as they are.** A path such as `profile` or `cookies_path`
   lost a bracketed part to Rich markup (`[literal]`), had `:smile:` turned into an emoji, and was
   wrapped across lines at the terminal width, so a script matching `  profile: <path>` missed it.
