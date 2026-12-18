@@ -6,6 +6,29 @@
 
 ## Current release
 
+**v0.120.0 — beta.** `gflow mcp setup` configures every supported client it finds, `gflow audio generate` takes free Openverse sounds and Google Flow Music, image commands gain `--resolution 1k|2k`, 8K upscale and an editable `.pptx` export, and project creation, rename and generation are handled on more of flow.google.com's layouts (the agent-centric composer and collapsible rail changes are not reproduced live).
+
+**Added.**
+- **`gflow mcp setup` adds Codex and Claude Code targets** (#2162); without `--target` it configures every supported client found on the machine and writes the full path to `gflow`.
+- **`gflow audio generate` takes `source = "openverse"` (free library sounds, #1797) and `source = "flow-music"` (Google Flow Music, #1539).**
+- **`--resolution 1k|2k` on `image t2i` / `image i2i`, `image upscale --scale 8k`, and `gflow image pptx`** (layered SVG to an editable PowerPoint deck), each with its MCP twin.
+
+**Changed.**
+- **`gflow mcp setup` without `--target` no longer means Claude Desktop only**; pass `--target claude-desktop` for the previous behaviour.
+
+**Fixed.**
+- **`gflow auth status` prints its fields as they are**, with no Rich markup, emoji codes or inserted line breaks.
+- **`video extend` and `video chain` refuse to prompt off a terminal**: without `--yes` they stop with exit 2 before any generation.
+- **Command metadata marks `image upscale` as `spends_credits: true`** (#2131).
+- **Gemini API image targets and recovery edge cases** (#2073): a hard link to the stored image, a directory at the nested path and an existing declared-suffix file are handled, with `declared_suffix_*` warnings.
+- **MCP file inputs and `out_file` / `out_dir` refuse UNC, device and NT-namespace network paths** before touching the filesystem (#2118).
+- **Flow's agent-centric composer and home walkthrough** are handled in project creation, rename, direct generation, `video edit --count` and `video r2v` with several local references (#2145, #2124, #2109); no account available here is served those layouts, so this is not reproduced live (see the ledger).
+- **A retried `gflow character create` keeps its resumed slots** (#2111), and **sign-in names the AppArmor sandbox restriction** when Chromium cannot start (#2114).
+
+Full ledger: [LIVE_VERIFICATION_v0.120.0](LIVE_VERIFICATION_v0.120.0.md).
+
+<details><summary>v0.119.0 — browser selection, full-size direct image, first-run notice</summary>
+
 **v0.119.0 — beta.** `CHROME_BINARY` selects the browser for sign-in and generation, a direct text-to-image saves the full-size image, and new projects get past Flow's first-run notice on flow.google.com.
 
 **Added.**
@@ -23,6 +46,8 @@
 - **The worker application's startup recovery (`gflow_cli.ui.app`) no longer settles a job another process is running (#2050)**; post-create character refusals report `charged: "maybe"` (#2042); two more browser-engine timeouts are typed (#2014); the headed window stays hidden on macOS.
 
 Full ledger: [LIVE_VERIFICATION_v0.119.0](LIVE_VERIFICATION_v0.119.0.md).
+
+</details>
 
 <details><summary>v0.118.1 — project creation on the redesigned home</summary>
 
@@ -1403,6 +1428,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| `gflow mcp setup` for every supported client (Codex, Claude Code); Openverse and Flow Music sounds in `audio generate`; `--resolution`, 8K upscale and `image pptx`; MCP network-path refusals; project creation and rename on more flow.google.com layouts | ✅ done (v0.120.0) |
 | `CHROME_BINARY` browser selection; full-size direct t2i; first-run notice cleared before project creation; character images counted in `data usage` | ✅ done (v0.119.0) |
 | Gemini API image provider; `data usage` and typed model-quota refusal; `video edit --count`; `auth open`; nine more image aspect ratios; new website | ✅ done (v0.118.0) |
 | Flow's `Z9cAtf`/`iFxMud` image wire accepted beside `ogiZ0b` (offline-tested, not live-verified); Nano Banana 3 image layers and layered SVG; prompt-typing recovery; character slot media fallback; upscale refusal and throttle classes | ✅ done (v0.117.0) |
