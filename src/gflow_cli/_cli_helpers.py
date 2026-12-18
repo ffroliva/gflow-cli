@@ -552,6 +552,51 @@ def tool_option(
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
+def _stdin_is_terminal() -> bool:
+    """A closed stdin, or the Windows ``NUL`` device (``isatty()`` is True for it), is not one."""
+    if sys.stdin is None:
+        return False
+    try:
+        if not sys.stdin.isatty():
+            return False
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())  # pyright: ignore[reportAttributeAccessIssue]
+        mode = ctypes.c_uint32()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # pyright: ignore[reportAttributeAccessIssue]
+    except (OSError, ValueError):
+        return False
+
+
+def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool) -> None:
+    """Ask *prompt* on a terminal; off one, refuse unless ``--yes`` was passed.
+
+    ``click.confirm`` reads stdin even when it is not a terminal: under a script
+    or an agent it either aborts with a bare ``Aborted!`` and exit 1, or answers
+    from whatever stdin holds; under ``--json`` stdout then carries the question
+    and no JSON document. Off a terminal this stops before anything is sent,
+    with exit 2 and, under ``--json``, a ``confirmation-required`` problem.
+    """
+    if yes:
+        return
+    if _stdin_is_terminal():
+        click.confirm(prompt, abort=True, err=True)
+        return
+    detail = f"--yes is required when running non-interactively to {action}."
+    if is_json:
+        json_output.emit(
+            json_output.preflight_payload(
+                detail, kind="confirmation-required", cls="ConfirmationRequired"
+            )
+        )
+        sys.exit(2)
+    click.echo(f"Error: Invalid value for '--yes': {detail}", err=True)
+    sys.exit(2)
+
+
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
     """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 
@@ -1620,6 +1665,32 @@ def thinking_level_option(func: Callable[..., Any]) -> Callable[..., Any]:
     )(func)
 
 
+def resolution_option(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Shared ``--resolution`` Click option for image generation commands (#1985)."""
+    from gflow_cli.api.image import ImageResolution
+
+    return click.option(
+        "--resolution",
+        "resolution",
+        type=click.Choice([r.value for r in ImageResolution], case_sensitive=False),
+        default=None,
+        help=(
+            "Native image resolution in Flow's settings pane, Nano Banana 3 only "
+            "(--model nano3): '1k' or '2k'. When omitted, Flow's existing setting is left "
+            "untouched (2K was the pane default on the measured account). 2K and 1K count "
+            "against different daily quotas. Single-prompt only; always drives the UI."
+        ),
+    )(func)
+
+
+def check_resolution_model(resolution: str | None, model: str) -> None:
+    """Exit 2 before any browser when ``--resolution`` meets a model without the control."""
+    from gflow_cli.api.image import RESOLUTION_MODEL_REFUSAL, RESOLUTION_MODELS, Model
+
+    if resolution is not None and Model.from_cli(model) not in RESOLUTION_MODELS:
+        raise click.UsageError(RESOLUTION_MODEL_REFUSAL)
+
+
 def validate_t2i_flags(
     *,
     is_multi_prompt: bool,
@@ -1630,6 +1701,7 @@ def validate_t2i_flags(
     output_format: str,
     ui_mode: str | None,
     thinking_level: str | None,
+    resolution: str | None = None,
 ) -> None:
     """Validate single-prompt-only and arm-conflict flags on ``gflow image t2i``."""
 
@@ -1661,6 +1733,10 @@ def validate_t2i_flags(
         (
             thinking_level is not None,
             "--thinking-level is single-prompt only; remove the extra prompts.",
+        ),
+        (
+            resolution is not None,
+            "--resolution is single-prompt only; remove the extra prompts.",
         ),
     )
     for bad, msg in multi_only_errors:

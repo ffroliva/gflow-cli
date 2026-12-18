@@ -138,3 +138,48 @@ def test_json_lists_failed_paid_attempts(
     assert result.exit_code == 0
     (door,) = json.loads(result.stdout)["sounds"]
     assert [a["cost"]["amount"] for a in door["failed_attempts"]] == [20, 25]
+
+
+def test_profile_and_allow_public_clips_flags_reach_generate_sounds(
+    tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def capture(_plan: Path, **kwargs: Any) -> SoundReport:
+        seen.update(kwargs)
+        return _report(tmp_path)
+
+    monkeypatch.setattr("gflow_cli.cli_audio.generate_sounds", capture)
+    result = CliRunner().invoke(
+        main,
+        ["audio", "generate", str(plan), "--profile", "demo", "--allow-public-clips"],
+    )
+    assert result.exit_code == 0, result.output
+    assert seen["profile"] == "demo"
+    assert seen["allow_public_clips"] is True
+
+
+def test_a_free_attempt_that_was_not_saved_is_not_called_paid() -> None:
+    from gflow_cli.cli_audio import _failed_attempt_line
+
+    free = {"source": "openverse", "cost": {"amount": 0, "unit": "credits"}}
+    kept = _failed_attempt_line("door.mp3", {**free, "part": "door.x.mp3.part"})
+    lost = _failed_attempt_line("door.mp3", {**free, "part": None})
+
+    assert kept == (
+        "door.mp3: a free attempt is in door.x.mp3.part; rename it to door.mp3 and run again "
+        "to keep it."
+    )
+    assert lost == "door.mp3: a free attempt was not saved."
+
+
+def test_elevenlabs_attempt_with_zero_cost_keeps_paid_wording() -> None:
+    from gflow_cli.cli_audio import _failed_attempt_line
+
+    paid = {"source": "elevenlabs", "cost": {"amount": 0, "unit": "credits"}}
+    kept = _failed_attempt_line("door.mp3", {**paid, "part": "door.x.mp3.part"})
+    lost = _failed_attempt_line("door.mp3", {**paid, "part": None})
+
+    assert "a paid attempt (0 credits)" in kept
+    assert "without a new charge" in kept
+    assert "a paid attempt (0 credits) was not saved." in lost

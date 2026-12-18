@@ -29,6 +29,7 @@ from gflow_cli.api.transports._mc_common import (
     AgentModeExit,
     is_at,
 )
+from gflow_cli.api.transports._mc_direct_command import DIRECT_COMMAND_ANCHOR
 from gflow_cli.api.transports._mc_media import MediaMixin
 from gflow_cli.errors import UiSelectorDriftError
 
@@ -39,7 +40,9 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 
 #: Which composer Flow served a project page, as ``gflow doctor --composer`` reports it (#1386).
-ComposerVerdict = Literal["classic", "agent_mode", "agent_panel", "agent_only", "unknown"]
+ComposerVerdict = Literal[
+    "classic", "direct_command", "agent_mode", "agent_panel", "agent_only", "unknown"
+]
 #: How long the read-only probe waits for any composer anchor to render.
 COMPOSER_PROBE_TIMEOUT_S = 30.0
 
@@ -54,19 +57,25 @@ class ComposerSignals:
     toggle_pressed: bool
     panel_visible: bool
     agent_only_anchor: bool
+    direct_command_anchor: bool = False
 
 
 def classify_composer(s: ComposerSignals) -> ComposerVerdict:
     """The composer the editor gate would find, by the rules of `ensure_editor` (#749, #799, #1374).
 
-    ``agent_only`` is the trigger in the DOM but hidden, no toggle in any state, and the agent
-    composer's settings anchor; :meth:`AgentModeMixin._is_agent_only_composer` asks this function.
-    Anything else that is not a known state is ``unknown``, which the gate would report as drift.
+    ``direct_command`` (#2109) is Flow's 2026-12-15 agent-centric composer: the trigger is
+    attached, no agent-mode toggle exists, and the agent-centric settings gear or a mounted
+    ``flow-direct-command-chip`` is present. ``agent_only`` is the trigger in the DOM but
+    hidden, no toggle in any state, and the agent composer's settings anchor;
+    :meth:`AgentModeMixin._is_agent_only_composer` asks this function. Anything else that is
+    not a known state is ``unknown``, which the gate would report as drift.
     """
     if s.panel_visible:
         return "agent_panel"
     if s.toggle_pressed:
         return "agent_mode"
+    if s.trigger_attached and not s.toggle_present and s.direct_command_anchor:
+        return "direct_command"
     if s.trigger_visible:
         return "classic"
     if s.trigger_attached and not s.toggle_present and s.agent_only_anchor:
@@ -84,6 +93,25 @@ async def read_composer_signals(page: Page) -> ComposerSignals:
         toggle_pressed=bool(await page.locator(AGENT_MODE_CHIP).first.count()),
         panel_visible=await page.locator(AGENT_PANEL).first.is_visible(),
         agent_only_anchor=bool(await page.locator(AGENT_ONLY_ANCHOR).first.count()),
+        direct_command_anchor=bool(await page.locator(DIRECT_COMMAND_ANCHOR).first.count()),
+    )
+
+
+async def composer_signals_note(page: Page) -> str:
+    """What the page showed, for a drift report that cannot say which layout it hit (#2124).
+
+    Reads only, and never raises: a note must not replace the error it annotates.
+    """
+    try:
+        s = await read_composer_signals(page)
+    except Exception as exc:  # noqa: BLE001 - an unreadable page is not an answer
+        return f"composer signals: unreadable ({type(exc).__name__})."
+    return (
+        f"composer signals: verdict={classify_composer(s)} "
+        f"trigger_attached={s.trigger_attached} trigger_visible={s.trigger_visible} "
+        f"toggle_present={s.toggle_present} toggle_pressed={s.toggle_pressed} "
+        f"panel_visible={s.panel_visible} agent_only_anchor={s.agent_only_anchor}; "
+        "run `gflow doctor --composer PROJECT_ID` and attach its output to the report."
     )
 
 
@@ -101,7 +129,9 @@ async def probe_composer(
     target = MIGRATED_PROJECT_URL.format(project_id=project_id)
     if not is_at(getattr(page, "url", ""), target):
         await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
-    anchors = ", ".join((READY_ANCHOR, AGENT_MODE_CHIP_ANY, AGENT_PANEL, AGENT_ONLY_ANCHOR))
+    anchors = ", ".join(
+        (READY_ANCHOR, AGENT_MODE_CHIP_ANY, AGENT_PANEL, AGENT_ONLY_ANCHOR, DIRECT_COMMAND_ANCHOR)
+    )
     try:
         await (
             page.locator(anchors)

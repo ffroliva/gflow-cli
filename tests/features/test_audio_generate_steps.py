@@ -77,6 +77,16 @@ def plan_with_one(case: Any, only: str) -> None:
     _write_plan(case, [tuple(only.split(":"))])  # type: ignore[misc]
 
 
+@given(parsers.parse('a Flow Music plan with the single sound "{only}"'))
+def flow_music_plan_with_one(case: Any, only: str) -> None:
+    sid, secs = only.split(":")
+    body = (
+        'out = "sounds"\n'
+        f'[[sounds]]\nid = "{sid}"\nprompt = "{sid}"\nseconds = {secs}\nsource = "flow-music"\n'
+    )
+    (case["root"] / "plan.toml").write_text(body, encoding="utf-8")
+
+
 @given("the provider has a configured key")
 def configured_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ELEVENLABS_API_KEY", _KEY)

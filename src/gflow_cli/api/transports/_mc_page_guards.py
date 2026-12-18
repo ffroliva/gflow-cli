@@ -1,4 +1,4 @@
-"""Page-life guards for Flow's late overlays: the bonus-credit promo and the changelog."""
+"""Page-life guards for Flow's late overlays: the promo, the changelog and the home tour."""
 
 from __future__ import annotations
 
@@ -58,6 +58,25 @@ PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
 #: Measured 2026-12-08: `mat-dialog-container#changelog-dialog`, two buttons, no close
 #: icon, shown once per account per release (scripts/dev/spike_1933_changelog_dialog.py).
 CHANGELOG_DISMISS = "#changelog-dialog button[cdkfocusinitial]"
+#: The Skip button of flow.google.com's home walkthrough, a three-step tour in the CDK
+#: overlay whose full-viewport `.walkthrough-click-shield` takes the Projects tab click, so
+#: the New project button never renders and a create ends in exit 23. Its two action
+#: buttons carry no ARIA label: Next is tonal (`flow-button-secondary`), Skip is
+#: `flow-button-transparent`, so the anchor is the button style, never the label. Measured
+#: 2026-12-16 on step 1 of 3, the step every load opens on
+#: (scripts/dev/spike_home_walkthrough.py).
+HOME_WALKTHROUGH_SKIP = (
+    "flow-home-walkthrough-card .walkthrough-actions button.flow-button-transparent"
+)
+#: Where Flow records that the home walkthrough ended: "true" after Skip, "false" while it
+#: is unseen. Until it reads "true", every load of the home opens the tour after a few
+#: seconds and switches the home to the quick-flows tab, even from the projects tab, which
+#: takes the New project button away from a create already waiting for it (2026-12-16).
+HOME_WALKTHROUGH_SEEN_KEY = "flow-home-walkthrough-seen"
+_MARK_WALKTHROUGH_SEEN_JS = (
+    "if (location.hostname === 'flow.google.com') "
+    f"localStorage.setItem('{HOME_WALKTHROUGH_SEEN_KEY}', 'true');"
+)
 
 
 async def _click_overlay(target: Any, *, ok_event: str, fail_event: str, issue_ref: str) -> bool:
@@ -88,16 +107,48 @@ async def _dismiss_changelog(dismiss: Any) -> bool:
     )
 
 
+async def _skip_walkthrough(skip: Any) -> bool:
+    return await _click_overlay(
+        skip,
+        ok_event="migrated.walkthrough_skipped",
+        fail_event="migrated.walkthrough_not_skipped",
+        issue_ref="home-walkthrough",
+    )
+
+
+#: Pages that already carry the walkthrough mark, so a shared page gets one init script.
+_WALKTHROUGH_MARKED: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+async def mark_home_walkthrough_seen(page: Page) -> None:
+    """Record the home walkthrough as ended before Flow's home loads on ``page``.
+
+    The same value Skip stores, written by an init script so it is in place before Flow
+    reads it, on flow.google.com only. Without it the tour can open after the projects tab
+    was selected and switch the home away from it, with nothing clicked for the Skip guard
+    to act on. Call before navigating. If Flow renames the key, the Skip guard still closes
+    a tour that is up at the tab click, but cannot bring the projects tab back after one
+    that opens later. Best-effort, like the guards: a mark that cannot install is logged."""
+    if page in _WALKTHROUGH_MARKED:
+        return
+    try:
+        await page.add_init_script(_MARK_WALKTHROUGH_SEEN_JS)
+    except Exception as e:  # noqa: BLE001 - best-effort; the Skip guard still covers it
+        log.warning("migrated.walkthrough_mark_failed", error=str(e)[:200])
+        return
+    _WALKTHROUGH_MARKED.add(page)
+
+
 #: The overlay handlers each page holds for its life (#1641), per selector, so a failed
 #: install retries only the handlers that are missing.
 _PROMO_GUARDED: weakref.WeakKeyDictionary[Any, set[str]] = weakref.WeakKeyDictionary()
 
 
 async def guard_promo(page: Page) -> None:
-    """Dismiss the promo or the changelog whenever either covers a click, for the page's
-    life (#1641, #1933).
+    """Dismiss the promo, the changelog or the home walkthrough whenever one covers a
+    click, for the page's life (#1641, #1933).
 
-    Both render after the page settles, after a one-shot dismissal has already looked,
+    Each renders after the page settles, after a one-shot dismissal has already looked,
     so the handlers stay installed and Playwright runs one whenever its overlay is up
     before (or while retrying) an action. Installed once per page: a second registration
     of the same locator would run the handler twice. Best-effort: a guard that cannot
@@ -107,6 +158,7 @@ async def guard_promo(page: Page) -> None:
     for selector, handler in (
         (PROMO_DIALOG_CLOSE, _close_promo),
         (CHANGELOG_DISMISS, _dismiss_changelog),
+        (HOME_WALKTHROUGH_SKIP, _skip_walkthrough),
     ):
         if selector in installed:
             continue

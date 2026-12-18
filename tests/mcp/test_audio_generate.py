@@ -111,6 +111,29 @@ async def test_a_plan_outside_the_output_directory_is_refused(output_dir: Path) 
 
 
 @pytest.mark.asyncio
+async def test_network_plan_output_folder_is_refused_before_resolve(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (output_dir / "plan.toml").write_text(
+        'out = \'\\\\nas\\share\\sounds\'\n[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 2\n',
+        encoding="utf-8",
+    )
+
+    real_resolve = Path.resolve
+
+    def refuse_network_resolve(path: Path, *args: Any, **kwargs: Any) -> Path:
+        if "nas" in str(path).lower() and "share" in str(path).lower():
+            raise AssertionError(f"resolved network output: {path}")
+        return real_resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", refuse_network_resolve)
+    response = await gflow_generate_audio("plan.toml", dry_run=True)
+    assert response["status"] == "error"
+    assert response["error"]["title"] == "Invalid Plan"
+    assert "network" in response["error"]["detail"].lower()
+
+
+@pytest.mark.asyncio
 async def test_a_missing_plan_is_refused(output_dir: Path) -> None:
     response = await gflow_generate_audio("nope.toml")
     assert response["status"] == "error"
@@ -128,6 +151,25 @@ async def test_an_invalid_plan_is_a_configuration_error(output_dir: Path) -> Non
     (output_dir / "plan.toml").write_text('[[sounds]]\nid = "x"\n', encoding="utf-8")
     response = await gflow_generate_audio("plan.toml")
     assert response["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+
+
+@pytest.mark.asyncio
+async def test_flow_music_plan_requires_allow_public_clips_and_supports_dry_run(
+    output_dir: Path,
+) -> None:
+    (output_dir / "music.toml").write_text(
+        'out = "sounds"\n[[sounds]]\nid = "cue"\nprompt = "calm piano"\n'
+        'seconds = 15\nsource = "flow-music"\n',
+        encoding="utf-8",
+    )
+    refused = await gflow_generate_audio("music.toml", dry_run=True)
+    assert refused["status"] == "error"
+    assert "allow-public-clips" in json.dumps(refused)
+
+    allowed = await gflow_generate_audio("music.toml", dry_run=True, allow_public_clips=True)
+    assert allowed["status"] == "ok"
+    assert allowed["expected_cost"] == 5
+    assert [s["status"] for s in allowed["sounds"]] == ["planned"]
 
 
 def test_the_tool_spends_and_is_hidden_by_no_spend(mcp_server: Any) -> None:

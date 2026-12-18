@@ -61,3 +61,12 @@ Feature: Generate sound effects from a plan file
     When I run audio generate on the plan
     Then the command exits 0
     And the manifest records "door" with source "elevenlabs" and cost 20
+
+  Scenario: A Flow Music plan refuses without --allow-public-clips and plans 5 credits when allowed
+    Given a Flow Music plan with the single sound "cue:30"
+    When I run audio generate on the plan with "--dry-run --json"
+    Then the command exits 11
+    When I run audio generate on the plan with "--dry-run --allow-public-clips --json"
+    Then the command exits 0
+    And the JSON report lists "cue" as "planned"
+    And the JSON report gives 30.0 seconds to generate

@@ -36,7 +36,11 @@ from gflow_cli.auth.real_chrome import (
     _print_login_instructions,
 )
 from gflow_cli.auth.verification import FlowSessionOutcome, FlowSessionStatus
-from gflow_cli.errors import AuthLoginTimeoutError
+from gflow_cli.errors import (
+    AuthLoginTimeoutError,
+    BrowserSandboxUnavailableError,
+    ConfigurationError,
+)
 from tests.fixtures.settings_mock import NO_PROXY
 
 AUTHENTICATED_BODY = '{"user": {"email": "test@example.com"}}'
@@ -589,6 +593,31 @@ class TestPlaywrightAutoClose:
             mock_settings.return_value.home = gflow_home
             with pytest.raises(ProfileLockedError):
                 await RealChromeStrategy().login(profile_dir, headless=False)
+        subprocess_exec.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_sandbox_launch_failure_does_not_fall_back_to_subprocess(
+        self, tmp_path: Path
+    ) -> None:
+        gflow_home, profile_dir = self._home(tmp_path)
+        ap, _pw, _ctx = _build_fake_playwright(
+            launch_error=PlaywrightError("Chromium sandboxing failed! No usable sandbox!")
+        )
+        with (
+            patch("gflow_cli.auth.real_chrome.get_settings", **NO_PROXY) as settings,
+            patch(
+                "gflow_cli.auth.real_chrome.is_playwright_chrome_channel_available",
+                return_value=True,
+            ),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+            patch(
+                "gflow_cli.auth.real_chrome.asyncio.create_subprocess_exec", AsyncMock()
+            ) as subprocess_exec,
+        ):
+            settings.return_value.home = gflow_home
+            with pytest.raises(BrowserSandboxUnavailableError) as info:
+                await RealChromeStrategy().login(profile_dir, headless=False)
+        assert isinstance(info.value, ConfigurationError)
         subprocess_exec.assert_not_awaited()
 
     @pytest.mark.asyncio

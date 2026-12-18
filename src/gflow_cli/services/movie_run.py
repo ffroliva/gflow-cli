@@ -114,6 +114,7 @@ def _say(message: str) -> None:
 
 
 _COMMAND = "movie run"
+_SCENE_COOLDOWN_S: float = 5.0
 
 
 # ---------------------------------------------------------------------------
@@ -721,7 +722,7 @@ async def _run_one_scene(
         reference_entities = _resolve_entities(scene, context.manifest, context.state)
         reference_entity_names = _resolve_entity_names(scene, context.manifest)
         if generated_any:
-            await asyncio.sleep(5)
+            await asyncio.sleep(_SCENE_COOLDOWN_S)
 
         await _sync_scene_instructions(
             client=client,

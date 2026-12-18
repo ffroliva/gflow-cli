@@ -32,6 +32,26 @@ from gflow_cli.movie_manifest import (
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _fast_movie_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Avoid real 5 s inter-scene sleeps and Rich show_locals traceback rendering in unit tests."""
+    import structlog
+
+    from gflow_cli.services import movie_run
+
+    monkeypatch.setattr(movie_run, "_SCENE_COOLDOWN_S", 0.0)
+    cfg = structlog.get_config()
+    processors = [
+        structlog.dev.ConsoleRenderer(
+            colors=False, exception_formatter=structlog.dev.plain_traceback
+        )
+        if isinstance(p, structlog.dev.ConsoleRenderer)
+        else p
+        for p in cfg["processors"]
+    ]
+    structlog.configure(**(cfg | {"processors": processors}))
+
+
 def _write_toml(path: Path, content: str) -> Path:
     path.write_text(content, encoding="utf-8")
     return path
@@ -1781,3 +1801,55 @@ def test_cli_movie_run_refuses_instruction_cards_on_migrated_host_exit_36(
 
     assert result.exit_code == 36, result.output
     mock_generate.assert_not_called()
+
+
+class TestMovieSpeedKnobs:
+    async def test_scene_cooldown_honours_module_constant(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.api.credit_cap import CreditBudget
+        from gflow_cli.services import movie_run
+
+        assert hasattr(movie_run, "_SCENE_COOLDOWN_S")
+        monkeypatch.setattr(movie_run, "_SCENE_COOLDOWN_S", 0.0)
+        sleep = AsyncMock()
+        scene = Scene(id="s2", action="next")
+        context = movie_run.MovieRunContext(
+            _manifest(scenes=(scene,)),
+            MovieState(title="T", project="p"),
+            tmp_path / "state.json",
+            "default",
+            tmp_path,
+            tmp_path,
+            movie_run._BriefSyncCache(),
+            CreditBudget(None),
+        )
+        with (
+            patch("gflow_cli.services.movie_run._sync_scene_instructions", new=AsyncMock()),
+            patch(
+                "gflow_cli.services.movie_run._generate_scene",
+                new=AsyncMock(return_value=_make_video_result()),
+            ),
+            patch("gflow_cli.services.movie_run.asyncio.sleep", new=sleep),
+        ):
+            await movie_run._run_one_scene(
+                client=MagicMock(),
+                recorder=MagicMock(),
+                scene=scene,
+                context=context,
+                generated_any=True,
+                run_media_ids=[],
+                continue_on_error=True,
+            )
+        sleep.assert_awaited_once_with(0.0)
+
+    def test_structlog_uses_plain_traceback_in_movie_tests(self) -> None:
+        import structlog
+
+        renderers = [
+            p
+            for p in structlog.get_config()["processors"]
+            if isinstance(p, structlog.dev.ConsoleRenderer)
+        ]
+        assert renderers
+        assert renderers[0]._exception_formatter is structlog.dev.plain_traceback  # noqa: SLF001

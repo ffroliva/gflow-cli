@@ -26,6 +26,7 @@ from gflow_cli.services.sound_generation import (
     SoundReport,
     generate_sounds,
     generate_sounds_until_cancelled,
+    is_free_source,
 )
 
 _log = structlog.get_logger(__name__)
@@ -176,11 +177,22 @@ def narrate_command(
     type=click.IntRange(min=0),
     default=None,
     help=(
-        "Cap the run's provider cost, in the provider's own unit (ElevenLabs credits). A "
-        "request is refused when its estimated cost would bring the run over the cap; a reply "
-        "that charges more than its estimate can pass the cap by the difference, and the run "
-        "then stops."
+        "Cap the run's provider cost, in the provider's own unit (ElevenLabs or Flow Music "
+        "credits). A request is refused when its estimated cost would bring the run over the "
+        "cap; a reply that charges more than its estimate can pass the cap by the difference, "
+        "and the run then stops."
     ),
+)
+@click.option(
+    "--profile",
+    default=None,
+    help="Profile name for Flow Music sounds (signed in via `gflow auth login --music`).",
+)
+@click.option(
+    "--allow-public-clips",
+    is_flag=True,
+    default=False,
+    help="Acknowledge that Flow Music clips are reachable by public URL.",
 )
 @output_format_option()
 def generate_command(
@@ -188,14 +200,19 @@ def generate_command(
     force: bool,
     dry_run: bool,
     max_credits: int | None,
+    profile: str | None,
+    allow_public_clips: bool,
     as_json: bool,
     output_format: str = "table",
 ) -> None:
-    """Generate the sound effects listed in the TOML file PLAN.
+    """Generate the sound effects or music cues listed in the TOML file PLAN.
 
-    Each sound is sent to its provider (ElevenLabs, key in ELEVENLABS_API_KEY), which bills
-    the provider account; no Flow credits are used. Existing files are kept unless --force,
-    and manifest.json in the output folder records every sound's provenance.
+    Each sound is sent to its declared source: ElevenLabs (key in ELEVENLABS_API_KEY) or
+    Flow Music (`source = "flow-music"`, signed in via `gflow auth login --music` and
+    requiring --allow-public-clips) or Openverse (`source = "openverse"`, free, no account:
+    the prompt is a search for a CC0 or CC BY recording, credited in manifest.json). Existing
+    files are kept unless --force, and manifest.json in the output folder records every
+    sound's provenance.
     """
     is_json = as_json or output_format == OutputFormat.JSON.value
 
@@ -206,6 +223,8 @@ def generate_command(
             force=force,
             dry_run=dry_run,
             max_credits=max_credits,
+            profile=profile,
+            allow_public_clips=allow_public_clips,
             progress=_progress_to_stderr,
         )
         if is_json:
@@ -250,6 +269,11 @@ def _failed_attempt_line(file: str, attempt: dict[str, Any]) -> str:
     cost: Any = attempt.get("cost") or {}
     charge = f"{cost.get('amount', '?')} {cost.get('unit', 'credits')}"
     part = attempt.get("part")
+    if "job" in attempt:
+        return f"{file}: an attempt may have been charged. {attempt.get('error', '')}"
+    if is_free_source(attempt.get("source")):
+        kept = f"is in {part}; rename it to {file} and run again to keep it."
+        return f"{file}: a free attempt " + ("was not saved." if part is None else kept)
     if part is None:
         return f"{file}: a paid attempt ({charge}) was not saved."
     return (

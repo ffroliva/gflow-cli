@@ -30,6 +30,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import IMAGES_MISSING_HINT, MODEL_LABELS
 from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.recaptcha import TokenMinter
+from gflow_cli.api.transports import EXPERIMENTAL_TRANSPORTS
 from gflow_cli.api.transports._common import (
     raise_if_migrated,
 )
@@ -44,6 +45,7 @@ from gflow_cli.api.video import (
 )
 from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
+    ConfigurationError,
     ContentPolicyError,
     FlowApiError,
     FlowHostMigratedError,
@@ -119,6 +121,29 @@ def _dc_replace(obj: _DataclassT, /, **changes: Any) -> _DataclassT:
 # failure is not meaningfully delayed on its way to the user.
 _MIGRATION_RECHECK_BUDGET_S = 1.5
 _MIGRATION_RECHECK_POLL_S = 0.25
+
+
+def _refuse_unsent_resolution(transport: object, req: GenerateImageRequest) -> None:
+    """Exit 11 before any mint when an experimental transport would drop ``--resolution``.
+
+    Those transports send their own request body, which has no resolution slot, and select
+    nothing in Flow's settings pane, so the image would come back at whatever the pane holds
+    (#1985). The same check serves the CLI and the MCP queue, which both submit here.
+    """
+    name = getattr(transport, "name", None)
+    if req.resolution is not None and name in EXPERIMENTAL_TRANSPORTS:
+        raise ConfigurationError(
+            detail=(
+                f"--resolution {req.resolution.value} cannot be sent by the experimental "
+                f"{name!r} transport: its request carries no resolution and it does not "
+                "drive Flow's settings pane"
+            ),
+            remediation_hint=(
+                "Use the default transport (direct_http) or ui_automation, or drop --resolution."
+            ),
+            charged="no",
+            retryable=False,
+        )
 
 
 def _note_submit_attempted(
@@ -673,6 +698,7 @@ class GenerationSurface(WorkspaceSurface):
         warn_if_retiring(
             req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
         )
+        _refuse_unsent_resolution(self.transport, req)
         page_owned_fn = getattr(self.transport, "uses_page_owned_image_recaptcha", None)
         page_owned = callable(page_owned_fn) and bool(page_owned_fn())
         if page_owned:

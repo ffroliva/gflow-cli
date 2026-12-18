@@ -40,6 +40,7 @@ __all__ = [
     "ImageRef",
     "AgentInstruction",
     "Model",
+    "ImageResolution",
     "ProjectBrief",
     "ThinkingLevel",
     "build_agent_brief_cards",
@@ -240,6 +241,8 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
         "character_media_unread",
         "character_image_download_failed",
         "catalog_not_updated",
+        "declared_suffix_kept_existing",
+        "declared_suffix_unverified",
     ):
         return f"Warning: {warning['message']}"
     return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."
@@ -356,6 +359,42 @@ class ThinkingLevel(StrEnum):
             return 0 if self is ThinkingLevel.LOW else 1
         msg = f"Unexpected thinking-level toggle option count: {option_count}"
         raise ValueError(msg)
+
+
+class ImageResolution(StrEnum):
+    """Native image resolution radio in Flow's settings pane (``1k`` / ``2k``, #1985).
+
+    Measured on Nano Banana 3 only; the wire carries 1 or 2 in the ``Z9cAtf`` entry's slot 17.
+    """
+
+    ONE_K = "1k"
+    TWO_K = "2k"
+
+    @classmethod
+    def from_cli(cls, cli: object) -> ImageResolution | None:
+        if cli is None:
+            return None
+        if not isinstance(cli, str):
+            # A queued payload is JSON: `2` or `["2k"]` must be a schema error, not an
+            # AttributeError that rolls the claim back and blocks the queue.
+            msg = f"image resolution must be a string, got {type(cli).__name__}"
+            raise TypeError(msg)
+        key = cli.strip().lower()
+        try:
+            return cls(key)
+        except ValueError:
+            msg = f"Unknown image resolution {cli!r}; choose from {[r.value for r in cls]}"
+            raise ValueError(msg) from None
+
+
+#: The only image model gflow supports the resolution flag for: Nano Banana 3's pane renders the
+#: radio (measured 2026-12-12); nano2 and nano2-lite panes showed none; nano-pro was not inspected.
+RESOLUTION_MODELS = frozenset({Model.BELUGA_THINKING_MED})
+RESOLUTION_MODEL_REFUSAL = (
+    "--resolution (1k or 2k) is supported with Nano Banana 3 only (--model nano3): its "
+    "settings pane showed the control, and the nano2 and nano2-lite panes did not (nano-pro "
+    "was not inspected)"
+)
 
 
 _THINKING_LEVEL_FROM_CLI: Mapping[str, ThinkingLevel] = MappingProxyType(
@@ -775,11 +814,16 @@ class GenerateImageRequest:
     ui_mode: UiMode | None = None
     # Requested Flow image thinking level (None → leave Flow's toggle untouched).
     thinking_level: ThinkingLevel | None = None
+    # Requested native resolution radio (None -> leave Flow's pane as it is). Nano Banana 3
+    # only; never sent over direct HTTP (unmeasured there), so it forces the UI route.
+    resolution: ImageResolution | None = None
 
     def __post_init__(self) -> None:
         if not self.prompt or not self.prompt.strip():
             msg = "GenerateImageRequest.prompt must be non-empty"
             raise ValueError(msg)
+        if self.resolution is not None and self.model not in RESOLUTION_MODELS:
+            raise ValueError(RESOLUTION_MODEL_REFUSAL)
         if not 1 <= self.count <= 4:
             msg = f"GenerateImageRequest.count must be 1–4, got {self.count}"
             raise ValueError(msg)

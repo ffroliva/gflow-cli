@@ -10,6 +10,8 @@
 
 > **gflow (`gflow-cli`) is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or your terminal, billed to your own Google account's Flow credits. Use `gflow` as a Google Flow CLI or a Veo MCP server. Install it from PyPI with `uv tool install gflow-cli` (MIT, macOS, Windows and Linux).
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
+
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
 [![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
 [![Python versions](https://img.shields.io/pypi/pyversions/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -38,17 +40,17 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.120.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
+| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`; an explicit `--resolution 1k|2k` (`nano3` only) uses Flow’s headed UI. These are the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
-| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level`, and only at the five measured aspects |
+| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 or 16:9, count 1: the measured text-to-video key. With no `--model`, the key is built from the model selected in the account's Flow settings, and the command goes direct when that selection forms a measured key |
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
 | `video generate` | headless | Resolves to `t2v` / `i2v` / `r2v`; the rules of the resolved command apply |
 | `video upscale` | headless | A catalogued clip with a workflow id and a 16:9 or 9:16 aspect, any model: 1080p and 720p over Flow's export request (token minted in the browser), the 720p original and the 270p GIF read with no token. 4K goes the same way by decision, not measured (no Ultra account; spends credits); with `GFLOW_CLI_MAX_CREDITS` set it keeps the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
-| `image upscale` | headless | 2K over Flow's upscale request with a token minted in the browser, measured on two accounts, 0 credits ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). An account that refuses the headless token is retried once headed. 4K goes the same way by decision (not measured) |
+| `image upscale` | headless | 2K over Flow's upscale request with a token minted in the browser, measured on two accounts, 0 credits ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). An account that refuses the headless token is retried once headed. 4K and 8K go the same way (each measured once on one Ultra account, 0 credits) |
 | `image layers` | headless | Single-request multi-layer split (`b7qELb`) over direct HTTP on `flow.google.com` with a headless token mint, 0 Veo credits (in-page headless fallback under a proxy; auto-creating a project stays headed) |
 | `image svg` | headless | Single-request layered SVG (`NY6MHc`) over direct HTTP on `flow.google.com` with a headless token mint, 0 Veo credits (in-page headless fallback under a proxy; auto-creating a project stays headed) |
 | `video chain` | per clip | Direct when every clip is a measured shape; a chain with any UI clip launches headed for the whole chain |
@@ -71,7 +73,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.120.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -95,14 +97,15 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.120.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
+| `image pptx` | none | Local SVG to PowerPoint conversion |
 | `video transcribe` | none | Calls the configured transcription endpoint |
 | `voice tts` | none | Calls the configured text-to-speech service |
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
-| `audio generate` | none | Calls ElevenLabs sound generation (`ELEVENLABS_API_KEY`); no Flow account or credits |
+| `audio generate` | none | Calls ElevenLabs (`ELEVENLABS_API_KEY`), Openverse (free, no key) or Google Flow Music (`www.flowmusic.app`, renewing the saved bearer session over HTTP after a one-time headed `gflow auth login --music`) |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on flow.google.com; headed on labs.google | Project titles, then captions and presence, read directly on flow.google.com ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); on labs.google, reads each project in the profile's browser |
@@ -126,7 +129,7 @@ An independent project, not affiliated with Google. It works on your own signed-
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **38 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Agent surface** | **39 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
 | **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
 | **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -138,9 +141,9 @@ An independent project, not affiliated with Google. It works on your own signed-
 
 - **Generate video**: text-to-video, image-to-video with a start and an end frame, and reference-to-video, on Veo 3.1 and Omni (`gflow video t2v | i2v | r2v`, or `gflow video generate` to pick the mode for you).
 - **Make long videos**: `gflow video extend --segments N` continues a clip past Flow's 8 s limit with a continuous join, `gflow video chain` links shots frame to frame, and `gflow scene create` stitches clips server-side for free.
-- **Generate images**: text-to-image and image-to-image, 1–4 per call, 14 aspect ratios (`gflow image t2i | i2i`); the nine dropdown ratios exit 11 on accounts without Flow's dropdown. With a paid Google AI plan, split an image into layers (`gflow image layers`) or generate a layered SVG (`gflow image svg`).
+- **Generate images**: text-to-image and image-to-image, 1–4 per call, 14 aspect ratios (`gflow image t2i | i2i`); the nine dropdown ratios exit 11 on accounts without Flow's dropdown. With a paid Google AI plan, split an image into layers (`gflow image layers`) or generate a layered SVG (`gflow image svg`), then turn layered SVGs into an editable PowerPoint deck locally (`gflow image pptx`).
 - **Keep characters consistent**: `gflow character create` makes a reusable Flow Character (face, body, voice), and prompts can mention it as `@Name`.
-- **Upscale**: video to 4K where Flow offers it for the item, 1080p or a GIF; images to 2K, or 4K on an Ultra plan.
+- **Upscale**: video to 4K where Flow offers it for the item, 1080p or a GIF; images to 2K, or 4K and 8K on an Ultra plan.
 - **Run batches and pipelines**: JSON batch runs where a row can build on an earlier row (`gflow run`), multi-scene films from a manifest (`gflow movie run`), and persistent Agent-Mode briefs (`gflow instructions`).
 - **Rewrite prompts**: `--tool creative-director` and two other built-in prompt tools (`reverse-engineer`, `storyboard`), or your own ([TOOLS](https://ffroliva.github.io/gflow-cli/docs/TOOLS/)).
 - **Track spend and media**: the Veo credit balance (`gflow credits`), a local media catalog (`gflow data`), a health check (`gflow doctor`), a bug report drafted from a local incident bundle (`gflow feedback`), and output to S3, MinIO or Google Cloud Storage.
@@ -149,20 +152,27 @@ Features on the way are tracked in [#1367](https://github.com/ffroliva/gflow-cli
 
 ## How do I connect Claude Code, Cursor or Codex to Google Flow?
 
-Install gflow-cli and sign in once, then register the MCP server with your client.
+Install gflow-cli, sign in once, register the MCP server, then restart your app.
 
 ```bash
 uv tool install gflow-cli
 gflow auth login --browser chrome
+gflow mcp setup            # every client it finds; --target configures one
 ```
+
+After the first two commands, Cursor and VS Code users can click instead of running the third:
+
+[![Add gflow to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=gflow&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJnZmxvdy1jbGkiLCJtY3AiLCJydW4iXX0%3D) [![Add gflow to VS Code](https://img.shields.io/badge/VS_Code-Add_gflow_MCP-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522gflow%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522gflow-cli%2522%252C%2522mcp%2522%252C%2522run%2522%255D%257D)
+
+The server these register can spend your Veo credits on video. Other clients:
 
 | Client | One step |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills) |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: register `gflow mcp run` as a stdio server |
+| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` |
 | **Any MCP client** | command `uvx`, arguments `gflow-cli mcp run`; or `gflow serve` for Streamable HTTP at `/mcp` |
 | **OpenAI SDK code** | `gflow serve`, then `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` and `POST /v1/images/edits` with Flow image models, `b64_json` responses, and `GET /v1/models` ([docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)) |
 
@@ -185,7 +195,7 @@ Compatible with **macOS** (Apple Silicon & Intel), **Windows**, and **Linux** (x
 # 1 · Install (uv recommended; also: pip install gflow-cli)
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # one-time, ~150 MB
-# optional extras: 'gflow-cli[tts]' for `voice tts` (Edge), 'gflow-cli[chain]' for `video chain`/`assemble`/`captions`
+# optional extras: 'gflow-cli[tts]' for `voice tts` (Edge), 'gflow-cli[chain]' for `video chain`/`assemble`/`captions`, 'gflow-cli[pptx]' for `image pptx`
 # later: `gflow update` upgrades in place (other commands show a banner when a newer release is out)
 # Windows pip install at 0.99.0 or older? Upgrade once by hand first (#1298):
 #   close every gflow process, then <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli
@@ -270,7 +280,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (38 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (39 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
@@ -279,7 +289,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | Video, image, start/end frames, references | Yes | Yes | Yes | Text- and image-to-video, text-to-image | Yes | Yes |
 | Extend past 8 s | Yes | Yes | Yes | — | Yes (to 148 s) | — |
 | Characters | Yes | Yes, with edit | Yes, with edit | — | Yes | Yes |
-| Upscale | Video 4K/1080p, image 2K/4K | 1080p, 2K | — | — | 2K, 4K | Image 2K/4K export; video upscale not ported |
+| Upscale | Video 4K/1080p, image 2K/4K/8K | 1080p, 2K | — | — | 2K, 4K | Image 2K/4K export; video upscale not ported |
 | OpenAI-compatible API | Images (`POST /v1/images/generations` and `/v1/images/edits` on `gflow serve`); video planned ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)) | — | — | Yes | — | — |
 | Pool credits across Google accounts | No (one profile per call; switch with `gflow auth use`) | — | — | Yes | — | — |
 | Spend lockout for agents (`--no-spend`) | Yes | — | — | — | — | — |

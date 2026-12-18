@@ -34,6 +34,8 @@ _COOLDOWN = "the 30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md"
 #: 2026-11-27), 720p video and the 270p GIF (2026-11-29, #1574), 2K image (e2e suite). Any
 #: other scale is ``maybe`` until measured.
 _FREE_UPSCALES = frozenset({"1080p", "720p", "270p", "2k"})
+#: Scales that may bill on click: 4K (video and image) and 8K (image); never auto-rerun.
+_BILLED_UPSCALES = frozenset({"4k", "8k"})
 #: The status poll runs only after Flow accepted the export, so a refusal there may follow
 #: a billed request.
 _AFTER_ACCEPT_RPCS = frozenset({"jwpduf"})
@@ -94,13 +96,14 @@ def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejection
     """The refusal of an upscale or export RPC at ``scale`` (``1080p``, ``4k``, ``2k``, ...).
 
     A free scale (1080p, 720p, 270p, 2K) reads ``no`` / ``wait``; an unmeasured one ``maybe`` /
-    ``wait``; 4K (video bills on click; image is unmeasured and treated the same) and the
-    post-accept status poll read ``maybe`` / ``reconcile``.
+    ``wait``; 4K and 8K (a 4K video bills on click; 4K and 8K image billing was measured once at 0
+    credits and is still treated the same) and the post-accept status poll read ``maybe`` /
+    ``reconcile``.
     """
     scale = scale.strip().lower()
     charged: Charged
     next_action: NextAction
-    if scale == "4k" or rpcid in _AFTER_ACCEPT_RPCS:
+    if scale in _BILLED_UPSCALES or rpcid in _AFTER_ACCEPT_RPCS:
         charged, next_action = "maybe", "reconcile"
     elif scale in _FREE_UPSCALES:
         charged, next_action = "no", "wait"
@@ -127,14 +130,14 @@ def upscale_failure_outcome(scale: str) -> UpscaleFailureOutcome:
     """The outcome of an upscale that timed out or returned the wrong bytes after its click.
 
     A free scale (1080p, 720p and 270p video, 2K image) is a free retry: ``no`` / ``retry``.
-    4K may have billed (a 4K video bills on click; 4K image billing is unmeasured and treated
-    the same): ``maybe`` / ``reconcile``, never retried. Any other scale keeps its error
-    class's own outcome (#1571).
+    4K and 8K may have billed (a 4K video bills on click; 4K and 8K image billing was measured
+    once at 0 credits and is still treated the same): ``maybe`` / ``reconcile``, never retried.
+    Any other scale keeps its error class's own outcome (#1571).
     """
     scale = scale.strip().lower()
     if scale in _FREE_UPSCALES:
         return {"charged": "no", "next_action": "retry"}
-    if scale == "4k":
+    if scale in _BILLED_UPSCALES:
         return {"charged": "maybe", "next_action": "reconcile"}
     return {}
 
@@ -144,8 +147,11 @@ def upscale_cost_note(scale: str) -> str:
     scale = scale.strip().lower()
     if scale in _FREE_UPSCALES:
         return "it spends no credits"
-    if scale == "4k":
-        return "check your Flow project and credit balance first (a 4K upscale may spend credits)"
+    if scale in _BILLED_UPSCALES:
+        return (
+            "check your Flow project and credit balance first "
+            f"(a {scale.upper()} upscale may spend credits)"
+        )
     return f"whether a {scale} export spends credits has not been measured"
 
 

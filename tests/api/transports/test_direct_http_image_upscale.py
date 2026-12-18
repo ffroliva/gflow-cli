@@ -22,6 +22,7 @@ from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.api.transports.direct_http import DirectHttpTransport
+from gflow_cli.api.transports.migrated_upscale import IMAGE_UPSCALE_WRONG_SIZE
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     GFlowError,
@@ -412,6 +413,95 @@ def _frames(*rows: list[object]) -> str:
 
 def _error_row(reason: str, code: int) -> list[object]:
     return ["wrb.fr", "SPrCad", None, None, None, [code, None, [[reason]]], "generic"]
+
+
+@pytest.mark.asyncio
+async def test_8k_sends_resolution_three(tmp_path: Path) -> None:
+    """8K is ``[media, 3, ctx]``: Flow's bundle maps 3 to "8K" (``UPSAMPLE_IMAGE_RESOLUTION_E``)."""
+    flow = Flow({"SPrCad": [_image_reply(_jpeg(8192, 8192))]})
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+
+    assert flow.bodies["SPrCad"][0][1] == 3
+    assert client.upscale_route is Route.DIRECT
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("edge", "saved"), [(5999, False), (6000, True)])
+async def test_the_8k_floor_is_exactly_6000_px(tmp_path: Path, edge: int, saved: bool) -> None:
+    flow = Flow({"SPrCad": [_image_reply(_jpeg(edge, edge))]})
+    client, menu = _client(tmp_path, flow)
+
+    if saved:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+        assert (tmp_path / "out").exists()
+    else:
+        with pytest.raises(WireFormatError):
+            await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+        assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resolution", "floor", "charged", "next_action"),
+    [
+        (TargetResolution.RES_2K, 2000, "no", "retry"),
+        (TargetResolution.RES_4K, 3000, "maybe", "reconcile"),
+        (TargetResolution.RES_8K, 6000, "maybe", "reconcile"),
+    ],
+)
+@pytest.mark.parametrize("edge_offset", [-1, 0])
+async def test_each_scale_floor_is_exact_on_the_direct_route(
+    tmp_path: Path,
+    resolution: TargetResolution,
+    floor: int,
+    charged: str,
+    next_action: str,
+    edge_offset: int,
+) -> None:
+    edge = floor + edge_offset
+    data = _jpeg(edge, edge // 2)
+    flow = Flow({"SPrCad": [_image_reply(data)]})
+    client, menu = _client(tmp_path, flow)
+
+    if edge_offset == 0:
+        target = await _upscale(client, menu, tmp_path, resolution)
+        assert Path(str(target)).read_bytes() == data
+    else:
+        with pytest.raises(WireFormatError) as raised:
+            await _upscale(client, menu, tmp_path, resolution)
+        assert raised.value.route == IMAGE_UPSCALE_WRONG_SIZE
+        assert (raised.value.charged, raised.value.next_action) == (charged, next_action)
+        assert not (tmp_path / "out").exists()
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_8k_reply_that_is_only_4k_is_not_saved(tmp_path: Path) -> None:
+    """An 8K request answered with a 4K-class image is an error that may have billed."""
+    flow = Flow({"SPrCad": [_image_reply(_JPEG_4K)]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WireFormatError) as raised:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+
+    assert (raised.value.charged, raised.value.next_action) == ("maybe", "reconcile")
+    menu.assert_not_awaited()
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_an_8k_http_4xx_goes_to_the_menu_like_4k(tmp_path: Path) -> None:
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, menu = _client(tmp_path, flow)
+    _status(flow, 400)
+    client.transport._http_transport = httpx.MockTransport(flow.answer)  # type: ignore[attr-defined]
+
+    await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
+
+    menu.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -118,10 +118,12 @@ command too. **`spends_credits` is `true` for a command that spends the user's c
 or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
-generations too, and images bill the daily image quota rather than credits. Reads, exports
-(`image upscale`, `video upscale`), local catalog work and server-side composition
-(`scene create`) are `false`. The cost of `image upscale --scale 4k` (a subscription tier
-feature) has not been measured.
+generations too, and images bill the daily image quota rather than credits. Commands with a
+paid mode are marked `true` conservatively even when another mode is free: `video upscale`
+(4K Ultra spends credits; 1080p/720p/270p are 0 credits), `image upscale` (4K and 8K Ultra
+may spend credits; 2K is 0 credits), and `character create` (`--face-prompt` spends image
+quota; `--image` is free). Reads, local catalog work, local conversions (`image pptx`,
+`video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
 
@@ -314,14 +316,19 @@ gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 
 ## `gflow image upscale`
 
-Upscale a **platform-generated** image to 2K or 4K (the same 1K/2K/4K options Flow's
-download menu offers) and save it locally. Uploaded images are not supported.
+Upscale a **platform-generated** image to 2K, 4K or 8K (the options Flow's download menu
+offers; 8K is offered for Nano Banana 3 images) and save it locally. Uploaded images are not
+supported.
 
 > **When Flow serves `flow.google.com` (#639):** gflow sends Flow's upscale request (`SPrCad`)
 > over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
 > reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
-> refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
-> 4K request Flow refuses before upscaling anything (an error frame or an HTTP 4xx), and a 2K
+> refuses is retried once in a headed browser. 4K and 8K go the same way (Flow's resolution enum
+> 3 is 8K; measured 2026-12-09 on an Ultra account from a 2048x2048 Nano Banana 3 image: 4K gave
+> 4096x4096, 8K gave 8192x8192, both at 0 credits; one account and one image, so the 6000 px minimum long edge gflow
+> requires of an 8K result is extrapolated, and 8K is measured only on a Nano Banana 3 image). A
+> 4K or 8K request Flow refuses before
+> upscaling anything (an error frame or an HTTP 4xx), and a 2K
 > request it refuses as an invalid argument, fall back to the download menu, which reports a
 > disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
 > throttle (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) is exit 4, `retry_after`; both are
@@ -329,18 +336,20 @@ download menu offers) and save it locally. Uploaded images are not supported.
 >
 > The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
 > request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG
-> from the page's own download (#1027).
+> from the page's own download (#1027). On both routes an image whose long edge is below the
+> scale's floor (2000 px for 2K, 3000 px for 4K, 6000 px for 8K) is rejected with a
+> `WireFormatError` and never saved (#1894, #2130).
 
 ```text
-gflow image upscale MEDIA_ID --scale 2k|4k [OPTIONS]
+gflow image upscale MEDIA_ID --scale 2k|4k|8k [OPTIONS]
 
 Arguments:
   MEDIA_ID                  UUID of a Flow-generated image (find one with
                             `gflow data list images`).
 
 Options:
-  --scale 2k|4k             Target resolution (required). 4k requires a Flow Ultra
-                            subscription; 1k is the original (no upscale).
+  --scale 2k|4k|8k          Target resolution (required). 4k and 8k require a Flow
+                            Ultra subscription; 1k is the original (no upscale).
   --project ID              Project that owns the image. Resolved from the local
                             catalog when omitted; pass it explicitly for images
                             gflow didn't record (e.g. generated in the web UI).
@@ -428,6 +437,77 @@ Notes:
 - By default, companion PNG/JPEG layers are saved beside `<id>_layered.svg`; pass `--embed`
   to inline them as base64 `data:` URIs inside a single self-contained SVG file.
 
+## `gflow image pptx`
+
+Convert one or more SVG files, typically the `<id>_layered.svg` from `gflow image svg`, into an
+editable PowerPoint deck: one slide per SVG, in argument order. This runs locally and never
+contacts Flow, so it needs no account and spends nothing.
+
+```text
+gflow image pptx SVG [SVG ...] --out-file DECK.pptx [--json]
+```
+
+Examples:
+
+```bash
+gflow image svg "Quarterly review slide" --image ./slide.png --out-dir ./svg
+gflow image pptx ./svg/*_layered.svg --out-file review.pptx
+```
+
+Install with `pip install 'gflow-cli[pptx]'` (adds `python-pptx`); without it the command exits
+`1` with `SvgConversionError` and the install hint.
+
+Limits keep a hostile or runaway file from tying the converter up. Each SVG file may be at most
+32 MiB, a deck takes at most 100 SVG files, and one slide holds at most 5,000 drawn objects
+(shapes, pictures, text boxes, text runs and groups, counting what `<use>` expands to) with at most
+500,000 path segments between them (a path reused through `<use>` counts at each placement). Beyond one of those limits the
+command exits `1` with `SvgConversionError` naming it, nothing is written and nothing is charged.
+For a per-slide limit (objects, path segments, or the 32 MiB of fill and line markup that a gradient
+with many stops shared by many shapes can reach), split the SVG; for the 100-file deck limit, convert
+the files into several decks instead, since splitting an SVG adds files. A deck also keeps at most 128 MiB of picture data, each distinct image
+counted once; a picture beyond that is skipped and listed under `skipped_images`, like a file
+over 32 MiB. The output path must end in `.pptx` and must not exist yet.
+
+What becomes what:
+
+- `<text>` and its `<tspan>` lines become text boxes with one paragraph per line, keeping size,
+  weight, italics, fill color, opacity, letter spacing, `text-anchor` alignment and
+  superscript/subscript; `writing-mode: vertical-rl` text becomes a vertical text box. The font
+  family is written as both the Latin and the East Asian
+  typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
+- `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
+  `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
+  a single `feDropShadow` filter becomes an outer shadow, and `marker-start` / `marker-end`
+  arrowheads become line-end arrows.
+- `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
+  rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
+  from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
+  `C:x.png`), paths outside the folder and files over 32 MiB are skipped and listed under
+  `skipped_images`.
+- Every `<g>` with an `id` becomes a PowerPoint group with that name; `<use>` references are
+  expanded in place, and `<style>` rules for an element type (such as `text { font-family: … }`)
+  or a single class apply.
+- Anything else (masks, patterns, other filters or a filter on a group or text, a skew or mirror
+  on a box, text or picture, compound CSS selectors) is converted without the effect and counted
+  under `degraded`. Text on a path (`textPath`) is one of them: its words are not carried and it
+  is counted as `text:textPath`. A few features are approximated rather than counted: every
+  `stroke-dasharray` becomes PowerPoint's dashed preset, and a marker becomes a triangle or open
+  arrow line end sized from `markerWidth`.
+- Colors may be hex (3, 4, 6 or 8 digits), any CSS named color, `rgb()`/`rgba()`/`hsl()`/`hsla()`
+  in comma or space syntax, or `currentColor`. A color the converter cannot read is counted
+  under `degraded` as `unreadable-color`; a fill falls back to black and a stroke is dropped.
+- Percentage `x`, `y`, `width`, `height` and `r` resolve against the nearest viewport.
+
+The first SVG sets the slide size (16:9 PowerPoint width, height from its `viewBox`, kept within
+PowerPoint's 1–56 inch limits); a later SVG whose width-to-height ratio differs from the first
+slide's by more than 0.01 is centered and reported under `warnings`. Only UTF-8 SVG is
+accepted, and an SVG that declares a DTD or entities is refused. Elements nested more than 100
+deep are refused, and at most 1,000 elements per slide are drawn through `<use>` (the rest are
+counted under `degraded` as `use-limit`, as is a `<use>` nested deeper than 8; a missing or
+self-referencing target is counted as `use`). An existing `--out-file` is refused; the deck is written to a temporary
+file and published without replacing anything.
+
 ## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
@@ -460,14 +540,16 @@ MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the sam
 
 ## `gflow audio generate`
 
-Generate sound effects and ambience from a TOML plan file through ElevenLabs
-(`POST /v1/sound-generation`). Each sound's prompt is sent to ElevenLabs and billed to that
-account in ElevenLabs credits (measured: 20 for a 2-second sound); no Flow credit is used and no
-browser opens. The key is read from `ELEVENLABS_API_KEY` (environment or `.env`) and is never
-printed.
+Generate sound effects, ambience, and music cues from a TOML plan file through ElevenLabs
+(`POST /v1/sound-generation`) or Google Flow Music (`source = "flow-music"`, direct
+`audio__create_song` on `www.flowmusic.app`). ElevenLabs bills in ElevenLabs credits (measured:
+20 for a 2-second sound; key in `ELEVENLABS_API_KEY`). Flow Music bills in Flow Music credits
+(measured: 5 credits / 60 tokens per song; session saved via `gflow auth login --music` and
+renewed without a browser). Neither uses Veo/Flow video credits and neither opens a browser
+during generation.
 
 ```text
-gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--json]
+gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--profile NAME] [--allow-public-clips] [--json]
 ```
 
 ```toml
@@ -477,15 +559,40 @@ out = "sounds"          # output folder, relative to the plan file (default ".")
 id = "door-kick"        # file name: sounds/door-kick.mp3
 prompt = "a wooden door kicked open, splintering"
 seconds = 2.0           # ElevenLabs accepts 0.5 to 30
-influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
-source = "elevenlabs"   # optional; the only source today
+influence = 0.3         # optional, 0 to 1 (ElevenLabs only)
+source = "elevenlabs"   # optional: "elevenlabs" (default), "flow-music" or "openverse"
+
+[[sounds]]
+id = "calm-cue"         # file name: sounds/calm-cue.mp3 (trimmed or looped to 30 s)
+prompt = "calm ambient felt piano, soft warm pads, slow tempo"
+seconds = 30.0          # Flow Music accepts 0.5 to 600
+source = "flow-music"   # requires --allow-public-clips and `gflow auth login --music`
 ```
 
+- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit.
+- **Openverse (`source = "openverse"`).** Free, no account and no key: the prompt is a search of
+  [Openverse](https://openverse.org)'s audio library (Freesound and Jamendo recordings), not a
+  generation, so write it as plain search words (`door slam`, `rain on a window`) and expect a
+  recording, not a bespoke sound. Only CC0 and CC BY clips are chosen (a CC BY clip Openverse gives no credit line for is skipped), because a film cannot easily
+  carry CC BY-SA's share-alike terms. gflow takes the shortest clip that covers `seconds` and trims
+  it to that length; when every match is shorter, it delivers the longest one as it is and records
+  the real length in `delivered_seconds`. A CC BY clip must be credited: `manifest.json` records its
+  `licence`, ready-made `attribution` line and `public_url` (the recording's page). The file is
+  the one Openverse links to, which for a Freesound recording is its high-quality preview MP3, not
+  the original upload. When a chosen file is refused, moved, too large or not decodable audio, gflow
+  tries the next match, up to three in all, before failing the sound. The sound costs 0 and never makes a plan
+  "mixed" for `--max-credits`. `influence` is refused (exit 11), as a search cannot follow it. Openverse limits anonymous use to 100
+  requests a minute and 1,000 a day (exit 4 when reached). A clip that is not MP3 is converted. Both need PyAV
+  (`gflow-cli[chain]`) or `ffmpeg`, which is checked before any request. Only https file addresses
+  on a host name are fetched, up to 25 MiB.
 - **Validation first.** The plan is checked in stages before any request, each failing with
   exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
   non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
   or invalid is reported for its `id` only. Once the structure is valid, every length outside
-  0.5–30 s is reported together. A folder at a sound's path (`<id>.mp3`) is then refused.
+  its source's range (0.5–30 s for ElevenLabs, 0.5–600 s for Flow Music) and any missing
+  `--allow-public-clips` flag are reported together. A plan mixing multiple sources cannot use
+  `--max-credits` because each provider counts its own credit unit. A folder at a sound's path
+  (`<id>.mp3`) is then refused.
 - **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it and
   replaces that file, so copy the file first to keep it.
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
@@ -505,7 +612,9 @@ source = "elevenlabs"   # optional; the only source today
   apply: it counts Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
-  rest `skipped`, and sounds already made are kept.
+  rest `skipped`, and sounds already made are kept. An Openverse sound with no usable match
+  fails on its own: the run goes on to the next sound and ends in error (exit 11, unless a later
+  refusal stops it first with its own code).
 - **One run per output folder.** A run holds a lock in the output folder; a second run on the
   same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
   generation rate limit the other billed tools use (a dry run does not).
@@ -751,7 +860,7 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
 
   ```text
   $ gflow image generate "a cat" --ref a.png --stdin
-  Error: No such option '--stdin'. Did you mean '--json'?
+  Error: No such option '--stdin'. (Did you mean one of: '--json', '--resolution'?)
   `gflow image generate` resolved to `gflow image i2i` (--ref was given).
 
   $ gflow video generate "a knight" --ref a.png --ui-mode classic
@@ -852,6 +961,11 @@ Options:
                             medium, or high; when omitted, Flow's existing
                             setting is left untouched). Single-prompt only.
                             Single-prompt only; batch uses GFLOW_CLI_UI_MODE.
+  --resolution [1k|2k]      Native image resolution in Flow's settings pane,
+                            Nano Banana 3 only (--model nano3); case-
+                            insensitive. When omitted, Flow's existing setting
+                            is left untouched. Single-prompt only; always
+                            drives Flow's UI.
   --browser-visibility [auto|headless|headed]
                             Browser window policy for this command; overrides
                             GFLOW_CLI_BROWSER_VISIBILITY. auto (default) runs a
@@ -868,8 +982,29 @@ Options:
 | `nano2` (also `nano21`, `nano2.1`, `nano-2.1`) | Nano Banana 2 (`NARWHAL`) | Default. Fast, balanced quality. On `flow.google.com` Flow now offers Nano Banana 2.1 (wire `BELUGA`) in its place, and `nano2` selects it (#958). The `2.1` spellings select the same tier (#1038); a labs request for that tier carries `NARWHAL` (last seen there as Nano Banana 2). |
 | `nano-pro` | Nano Banana Pro (`GEM_PIX_2`) | Higher quality, slower. |
 | `nano2-lite` | Nano Banana 2 Lite (`HARBOR_SEAL`) | Lightweight Nano Banana 2 variant. Its i2i reference cap is a provisional 3 and its daily quota is unmeasured (#787). |
-| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (direct `ogiZ0b` defaults to 2K when omitted). |
+| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution, and its output size is not measured). |
 | `image4` | Imagen 4 (`IMAGEN_3_5`) | Photoreal-leaning Imagen variant. No longer in Flow's model menu (absent since 2026-08-26), and the flow.google.com composer refuses it before submit. |
+
+**Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
+radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
+selects one by its token and reads the choice back before submitting. Omitted, a run on Flow's UI leaves the pane as
+Flow had it: on the one account and pane measured (2026-12-12) that was **2K**, so there a Nano Banana 3
+run that does not say otherwise asked for 2K; other accounts were not measured. 2K and 1K draw different daily quotas (Google AI Plus/Pro: 75 a day at native 2K,
+150 at native 1K, per [Flow's help](https://support.google.com/flow/answer/16729550)), so an explicit `1k`
+is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana 3 pane showed the control, the `nano2` and
+`nano2-lite` panes did not, and `nano-pro` was not inspected. Any other model is refused before a browser
+opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
+renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
+the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
+field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
+carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
+size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
+the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
+which limit or entitlement produced it). `--resolution` is single-prompt
+only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
+refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
+`--project` (which only direct HTTP can send) exits 36 with it.
 
 **Multi-prompt shortcut.**
 
@@ -1146,6 +1281,12 @@ before the next call, and the run stops at the first failure.
 The `image4` / `imagen4` aliases are refused. Every `--aspect` value is accepted and the size is always 1K.
 `--out` and `--out-file` behave as for Flow, and the extension follows the returned bytes (usually
 JPEG). `--json` adds `"provider": "gemini"`, with `"route": "api"` and `"project_id": null`.
+When the returned bytes are not a recognised image, the file is renamed to the type the provider
+declared, if that gives a different name from the requested one. If that name already exists, the
+existing file is kept, the image is saved under the requested name and the result carries a
+`declared_suffix_kept_existing` warning (`declared_suffix_unverified` when the cloud check for that
+name fails; the same warnings appear in the MCP `warnings`). When the declared type matches the
+requested name, nothing is renamed and no check runs.
 
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
 in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
@@ -1940,7 +2081,7 @@ server-side concat, which is credit-free. Without `--out-file`, render later wit
 | `--resume-from ID` | Continue an interrupted run's scene — appends after the clips already there |
 | `--seed N` | Fixed seed, for a reproducible run |
 | `--jitter S` | Max seconds of pause between submissions |
-| `--dry-run` / `--yes` | Print the plan and stop / skip the confirmation |
+| `--dry-run` / `--yes` | Print the plan and stop / skip the confirmation (a run that would submit needs `--yes` when stdin is not a terminal, else exit 2 before submitting; `--dry-run` never needs it) |
 
 ### Model selection
 
@@ -1963,7 +2104,8 @@ previous clip**, giving visual continuity with no server-side stitching.
 > submitting. An accepted operation may consume credits even if later polling
 > or download fails. Run `--dry-run` first to print the plan without
 > submitting anything. The confirmation prompt is shown unless you pass
-> `-y` / `--yes`.
+> `-y` / `--yes`; when stdin is not a terminal there is no prompt, and a run that
+> would submit exits 2 without `--yes`, before submitting.
 
 > **Requires the `chain` extra.** The last-frame extractor decodes the previous
 > clip with [PyAV](https://pyav.org/) (no system ffmpeg needed) and writes the
@@ -3063,6 +3205,7 @@ error (exit 2).
 | Verdict | Meaning | Severity |
 |---|---|---|
 | `classic` | The classic composer, ready to drive | `pass` |
+| `direct_command` | Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)): direct generation runs through its `/` command menu, and stops with exit 11 before any click unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts its unmeasured credit cost | `info` |
 | `agent_mode` | Flow's Agent switch is on; a run that needs the classic composer switches it off first | `info` |
 | `agent_panel` | The agent panel is open; a run that needs the classic composer closes it and switches agent mode off first | `info` |
 | `agent_only` | The agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)): text-to-image and text-to-video only | `info` |
@@ -3462,7 +3605,7 @@ independent of the output channel.
 Model Context Protocol server for IDE/agent integration. Full reference: [MCP.md](MCP.md).
 
 - **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
-- **`gflow mcp setup [--target claude-desktop|cursor|vscode]`** — write the gflow server entry into the target client's config. Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
+- **`gflow mcp setup [--target claude-desktop|cursor|vscode|codex|claude-code]`** — add the gflow server, with the full path to `gflow`, to a client's config; without `--target`, to every client found on the machine (exit 11 when none is found or one cannot be configured). Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. Claude Code is the exception: it is configured through `claude mcp add --scope user`, so gflow writes no backup for it. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
 
 For MCP over HTTP, see `gflow serve` and [MCP.md](MCP.md).
 
@@ -3767,7 +3910,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `8`  | `AuthMissingError`    | Required auth credential is absent from profile   | `gflow auth login --profile <name>`                        |
 | `9`  | `TransportTimeoutError` | Browser/API operation exceeded its timeout (incl. an i2v frame UUID not found in the media picker, #287; or a wedged submission stage — the error names the stage and your Playwright version) | Retry; raise the relevant timeout. **If the detail says `clicking submit`, `not terminal`, `unreadable` or `was lost`, or `--json` shows `retryable: false`, the submit already went out ([#1010](https://github.com/ffroliva/gflow-cli/issues/1010)): check the project in Flow before re-running, because a re-run bills again.** A lost **image** reply is recovered from the project grid since v0.89.1 ([#1075](https://github.com/ffroliva/gflow-cli/issues/1075)), so exit 9 there means the grid did not show exactly the requested images. A lost **video** reply is followed to the clip when the run uploaded a file (`--ref`, `--initial-frame`, `--end-frame`; [#1112](https://github.com/ffroliva/gflow-cli/issues/1112)), so exit 9 with `unreadable` there means no clip, or more than one, carried the upload. A one-clip t2v run is followed by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)), so `was lost` there means the project listing could not name exactly one clip; t2v with `--count` above 1 and character-only r2v still exit 9. A video edit is followed too, a local-file edit by its `--ref` uploads (by the video it uploaded when there are none) and an existing clip's edit by the version edited and its prompt ([#2041](https://github.com/ffroliva/gflow-cli/issues/2041)). For a frame-UUID miss verify the UUID belongs to the `--project` passed; for a `stage_stalled` abort check your Playwright is in range (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
 | `10` | `WafRejectionError`   | Flow security layer rejected the request          | A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is not caused by the prompt. Follow the error's `next_action`: `reconcile` (a 4K upscale, or a refusal after Flow accepted the request) means check the Flow project and credit balance before running again; `wait` means wait out the cooldown first. A second such refusal on a direct submit is final (`next_action: wait`): wait out the cooldown in [ACCOUNT_SAFETY.md](ACCOUNT_SAFETY.md) |
-| `11` | `ConfigurationError`  | Local configuration or browser mode is invalid, including a malformed row in a `gflow run` config, an `image batch` manifest, a `movie` manifest or a `video chain` manifest (#935: `image batch` reported these as exit 2 before); a `--project` id Flow answers with its `/404?reason=project` page, meaning not found or not accessible to this account ([#974](https://github.com/ffroliva/gflow-cli/issues/974), [#1053](https://github.com/ffroliva/gflow-cli/issues/1053)); an output folder gflow cannot write to (`--out`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_STORAGE_URI`), after a generation that succeeded: the asset is still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091); a generated video clip keeps exit 6); a cloud `GFLOW_CLI_STORAGE_URI` combined with `video t2v`/`i2v`/`r2v --out-file`, `video chain` or `movie run --stitch`, refused before billing ([#1008](https://github.com/ffroliva/gflow-cli/issues/1008)) — on the migrated `flow.google.com` host also a request the host cannot take as given (no `--project`, a model its menu does not offer, a `--duration` its settings pane renders no control for); includes `ProfileLockedError` (same-profile lease contention: another `gflow`/daemon/MCP call already owns this profile; also a Chrome window you opened yourself holding the profile, [#984](https://github.com/ffroliva/gflow-cli/issues/984) — close it or use another `--profile`), `ProfileAccessError` (Windows Chrome cannot write the profile directory; raised at the generation client's launch), and `ProfileEngineDowngradeError` (the profile was last written by a newer Chromium major than the bundled engine about to open it — see [AUTHENTICATION § Chromium downgrade guard](AUTHENTICATION.md#chromium-downgrade-guard)) | Fix the option/env var shown in the error; for lease contention wait, use a different `--profile`, or set `GFLOW_CLI_LEASE_WAIT_SECONDS=N` to wait bounded; for profile access denial grant write access to the complete profile directory or use a writable profile; upgrade gflow-cli/Playwright or re-run `gflow auth login` for a downgrade refusal |
+| `11` | `ConfigurationError`  | Local configuration or browser mode is invalid, including a malformed row in a `gflow run` config, an `image batch` manifest, a `movie` manifest or a `video chain` manifest (#935: `image batch` reported these as exit 2 before); a `--project` id Flow answers with its `/404?reason=project` page, meaning not found or not accessible to this account ([#974](https://github.com/ffroliva/gflow-cli/issues/974), [#1053](https://github.com/ffroliva/gflow-cli/issues/1053)); an output folder gflow cannot write to (`--out`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_STORAGE_URI`), after a generation that succeeded: the asset is still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091); a generated video clip keeps exit 6); a cloud `GFLOW_CLI_STORAGE_URI` combined with `video t2v`/`i2v`/`r2v --out-file`, `video chain` or `movie run --stitch`, refused before billing ([#1008](https://github.com/ffroliva/gflow-cli/issues/1008)) — on the migrated `flow.google.com` host also a request the host cannot take as given (no `--project`, a model its menu does not offer, a `--duration` its settings pane renders no control for); includes `ProfileLockedError` (same-profile lease contention: another `gflow`/daemon/MCP call already owns this profile; also a Chrome window you opened yourself holding the profile, [#984](https://github.com/ffroliva/gflow-cli/issues/984) — close it or use another `--profile`), `ProfileAccessError` (Windows Chrome cannot write the profile directory; raised at the generation client's launch), `BrowserSandboxUnavailableError` (Chromium cannot start its sandbox during sign-in, `gflow auth renew`, the session check, or Flow commands), and `ProfileEngineDowngradeError` (the profile was last written by a newer Chromium major than the bundled engine about to open it — see [AUTHENTICATION § Chromium downgrade guard](AUTHENTICATION.md#chromium-downgrade-guard)) | Fix the option/env var shown in the error; for lease contention wait, use a different `--profile`, or set `GFLOW_CLI_LEASE_WAIT_SECONDS=N` to wait bounded; for profile access denial grant write access to the complete profile directory or use a writable profile; upgrade gflow-cli/Playwright or re-run `gflow auth login` for a downgrade refusal; for `BrowserSandboxUnavailableError`, follow its AppArmor remediation |
 | `12` | `AuthLoginTimeoutError` | Browser sign-in was not completed in time       | Re-run login or raise `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`       |
 | `13` | `SecurityError`       | Unsafe local profile or secret handling blocked   | Follow the error's safety guidance                         |
 | `14` | `AuthBrowserRejectedError` | Sign-in rejected the browser for `navigator.webdriver` | Raised only from the internal browser, which `auth login` uses when Google Chrome is not installed or with `--browser internal`, so a plain re-run repeats it: install Chrome, then `gflow auth login --browser chrome` with the same `--profile` |

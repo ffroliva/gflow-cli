@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.119.0",
+  "version": "0.120.0",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -21,7 +21,7 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3 (not image4); a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995); uncaptioned refs need direct HTTP with nano2 at a classic aspect; UI refuses them. Other UUIDs can only go by id over HTTP: one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed.",
+      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3 (not image4); a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995); uncaptioned refs need direct HTTP with nano2 at a classic aspect; UI refuses them. Other UUIDs can only go by id over HTTP: one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level or resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -184,6 +184,18 @@
             ],
             "default": null,
             "title": "Thinking Level"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Resolution"
           },
           "out_file": {
             "anyOf": [
@@ -1009,7 +1021,7 @@
     },
     {
       "name": "gflow_upscale_image",
-      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless (GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured.",
+      "description": "Upscale a platform-generated Flow image to 2K, 4K or 8K and save it locally. media_id is the UUID of the image to upscale. scale is '2k', '4k' or '8k' (4k/8k are Ultra-only; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless (GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. No-spend mode allows only 2K, which spends no credits. 4K and 8K may spend credits.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1630,7 +1642,7 @@
     },
     {
       "name": "gflow_generate_audio",
-      "description": "Generate the sound effects listed in a TOML plan file (twin of `gflow audio generate`). The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs), optional `influence` (0 to 1) and optional `source` (`elevenlabs`). Each sound is sent to ElevenLabs (ELEVENLABS_API_KEY), which bills the provider account in its own credits (about 10 per second); no Flow credits are used. Existing files are kept unless force=true. dry_run=true needs no key, sends nothing and returns the seconds and expected cost. max_credits refuses a request whose estimated cost would bring the summed provider cost over the cap (a dry run applies it to the expected cost); a reply that charges more than its estimate can pass the cap by the difference, and the run then stops. A reply that states no charge leaves that sound's cost null (estimated_cost kept), makes spent a lower bound (spent_is_lower_bound); with max_credits, exit 45 occurs only if a later sound needs a request. If the last request has unknown cost, or all later sounds are kept, the run succeeds with the lower-bound flag. An authentication, quota or validation refusal, or the cap, halts the run: the result has status 'error' with the problem details, message, docs and exit_code under 'error', alongside the run report (sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run before its next request. One run per output folder at a time. manifest.json in the output folder records each sound's status and provenance (source, licence, cost, seconds), rewritten after every sound; a charged sound that could not be saved stays in its 'failed_attempts' (provenance, cost and the .part file holding it) until the sound is made. While the attempt is still listed there, renaming its .part file to the sound's file keeps its provenance on the next run only when exactly one matching attempt has a missing part file. A sound left 'pending' (stopped between payment and rename) resumes without a request and replaces the target even without force=true; copy any existing file to keep first. A dry run reports it as kept and moves nothing. If its digest mismatches and the target is absent, the next run may make another paid request. A failed pending-record write returns the typed error and leaves the paid .part in place; a later manifest write records its charge when possible. The plan path stays inside the configured output directory.",
+      "description": "Generate the sound effects and music cues listed in a TOML plan file (twin of `gflow audio generate`). The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs; 0.5 to 600 for Flow Music), optional `influence` (0 to 1, ElevenLabs only) and optional `source` (`elevenlabs`, `flow-music` or `openverse`). ElevenLabs uses ELEVENLABS_API_KEY and bills ElevenLabs credits (about 10 per second; no Flow credits are used). Flow Music (`source = \"flow-music\"`) uses the Flow Music session saved in `profile` via `gflow auth login --music`, bills Flow Music credits (5 per song, 60 tokens), trims or loops the clip to `seconds`, and requires `allow_public_clips=true` because Flow Music clips are reachable by public URL. Openverse (`source = \"openverse\"`) is free and needs no key or session: the prompt is a search for a CC0 or CC BY recording, delivered at its own length (trimmed when longer than `seconds`), with its licence and credit line in manifest.json; it costs 0 and can be mixed with `max_credits`. Existing files are kept unless force=true. dry_run=true needs no key or session, sends nothing and returns the seconds and expected cost. max_credits refuses a request whose estimated cost would bring the summed provider cost over the cap (a dry run applies it to the expected cost, and a plan mixing multiple providers cannot use max_credits); a reply that charges more than its estimate can pass the cap by the difference, and the run then stops. A reply that states no charge leaves that sound's cost null (estimated_cost kept), makes spent a lower bound (spent_is_lower_bound); with max_credits, exit 45 occurs only if a later sound needs a request. If the last request has unknown cost, or all later sounds are kept, the run succeeds with the lower-bound flag. An authentication, quota or validation refusal, or the cap, halts the run: the result has status 'error' with the problem details, message, docs and exit_code under 'error', alongside the run report (sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run before its next request. One run per output folder at a time. manifest.json in the output folder records each sound's status and provenance (source, licence, cost, seconds, public_url), rewritten after every sound; a charged sound that could not be saved stays in its 'failed_attempts' (provenance, cost and the .part file holding it) until the sound is made. While the attempt is still listed there, renaming its .part file to the sound's file keeps its provenance on the next run only when exactly one matching attempt has a missing part file. A sound left 'pending' (stopped between payment and rename) resumes without a request and replaces the target even without force=true; copy any existing file to keep first. A dry run reports it as kept and moves nothing. If its digest mismatches and the target is absent, the next run may make another paid request. A failed pending-record write returns the typed error and leaves the paid .part in place; a later manifest write records its charge when possible. The plan path stays inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "plan": {
@@ -1658,12 +1670,54 @@
             ],
             "default": null,
             "title": "Max Credits"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "allow_public_clips": {
+            "default": false,
+            "title": "Allow Public Clips",
+            "type": "boolean"
           }
         },
         "required": [
           "plan"
         ],
         "title": "gflow_generate_audioArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_svg_to_pptx",
+      "description": "Convert local SVG files (for example from gflow_generate_svg_layers) into an editable PowerPoint deck, one slide per SVG: text boxes, native shapes and pictures. This is local, credit-free processing that needs the optional python-pptx dependency (pip install 'gflow-cli[pptx]'); out_file must end in .pptx, be inside the configured output directory and not exist yet. Takes at most 100 SVG files (32 MiB each), and a slide may hold at most 5,000 drawn objects. Unsupported effects are listed under `degraded`.",
+      "inputSchema": {
+        "properties": {
+          "svgs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Svgs",
+            "type": "array"
+          },
+          "out_file": {
+            "title": "Out File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "svgs",
+          "out_file"
+        ],
+        "title": "gflow_svg_to_pptxArguments",
         "type": "object"
       }
     },

@@ -16,7 +16,7 @@
 #
 # Env:
 #   SHARED_INFRA_DIR   default ../shared-infra (sibling checkout)
-#   SONAR_HOST_URL      default http://localhost:9000
+#   SONAR_HOST_URL      default http://localhost:9010
 #   SONAR_TOKEN         required — SonarQube > My Account > Security > Generate Tokens
 set -euo pipefail
 

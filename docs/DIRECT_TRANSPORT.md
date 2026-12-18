@@ -52,6 +52,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | 2 to 4 distinct captioned image references with `nano2`, 9:16, count 1: images in the project with no local file kept, images from another project, or both ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes; with one from another project, only direct | Flow's own two-reference submit captured (one chip per image, a two-space text run between them); live generations with 2 references (both from another project, both in the project), 3 (mixed) and 4 (mixed, all in the project, all from another project), the references visible in the result. A request with several references that includes a local `--ref` file stays on the composer: the references were measured as catalogued media ids only. Counts and mixes between those points (for example 2 mixed, or 3 all in the project or all from another project) are allowed as interpolation between measured points, not each measured |
 | More than 4 references, several references with count above 1, another aspect or another model, the same reference twice, several characters, or a ref plus a character | no | not measured |
 | Agent-mode instructions, `--thinking-level`, or `--ui-mode agentic` | no | not captured |
+| `--resolution` (`1k`/`2k`, `nano3`, #1985) | no | not measured: the UI run carries it as `Z9cAtf` entry slot 17 (2 = 2K, 1 = 1K), but no direct body with it has been sent |
 
 ### Video (`YhhmEf`, `eb1hJf`) and upscale (`p0UkFb`)
 
@@ -76,7 +77,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 |---|---|---|
 | `image upscale --scale 2k` on flow.google.com | yes | the menu's captured request replayed with a freshly minted `IMAGE_GENERATION` token, 3/3 on each of two accounts, 0 credits ([spike script](../scripts/dev/spike_direct_image_upscale.py), #1592) |
 | The same request with no token (cookies and `at` only) | no | refused as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on both accounts |
-| `image upscale --scale 4k` | yes, by decision | not measured (Ultra only; may spend credits); resolution `2` is the value Flow's bundle maps to 4K. A request Flow refuses before upscaling anything falls back to the download menu |
+| `image upscale --scale 4k` / `--scale 8k` | yes | measured once on one Ultra account (2026-12-09, 0 credits; Ultra only; may spend credits); resolution `2` and `3` are the values Flow's bundle maps to 4K and 8K, and 8K is offered for Nano Banana 3 images. A request Flow refuses before upscaling anything falls back to the download menu |
 | `image layers` (`b7qELb`) on flow.google.com | yes | splits one image (local upload via `maseQ` or Flow media UUID) into full-canvas layers with a freshly minted `IMAGE_GENERATION` token, then fetches signed layer URLs via `as29s`; 0 Veo credits (paid Google AI plan required) |
 | `image svg` (`NY6MHc`) on flow.google.com | yes | generates a structured layered SVG (`SVG_EDITOR` applet context, `<g>` + `<text>` + aligned RGBA PNGs) from prompt + up to 14 combined images with a freshly minted `IMAGE_GENERATION` token; 0 Veo credits (paid Google AI plan required) |
 
@@ -91,8 +92,10 @@ HTTP 4xx) or a gRPC 3 refusal at either scale goes to the download menu, and gRP
 is a rate limit, not resent. Any other failure after the send (a lost reply, HTTP 5xx, a
 transient gRPC 13 or 14) is `charged: no`, `next_action: retry` at 2K and keeps `reconcile` at
 4K. The image's long edge is checked against the scale before it is saved: at least 2000 px for
-2K (the measured output of a 768x1376 image is 1536x2752) and more than 3000 px for the
-unmeasured 4K; a smaller image is a `WireFormatError`, not resent (#1894).
+2K (the measured output of a 768x1376 image is 1536x2752), at least 3000 px for 4K,
+and at least 6000 px for 8K (a 2048x2048 image measured 4096x4096 and 8192x8192; the 6000 px floor is
+extrapolated from that one run); a smaller image is a `WireFormatError`, not resent (#1894).
+The download-menu route applies the same size check before saving (#2130).
 
 ### Every request
 

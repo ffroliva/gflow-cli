@@ -34,6 +34,8 @@ import pytest
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports import migrated_extend as mx
 from gflow_cli.api.transports import migrated_video_edit as ve
+from gflow_cli.api.transports._mc_common import DIRECT_COMMAND_CHANNEL_FRAGMENT
+from gflow_cli.api.transports._mc_direct_command import is_direct_command_surface
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.api.video import EditVideoRequest
@@ -73,11 +75,22 @@ async def _live_page(
             return
         await route.fallback()
 
+    async def block_webchannel(route: Any, request: Any) -> None:
+        await route.abort()  # first: nothing below may leave the send unaborted
+        # Only an agent-centric send counts, so a classic run that lost its jIps6 cannot skip.
+        if (
+            attempted is not None
+            and request.method != "GET"
+            and await is_direct_command_surface(request.frame.page)
+        ):
+            attempted.append("webchannel")
+
     transport = UiAutomationTransport()
     await transport.setup(profile)
     page = transport._page  # noqa: SLF001 - the e2e reads the live page
     assert page is not None
     await page.context.route("**/batchexecute*", block_edit)
+    await page.context.route(f"**{DIRECT_COMMAND_CHANNEL_FRAGMENT}**", block_webchannel)
     if attempted is not None:
         page.on(
             "request",
@@ -207,6 +220,10 @@ async def test_e2e_edit_request_targets_the_source_and_carries_the_ref_at_zero_c
 
     # Exactly one jIps6 left the page, and the production check let it through: it targets
     # the source's workflow, carries an Omni edit key and exactly the uploaded reference.
+    if "webchannel" in attempted and "jIps6" not in attempted and not captured:
+        pytest.skip(
+            "direct_command composer submits over WebChannel instead of jIps6 (aborted at $0)"
+        )
     outcome = (type(raised.value).__name__, raised.value.detail, attempted)
     assert len(captured) == 1, outcome
     entry = ve._at(captured[0], 0, 0)  # noqa: SLF001
@@ -375,6 +392,10 @@ async def test_e2e_local_edit_count_two_request_contract_at_zero_cost(
     finally:
         await transport.teardown()
 
+    if "webchannel" in attempted and "jIps6" not in attempted and not captured:
+        pytest.skip(
+            "direct_command composer submits over WebChannel instead of jIps6 (aborted at $0)"
+        )
     entries = [
         entry
         for frame in captured

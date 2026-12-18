@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
+from gflow_cli.browser_manager import classify_sandbox_failure
 from gflow_cli.profile_lease import ProfileLease
 
 from .verification import (
@@ -138,6 +139,7 @@ async def _await_labs_refresh(page: Any, source: str) -> bool | None:
         await asyncio.sleep(_LABS_POLL_INTERVAL_S)
 
 
+@classify_sandbox_failure
 async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewResult:
     """Refresh ``profile_dir``'s session headlessly and report what was observed.
 

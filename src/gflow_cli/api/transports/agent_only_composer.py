@@ -1739,6 +1739,8 @@ def unported_image(request: GenerateImageRequest) -> str | None:
         return "character references"
     if request.instructions:
         return "Agent instructions"
+    if request.resolution is not None:
+        return "an explicit image resolution"
     if request.model not in IMAGE_MODEL_MENU_MATCHERS:
         return f"the {request.model.value} model"
     if not 1 <= request.count <= 4:

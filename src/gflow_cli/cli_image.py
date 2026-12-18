@@ -37,6 +37,7 @@ from gflow_cli._cli_helpers import (
     _validate_project_id,
     apply_tool_option,
     browser_visibility_option,
+    check_resolution_model,
     client_visibility,
     default_project,
     image_route,
@@ -45,6 +46,7 @@ from gflow_cli._cli_helpers import (
     output_format_option,
     print_result_warnings,
     refuse_image_prompts,
+    resolution_option,
     run_with_handlers,
     safe_path_text,
     slugify_project_name,
@@ -65,6 +67,7 @@ from gflow_cli.api.image import (
     Aspect,
     GenerateImageRequest,
     ImageRef,
+    ImageResolution,
     Model,
     ThinkingLevel,
     exit_if_partial,
@@ -83,7 +86,12 @@ from gflow_cli.cli_image_gemini import (
     run_gemini_image,
 )
 from gflow_cli.cli_image_layers import layers, svg
-from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
+from gflow_cli.cli_image_params import (
+    I2I_PROJECT_TITLE,
+    I2IParams,
+    i2i_request,
+    validate_t2i_input,
+)
 from gflow_cli.cli_image_upload import upload
 from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
@@ -430,20 +438,21 @@ image.add_command(svg)
 # ---------------------------------------------------------------------------
 
 
-@spends_credits(False)
+@spends_credits(True)  # 4K/8K Ultra upscales may spend credits; 2K is free (#2131)
 @image.command(
     "upscale",
-    short_help="Upscale a platform-generated image to 2K or 4K.",
+    short_help="Upscale a platform-generated image to 2K, 4K or 8K.",
     help=(
-        "Upscale a Flow-generated image to 2K or 4K and save it locally.\n\n"
+        "Upscale a Flow-generated image to 2K, 4K or 8K and save it locally.\n\n"
         "\b\n"
         "Examples:\n"
         "  gflow image upscale <mediaId> --scale 2k\n"
         "  gflow image upscale <mediaId> --scale 4k --out ~/Downloads\n\n"
         "MEDIA_ID is the UUID of a platform-generated image — find one with "
         "`gflow data list images`. Only images Flow generated can be upscaled "
-        "(uploaded images are not supported). 4K requires a Flow Ultra "
-        "subscription; on other plans use --scale 2k."
+        "(uploaded images are not supported). 4K and 8K require a Flow Ultra "
+        "subscription (Flow offers 8K for Nano Banana 3 images); on other plans "
+        "use --scale 2k."
     ),
 )
 @output_format_option(allow_id=False, is_upscale_out=True)
@@ -451,7 +460,7 @@ image.add_command(svg)
 @click.option(
     "--scale",
     required=True,
-    help="Target resolution: 2k or 4k (4k is Ultra-only). 1k is the original.",
+    help="Target resolution: 2k, 4k or 8k (4k/8k are Ultra-only). 1k is the original.",
 )
 @upscale_out_dir_option()
 @click.option(
@@ -772,6 +781,7 @@ _ui_mode_option = click.option(
 )
 @_ui_mode_option
 @thinking_level_option
+@resolution_option
 def t2i(  # NOSONAR
     prompts: tuple[str, ...],
     prompts_file: Path | None,
@@ -781,6 +791,7 @@ def t2i(  # NOSONAR
     ui_mode: str | None,
     thinking_level: str | None,
     provider: str,
+    resolution: str | None,
     model: str,
     aspect: str,
     count: int,
@@ -799,7 +810,7 @@ def t2i(  # NOSONAR
 ) -> None:
     """Generate image(s) from one or more text prompts."""
     is_multi_prompt = len(prompts) > 1 or prompts_file is not None or read_stdin
-    _validate_t2i_input(prompts, prompts_file, read_stdin)
+    validate_t2i_input(prompts, prompts_file, read_stdin)
     if provider.lower() == "gemini":
         refuse_gemini_options(
             profile=profile,
@@ -810,6 +821,7 @@ def t2i(  # NOSONAR
             instruction=instructions,
             ui_mode=ui_mode,
             thinking_level=thinking_level,
+            resolution=resolution,
             transport=transport,
             tool=tool_specs,
             prompts_file=prompts_file,
@@ -843,7 +855,9 @@ def t2i(  # NOSONAR
         output_format=output_format,
         ui_mode=ui_mode,
         thinking_level=thinking_level,
+        resolution=resolution,
     )
+    check_resolution_model(resolution, model)
 
     if not is_multi_prompt:
         if not prompts:
@@ -872,6 +886,7 @@ def t2i(  # NOSONAR
                     instructions=tuple(AgentInstruction(text=i) for i in instructions) or None,
                     ui_mode=UiMode(ui_mode) if ui_mode else None,
                     thinking_level=ThinkingLevel.from_cli(thinking_level),
+                    resolution=ImageResolution.from_cli(resolution),
                 ),
                 count=count,
                 out=out,
@@ -1043,38 +1058,6 @@ def _execute_t2i_batch(
     print_result_warnings(console, title_warnings)
     if exit_code != 0:
         sys.exit(exit_code)
-
-
-def _count_t2i_sources(
-    prompts: tuple[str, ...],
-    prompts_file: Path | None,
-    read_stdin: bool,
-) -> int:
-    return int(bool(prompts)) + int(prompts_file is not None) + int(read_stdin)
-
-
-def _validate_t2i_input(
-    prompts: tuple[str, ...],
-    prompts_file: Path | None,
-    read_stdin: bool,
-) -> None:
-    """Raise click.UsageError for invalid t2i flag combinations.
-
-    Click's IntRange already bounds count to [1, 4]; this enforces that
-    exactly one prompt source is used.
-    """
-    source_count = _count_t2i_sources(prompts, prompts_file, read_stdin)
-    if source_count == 0:
-        msg = "Provide a prompt, multiple prompts, --prompts-file, or --stdin."
-        raise click.UsageError(msg)
-    if source_count > 1:
-        msg = (
-            "Prompt sources are mutually exclusive: use positional prompts, "
-            "--prompts-file, or --stdin."
-        )
-        raise click.UsageError(
-            msg,
-        )
 
 
 def _as_usage_error(exc: ConfigurationError) -> click.UsageError:
@@ -1677,6 +1660,7 @@ def batch(
 )
 @_ui_mode_option
 @thinking_level_option
+@resolution_option
 def i2i(  # NOSONAR
     prompt: str,
     refs: tuple[str, ...],
@@ -1697,6 +1681,7 @@ def i2i(  # NOSONAR
     ui_mode: str | None,
     thinking_level: str | None,
     provider: str,
+    resolution: str | None,
     output_format: str = "table",
 ) -> None:
     """Generate image(s) from PROMPT + reference image(s) (image-to-image)."""
@@ -1714,6 +1699,7 @@ def i2i(  # NOSONAR
     # 2) rather than letting the domain ValueError surface as a generic error.
     # GenerateImageRequest.__post_init__ enforces the same cap as an invariant.
     model_enum = Model.from_cli(model)
+    check_resolution_model(resolution, model)
     cap = reference_cap_for(model_enum)
     # Image refs AND character entities share one per-model reference budget.
     n_refs = len(classified_refs) + len(reference_entities)
@@ -1731,6 +1717,7 @@ def i2i(  # NOSONAR
             instruction=instructions,
             ui_mode=ui_mode,
             thinking_level=thinking_level,
+            resolution=resolution,
             transport=transport,
             tool=tool_specs,
         )
@@ -1771,6 +1758,7 @@ def i2i(  # NOSONAR
         ),
         ui_mode=UiMode(ui_mode) if ui_mode else None,
         thinking_level=ThinkingLevel.from_cli(thinking_level),
+        resolution=ImageResolution.from_cli(resolution),
     )
     is_json = as_json or output_format == OutputFormat.JSON.value
     run_with_handlers(

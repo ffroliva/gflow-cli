@@ -17,6 +17,12 @@ Feature: Flow's first-run consent dialog is cleared before a project is created
     And the notice was handled before that request, without touching Sign out or the opt-ins
 
   @e2e @e2e_auth
+  Scenario: the browser transport clears the consent notice before its New project sweep
+    Given the projects page serves the consent notice over the New project button
+    When the browser transport enters a new project
+    Then the notice was handled before the New project click, without touching Sign out or the opt-ins
+
+  @e2e @e2e_auth
   Scenario: a project is created on the redesigned home when the consent notice covers the projects tab
     Given the redesigned home hydrates with the consent notice over the projects tab
     When gflow creates a project

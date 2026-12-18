@@ -336,7 +336,7 @@ gflow tools run creative-director "cat in space" --json   # check "was_expanded"
 **Accepted:** the value is lower-cased and stripped before comparison, so the falsy set `0`/`false`/`off`/`no`/`n`/`f`/empty is matched **case-insensitively** — `FALSE`, `Off` and `NO` all leave no-spend **disabled**, exactly like their lowercase forms. Any other value enables it. The falsy vocabulary deliberately matches Click's, so a value cannot mean "off" to the `--no-spend` flag and "on" to the server-side policy.
 **⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the seven credit-spending tools are absent from `tools/list`.
 **Equivalent flag:** `gflow mcp run --no-spend` (and `gflow serve --no-spend`), which sets this variable for you. The variable is the route that covers a server you did not start yourself — e.g. one launched from an MCP client config.
-**Where:** the process environment or a `.env` file, like every setting (#1700). A variable set in the environment wins over `.env`, even when it is empty. An MCP client starts the server from a working directory it chooses, so for such a server put the line in `$GFLOW_CLI_HOME/.env`, which is read from any directory. A `.env` in the working directory still wins over it: one that sets `GFLOW_MCP_NO_SPEND=0` (or empty) turns no-spend off. The server prints `[gflow] no-spend mode: generate tools not registered` to stderr at startup whenever the mode is on, so its absence is the signal. See [MCP § Option A2](MCP.md#option-a2-read-only-server).
+**Where:** the process environment or a `.env` file, like every setting (#1700). A variable set in the environment wins over `.env`, even when it is empty. An MCP client starts the server from a working directory it chooses, so for such a server put the line in `$GFLOW_CLI_HOME/.env`, which is read from any directory. A `.env` in the working directory still wins over it: one that sets `GFLOW_MCP_NO_SPEND=0` (or empty) turns no-spend off. The server prints `[gflow] no-spend mode: generate tools not registered` to stderr at startup whenever the mode is on, so its absence is the signal. See [MCP § Option A2](MCP.md#read-only-server).
 **Note:** this is the one variable that does not carry the `GFLOW_CLI_` prefix — it is scoped to the MCP server, not the CLI.
 
 Every credit-spending tool listed above is gated, not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
@@ -462,6 +462,8 @@ Names the Chromium-based browser gflow drives, for sign-in and for every Flow co
 not Google Chrome. Read from the process environment only (not `.env`); a value that is not an
 executable file exits 11. See [BROWSER_MODES](BROWSER_MODES.md#chrome_binary) for the details, and
 `gflow doctor`'s `env.browser_binary` for the value in effect.
+
+A launch that fails with `BrowserSandboxUnavailableError` (exit 11) needs a browser with an AppArmor profile; see [BROWSER_MODES](BROWSER_MODES.md#chrome_binary).
 
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
@@ -632,7 +634,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 **How it works:** before each generation, gflow determines the required arm, clicks the classic↔agentic toggle as a **prerequisite**, **verifies** with a DOM re-probe, then binds — or fails fast. The required arm is also **inferred**: `-i` instructions are agentic-only, so they force `agentic` automatically (and `--ui-mode classic` + `-i` is a hard conflict, not a silent drop).
 **Why `classic`:** the agentic cohort treats aspect ratio as a soft prompt hint (portrait 9:16 can come back landscape). `classic` enforces it or fails fast instead of silently degrading.
 **Retry note:** the cohort flaps per load, so an exit-28 abort is **retryable** — a re-run often lands the wanted arm. A server experiment can pin the arm, in which case it's unreachable from the client (the abort still saves the credits).
-**Video commands:** `gflow video t2v`/`i2v` joined the policy in [#299](https://github.com/ffroliva/gflow-cli/issues/299) PR-A. The video pipeline only has a classic driver, so `auto` ≡ `classic` there: both verify the classic editor pre-submit and abort with exit 28 if it is unreachable. An env-sourced `agentic` **degrades to classic with a logged warning** (so a value set for image workflows can't hard-fail your video runs); only an explicit agentic *request* errors — the `--ui-mode agentic` flag immediately at the CLI edge (exit 2), or the MCP `ui_mode="agentic"` param with a 400 envelope — because no agentic video driver exists yet. `video r2v` and `video chain` have no flag and follow the env-only path. This policy is the labs and classic-migrated one: an account whose `flow.google.com` project is served an **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed to its driver before it, so supported `image t2i` / `video t2v` requests run there whatever this is set to.
+**Video commands:** `gflow video t2v`/`i2v` joined the policy in [#299](https://github.com/ffroliva/gflow-cli/issues/299) PR-A. The video pipeline only has a classic driver, so `auto` ≡ `classic` there: both verify the classic editor pre-submit and abort with exit 28 if it is unreachable. An env-sourced `agentic` **degrades to classic with a logged warning**; only an explicit agentic *request* errors — the `--ui-mode agentic` flag immediately at the CLI edge (exit 2), or the MCP `ui_mode="agentic"` param with a 400 envelope — because no agentic video driver exists yet. `video r2v` and `video chain` have no flag and follow the env-only path. This policy is the labs and classic-migrated one: an account whose `flow.google.com` project is served an **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed to its driver before it, so supported `image t2i` / `video t2v` requests run there whatever this is set to.
 **Supersedes:** `GFLOW_CLI_PREFER_CLASSIC` and `GFLOW_CLI_FORCE_AGENT_UI` (below).
 
 ### `GFLOW_CLI_FLOW_HOST`
@@ -658,6 +660,10 @@ per-command `--proxy` flags (the setting covers one-off runs:
 ### `GFLOW_CLI_WIRE_WRITES`
 
 `1`: `project create` skips the browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`; macOS may prompt for Keychain. **MCP:** no effect; MCP keeps the browser path.
+
+### `GFLOW_CLI_AGENT_CENTRIC_COMPOSER`
+
+`1` allows the agent-centric composer (unmeasured cost, #2109); default `0`: exit 11.
 
 ### `GFLOW_CLI_AGENT_CONFIRM`
 

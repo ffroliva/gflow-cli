@@ -94,6 +94,7 @@ CLI_TO_MCP: dict[str, str] = {
     "image upscale": "gflow_upscale_image",
     "image layers": "gflow_decompose_image_layers",
     "image svg": "gflow_generate_svg_layers",
+    "image pptx": "gflow_svg_to_pptx",  # local, credit-free SVG to deck
     "video upscale": "gflow_upscale_video",
     "project list": "gflow_list_projects",
     "instructions list": "gflow_instructions_list",
@@ -236,6 +237,11 @@ _FREE_TWIN_OF_A_SPENDING_LEAF: dict[str, str] = {
     "character create": (
         "--image generates nothing; face_prompt spends image quota, never credits, and the "
         "tool refuses it itself under --no-spend, so the gate keeps the free file path (#1587)"
+    ),
+    "image upscale": (
+        "--scale 2k is 0 credits, while --scale 4k and --scale 8k may spend credits; "
+        "gflow_upscale_image stays registered and refuses non-2k scales per call under "
+        "--no-spend (#1688, #2129, #2131)"
     ),
 }
 

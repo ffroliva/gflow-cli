@@ -7,6 +7,7 @@ differ only by text, in an order that is not stable across locales.
 from __future__ import annotations
 
 import inspect
+import json
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -160,6 +161,24 @@ def fake_page(
 
     page.locator = MagicMock(side_effect=_locator)
     return page
+
+
+def png_bytes(width: int, height: int) -> bytes:
+    """A PNG header carrying ``width`` x ``height`` (enough for ``image_dimensions``)."""
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\x00\x00\x00\rIHDR"
+        + width.to_bytes(4, "big")
+        + height.to_bytes(4, "big")
+        + b"\x00" * 8
+    )
+
+
+def sprcad_body(b64_data: str) -> str:
+    """An ``SPrCad`` reply frame carrying ``b64_data`` as its image."""
+    inner = json.dumps([["metadata"], b64_data])
+    row = json.dumps([["wrb.fr", "SPrCad", inner]])
+    return ")]}'\n\n1234\n" + row
 
 
 async def emit_response(page: MagicMock, body: str, *, rpcid: str) -> None:

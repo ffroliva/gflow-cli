@@ -219,7 +219,7 @@ place today:
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,
   720p and the 270p GIF for video, 2K for image;
   [spike](superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
-  4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  4K (a 4K video bills on click; 4K and 8K image billing was measured once at 0 credits and is still treated
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
@@ -294,7 +294,12 @@ place today:
   (such as a raw browser-driver timeout) raised inside one of those steps, or inside a
   free-read region, also reads `charged: no`, keeping `next_action: none`,
   `retryable: false` and exit 1 (withheld if a submit request was observed leaving the
-  page). Outside them, for example on the first page load, it still reads `maybe`. On the
+  page). If such a submit left while an image or video prompt was composed (for example a
+  stray Enter in a mention picker), gflow does not click Create: the run stops with exit 23,
+  `charged: maybe`, `next_action: reconcile`, not retryable, because Flow may run that submit
+  and a second click could be billed again
+  ([#2018](https://github.com/ffroliva/gflow-cli/issues/2018)). Outside them, for example on
+  the first page load, it still reads `maybe`. On the
   MCP, worker and `serve` surfaces, an image or video generation that drives Flow's UI (not
   `video extend` or `video edit`, which record it at the click) records
   `submit_attempted` before the drive starts, so an unclassified exception raised during
@@ -382,6 +387,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/character-not-found` | `CharacterNotFoundError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/configuration` | `ConfigurationError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-access` | `ProfileAccessError` | 11 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/browser-sandbox-unavailable` | `BrowserSandboxUnavailableError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-engine-downgrade` | `ProfileEngineDowngradeError` | 11 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-locked` | `ProfileLockedError` | 11 | `no` | `wait` |
 | `https://gflow-cli.dev/errors/auth-login-timeout` | `AuthLoginTimeoutError`, `IdentityRecheckPendingError` | 12 | `no` | `reauth` |
@@ -397,6 +403,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/video-model-selection` | `VideoModelSelectionError` | 18 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/scene-concat` | `SceneConcatError` | 19 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-assembly` | `VideoAssemblyError` | 1 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/svg-conversion` | `SvgConversionError` | 1 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/frame-extraction` | `FrameExtractionError` | 20 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/video-processing` | `VideoProcessingError` | 20 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/chain-partial` | `ChainPartialError` | 21 | `maybe` | `reconcile` |
@@ -487,7 +494,7 @@ members. They have no exit code of their own.
 |---|---|---|---|---|
 | `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
 | `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
-| `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`) | — | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`); CLI `gflow video extend` and `gflow video chain` without `--yes` when stdin is not a terminal and a run would submit (exits 2 before any request, in the `{"status": "fail", "error": {...}}` envelope with `next_action`; without `--json` a one-line message on stderr) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/no-default-profile` | MCP and CLI `--json` (exits 2), several profiles and no default | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-marker-missing` | MCP `gflow_auth_status` | — | `no` | `reauth` |

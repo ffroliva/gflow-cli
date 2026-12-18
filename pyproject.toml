@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.119.0"
+version = "0.120.0"
 description = "gflow (gflow-cli) — Google Flow MCP server and CLI: generate Veo 3.1 and Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -139,6 +139,9 @@ dev = [
     # env actually runs tests/test_media.py instead of importorskip-skipping it.
     "av>=12",
     "numpy>=1.24",
+    # image-pptx: `gflow image pptx` imports python-pptx lazily; declared here so the
+    # dev/CI env runs tests/services/test_svg_pptx.py instead of skipping it.
+    "python-pptx>=1.0.2",
 ]
 # Cloud storage extras — install only one at a time.
 # aiobotocore and boto3 pin conflicting botocore versions; avoid mixing [s3]
@@ -162,6 +165,9 @@ chain = [
     "pillow>=13.0.0",
 ]
 tts = ["edge-tts>=7.3.1"]
+# Image-pptx extra — `gflow image pptx` converts the layered SVG written by
+# `gflow image svg` into an editable PowerPoint deck, locally and offline.
+pptx = ["python-pptx>=1.0.2"]
 # Patchright engine extra — opt-in, drop-in patched Playwright (Chromium) that
 # avoids the Runtime.enable CDP leak. Selected via
 # GFLOW_CLI_BROWSER_ENGINE=patchright. Ships a PATCHED Chromium driver that
@@ -296,7 +302,7 @@ markers = [
     "e2e_config: gflow config against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_tts: network TTS providers with installed CLI and MCP — zero Flow credits, no browser or Flow account",
     "e2e_gemini: images through the paid Gemini API with installed CLI and MCP — bills the key, zero Flow credits, no browser or Flow account; opt-in via GFLOW_CLI_E2E_RUN_GEMINI and GFLOW_CLI_GEMINI_MEDIA_API_KEY",
-    "e2e_audio: sound generation through ElevenLabs with installed CLI and MCP — spends provider credits, zero Flow credits; opt-in via GFLOW_CLI_E2E_RUN_AUDIO and ELEVENLABS_API_KEY",
+    "e2e_audio: sounds through ElevenLabs, Flow Music or Openverse with installed CLI and MCP — spends provider credits (Openverse is free), zero Flow credits; opt-in via GFLOW_CLI_E2E_RUN_AUDIO, plus ELEVENLABS_API_KEY for ElevenLabs",
     "sharpit(allow_n_plus_one=False, allow_swallowed=False): per-test sharpit gate settings; inert without --sharpit",
     "smoke: golden-path live test (image gen — ZERO credits); opt-in via GFLOW_CLI_E2E_PROFILE",
     "needs_network: may reach the package index (builds, installs); exempt from the no-outbound-network test guard",

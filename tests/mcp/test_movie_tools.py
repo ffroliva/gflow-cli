@@ -71,12 +71,16 @@ def test_an_instruction_card_file_reference_is_refused(world: dict[str, Any]) ->
     _refused(result, "hero.png")
 
 
-@pytest.mark.parametrize("path", ["\\\\host\\share\\movie.toml", "//host/share/movie.toml"])
+@pytest.mark.parametrize(
+    "path",
+    ["\\\\host\\share\\movie.toml", "//host/share/movie.toml", "\\??\\UNC\\host\\share\\m.toml"],
+)
 def test_a_network_path_is_refused_before_any_filesystem_call(
     world: dict[str, Any], path: str
 ) -> None:
+    """The shared ``confine_to_output_dir`` check refuses it before building a ``Path``."""
     with patch(
-        "gflow_cli.mcp.tools._confine_to_output_dir",
+        "gflow_cli.mcp.out_file.Path",
         side_effect=AssertionError("the filesystem was touched"),
     ):
         _refused(_call(world, manifest_path=path, max_credits=10), "network path")

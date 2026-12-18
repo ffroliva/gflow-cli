@@ -12,22 +12,72 @@ from __future__ import annotations
 import asyncio
 import shutil
 import sys
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
+from click.testing import CliRunner
 
 from gflow_cli.auth import strategies
 from gflow_cli.auth.open_profile import OpenProfileResult, open_profile_browser
 from gflow_cli.browser_manager import is_playwright_chrome_channel_available
+from gflow_cli.cli import main
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import ProfileLockedError
 from gflow_cli.profile_lease import ProfileLease
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
+
+_APPARMOR_USERNS = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+
+
+def _apparmor_restriction_enabled() -> bool | None:
+    try:
+        return _APPARMOR_USERNS.read_text().strip() == "1"
+    except (OSError, ValueError):
+        return None
+
+
+_APPARMOR_RESTRICTED = _apparmor_restriction_enabled()
+_APPARMOR_SKIP_REASON = (
+    "AppArmor restriction sysctl is unavailable"
+    if _APPARMOR_RESTRICTED is None
+    else "AppArmor user namespace restriction is not enabled"
+)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux AppArmor only")
+@pytest.mark.skipif(not _APPARMOR_RESTRICTED, reason=_APPARMOR_SKIP_REASON)
+def test_auth_open_reports_app_armor_sandbox_remediation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Playwright's bundled Chromium has no AppArmor profile, so a restricted host refuses it.
+
+    Synchronous on purpose: the CLI starts its own event loop, which cannot nest in a running one.
+    """
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        try:
+            pw.chromium.launch(chromium_sandbox=True).close()
+        except Exception:  # noqa: BLE001 - the host refuses the sandbox: the case under test
+            pass
+        else:
+            pytest.skip("the bundled Chromium can start its sandbox on this host")
+        monkeypatch.setenv("CHROME_BINARY", pw.chromium.executable_path)
+    home = tmp_path / "gflow_home"
+    (home / "profile_default").mkdir(parents=True)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_LEASE_WAIT_SECONDS", "0")
+    reset_settings()
+
+    result = CliRunner().invoke(main, ["auth", "open"])
+
+    assert result.exit_code == 11, result.output
+    assert "AppArmor profile" in result.output
+    assert "kernel.apparmor_restrict_unprivileged_userns=0" in result.output
 
 
 async def test_auth_open_launches_the_browser_named_by_chrome_binary(

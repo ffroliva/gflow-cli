@@ -17,7 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
-from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
+from gflow_cli.api.image import ASPECT_TO_CLI, ImageResolution, ThinkingLevel
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports._common import unsupported_image_aspect_error
@@ -46,6 +46,10 @@ from gflow_cli.api.transports._mc_common import (
     _select_resolution,
     _visible_model_picker,
 )
+from gflow_cli.api.transports._mc_direct_command import (
+    ensure_direct_command,
+    video_direct_command,
+)
 from gflow_cli.api.transports._mc_editor_gate import EditorGateMixin
 from gflow_cli.api.video import I2V_DEFAULT_MODEL, Mode, VideoModel
 from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
@@ -67,6 +71,21 @@ SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
 #: translated word (#1772, `id` locale): the same bar as the upscale resolution token
 #: (AGENTS.md). Matched as a whole token; a miss raises exit 23 without clicking an option.
 MENU_ITEM_RADIO = "[role='menuitemradio']"
+
+
+#: The image pane's resolution radios: a group of exactly two, no icon, whose text is a bare
+#: ``<n>k`` token (``1k``/``2k``, #1985). The group's aria-label is translated, so it is never
+#: read. The token is not a word, which is the same bar as the aspect ratio (AGENTS.md);
+#: measured in one locale so far, so a miss raises before any click.
+RESOLUTION_TOKEN = re.compile(r"\d+k", re.IGNORECASE)
+#: Seconds the clicked resolution radio gets to report ``aria-checked``.
+RESOLUTION_READBACK_S = 3.0
+RESOLUTION_CLICK_MS = 4000
+_RADIO_SETTLE_S: float = 0.2
+_SLIDER_SETTLE_S: float = 0.2
+_DROPDOWN_POLL_S: float = 0.2
+_PANE_CLOSE_SETTLE_S: float = 0.3
+_READBACK_POLL_S: float = 0.1
 
 
 def aspect_token_pattern(token: str) -> re.Pattern[str]:
@@ -119,7 +138,7 @@ async def press_slider(slider: Any, steps: int) -> None:
     await slider.press("Home")
     for _ in range(steps):
         await slider.press("ArrowRight")
-    await asyncio.sleep(0.2)
+    await asyncio.sleep(_SLIDER_SETTLE_S)
 
 
 async def _read_credit_quote(page: Page, max_credits: int | None) -> int | None:
@@ -179,32 +198,45 @@ class SettingsPaneMixin(EditorGateMixin):
             else:
                 await self._pin_r2v_duration(page, pane)
 
+    async def _apply_video_mode(
+        self,
+        page: Page,
+        pane: Locator,
+        request: GenerateVideoRequest,
+        *,
+        direct_chip: bool,
+    ) -> None:
+        if direct_chip:
+            return
+        await self._select(page, pane, axis="mode", lig="videocam")
+        if request.mode is Mode.I2V:
+            # Frames renders the Start/End chips the attach stage binds to. Flow
+            # remembers the last submode per account, so it is set, not assumed.
+            await self._select(page, pane, axis="submode", lig=FRAMES_LIGATURE)
+        if request.mode is Mode.R2V or request.reference_entities:
+            # Ingredients is where references live, and the app derives the r2v model
+            # key from this plus the picker choice — the same run sends
+            # veo_3_1_r2v_lite_low_priority here and veo_3_1_lite_low_priority under
+            # Frames — so nothing maps that by hand.
+            #
+            # A CHARACTER reference needs it too, whatever mode the caller asked for
+            # (#723). Flow treats an attached character as reference-to-video: the
+            # 2026-09-07 payload capture, taken in Ingredients, submitted
+            # `abra_r2v_8s`. A t2v request that attached a character chip while the
+            # composer sat under Frames clicked submit and got no reply at all —
+            # measured, not inferred. So the submode follows the REFERENCE, not the
+            # mode name.
+            await self._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
+
     async def apply_video_settings(self, page: Page, request: GenerateVideoRequest) -> int | None:
         """Mode, model, aspect, duration, count — through the radios, with read-back.
 
         Model goes first: like on labs.google the duration row is model-state.
         """
+        direct_chip = await ensure_direct_command(page, video_direct_command(request.mode))
         pane = await self._open_pane(page)
         try:
-            await self._select(page, pane, axis="mode", lig="videocam")
-            if request.mode is Mode.I2V:
-                # Frames renders the Start/End chips the attach stage binds to. Flow
-                # remembers the last submode per account, so it is set, not assumed.
-                await self._select(page, pane, axis="submode", lig=FRAMES_LIGATURE)
-            if request.mode is Mode.R2V or request.reference_entities:
-                # Ingredients is where references live, and the app derives the r2v model
-                # key from this plus the picker choice — the same run sends
-                # veo_3_1_r2v_lite_low_priority here and veo_3_1_lite_low_priority under
-                # Frames — so nothing maps that by hand.
-                #
-                # A CHARACTER reference needs it too, whatever mode the caller asked for
-                # (#723). Flow treats an attached character as reference-to-video: the
-                # 2026-09-07 payload capture, taken in Ingredients, submitted
-                # `abra_r2v_8s`. A t2v request that attached a character chip while the
-                # composer sat under Frames clicked submit and got no reply at all —
-                # measured, not inferred. So the submode follows the REFERENCE, not the
-                # mode name.
-                await self._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
+            await self._apply_video_mode(page, pane, request, direct_chip=direct_chip)
             model = request.model
             if model is None and request.mode is Mode.I2V:
                 # #125: a queued MCP payload carries model=None, and without this bind
@@ -243,10 +275,14 @@ class SettingsPaneMixin(EditorGateMixin):
 
     async def apply_image_settings(self, page: Page, request: GenerateImageRequest) -> None:
         """Bind Image mode, model, thinking level, aspect, and count with read-back."""
+        direct_chip = await ensure_direct_command(page, "image")
         pane = await self._open_pane(page)
         try:
-            await self._select(page, pane, axis="mode", lig="image")
+            if not direct_chip:
+                await self._select(page, pane, axis="mode", lig="image")
             await self._select_image_model(page, pane, request.model)
+            if request.resolution is not None:
+                await self._select_image_resolution(page, pane, request.resolution)
             if request.thinking_level is not None:
                 await self._select_image_thinking_level(page, pane, request.thinking_level)
             await self._select_image_aspect(page, pane, request.aspect)
@@ -257,11 +293,136 @@ class SettingsPaneMixin(EditorGateMixin):
                 aspect=request.aspect.value,
                 count=request.count,
                 thinking_level=request.thinking_level.value if request.thinking_level else None,
+                resolution=request.resolution.value if request.resolution else None,
             )
         except BaseException:
             await self._close_pane(page, strict=False)
             raise
         await self._close_pane(page, strict=True)
+
+    async def _find_resolution_group(self, pane: Any) -> tuple[Any, list[str]]:
+        """The unique icon-free 2-radio group of ``<n>k`` tokens, and its tokens (#1985)."""
+        groups = pane.locator(RADIOGROUP)
+        found: list[tuple[Any, list[str]]] = []
+        for idx in range(await groups.count()):
+            group = groups.nth(idx)
+            radios = group.locator(RADIO)
+            if (
+                await group.locator("mat-icon, .google-symbols").count()
+                or await radios.count() != 2
+            ):
+                continue
+            labels = [" ".join(t.split()) for t in await radios.all_text_contents()]
+            if all(RESOLUTION_TOKEN.fullmatch(lbl) for lbl in labels):
+                found.append((group, labels))
+        if not found:
+            raise ConfigurationError(
+                detail=(
+                    "the migrated Flow host showed no image resolution control for this "
+                    f"account and model ({await groups.count()} option groups shown)"
+                ),
+                remediation_hint=(
+                    "Drop --resolution, or use Nano Banana 3 (--model nano3) on an account "
+                    "whose settings pane shows a 1k/2k row."
+                ),
+                charged="no",
+                retryable=False,
+            )
+        if len(found) > 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {len(found)} ambiguous 1k/2k radiogroups matched while "
+                    "locating the image resolution toggle (host=migrated)"
+                ),
+            )
+        return found[0]
+
+    async def _select_image_resolution(
+        self, page: Page, pane: Any, resolution: ImageResolution
+    ) -> None:
+        """Click the ``1k``/``2k`` radio by its token, then read ``aria-checked`` back."""
+        group, labels = await self._find_resolution_group(pane)
+        wanted = [i for i, lbl in enumerate(labels) if lbl.lower() == resolution.value]
+        if len(wanted) > 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {len(wanted)} ambiguous radios match image resolution "
+                    f"{resolution.value!r} (offered: {', '.join(labels)}) (host=migrated)"
+                ),
+            )
+        if not wanted:
+            # The pane may offer a token gflow does not take (`4k`): name only those it does.
+            offered = {lbl.lower() for lbl in labels}
+            usable = [r.value for r in ImageResolution if r.value in offered]
+            hint = " or ".join(f"--resolution {v}" for v in usable)
+            raise ConfigurationError(
+                detail=(
+                    f"image resolution {resolution.value!r} is not offered by this account's "
+                    f"settings pane; offered: {', '.join(labels)}"
+                ),
+                remediation_hint=(
+                    f"Use {hint}, or drop --resolution." if usable else "Drop --resolution."
+                ),
+                charged="no",
+                retryable=False,
+            )
+        token = resolution.value
+        if await self._resolution_checked(group, token):
+            log.info("migrated.image_resolution_already_selected", resolution=token)
+            return
+        radio = await self._resolution_radio(group, token)
+        await self._click(page, radio, named="image resolution option", timeout=RESOLUTION_CLICK_MS)
+        deadline = time.monotonic() + RESOLUTION_READBACK_S
+        while not await self._resolution_checked(group, token):
+            if time.monotonic() >= deadline:
+                raise UiSelectorDriftError(
+                    detail=(
+                        f"migrated host: image resolution radio {token!r} did not "
+                        "become aria-checked after the click (host=migrated)"
+                    ),
+                )
+            await asyncio.sleep(_READBACK_POLL_S)
+        log.info("migrated.image_resolution_selected", resolution=token)
+
+    @staticmethod
+    async def _resolution_radio(group: Any, token: str) -> Any:
+        """The one radio in ``group`` labelled ``token``, as a locator filtered by the token.
+
+        Playwright re-resolves a locator on every action, so an index (``nth``) read from the
+        labels would follow a reorder to the other token's radio for the click or the
+        read-back. A filter on the token keeps its identity from the label match through
+        both. ``None`` is never returned: no match or several raise, and a read-back treats
+        that as "not checked".
+        """
+        radio = group.locator(RADIO).filter(
+            has_text=re.compile(rf"^\s*{re.escape(token)}\s*$", re.IGNORECASE)
+        )
+        hits = await radio.count()
+        if hits != 1:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: {hits} image resolution radios match {token!r} "
+                    "after re-reading the group (host=migrated)"
+                ),
+            )
+        return radio
+
+    async def _resolution_checked(self, group: Any, token: str) -> bool:
+        """``aria-checked`` of the radio labelled ``token``; a radio that went away reads False.
+
+        Bounded by 500 ms, not the engine's 30 s default, so a detached radio still ends
+        at the caller's read-back deadline. Both engines' timeout classes count; a closed
+        page is a different failure and travels unchanged.
+        """
+        from gflow_cli.api._engine import engine_timeout_errors  # noqa: PLC0415 - cycle
+
+        try:
+            radio = await self._resolution_radio(group, token)
+            return await radio.get_attribute("aria-checked", timeout=500) == "true"
+        except engine_timeout_errors():
+            return False
+        except UiSelectorDriftError:
+            return False
 
     async def _find_thinking_level_group(self, pane: Any) -> Any:
         """Locate the unique locale-invariant thinking-level radiogroup in the image pane."""
@@ -330,7 +491,7 @@ class SettingsPaneMixin(EditorGateMixin):
                         "(host=migrated)"
                     ),
                 )
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(_READBACK_POLL_S)
         log.info(
             "migrated.image_thinking_level_selected",
             thinking_level=thinking_level.value,
@@ -448,7 +609,7 @@ class SettingsPaneMixin(EditorGateMixin):
             if not await self._blocking_overlays(page).count():
                 return
             await page.keyboard.press("Escape")
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(_PANE_CLOSE_SETTLE_S)
         remaining = await self._blocking_overlays(page).count()
         if not remaining:
             return
@@ -573,7 +734,7 @@ class SettingsPaneMixin(EditorGateMixin):
         if await target.get_attribute("aria-checked") == "true":
             return
         await target.click(timeout=4000)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(_RADIO_SETTLE_S)
         if await matches.first.get_attribute("aria-checked") == "true":
             return
         raise UiSelectorDriftError(
@@ -687,7 +848,7 @@ class SettingsPaneMixin(EditorGateMixin):
             shown = await trigger.text_content() or ""
             if pattern.search(shown):
                 break
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(_DROPDOWN_POLL_S)
         else:
             raise UiSelectorDriftError(
                 detail=(

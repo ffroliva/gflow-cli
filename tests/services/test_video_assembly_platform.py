@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from gflow_cli.errors import VideoAssemblyError
-from gflow_cli.services import video_assembly
+from gflow_cli.services import no_replace_rename, video_assembly
 from gflow_cli.services.video_assembly import assemble_videos
 
 
@@ -72,7 +72,7 @@ def test_darwin_no_replace_rename_success(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(ctypes, "CDLL", lambda *args, **kwargs: FakeLibc())
     src = tmp_path / "temp.mp4"
     dst = tmp_path / "dest.mp4"
-    video_assembly._darwin_no_replace_rename(src, dst)
+    no_replace_rename.darwin_no_replace_rename(src, dst)
 
     assert len(calls) == 1
     assert calls[0][0] == os.fsencode(src)
@@ -99,7 +99,7 @@ def test_darwin_no_replace_rename_exists_raises_file_exists_error(
     dst = tmp_path / "dest.mp4"
 
     with pytest.raises(FileExistsError) as exc_info:
-        video_assembly._darwin_no_replace_rename(src, dst)
+        no_replace_rename.darwin_no_replace_rename(src, dst)
     assert exc_info.value.errno == errno.EEXIST
 
 
@@ -114,7 +114,7 @@ def test_darwin_no_replace_rename_missing_symbol_raises_enosys(
     dst = tmp_path / "dest.mp4"
 
     with pytest.raises(OSError) as exc_info:
-        video_assembly._darwin_no_replace_rename(src, dst)
+        no_replace_rename.darwin_no_replace_rename(src, dst)
     assert exc_info.value.errno == errno.ENOSYS
     assert "renamex_np not found in libc" in str(exc_info.value)
 
@@ -130,7 +130,7 @@ def test_darwin_no_replace_rename_cdll_error_raises_enosys(
     dst = tmp_path / "dest.mp4"
 
     with pytest.raises(OSError) as exc_info:
-        video_assembly._darwin_no_replace_rename(src, dst)
+        no_replace_rename.darwin_no_replace_rename(src, dst)
     assert exc_info.value.errno == errno.ENOSYS
     assert "Could not load libc" in str(exc_info.value)
 
@@ -146,7 +146,7 @@ def test_linux_no_replace_rename_cdll_error_raises_enosys(
     dst = tmp_path / "dest.mp4"
 
     with pytest.raises(OSError) as exc_info:
-        video_assembly._linux_no_replace_rename(src, dst)
+        no_replace_rename.linux_no_replace_rename(src, dst)
     assert exc_info.value.errno == errno.ENOSYS
     assert "Could not load libc" in str(exc_info.value)
 
@@ -162,7 +162,7 @@ def test_linux_no_replace_rename_missing_symbol_raises_enosys(
     dst = tmp_path / "dest.mp4"
 
     with pytest.raises(OSError) as exc_info:
-        video_assembly._linux_no_replace_rename(src, dst)
+        no_replace_rename.linux_no_replace_rename(src, dst)
     assert exc_info.value.errno == errno.ENOSYS
     assert "renameat2 not found in libc" in str(exc_info.value)
 
@@ -196,7 +196,7 @@ def test_linux_no_replace_rename_success_and_exists_error(
     monkeypatch.setattr(ctypes, "CDLL", lambda *args, **kwargs: FakeLibc())
     src = tmp_path / "temp.mp4"
     dst = tmp_path / "dest.mp4"
-    video_assembly._linux_no_replace_rename(src, dst)
+    no_replace_rename.linux_no_replace_rename(src, dst)
 
     assert len(calls) == 1
     assert calls[0][1] == os.fsencode(src)
@@ -213,7 +213,7 @@ def test_linux_no_replace_rename_success_and_exists_error(
     FakeLibc.renameat2 = FakeFailingRenameat2()
     monkeypatch.setattr(ctypes, "get_errno", lambda: errno.EEXIST)
     with pytest.raises(FileExistsError) as exc_info:
-        video_assembly._linux_no_replace_rename(src, dst)
+        no_replace_rename.linux_no_replace_rename(src, dst)
     assert exc_info.value.errno == errno.EEXIST
 
 
@@ -234,7 +234,7 @@ def test_platform_no_replace_rename_dispatch_linux(
     called: list[tuple[Path, Path]] = []
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(
-        video_assembly, "_linux_no_replace_rename", lambda s, d: called.append((s, d))
+        no_replace_rename, "linux_no_replace_rename", lambda s, d: called.append((s, d))
     )
     src, dst = tmp_path / "src.mp4", tmp_path / "dst.mp4"
     video_assembly._platform_no_replace_rename(src, dst)
@@ -247,7 +247,7 @@ def test_platform_no_replace_rename_dispatch_darwin(
     called: list[tuple[Path, Path]] = []
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(
-        video_assembly, "_darwin_no_replace_rename", lambda s, d: called.append((s, d))
+        no_replace_rename, "darwin_no_replace_rename", lambda s, d: called.append((s, d))
     )
     src, dst = tmp_path / "src.mp4", tmp_path / "dst.mp4"
     video_assembly._platform_no_replace_rename(src, dst)

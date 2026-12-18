@@ -39,6 +39,7 @@ import pytest
 
 from gflow_cli.api.transports import _mc_agent_mode, _mc_editor_gate
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
+from gflow_cli.data.redaction import ERROR_DETAIL_MAX_CHARS
 from gflow_cli.errors import UiSelectorDriftError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -173,6 +174,24 @@ async def test_new_build_with_no_classic_arm_fails_closed_as_drift(page: Page) -
         await _run(page, build="new", agent=True, panel=True, classicArm=False)
     clicks: list[str] = await page.evaluate("window.CLICKS")
     assert clicks == ["flow-agent-panel:right_panel_close"]
+
+
+@pytest.mark.asyncio
+async def test_drift_without_a_classic_arm_names_the_composer_signals(page: Page) -> None:
+    """#2124: a report of this drift cannot say which agent-centric layout the account was
+    served, so the error carries what the page showed and the read-only check that names it."""
+    with pytest.raises(UiSelectorDriftError) as caught:
+        await _run(page, build="new", agent=True, panel=True, classicArm=False)
+    detail = str(caught.value.detail)
+    assert "composer signals:" in detail
+    assert "verdict=unknown" in detail
+    assert "trigger_attached=True" in detail and "trigger_visible=False" in detail
+    assert "toggle_present=False" in detail and "panel_visible=False" in detail
+    assert "gflow doctor --composer" in detail
+    # Persisted records cap the detail (ERROR_DETAIL_MAX_CHARS), and Playwright's call log
+    # is long, so the note leads the error text instead of trailing it.
+    assert "gflow doctor --composer" in detail[:ERROR_DETAIL_MAX_CHARS]
+    assert detail.index("composer signals:") < detail.index("locator resolved to hidden")
 
 
 # --- the old build (2026-11-19): the chip ----------------------------------------------

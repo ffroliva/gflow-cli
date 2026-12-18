@@ -305,6 +305,10 @@ def generate(prompt: str) -> None:
     asyncio.run(bus.dispatch(cmd))
 ```
 
+### Composition root in a module: SVG to PowerPoint
+
+`services/svg_pptx/` applies the same shape to one feature. Its domain modules (`parse`, `style`, `defs`, `geometry`, `drawingml`, `text`, `builder`) turn an untrusted SVG into the neutral slide `model` and import neither python-pptx nor the adapters. `ports.py` declares the only two boundaries: `ImageSource` (resolves an `<image>` href to bytes; the folder confinement and the refusal of UNC, rooted, drive and `file:` references live behind it) and `DeckWriter` (writes the model as a deck; its adapter is the only module that imports python-pptx, lazily, because the dependency is an optional extra). `convert.py` is the use case and takes both as arguments. `wiring.build_converter()` constructs the adapters and returns the use case; the CLI command and the MCP tool call it, and only `wiring` and the tests import `adapters/`. `tests/test_svg_pptx_architecture.py` enforces these import boundaries.
+
 ## Concurrency model (shipped, Phase 4 / v0.4.0a2)
 
 - **Single-process, single-event-loop** (`asyncio`). No multiprocessing, no application-level threads (only what Playwright uses internally).
@@ -386,7 +390,7 @@ Flow serves two composer layouts on `labs.google` via a server-side cohort that 
 **Interaction with `direct_http` and `flow.google.com`:**
 
 - Request routing runs before any labs UI driver binds. `src/gflow_cli/api/generation_route.py` (`choose_image_route`, `choose_video_route`, `choose_upscale_route`) sends measured shapes over `src/gflow_cli/api/transports/direct_http/` with a headless reCAPTCHA mint (skipping direct when `ui_mode` is `agentic`).
-- On accounts served `flow.google.com`, `migrated_route()` sends UI-driven runs to `src/gflow_cli/api/transports/migrated_composer.py` instead of the labs `drivers/` layer. Its `_mc_agent_mode.py` mixin handles Flow's migrated Agent toggle, open agent panel, and `#799` agent-only composer classification (`classify_composer`, shared with `gflow doctor --composer`), while `migrated_composer.py` and `_mc_common.py` hand agent-only text-to-image and text-to-video runs to `src/gflow_cli/api/transports/agent_only_composer.py`. If a labs driver path ever lands on `flow.google.com`, `raise_if_migrated()` fails fast with `FlowHostMigratedError` (exit 36) from `get_ui_driver`, `detect_ui_mode`, and `mode_control`.
+- On accounts served `flow.google.com`, `migrated_route()` sends UI-driven runs to `src/gflow_cli/api/transports/migrated_composer.py` instead of the labs `drivers/` layer. Its `_mc_agent_mode.py` mixin handles Flow's migrated Agent toggle, open agent panel, and `#799` agent-only composer classification and the `#2109` agent-centric `direct_command` composer (`classify_composer`, shared with `gflow doctor --composer`), while `migrated_composer.py` and `_mc_common.py` hand agent-only text-to-image and text-to-video runs to `src/gflow_cli/api/transports/agent_only_composer.py`. If a labs driver path ever lands on `flow.google.com`, `raise_if_migrated()` fails fast with `FlowHostMigratedError` (exit 36) from `get_ui_driver`, `detect_ui_mode`, and `mode_control`.
 
 **MCP server safety and auth boundaries (`src/gflow_cli/mcp/`):**
 
@@ -564,7 +568,7 @@ used only where it is strictly necessary.
   otherwise go direct); several files keep the headed composer: `image_visibility` in
   `_cli_helpers.py`.
 - **Image upscale goes direct** (`choose_image_upscale_route`, `direct_http/_image_upscale.py`,
-  #1592): `SPrCad` with a token minted headless; 2K measured, 4K by decision. The account that
+  #1592): `SPrCad` with a token minted headless; 2K measured; 4K and 8K measured once on one Ultra account. The account that
   refused a headless 2K in the page refuses the headless token over direct HTTP too and accepts
   a headed one, so `_flow_media_edit` runs the refusal retry and the menu fallback headed under
   `auto`. The download menu stays headed (no image upscale scale is in `HEADLESS_UI_SURFACES`);

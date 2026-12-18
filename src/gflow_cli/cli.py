@@ -44,6 +44,7 @@ from gflow_cli.cli_feedback import feedback as _feedback_command
 from gflow_cli.cli_gen import image_gen as _image_gen_command
 from gflow_cli.cli_gen import video_gen as _video_gen_command
 from gflow_cli.cli_image import image as _image_group
+from gflow_cli.cli_image_pptx import pptx as _image_pptx_command
 from gflow_cli.cli_instructions import instructions as _instructions_group
 from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
@@ -335,26 +336,32 @@ def _login_profile_name(profile: str | None) -> str:
     default=None,
     help="Assert that login authenticates as this exact Google account (email address).",
 )
-def auth_login(profile: str | None, browser: str | None, account: str | None = None) -> None:
+@click.option(
+    "--music",
+    is_flag=True,
+    default=False,
+    help="Sign in to Google Flow Music (www.flowmusic.app) in this profile.",
+)
+def auth_login(
+    profile: str | None,
+    browser: str | None,
+    account: str | None = None,
+    music: bool = False,
+) -> None:
     """One-time interactive sign-in. Opens a browser window."""
-    from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
+
+    if music and account:
+        raise click.UsageError("--account cannot be combined with --music.")
 
     name = _login_profile_name(profile)
     # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
+    _announce_login_browser(selected_browser)
 
-    # Announce the launch strategy (peek at Chrome availability for auto mode)
-    if selected_browser == "internal":
-        console.print("Launching internal Chromium...")
-    elif selected_browser == "chrome":
-        console.print("Launching real Chrome...")
-    else:  # auto
-        console.print(
-            "Launching real Chrome..."
-            if is_chrome_available()
-            else "Launching internal Chromium...",
-        )
+    if music:
+        _run_music_login(name, selected_browser)
+        return
 
     try:
         pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))
@@ -412,6 +419,41 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     if len(profiles) == 1:
         profile_store.set_default_profile(profiles[0].name)
         console.print(f"[dim]Set [bold]{profiles[0].name}[/bold] as default profile.[/dim]")
+
+
+def _announce_login_browser(selected_browser: str) -> None:
+    """Print which browser strategy ``gflow auth login`` will launch."""
+    from gflow_cli.browser_manager import is_chrome_available
+
+    if selected_browser == "internal":
+        console.print("Launching internal Chromium...")
+    elif selected_browser == "chrome":
+        console.print("Launching real Chrome...")
+    else:
+        console.print(
+            "Launching real Chrome..."
+            if is_chrome_available()
+            else "Launching internal Chromium...",
+        )
+
+
+def _run_music_login(name: str, selected_browser: str) -> None:
+    """Sign in to www.flowmusic.app in profile *name* and persist the session."""
+    from gflow_cli.errors import GFlowError, exit_code_for
+
+    console.print("Sign in with Google on www.flowmusic.app in the opened browser window...")
+    try:
+        pdir = asyncio.run(auth_mod.login_flow_music(name, browser=selected_browser))
+    except GFlowError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        if e.remediation_hint:
+            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        sys.exit(exit_code_for(e))
+    except Exception as e:
+        console.print(f"[red]Unexpected error during Flow Music login: {escape(str(e))}[/red]")
+        sys.exit(1)
+    console.print(f"[green]Flow Music session saved.[/green] Profile dir: {pdir}")
+    telemetry.maybe_show_notice()
 
 
 @spends_credits(False)
@@ -483,7 +525,7 @@ def auth_status(profile: str | None) -> None:
     name = profile or _resolve_or_exit()
     s = auth_mod.status(name)
     for k, v in s.items():
-        console.print(f"  {k}: {v}")
+        click.echo(f"  {k}: {v}", color=True)
     # Surface the active browser engine so a two-engine setup is debuggable.
     from gflow_cli.config import get_settings
 
@@ -847,6 +889,7 @@ main.add_command(_movie_group)
 main.add_command(_project_group)
 main.add_command(_video_group)
 main.add_command(_image_group)
+_image_group.add_command(_image_pptx_command)
 main.add_command(_media_group)
 for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen` is an alias
     _video_group.add_command(_video_gen_command, name=_name)
@@ -943,45 +986,66 @@ def mcp_run(profile: str | None, no_spend: bool) -> None:
 @mcp.command("setup")
 @click.option(
     "--target",
-    type=click.Choice(["claude-desktop", "cursor", "vscode"]),
-    default="claude-desktop",
-    help="Target IDE/agent to configure.",
+    type=click.Choice(["claude-desktop", "cursor", "vscode", "codex", "claude-code"]),
+    help="Configure only this client. Default: every client found on this machine.",
 )
-def mcp_setup(target: str) -> None:
-    """Auto-configure the gflow MCP server for a supported IDE/agent.
+def mcp_setup(target: str | None) -> None:
+    """Add the gflow MCP server to your AI clients.
 
-    Merges the server entry into the target's config file (existing content
-    is preserved; a pre-existing file is backed up as <name>.gflow-backup).
+    Without --target, configures every supported client found on this machine.
+    An existing gflow entry is left untouched, and a config file that changes
+    is first backed up as <name>.gflow-backup (Claude Code is configured
+    through its own `claude mcp add` command).
     """
+    from gflow_cli.mcp import setup as setup_mod
+
+    targets = [target] if target else setup_mod.detect()
+    if not targets:
+        console.print(
+            "[yellow]No supported MCP client found.[/yellow] Name one with "
+            f"--target ({', '.join(setup_mod.TARGETS)})."
+        )
+        sys.exit(11)
+    results = [_setup_mcp_client(name) for name in targets]  # a failure never skips the rest
+    if not all(results):
+        sys.exit(11)
+    telemetry.maybe_show_notice()
+
+
+def _setup_mcp_client(target: str) -> bool:
+    """Configure one client and report it; False when it could not be done."""
     from gflow_cli.errors import ConfigurationError
     from gflow_cli.mcp import setup as setup_mod
 
     try:
         path, changed = setup_mod.apply(target)
     except ConfigurationError as exc:
-        console.print(f"[red]{ConfigurationError.title}:[/red] {escape(str(exc.detail or exc))}")
         console.print(
-            "[dim]Fix (or move away) the existing config file and re-run "
-            "gflow mcp setup — it never overwrites a file it cannot parse.[/dim]"
+            f"[red]{ConfigurationError.title} ({target}):[/red] {escape(str(exc.detail or exc))}"
         )
-        sys.exit(11)
+        return False
     except OSError as exc:
         # Read-only/locked config file, permission problems, disk errors.
         console.print(
-            f"[red]Could not write the client config:[/red] "
+            f"[red]Could not write the client config ({target}):[/red] "
             f"{type(exc).__name__}: {escape(str(exc))}"
         )
-        sys.exit(11)
-    if changed:
+        return False
+    if not changed and path.name == "settings.json":
+        console.print(
+            f"[green]Already configured[/green] ({target}) — the gflow plugin already "
+            "provides the server."
+        )
+    elif changed:
         console.print(f"[green]gflow MCP server configured for {target}.[/green]")
-        console.print(f"  config: {path}")
+        console.print(f"  config: {escape(str(path))}")
         console.print(f"[dim]Restart {target} to load the server.[/dim]")
     else:
         console.print(
-            f"[green]Already configured[/green] — an existing gflow entry in {path} "
-            "was left untouched."
+            f"[green]Already configured[/green] ({target}) — an existing gflow entry in "
+            f"{escape(str(path))} was left untouched."
         )
-    telemetry.maybe_show_notice()
+    return True
 
 
 # --- serve ------------------------------------------------------------------

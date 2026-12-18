@@ -33,7 +33,7 @@ from gflow_cli.errors import (
     WireFormatError,
     nothing_submitted,
 )
-from gflow_cli.paths import extension_from_magic
+from gflow_cli.paths import extension_from_magic, image_dimensions
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from collections.abc import Awaitable, Callable
@@ -43,6 +43,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 log = structlog.get_logger(__name__)
 
 UPSCALE_RPCID = "SPrCad"
+#: The image's long edge does not match the scale asked for (#1894).
+IMAGE_UPSCALE_WRONG_SIZE = f"batchexecute:{UPSCALE_RPCID}:size"
+#: The shortest long edge accepted per scale: the measured 2K output of a 768x1376 image is
+#: 1536x2752; a 2048x2048 image measured 4096x4096 at 4K and 8192x8192 at 8K (2026-12-09, one
+#: account), so a result not clearly above the scale below it is refused.
+_MIN_LONG_EDGE = {"2K": 2000, "4K": 3000, "8K": 6000}
 #: What the download menu's 2K/4K click may send: ``LcEY2c`` since 2026-12-12 (#559), whose
 #: reply is a media record. Its image reaches gflow through the page's blob; a refusal does not.
 _UI_UPSCALE_RPCIDS = (UPSCALE_RPCID, "LcEY2c")
@@ -294,10 +300,10 @@ async def open_tile_download_menu(
 
 
 def _unavailable_error(target_resolution: TargetResolution) -> UpscaleUnavailableError:
-    if target_resolution is TargetResolution.RES_4K:
+    if target_resolution is not TargetResolution.RES_2K:
         return UpscaleUnavailableError(
             detail=(
-                "4K upscale requires a Flow Ultra subscription. "
+                f"{target_resolution.label} upscale requires a Flow Ultra subscription. "
                 "Your account supports up to 2K (use --scale 2k)."
             ),
             route="upsampleImage",
@@ -357,6 +363,18 @@ def decode_upscaled_image(b64_data: str, scale_label: str) -> bytes:
             **upscale_failure_outcome(scale_label),
         )
     return image_bytes
+
+
+def check_upscaled_image_size(data: bytes, scale: str) -> None:
+    """Reject an upscaled image whose long edge is below ``scale``'s floor (#1894)."""
+    size = image_dimensions(data)
+    if size is not None and max(size) >= _MIN_LONG_EDGE[scale]:
+        return
+    raise WireFormatError(
+        detail=f"Flow returned a {size or 'unreadable'} image for a {scale} upscale",
+        route=IMAGE_UPSCALE_WRONG_SIZE,
+        **upscale_failure_outcome(scale),
+    )
 
 
 def _sprcad_listener(
@@ -499,9 +517,9 @@ async def upscale_image_migrated(
                 route="image_upscale",
             )
 
-            scale_label = "4K" if target_resolution is TargetResolution.RES_4K else "2K"
+            scale_label = target_resolution.label
             btn_target = await find_download_menu_item(
-                page, scale_label, route="image_upscale", accepted=("2K", "4K")
+                page, scale_label, route="image_upscale", accepted=("2K", "4K", "8K")
             )
             if await is_menu_item_disabled(btn_target):
                 raise _unavailable_error(target_resolution)
@@ -522,6 +540,7 @@ async def upscale_image_migrated(
             await restore_capture_hooks(page)
 
     image_bytes = decode_upscaled_image(b64_data, scale_label)
+    check_upscaled_image_size(image_bytes, scale_label)
     log.info(
         "migrated_upscale.completed",
         media_id=media_id,

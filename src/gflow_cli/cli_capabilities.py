@@ -62,7 +62,9 @@ _MIGRATED_IMAGE = (
     "model (#1587). Not driven there yet (exit 36): Agent instructions, the image4 (Imagen 4) "
     "model, `image batch`, any other request with a Flow media UUID the catalog does not record in "
     "this --project, existing-image references mixed with local files, and a character given by id "
-    "without a name. The agent-only composer (#799) takes text-to-image only."
+    "without a name. `--resolution` (Nano Banana 3 only, #1985) always drives the composer, so "
+    "with it a Flow media UUID from outside this --project, which only direct HTTP can send, "
+    "exits 36. The agent-only composer (#799) takes text-to-image only."
 )
 _MIGRATED_VIDEO = (
     "flow.google.com: gflow drives text-to-video, image-to-video from local "

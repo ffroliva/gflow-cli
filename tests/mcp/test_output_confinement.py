@@ -1,5 +1,6 @@
 """GHSA-hqfj-4jww-76f2: MCP ``output``, ``out_dir`` and ``profile`` stay inside gflow's dirs."""
 
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -43,6 +44,120 @@ def test_rejects_relative_escape(output_dir: Path, bad: str) -> None:
 def test_rejects_absolute_path_elsewhere(output_dir: Path) -> None:
     with pytest.raises(ValueError):
         _confine_to_output_dir(str(output_dir.parent / "elsewhere" / "x.png"))
+
+
+_NETWORK_PATHS = [
+    "\\\\attacker.invalid\\share\\deck.pptx",
+    "//attacker.invalid/share/deck.pptx",
+    "\\\\?\\UNC\\attacker.invalid\\share\\deck.pptx",
+    "/\\attacker.invalid/share/deck.pptx",
+    "\\/attacker.invalid/share/deck.pptx",
+    "\\??\\UNC\\attacker.invalid\\share\\deck.pptx",
+    "/??/UNC/attacker.invalid/share/deck.pptx",
+    "\\\\.\\C:\\deck.pptx",
+    "//?/UNC/attacker.invalid/share/deck.pptx",
+    "//./C:/deck.pptx",
+]
+
+
+@pytest.mark.parametrize("network_path", _NETWORK_PATHS)
+def test_rejects_network_paths_before_realpath(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch, network_path: str
+) -> None:
+    touched: list[str] = []
+    real_realpath = os.path.realpath
+
+    def spy_realpath(path: Any, *args: Any, **kwargs: Any) -> Any:
+        touched.append(str(path))
+        return real_realpath(path, *args, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", spy_realpath)
+
+    with pytest.raises(ValueError, match="network path"):
+        _confine_to_output_dir(network_path)
+
+    # Only the configured local output dir may be resolved (mapped drives, #2150).
+    assert set(touched) <= {str(output_dir)}
+
+
+def test_network_output_dir_accepts_absolute_path_textually_inside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network_dir = r"\\nas\share\gflow"
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", network_dir)
+    reset_settings()
+    try:
+        expected = Path(network_dir) / "x.png"
+        with patch("gflow_cli.mcp.out_file.Path.resolve", return_value=expected) as resolve:
+            assert _confine_to_output_dir(network_dir + r"\x.png") == expected
+            assert resolve.called
+    finally:
+        reset_settings()
+
+
+def test_network_value_outside_network_output_dir_refused_before_resolve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured = r"\\nas\share\gflow"
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", configured)
+    reset_settings()
+
+    def _configured_only(self: Path, strict: bool = False) -> Path:
+        # The trusted output dir may be resolved (#2150); the caller's value never.
+        if str(self) != str(Path(configured)):
+            raise AssertionError(f"resolved {self}")
+        return self
+
+    try:
+        with patch.object(Path, "resolve", _configured_only):
+            with pytest.raises(ValueError, match="network path"):
+                _confine_to_output_dir(r"\\other\share\x.png")
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "network_path",
+    [
+        "\\\\attacker.invalid\\share\\deck.pptx",
+        "//attacker.invalid/share/deck.pptx",
+        "\\??\\UNC\\attacker.invalid\\share\\deck.pptx",
+    ],
+)
+async def test_tools_refuse_network_out_file_and_out_dir_before_realpath(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch, network_path: str
+) -> None:
+    real_realpath = os.path.realpath
+    touched: list[str] = []
+
+    def spy_realpath(path: Any, *args: Any, **kwargs: Any) -> Any:
+        touched.append(str(path))
+        return real_realpath(path, *args, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", spy_realpath)
+
+    with (
+        patch.object(tools_mod, "_run_generation_task", AsyncMock()) as run,
+        patch.object(tools_mod, "download_media", AsyncMock()) as download,
+        patch.object(tools_mod, "FlowApiClient") as client,
+        patch.object(tools_mod, "_resolve_and_validate_profile", return_value="default"),
+    ):
+        img_res = await image_tools.gflow_generate_image(prompt="a dog", out_file=network_path)
+        vid_res = await tools_mod.gflow_generate_video(prompt="a dog", out_file=network_path)
+        dl_res = await tools_mod.gflow_download_media(media_id=_MEDIA, out_dir=network_path)
+        up_res = await tools_mod.gflow_upscale_image(
+            media_id=_MEDIA, project=_MEDIA, out_dir=network_path
+        )
+
+    assert all(r["status"] == "error" for r in (img_res, vid_res, dl_res, up_res))
+    assert "network" in img_res["error"]["detail"].lower()
+    assert "network" in dl_res["error"]["detail"].lower()
+    run.assert_not_called()
+    download.assert_not_called()
+    client.assert_not_called()
+    # Only the configured local output dir may be resolved (mapped drives, #2150).
+    assert set(touched) <= {str(output_dir)}
 
 
 def test_rejects_a_link_that_leads_out(output_dir: Path) -> None:

@@ -176,3 +176,31 @@ def test_bracketed_email_renders_without_markup_crash(monkeypatch: pytest.Monkey
 
     assert result.exit_code == 0
     assert result.exception is None
+
+
+def test_status_prints_paths_verbatim_without_markup_or_wrapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A long profile path with brackets, an emoji code and a tab prints as it is: no markup,
+    no emoji substitution, no line wrap."""
+    long_dir = (
+        "/tmp/"
+        + "long-directory-" * 12
+        + "[literal]/:smile:/tab\there/\x1b[31mred\x1b[0m/profile_x"
+    )
+    fake = {
+        "profile": long_dir,
+        "exists": True,
+        "cookies_present": True,
+        "cookies_path": f"{long_dir}/Cookies",
+    }
+    monkeypatch.setattr("gflow_cli.cli.auth_mod.status", lambda _name: dict(fake))
+    _mock_probe(monkeypatch, FlowSessionOutcome.AUTHENTICATED, "user@example.com")
+    monkeypatch.setenv("COLUMNS", "80")
+
+    result = CliRunner().invoke(main, ["auth", "status", "--profile", "x"])
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert f"  profile: {long_dir}" in lines
+    assert f"  cookies_path: {long_dir}/Cookies" in lines

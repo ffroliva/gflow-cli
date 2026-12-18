@@ -798,7 +798,7 @@ async def test_e2e_mcp_i2i_runs_on_the_migrated_host(
 
     result = await image_tools.gflow_generate_image(
         prompt="turn the gradient reference into a folded-paper landscape",
-        model="nano-pro",
+        model="nano3",  # an image model Flow still offers; nano-pro leaves on 2026-12-22
         aspect="16:9",
         reference_images=[str(reference)],
         profile=profile,

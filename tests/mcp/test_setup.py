@@ -8,8 +8,11 @@ config file, with a backup of any pre-existing file.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -20,6 +23,25 @@ from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import setup as setup_mod
 
 _ANSI_SGR = re.compile(r"\x1b\[[0-9;]*m")
+_DESKTOP = ["mcp", "setup", "--target", "claude-desktop"]
+_REAL_GFLOW_COMMAND = setup_mod.gflow_command
+
+
+@pytest.fixture(autouse=True)
+def _bare_gflow_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the written command independent of the machine running the tests."""
+    monkeypatch.setattr(setup_mod, "gflow_command", lambda: "gflow")
+
+
+@pytest.fixture
+def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """An empty user home, so no test reads or writes a real client config."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(sys, "platform", "linux")
+    for name in ("XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: None)
+    return tmp_path
 
 
 def _plain(output: str) -> str:
@@ -135,7 +157,7 @@ class TestApplyAndCli:
         target_file.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}}), "utf-8")
         monkeypatch.setattr(setup_mod, "config_path_for", lambda t: target_file)
 
-        result = CliRunner().invoke(main, ["mcp", "setup"])
+        result = CliRunner().invoke(main, _DESKTOP)
 
         assert result.exit_code == 0, result.output
         cfg = json.loads(target_file.read_text(encoding="utf-8"))
@@ -170,11 +192,11 @@ class TestApplyAndCli:
         target_file.write_text(original, encoding="utf-8")
         monkeypatch.setattr(setup_mod, "config_path_for", lambda t: target_file)
 
-        first = CliRunner().invoke(main, ["mcp", "setup"])
+        first = CliRunner().invoke(main, _DESKTOP)
         assert first.exit_code == 0
         merged_once = target_file.read_text(encoding="utf-8")
 
-        second = CliRunner().invoke(main, ["mcp", "setup"])
+        second = CliRunner().invoke(main, _DESKTOP)
         assert second.exit_code == 0
         assert "Already configured" in second.output
         assert target_file.read_text(encoding="utf-8") == merged_once
@@ -187,7 +209,7 @@ class TestApplyAndCli:
         target_file.write_bytes(b'\xef\xbb\xbf{"mcpServers": {}}')
         monkeypatch.setattr(setup_mod, "config_path_for", lambda t: target_file)
 
-        result = CliRunner().invoke(main, ["mcp", "setup"])
+        result = CliRunner().invoke(main, _DESKTOP)
 
         assert result.exit_code == 0, result.output
         cfg = json.loads(target_file.read_text(encoding="utf-8"))
@@ -214,7 +236,7 @@ class TestApplyAndCli:
         target_file.write_bytes(b'{"caf\xe9": 1}')  # latin-1, invalid UTF-8
         monkeypatch.setattr(setup_mod, "config_path_for", lambda t: target_file)
 
-        result = CliRunner().invoke(main, ["mcp", "setup"])
+        result = CliRunner().invoke(main, _DESKTOP)
 
         assert result.exit_code == 11
         assert "Traceback" not in result.output
@@ -226,7 +248,7 @@ class TestApplyAndCli:
         target_file.write_text("{broken", encoding="utf-8")
         monkeypatch.setattr(setup_mod, "config_path_for", lambda t: target_file)
 
-        result = CliRunner().invoke(main, ["mcp", "setup"])
+        result = CliRunner().invoke(main, _DESKTOP)
 
         assert result.exit_code == 11
         assert target_file.read_text(encoding="utf-8") == "{broken"
@@ -255,7 +277,7 @@ class TestApplyAndCli:
         target_file.mkdir()  # a directory, not a file
         monkeypatch.setattr(setup_mod, "config_path_for", lambda t: target_file)
 
-        result = CliRunner().invoke(main, ["mcp", "setup"])
+        result = CliRunner().invoke(main, _DESKTOP)
 
         assert result.exit_code == 11, result.output
         plain = _plain(result.output)
@@ -263,3 +285,295 @@ class TestApplyAndCli:
         assert "Error:" in plain  # the OSError class name, e.g. PermissionError
         assert "claude_desktop_config[locked].json" in plain
         assert "Traceback" not in plain
+
+
+class TestGflowCommand:
+    def test_is_the_full_path_of_the_gflow_on_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        exe = str(tmp_path / "bin" / "gflow")
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: exe)
+        assert _REAL_GFLOW_COMMAND() == os.path.abspath(exe)
+
+    def test_falls_back_to_the_bare_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: None)
+        assert _REAL_GFLOW_COMMAND() == "gflow"
+
+    @pytest.mark.parametrize("name", ["gflow", "claude"])
+    def test_a_program_in_the_current_folder_is_ignored(
+        self, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """Windows searches the current folder first and returns a relative path."""
+        planted = os.path.join(".", f"{name}.cmd")
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: planted)
+        assert setup_mod._which(name) is None
+
+    def test_a_temporary_uvx_environment_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        exe = str(tmp_path / "uv" / "cache" / "archive-v0" / "abc" / "Scripts" / "gflow.exe")
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: exe)
+        with pytest.raises(ConfigurationError, match="uv tool install"):
+            _REAL_GFLOW_COMMAND()
+
+    def test_the_search_goes_on_past_a_current_folder_hit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        safe = tmp_path / "safe"
+        monkeypatch.setenv("PATH", os.pathsep.join([".", str(safe)]))
+        monkeypatch.setattr(
+            setup_mod.shutil,
+            "which",
+            lambda cmd: cmd if os.path.dirname(cmd) not in ("", ".") else f".{os.sep}{cmd}",
+        )
+        assert setup_mod._which("claude") == str(safe / "claude")
+
+    def test_a_path_that_is_not_text_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        exe = str(tmp_path / "\udcff" / "gflow")  # a POSIX folder name that is not UTF-8
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: exe)
+        with pytest.raises(ConfigurationError, match="UTF-8"):
+            _REAL_GFLOW_COMMAND()
+
+    def test_is_written_into_the_entry(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(setup_mod, "gflow_command", lambda: "/opt/bin/gflow")
+        cfg = json.loads(setup_mod.merge_server_entry(None, target="cursor") or "")
+        assert cfg["mcpServers"]["gflow"]["command"] == "/opt/bin/gflow"
+
+
+class TestCodex:
+    def test_path_honours_codex_home(self, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+        assert setup_mod.config_path_for("codex") == home / ".codex" / "config.toml"
+        monkeypatch.setenv("CODEX_HOME", str(home / "other"))
+        assert setup_mod.config_path_for("codex") == home / "other" / "config.toml"
+
+    def test_appends_the_table_and_keeps_the_rest(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        command = 'C:\\Users\\Jo "J" O\\gflow.exe'
+        monkeypatch.setattr(setup_mod, "gflow_command", lambda: command)
+        original = '# mine\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "y"\n'
+        path = home / ".codex" / "config.toml"
+        path.parent.mkdir()
+        path.write_text(original, encoding="utf-8")
+
+        assert setup_mod.apply("codex") == (path, True)
+
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith(original.rstrip())
+        assert tomllib.loads(text)["mcp_servers"]["gflow"] == {
+            "command": command,
+            "args": ["mcp", "run"],
+            "tool_timeout_sec": 900,
+        }
+        assert path.with_name("config.toml.gflow-backup").read_text(encoding="utf-8") == original
+
+    @pytest.mark.parametrize("key", ["gflow", "gflow-cli"])
+    def test_existing_entry_is_untouched(self, key: str) -> None:
+        existing = f'[mcp_servers.{key}]\ncommand = "mine"\n'
+        assert setup_mod.merge_server_entry(existing, target="codex") is None
+
+    @pytest.mark.parametrize(
+        "existing", ["[broken", "mcp_servers = 1\n", 'mcp_servers = { a = { command = "x" } }\n']
+    )
+    def test_config_that_cannot_be_appended_to_is_refused(self, existing: str) -> None:
+        with pytest.raises(ConfigurationError):
+            setup_mod.merge_server_entry(existing, target="codex")
+
+    def test_line_endings_are_kept(self, home: Path) -> None:
+        path = home / ".codex" / "config.toml"
+        path.parent.mkdir()
+        original = b'model = "x"\r\n'
+        path.write_bytes(original)
+
+        setup_mod.apply("codex")
+
+        written = path.read_bytes()
+        assert written.startswith(original)
+        assert written.count(b"\n") == written.count(b"\r\n")
+
+    def test_a_parse_error_names_the_file(self, home: Path) -> None:
+        path = home / ".codex" / "config.toml"
+        path.parent.mkdir()
+        path.write_text("[broken", "utf-8")
+        with pytest.raises(ConfigurationError, match="config.toml"):
+            setup_mod.apply("codex")
+
+    def test_creates_the_folder_a_dangling_link_points_into(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        link = home / ".codex" / "config.toml"
+        target = home / "dotfiles" / "gone" / "config.toml"
+        resolve = Path.resolve  # stands in for a symlink, which Windows may not allow
+        monkeypatch.setattr(
+            Path, "resolve", lambda self, **kw: target if self == link else resolve(self, **kw)
+        )
+
+        assert setup_mod.apply("codex") == (link, True)
+        assert "mcp_servers.gflow" in target.read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        ("target", "text"),
+        [("cursor", '{"x":' + "[" * 100_000), ("codex", "x = " + "[" * 100_000)],
+    )
+    def test_a_deeply_nested_config_is_refused_like_any_broken_one(
+        self, target: str, text: str
+    ) -> None:
+        with pytest.raises(ConfigurationError):
+            setup_mod.merge_server_entry(text, target=target)
+
+
+class TestClaudeCode:
+    @staticmethod
+    def _fake_cli(
+        monkeypatch: pytest.MonkeyPatch, *, returncode: int = 0, stderr: str = ""
+    ) -> list[list[str]]:
+        calls: list[list[str]] = []
+
+        def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(args)
+            return subprocess.CompletedProcess(args, returncode, "", stderr)
+
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda name: os.path.abspath(f"/bin/{name}"))
+        monkeypatch.setattr(setup_mod.subprocess, "run", run)
+        return calls
+
+    def test_path_honours_claude_config_dir(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        assert setup_mod.config_path_for("claude-code") == home / ".claude.json"
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / "work"))
+        assert setup_mod.config_path_for("claude-code") == home / "work" / ".claude.json"
+
+    def test_registers_through_the_claude_cli(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        calls = self._fake_cli(monkeypatch)
+        assert setup_mod.apply("claude-code") == (home / ".claude.json", True)
+        assert calls == [
+            [
+                os.path.abspath("/bin/claude"),
+                "mcp",
+                "add",
+                "--scope",
+                "user",
+                "gflow",
+                "--",
+                "gflow",
+                "mcp",
+                "run",
+            ]
+        ]
+
+    def test_existing_user_entry_is_untouched(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        calls = self._fake_cli(monkeypatch)
+        (home / ".claude.json").write_text('{"mcpServers": {"gflow-cli": {}}}', "utf-8")
+        assert setup_mod.apply("claude-code") == (home / ".claude.json", False)
+        assert calls == []
+
+    def test_enabled_plugin_counts_as_configured(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        """A second gflow server beside the plugin's would duplicate every tool."""
+        calls = self._fake_cli(monkeypatch)
+        settings = home / ".claude" / "settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"enabledPlugins": {"gflow@gflow-cli": true}}', "utf-8")
+        assert setup_mod.apply("claude-code") == (settings, False)
+        assert calls == []
+        result = CliRunner().invoke(main, ["mcp", "setup", "--target", "claude-code"])
+        assert "plugin already provides" in _plain(result.output)
+
+    def test_a_batch_shim_is_not_given_a_path_cmd_would_split(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        calls = self._fake_cli(monkeypatch)
+        monkeypatch.setattr(
+            setup_mod.shutil, "which", lambda name: os.path.abspath(f"/bin/{name}.CMD")
+        )
+        monkeypatch.setattr(setup_mod, "gflow_command", lambda: "C:/R&D/gflow.exe")
+        with pytest.raises(ConfigurationError, match="by hand"):
+            setup_mod.apply("claude-code")
+        assert calls == []
+
+    def test_missing_cli_is_an_error(self, home: Path) -> None:
+        with pytest.raises(ConfigurationError, match="claude"):
+            setup_mod.apply("claude-code")
+
+    def test_cli_failure_is_an_error(self, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+        self._fake_cli(monkeypatch, returncode=1, stderr="boom")
+        with pytest.raises(ConfigurationError, match="boom"):
+            setup_mod.apply("claude-code")
+
+
+class TestDetect:
+    def test_nothing_installed(self, home: Path) -> None:
+        assert setup_mod.detect() == []
+        result = CliRunner().invoke(main, ["mcp", "setup"])
+        assert result.exit_code == 11, result.output
+        assert "No supported MCP client" in _plain(result.output)
+
+    def test_an_unlocatable_config_is_skipped(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.delenv("APPDATA", raising=False)
+        (home / ".cursor").mkdir()
+        assert setup_mod.detect() == ["cursor"]
+
+    def test_finds_each_client(self, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+        for folder in (".config/Claude", ".cursor", ".config/Code/User", ".codex"):
+            (home / folder).mkdir(parents=True)
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda name: os.path.abspath(f"/bin/{name}"))
+        assert setup_mod.detect() == list(setup_mod.TARGETS)
+
+    def test_no_target_configures_every_detected_client(self, home: Path) -> None:
+        for folder in (".cursor", ".codex"):
+            (home / folder).mkdir()
+
+        result = CliRunner().invoke(main, ["mcp", "setup"])
+
+        assert result.exit_code == 0, result.output
+        assert (home / ".cursor" / "mcp.json").is_file()
+        assert (home / ".codex" / "config.toml").is_file()
+        assert not (home / ".config").exists()
+
+    def test_one_broken_config_does_not_stop_the_others(self, home: Path) -> None:
+        for folder in (".cursor", ".codex"):
+            (home / folder).mkdir()
+        (home / ".cursor" / "mcp.json").write_text("{broken", "utf-8")
+
+        result = CliRunner().invoke(main, ["mcp", "setup"])
+
+        assert result.exit_code == 11, result.output
+        assert (home / ".codex" / "config.toml").is_file()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and symlinks")
+class TestApplyKeepsTheFile:
+    def test_mode_and_symlink_survive(self, home: Path) -> None:
+        real = home / "dotfiles" / "config.toml"
+        real.parent.mkdir()
+        real.write_text('model = "x"\n', "utf-8")
+        real.chmod(0o600)
+        link = home / ".codex" / "config.toml"
+        link.parent.mkdir()
+        link.symlink_to(real)
+
+        setup_mod.apply("codex")
+
+        assert link.is_symlink()
+        assert "mcp_servers.gflow" in real.read_text(encoding="utf-8")
+        assert real.stat().st_mode & 0o777 == 0o600
+
+    def test_read_only_config_is_still_updated(self, home: Path) -> None:
+        path = home / ".cursor" / "mcp.json"
+        path.parent.mkdir()
+        path.write_text("{}", "utf-8")
+        path.chmod(0o400)
+
+        assert setup_mod.apply("cursor") == (path, True)
+        assert path.stat().st_mode & 0o777 == 0o400
