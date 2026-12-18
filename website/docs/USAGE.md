@@ -2073,7 +2073,7 @@ server-side concat, which is credit-free. Without `--out-file`, render later wit
 | `--resume-from ID` | Continue an interrupted run's scene — appends after the clips already there |
 | `--seed N` | Fixed seed, for a reproducible run |
 | `--jitter S` | Max seconds of pause between submissions |
-| `--dry-run` / `--yes` | Print the plan and stop / skip the confirmation (required when stdin is not a terminal: without it the command exits 2 before submitting) |
+| `--dry-run` / `--yes` | Print the plan and stop / skip the confirmation (a run that would submit needs `--yes` when stdin is not a terminal, else exit 2 before submitting; `--dry-run` never needs it) |
 
 ### Model selection
 
@@ -2096,8 +2096,8 @@ previous clip**, giving visual continuity with no server-side stitching.
 > submitting. An accepted operation may consume credits even if later polling
 > or download fails. Run `--dry-run` first to print the plan without
 > submitting anything. The confirmation prompt is shown unless you pass
-> `-y` / `--yes`; when stdin is not a terminal there is no prompt, and without
-> `--yes` the command exits 2 before submitting.
+> `-y` / `--yes`; when stdin is not a terminal there is no prompt, and a run that
+> would submit exits 2 without `--yes`, before submitting.
 
 > **Requires the `chain` extra.** The last-frame extractor decodes the previous
 > clip with [PyAV](https://pyav.org/) (no system ffmpeg needed) and writes the

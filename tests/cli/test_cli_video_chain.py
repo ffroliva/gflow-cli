@@ -262,9 +262,14 @@ def test_chain_off_a_terminal_without_yes_refuses_before_any_external_work(
     mock_run.assert_not_awaited()
     assert "[y/N]" not in result.output
     if json_flag:
-        problem = json.loads(result.stdout)
+        envelope = json.loads(result.stdout)
+        assert envelope["status"] == "fail"
+        problem = envelope["error"]
         assert problem["type"].endswith("/confirmation-required")
         assert problem["charged"] == "no"
+        assert problem["next_action"] == "fix_input"
+        assert "status" not in problem
+        assert problem["exit_code"] == 2
     else:
         assert "--yes is required" in result.stderr
 

@@ -1272,9 +1272,14 @@ def test_off_a_terminal_without_yes_refuses_before_submitting(
     assert called == []
     assert "[y/N]" not in result.output
     if as_json:
-        problem = json.loads(result.stdout)
+        envelope = json.loads(result.stdout)
+        assert envelope["status"] == "fail"
+        problem = envelope["error"]
         assert problem["type"].endswith("/confirmation-required")
         assert problem["charged"] == "no"
+        assert problem["next_action"] == "fix_input"
+        assert "status" not in problem
+        assert problem["exit_code"] == 2
     else:
         assert "--yes is required" in result.output
 

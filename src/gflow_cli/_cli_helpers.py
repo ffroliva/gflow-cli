@@ -553,7 +553,20 @@ _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
 def _stdin_is_terminal() -> bool:
-    return sys.stdin.isatty()
+    """A closed stdin, or the Windows ``NUL`` device (``isatty()`` is True for it), is not one."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    import msvcrt
+
+    try:
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())  # pyright: ignore[reportAttributeAccessIssue]
+        mode = ctypes.c_uint32()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # pyright: ignore[reportAttributeAccessIssue]
+    except (OSError, ValueError):
+        return False
 
 
 def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool) -> None:
@@ -568,24 +581,13 @@ def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool
     if yes:
         return
     if _stdin_is_terminal():
-        click.confirm(prompt, abort=True)
+        click.confirm(prompt, abort=True, err=True)
         return
     detail = f"--yes is required when running non-interactively to {action}."
     if is_json:
-        from gflow_cli.error_docs import cli_docs_pointer
-        from gflow_cli.errors import ProblemDetails
-
-        problem_type = "https://gflow-cli.dev/errors/confirmation-required"
         json_output.emit(
-            dict(
-                ProblemDetails(
-                    type=problem_type,
-                    title="Confirmation required",
-                    status=400,
-                    detail=detail,
-                    charged="no",
-                    docs=cli_docs_pointer(problem_type),
-                )
+            json_output.preflight_payload(
+                detail, kind="confirmation-required", cls="ConfirmationRequired"
             )
         )
         sys.exit(2)
