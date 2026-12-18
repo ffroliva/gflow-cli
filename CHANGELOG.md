@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
+- **`gflow auth status` prints its fields as they are.** A path such as `profile` or `cookies_path`
+  lost a bracketed part to Rich markup (`[literal]`), had `:smile:` turned into an emoji, and was
+  wrapped across lines at the terminal width, so a script matching `  profile: <path>` missed it.
+  The fields are now printed without markup, emoji codes or inserted line breaks.
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory
