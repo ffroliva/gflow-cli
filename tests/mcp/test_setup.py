@@ -316,6 +316,26 @@ class TestGflowCommand:
         with pytest.raises(ConfigurationError, match="uv tool install"):
             _REAL_GFLOW_COMMAND()
 
+    def test_the_search_goes_on_past_a_current_folder_hit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        safe = tmp_path / "safe"
+        monkeypatch.setenv("PATH", os.pathsep.join([".", str(safe)]))
+        monkeypatch.setattr(
+            setup_mod.shutil,
+            "which",
+            lambda cmd: cmd if os.path.dirname(cmd) not in ("", ".") else f".{os.sep}{cmd}",
+        )
+        assert setup_mod._which("claude") == str(safe / "claude")
+
+    def test_a_path_that_is_not_text_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        exe = str(tmp_path / "\udcff" / "gflow")  # a POSIX folder name that is not UTF-8
+        monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: exe)
+        with pytest.raises(ConfigurationError, match="UTF-8"):
+            _REAL_GFLOW_COMMAND()
+
     def test_is_written_into_the_entry(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(setup_mod, "gflow_command", lambda: "/opt/bin/gflow")
         cfg = json.loads(setup_mod.merge_server_entry(None, target="cursor") or "")
@@ -380,6 +400,19 @@ class TestCodex:
         with pytest.raises(ConfigurationError, match="config.toml"):
             setup_mod.apply("codex")
 
+    def test_creates_the_folder_a_dangling_link_points_into(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        link = home / ".codex" / "config.toml"
+        target = home / "dotfiles" / "gone" / "config.toml"
+        resolve = Path.resolve  # stands in for a symlink, which Windows may not allow
+        monkeypatch.setattr(
+            Path, "resolve", lambda self, **kw: target if self == link else resolve(self, **kw)
+        )
+
+        assert setup_mod.apply("codex") == (link, True)
+        assert "mcp_servers.gflow" in target.read_text(encoding="utf-8")
+
 
 class TestClaudeCode:
     @staticmethod
@@ -443,6 +476,18 @@ class TestClaudeCode:
         assert calls == []
         result = CliRunner().invoke(main, ["mcp", "setup", "--target", "claude-code"])
         assert "plugin already provides" in _plain(result.output)
+
+    def test_a_batch_shim_is_not_given_a_path_cmd_would_split(
+        self, monkeypatch: pytest.MonkeyPatch, home: Path
+    ) -> None:
+        calls = self._fake_cli(monkeypatch)
+        monkeypatch.setattr(
+            setup_mod.shutil, "which", lambda name: os.path.abspath(f"/bin/{name}.CMD")
+        )
+        monkeypatch.setattr(setup_mod, "gflow_command", lambda: "C:/R&D/gflow.exe")
+        with pytest.raises(ConfigurationError, match="by hand"):
+            setup_mod.apply("claude-code")
+        assert calls == []
 
     def test_missing_cli_is_an_error(self, home: Path) -> None:
         with pytest.raises(ConfigurationError, match="claude"):

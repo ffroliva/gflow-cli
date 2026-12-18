@@ -47,7 +47,15 @@ def _which(name: str) -> str | None:
     """``shutil.which`` without the current folder, where a planted program could sit."""
     found = shutil.which(name)
     # Windows searches the current folder first and reports that hit as a relative path.
-    return found if found and os.path.isabs(found) else None
+    if not found or os.path.isabs(found):
+        return found
+    here = Path.cwd()
+    hits = (
+        shutil.which(os.path.join(folder, name))
+        for folder in os.get_exec_path()
+        if os.path.isabs(folder) and Path(folder) != here
+    )
+    return next((hit for hit in hits if hit and os.path.isabs(hit)), None)
 
 
 def gflow_command() -> str:
@@ -58,6 +66,11 @@ def gflow_command() -> str:
     if "archive-v0" in Path(found).parts:  # uv's cache: `uv cache clean` deletes it
         msg = "gflow is running from a temporary uvx environment; run `uv tool install gflow-cli`."
         raise ConfigurationError(msg)
+    try:
+        found.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        msg = "The path to gflow is not valid UTF-8, so no client config can hold it."
+        raise ConfigurationError(msg) from exc
     # Not resolve()d: the uv/pipx shim must stay a shim so upgrades keep working.
     return found
 
@@ -222,7 +235,12 @@ def _apply_claude_code() -> tuple[Path, bool]:
     if not claude:
         msg = "The `claude` command is not on PATH; install Claude Code first."
         raise ConfigurationError(msg)
-    command = [claude, "mcp", "add", "--scope", "user", "gflow", "--", gflow_command(), *_ARGS]
+    gflow = gflow_command()
+    # An npm `claude.cmd` runs through cmd.exe, which re-reads these characters.
+    if claude.lower().endswith((".cmd", ".bat")) and set(gflow) & set("&^%<>|"):
+        msg = f"claude.cmd cannot take this path safely; add the server by hand: {gflow}"
+        raise ConfigurationError(msg)
+    command = [claude, "mcp", "add", "--scope", "user", "gflow", "--", gflow, *_ARGS]
     try:
         done = subprocess.run(  # noqa: S603 — fixed argv, no shell
             command,
@@ -267,8 +285,8 @@ def apply(target: str) -> tuple[Path, bool]:
         backup = path.with_name(path.name + ".gflow-backup")
         if not backup.exists():  # the FIRST backup is the pristine one — keep it
             shutil.copy2(path, backup)
-    path.parent.mkdir(parents=True, exist_ok=True)
     real = path.resolve()  # replace a symlink's target, not the link
+    real.parent.mkdir(parents=True, exist_ok=True)
     tmp = real.with_name(real.name + ".gflow-tmp")
     tmp.touch(mode=0o600)
     # Codex text is appended to, so its line endings pass through untranslated.

@@ -539,7 +539,8 @@ when the `claude` command is on `PATH`.
 The command adds a `gflow` entry whose `command` is the full path to `gflow`, because desktop apps
 often do not inherit the terminal's `PATH`. It preserves the rest of the file, backing up a
 pre-existing file as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never
-overwritten; the other clients are still configured.
+overwritten; the other clients are still configured. Claude Code is the exception: its own
+`claude mcp add` makes the change, and gflow writes no backup.
 
 > **Existing entries are preserved:** if the config already has a `gflow` or `gflow-cli` server
 > entry, `gflow mcp setup` leaves it untouched and reports "Already configured".
