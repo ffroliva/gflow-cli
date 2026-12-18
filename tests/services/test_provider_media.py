@@ -1176,6 +1176,29 @@ async def test_gemini_copy_accepts_symlink_pointing_to_stored_image(
 
 
 @pytest.mark.asyncio
+async def test_gemini_copy_accepts_hard_link_to_stored_image(catalog: Path, tmp_path: Path) -> None:
+    """A hard link to the stored image is the same file: copy2 would raise SameFileError (#2073)."""
+    import os
+
+    from gflow_cli.services import media_recovery
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    output = tmp_path / "downloads"
+    output.mkdir()
+    link = output / f"{_GEMINI_MEDIA_ID}.jpg"
+    try:
+        os.link(image, link)
+    except OSError:
+        pytest.skip("hard links are not permitted here")
+
+    outcome = await media_recovery.download_media(
+        media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=output
+    )
+    assert outcome.path == link
+    assert outcome.bytes == image.stat().st_size
+
+
+@pytest.mark.asyncio
 async def test_gemini_copy_refuses_nested_directory_at_written_path(
     catalog: Path, tmp_path: Path
 ) -> None:

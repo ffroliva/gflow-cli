@@ -15,9 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Gemini API image target and recovery edge cases fixed
   ([#2073](https://github.com/ffroliva/gflow-cli/issues/2073)).** `gflow data download`
-  now resolves the written destination (`<media_id>.<ext>` or nested file inside a matching
-  directory) before checking links or copying, so both a sole-source nested copy (avoiding
-  `SameFileError`) and a symlink pointing directly to the stored image succeed cleanly;
+  now compares the written destination (`<media_id>.<ext>` or nested file inside a matching
+  directory) with the stored image before checking links or copying, so a sole-source nested
+  copy (avoiding `SameFileError`) and a symlink, junction or hard link to the stored image
+  succeed cleanly, and a directory at the nested path is refused as `fix_input` (exit 11)
+  instead of `retry`;
   cloud destinations (`GFLOW_CLI_STORAGE_URI`) with unrecognised bytes check declared-suffix
   existence before renaming; and reusing `--out-file` when the declared-suffix target already
   exists keeps the earlier file, writes to the requested suffix, and emits a

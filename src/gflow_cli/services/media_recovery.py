@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+import os
 import shutil
 import uuid
 from dataclasses import dataclass
@@ -284,11 +285,11 @@ def _record_copy(asset: AssetLookup, path: Path) -> None:
         log.warning("media.copy_not_recorded", error_class=type(exc).__name__, local_path=str(path))
 
 
-def _resolves_to(candidate: Path, target_resolved: Path) -> bool:
-    """Return True when *candidate* exists and resolves directly to *target_resolved*."""
+def _is_same_file(candidate: Path, source: Path) -> bool:
+    """True when *candidate* is the stored file itself: a symlink, junction or hard link to it."""
     try:
-        return candidate.resolve(strict=True) == target_resolved
-    except (OSError, RuntimeError):
+        return os.path.samefile(candidate, source)
+    except (OSError, ValueError):
         return False
 
 
@@ -318,7 +319,7 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
             # copy2 into a directory writes a child of it. A Windows junction is not a
             # symbolic link to is_symlink, so the destination is also compared resolved.
             written = target / path.name if target.is_dir() else target
-            if _resolves_to(written, source_resolved):
+            if _is_same_file(written, source_path):
                 path = written
             elif (
                 target.is_symlink()
