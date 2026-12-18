@@ -1064,13 +1064,10 @@ async def _run_chain(
             max_credits=effective_max_credits,
         )
 
-    operation_noun = "operation" if pending_operations == 1 else "operations"
-    confirm_or_require_yes(
-        f"Submit {pending_operations} pending video {operation_noun}?",
-        action="submit a video chain",
-        yes=yes,
-        is_json=as_json or output_format == OutputFormat.JSON.value,
-    )
+    noun = "operation" if pending_operations == 1 else "operations"
+    is_json = as_json or output_format == OutputFormat.JSON.value
+    prompt = f"Submit {pending_operations} pending video {noun}?"
+    confirm_or_require_yes(prompt, action="submit a video chain", yes=yes, is_json=is_json)
 
     # Apply --tool per link AFTER the dry-run/confirm gate so a rejected or
     # dry run spends nothing and makes no Gemini calls. Each link's prompt is
@@ -2538,12 +2535,8 @@ def extend(  # noqa: PLR0913
     except ConfigurationError as exc:
         refuse_unported_extend(exc, is_json=is_json, output_format=output_format)
         return
-    confirm_or_require_yes(
-        f"Submit {count} extend segment(s)?",
-        action="submit extend segments",
-        yes=yes,
-        is_json=is_json,
-    )
+    prompt = f"Submit {count} extend segment(s)?"
+    confirm_or_require_yes(prompt, action="submit extend segments", yes=yes, is_json=is_json)
     provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _run_extend(
