@@ -40,9 +40,9 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.120.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level` or `--resolution`: the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
+| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`; an explicit `--resolution 1k|2k` (`nano3` only) uses Flow’s headed UI. These are the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
 | `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
@@ -73,7 +73,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.120.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -97,7 +97,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.120.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -105,7 +105,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video transcribe` | none | Calls the configured transcription endpoint |
 | `voice tts` | none | Calls the configured text-to-speech service |
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
-| `audio generate` | none | Calls ElevenLabs (`ELEVENLABS_API_KEY`) or Google Flow Music (`www.flowmusic.app`, renewing the saved bearer session over HTTP after a one-time headed `gflow auth login --music`) |
+| `audio generate` | none | Calls ElevenLabs (`ELEVENLABS_API_KEY`), Openverse (free, no key) or Google Flow Music (`www.flowmusic.app`, renewing the saved bearer session over HTTP after a one-time headed `gflow auth login --music`) |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on flow.google.com; headed on labs.google | Project titles, then captions and presence, read directly on flow.google.com ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); on labs.google, reads each project in the profile's browser |
