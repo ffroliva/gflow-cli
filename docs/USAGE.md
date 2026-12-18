@@ -114,10 +114,12 @@ command too. **`spends_credits` is `true` for a command that spends the user's c
 or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
-generations too, and images bill the daily image quota rather than credits. Reads, exports
-(`image upscale`, `video upscale`), local catalog work and server-side composition
-(`scene create`) are `false`. The cost of `image upscale --scale 4k` (a subscription tier
-feature) has not been measured.
+generations too, and images bill the daily image quota rather than credits. Commands with a
+paid mode are marked `true` conservatively even when another mode is free: `video upscale`
+(4K Ultra spends credits; 1080p/720p/270p are 0 credits), `image upscale` (4K and 8K Ultra
+may spend credits; 2K is 0 credits), and `character create` (`--face-prompt` spends image
+quota; `--image` is free). Reads, local catalog work, local conversions (`image pptx`,
+`video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
 
@@ -3592,7 +3594,7 @@ independent of the output channel.
 Model Context Protocol server for IDE/agent integration. Full reference: [MCP.md](MCP.md).
 
 - **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
-- **`gflow mcp setup [--target claude-desktop|cursor|vscode]`** — write the gflow server entry into the target client's config. Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
+- **`gflow mcp setup [--target claude-desktop|cursor|vscode|codex|claude-code]`** — add the gflow server, with the full path to `gflow`, to a client's config; without `--target`, to every client found on the machine (exit 11 when none is found or one cannot be configured). Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. Claude Code is the exception: it is configured through `claude mcp add --scope user`, so gflow writes no backup for it. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
 
 For MCP over HTTP, see `gflow serve` and [MCP.md](MCP.md).
 
