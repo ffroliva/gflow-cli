@@ -119,3 +119,24 @@ def test_rename_interruption_reads_remediation_without_warning():
         wrapped = _post_create_rename_reconcile("p1", drift)
     expected = "Reuse the existing project with --project p1. Open the rail first."
     assert wrapped.remediation == expected
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"remediation": "Wait before retrying"}, "Wait before retrying"),
+        ({"remediation_hint": "Use the fallback"}, "Use the fallback"),
+        ({"remediation_hint": "old", "remediation": "new"}, "new"),
+    ],
+)
+def test_legacy_flow_api_constructor_forwards_remediation(kwargs, expected):
+    """``FlowApiError(status, body, ...)`` pops its keywords one by one, ``remediation`` too."""
+    from gflow_cli.errors import FlowApiError
+
+    error = FlowApiError(429, "refused", **kwargs)
+    problem = error.to_problem_details()
+    assert (error.remediation, problem["remediation"], problem["remediation_hint"]) == (
+        expected,
+        expected,
+        expected,
+    )
