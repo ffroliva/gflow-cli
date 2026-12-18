@@ -413,6 +413,16 @@ class TestCodex:
         assert setup_mod.apply("codex") == (link, True)
         assert "mcp_servers.gflow" in target.read_text(encoding="utf-8")
 
+    @pytest.mark.parametrize(
+        ("target", "text"),
+        [("cursor", '{"x":' + "[" * 100_000), ("codex", "x = " + "[" * 100_000)],
+    )
+    def test_a_deeply_nested_config_is_refused_like_any_broken_one(
+        self, target: str, text: str
+    ) -> None:
+        with pytest.raises(ConfigurationError):
+            setup_mod.merge_server_entry(text, target=target)
+
 
 class TestClaudeCode:
     @staticmethod

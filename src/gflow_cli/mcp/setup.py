@@ -128,7 +128,7 @@ def _json_object(text: str | None, *, hint: str = "") -> dict[str, Any]:
         return {}
     try:
         parsed: Any = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:  # the latter: absurdly deep nesting
         msg = f"Existing config is not valid JSON: {exc}.{hint}"
         raise ConfigurationError(msg) from exc
     if not isinstance(parsed, dict):
@@ -149,7 +149,7 @@ def _merge_codex(existing_text: str) -> str | None:
     """Append the server table to a Codex config, leaving every existing byte of text."""
     try:
         config = tomllib.loads(existing_text)
-    except tomllib.TOMLDecodeError as exc:
+    except (tomllib.TOMLDecodeError, RecursionError) as exc:
         msg = f"Existing config is not valid TOML: {exc}."
         raise ConfigurationError(msg) from exc
     if any(k in _servers(config, "mcp_servers") for k in _OUR_KEYS):
