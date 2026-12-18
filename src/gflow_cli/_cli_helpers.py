@@ -554,14 +554,16 @@ _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 def _stdin_is_terminal() -> bool:
     """A closed stdin, or the Windows ``NUL`` device (``isatty()`` is True for it), is not one."""
-    if sys.stdin is None or not sys.stdin.isatty():
+    if sys.stdin is None:
         return False
-    if sys.platform != "win32":
-        return True
-    import ctypes
-    import msvcrt
-
     try:
+        if not sys.stdin.isatty():
+            return False
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import msvcrt
+
         handle = msvcrt.get_osfhandle(sys.stdin.fileno())  # pyright: ignore[reportAttributeAccessIssue]
         mode = ctypes.c_uint32()
         return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # pyright: ignore[reportAttributeAccessIssue]

@@ -74,6 +74,16 @@ def test_windows_stdin_without_an_os_handle_is_not_a_terminal(
     assert _cli_helpers._stdin_is_terminal() is False  # pyright: ignore[reportPrivateUsage]
 
 
+def test_a_closed_stdin_stream_is_not_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    stream = io.StringIO()
+    stream.close()
+    monkeypatch.setattr(sys, "stdin", stream)
+
+    assert _cli_helpers._stdin_is_terminal() is False  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_posix_tty_is_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "stdin", _FakeTty())
