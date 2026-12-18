@@ -339,7 +339,7 @@ def test_mcp_setup_shows_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
     monkeypatch.setattr(cli.telemetry, "maybe_show_notice", show_notice)
     monkeypatch.setattr("gflow_cli.mcp.setup.apply", lambda _target: (tmp_path / "config", True))
-    result = CliRunner().invoke(main, ["mcp", "setup"])
+    result = CliRunner().invoke(main, ["mcp", "setup", "--target", "cursor"])
     assert result.exit_code == 0, result.output
     assert telemetry.NOTICE_TEXT.splitlines()[0] in result.output
 
