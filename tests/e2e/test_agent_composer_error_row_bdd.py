@@ -9,7 +9,8 @@ a reply; a fake page would answer whatever the test told it to.
 **Cost: zero.** The page is fulfilled by ``page.route``. No Google, no profile, no Flow
 request, no credits. The page reproduces the row's structure as Flow rendered it on
 2026-12-18: a ``flow-agent-response-header`` inside ``flow-creative-agent-prompt-box`` with a
-``report`` icon carrying the ``error-icon`` class, the message and a retry button.
+``report`` icon carrying the ``error-icon`` class, the message and a retry button. Flow's
+card holds one such header, the latest run's.
 """
 
 from __future__ import annotations
@@ -23,10 +24,8 @@ from playwright.async_api import Route, async_playwright
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.api.transports._mc_submit_observe import (
-    _closed_after_click,  # pyright: ignore[reportPrivateUsage]
-    _composer_error_watch,  # pyright: ignore[reportPrivateUsage]
+    _closed_or_composer_error,  # pyright: ignore[reportPrivateUsage]
     _raise_if_ended,  # pyright: ignore[reportPrivateUsage]
-    _record_composer_errors,  # pyright: ignore[reportPrivateUsage]
     _wait_for_outcome,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.errors import GFlowError
@@ -44,18 +43,30 @@ _ROW = (
 _HIDDEN_ROW = f"<div style='display:none'>{_ROW}</div>"
 
 
-def _page(*, before: str = "", after: str = "", after_ms: int = 300) -> str:
-    """A composer whose card holds ``before``; the submit click appends ``after``."""
+def _page(*, before: str = "", on_click: str = "") -> str:
+    """A composer whose card holds ``before``; the submit click runs ``on_click``."""
     return (
         "<flow-creative-agent-prompt-box><div id='card'>"
         f"{before}</div><button id='submit'>Send</button>"
         "</flow-creative-agent-prompt-box><script>"
-        f"const later = {json.dumps(after)};"
-        "document.getElementById('submit').onclick = () => { if (later) setTimeout("
-        "() => { document.getElementById('card').insertAdjacentHTML('beforeend', later); },"
-        f" {int(after_ms)}); }};"
+        "const card = document.getElementById('card');"
+        f"document.getElementById('submit').onclick = () => {{ {on_click} }};"
         "</script>"
     )
+
+
+def _add(html: str, ms: int) -> str:
+    return f"setTimeout(() => card.insertAdjacentHTML('beforeend', {json.dumps(html)}), {ms});"
+
+
+def _clear(ms: int) -> str:
+    return f"setTimeout(() => card.replaceChildren(), {ms});"
+
+
+def _render_again(ms: int) -> str:
+    """The card's rows replaced by copies of themselves, in one step."""
+    copies = "...[...card.children].map(c => c.cloneNode(true))"
+    return f"setTimeout(() => card.replaceChildren({copies}), {ms});"
 
 
 class _NoVerdicts:  # the one call _raise_if_ended makes on the tracker
@@ -72,7 +83,7 @@ def _setup(html: str, **extra: Any) -> dict[str, Any]:
     target_fixture="setup",
 )
 def row_after_click(ms: int) -> dict[str, Any]:
-    return _setup(_page(after=_ROW, after_ms=ms))
+    return _setup(_page(on_click=_add(_ROW, ms)))
 
 
 @given("a composer page that already shows an error row before the click", target_fixture="setup")
@@ -81,11 +92,19 @@ def row_before_click() -> dict[str, Any]:
 
 
 @given(
-    "a composer page with an earlier error row that adds a new one after the click",
+    "a composer page that renders its earlier error row again after the click and then replies",
     target_fixture="setup",
 )
-def old_and_new_rows() -> dict[str, Any]:
-    return _setup(_page(before=_ROW, after=_ROW))
+def row_rendered_again() -> dict[str, Any]:
+    return _setup(_page(before=_ROW, on_click=_render_again(300)), reply_ms=2500)
+
+
+@given(
+    "a composer page that clears its earlier error row after the click and later shows a new one",
+    target_fixture="setup",
+)
+def row_cleared_then_new() -> dict[str, Any]:
+    return _setup(_page(before=_ROW, on_click=_clear(300) + _add(_ROW, 2500)))
 
 
 @given(
@@ -93,12 +112,12 @@ def old_and_new_rows() -> dict[str, Any]:
     target_fixture="setup",
 )
 def hidden_then_visible_row() -> dict[str, Any]:
-    return _setup(_page(before=_HIDDEN_ROW, after=_ROW))
+    return _setup(_page(before=_HIDDEN_ROW, on_click=_add(_ROW, 300)))
 
 
 @given("a composer page whose reply arrives as the error row appears", target_fixture="setup")
 def reply_with_row() -> dict[str, Any]:
-    return _setup(_page(after=_ROW, after_ms=1000), reply_ms=1000)
+    return _setup(_page(on_click=_add(_ROW, 1000)), reply_ms=1000)
 
 
 @given(
@@ -106,7 +125,7 @@ def reply_with_row() -> dict[str, Any]:
     target_fixture="setup",
 )
 def lost_body_then_row() -> dict[str, Any]:
-    return _setup(_page(after=_ROW, after_ms=1500), lost_ms=300)
+    return _setup(_page(on_click=_add(_ROW, 1500)), lost_ms=300)
 
 
 @given("a composer page that closes after the submit click", target_fixture="setup")
@@ -152,25 +171,23 @@ def wait_for_reply(setup: dict[str, Any], budget: int) -> dict[str, Any]:
                 if setup["lost_ms"] is not None:
                     loop.call_later(setup["lost_ms"] / 1000, body_lost.set_result, None)
                 try:
-                    recorded = await _record_composer_errors(page)
-                    with _closed_after_click(page) as closed:
-                        async with _composer_error_watch(page, closed, recorded=recorded):
-                            await page.click("#submit")
-                            if setup["close"]:
-                                loop.call_later(0.3, lambda: asyncio.ensure_future(page.close()))
-                            await _wait_for_outcome(
-                                {result, body_lost, closed}, route_error, submit_left, budget
-                            )
-                            if body_lost.done():  # the image path's recovery runs here
-                                await asyncio.sleep(2.0)
-                            await _raise_if_ended(
-                                route_error,
-                                _NoVerdicts(),  # pyright: ignore[reportArgumentType]
-                                submit_left,
-                                closed,
-                                (result,),
-                                replied=(body_lost,),
-                            )
+                    async with _closed_or_composer_error(page) as closed:
+                        await page.click("#submit")
+                        if setup["close"]:
+                            loop.call_later(0.3, lambda: asyncio.ensure_future(page.close()))
+                        await _wait_for_outcome(
+                            {result, body_lost, closed}, route_error, submit_left, budget
+                        )
+                        if body_lost.done():  # the image path's recovery runs here
+                            await asyncio.sleep(2.0)
+                        await _raise_if_ended(
+                            route_error,
+                            _NoVerdicts(),  # pyright: ignore[reportArgumentType]
+                            submit_left,
+                            closed,
+                            (result,),
+                            replied=(body_lost,),
+                        )
                 except GFlowError as exc:
                     error = exc
                 return {
@@ -194,11 +211,9 @@ def cancel_while_waiting(setup: dict[str, Any]) -> dict[str, Any]:
                 result: asyncio.Future[Any] = loop.create_future()
 
                 async def run() -> None:
-                    recorded = await _record_composer_errors(page)
-                    with _closed_after_click(page) as closed:
-                        async with _composer_error_watch(page, closed, recorded=recorded):
-                            await page.click("#submit")
-                            await asyncio.wait({result, closed})
+                    async with _closed_or_composer_error(page) as closed:
+                        await page.click("#submit")
+                        await asyncio.wait({result, closed})
 
                 before = asyncio.all_tasks()
                 task = loop.create_task(run())
@@ -229,7 +244,7 @@ def composer_error(outcome: dict[str, Any]) -> None:
     error = outcome["error"]
     assert error is not None
     assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
-    assert "composer reported an error" in error.detail
+    assert "composer showed an error" in error.detail
 
 
 @then("the run returns the reply")
