@@ -552,6 +552,47 @@ def tool_option(
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
+def _stdin_is_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
+def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool) -> None:
+    """Ask *prompt* on a terminal; off one, refuse unless ``--yes`` was passed.
+
+    ``click.confirm`` reads stdin even when it is not a terminal: under a script
+    or an agent it either aborts with a bare ``Aborted!`` and exit 1, or answers
+    from whatever stdin holds; under ``--json`` stdout then carries the question
+    and no JSON document. Off a terminal this stops before anything is sent,
+    with exit 2 and, under ``--json``, a ``confirmation-required`` problem.
+    """
+    if yes:
+        return
+    if _stdin_is_terminal():
+        click.confirm(prompt, abort=True)
+        return
+    detail = f"--yes is required when running non-interactively to {action}."
+    if is_json:
+        from gflow_cli.error_docs import cli_docs_pointer
+        from gflow_cli.errors import ProblemDetails
+
+        problem_type = "https://gflow-cli.dev/errors/confirmation-required"
+        json_output.emit(
+            dict(
+                ProblemDetails(
+                    type=problem_type,
+                    title="Confirmation required",
+                    status=400,
+                    detail=detail,
+                    charged="no",
+                    docs=cli_docs_pointer(problem_type),
+                )
+            )
+        )
+        sys.exit(2)
+    click.echo(f"Error: Invalid value for '--yes': {detail}", err=True)
+    sys.exit(2)
+
+
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
     """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 

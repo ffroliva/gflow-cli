@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
+- **`video extend` and `video chain` refuse to prompt off a terminal.** Without `--yes`, when stdin is not a terminal, they now stop at the confirmation, before any generation request or browser start, with exit 2 and, under `--json`, a `confirmation-required` problem marked `charged: no`. Before, `extend` exited 1 with a bare `Aborted!`, `chain` exited 130, and a `y` waiting on stdin was taken as the answer.
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory
