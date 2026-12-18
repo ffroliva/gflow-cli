@@ -26,6 +26,7 @@ from gflow_cli.api.transports._mc_submit_observe import (
     _closed_after_click,  # pyright: ignore[reportPrivateUsage]
     _composer_error_watch,  # pyright: ignore[reportPrivateUsage]
     _raise_if_ended,  # pyright: ignore[reportPrivateUsage]
+    _record_composer_errors,  # pyright: ignore[reportPrivateUsage]
     _wait_for_outcome,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.errors import GFlowError
@@ -151,8 +152,9 @@ def wait_for_reply(setup: dict[str, Any], budget: int) -> dict[str, Any]:
                 if setup["lost_ms"] is not None:
                     loop.call_later(setup["lost_ms"] / 1000, body_lost.set_result, None)
                 try:
+                    recorded = await _record_composer_errors(page)
                     with _closed_after_click(page) as closed:
-                        async with _composer_error_watch(page, closed):
+                        async with _composer_error_watch(page, closed, recorded=recorded):
                             await page.click("#submit")
                             if setup["close"]:
                                 loop.call_later(0.3, lambda: asyncio.ensure_future(page.close()))
@@ -192,8 +194,9 @@ def cancel_while_waiting(setup: dict[str, Any]) -> dict[str, Any]:
                 result: asyncio.Future[Any] = loop.create_future()
 
                 async def run() -> None:
+                    recorded = await _record_composer_errors(page)
                     with _closed_after_click(page) as closed:
-                        async with _composer_error_watch(page, closed):
+                        async with _composer_error_watch(page, closed, recorded=recorded):
                             await page.click("#submit")
                             await asyncio.wait({result, closed})
 

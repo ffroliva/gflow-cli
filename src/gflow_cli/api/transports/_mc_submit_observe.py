@@ -256,17 +256,29 @@ async def _poll_composer_error(page: Page, ended: Ended) -> None:
         log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
 
 
-@contextlib.asynccontextmanager
-async def _composer_error_watch(page: Page, ended: Ended) -> AsyncGenerator[None]:
-    """Watch for the agent composer's error row while a single-result reply wait runs (#2168).
+async def _record_composer_errors(page: Page) -> bool:
+    """Record the agent composer's error rows already on the page (#2168).
 
-    Enter it right before the submit click: the rows already on the page are recorded
-    first, so only a row that appears after the click ends the wait. The watch task is
-    awaited on exit."""
+    Await it before :func:`_closed_after_click`, so nothing is awaited between
+    ``before_click`` and the click. ``False`` when the page could not be read: the reply
+    wait then runs unwatched, as before."""
     try:
         await page.evaluate(_COMPOSER_ERRORS_SEEN_JS, AGENT_COMPOSER_ERROR)
     except Exception as exc:  # noqa: BLE001 - without a baseline the wait runs unwatched
         log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+        return False
+    return True
+
+
+@contextlib.asynccontextmanager
+async def _composer_error_watch(
+    page: Page, ended: Ended, *, recorded: bool
+) -> AsyncGenerator[None]:
+    """Watch for a new agent composer error row while a single-result reply wait runs.
+
+    ``recorded`` is :func:`_record_composer_errors`' answer. Entering awaits nothing, so
+    the click follows ``before_click`` directly; the watch task is awaited on exit."""
+    if not recorded:
         yield
         return
     watch = asyncio.get_running_loop().create_task(_poll_composer_error(page, ended))
@@ -1198,8 +1210,9 @@ class SubmitObserveMixin(MentionMixin):
                 page, submit, disabled="migrated host: image submit stayed disabled (host=migrated)"
             )
             # #1761: from here on, Flow may have accepted the submit.
+            recorded = await _record_composer_errors(page)
             with _closed_after_click(page, before_click) as closed:
-                async with _composer_error_watch(page, closed):
+                async with _composer_error_watch(page, closed, recorded=recorded):
                     await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                     await _wait_for_outcome(
                         {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S

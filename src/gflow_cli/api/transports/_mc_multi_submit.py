@@ -1390,8 +1390,9 @@ class VideoSubmitSession:
                     log.info("migrated.submit_clicked", expected_count=cfg.expected_count)
                     await self._await_multi(closed=closed, deadline=deadline)
                 return await self._finish_multi(deadline=deadline)
+            recorded = await _obs._record_composer_errors(page)
             with _obs._closed_after_click(page, cfg.before_click) as closed:
-                async with _obs._composer_error_watch(page, closed):
+                async with _obs._composer_error_watch(page, closed, recorded=recorded):
                     await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                     log.info("migrated.submit_clicked")
                     first = await self._await_single(closed=closed, deadline=deadline)
