@@ -2016,6 +2016,10 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
             "status": 401,
             # #1201: a credit-free probe; AuthExpiredError's default "maybe" covers polls.
             "charged": "no",
+            "remediation": (
+                f"Run 'gflow auth login --profile {resolved}' in your local "
+                "terminal (interactive; not available through MCP)."
+            ),
             "remediation_hint": (
                 f"Run 'gflow auth login --profile {resolved}' in your local "
                 "terminal (interactive; not available through MCP)."

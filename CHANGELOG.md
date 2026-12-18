@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Problem details expose `remediation` alongside the deprecated `remediation_hint` alias (Refs #2140).
+
 ### Documentation
 - **MCP setup is documented per client.** `docs/MCP.md` shows that `gflow mcp setup` and a manual
   config edit register the same server, covers Codex and Claude Code without the plugin, and adds a
