@@ -4,7 +4,7 @@ description: "The gflow-cli MCP server connects Claude Code, Cursor, Codex and V
 
 # Model Context Protocol (MCP) Server for gflow-cli
 
-The gflow-cli MCP server connects Claude Code, Claude Desktop, Cursor, VS Code, Codex and any other MCP client to Google Flow. Its tools generate Veo 3.1 and Omni video and Nano Banana images, create local speech narration, manage reusable Characters, upscale, download, and read the Flow credit balance, over stdio (`gflow mcp run`) or Streamable HTTP (`gflow serve`). `gflow mcp run --no-spend` registers no credit-spending tool. Quick setup: `uv tool install gflow-cli`, `gflow auth login --browser chrome`, then `gflow mcp setup` (Claude Desktop) or the Claude Code plugin ([§ 4](#4-setup-instructions)).
+The gflow-cli MCP server connects Claude Code, Claude Desktop, Cursor, VS Code, Codex and any other MCP client to Google Flow. Its tools generate Veo 3.1 and Omni video and Nano Banana images, create local speech narration, manage reusable Characters, upscale, download, and read the Flow credit balance, over stdio (`gflow mcp run`) or Streamable HTTP (`gflow serve`). `gflow mcp run --no-spend` registers no credit-spending tool. Quick setup: `uv tool install gflow-cli`, `gflow auth login --browser chrome`, then `gflow mcp setup` (every client it finds) or the Claude Code plugin ([§ 4](#4-setup-instructions)).
 
 This document describes the design, configuration, security model, and developer setup for the `gflow-cli` MCP server.
 
@@ -15,7 +15,7 @@ Run these three commands, then restart the app:
 ```bash
 uv tool install gflow-cli
 gflow auth login --browser chrome
-gflow mcp setup            # Claude Desktop; add --target cursor or --target vscode
+gflow mcp setup            # every client it finds; --target configures one
 ```
 
 After the first two commands, Cursor and VS Code users can click a button instead of running the
@@ -529,13 +529,22 @@ MCP config file that tells the client to start `gflow mcp run`. There is no need
 #### Option 1: the setup command
 
 ```bash
-gflow mcp setup                    # Claude Desktop
-gflow mcp setup --target cursor    # Cursor
-gflow mcp setup --target vscode    # VS Code (user profile)
+gflow mcp setup                            # every client found on this machine
+gflow mcp setup --target claude-desktop    # Claude Desktop only
+gflow mcp setup --target cursor            # Cursor
+gflow mcp setup --target vscode            # VS Code (user profile)
+gflow mcp setup --target codex             # Codex
+gflow mcp setup --target claude-code       # Claude Code (user scope)
 ```
 
-The command adds a `gflow` entry and preserves the rest of the file, backing up a pre-existing file
-as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never overwritten.
+Without `--target`, a client counts as found when its config folder exists, or, for Claude Code,
+when the `claude` command is on `PATH`.
+
+The command adds a `gflow` entry whose `command` is the full path to `gflow`, because desktop apps
+often do not inherit the terminal's `PATH`. It preserves the rest of the file, backing up a
+pre-existing file as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never
+overwritten; the other clients are still configured. Claude Code is the exception: its own
+`claude mcp add` makes the change, and gflow writes no backup.
 
 > **Existing entries are preserved:** if the config already has a `gflow` or `gflow-cli` server
 > entry, `gflow mcp setup` leaves it untouched and reports "Already configured".
@@ -588,28 +597,32 @@ If the file already lists other servers, add only the `gflow` entry inside the e
 
 ### Codex
 
-`gflow mcp setup` has no Codex target. Register the server with the Codex CLI:
-
 ```bash
-codex mcp add gflow -- gflow mcp run
+gflow mcp setup --target codex
 ```
 
-Then raise the tool timeout. Codex allows a tool call 60 seconds by default, and video generation
-takes longer. In `~/.codex/config.toml`, add the last line to the `[mcp_servers.gflow]` table that
-the command created (do not add a second table with the same name):
+This appends the server to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) with a longer tool
+timeout, because Codex allows a tool call 60 seconds by default and video generation takes longer:
 
 ```toml
 [mcp_servers.gflow]
-command = "gflow"
+command = "/full/path/to/gflow"
 args = ["mcp", "run"]
 tool_timeout_sec = 900
 ```
 
+An entry that already exists is not changed. If it was added with `codex mcp add`, add the
+`tool_timeout_sec` line to it by hand.
+
 ### Claude Code without the plugin
 
 ```bash
-claude mcp add --scope user gflow -- gflow mcp run
+gflow mcp setup --target claude-code
 ```
+
+This runs `claude mcp add --scope user gflow -- <full path to gflow> mcp run`. It changes nothing
+when a user-scope entry exists or the gflow plugin is enabled. Before enabling the plugin later,
+remove the entry with `claude mcp remove gflow -s user`, or every tool appears twice.
 
 ### Variations
 
