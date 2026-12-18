@@ -306,7 +306,7 @@ async def _inspect_declared_target(declared: Path) -> Literal["free", "occupied"
     if is_cloud_path(declared):
         try:
             return "occupied" if await asyncio.to_thread(declared.exists) else "free"
-        except OSError:
+        except Exception:  # noqa: BLE001 - cloud backends raise non-OSError (e.g. gcsfs HttpError)
             return "unverified"
     return "occupied" if os.path.lexists(declared) else "free"
 

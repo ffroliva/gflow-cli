@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cloud destinations (`GFLOW_CLI_STORAGE_URI`) with unrecognised bytes check declared-suffix
   existence before renaming; and reusing `--out-file` when the declared-suffix target already
   exists keeps the earlier file, writes to the requested suffix, and emits a
-  `declared_suffix_kept_existing` (or `declared_suffix_unverified` on cloud stat error) warning.
+  `declared_suffix_kept_existing` (or `declared_suffix_unverified` on cloud check error) warning.
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory

@@ -1238,7 +1238,9 @@ def test_cloud_declared_suffix_checks_existing_object(
     from gflow_cli.api.image import describe_result_warning
 
     class _FakeCloudPath:
-        def __init__(self, uri: str, backing: Path, *, boom_on_exists: bool = False) -> None:
+        def __init__(
+            self, uri: str, backing: Path, *, boom_on_exists: BaseException | None = None
+        ) -> None:
             self._uri = uri
             self._backing = backing
             self._boom_on_exists = boom_on_exists
@@ -1267,8 +1269,8 @@ def test_cloud_declared_suffix_checks_existing_object(
             )
 
         def exists(self) -> bool:
-            if self._boom_on_exists:
-                raise OSError("stat failed")
+            if self._boom_on_exists is not None:
+                raise self._boom_on_exists
             return self._backing.exists()
 
         def write_bytes(self, data: bytes) -> int:
@@ -1280,7 +1282,7 @@ def test_cloud_declared_suffix_checks_existing_object(
     (bucket_exists / "hero.bmp").write_bytes(b"existing-bmp")
     cloud_settings = settings.model_copy(update={"storage_uri": "gs://bucket/gflow/"})
 
-    def _use_bucket(root: Path, *, boom: bool = False) -> None:
+    def _use_bucket(root: Path, *, boom: BaseException | None = None) -> None:
         def fake_storage(uri: str, _output_dir: Path, key: str) -> Path:
             return _FakeCloudPath(f"{uri}{key}", root / key, boom_on_exists=boom)  # type: ignore[return-value]
 
@@ -1313,20 +1315,24 @@ def test_cloud_declared_suffix_checks_existing_object(
     assert (bucket_empty / "hero.bmp").read_bytes() == b"not-a-known-magic"
     assert not [w for w in outcome_clean.warnings if w["type"] == "declared_suffix_kept_existing"]
 
-    # 3. Cloud exists() failure falls back safely without claiming existence was confirmed.
-    bucket_err = tmp_path / "bucket_err"
-    bucket_err.mkdir()
-    _use_bucket(bucket_err, boom=True)
-    outcome_err = _run(
-        FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", "int-3", {})]),
-        _request(),
-        cloud_settings,
-        output_file=Path("hero.png"),
-    )
-    assert (bucket_err / "hero.png").read_bytes() == b"not-a-known-magic"
-    [err_warning] = [w for w in outcome_err.warnings if w["type"] == "declared_suffix_unverified"]
-    assert "Could not verify whether" in describe_result_warning(err_warning)
-    assert not [w for w in outcome_err.warnings if w["type"] == "declared_suffix_kept_existing"]
+    # 3. Cloud exists() failures (OSError and non-OSError like gcsfs HttpError) fall back
+    # safely without aborting saving the billed image or claiming existence was confirmed.
+    for tag, err in (("oserror", OSError("stat failed")), ("http500", RuntimeError("HTTP 500"))):
+        bucket_err = tmp_path / f"bucket_err_{tag}"
+        bucket_err.mkdir()
+        _use_bucket(bucket_err, boom=err)
+        outcome_err = _run(
+            FakeProvider([ImageResult(b"not-a-known-magic", "image/bmp", f"int-3-{tag}", {})]),
+            _request(),
+            cloud_settings,
+            output_file=Path("hero.png"),
+        )
+        assert (bucket_err / "hero.png").read_bytes() == b"not-a-known-magic"
+        [err_warning] = [
+            w for w in outcome_err.warnings if w["type"] == "declared_suffix_unverified"
+        ]
+        assert "Could not verify whether" in describe_result_warning(err_warning)
+        assert not [w for w in outcome_err.warnings if w["type"] == "declared_suffix_kept_existing"]
 
 
 def test_repeated_out_file_with_unknown_magic_warns_when_keeping_declared_suffix(
