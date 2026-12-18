@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`video extend` and `video chain` refuse to prompt off a terminal.** Without `--yes`, when stdin is not a terminal, they now stop at the confirmation, before any generation request or browser start, with exit 2 and, under `--json` or `--output json`, a `confirmation-required` failure envelope marked `charged: no` with `next_action: fix_input`. Before, `extend` exited 1 with a bare `Aborted!`, `chain` exited 130, and a `y` waiting on stdin was taken as the answer. The prompt now goes to stderr, so JSON on stdout stays clean, and a closed or `NUL` stdin counts as not a terminal.
+- **`gflow auth status` prints its fields as they are.** A path such as `profile` or `cookies_path`
+  lost a bracketed part to Rich markup (`[literal]`), had `:smile:` turned into an emoji, and was
+  wrapped across lines at the terminal width, so a script matching `  profile: <path>` missed it.
+  The fields are now printed without markup, emoji codes or inserted line breaks.
 - **Command metadata (`gflow --help --json`) now marks `image upscale` as `spends_credits: true`
   ([#2131](https://github.com/ffroliva/gflow-cli/issues/2131)).** `--scale 4k` and `--scale 8k`
   may spend credits, so the leaf carries the conservative spend classification (`gflow_upscale_image`
