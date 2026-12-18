@@ -47,3 +47,8 @@ Feature: Renaming a project while Flow's left rail is collapsed (#2145)
     Given a collapsed project page with a second visible expand toggle ahead of the rail's
     When the project is renamed
     Then no expand toggle was clicked and the rename reports selector drift
+
+  Scenario: A second toggle that appears after the toggles are counted is not clicked
+    Given a collapsed project page that adds a second visible expand toggle once the toggles are counted
+    When the project is renamed
+    Then no expand toggle was clicked and the rename reports selector drift

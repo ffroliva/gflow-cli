@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import structlog
 
-from gflow_cli.api._engine import engine_timeout_errors
+from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_limit
 from gflow_cli.api.image import ASPECT_TO_CLI
@@ -1630,9 +1630,16 @@ async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: f
             # would report the rail as opened. The title wait below reports the drift.
             log.warning("migrated.sidenav_toggle_ambiguous", at=at, visible=shown)
         elif remaining > 0:
-            with contextlib.suppress(*engine_timeout_errors()):
-                await toggles.first.click(timeout=max(1, int(remaining * 1000)))
+            try:
+                # No ``.first``: the click itself refuses a toggle that is no longer unique.
+                await toggles.click(timeout=max(1, int(remaining * 1000)))
                 log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
+            except engine_timeout_errors():
+                pass
+            except retryable_engine_errors() as exc:
+                if "strict mode violation" not in str(exc):
+                    raise
+                log.warning("migrated.sidenav_toggle_ambiguous", at=at, visible="changed")
     return await _wait_anchor(
         page,
         f"{PROJECT_TITLE_INPUT}:visible",
