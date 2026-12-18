@@ -118,10 +118,12 @@ command too. **`spends_credits` is `true` for a command that spends the user's c
 or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
-generations too, and images bill the daily image quota rather than credits. Reads, exports
-(`image upscale`, `video upscale`), local catalog work and server-side composition
-(`scene create`) are `false`. The cost of `image upscale --scale 4k` (a subscription tier
-feature) has not been measured.
+generations too, and images bill the daily image quota rather than credits. Commands with a
+paid mode are marked `true` conservatively even when another mode is free: `video upscale`
+(4K Ultra spends credits; 1080p/720p/270p are 0 credits), `image upscale` (4K and 8K Ultra
+may spend credits; 2K is 0 credits), and `character create` (`--face-prompt` spends image
+quota; `--image` is free). Reads, local catalog work, local conversions (`image pptx`,
+`video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
 
