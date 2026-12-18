@@ -78,7 +78,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Generator, Sequence
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
 
     from playwright.async_api import Locator, Page
 
@@ -198,12 +198,18 @@ async def _raise_if_ended(
     outcomes: Sequence[asyncio.Future[Any]],
     *,
     accepted: Sequence[str] | None = None,
+    replied: Sequence[asyncio.Future[Any]] = (),
 ) -> None:
-    """:func:`_raise_if_refused`, then a page that closed, or a composer that reported an
-    error, before any of ``outcomes``."""
+    """:func:`_raise_if_refused`, then a page that closed before any of ``outcomes``, or a
+    composer that reported an error before any of ``outcomes`` or ``replied``."""
     await _raise_if_refused(route_error, verdicts, submit_left, accepted=accepted)
-    if closed.done() and not any(f.done() for f in outcomes):
-        raise closed.result() or _page_closed()
+    if not closed.done() or any(f.done() for f in outcomes):
+        return
+    composer_error = closed.result()
+    if composer_error is None:
+        raise _page_closed()
+    if not any(f.done() for f in replied):
+        raise composer_error
 
 
 def _is_image_submit(url: str) -> bool:
@@ -223,26 +229,52 @@ def _composer_error() -> TransportTimeoutError:
     return unknown
 
 
-async def _watch_composer_error(page: Page, ended: Ended) -> None:
-    """Set ``ended`` to :func:`_composer_error` once the composer's error row appears.
+_COMPOSER_ERRORS_SEEN_JS = """sel => {
+  window.__gflowComposerErrorsSeen = new WeakSet(document.querySelectorAll(sel));
+}"""
 
-    A row already showing before the click belongs to an earlier run and is not watched.
-    Best effort: a page that cannot be read leaves the reply wait as it was."""
-    row = page.locator(AGENT_COMPOSER_ERROR)
+_NEW_COMPOSER_ERROR_JS = """sel => {
+  const seen = window.__gflowComposerErrorsSeen || new WeakSet();
+  return [...document.querySelectorAll(sel)].some(e => !seen.has(e) && e.checkVisibility());
+}"""
+
+
+async def _poll_composer_error(page: Page, ended: Ended) -> None:
+    """Set ``ended`` to :func:`_composer_error` once a new error row is visible.
+
+    Rows present when the watch started are not this run's. If the page cannot be read,
+    the watch stops and the reply wait continues as before."""
     try:
-        if await row.first.is_visible():
-            return
         while not ended.done():
             await asyncio.sleep(AGENT_COMPOSER_ERROR_POLL_S)
-            if await row.first.is_visible():
+            if await page.evaluate(_NEW_COMPOSER_ERROR_JS, AGENT_COMPOSER_ERROR):
                 if not ended.done():
                     log.warning("migrated.composer_error_row")
                     ended.set_result(_composer_error())
                 return
-    except asyncio.CancelledError:
-        raise
     except Exception as exc:  # noqa: BLE001 - the reply wait still bounds the run
         log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+
+
+@contextlib.asynccontextmanager
+async def _composer_error_watch(page: Page, ended: Ended) -> AsyncGenerator[None]:
+    """Watch for the agent composer's error row while a single-result reply wait runs (#2168).
+
+    Enter it right before the submit click: the rows already on the page are recorded
+    first, so only a row that appears after the click ends the wait. The watch task is
+    awaited on exit."""
+    try:
+        await page.evaluate(_COMPOSER_ERRORS_SEEN_JS, AGENT_COMPOSER_ERROR)
+    except Exception as exc:  # noqa: BLE001 - without a baseline the wait runs unwatched
+        log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+        yield
+        return
+    watch = asyncio.get_running_loop().create_task(_poll_composer_error(page, ended))
+    try:
+        yield
+    finally:
+        watch.cancel()
+        await asyncio.wait({watch})
 
 
 @contextlib.contextmanager
@@ -250,22 +282,20 @@ def _closed_after_click(
     page: Page, before_click: Callable[[], None] | None = None
 ) -> Generator[Ended]:
     """Report a closed page inside as :func:`_page_closed`; any other failure travels
-    unchanged. Yields a future set by the page's ``close`` event, or to the error when
-    the agent composer shows its error row (#2168): a click that lands before either
-    raises nothing, and the reply wait would sit out its budget.
+    unchanged. Yields a future set by the page's ``close`` event (or, under
+    :func:`_composer_error_watch`, to the composer's error): a click that lands before the
+    page closes raises nothing, and the reply wait would sit out its budget.
 
     ``before_click`` runs on entry, the last step before gflow's own submit click."""
     if before_click is not None:
         before_click()
-    loop = asyncio.get_running_loop()
-    closed: Ended = loop.create_future()
+    closed: Ended = asyncio.get_running_loop().create_future()
 
     def on_close(*_: Any) -> None:
         if not closed.done():
             closed.set_result(None)
 
     page.on("close", on_close)
-    watch = loop.create_task(_watch_composer_error(page, closed))
     try:
         yield closed
     except Exception as exc:
@@ -273,7 +303,6 @@ def _closed_after_click(
             raise
         raise _page_closed() from exc
     finally:
-        watch.cancel()
         page.remove_listener("close", on_close)
 
 
@@ -1170,35 +1199,37 @@ class SubmitObserveMixin(MentionMixin):
             )
             # #1761: from here on, Flow may have accepted the submit.
             with _closed_after_click(page, before_click) as closed:
-                await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
-                await _wait_for_outcome(
-                    {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
-                )
-                status.settle_partial()
-                await _raise_if_ended(
-                    route_error,
-                    verdicts,
-                    submit_left,
-                    closed,
-                    (result,),  # a lost body is no reply: a closed page still ends the run
-                    accepted=_accepted(result, _image_ids),
-                )
-                if body_lost.done():
-                    try:
-                        images = await _recover_images(page, request, baseline)
-                    except Exception:
-                        await verdicts.raise_unguarded()
-                        raise
-                    await _raise_if_refused(
-                        route_error, verdicts, submit_left, accepted=_image_ids(images)
+                async with _composer_error_watch(page, closed):
+                    await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
+                    await _wait_for_outcome(
+                        {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
                     )
-                    return images
-                if not result.done():
-                    raise _outcome_unknown(
-                        f"migrated host: no {IMAGE_SUBMIT_RPC} or {IMAGE_STATUS_RPC} image "
-                        f"result within {IMAGE_REPLY_BUDGET_S:.0f}s of clicking submit"
+                    status.settle_partial()
+                    await _raise_if_ended(
+                        route_error,
+                        verdicts,
+                        submit_left,
+                        closed,
+                        (result,),  # a lost body is no reply: a closed page still ends the run
+                        accepted=_accepted(result, _image_ids),
+                        replied=(body_lost,),  # but a composer error does not
                     )
-                return result.result()
+                    if body_lost.done():
+                        try:
+                            images = await _recover_images(page, request, baseline)
+                        except Exception:
+                            await verdicts.raise_unguarded()
+                            raise
+                        await _raise_if_refused(
+                            route_error, verdicts, submit_left, accepted=_image_ids(images)
+                        )
+                        return images
+                    if not result.done():
+                        raise _outcome_unknown(
+                            f"migrated host: no {IMAGE_SUBMIT_RPC} or {IMAGE_STATUS_RPC} image "
+                            f"result within {IMAGE_REPLY_BUDGET_S:.0f}s of clicking submit"
+                        )
+                    return result.result()
         finally:
             # Consume the future's exception even on the paths that never read it
             # (a route error raised first, a timeout): otherwise asyncio logs

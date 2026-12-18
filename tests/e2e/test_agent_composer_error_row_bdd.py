@@ -24,6 +24,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.api.transports._mc_submit_observe import (
     _closed_after_click,  # pyright: ignore[reportPrivateUsage]
+    _composer_error_watch,  # pyright: ignore[reportPrivateUsage]
     _raise_if_ended,  # pyright: ignore[reportPrivateUsage]
     _wait_for_outcome,  # pyright: ignore[reportPrivateUsage]
 )
@@ -39,18 +40,19 @@ _ROW = (
     "<button><mat-icon class='mat-icon google-symbols'>refresh</mat-icon>Retry</button>"
     "</div></flow-agent-response-header>"
 )
+_HIDDEN_ROW = f"<div style='display:none'>{_ROW}</div>"
 
 
-def _page(*, row_before: bool, row_after_click: bool) -> str:
-    shown = _ROW if row_before else ""
-    show_later = json.dumps(_ROW if row_after_click else "")
+def _page(*, before: str = "", after: str = "", after_ms: int = 300) -> str:
+    """A composer whose card holds ``before``; the submit click appends ``after``."""
     return (
         "<flow-creative-agent-prompt-box><div id='card'>"
-        f"{shown}</div><button id='submit'>Send</button>"
+        f"{before}</div><button id='submit'>Send</button>"
         "</flow-creative-agent-prompt-box><script>"
-        f"const later = {show_later};"
+        f"const later = {json.dumps(after)};"
         "document.getElementById('submit').onclick = () => { if (later) setTimeout("
-        "() => { document.getElementById('card').innerHTML = later; }, 300); };"
+        "() => { document.getElementById('card').insertAdjacentHTML('beforeend', later); },"
+        f" {int(after_ms)}); }};"
         "</script>"
     )
 
@@ -60,19 +62,72 @@ class _NoVerdicts:  # the one call _raise_if_ended makes on the tracker
         return None
 
 
-@given("a composer page that shows its error row after the submit click", target_fixture="setup")
-def row_after_click() -> dict[str, Any]:
-    return {"html": _page(row_before=False, row_after_click=True), "close": False}
+def _setup(html: str, **extra: Any) -> dict[str, Any]:
+    return {"html": html, "close": False, "reply_ms": None, "lost_ms": None, **extra}
+
+
+@given(
+    parsers.parse("a composer page that shows an error row {ms:d} ms after the submit click"),
+    target_fixture="setup",
+)
+def row_after_click(ms: int) -> dict[str, Any]:
+    return _setup(_page(after=_ROW, after_ms=ms))
 
 
 @given("a composer page that already shows an error row before the click", target_fixture="setup")
 def row_before_click() -> dict[str, Any]:
-    return {"html": _page(row_before=True, row_after_click=False), "close": False}
+    return _setup(_page(before=_ROW))
+
+
+@given(
+    "a composer page with an earlier error row that adds a new one after the click",
+    target_fixture="setup",
+)
+def old_and_new_rows() -> dict[str, Any]:
+    return _setup(_page(before=_ROW, after=_ROW))
+
+
+@given(
+    "a composer page with a hidden error row that adds a visible one after the click",
+    target_fixture="setup",
+)
+def hidden_then_visible_row() -> dict[str, Any]:
+    return _setup(_page(before=_HIDDEN_ROW, after=_ROW))
+
+
+@given("a composer page whose reply arrives as the error row appears", target_fixture="setup")
+def reply_with_row() -> dict[str, Any]:
+    return _setup(_page(after=_ROW, after_ms=1000), reply_ms=1000)
+
+
+@given(
+    "a composer page whose reply body is lost before the error row appears",
+    target_fixture="setup",
+)
+def lost_body_then_row() -> dict[str, Any]:
+    return _setup(_page(after=_ROW, after_ms=1500), lost_ms=300)
 
 
 @given("a composer page that closes after the submit click", target_fixture="setup")
 def page_closes() -> dict[str, Any]:
-    return {"html": _page(row_before=False, row_after_click=False), "close": True}
+    return _setup(_page(), close=True)
+
+
+@given("a composer page that shows no error row", target_fixture="setup")
+def no_row() -> dict[str, Any]:
+    return _setup(_page())
+
+
+async def _open(pw: Any, html: str) -> tuple[Any, Any]:
+    browser = await pw.chromium.launch(headless=True)
+    page = await browser.new_page()
+
+    async def serve(route: Route) -> None:
+        await route.fulfill(body=html, content_type="text/html")
+
+    await page.route("**/*", serve)
+    await page.goto(_ORIGIN)
+    return browser, page
 
 
 @when(
@@ -82,37 +137,73 @@ def page_closes() -> dict[str, Any]:
 def wait_for_reply(setup: dict[str, Any], budget: int) -> dict[str, Any]:
     async def drive() -> dict[str, Any]:
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch(headless=True)
+            browser, page = await _open(pw, setup["html"])
             try:
-                page = await browser.new_page()
-
-                async def serve(route: Route) -> None:
-                    await route.fulfill(body=setup["html"], content_type="text/html")
-
-                await page.route("**/*", serve)
-                await page.goto(_ORIGIN)
                 loop = asyncio.get_running_loop()
                 result: asyncio.Future[Any] = loop.create_future()
+                body_lost: asyncio.Future[Any] = loop.create_future()
                 route_error: asyncio.Future[Any] = loop.create_future()
                 submit_left = asyncio.Event()
                 error: GFlowError | None = None
                 started = time.monotonic()
+                if setup["reply_ms"] is not None:
+                    loop.call_later(setup["reply_ms"] / 1000, result.set_result, "reply")
+                if setup["lost_ms"] is not None:
+                    loop.call_later(setup["lost_ms"] / 1000, body_lost.set_result, None)
                 try:
                     with _closed_after_click(page) as closed:
-                        await page.click("#submit")
-                        if setup["close"]:
-                            loop.call_later(0.3, lambda: asyncio.ensure_future(page.close()))
-                        await _wait_for_outcome({result, closed}, route_error, submit_left, budget)
-                        await _raise_if_ended(
-                            route_error,
-                            _NoVerdicts(),  # pyright: ignore[reportArgumentType]
-                            submit_left,
-                            closed,
-                            (result,),
-                        )
+                        async with _composer_error_watch(page, closed):
+                            await page.click("#submit")
+                            if setup["close"]:
+                                loop.call_later(0.3, lambda: asyncio.ensure_future(page.close()))
+                            await _wait_for_outcome(
+                                {result, body_lost, closed}, route_error, submit_left, budget
+                            )
+                            if body_lost.done():  # the image path's recovery runs here
+                                await asyncio.sleep(2.0)
+                            await _raise_if_ended(
+                                route_error,
+                                _NoVerdicts(),  # pyright: ignore[reportArgumentType]
+                                submit_left,
+                                closed,
+                                (result,),
+                                replied=(body_lost,),
+                            )
                 except GFlowError as exc:
                     error = exc
-                return {"elapsed": time.monotonic() - started, "error": error}
+                return {
+                    "elapsed": time.monotonic() - started,
+                    "error": error,
+                    "reply": result.result() if result.done() else None,
+                }
+            finally:
+                await browser.close()
+
+    return asyncio.run(drive())
+
+
+@when("the run is cancelled while it waits for a reply", target_fixture="outcome")
+def cancel_while_waiting(setup: dict[str, Any]) -> dict[str, Any]:
+    async def drive() -> dict[str, Any]:
+        async with async_playwright() as pw:
+            browser, page = await _open(pw, setup["html"])
+            try:
+                loop = asyncio.get_running_loop()
+                result: asyncio.Future[Any] = loop.create_future()
+
+                async def run() -> None:
+                    with _closed_after_click(page) as closed:
+                        async with _composer_error_watch(page, closed):
+                            await page.click("#submit")
+                            await asyncio.wait({result, closed})
+
+                before = asyncio.all_tasks()
+                task = loop.create_task(run())
+                await asyncio.sleep(1.5)  # the watch has polled at least once
+                task.cancel()
+                done, _ = await asyncio.wait({task})
+                left = [t for t in asyncio.all_tasks() - before if t is not task and not t.done()]
+                return {"cancelled": task.cancelled(), "left": len(left), "done": len(done)}
             finally:
                 await browser.close()
 
@@ -138,8 +229,25 @@ def composer_error(outcome: dict[str, Any]) -> None:
     assert "composer reported an error" in error.detail
 
 
+@then("the run returns the reply")
+def kept_reply(outcome: dict[str, Any]) -> None:
+    assert outcome["error"] is None
+    assert outcome["reply"] == "reply"
+
+
+@then("the run is not ended by the composer error")
+def not_ended_by_row(outcome: dict[str, Any]) -> None:
+    assert outcome["error"] is None
+
+
 @then("the run is reported as a closed page")
 def closed_page(outcome: dict[str, Any]) -> None:
     error = outcome["error"]
     assert error is not None
     assert "page closed" in error.detail
+
+
+@then("the cancellation propagates and no watch task is left running")
+def cancelled_cleanly(outcome: dict[str, Any]) -> None:
+    assert outcome["cancelled"] is True
+    assert outcome["left"] == 0
