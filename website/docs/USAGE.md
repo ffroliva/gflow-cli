@@ -1281,9 +1281,11 @@ before the next call, and the run stops at the first failure.
 The `image4` / `imagen4` aliases are refused. Every `--aspect` value is accepted and the size is always 1K.
 `--out` and `--out-file` behave as for Flow, and the extension follows the returned bytes (usually
 JPEG). `--json` adds `"provider": "gemini"`, with `"route": "api"` and `"project_id": null`.
-When a requested name with a different extension already exists, the earlier file is kept and the
-result carries a `declared_suffix_kept_existing` warning (`declared_suffix_unverified` when the cloud
-check for it fails; the same warnings appear in the MCP `warnings`).
+When the returned bytes are not a recognised image, the file is named for the type the provider
+declared, unless that name already exists: then the existing file is kept, the image is saved under
+the requested name and the result carries a `declared_suffix_kept_existing` warning
+(`declared_suffix_unverified` when the cloud check for that name fails; the same warnings appear in
+the MCP `warnings`).
 
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
 in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
