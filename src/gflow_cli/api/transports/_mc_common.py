@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import structlog
 
-from gflow_cli.api._engine import engine_timeout_errors
+from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_limit
 from gflow_cli.api.image import ASPECT_TO_CLI
@@ -1532,7 +1532,10 @@ PROJECT_TITLE_INPUT = "flow-editable-text input"
 #: The collapsed left rail's expand toggle. While the profile keeps the rail collapsed
 #: (`flow-sidenav-collapsed`), Flow's agent-centric layout unmounts the header title; this
 #: toggle mounts it and Flow stores the rail as open (reported on that layout, #2145).
-SIDENAV_EXPAND = "button:has(i.google-symbols:text-is('left_panel_open'))"
+#: Matched by the ``google-symbols`` class under any tag: the first selector required an
+#: ``<i>``, and an account served the collapsed rail on 2026-12-18 drew the ligature in a
+#: ``<mat-icon>``. The toggle is clicked only when exactly one is visible.
+SIDENAV_EXPAND = "button:has(.google-symbols:text-is('left_panel_open'))"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
 CREATE_PROJECT_RPC = "jHPbke"
 #: `["projects/<id>", [title], [["project_title"]], …]` -> `[title]`
@@ -1598,8 +1601,8 @@ async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: f
     Waits for whichever shows first. When the rail toggle wins the first wait, the visible
     title input gets a short grace wait (``SIDENAV_TITLE_GRACE_S``, bounded by the remaining
     budget) before clicking the toggle so a toggle that paints ahead of the title on an open
-    rail is left alone; a click that times out is left to the title wait, which reports typed
-    drift. All waits share the single ``timeout_s`` budget."""
+    rail is left alone; a click that times out, or two visible toggles, are left to the title
+    wait, which reports typed drift. All waits share the single ``timeout_s`` budget."""
     named = "project title input"
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
@@ -1622,11 +1625,21 @@ async def _wait_title_input(page: Page, *, requested: str, at: str, timeout_s: f
                 pass
         remaining = deadline - loop.time()
         if remaining > 0:
-            with contextlib.suppress(*engine_timeout_errors()):
-                await page.locator(f"{SIDENAV_EXPAND}:visible").first.click(
+            try:
+                # No ``.first``: with two visible toggles the rail's own one is unknown, and
+                # strict mode refuses the click instead of opening the wrong one. A toggle not
+                # mounted yet is waited for by the click itself, within the remaining budget.
+                await page.locator(f"{SIDENAV_EXPAND}:visible").click(
                     timeout=max(1, int(remaining * 1000))
                 )
                 log.info("migrated.sidenav_expanded", at=at, issue_ref="#2145")
+            except engine_timeout_errors():
+                pass
+            except retryable_engine_errors() as exc:
+                # Playwright's strict-mode error text; not a UI label, so locale-invariant
+                if "strict mode violation" not in str(exc):
+                    raise
+                log.warning("migrated.sidenav_toggle_ambiguous", at=at)
     return await _wait_anchor(
         page,
         f"{PROJECT_TITLE_INPUT}:visible",
