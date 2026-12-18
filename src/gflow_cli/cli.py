@@ -525,7 +525,7 @@ def auth_status(profile: str | None) -> None:
     name = profile or _resolve_or_exit()
     s = auth_mod.status(name)
     for k, v in s.items():
-        console.print(f"  {k}: {v}")
+        click.echo(f"  {k}: {v}", color=True)
     # Surface the active browser engine so a two-engine setup is debuggable.
     from gflow_cli.config import get_settings
 

@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
+- **`gflow auth status` prints its fields as they are.** A path such as `profile` or `cookies_path`
+  lost a bracketed part to Rich markup (`[literal]`), had `:smile:` turned into an emoji, and was
+  wrapped across lines at the terminal width, so a script matching `  profile: <path>` missed it.
+  The fields are now printed without markup, emoji codes or inserted line breaks.
 - **Command metadata (`gflow --help --json`) now marks `image upscale` as `spends_credits: true`
   ([#2131](https://github.com/ffroliva/gflow-cli/issues/2131)).** `--scale 4k` and `--scale 8k`
   may spend credits, so the leaf carries the conservative spend classification (`gflow_upscale_image`
