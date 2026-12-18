@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
+- **Gemini API image target and recovery edge cases fixed
+  ([#2073](https://github.com/ffroliva/gflow-cli/issues/2073)).** `gflow data download`
+  now resolves the written destination (`<media_id>.<ext>` or nested file inside a matching
+  directory) before checking links or copying, so both a sole-source nested copy (avoiding
+  `SameFileError`) and a symlink pointing directly to the stored image succeed cleanly;
+  cloud destinations (`GFLOW_CLI_STORAGE_URI`) with unrecognised bytes check declared-suffix
+  existence before renaming; and reusing `--out-file` when the declared-suffix target already
+  exists keeps the earlier file, writes to the requested suffix, and emits a
+  `declared_suffix_kept_existing` (or `declared_suffix_unverified` on cloud stat error) warning.
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory
