@@ -31,7 +31,8 @@ REPO = Path(__file__).resolve().parents[2]
 # the coverage test below until it carries `@spends_credits(True|False)`.
 # Rule: True means the command spends the user's credits on Flow or another provider (video
 # spends Veo credits, image spends the daily image quota, `audio generate` spends ElevenLabs
-# credits). Reads, exports, upscales and local work are False.
+# credits, and commands with a paid/Ultra mode such as `video upscale`, `image upscale` and
+# `character create` are conservatively True). Reads and local work are False.
 EXPECTED_TREE: dict[str, bool] = {
     "audio narrate": False,
     "voice tts": False,
@@ -93,7 +94,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "video generate": True,
     "video upscale": True,  # 4K Ultra video upscale spends credits
     "image upload": False,
-    "image upscale": False,
+    "image upscale": True,  # 4K/8K Ultra image upscale may spend credits (#2131)
     "image layers": True,
     "image svg": True,
     "image pptx": False,
@@ -325,3 +326,11 @@ def test_generate_is_the_bridge_verb_and_gen_its_alias(group: str) -> None:
     assert CliRunner().invoke(main, [group, "gen", "--help"]).exit_code == 0
     # Typed through the alias, --help --json still answers with the one leaf, as JSON.
     assert _paths(_tree(group, "gen", "--help", "--json")) == [f"{group} generate"]
+
+
+def test_image_upscale_is_marked_spends_credits() -> None:
+    """`image upscale` has paid 4K/8K scales, so `--help --json` marks it conservatively (#2131)."""
+    tree = _tree("image", "upscale", "--help", "--json")
+    assert len(tree["commands"]) == 1
+    assert tree["commands"][0]["path"] == ["image", "upscale"]
+    assert tree["commands"][0]["spends_credits"] is True

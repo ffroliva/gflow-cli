@@ -145,8 +145,8 @@ def test_copy_button_copies_every_command_without_prompts(browser: Browser) -> N
     assert copied == expected and all(copied), copied
     assert "/plugin marketplace add ffroliva/gflow-cli\n/plugin install gflow@gflow-cli" in copied
     assert (
-        "gflow mcp setup\ngflow mcp setup --target cursor\ngflow mcp setup --target vscode"
-        in copied
+        "gflow mcp setup --target claude-desktop\n"
+        "gflow mcp setup --target cursor\ngflow mcp setup --target vscode" in copied
     )
     assert all(not line.startswith(("$", ">")) for text in copied for line in text.splitlines())
 
