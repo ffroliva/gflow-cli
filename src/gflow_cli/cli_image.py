@@ -438,7 +438,7 @@ image.add_command(svg)
 # ---------------------------------------------------------------------------
 
 
-@spends_credits(False)
+@spends_credits(True)  # 4K/8K Ultra upscales may spend credits; 2K is free (#2131)
 @image.command(
     "upscale",
     short_help="Upscale a platform-generated image to 2K, 4K or 8K.",
