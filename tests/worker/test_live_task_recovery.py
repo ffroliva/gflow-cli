@@ -105,7 +105,7 @@ class _BlockingFlowClient:
     async def generate_image(self, **kwargs: Any) -> GeneratedImage:
         return (await self.generate_images_batch(**kwargs))[0]
 
-    async def download_image(self, _image: GeneratedImage, out_path: Path) -> Path:
+    async def download_image(self, _image: GeneratedImage, out_path: Path, **_kwargs: Any) -> Path:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(b"png")
         return out_path

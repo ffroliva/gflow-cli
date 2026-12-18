@@ -671,6 +671,40 @@ class TestDownloadImage:
         assert captured["storage_uri"] == "s3://bucket/prefix/"
         assert captured["key"] == "images/2026-05-28/abc_1.png"
 
+    @pytest.mark.parametrize("target_name", ["img.png", "img_1.png"])
+    async def test_download_image_rejects_escaping_symlink_after_extension_correction(
+        self, client: FlowApiClient, tmp_path: Path, target_name: str
+    ) -> None:
+        """#2066: symlinked corrected extension (.jpg) cannot escape ``output_root``."""
+        from gflow_cli.errors import ConfigurationError
+
+        out_root = tmp_path / "out"
+        out_root.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        jpg_name = f"{Path(target_name).stem}.jpg"
+        try:
+            (out_root / jpg_name).symlink_to(outside / jpg_name)
+        except OSError:
+            pytest.skip("symlinks are not permitted here")
+
+        jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x00" * 32
+
+        async def fake_request_get(url, **kwargs):
+            resp = MagicMock()
+            resp.url = url
+            resp.status = 200
+            resp.body = AsyncMock(return_value=jpeg_bytes)
+            return resp
+
+        client._page.request.get = AsyncMock(side_effect=fake_request_get)
+        with pytest.raises(
+            ConfigurationError, match="outside the configured output directory"
+        ) as caught:
+            await client.download_image(_make_image(), out_root / target_name, output_root=out_root)
+        assert caught.value.charged == "maybe"
+        assert not (outside / jpg_name).exists()
+
 
 class TestSpecC2TokenReMint:
     """Spec C2: reCAPTCHA token is minted INSIDE the retry loop, EVERY attempt.

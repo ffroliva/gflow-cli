@@ -242,7 +242,7 @@ def _writing_client(make: Any, data: bytes, **kw: Any) -> Any:
     client.transport.last_image_route = "migrated"
     client.upload_reference_in_place = AsyncMock(return_value=None)
 
-    async def _download(_img: GeneratedImage, target: Path) -> Path:
+    async def _download(_img: GeneratedImage, target: Path, **_kwargs: Any) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return target

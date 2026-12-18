@@ -54,7 +54,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
-from gflow_cli.paths import adjust_key_extension
+from gflow_cli.paths import adjust_key_extension, ensure_output_parent
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
@@ -794,6 +794,7 @@ class MediaEditSurface(GenerationSurface):
         duration: int | None = None,
         reference_images: tuple[Path, ...] = (),
         out_path: Path,
+        output_root: Path | None = None,
         on_started: ExtendStartedCallback | None = None,
         on_checkpoint: GenerationCheckpointObserver | None = None,
         poll_timeout_s: float = 900.0,
@@ -846,6 +847,9 @@ class MediaEditSurface(GenerationSurface):
             if outcome.video is None:
                 return outcome, None
             try:
+                if output_root is not None and not self.settings.storage_uri:
+                    # Re-verify staging confinement after extend finishes (#2066).
+                    ensure_output_parent(out_path, output_root=output_root)
                 target = self._write_target(out_path)
                 await write_asset_async(target, outcome.video)
             except Exception as exc:

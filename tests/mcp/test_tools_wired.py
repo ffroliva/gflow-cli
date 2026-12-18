@@ -80,7 +80,7 @@ class _FakeFlowApiClient:
             return_value=MagicMock(project_id="proj-abc", title="Test Project")
         )
 
-        async def _download_impl(_image: Any, out_path: Path) -> Path:
+        async def _download_impl(_image: Any, out_path: Path, **_kwargs: Any) -> Path:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_bytes(b"PNG_FAKE")
             return out_path
