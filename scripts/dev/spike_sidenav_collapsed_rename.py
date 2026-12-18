@@ -44,12 +44,12 @@ from gflow_cli.api.client import FlowApiClient  # noqa: E402
 from gflow_cli.config import Settings  # noqa: E402
 
 _KEY = "flow-sidenav-collapsed"
-_TOGGLE = "button:has(i.google-symbols:text-is('left_panel_open'))"
+_TOGGLE = "button:has(.google-symbols:text-is('left_panel_open'))"
 
 _DOM_JS = """() => {
   const vis = (el) => !!(el && el.getClientRects().length);
   const inputs = [...document.querySelectorAll('flow-editable-text input')];
-  const ligs = [...document.querySelectorAll('button i.google-symbols')]
+  const ligs = [...document.querySelectorAll('button .google-symbols')]
     .map(i => ({lig: (i.textContent || '').trim(), visible: vis(i.closest('button'))}))
     .filter(x => /panel|menu|side/.test(x.lig));
   return {

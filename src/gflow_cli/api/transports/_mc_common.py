@@ -1532,7 +1532,9 @@ PROJECT_TITLE_INPUT = "flow-editable-text input"
 #: The collapsed left rail's expand toggle. While the profile keeps the rail collapsed
 #: (`flow-sidenav-collapsed`), Flow's agent-centric layout unmounts the header title; this
 #: toggle mounts it and Flow stores the rail as open (reported on that layout, #2145).
-SIDENAV_EXPAND = "button:has(i.google-symbols:text-is('left_panel_open'))"
+#: Matched by the ``google-symbols`` class, not the tag: the reported build draws the
+#: ligature in an ``<i>``, another account's build (2026-12-18) in a ``<mat-icon>``.
+SIDENAV_EXPAND = "button:has(.google-symbols:text-is('left_panel_open'))"
 #: `["projects/*", [null, [title]], …]` -> `[project_id, [title]]`
 CREATE_PROJECT_RPC = "jHPbke"
 #: `["projects/<id>", [title], [["project_title"]], …]` -> `[title]`

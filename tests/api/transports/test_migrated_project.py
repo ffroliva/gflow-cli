@@ -1412,7 +1412,7 @@ def test_anchors_are_structural_not_labels() -> None:
     assert "flow-projects-page" in mc.NEW_PROJECT_BUTTON
     assert "'add'" in mc.NEW_PROJECT_BUTTON or '"add"' in mc.NEW_PROJECT_BUTTON
     assert mc.PROJECT_TITLE_INPUT.startswith("flow-editable-text")
-    assert "i.google-symbols:text-is('left_panel_open')" in mc.SIDENAV_EXPAND
+    assert ":has(.google-symbols:text-is('left_panel_open'))" in mc.SIDENAV_EXPAND
 
 
 @pytest.mark.parametrize("rpcid", [mc.CREATE_PROJECT_RPC, mc.RENAME_PROJECT_RPC])
