@@ -1111,3 +1111,106 @@ async def test_a_stored_gemini_image_that_vanishes_is_uncharged(
     with pytest.raises(GFlowError) as caught:
         await media_recovery.download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=None)
     assert caught.value.charged == "no"
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_into_directory_then_rerun_as_sole_source_avoids_same_file_error(
+    catalog: Path, tmp_path: Path
+) -> None:
+    """When a nested `<media_id>.<ext>/<file>` copy becomes the only verified source, re-running
+    `download_media` into the same directory succeeds without hitting `SameFileError` (#2073)."""
+    from gflow_cli.services.media_recovery import download_media
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    expected_bytes = image.read_bytes()
+    out_dir = tmp_path / "downloads"
+    dir_target = out_dir / f"{_GEMINI_MEDIA_ID}.jpg"
+    dir_target.mkdir(parents=True)
+
+    first = await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=out_dir)
+    expected_nested = dir_target / image.name
+    assert first.path == expected_nested
+    assert first.bytes == len(expected_bytes)
+
+    # Drop the original source so the nested copy is the only verified source on disk.
+    image.unlink()
+    second = await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=out_dir)
+    assert second.path == expected_nested
+    assert second.bytes == len(expected_bytes)
+    assert expected_nested.read_bytes() == expected_bytes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["target_link", "link_inside_dir"])
+async def test_gemini_copy_accepts_symlink_pointing_to_stored_image(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A symlink pointing directly to the stored image already satisfies the target (#2073)."""
+    from gflow_cli.services import media_recovery
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    expected_bytes = image.read_bytes()
+    output = tmp_path / "downloads"
+    output.mkdir()
+    target = output / f"{_GEMINI_MEDIA_ID}.jpg"
+    try:
+        if kind == "link_inside_dir":
+            target.mkdir()
+            link = target / image.name
+        else:
+            link = target
+        link.symlink_to(image)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+
+    def _forbid_copy(_src: Path, _dst: Path) -> Path:
+        raise AssertionError("shutil.copy2 should not run when target already resolves to source")
+
+    monkeypatch.setattr(media_recovery.shutil, "copy2", _forbid_copy)
+    outcome = await media_recovery.download_media(
+        media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=output
+    )
+    assert outcome.path == link
+    assert outcome.bytes == len(expected_bytes)
+    assert image.read_bytes() == expected_bytes
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_accepts_hard_link_to_stored_image(catalog: Path, tmp_path: Path) -> None:
+    """A hard link to the stored image is the same file: copy2 would raise SameFileError (#2073)."""
+    import os
+
+    from gflow_cli.services import media_recovery
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    output = tmp_path / "downloads"
+    output.mkdir()
+    link = output / f"{_GEMINI_MEDIA_ID}.jpg"
+    try:
+        os.link(image, link)
+    except OSError:
+        pytest.skip("hard links are not permitted here")
+
+    outcome = await media_recovery.download_media(
+        media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=output
+    )
+    assert outcome.path == link
+    assert outcome.bytes == image.stat().st_size
+
+
+@pytest.mark.asyncio
+async def test_gemini_copy_refuses_nested_directory_at_written_path(
+    catalog: Path, tmp_path: Path
+) -> None:
+    """If `<media_id>.<ext>/<filename>` is itself a directory, refuse before `shutil.copy2`."""
+    from gflow_cli.errors import GFlowError
+    from gflow_cli.services.media_recovery import download_media
+
+    image = _stored_gemini_image(catalog, tmp_path)
+    out_dir = tmp_path / "downloads"
+    nested_dir = out_dir / f"{_GEMINI_MEDIA_ID}.jpg" / image.name
+    nested_dir.mkdir(parents=True)
+    with pytest.raises(GFlowError) as caught:
+        await download_media(media_id=_GEMINI_MEDIA_ID, profile=None, out_dir=out_dir)
+    assert (caught.value.charged, caught.value.next_action) == ("no", "fix_input")
+    assert not (nested_dir / image.name).exists()
