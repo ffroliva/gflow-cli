@@ -2070,8 +2070,8 @@ def _format_mcp_error(exc: GFlowError) -> str:
     """
     error_class = type(exc).__name__
     main_msg = exc.detail if exc.detail else exc.title
-    if exc.remediation_hint:
-        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation_hint})"
+    if exc.remediation:
+        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation})"
     return f"[{error_class}] {main_msg}"
 
 
