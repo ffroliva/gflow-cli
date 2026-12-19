@@ -72,6 +72,8 @@ def test_auth_open_reports_app_armor_sandbox_remediation(
     monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
     monkeypatch.setenv("GFLOW_CLI_LEASE_WAIT_SECONDS", "0")
     reset_settings()
+    # CliRunner is not a terminal, and `auth open` refuses such a caller (#2005).
+    monkeypatch.setattr("gflow_cli.cli.is_interactive_terminal", lambda: True)
 
     result = CliRunner().invoke(main, ["auth", "open"])
 

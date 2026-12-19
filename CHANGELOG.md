@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-
 - **Processes creating a new database at the same time no longer fail with `database is locked`
   ([#2010](https://github.com/ffroliva/gflow-cli/issues/2010)).** SQLite can refuse the switch to
   WAL journal mode without waiting; `DataStore.open()` now retries it for up to 5 s.
@@ -18,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **End-to-end test collection no longer fails without the `pptx` extra
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** The SVG to PowerPoint e2e imports
   `python-pptx` inside the functions that use it, so the nightly canary can collect the suite.
+- **`gflow auth open` refuses a caller that is not in a terminal**
+  ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). An agent or script that followed
+  an error hint opened a window nobody closed, and the profile stayed locked. When stdin or stdout
+  is not a terminal it now exits 2 before it locks the profile or starts a browser.
+- **The advice for Google's "Confirm it's you" screen puts Chrome launched by hand first**
+  ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). That is the measured way to clear
+  it. The `credits` exit hint, the `doctor --composer` hint and the known-issue workaround now name
+  `gflow auth open` as the alternative that has not been measured for this screen.
 
 ## [0.120.0] — 2026-12-18
 
