@@ -224,7 +224,9 @@ async def test_mcp_extend_preserves_mixed_ref_order_and_runs_worker(
     assert call["max_credits"] == 20
     # Caller order preserved: catalog UUID resolved first, local path second.
     assert call["reference_images"] == (cat_ref.resolve(), local_ref.resolve())
-    assert call["out_path"] == (out_dir / "extended.mp4").resolve()
+    # Staged inside out_dir first, then relocated cleanly to caller's requested path.
+    assert call["out_path"].is_relative_to(out_dir)
+    assert (out_dir / "extended.mp4").is_file()
     assert result["files"] == [str((out_dir / "extended.mp4").resolve())]
     with DataStore.open(db_path) as store:
         row = store.conn.execute(
@@ -683,3 +685,506 @@ async def test_worker_extend_warns_when_flow_kept_another_project_title(
         if w["type"] == "project_title_unconfirmed"
     ]
     assert warned == [PROJECT]
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_rechecks_out_file_after_generation_before_relocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a parent swapped for an escaping symlink mid-extend must not receive the clip."""
+    import json
+
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sub = out_dir / "sub"
+    sub.mkdir()
+    target_out = sub / "extended.mp4"
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    staged_paths: list[Path] = []
+
+    class _Client:
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def extend_video_migrated(self, **kwargs: Any) -> tuple[ExtendOutcome, Path]:
+            out_path: Path = kwargs["out_path"]
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+            staged_paths.append(out_path)
+            # Simulate swapping `sub` for a symlink escaping `out_dir` while Flow ran.
+            sub.rmdir()
+            try:
+                sub.symlink_to(outside, target_is_directory=True)
+            except OSError:
+                pytest.skip("symlinks are not permitted here")
+            rec = GenerationRecord(
+                workflow_id="wf-swap", project_id=PROJECT, media_id="ext-swap-1", status=3
+            )
+            return (
+                ExtendOutcome(
+                    record=rec,
+                    video=b"\x00\x00\x00\x18ftypmp42\x00\x00",
+                    model_key="macaron_cookie_extend_5s",
+                    aspect="16:9",
+                    scene_id=None,
+                    quoted_credits=10,
+                    source_media_id="ext-swap-1",
+                ),
+                out_path,
+            )
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-swap",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+                "output_file": str(target_out),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-swap", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_Client()):
+            await worker.process_task(claimed)
+        failed = worker.repo.get_task("ext-swap")
+        assert failed is not None and failed.status == "failed"
+        assert failed.error is not None
+        problem = json.loads(failed.error) if isinstance(failed.error, str) else failed.error
+        assert (problem["charged"], problem["next_action"]) == ("yes", "reconcile")
+        assert not (outside / "extended.mp4").exists()
+        assert staged_paths and staged_paths[0].is_file()
+        assert staged_paths[0].is_relative_to(out_dir)
+        with DataStore.open(db_path) as store:
+            lf = store.conn.execute(
+                "SELECT lf.path FROM local_files lf "
+                "JOIN assets a ON a.id = lf.asset_id WHERE a.flow_media_id = ?",
+                ("ext-swap-1",),
+            ).fetchone()
+            assert lf is not None and Path(lf["path"]) == staged_paths[0]
+    finally:
+        worker.close()
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_relocation_oserror_catalogs_staged_clip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a rename/copy OSError after extend completes still catalogs the staged clip."""
+    import json
+
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    target_out = out_dir / "extended.mp4"
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    staged_paths: list[Path] = []
+
+    class _Client:
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def extend_video_migrated(self, **kwargs: Any) -> tuple[ExtendOutcome, Path]:
+            out_path: Path = kwargs["out_path"]
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+            staged_paths.append(out_path)
+            rec = GenerationRecord(
+                workflow_id="wf-oserr", project_id=PROJECT, media_id="ext-oserr-1", status=3
+            )
+            return (
+                ExtendOutcome(
+                    record=rec,
+                    video=b"\x00\x00\x00\x18ftypmp42\x00\x00",
+                    model_key="macaron_cookie_extend_5s",
+                    aspect="16:9",
+                    scene_id=None,
+                    quoted_credits=10,
+                    source_media_id="ext-oserr-1",
+                ),
+                out_path,
+            )
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-oserr",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+                "output_file": str(target_out),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-oserr", "test")
+        assert claimed is not None
+
+    def _boom_relocate(*_a: Any, **_kw: Any) -> Any:
+        raise OSError("disk full")
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with (
+            patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_Client()),
+            patch("gflow_cli.worker.daemon.relocate_video_output", side_effect=_boom_relocate),
+        ):
+            await worker.process_task(claimed)
+        failed = worker.repo.get_task("ext-oserr")
+        assert failed is not None and failed.status == "failed"
+        assert failed.error is not None
+        problem = json.loads(failed.error) if isinstance(failed.error, str) else failed.error
+        assert (problem["charged"], problem["next_action"]) == ("yes", "reconcile")
+        assert problem["completed_media_ids"] == ["ext-oserr-1"]
+        assert staged_paths and staged_paths[0].is_file()
+        with DataStore.open(db_path) as store:
+            lf = store.conn.execute(
+                "SELECT lf.path FROM local_files lf "
+                "JOIN assets a ON a.id = lf.asset_id WHERE a.flow_media_id = ?",
+                ("ext-oserr-1",),
+            ).fetchone()
+            assert lf is not None and Path(lf["path"]) == staged_paths[0]
+    finally:
+        worker.close()
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_refuses_symlinked_staging_videos_dir_before_submit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a symlinked `out_dir/videos` staging root is refused before Flow is called."""
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (out_dir / "videos").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    client = MagicMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    client.extend_video_migrated = AsyncMock()
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-stage-link",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+                "output_file": str(out_dir / "extended.mp4"),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-stage-link", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=client):
+            await worker.process_task(claimed)
+        failed = worker.repo.get_task("ext-stage-link")
+        assert failed is not None and failed.status == "failed"
+        assert "outside the configured output directory" in str(failed.error)
+        client.extend_video_migrated.assert_not_awaited()
+    finally:
+        worker.close()
+
+
+def test_relocate_extend_output_oserror_marks_completed_media_and_clip_on_disk(
+    tmp_path: Path,
+) -> None:
+    """#2066: bare OSError on relocation still marks completed_media_ids and clip_on_disk."""
+    from gflow_cli.worker.daemon import _relocate_extend_output
+
+    staged = tmp_path / "staged.mp4"
+    staged.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    with patch("gflow_cli.worker.daemon.relocate_video_output", side_effect=OSError("full")):
+        kept, err = _relocate_extend_output(
+            staged,
+            tmp_path / "dest.mp4",
+            media_id="ext-123",
+            output_root=tmp_path,
+        )
+    assert kept == staged
+    assert err is not None
+    assert err.completed_media_ids == ["ext-123"]
+    assert err.clip_on_disk is True
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_cloud_only_skips_local_staging_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: cloud-only extends without output_file must not require writable local out_dir."""
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "locked_out"
+    out_dir.mkdir()
+    # A file where out_dir/videos would go simulates an unwritable local staging tree.
+    (out_dir / "videos").write_bytes(b"blocker")
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("GFLOW_CLI_STORAGE_URI", "gs://bucket/prefix/")
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    seen_roots: list[Path | None] = []
+
+    class _CloudPath:
+        def __init__(self, uri: str) -> None:
+            self._uri = uri
+            self.name = uri.rsplit("/", 1)[-1]
+
+        def __str__(self) -> str:
+            return self._uri
+
+    cloud_target: Any = _CloudPath("gs://bucket/prefix/videos/clip_extend.mp4")
+
+    class _Client:
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def extend_video_migrated(self, **kwargs: Any) -> tuple[ExtendOutcome, Any]:
+            seen_roots.append(kwargs.get("output_root"))
+            rec = GenerationRecord(
+                workflow_id="wf-cloud", project_id=PROJECT, media_id="ext-cloud-1", status=3
+            )
+            return (
+                ExtendOutcome(
+                    record=rec,
+                    video=b"\x00\x00\x00\x18ftypmp42\x00\x00",
+                    model_key="macaron_cookie_extend_5s",
+                    aspect="16:9",
+                    scene_id=None,
+                    quoted_credits=10,
+                    source_media_id="ext-cloud-1",
+                ),
+                cloud_target,
+            )
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-cloud",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-cloud", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_Client()):
+            await worker.process_task(claimed)
+        done = worker.repo.get_task("ext-cloud")
+        assert done is not None and done.status == "completed", done and done.error
+        assert seen_roots == [None]
+    finally:
+        worker.close()
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_long_source_stem_uses_bounded_staging_basename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a 240-char source stem with short output_file stages with a bounded basename."""
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    target_out = out_dir / "result.mp4"
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    long_stem = "a" * 240
+    # Wait until write: use a mocked source_video name without requiring 260-char OS write if tight.
+    clip = tmp_path / f"{long_stem}.mp4"
+    staged_paths: list[Path] = []
+
+    class _Client:
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def extend_video_migrated(self, **kwargs: Any) -> tuple[ExtendOutcome, Path]:
+            out_path: Path = kwargs["out_path"]
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+            staged_paths.append(out_path)
+            rec = GenerationRecord(
+                workflow_id="wf-long", project_id=PROJECT, media_id="ext-long-1", status=3
+            )
+            return (
+                ExtendOutcome(
+                    record=rec,
+                    video=b"\x00\x00\x00\x18ftypmp42\x00\x00",
+                    model_key="macaron_cookie_extend_5s",
+                    aspect="16:9",
+                    scene_id=None,
+                    quoted_credits=10,
+                    source_media_id=None,
+                ),
+                out_path,
+            )
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-long-stem",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+                "output_file": str(target_out),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-long-stem", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with (
+            patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_Client()),
+            patch("gflow_cli.api.transports.migrated_extend.validate_extend_inputs", AsyncMock()),
+        ):
+            await worker.process_task(claimed)
+        done = worker.repo.get_task("ext-long-stem")
+        assert done is not None and done.status == "completed", done and done.error
+        assert staged_paths and len(staged_paths[0].name) <= 40
+        assert target_out.is_file()
+    finally:
+        worker.close()
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_refuses_output_file_with_cloud_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CodeRabbit #2177: queued extend rejects output_file + storage_uri before submitting."""
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("GFLOW_CLI_STORAGE_URI", "gs://bucket/prefix/")
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    client_factory = MagicMock()
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-cloud-out",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+                "output_file": str(out_dir / "extended.mp4"),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-cloud-out", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with (
+            patch("gflow_cli.worker.daemon.FlowApiClient", client_factory),
+            patch("gflow_cli.api.transports.migrated_extend.validate_extend_inputs", AsyncMock()),
+        ):
+            await worker.process_task(claimed)
+        failed = worker.repo.get_task("ext-cloud-out")
+        assert failed is not None and failed.status == "failed"
+        assert failed.error is not None
+        assert "GFLOW_CLI_STORAGE_URI" in failed.error["detail"]
+        assert failed.error["charged"] == "no"
+        client_factory.assert_not_called()
+    finally:
+        worker.close()

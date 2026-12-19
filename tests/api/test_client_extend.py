@@ -396,3 +396,85 @@ async def test_a_refused_migrated_extend_is_never_retried(
     assert run.await_count == 1
     c._checkin_page.assert_called_once_with(page)
     assert ("--browser-visibility headed" in caught.value.remediation_hint) is headless
+
+
+@pytest.mark.asyncio
+async def test_migrated_extend_rechecks_output_root_before_writing_and_preserves_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a staging dir swapped to an escaping link mid-extend cannot write outside root."""
+    out_root = tmp_path / "out"
+    videos = out_root / "videos"
+    videos.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    staged = videos / "clip_extend.mp4"
+
+    mp4 = b"\x00\x00\x00\x18ftypmp42"
+    c, _page, run, outcome = _migrated_client(tmp_path, monkeypatch, mp4)
+    outcome.record.media_id = NEW_MEDIA
+
+    async def _run_and_swap(*_args: Any, **_kwargs: Any) -> Any:
+        videos.rmdir()
+        try:
+            videos.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks are not permitted here")
+        return outcome
+
+    run.side_effect = _run_and_swap
+
+    with pytest.raises(ConfigurationError) as caught:
+        await c.extend_video_migrated(
+            media_id=MEDIA,
+            project_id=PROJECT,
+            prompt="go",
+            aspect=None,
+            out_path=staged,
+            output_root=out_root,
+        )
+    assert "outside the configured output directory" in str(caught.value)
+    assert caught.value.charged == "maybe"
+    assert getattr(caught.value, "completed_media_ids", None) == [NEW_MEDIA]
+    assert not (outside / "clip_extend.mp4").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [PermissionError("denied"), ConfigurationError(detail="escaped", next_action="fix_input")],
+    ids=["oserror", "confinement"],
+)
+async def test_migrated_extend_parent_oserror_is_typed_and_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    out_root = tmp_path / "out"
+    videos = out_root / "videos" / "2026-12-19"
+    videos.mkdir(parents=True)
+    staged = videos / "clip_extend.mp4"
+    c, _page, run, outcome = _migrated_client(tmp_path, monkeypatch, b"\x00\x00\x00\x18ftypmp42")
+    outcome.record.media_id = NEW_MEDIA
+
+    async def _run_and_remove(*_args: Any, **_kwargs: Any) -> Any:
+        videos.rmdir()
+        return outcome
+
+    run.side_effect = _run_and_remove
+    from gflow_cli.api import _flow_media_edit
+
+    def _deny_parent(*_args: Any, **_kwargs: Any) -> None:
+        raise failure
+
+    monkeypatch.setattr(_flow_media_edit, "ensure_output_parent", _deny_parent)
+    with pytest.raises(ConfigurationError) as caught:
+        await c.extend_video_migrated(
+            media_id=MEDIA,
+            project_id=PROJECT,
+            prompt="go",
+            aspect=None,
+            out_path=staged,
+            output_root=out_root,
+        )
+    assert caught.value.charged == "maybe"
+    assert caught.value.next_action == "reconcile"
+    assert getattr(caught.value, "completed_media_ids", None) == [NEW_MEDIA]
