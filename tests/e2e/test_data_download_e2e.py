@@ -277,3 +277,45 @@ async def test_a_lost_status_poll_settles_the_run_from_the_live_listing_1484(
     assert rec.workflow_id == first.workflow_id and rec.media_id == row.media_id
     assert rec.is_done and rec.video_url is None
     assert len(reads) == 1
+
+
+@pytest.mark.e2e
+@pytest.mark.e2e_data
+async def test_download_preserves_earlier_version_2060(
+    e2e_profile_dir: Path, real_catalog: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recover at zero credits without changing the real catalog or earlier bytes."""
+    from gflow_cli.cli import main
+    from gflow_cli.config import reset_settings
+    from gflow_cli.services.media_recovery import record_local_file, resolve_asset
+
+    profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+    row = _catalog_video(profile)
+    test_db = tmp_path / "catalog.db"
+    with sqlite3.connect(get_settings().resolved_db_path()) as source:
+        with sqlite3.connect(test_db) as target:
+            source.backup(target)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(test_db))
+    reset_settings()
+    earlier = tmp_path / f"{row.media_id}.mp4"
+    original = b"earlier local version"
+    earlier.write_bytes(original)
+    asset = resolve_asset(row.media_id, profile=profile, route="test")
+    record_local_file(asset, earlier, len(original))
+    result = await asyncio.to_thread(
+        CliRunner().invoke,
+        main,
+        ["data", "download", row.media_id, "--profile", profile, "--out", str(tmp_path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert earlier.read_bytes() == original
+    tagged = list(tmp_path.glob(f"{row.media_id}_*.mp4"))
+    assert len(tagged) == 1
+    assert tagged[0].read_bytes()[4:8] == b"ftyp"
+    with DataStore.open(test_db) as store:
+        rows = store.conn.execute(
+            "SELECT path, superseded_at FROM local_files WHERE asset_id = ?", (asset.id,)
+        ).fetchall()
+    copies = {Path(r["path"]): r["superseded_at"] for r in rows}
+    assert copies[earlier] is not None
+    assert copies[tagged[0]] is None

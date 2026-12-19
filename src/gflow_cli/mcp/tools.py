@@ -1554,6 +1554,10 @@ async def gflow_download_media(
 ) -> dict[str, Any]:
     """Recover an already-generated asset by media id.
 
+    Preserve differing existing files using a tagged <media_id>_<tag>.mp4 path,
+    reusing identical tagged files. Supersede only differing catalog copies;
+    identical copies remain active.
+
     Args:
         media_id: The Flow media ID, as shown by ``gflow_list_projects`` assets or the
             catalog. This is the id a failed-download generation left behind.

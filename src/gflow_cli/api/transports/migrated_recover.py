@@ -502,6 +502,9 @@ def _pick_recovery_path(
         return base, False
     if _matches_existing(base, body):
         return base, True
+    for existing in sorted(out_dir.glob(f"{media_id}_*.mp4")):
+        if _matches_existing(existing, body):
+            return existing, True
     tag = re.sub(r"[^A-Za-z0-9_-]", "", workflow_id)[:8]
     if tag:
         tagged = out_dir / f"{media_id}_{tag}.mp4"

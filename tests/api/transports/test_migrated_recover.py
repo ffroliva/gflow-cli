@@ -1058,3 +1058,13 @@ class TestPreserveExistingClip2060:
             assert stat.S_IMODE(target.stat().st_mode) == 0o644
         finally:
             os.umask(old_umask)
+
+
+@pytest.mark.asyncio
+async def test_repeated_collision_reuses_existing_hex_tag(tmp_path: Path) -> None:
+    (tmp_path / f"{MEDIA_ID}.mp4").write_bytes(b"earlier")
+    (tmp_path / f"{MEDIA_ID}_{WORKFLOW_ID[:8]}.mp4").write_bytes(b"middle")
+    first = await _recover(FakePage(), tmp_path)
+    second = await _recover(FakePage(), tmp_path)
+    assert second.path == first.path
+    assert len(list(tmp_path.glob("*.mp4"))) == 3
