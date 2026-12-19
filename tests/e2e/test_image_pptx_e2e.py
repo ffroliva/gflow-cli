@@ -10,9 +10,6 @@ from typing import Any
 
 import pytest
 from PIL import Image
-from pptx import Presentation
-from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from tests.e2e.conftest import InstalledGFlow
 from tests.e2e.test_telemetry_local_e2e import clean_home as _clean_home_fixture  # noqa: F401
@@ -31,6 +28,8 @@ _SLIDE = (
 
 
 def _walk(shapes: Iterable[Any]) -> Iterator[Any]:
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
     for shape in shapes:
         yield shape
         if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
@@ -39,6 +38,10 @@ def _walk(shapes: Iterable[Any]) -> Iterator[Any]:
 
 def _assert_deck_structure(deck: Path) -> None:
     """Open the produced deck and check what a user would see, not only the JSON counts."""
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
     prs = Presentation(str(deck))
     assert len(prs.slides) == 1
     shapes = list(_walk(prs.slides[0].shapes))

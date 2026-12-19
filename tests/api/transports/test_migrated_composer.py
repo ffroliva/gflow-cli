@@ -2159,6 +2159,7 @@ async def _observe_lost(
     *,
     poll_timeout_s: float = 2.0,
     tab: ListingTab | None = None,
+    lose_at_click: bool = True,
 ) -> tuple[Any, list[Any]]:
     from types import SimpleNamespace
 
@@ -2166,7 +2167,8 @@ async def _observe_lost(
 
     page = FakePage()
     page.dom.prompt = "a crane"
-    page.scripted_responses = [(_batch_url("YhhmEf"), LOST_BODY), *responses]
+    lost = [(_batch_url("YhhmEf"), LOST_BODY)] if lose_at_click else []
+    page.scripted_responses = [*lost, *responses]
     tab = tab or ListingTab(None)
     clicked: list[bool] = []
     fire = page._fire_submit  # pyright: ignore[reportPrivateUsage]
@@ -2258,6 +2260,80 @@ async def test_a_lost_reply_with_no_matching_poll_names_the_project_1112() -> No
         )
     assert "unreadable" in ei.value.detail and f"/project/{PROJ}" in ei.value.detail
     assert not is_retryable(ei.value)
+
+
+async def test_a_lost_reply_is_not_ended_by_the_composer_error_row_2168(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flow answered the submit, so the run may be billed: the row must not cut the
+    status wait that delivers the clip."""
+    from gflow_cli.api.transports import _mc_submit_observe as observe
+
+    monkeypatch.setattr(observe, "AGENT_COMPOSER_ERROR_POLL_S", 0.01)
+    monkeypatch.setattr(observe, "LISTING_READ_BUDGET_S", 0.05)
+    evaluate = FakePage.evaluate
+    status = FakeResponse(_batch_url("as29s"), _frame("as29s", _ours(3, VIDEO_URL)))
+
+    async def with_error_row(self: FakePage, expression: str, argument: Any = None) -> Any:
+        if expression == observe._NEW_COMPOSER_ERROR_JS:  # pyright: ignore[reportPrivateUsage]
+            asyncio.get_running_loop().call_later(
+                0.3,
+                self._fire_response,  # pyright: ignore[reportPrivateUsage]
+                status,
+            )
+            return True
+        return await evaluate(self, expression, argument)
+
+    monkeypatch.setattr(FakePage, "evaluate", with_error_row)
+
+    rec, _ = await _observe_lost([])
+
+    assert rec.workflow_id == WF_OURS and rec.video_url == VIDEO_URL
+
+
+@pytest.mark.parametrize("clip_arrives", [True, False])
+async def test_a_reply_lost_after_the_composer_error_row_keeps_waiting_2168(
+    monkeypatch: pytest.MonkeyPatch, clip_arrives: bool
+) -> None:
+    """The body can be lost after the row was stored; that run may be billed all the same."""
+    from gflow_cli.api.transports import _mc_submit_observe as observe
+    from gflow_cli.errors import TransportTimeoutError
+
+    monkeypatch.setattr(observe, "AGENT_COMPOSER_ERROR_POLL_S", 0.01)
+    monkeypatch.setattr(observe, "LISTING_READ_BUDGET_S", 0.05)
+    evaluate = FakePage.evaluate
+    status = FakeResponse(_batch_url("as29s"), _frame("as29s", _ours(3, VIDEO_URL)))
+
+    async def with_error_row(self: FakePage, expression: str, argument: Any = None) -> Any:
+        if expression == observe._NEW_COMPOSER_ERROR_JS:  # pyright: ignore[reportPrivateUsage]
+            # Nothing is awaited before the row is stored, so the body is lost after it.
+            self._fire_response(  # pyright: ignore[reportPrivateUsage]
+                FakeResponse(_batch_url("YhhmEf"), LOST_BODY)
+            )
+            if clip_arrives:
+                asyncio.get_running_loop().call_later(
+                    0.3,
+                    self._fire_response,  # pyright: ignore[reportPrivateUsage]
+                    status,
+                )
+            return True
+        return await evaluate(self, expression, argument)
+
+    monkeypatch.setattr(FakePage, "evaluate", with_error_row)
+
+    with capture_logs() as logs:
+        if clip_arrives:
+            rec, _ = await _observe_lost([], lose_at_click=False)
+            assert rec.workflow_id == WF_OURS and rec.video_url == VIDEO_URL
+        else:
+            with pytest.raises(TransportTimeoutError) as ei:
+                await _observe_lost([], lose_at_click=False, poll_timeout_s=0.5)
+            assert "unreadable" in ei.value.detail and f"/project/{PROJ}" in ei.value.detail
+
+    events = [e["event"] for e in logs]
+    assert events.index("migrated.composer_error_row") < events.index(
+        "migrated.video_submit_reply_lost"
+    )
 
 
 async def test_with_no_status_match_the_listing_in_a_second_tab_adopts_1112(
