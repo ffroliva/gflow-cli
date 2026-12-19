@@ -1487,3 +1487,26 @@ def test_an_oversized_optional_copy_is_not_read_again_after_the_save(
     _run(FakeProvider(), _request(refs=(ImageRef(name="gem-huge"),)), settings)
 
     assert checked == [()]
+
+
+def test_the_post_save_check_uses_a_reference_digest_without_reading_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a catalogued reference brings its digest, so its file is not read again."""
+    from gflow_cli.api.image import saved_images_warnings
+
+    local = tmp_path / "reference.png"
+    local.write_bytes(b"reference")
+    ref = ImageRef(name="ref", local_path=str(local), local_sha256="0" * 64)
+    read: list[Path] = []
+    real_read = Path.read_bytes
+
+    def spy(path: Path) -> bytes:
+        read.append(path)
+        return real_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", spy)
+
+    saved_images_warnings(_request(refs=(ref,)), [], [])
+
+    assert local not in read

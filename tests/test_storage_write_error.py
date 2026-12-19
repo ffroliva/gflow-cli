@@ -57,6 +57,8 @@ def test_interrupted_local_write_keeps_existing_file_and_cleans_temp(
         return handle
 
     monkeypatch.setattr(os, "fdopen", failing_fdopen)
+    # The staged path, also where the platform would write in place.
+    monkeypatch.setattr(storage, "_adopt_access", lambda *_args: True)
 
     with pytest.raises(ConfigurationError):
         asyncio.run(write_asset_async(target, b"replacement-bytes"))
@@ -98,6 +100,7 @@ def test_close_failure_still_unlinks_temp_and_keeps_existing_file(
         return _FailingCloseWrapper(real_fdopen(fd, mode, *args, **kwargs))  # type: ignore[call-overload]
 
     monkeypatch.setattr(os, "fdopen", failing_close_fdopen)
+    monkeypatch.setattr(storage, "_adopt_access", lambda *_args: True)
 
     with pytest.raises(ConfigurationError):
         asyncio.run(write_asset_async(target, b"replacement-bytes"))
@@ -238,13 +241,13 @@ def test_the_in_place_write_does_not_follow_a_link_swapped_in(
     victim = tmp_path / "victim"
     victim.write_bytes(b"keep")
 
-    def swap_then_refuse(*_args: object) -> None:
+    def swap_then_refuse(*_args: object) -> bool:
         target.unlink()
         target.symlink_to(victim)
-        raise PermissionError(errno.EPERM, "not the owner")
+        return False
 
     monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
-    monkeypatch.setattr(os, "chown", swap_then_refuse, raising=False)
+    monkeypatch.setattr(storage, "_adopt_access", swap_then_refuse)
 
     with pytest.raises((ConfigurationError, OSError)):
         asyncio.run(write_asset_async(target, b"new"))
