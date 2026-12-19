@@ -349,7 +349,7 @@ class LocalFilesRepo(RepositoryBase):
         row = self._store.conn.execute(
             """
             SELECT path, storage_provider FROM local_files
-            WHERE asset_id = ?
+            WHERE asset_id = ? AND storage_provider IS NULL
             ORDER BY superseded_at IS NOT NULL, created_at DESC, id DESC
             LIMIT 1
             """,

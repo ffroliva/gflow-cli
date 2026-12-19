@@ -1852,3 +1852,32 @@ def test_the_latest_local_path_is_the_active_copy_2060(tmp_path: Path) -> None:
 
     assert latest == tmp_path / "a.mp4"
     assert fallback is not None
+
+
+def test_an_active_cloud_copy_does_not_hide_the_local_path_2060(tmp_path: Path) -> None:
+    """``_latest_local_path`` reads local rows only; a cloud row holds a URI."""
+    from gflow_cli.data.models import LocalFileRecord
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = _catalog_with_source(store, tmp_path)
+        for row_id, path, cloud in (
+            ("local", tmp_path / "a.mp4", None),
+            ("cloud", None, "gs://bucket/a.mp4"),
+        ):
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=f"lf-{row_id}",
+                    profile_name="p",
+                    asset_id="src",
+                    path=path,
+                    media_type="video/mp4",
+                    bytes=1,
+                    sha256=None,
+                    storage_provider=None if cloud is None else "gcs",
+                    cloud_uri=cloud,
+                ),
+                supersede_existing=True,
+            )
+        latest = repo._latest_local_path("src")
+
+    assert latest == tmp_path / "a.mp4"
