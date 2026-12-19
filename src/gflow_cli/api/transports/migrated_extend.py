@@ -604,6 +604,14 @@ def _listing_clip(text: str, media_id: str) -> tuple[bool, SourceClip | None]:
     return seen, None
 
 
+def _lists_upload(text: str, upload_id: str) -> bool:
+    """Whether a ``Zzl0ze`` frame holds the upload: ``maseQ`` answers with its slot 0 id (#1581)."""
+    return any(
+        rid == LISTING_RPC and find_record(payload, (0, upload_id)) is not None
+        for rid, payload in parse_frames(text)
+    )
+
+
 async def _source_clip(
     page: Page, *, project_id: str, media_id: str, reference_ids: tuple[str, ...] = ()
 ) -> SourceClip | None:
@@ -628,7 +636,7 @@ async def _source_clip(
         listed, clip = _listing_clip(text, media_id)
         seen = seen or listed
         if clip is not None and not found.done():
-            missing = tuple(ref for ref in reference_ids if _listing_clip(text, ref)[1] is None)
+            missing = tuple(ref for ref in reference_ids if not _lists_upload(text, ref))
             found.set_result(SourceClip(clip.workflow_id, clip.kind, clip.ready, missing))
 
     # The clip editor is entered directly, not through the editor gate, so the
@@ -697,7 +705,8 @@ async def _load_source_clip(
             if deadline is not None and time.monotonic() >= deadline:
                 raise TransportTimeoutError(
                     detail=(
-                        "Uploaded references are not listed in the editor; nothing was submitted."
+                        "migrated host: the clip editor did not list the uploaded references "
+                        "in time; nothing was submitted"
                     ),
                     remediation_hint=(
                         f"Flow keeps the uploads in project {project_id} as media "

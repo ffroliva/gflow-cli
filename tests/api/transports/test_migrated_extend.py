@@ -66,13 +66,14 @@ async def test_extend_reloads_until_uploaded_reference_is_listed(monkeypatch: An
 
     async def goto(*args: Any, **kwargs: Any) -> None:
         loads.append(1)
+        assert len(loads) < 5, "the reload that lists the upload was not accepted"
         if len(loads) == 2:
             page._listings = [_zzl0ze()]
         await original(*args, **kwargs)
 
     page.goto = goto
     await mx._load_source_clip(
-        page, project_id=PID, media_id=MEDIA, ingest_deadline=None, reference_ids=(IMAGE,)
+        page, project_id=PID, media_id=MEDIA, ingest_deadline=None, reference_ids=(IMAGE_WF,)
     )
     assert len(loads) == 2
 
@@ -1375,7 +1376,7 @@ async def test_local_video_and_refs_upload_and_attach_flow(
             return None
 
     reference_record = _image_record()
-    reference_record[2] = REF1
+    reference_record[0] = REF1  # the upload answers with the workflow id
     page = _EvalPage(
         [[[_uploaded_video_record(), reference_record]], None],
         land=f"https://flow.google.com/project/{PID}/edit/{UPLOADED_MEDIA}",
@@ -2555,7 +2556,7 @@ async def test_extend_missing_uploaded_reference_times_out(monkeypatch: Any) -> 
             project_id=PID,
             media_id=MEDIA,
             ingest_deadline=None,
-            reference_ids=(IMAGE,),
+            reference_ids=(IMAGE_WF,),
         )
-    assert IMAGE in caught.value.remediation_hint
+    assert IMAGE_WF in caught.value.remediation_hint
     assert PID in caught.value.remediation_hint
