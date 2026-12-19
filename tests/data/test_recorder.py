@@ -1797,3 +1797,30 @@ def test_a_separate_clip_extend_records_its_run_path(tmp_path: Path) -> None:
         ).fetchone()[0]
     meta = json.loads(str(raw))
     assert (meta["route"], meta["visibility"], meta["retried"]) == ("ui", "headless", False)
+
+
+def test_a_newer_cloud_copy_supersedes_one_with_no_hash_2060(tmp_path: Path) -> None:
+    """Cloud rows store no sha256, so "keep an identical copy" must not keep them all."""
+    from gflow_cli.data.models import LocalFileRecord
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = _catalog_with_source(store, tmp_path)
+        for row_id in ("old", "new"):
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=f"lf-{row_id}",
+                    profile_name="p",
+                    asset_id="src",
+                    path=None,
+                    media_type="video/mp4",
+                    bytes=1,
+                    sha256=None,
+                    storage_provider="gcs",
+                    cloud_uri=f"gs://bucket/{row_id}.mp4",
+                ),
+                supersede_existing=True,
+            )
+        rows = dict(store.conn.execute("SELECT id, superseded_at FROM local_files").fetchall())
+
+    assert rows["lf-old"] is not None
+    assert rows["lf-new"] is None

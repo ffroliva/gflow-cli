@@ -114,7 +114,7 @@ class LocalFilesRepo(RepositoryBase):
                           AND asset_id = ?
                           AND id != ?
                           AND superseded_at IS NULL
-                          AND sha256 IS NOT ?
+                          AND (sha256 IS NULL OR sha256 IS NOT ?)
                         """,
                         (now, record.profile_name, record.asset_id, record.id, record.sha256),
                     )
