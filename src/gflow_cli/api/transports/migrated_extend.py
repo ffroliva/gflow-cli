@@ -605,9 +605,14 @@ def _listing_clip(text: str, media_id: str) -> tuple[bool, SourceClip | None]:
 
 
 def _lists_upload(text: str, upload_id: str) -> bool:
-    """Whether a ``Zzl0ze`` frame holds the upload: ``maseQ`` answers with its slot 0 id (#1581)."""
+    """Whether a ``Zzl0ze`` frame holds the upload (#1581).
+
+    ``maseQ`` answers with the record's slot 0 id. An upload recovered from its project tile
+    carries the tile's id, which may be the slot 2 media id, so either slot counts.
+    """
     return any(
-        rid == LISTING_RPC and find_record(payload, (0, upload_id)) is not None
+        rid == LISTING_RPC
+        and any(find_record(payload, (slot, upload_id)) is not None for slot in (0, 2))
         for rid, payload in parse_frames(text)
     )
 
@@ -709,7 +714,7 @@ async def _load_source_clip(
                         "in time; nothing was submitted"
                     ),
                     remediation_hint=(
-                        f"Flow keeps the uploads in project {project_id} as media "
+                        f"Flow keeps the uploads in project {project_id} under upload ids "
                         f"{', '.join(clip.missing_references)}. Retry after processing completes."
                     ),
                 )

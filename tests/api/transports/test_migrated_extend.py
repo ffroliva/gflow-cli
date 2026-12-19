@@ -58,7 +58,10 @@ def _zzl0ze() -> list[Any]:
 
 
 @pytest.mark.asyncio
-async def test_extend_reloads_until_uploaded_reference_is_listed(monkeypatch: Any) -> None:
+@pytest.mark.parametrize("slot", [0, 2], ids=["upload-reply-id", "recovered-tile-id"])
+async def test_extend_reloads_until_uploaded_reference_is_listed(
+    monkeypatch: Any, slot: int
+) -> None:
     monkeypatch.setattr(mx, "_VIDEO_INGEST_POLL_S", 0)
     page = _Page([[[_video_record()]], None])
     original = page.goto
@@ -73,7 +76,11 @@ async def test_extend_reloads_until_uploaded_reference_is_listed(monkeypatch: An
 
     page.goto = goto
     await mx._load_source_clip(
-        page, project_id=PID, media_id=MEDIA, ingest_deadline=None, reference_ids=(IMAGE_WF,)
+        page,
+        project_id=PID,
+        media_id=MEDIA,
+        ingest_deadline=None,
+        reference_ids=(_image_record()[slot],),
     )
     assert len(loads) == 2
 
