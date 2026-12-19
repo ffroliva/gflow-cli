@@ -15,6 +15,11 @@ Feature: Direct generation unlocks on Flow's agent-centric composer via slash co
     And the legacy mode radio is skipped while settings apply cleanly
 
   @e2e @e2e_auth
+  Scenario: One capped video checks the quote without opting into uncapped sends
+    When gflow requests one video with a 1-credit cap and the composer opt-in unset
+    Then the 24-credit quote stops the request before prompt entry
+
+  @e2e @e2e_auth
   Scenario: local upload avoids the agent-centric nav rail and opens the popover file chooser
     When gflow opens the upload chooser on the agent-centric project
     Then the file chooser opens from the add-menu popover without clicking the nav rail
