@@ -494,3 +494,4 @@ def test_models_table_and_show_name_the_gemini_provider() -> None:
     assert "also through --provider gemini: NARWHAL, GEM_PIX_2" in text
     assert "retirement dates are Flow's" in text
     assert "providers" in shown.output and "flow, gemini" in shown.output
+    assert "retires on (Flow)" in shown.output
