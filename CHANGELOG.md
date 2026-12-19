@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`video extend --ref` with a local image no longer exits 32 although the upload succeeded**
+  ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)). The clip editor's first project
+  listing can omit an image uploaded seconds earlier, so the `@` picker offered no such file. The
+  editor is now reloaded until every uploaded reference is listed; if the wait runs out, the run
+  stops with a timeout error that names the uploads kept in the project, and nothing is submitted.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
