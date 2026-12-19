@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). An agent or script that followed
   an error hint opened a window nobody closed, and the profile stayed locked. When stdin or stdout
   is not a terminal it now exits 2 before it locks the profile or starts a browser.
+- **The advice for Google's "Confirm it's you" screen puts Chrome launched by hand first**
+  ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). That is the measured way to clear
+  it. The `credits` exit hint, the `doctor --composer` hint and the known-issue workaround now name
+  `gflow auth open` as the alternative that has not been measured for this screen.
 
 ## [0.120.0] — 2026-12-18
 
