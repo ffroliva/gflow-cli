@@ -19,6 +19,7 @@ Opt-in: ``-m e2e_data`` with ``GFLOW_CLI_E2E_PROFILE`` set.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import sqlite3
 from pathlib import Path
@@ -149,7 +150,10 @@ async def test_cli_download_settles_an_unfinished_catalog_record(
         pytest.skip("set GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_EXTEND_MEDIA to a finished clip")
     source_db = get_settings().resolved_db_path()
     test_db = tmp_path / "catalog.db"
-    with sqlite3.connect(source_db) as source, sqlite3.connect(test_db) as target:
+    with (
+        contextlib.closing(sqlite3.connect(source_db)) as source,
+        contextlib.closing(sqlite3.connect(test_db)) as target,
+    ):
         source.backup(target)
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(test_db))
     from gflow_cli.config import reset_settings
