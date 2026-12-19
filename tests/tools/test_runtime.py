@@ -10,6 +10,7 @@ from gflow_cli.tools.registry import get_tool, reset_registry
 from gflow_cli.tools.runtime import (
     _apply_multimodal_reverse_engineering,
     _collect_frames,
+    _get_clean_name,
     apply_tool,
     build_instruction,
 )
@@ -359,3 +360,34 @@ def test_apply_tool_does_not_return_truncated_reply() -> None:
     assert result.was_expanded is False
     assert result.was_truncated is True
     assert result.expanded == "chase premise"
+
+
+def test_get_clean_name_rejects_traversal() -> None:
+    assert _get_clean_name("https://example.com/reel/..") == "video"
+    assert _get_clean_name("https://example.com/..") == "video"
+    assert _get_clean_name("..") == "video"
+    assert _get_clean_name("https://example.com/reel/Dag0kcwMrX0/") == "Dag0kcwMrX0"
+
+
+def test_collect_frames_uses_end_of_options_separator(tmp_path: object) -> None:
+    from pathlib import Path
+
+    fake_dir = Path(str(tmp_path)) / "claude-video"
+    scripts = fake_dir / "scripts"
+    scripts.mkdir(parents=True)
+    watch_py = scripts / "watch.py"
+    watch_py.write_text("import sys\n")
+
+    captured: list[str] = []
+
+    def fake_run(cmd, **kwargs):  # noqa: ANN001
+        captured.extend(cmd)
+        return MagicMock(returncode=1, stderr="")
+
+    with (
+        patch("gflow_cli.tools.runtime.DEFAULT_CLAUDE_VIDEO_DIR", str(fake_dir)),
+        patch("gflow_cli.tools.runtime.subprocess.run", side_effect=fake_run),
+    ):
+        _collect_frames("-flag.mp4")
+
+    assert captured[-2:] == ["--", "-flag.mp4"]

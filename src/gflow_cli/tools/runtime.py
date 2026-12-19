@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -71,12 +72,13 @@ def _get_clean_name(prompt: str) -> str:
     if _is_url(prompt):
         parsed = urlparse(prompt)
         path_parts = [p for p in parsed.path.split("/") if p]
-        if path_parts:
-            # e.g., for /reel/Dag0kcwMrX0/, return Dag0kcwMrX0
-            return path_parts[-1]
-        return "url_video"
+        raw = path_parts[-1] if path_parts else "url_video"
     else:
-        return Path(prompt).stem
+        raw = Path(prompt).stem
+    sanitized = re.sub(r"[^A-Za-z0-9._-]+", "_", raw).strip("._-")
+    if not sanitized or sanitized in {".", ".."}:
+        return "video"
+    return sanitized
 
 
 # Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides
@@ -123,10 +125,14 @@ def _collect_frames(prompt: str) -> list[str]:
         return []
 
     clean_name = _get_clean_name(prompt)
-    out_dir = Path("tmp/watch") / clean_name
+    base_dir = Path("tmp/watch").resolve()
+    out_dir = (base_dir / clean_name).resolve()
+    if not out_dir.is_relative_to(base_dir):
+        log.warning("watch_invalid_out_dir", clean_name=clean_name)
+        return []
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    cmd = [sys.executable, str(watch_py), prompt, "--no-whisper", "--out-dir", str(out_dir)]
+    cmd = [sys.executable, str(watch_py), "--no-whisper", "--out-dir", str(out_dir), "--", prompt]
     log.info("running_watch_py", cmd=cmd)
     log.info("saving_collateral_under", path=str(out_dir))
 
