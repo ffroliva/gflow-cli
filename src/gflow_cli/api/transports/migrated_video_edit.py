@@ -1163,12 +1163,20 @@ async def run_video_edit(  # noqa: PLR0913
                     status_note = (
                         "a submit request was observed" if watch.seen() else "nothing was submitted"
                     )
-                    raise UiSelectorDriftError(
+                    drift = UiSelectorDriftError(
                         detail=(
                             "migrated host: a video edit control did not respond "
                             f"({type(exc).__name__}) — {status_note} (host=migrated)"
                         ),
-                    ) from exc
+                    )
+                    if watch.seen():
+                        mark_possibly_billed(drift)
+                    raise drift from exc
+                except GFlowError as exc:
+                    # A submit that already left may bill, whatever stopped preparation.
+                    if watch.seen():
+                        mark_possibly_billed(exc)
+                    raise
         return await _submit_edit_and_finish(
             composer,
             page,
