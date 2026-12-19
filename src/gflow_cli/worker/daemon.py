@@ -124,6 +124,13 @@ def _ensure_post_gen_output_parent(target: Path, *, output_root: Path) -> None:
         exc.next_action = "reconcile"  # generated already: a rerun bills again
         mark_possibly_billed(exc)
         raise
+    except OSError as exc:
+        raise ConfigurationError(
+            detail=f"Could not write the output file ({exc.strerror or type(exc).__name__})",
+            charged="maybe",
+            next_action="reconcile",
+            retryable=False,
+        ) from exc
 
 
 def _relocate_extend_output(

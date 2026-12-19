@@ -1744,15 +1744,18 @@ async def test_image_output_file_passes_output_root_to_download_image(
     worker.close()
 
 
+@pytest.mark.parametrize("confinement", [True, False], ids=["confinement", "oserror"])
 def test_a_refused_output_parent_after_generation_asks_to_reconcile_2066(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, confinement: bool
 ) -> None:
     """The run is billed by then: "fix the input and run again" would bill a second time."""
     from gflow_cli.errors import ConfigurationError
     from gflow_cli.worker import daemon
 
     def _refuse(*_args: Any, **_kwargs: Any) -> None:
-        raise ConfigurationError(detail="escaped", next_action="fix_input")
+        if confinement:
+            raise ConfigurationError(detail="escaped", next_action="fix_input")
+        raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(daemon, "ensure_output_parent", _refuse)
     with pytest.raises(ConfigurationError) as caught:
