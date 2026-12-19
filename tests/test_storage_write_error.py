@@ -7,6 +7,8 @@ told the user to file a bug for a run that had generated fine (#1035 salvaged it
 from __future__ import annotations
 
 import asyncio
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -30,3 +32,93 @@ def test_an_unwritable_output_path_raises_a_classified_error(tmp_path: Path) -> 
     assert "--out" in err.remediation_hint
     assert next(c for cls, c in EXIT_CODE_MAP.items() if isinstance(err, cls)) == 11
     assert not is_retryable(err)
+
+
+def test_interrupted_local_write_keeps_existing_file_and_cleans_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: an interrupted write never truncates the existing file or leaves temp files."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"original-bytes")
+
+    real_fdopen = os.fdopen
+
+    def failing_fdopen(fd: int, mode: str = "r", *args: object, **kwargs: object) -> object:
+        handle = real_fdopen(fd, mode, *args, **kwargs)  # type: ignore[call-overload]
+        real_write = handle.write
+
+        def boom_write(_data: bytes) -> int:
+            real_write(b"partial")
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(handle, "write", boom_write)
+        return handle
+
+    monkeypatch.setattr(os, "fdopen", failing_fdopen)
+
+    with pytest.raises(ConfigurationError):
+        asyncio.run(write_asset_async(target, b"replacement-bytes"))
+
+    assert target.read_bytes() == b"original-bytes"
+    assert [p.name for p in tmp_path.iterdir()] == ["image.png"]
+
+
+def test_close_failure_still_unlinks_temp_and_keeps_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Temp file is unlinked even when handle.close() raises on exit."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"original-bytes")
+
+    real_fdopen = os.fdopen
+
+    class _FailingCloseWrapper:
+        def __init__(self, inner: object) -> None:
+            self._inner = inner
+
+        def write(self, data: bytes) -> int:
+            return self._inner.write(data)  # type: ignore[attr-defined,no-any-return]
+
+        def flush(self) -> None:
+            self._inner.flush()  # type: ignore[attr-defined]
+
+        def close(self) -> None:
+            self._inner.close()  # type: ignore[attr-defined]
+            raise OSError(28, "delayed flush error on close")
+
+        def __enter__(self) -> _FailingCloseWrapper:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            self.close()
+
+    def failing_close_fdopen(fd: int, mode: str = "r", *args: object, **kwargs: object) -> object:
+        return _FailingCloseWrapper(real_fdopen(fd, mode, *args, **kwargs))  # type: ignore[call-overload]
+
+    monkeypatch.setattr(os, "fdopen", failing_close_fdopen)
+
+    with pytest.raises(ConfigurationError):
+        asyncio.run(write_asset_async(target, b"replacement-bytes"))
+
+    assert target.read_bytes() == b"original-bytes"
+    assert [p.name for p in tmp_path.iterdir()] == ["image.png"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode bits are not enforced on Windows")
+def test_local_write_uses_umask_for_new_files_and_preserves_existing_mode(
+    tmp_path: Path,
+) -> None:
+    old_umask = os.umask(0o022)
+    try:
+        fresh = tmp_path / "fresh.png"
+        asyncio.run(write_asset_async(fresh, b"fresh"))
+        assert stat.S_IMODE(fresh.stat().st_mode) == 0o644
+
+        existing = tmp_path / "existing.png"
+        existing.write_bytes(b"old")
+        os.chmod(existing, 0o640)
+        asyncio.run(write_asset_async(existing, b"new"))
+        assert existing.read_bytes() == b"new"
+        assert stat.S_IMODE(existing.stat().st_mode) == 0o640
+    finally:
+        os.umask(old_umask)
