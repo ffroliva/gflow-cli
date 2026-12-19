@@ -7,7 +7,8 @@ the submit button. Whether Flow still serves it is the e2e's question.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -85,3 +86,108 @@ async def test_a_submit_that_cannot_be_hovered_reads_as_unknown(page: Page) -> N
     await page.set_content(FIXED_MODEL.replace("flow-generate-icon-button", "div"))
 
     assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+async def test_clip_editor_quote_and_label_catch_non_playwright_engine_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under Patchright, hover/read failures raise Patchright's own Error class (#2066)."""
+
+    class _FakePatchrightError(Exception):
+        pass
+
+    class _FailingLocator:
+        first = None
+
+        def __init__(self) -> None:
+            self.first = self
+
+        async def hover(self, **_kwargs: object) -> None:
+            raise _FakePatchrightError("hover failed")
+
+        async def inner_text(self, **_kwargs: object) -> str:
+            raise _FakePatchrightError("read failed")
+
+    class _FakeMouse:
+        async def move(self, _x: int, _y: int) -> None:
+            return None
+
+    class _FakePage:
+        mouse = _FakeMouse()
+
+        def locator(self, _selector: str) -> _FailingLocator:
+            return _FailingLocator()
+
+    monkeypatch.setattr(ve, "retryable_engine_errors", lambda: (_FakePatchrightError,))
+    fake_page: Any = _FakePage()
+    assert await ve._read_clip_editor_quote(fake_page) is None  # pyright: ignore[reportPrivateUsage]
+    assert await ve._read_label(fake_page, ".credit-quote") is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("saw_submit", [False, True])
+async def test_edit_video_preparation_error_detail_tracks_submit_watch(
+    monkeypatch: pytest.MonkeyPatch, saw_submit: bool
+) -> None:
+    """Preparation error wording matches `watch.seen()` when an engine error fires (#2066)."""
+    from contextlib import asynccontextmanager, contextmanager
+
+    from gflow_cli.api.video import EditVideoRequest
+    from gflow_cli.errors import UiSelectorDriftError
+
+    class _FakeEngineError(Exception):
+        pass
+
+    class _Watch:
+        def __init__(self, _page: object, **_kw: object) -> None:
+            pass
+
+        def __enter__(self) -> _Watch:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def seen(self) -> bool:
+            return saw_submit
+
+    @contextmanager
+    def _noop_ctx(*_a: object, **_kw: object):
+        yield
+
+    @asynccontextmanager
+    async def _noop_async_ctx(*_a: object, **_kw: object):
+        yield
+
+    async def _noop_validate(*_a: object, **_kw: object) -> None:
+        return None
+
+    async def _boom(*_a: object, **_kw: object) -> Any:
+        raise _FakeEngineError("control stuck")
+
+    monkeypatch.setattr(ve, "SubmitWatch", _Watch)
+    monkeypatch.setattr(ve, "overruled_by_stray_submit", _noop_ctx)
+    monkeypatch.setattr(ve, "nothing_submitted", _noop_ctx)
+    monkeypatch.setattr(ve, "holding_early_submits", _noop_async_ctx)
+    monkeypatch.setattr(ve, "retryable_engine_errors", lambda: (_FakeEngineError,))
+    monkeypatch.setattr(ve, "validate_edit_inputs", _noop_validate)
+    monkeypatch.setattr(ve, "MigratedComposer", lambda **_kw: MagicMock())
+    monkeypatch.setattr(ve, "_prepare_clip_editor_edit", _boom)
+
+    req = EditVideoRequest(prompt="pan", source_media_id="00000000-0000-0000-0000-000000000001")
+    with pytest.raises(UiSelectorDriftError) as caught:
+        await ve.run_video_edit(
+            page=MagicMock(),
+            request=req,
+            project_id="00000000-0000-0000-0000-000000000002",
+            save=MagicMock(),
+            poll_timeout_s=10.0,
+            download=True,
+            on_started=None,
+        )
+    if saw_submit:
+        assert "a submit request was observed" in caught.value.detail
+        assert "nothing was submitted" not in caught.value.detail
+    else:
+        assert "nothing was submitted" in caught.value.detail

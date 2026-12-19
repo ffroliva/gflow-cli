@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#2010](https://github.com/ffroliva/gflow-cli/issues/2010)).** SQLite can refuse the switch to
   WAL journal mode without waiting; `DataStore.open()` now retries it for up to 5 s.
 - **`gflow data download` preserves earlier versions ([#2060](https://github.com/ffroliva/gflow-cli/issues/2060)).** Flow video downloads use a tagged filename when the original path contains different bytes and reuse identical tagged files on repeated downloads. Catalog copies with a different or no recorded hash are superseded; copies with a matching hash remain available to `data list`, `video assemble` and `video captions`.
+- **Queued output delivery and video edit errors corrected (Refs [#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** Queued images reject explicit `out_file` targets outside `out_dir` before generation; parent-directory checks for image downloads apply only to explicit `out_file` targets. Queued video extensions stage clips inside `out_dir` before moving them to an explicit `out_file`; staging and relocation apply only to local output. If a staging directory cannot be recreated after generation, the error preserves the completed clip ID, reports that credits may have been charged, and directs reconciliation. Video edit browser failures now report typed errors with either supported browser engine.
 
 ## [0.120.0] — 2026-12-18
 
