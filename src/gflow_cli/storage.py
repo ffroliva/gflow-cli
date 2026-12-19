@@ -161,8 +161,12 @@ def _write_local(path: Path, data: bytes) -> None:
                 handle.flush()
         if not adopted:
             # shortcut: not atomic. Keeps the target's own owner and ACL rather than publish
-            # the bytes under others.
-            path.write_bytes(data)
+            # the bytes under others. O_NOFOLLOW: a link swapped in meanwhile is not followed.
+            nofollow = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            mode = 0o600 if existing_mode is None else existing_mode  # narrows the type
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, mode)
+            with os.fdopen(fd, "wb") as target:
+                target.write(data)
             return
         if existing_mode is not None:
             os.chmod(tmp_path, existing_mode)

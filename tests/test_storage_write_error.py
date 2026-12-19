@@ -228,6 +228,47 @@ def test_an_inherited_acl_is_removed_when_the_replaced_file_has_none(
     assert target.read_bytes() == b"new"
 
 
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="POSIX open flag")
+def test_the_in_place_write_does_not_follow_a_link_swapped_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a shared folder the file's owner can swap it for a link after it was inspected."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"old")
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"keep")
+
+    def swap_then_refuse(*_args: object) -> None:
+        target.unlink()
+        target.symlink_to(victim)
+        raise PermissionError(errno.EPERM, "not the owner")
+
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
+    monkeypatch.setattr(os, "chown", swap_then_refuse, raising=False)
+
+    with pytest.raises((ConfigurationError, OSError)):
+        asyncio.run(write_asset_async(target, b"new"))
+
+    assert victim.read_bytes() == b"keep"
+
+
+def test_the_in_place_write_creates_a_target_that_vanished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file removed after it was inspected must not cost the output."""
+    target = tmp_path / "image.png"
+
+    def refuse(*_args: object) -> None:
+        raise PermissionError(errno.EPERM, "gone")
+
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
+    monkeypatch.setattr(os, "chown", refuse, raising=False)
+
+    asyncio.run(write_asset_async(target, b"new"))
+
+    assert target.read_bytes() == b"new"
+
+
 def _refuse_replace_over(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
     """Make ``os.replace`` onto *target* fail as Windows does for a file held open."""
     real_replace = os.replace
