@@ -790,3 +790,23 @@ def test_a_gemini_task_carries_no_flow_retirement_warning() -> None:
 
     assert codec._retirement_warnings(cast(QueueTask, flow))  # the control: Flow still warns
     assert codec._retirement_warnings(cast(QueueTask, gemini)) == []
+
+
+def test_cloud_storage_uris_appear_in_mcp_files() -> None:
+    """#2074: cloud-only assets report their cloud_uri in MCP files and fallback_files."""
+    delivered = SimpleNamespace(
+        flow_media_id="m1", local_files=[SimpleNamespace(path=None, cloud_uri="gs://bucket/a.png")]
+    )
+    missing = SimpleNamespace(
+        flow_media_id="m2", local_files=[SimpleNamespace(path=None, cloud_uri="gs://bucket/b.png")]
+    )
+    files, fallback = codec.partition_output_files(
+        [delivered, missing],
+        {"phase": "completed", "missing_media_ids": ["m2"]},
+        requested=2,
+    )
+    assert files == ["gs://bucket/a.png"]
+    assert fallback == ["gs://bucket/b.png"]
+
+    _ok, unverified = codec.partition_output_files([delivered, missing], None, requested=2)
+    assert unverified == ["gs://bucket/a.png", "gs://bucket/b.png"]

@@ -141,11 +141,10 @@ reproduced live for this fix, because the one measured account was already clear
 detection is tested offline only. Since v0.89.1 a run that lands on `/about` (exit 31) names this
 cause in its hint and points at `gflow auth login --profile <name>` ([#1080](https://github.com/ffroliva/gflow-cli/pull/1080)).
 
-**Workaround (needs the account password):** with no other `gflow` command running on the profile, open the profile browser via `gflow auth open --profile <name>` (or launch real Chrome yourself):
+**Workaround (needs the account password):** with no other `gflow` command running on the profile, launch real Chrome yourself on the profile directory (`gflow auth list --json` shows it):
 
 ```bash
-gflow auth open --profile <name> --url https://flow.google.com/
-# Or manually (add --use-mock-keychain on macOS so Playwright-sealed cookies decrypt):
+# Add --use-mock-keychain on macOS so Playwright-sealed cookies decrypt:
 "<chrome.exe>" --user-data-dir="<GFLOW_CLI_HOME profile dir, e.g. …/profile_<name>>" --password-store=basic https://flow.google.com/
 # On macOS, also add --use-mock-keychain so Chrome decrypts Playwright-sealed cookies (#1787):
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="<GFLOW_CLI_HOME profile dir, e.g. …/profile_<name>>" --password-store=basic --use-mock-keychain https://flow.google.com/
@@ -154,6 +153,9 @@ gflow auth open --profile <name> --url https://flow.google.com/
 Click the landing page's main button, complete "Confirm it's you", wait for the Flow editor, then
 close Chrome yourself. On the measured account, `/about` was gone on the next run and
 `gflow project create` succeeded.
+
+The alternative, `gflow auth open --profile <name> --url https://flow.google.com/` run in a
+terminal, has not been measured for this screen.
 
 ### Flow is migrating to `flow.google.com`; generation coverage is partial but includes images
 
