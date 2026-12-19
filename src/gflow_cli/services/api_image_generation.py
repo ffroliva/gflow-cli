@@ -153,6 +153,13 @@ async def generate_api_images(
         recorder.close()
 
 
+@dataclass(frozen=True)
+class _PendingImage:
+    image: GeneratedImage
+    result: ImageResult
+    position: int
+
+
 async def _run(
     provider: ImageProvider,
     request: GenerateImageRequest,
@@ -175,13 +182,13 @@ async def _run(
     images: list[GeneratedImage] = []
     saved: list[Path] = []
     warnings: list[dict[str, Any]] = []
-    in_hand: ImageResult | None = None
+    pending: _PendingImage | None = None
     error: GFlowError | None = None
     try:
         for position in range(count):
             call, result = await _call(provider, call, refs, observe, billed_before=bool(saved))
-            in_hand = result
             image = _generated(request, result)
+            pending = _PendingImage(image=image, result=result, position=position)
             path, save_warning = await _save(
                 settings, target(position + 1, image.media_name), result
             )
@@ -191,7 +198,7 @@ async def _run(
             saved.append(path)
             if len(saved) == 1:
                 telemetry.note_transport("api")
-            in_hand = None
+            pending = None
             _record(
                 warnings,
                 image,
@@ -212,6 +219,13 @@ async def _run(
             media_ids = tuple(i.media_name for i in images)
             observe(GenerationCheckpoint(phase="remote_started", media_ids=media_ids))
     except Exception as exc:
+        _record_unsaved(
+            recorder,
+            op_id=op_id,
+            pending=pending,
+            stored=settings.gemini_store,
+            prompt=request.prompt,
+        )
         # A failure after a saved image is a partial result: the saved images were billed.
         if not saved:
             _finish_quietly(recorder, op_id, exc)
@@ -230,7 +244,14 @@ async def _run(
         )
         mark_prior_work_billed(error, True, hint=hint)
     except BaseException:  # Ctrl-C, task cancel: the call in flight may have been billed
-        _finish_quietly(recorder, op_id, _interrupted(in_hand))
+        _record_unsaved(
+            recorder,
+            op_id=op_id,
+            pending=pending,
+            stored=settings.gemini_store,
+            prompt=request.prompt,
+        )
+        _finish_quietly(recorder, op_id, _interrupted(pending.result if pending else None))
         raise
     _record(
         warnings,
@@ -432,6 +453,39 @@ def _record(
         warnings.append(warning)
 
 
+def _record_unsaved(
+    recorder: OperationRecorder,
+    *,
+    op_id: str,
+    pending: _PendingImage | None,
+    stored: bool,
+    prompt: str,
+) -> None:
+    """Catalog a paid image whose save failed or was interrupted (#2074)."""
+    if pending is None:
+        return
+    try:
+        recorder.add_api_image(
+            op_id=op_id,
+            image=pending.image,
+            saved_path=None,
+            position=pending.position,
+            interaction_id=pending.result.interaction_id,
+            stored=stored,
+            usage=pending.result.usage,
+            cloud_info=None,
+        )
+    except Exception as exc:  # noqa: BLE001 - never mask the save error or interrupt
+        detail = redact_sensitive_text(redact_prompt(str(exc), prompt))
+        logger.warning(
+            "data.persistence_failed_after_success",
+            error_class=type(exc).__name__,
+            detail=detail,
+            media_id=pending.image.media_name,
+            local_path=None,
+        )
+
+
 def _finish_quietly(recorder: OperationRecorder, op_id: str, error: BaseException | None) -> None:
     try:
         recorder.finish_api_image(op_id=op_id, error=error)
@@ -509,6 +563,7 @@ def _resolve_references(
     settings: Settings,
 ) -> _References:
     files: list[Path] = []
+    optional_files: list[Path] = []
     asset_ids: list[str] = []
     continuation: str | None = None
     for ref in references:
@@ -521,12 +576,28 @@ def _resolve_references(
         interaction = _continuable(repo, asset, request, settings)
         if interaction and len(references) == 1:
             continuation = interaction
-            files.extend([local] if local else [])
+            if local is not None:
+                optional_files.append(local)
         elif local is None:
             raise _refusal(f"The image {ref.name} has no local copy to send.")
         else:
             files.append(local)
+    if continuation is not None and not files:
+        resend = _read_optional_resend(optional_files)
+        # A copy too large to resend is not read again by the post-save check either.
+        checked = tuple(optional_files) if resend else ()
+        return _References(resend, checked, tuple(asset_ids), continuation)
     return _References(_read_references(files), tuple(files), tuple(asset_ids), continuation)
+
+
+def _read_optional_resend(files: list[Path]) -> tuple[ReferenceImage, ...]:
+    """Read local bytes only for a 404 resend; never block a stored-interaction edit."""
+    if not files:
+        return ()
+    try:
+        return _read_references(files)
+    except ConfigurationError:
+        return ()
 
 
 def _catalog_image(repo: DataRepository, media_id: str) -> AssetLookup:

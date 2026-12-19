@@ -459,6 +459,9 @@ the daily image quota again. A complete task carries none of these keys. When no
 saved the task still fails as described above. The CLI reports the same run with exit 80
 ([ERRORS](ERRORS.md#partial-image-results)).
 
+An output stored in a bucket (`GFLOW_CLI_STORAGE_URI`) is listed in `files` / `fallback_files` by
+its `gs://` or `s3://` URI ([EXTERNAL_STORAGE](EXTERNAL_STORAGE.md)).
+
 ### Gemini API images
 
 `gflow_generate_image(provider="gemini")` is the twin of
