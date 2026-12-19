@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **Queued `out_file` confinement and `video edit` engine error handling hardened (Refs [#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** Queued image tasks validate `output_file` against `out_dir` before submitting and check each target parent with `ensure_output_parent(..., output_root=out_dir)` before downloading; queued `video extend` downloads inside `out_dir` first and relocates via `relocate_video_output(..., output_root=out_dir)` after completion; and `migrated_video_edit` catches `retryable_engine_errors()` instead of bare `PlaywrightError` so Patchright runs surface typed refusals.
+- **Queued output delivery and video edit errors corrected (Refs [#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** Queued images reject explicit `out_file` targets outside `out_dir` before generation; parent-directory checks for image downloads apply only to explicit `out_file` targets. Queued video extensions stage clips inside `out_dir` before moving them to an explicit `out_file`; staging and relocation apply only to local output. If a staging directory cannot be recreated after generation, the error preserves the completed clip ID, reports that credits may have been charged, and directs reconciliation. Video edit browser failures now report typed errors with either supported browser engine.
 
 ## [0.120.0] — 2026-12-18
 
