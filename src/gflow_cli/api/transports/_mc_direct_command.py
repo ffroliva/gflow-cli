@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 
-from gflow_cli.api._engine import engine_timeout_errors
+from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
 from gflow_cli.api.transports._common import safe_page_url
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_CHIP_ANY,
@@ -73,6 +73,8 @@ AGENT_CENTRIC_GEAR = (
 )
 #: Overlay menu opened by typing ``/`` into the agent-centric ProseMirror composer.
 DIRECT_COMMAND_MENU = f"{OVERLAY} flow-direct-command-menu"
+# Never send a slash to an unrelated editable field during Angular remounts.
+DIRECT_COMMAND_EDITOR = f"flow-prompt-box {COMPOSER}:visible"
 #: Structural option button inside :data:`DIRECT_COMMAND_MENU`.
 DIRECT_COMMAND_OPTION = "button.direct-command-option[role='option']"
 #: Mounted chip indicating an active direct-generation command (sibling of ProseMirror).
@@ -177,28 +179,34 @@ async def _clear_direct_command_chip(page: Page) -> None:
         ) from exc
 
 
-def require_agent_centric_opt_in() -> None:
-    """Refuse the agent-centric composer unless ``GFLOW_CLI_AGENT_CENTRIC_COMPOSER`` is on.
+def require_agent_centric_opt_in(*, capped_video: bool = False) -> None:
+    """Only a capped single video can reach the settings quote without broad opt-in.
 
-    Its submit is Flow's agent chat send: the generation runs server-side, the request
-    carries no credit field and its cost is unmeasured (#2109), so there is no quote to read
-    or cap. Raised before any click, so nothing is charged."""
-    if get_settings().agent_centric_composer:
+    A chat send has no price field. The settings pane can still quote a single
+    video (#2136). An explicit off setting always wins, including over a cap.
+    """
+    settings = get_settings()
+    if settings.agent_centric_composer:
+        return
+    if capped_video and "agent_centric_composer" not in settings.model_fields_set:
         return
     raise ConfigurationError(
         detail=(
             "migrated host: this account is served Flow's agent-centric composer, whose "
-            "submit is an agent chat send with an unmeasured credit cost "
-            "(GFLOW_CLI_AGENT_CENTRIC_COMPOSER=0)"
+            "submit is an agent chat send with an unmeasured credit cost. "
+            "GFLOW_CLI_AGENT_CENTRIC_COMPOSER does not allow this request."
         ),
         remediation_hint=(
-            "Set GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 to accept that cost, or use the Flow "
-            "web app for this generation. Nothing was charged."
+            "For a single video, leave GFLOW_CLI_AGENT_CENTRIC_COMPOSER unset and pass "
+            "--max-credits N to require a stable quote. Otherwise use the Flow web app. "
+            "Nothing was charged."
         ),
     )
 
 
-async def ensure_direct_command(page: Page, command: DirectCommandLigature) -> bool:
+async def ensure_direct_command(
+    page: Page, command: DirectCommandLigature, *, capped_video: bool = False
+) -> bool:
     """Ensure *command* is mounted on the agent-centric composer so settings unlock.
 
     Returns ``False`` on the classic composer (zero DOM writes), and ``True`` once
@@ -206,34 +214,63 @@ async def ensure_direct_command(page: Page, command: DirectCommandLigature) -> b
     """
     if not await is_direct_command_surface(page):
         return False
-    require_agent_centric_opt_in()
-    trigger = page.locator(READY_ANCHOR).first
-    if await active_direct_command(page) == command and await _safe_visible(trigger):
-        return True
-    await _clear_direct_command_chip(page)
-    composer = page.locator(COMPOSER).first
+    require_agent_centric_opt_in(capped_video=capped_video and command != "image")
+    trigger = page.locator(READY_ANCHOR).filter(visible=True)
+    composer = page.locator(DIRECT_COMMAND_EDITOR)
+    menu = page.locator(DIRECT_COMMAND_MENU).filter(visible=True)
+    option = (
+        menu.locator(DIRECT_COMMAND_OPTION)
+        .filter(has=_ligature(page, command))
+        .filter(visible=True)
+    )
+    chip = page.locator(DIRECT_COMMAND_CHIP)
+    stage = "focus editor"
     try:
-        await composer.click(timeout=DIRECT_COMMAND_WAIT_MS)
-        await page.keyboard.type("/", delay=80)
-        option = (
-            page.locator(DIRECT_COMMAND_MENU)
-            .locator(DIRECT_COMMAND_OPTION)
-            .filter(has=_ligature(page, command))
-            .first
-        )
-        await option.wait_for(state="visible", timeout=DIRECT_COMMAND_WAIT_MS)
-        await option.click(timeout=DIRECT_COMMAND_WAIT_MS)
-        await page.locator(DIRECT_COMMAND_CHIP).first.wait_for(
-            state="visible", timeout=DIRECT_COMMAND_WAIT_MS
-        )
-        await trigger.wait_for(state="visible", timeout=DIRECT_COMMAND_WAIT_MS)
-    except (TimeoutError, *engine_timeout_errors()) as exc:
-        with contextlib.suppress(TimeoutError, *engine_timeout_errors()):
+        if await active_direct_command(page) != command:
+            stage = "check editor"
+            await composer.wait_for(state="visible", timeout=DIRECT_COMMAND_WAIT_MS)
+            if (await composer.inner_text(timeout=DIRECT_COMMAND_WAIT_MS)).strip():
+                raise UiSelectorDriftError(
+                    detail="The Flow editor already contains a draft. No slash was entered."
+                )
+            await _clear_direct_command_chip(page)
+            for attempt in range(2):
+                stage = "focus editor"
+                await composer.click(timeout=DIRECT_COMMAND_WAIT_MS)
+                if (await composer.inner_text(timeout=DIRECT_COMMAND_WAIT_MS)).strip():
+                    raise UiSelectorDriftError(detail="Flow editor changed before slash input.")
+                stage = "type slash"
+                await composer.press("/", timeout=DIRECT_COMMAND_WAIT_MS)
+                stage = "wait for command option"
+                try:
+                    await option.wait_for(state="visible", timeout=DIRECT_COMMAND_WAIT_MS)
+                    break
+                except (TimeoutError, *engine_timeout_errors()):
+                    # A remount can discard the key. Only retry an empty editor, and
+                    # never repeat a command selection, a prompt, or a submission.
+                    if (
+                        attempt
+                        or await menu.count()
+                        or await chip.count()
+                        or (await composer.inner_text(timeout=DIRECT_COMMAND_WAIT_MS)).strip()
+                    ):
+                        raise
+            stage = "click command option"
+            await option.click(timeout=DIRECT_COMMAND_WAIT_MS)
+            stage = "wait for command chip"
+            await chip.filter(visible=True).wait_for(
+                state="visible", timeout=DIRECT_COMMAND_WAIT_MS
+            )
+        stage = "wait for settings trigger"
+        await trigger.wait_for(state="visible", timeout=2 * DIRECT_COMMAND_WAIT_MS)
+    except (TimeoutError, *retryable_engine_errors()) as exc:
+        with contextlib.suppress(TimeoutError, *retryable_engine_errors()):
             await page.keyboard.press("Escape")
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: direct command '{command}' ({DIRECT_COMMAND_MENU}) did not "
-                f"unlock {READY_ANCHOR} on {safe_page_url(page.url)} (host=migrated)"
+                f"unlock {READY_ANCHOR} at step '{stage}' on {safe_page_url(page.url)} "
+                "(host=migrated)"
             ),
         ) from exc
     bound = await active_direct_command(page)

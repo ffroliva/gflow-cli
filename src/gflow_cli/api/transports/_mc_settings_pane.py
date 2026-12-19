@@ -52,7 +52,7 @@ from gflow_cli.api.transports._mc_direct_command import (
 )
 from gflow_cli.api.transports._mc_editor_gate import EditorGateMixin
 from gflow_cli.api.video import I2V_DEFAULT_MODEL, Mode, VideoModel
-from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
+from gflow_cli.errors import ConfigurationError, CreditCapExceededError, UiSelectorDriftError
 from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
@@ -153,6 +153,34 @@ async def _read_credit_quote(page: Page, max_credits: int | None) -> int | None:
     )
 
 
+def invalid_direct_quote(cap: int, reason: str) -> CreditCapExceededError:
+    error = CreditCapExceededError(
+        detail=f"Cannot confirm Flow's video price ({reason}). Maximum: {cap} credits.",
+        quoted=None,
+        max_credits=cap,
+        route="flow.google.com direct command settings",
+    )
+    error.remediation_hint = "Check the video settings and price in Flow. Keep the credit cap."
+    return error
+
+
+async def read_direct_video_quote(page: Page, cap: int) -> int:
+    """Read only an unambiguous, visible price for the current slash command."""
+    try:
+        pane = page.locator(SETTINGS_PANE).filter(visible=True)
+        labels = pane.locator(CREDIT_QUOTE_LABEL).filter(visible=True)
+        if await pane.count() != 1 or await labels.count() != 1:
+            raise invalid_direct_quote(cap, "missing or ambiguous price")
+        label = await labels.inner_text(timeout=2000)
+    except PlaywrightError as exc:
+        raise invalid_direct_quote(cap, "unreadable price") from exc
+    price = parse_credit_quote(label)
+    if not price or re.search(r"[-−]\s*\d", label):
+        raise invalid_direct_quote(cap, "no single positive price")
+    enforce_credit_cap(quoted=price, max_credits=cap, route="flow.google.com settings pane")
+    return price
+
+
 class SettingsPaneMixin(EditorGateMixin):
     """Settings pane interaction, models, aspects, and durations."""
 
@@ -233,7 +261,12 @@ class SettingsPaneMixin(EditorGateMixin):
 
         Model goes first: like on labs.google the duration row is model-state.
         """
-        direct_chip = await ensure_direct_command(page, video_direct_command(request.mode))
+        direct_chip = await ensure_direct_command(
+            page, video_direct_command(request.mode), capped_video=self._capped_video
+        )
+        if self._direct_video and not direct_chip and request.max_credits is not None:
+            raise invalid_direct_quote(request.max_credits, "composer changed before settings")
+        self._direct_video = direct_chip
         pane = await self._open_pane(page)
         try:
             await self._apply_video_mode(page, pane, request, direct_chip=direct_chip)
@@ -251,7 +284,10 @@ class SettingsPaneMixin(EditorGateMixin):
             if request.resolution is not None:
                 await _select_resolution(page, pane, request.resolution)
             await self._select(page, pane, axis="count", text=f"x{request.count}")
-            quoted = await _read_credit_quote(page, request.max_credits)
+            if direct_chip and request.max_credits is not None:
+                quoted = await read_direct_video_quote(page, request.max_credits)
+            else:
+                quoted = await _read_credit_quote(page, request.max_credits)
             log.info(
                 "migrated.settings_applied",
                 aspect=request.aspect.value,
