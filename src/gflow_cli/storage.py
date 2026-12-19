@@ -109,10 +109,13 @@ _NO_ACL = (errno.ENODATA, errno.ENOTSUP)
 def _adopt_access(source: Path, staging: Path) -> bool:
     """Give *staging* the owner, group and access ACL of *source*; ``False`` when it cannot.
 
-    A call the platform does not have is skipped: ``chown`` is POSIX, the ACL calls Linux.
+    Windows has neither call and succeeds. macOS has ``chown`` but no way here to read an ACL,
+    so it cannot.
     """
     chown = getattr(os, "chown", None)
     getxattr = getattr(os, "getxattr", None)
+    if chown is not None and getxattr is None:
+        return False
     try:
         if chown is not None:
             st = os.lstat(source)
@@ -137,6 +140,16 @@ def _adopt_access(source: Path, staging: Path) -> bool:
     return True
 
 
+def _write_in_place(path: Path, data: bytes, mode: int) -> None:
+    """Overwrite *path* itself, keeping its owner and ACL. Not atomic.
+
+    O_NOFOLLOW: a link swapped in after the file was inspected is not followed."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, mode)
+    with os.fdopen(fd, "wb") as target:
+        target.write(data)
+
+
 def _write_local(path: Path, data: bytes) -> None:
     """Synchronous helper: mkdir + atomic temp write + replace for local paths."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -147,7 +160,14 @@ def _write_local(path: Path, data: bytes) -> None:
         candidate = path.parent / f".gflow-write-{secrets.token_hex(8)}.tmp"
         # O_EXCL avoids symlink/collision clobbering. Bytes replacing a file are staged
         # owner-only until its access is taken over; 0o666 gives a new file the umask default.
-        fd = os.open(candidate, flags, 0o600 if existing_mode is not None else 0o666)
+        try:
+            fd = os.open(candidate, flags, 0o600 if existing_mode is not None else 0o666)
+        except PermissionError:
+            if existing_mode is None:
+                raise
+            # The folder refuses new files; the file itself may still be writable.
+            _write_in_place(path, data, existing_mode)
+            return
         tmp_path = candidate
         try:
             handle = os.fdopen(fd, "wb")
@@ -161,12 +181,9 @@ def _write_local(path: Path, data: bytes) -> None:
                 handle.flush()
         if not adopted:
             # shortcut: not atomic. Keeps the target's own owner and ACL rather than publish
-            # the bytes under others. O_NOFOLLOW: a link swapped in meanwhile is not followed.
-            nofollow = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            # the bytes under others.
             mode = 0o600 if existing_mode is None else existing_mode  # narrows the type
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, mode)
-            with os.fdopen(fd, "wb") as target:
-                target.write(data)
+            _write_in_place(path, data, mode)
             return
         if existing_mode is not None:
             os.chmod(tmp_path, existing_mode)

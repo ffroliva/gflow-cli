@@ -583,12 +583,10 @@ def _resolve_references(
         else:
             files.append(local)
     if continuation is not None and not files:
-        return _References(
-            _read_optional_resend(optional_files),
-            tuple(optional_files),
-            tuple(asset_ids),
-            continuation,
-        )
+        resend = _read_optional_resend(optional_files)
+        # A copy too large to resend is not read again by the post-save check either.
+        checked = tuple(optional_files) if resend else ()
+        return _References(resend, checked, tuple(asset_ids), continuation)
     return _References(_read_references(files), tuple(files), tuple(asset_ids), continuation)
 
 

@@ -314,3 +314,41 @@ def test_held_staging_file_does_not_fail_a_written_output(
     asyncio.run(write_asset_async(target, b"replacement-bytes"))
 
     assert target.read_bytes() == b"replacement-bytes"
+
+
+def test_a_platform_that_cannot_read_the_acl_writes_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """macOS has ``chown`` and no ``getxattr``: a replaced file would lose its ACL."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"old")
+    inode = target.stat().st_ino
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
+    monkeypatch.setattr(os, "chown", lambda *_args: None, raising=False)
+    monkeypatch.delattr(os, "getxattr", raising=False)
+
+    asyncio.run(write_asset_async(target, b"new"))
+
+    assert (target.read_bytes(), target.stat().st_ino) == (b"new", inode)
+    assert [p.name for p in tmp_path.iterdir()] == ["image.png"]
+
+
+def test_a_writable_file_in_a_folder_that_refuses_new_files_is_written_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "image.png"
+    target.write_bytes(b"old")
+    inode = target.stat().st_ino
+    real_open = os.open
+
+    def refuse_staging(path: Path, flags: int, mode: int = 0o777, **kwargs: int) -> int:
+        if Path(path).name.startswith(".gflow-write-"):
+            raise PermissionError(errno.EACCES, "denied")
+        return real_open(path, flags, mode, **kwargs)
+
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
+    monkeypatch.setattr(os, "open", refuse_staging)
+
+    asyncio.run(write_asset_async(target, b"new"))
+
+    assert (target.read_bytes(), target.stat().st_ino) == (b"new", inode)

@@ -1460,3 +1460,30 @@ def test_stored_oversized_gemini_image_edits_via_interaction(
     with pytest.raises(ConfigurationError, match="14 MB"):
         _run(unstored_provider, _request(refs=(ImageRef(name="gem-big-unstored"),)), settings)
     assert unstored_provider.calls == []
+
+
+def test_an_oversized_optional_copy_is_not_read_again_after_the_save(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a copy too large to resend is left out of the post-save check too."""
+    from gflow_cli.services import api_image_generation as service
+
+    _catalog_asset(
+        settings,
+        tmp_path,
+        media_id="gem-huge",
+        profile=GEMINI_PROFILE,
+        metadata={"provider": "gemini", "interaction_id": "int-huge", "stored": True},
+        model=Model.NARWHAL.value,
+        data=_png(10, 10) + b"\x00" * (14 * 1024 * 1024 + 32),
+    )
+    checked: list[tuple[Path, ...]] = []
+
+    def spy(*_args: object, reference_files: tuple[Path, ...] = ()) -> list[dict[str, object]]:
+        checked.append(tuple(reference_files))
+        return []
+
+    monkeypatch.setattr(service, "saved_images_warnings", spy)
+    _run(FakeProvider(), _request(refs=(ImageRef(name="gem-huge"),)), settings)
+
+    assert checked == [()]
