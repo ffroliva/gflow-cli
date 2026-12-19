@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Processes creating a new database at the same time no longer fail with `database is locked`
+  ([#2010](https://github.com/ffroliva/gflow-cli/issues/2010)).** SQLite can refuse the switch to
+  WAL journal mode without waiting; `DataStore.open()` now retries it for up to 5 s.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
