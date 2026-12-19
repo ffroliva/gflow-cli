@@ -798,11 +798,10 @@ class Settings(BaseSettings):
         description=(
             "Allow generation on Flow's agent-centric project composer "
             "(`gflow doctor --composer` reports `composer=direct_command`). Its submit is "
-            "Flow's agent chat send: the agent decides and runs the generation server-side, "
-            "the request carries no model, count or credit field, and its credit cost is "
-            "unmeasured, so gflow cannot read or cap a quote before it. Default off: a run "
-            "that meets that layout stops with exit 11 before any click. "
-            "GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 accepts the unmeasured cost."
+            "an agent chat send with no price field. With this setting unset, only a single "
+            "video with a credit cap may proceed after two matching UI quotes. The server "
+            "determines the final charge. Explicit 0 refuses this layout (exit 11). "
+            "Explicit 1 also allows requests without a cap."
         ),
     )
     wire_writes: bool = Field(
