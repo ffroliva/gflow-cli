@@ -132,7 +132,9 @@ def _write_local(path: Path, data: bytes) -> None:
             shutil.copy2(tmp_path, path)
     finally:
         if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+            # A held temp file (Windows scanner) must not report a written output as failed.
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

@@ -144,3 +144,50 @@ def test_staging_file_is_created_with_the_existing_mode(
     asyncio.run(write_asset_async(tmp_path / "image.png", b"new"))
 
     assert created == [expected]
+
+
+def _refuse_replace_over(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
+    """Make ``os.replace`` onto *target* fail as Windows does for a file held open."""
+    real_replace = os.replace
+
+    def replace(src: str | Path, dst: str | Path) -> None:
+        if Path(dst) == target:
+            raise PermissionError(13, "Access is denied")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(storage, "_WINDOWS", True)
+    monkeypatch.setattr(os, "replace", replace)
+
+
+def test_refused_replace_copies_over_the_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "image.png"
+    target.write_bytes(b"original-bytes")
+    _refuse_replace_over(monkeypatch, target)
+
+    asyncio.run(write_asset_async(target, b"replacement-bytes"))
+
+    assert target.read_bytes() == b"replacement-bytes"
+    assert [p.name for p in tmp_path.iterdir()] == ["image.png"]
+
+
+def test_held_staging_file_does_not_fail_a_written_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a scanner holding the temp file does not turn a written output into an error."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"original-bytes")
+    _refuse_replace_over(monkeypatch, target)
+    real_unlink = Path.unlink
+
+    def unlink(path: Path, missing_ok: bool = False) -> None:
+        if path.name.startswith(".gflow-write-"):
+            raise PermissionError(13, "held by another process")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+    asyncio.run(write_asset_async(target, b"replacement-bytes"))
+
+    assert target.read_bytes() == b"replacement-bytes"
