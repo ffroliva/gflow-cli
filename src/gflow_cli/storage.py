@@ -109,8 +109,9 @@ def _write_local(path: Path, data: bytes) -> None:
     tmp_path: Path | None = None
     try:
         candidate = path.parent / f".gflow-write-{secrets.token_hex(8)}.tmp"
-        # O_EXCL avoids symlink/collision clobbering; 0o666 lets POSIX apply umask.
-        fd = os.open(candidate, flags, 0o666)
+        # O_EXCL avoids symlink/collision clobbering. The existing mode keeps the staged bytes
+        # no wider than the target's; 0o666 gives a new file the umask default.
+        fd = os.open(candidate, flags, existing_mode if existing_mode is not None else 0o666)
         tmp_path = candidate
         try:
             handle = os.fdopen(fd, "wb")

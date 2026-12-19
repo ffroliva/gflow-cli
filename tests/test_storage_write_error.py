@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from gflow_cli import storage
 from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError, is_retryable
 from gflow_cli.storage import write_asset_async
 
@@ -122,3 +123,24 @@ def test_local_write_uses_umask_for_new_files_and_preserves_existing_mode(
         assert stat.S_IMODE(existing.stat().st_mode) == 0o640
     finally:
         os.umask(old_umask)
+
+
+@pytest.mark.parametrize(("existing_mode", "expected"), [(0o600, 0o600), (None, 0o666)])
+def test_staging_file_is_created_with_the_existing_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_mode: int | None, expected: int
+) -> None:
+    """#2074: new bytes are never staged under a wider mode than the file they replace."""
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: existing_mode)
+    real_open = os.open
+    created: list[int] = []
+
+    def spy_open(path: str | Path, flags: int, mode: int = 0o777, **kwargs: int) -> int:
+        if Path(path).name.startswith(".gflow-write-"):
+            created.append(mode)
+        return real_open(path, flags, mode, **kwargs)
+
+    monkeypatch.setattr(os, "open", spy_open)
+
+    asyncio.run(write_asset_async(tmp_path / "image.png", b"new"))
+
+    assert created == [expected]
