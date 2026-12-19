@@ -705,6 +705,34 @@ class TestDownloadImage:
         assert caught.value.charged == "maybe"
         assert not (outside / jpg_name).exists()
 
+    async def test_download_image_normalizes_ensure_output_parent_oserror(
+        self, client: FlowApiClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """CodeRabbit #2177: OSError from ensure_output_parent keeps billed ConfigurationError."""
+        from gflow_cli.errors import ConfigurationError
+
+        out_root = tmp_path / "out"
+        out_root.mkdir()
+        png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+        async def fake_request_get(url, **kwargs):
+            resp = MagicMock()
+            resp.url = url
+            resp.status = 200
+            resp.body = AsyncMock(return_value=png_bytes)
+            return resp
+
+        def boom(*_args: Any, **_kwargs: Any) -> Path:
+            raise PermissionError(13, "Permission denied")
+
+        client._page.request.get = AsyncMock(side_effect=fake_request_get)
+        monkeypatch.setattr("gflow_cli.api._flow_generation.ensure_output_parent", boom)
+
+        with pytest.raises(ConfigurationError, match="Could not write the output file") as caught:
+            await client.download_image(_make_image(), out_root / "img.png", output_root=out_root)
+        assert caught.value.charged == "maybe"
+        assert caught.value.resolved_next_action() == "reconcile"
+
 
 class TestSpecC2TokenReMint:
     """Spec C2: reCAPTCHA token is minted INSIDE the retry loop, EVERY attempt.

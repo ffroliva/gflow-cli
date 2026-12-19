@@ -489,6 +489,18 @@ class GenerationSurface(WorkspaceSurface):
             except ConfigurationError as exc:
                 mark_possibly_billed(exc)
                 raise
+            except OSError as exc:
+                raise ConfigurationError(
+                    detail=(
+                        f"Could not write the output file ({exc.strerror or type(exc).__name__})"
+                    ),
+                    remediation_hint=(
+                        "Point --out (or GFLOW_CLI_OUTPUT_DIR / GFLOW_CLI_STORAGE_URI) at a "
+                        "location this process can write. The asset is still in the Flow project."
+                    ),
+                    charged="maybe",
+                    next_action="reconcile",
+                ) from exc
         await write_asset_async(target, body)
         return target
 

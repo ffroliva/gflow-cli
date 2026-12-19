@@ -1133,3 +1133,58 @@ async def test_mcp_extend_long_source_stem_uses_bounded_staging_basename(
         assert target_out.is_file()
     finally:
         worker.close()
+
+
+@pytest.mark.asyncio
+async def test_mcp_extend_refuses_output_file_with_cloud_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CodeRabbit #2177: queued extend rejects output_file + storage_uri before submitting."""
+    db_path = tmp_path / "gflow.db"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("GFLOW_CLI_STORAGE_URI", "gs://bucket/prefix/")
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    client_factory = MagicMock()
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-cloud-out",
+            "default",
+            "extend",
+            {
+                "schema_version": 1,
+                "prompt": "pan",
+                "project_id": PROJECT,
+                "source_video": str(clip),
+                "out_dir": str(out_dir),
+                "output_file": str(out_dir / "extended.mp4"),
+            },
+        )
+        claimed = claim_and_release_task(q, "ext-cloud-out", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with (
+            patch("gflow_cli.worker.daemon.FlowApiClient", client_factory),
+            patch("gflow_cli.api.transports.migrated_extend.validate_extend_inputs", AsyncMock()),
+        ):
+            await worker.process_task(claimed)
+        failed = worker.repo.get_task("ext-cloud-out")
+        assert failed is not None and failed.status == "failed"
+        assert failed.error is not None
+        assert "GFLOW_CLI_STORAGE_URI" in failed.error["detail"]
+        assert failed.error["charged"] == "no"
+        client_factory.assert_not_called()
+    finally:
+        worker.close()

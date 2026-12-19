@@ -77,7 +77,12 @@ from gflow_cli.paths import (
     validate_output_target,
 )
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
-from gflow_cli.storage import AnyPath, cloud_info_from_path, is_cloud_path
+from gflow_cli.storage import (
+    AnyPath,
+    cloud_info_from_path,
+    is_cloud_path,
+    refuse_cloud_storage_for_local_file,
+)
 from gflow_cli.worker import codec
 from gflow_cli.worker.queue import (
     QueueRepository,
@@ -1202,6 +1207,10 @@ class FlowWorker:
             req.source_video.stem if req.source_video is not None else "extend"
         )
         output_file_val = task.payload.get("output_file")
+        if output_file_val:
+            refuse_cloud_storage_for_local_file(
+                getattr(settings, "storage_uri", None), "output_file"
+            )
         cloud_only = bool(getattr(settings, "storage_uri", None)) and not output_file_val
         # Keep staging basenames short and task-scoped when relocating to output_file (#2066).
         staging_key = f"extend-{uuid.uuid4().hex[:12]}" if output_file_val else path_key
