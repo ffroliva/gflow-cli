@@ -2753,7 +2753,13 @@ carry valid MP4 magic bytes, so a magic-byte check alone would happily save the 
 file. A mismatch is an error, never a warning.
 
 On success the `local_files` row is written too, so `gflow data list videos` stops
-reporting `copy_count: 0` for an asset that is now on disk. The asset is marked
+reporting `copy_count: 0` for an asset that is now on disk. If `<media_id>.mp4` already
+exists in the output directory with different bytes (such as an earlier version before an
+in-place edit or extend), gflow keeps the earlier file and writes the recovered clip to a
+tagged `<media_id>_<tag>.mp4` filename (re-downloading an already matching file reuses it).
+Earlier local file rows for that asset stay active only if their recorded hash matches the
+download; rows with a different hash, or none recorded, are superseded, so `video assemble` and
+`video captions` use the newer version. The asset is marked
 successful and its started operation is completed. An operation already recorded as
 failed, for example by a failed download, stays failed.
 

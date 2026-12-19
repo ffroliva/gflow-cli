@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import warnings
 from collections.abc import Callable
 from contextlib import suppress
@@ -1165,3 +1166,64 @@ def test_newer_schema_error_says_to_restart_after_an_upgrade(tmp_path: Path) -> 
         )
         with pytest.raises(DataMigrationError, match="restart this process"):
             store.apply_migrations()
+
+
+def _hold_write_lock(db: Path) -> sqlite3.Connection:
+    """A rival mid-write on a database that is not in WAL mode yet (#2010)."""
+    rival = sqlite3.connect(db, isolation_level=None, check_same_thread=False)
+    rival.execute("BEGIN IMMEDIATE")
+    rival.execute("CREATE TABLE rival(x)")
+    return rival
+
+
+def test_open_waits_for_a_rival_writing_the_new_database(tmp_path: Path) -> None:
+    db = tmp_path / "store.db"
+    rival = _hold_write_lock(db)
+    release = threading.Timer(0.3, rival.execute, ("COMMIT",))
+    release.start()
+    try:
+        try:
+            with DataStore.open(db) as store:
+                mode = store.conn.execute("PRAGMA journal_mode").fetchone()[0]
+        except DataStoreError as exc:
+            pytest.fail(f"open did not wait for the rival's write lock: {exc.detail}")
+        assert mode == "wal"
+    finally:
+        release.join()
+        rival.close()
+
+
+def test_open_gives_up_on_a_new_database_held_past_the_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store_module, "BUSY_TIMEOUT_MS", 100)
+    db = tmp_path / "store.db"
+    rival = _hold_write_lock(db)
+    try:
+        started = time.monotonic()
+        with pytest.raises(DataStoreError, match="database is locked"):
+            DataStore.open(db)
+        assert time.monotonic() - started >= 0.08
+    finally:
+        rival.close()
+
+
+def test_wal_switch_wait_does_not_add_the_native_busy_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An EXCLUSIVE rival does invoke the busy handler, unlike a RESERVED one (#2010)."""
+    monkeypatch.setattr(store_module, "BUSY_TIMEOUT_MS", 100)
+    db = tmp_path / "store.db"
+    rival = sqlite3.connect(db, isolation_level=None)
+    rival.execute("BEGIN EXCLUSIVE")
+    conn = sqlite3.connect(db, isolation_level=None)
+    try:
+        conn.execute("PRAGMA busy_timeout = 3000")
+        started = time.monotonic()
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+            store_module._enable_wal(conn)
+        assert time.monotonic() - started < 1.5
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 3000
+    finally:
+        conn.close()
+        rival.close()
