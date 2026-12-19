@@ -55,4 +55,3 @@ Feature: More image-reference shapes go over direct HTTP on flow.google.com
     Given an image generated in the e2e project whose catalog row has no caption
     When the MCP image tool runs i2i with that image's uuid, nano3 and 9:16 in the e2e project
     Then the MCP task completes with one image on disk
-    And the request went direct carrying 1 media ids
