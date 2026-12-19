@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import os
 import posixpath
 import secrets
@@ -101,16 +102,39 @@ def _existing_posix_mode(path: Path) -> int | None:
     return None
 
 
-def _copy_access_acl(source: Path, target: Path) -> None:
-    """Carry a POSIX access ACL to the replacement file (Linux; elsewhere there is no call)."""
+_ACL = "system.posix_acl_access"
+_NO_ACL = (errno.ENODATA, errno.ENOTSUP)
+
+
+def _adopt_access(source: Path, staging: Path) -> bool:
+    """Give *staging* the owner, group and access ACL of *source*; ``False`` when it cannot.
+
+    A call the platform does not have is skipped: ``chown`` is POSIX, the ACL calls Linux.
+    """
+    chown = getattr(os, "chown", None)
     getxattr = getattr(os, "getxattr", None)
-    if getxattr is None:
-        return
     try:
-        acl = getxattr(source, "system.posix_acl_access")
-    except OSError:  # no ACL, or a filesystem without them
-        return
-    getattr(os, "setxattr")(target, "system.posix_acl_access", acl)  # noqa: B009 - Linux only
+        if chown is not None:
+            st = os.lstat(source)
+            chown(staging, st.st_uid, st.st_gid)
+        if getxattr is None:
+            return True
+        try:
+            acl = getxattr(source, _ACL)
+        except OSError as exc:
+            if exc.errno not in _NO_ACL:
+                raise
+            # None on the source: drop one the folder's default ACL gave the staging file.
+            try:
+                getattr(os, "removexattr")(staging, _ACL)  # noqa: B009 - Linux only
+            except OSError as missing:
+                if missing.errno not in _NO_ACL:
+                    raise
+        else:
+            getattr(os, "setxattr")(staging, _ACL, acl)  # noqa: B009 - Linux only
+    except OSError:
+        return False
+    return True
 
 
 def _write_local(path: Path, data: bytes) -> None:
@@ -121,9 +145,9 @@ def _write_local(path: Path, data: bytes) -> None:
     tmp_path: Path | None = None
     try:
         candidate = path.parent / f".gflow-write-{secrets.token_hex(8)}.tmp"
-        # O_EXCL avoids symlink/collision clobbering. The existing mode keeps the staged bytes
-        # no wider than the target's; 0o666 gives a new file the umask default.
-        fd = os.open(candidate, flags, existing_mode if existing_mode is not None else 0o666)
+        # O_EXCL avoids symlink/collision clobbering. Bytes replacing a file are staged
+        # owner-only until its access is taken over; 0o666 gives a new file the umask default.
+        fd = os.open(candidate, flags, 0o600 if existing_mode is not None else 0o666)
         tmp_path = candidate
         try:
             handle = os.fdopen(fd, "wb")
@@ -131,10 +155,15 @@ def _write_local(path: Path, data: bytes) -> None:
             os.close(fd)
             raise
         with handle:
-            if existing_mode is not None:
-                _copy_access_acl(path, candidate)  # before the bytes, so never wider
-            handle.write(data)
-            handle.flush()
+            adopted = existing_mode is None or _adopt_access(path, candidate)
+            if adopted:
+                handle.write(data)
+                handle.flush()
+        if not adopted:
+            # shortcut: not atomic. Keeps the target's own owner and ACL rather than publish
+            # the bytes under others.
+            path.write_bytes(data)
+            return
         if existing_mode is not None:
             os.chmod(tmp_path, existing_mode)
         try:

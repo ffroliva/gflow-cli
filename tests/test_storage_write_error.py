@@ -7,6 +7,7 @@ told the user to file a bug for a run that had generated fine (#1035 salvaged it
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import stat
 from pathlib import Path
@@ -125,11 +126,11 @@ def test_local_write_uses_umask_for_new_files_and_preserves_existing_mode(
         os.umask(old_umask)
 
 
-@pytest.mark.parametrize(("existing_mode", "expected"), [(0o600, 0o600), (None, 0o666)])
-def test_staging_file_is_created_with_the_existing_mode(
+@pytest.mark.parametrize(("existing_mode", "expected"), [(0o640, 0o600), (None, 0o666)])
+def test_staging_file_is_created_owner_only_when_it_replaces_a_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_mode: int | None, expected: int
 ) -> None:
-    """#2074: new bytes are never staged under a wider mode than the file they replace."""
+    """#2074: bytes replacing a file are staged owner-only; a new file gets the umask default."""
     monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: existing_mode)
     real_open = os.open
     created: list[int] = []
@@ -163,12 +164,67 @@ def test_the_posix_acl_is_copied_before_the_bytes_are_staged(
         staged_size.append(path.stat().st_size)
 
     monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o660)
+    monkeypatch.setattr(os, "chown", lambda *_args: None, raising=False)
     monkeypatch.setattr(os, "getxattr", fake_getxattr, raising=False)
     monkeypatch.setattr(os, "setxattr", fake_setxattr, raising=False)
 
     asyncio.run(write_asset_async(target, b"new"))
 
     assert staged_size == [0]
+    assert target.read_bytes() == b"new"
+
+
+@pytest.mark.parametrize(
+    ("call", "error"),
+    [
+        ("chown", PermissionError(errno.EPERM, "not the owner")),
+        ("getxattr", PermissionError(errno.EACCES, "denied")),
+    ],
+    ids=["ownership", "unreadable-acl"],
+)
+def test_a_file_whose_access_cannot_be_taken_over_is_written_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: str, error: OSError
+) -> None:
+    """Replacing it would publish the bytes under another owner or without its ACL."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"old")
+    inode = target.stat().st_ino
+
+    def refuse(*_args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
+    monkeypatch.setattr(os, "chown", lambda *_args: None, raising=False)
+    monkeypatch.setattr(os, call, refuse, raising=False)
+
+    asyncio.run(write_asset_async(target, b"new"))
+
+    assert (target.read_bytes(), target.stat().st_ino) == (b"new", inode)
+    assert [p.name for p in tmp_path.iterdir()] == ["image.png"]
+
+
+def test_an_inherited_acl_is_removed_when_the_replaced_file_has_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A default ACL on the folder must not add grants the replaced file did not have."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"old")
+    removed: list[str] = []
+
+    def no_acl(*_args: object) -> bytes:
+        raise OSError(errno.ENODATA, "no ACL")
+
+    def remove(path: Path, name: str) -> None:
+        removed.append(f"{path.suffix} {name}")
+
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o640)
+    monkeypatch.setattr(os, "chown", lambda *_args: None, raising=False)
+    monkeypatch.setattr(os, "getxattr", no_acl, raising=False)
+    monkeypatch.setattr(os, "removexattr", remove, raising=False)
+
+    asyncio.run(write_asset_async(target, b"new"))
+
+    assert removed == [".tmp system.posix_acl_access"]
     assert target.read_bytes() == b"new"
 
 
