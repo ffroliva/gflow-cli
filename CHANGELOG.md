@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`gflow data download` preserves earlier files on disk and supersedes stale catalog rows ([#2060](https://github.com/ffroliva/gflow-cli/issues/2060)).** When `<media_id>.mp4` already exists with different bytes (or is a symlink or directory), `recover_clip` keeps the existing file and writes a tagged `<media_id>_<tag>.mp4` atomically (reusing an identical existing file idempotently), and `record_local_file` passes `supersede_existing=True` so `video assemble` and `video captions` resolve the newly recovered clip.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
