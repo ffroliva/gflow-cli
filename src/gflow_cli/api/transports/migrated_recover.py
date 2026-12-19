@@ -498,13 +498,13 @@ def _pick_recovery_path(
 ) -> tuple[Path, bool]:
     """Choose the output path under ``out_dir`` without overwriting a differing clip (#2060)."""
     base = out_dir / f"{media_id}.mp4"
-    if not os.path.lexists(base):
-        return base, False
     if _matches_existing(base, body):
         return base, True
     for existing in sorted(out_dir.glob(f"{media_id}_*.mp4")):
         if _matches_existing(existing, body):
             return existing, True
+    if not os.path.lexists(base):
+        return base, False
     tag = re.sub(r"[^A-Za-z0-9_-]", "", workflow_id)[:8]
     if tag:
         tagged = out_dir / f"{media_id}_{tag}.mp4"

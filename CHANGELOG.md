@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **`gflow data download` preserves earlier versions ([#2060](https://github.com/ffroliva/gflow-cli/issues/2060)).** Downloads use a tagged filename when the original path contains different bytes and reuse identical tagged files on repeated downloads. Only differing catalog copies are superseded; identical copies remain available to `data list`, `video assemble` and `video captions`.
+- **`gflow data download` preserves earlier versions ([#2060](https://github.com/ffroliva/gflow-cli/issues/2060)).** Flow video downloads use a tagged filename when the original path contains different bytes and reuse identical tagged files on repeated downloads. Catalog copies with a different or no recorded hash are superseded; copies with a matching hash remain available to `data list`, `video assemble` and `video captions`.
 
 ## [0.120.0] — 2026-12-18
 

@@ -51,6 +51,24 @@ def real_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_settings()
 
 
+@pytest.fixture
+def catalog_copy(real_catalog: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A disposable copy of the user's catalog, for tests that record a download.
+
+    Recording one supersedes the asset's other copies (#2060), so deleting the new row
+    afterwards would not undo the change to the real catalog.
+    """
+    from gflow_cli.config import reset_settings
+
+    test_db = tmp_path / "catalog.db"
+    with sqlite3.connect(get_settings().resolved_db_path()) as source:
+        with sqlite3.connect(test_db) as target:
+            source.backup(target)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(test_db))
+    reset_settings()
+    return test_db
+
+
 def _catalog_video(profile: str) -> VideoRow:
     """A real video row for *profile*, preferring a stranded one (no local file).
 
@@ -68,7 +86,7 @@ def _catalog_video(profile: str) -> VideoRow:
 
 
 async def test_download_recovers_a_billed_clip_and_records_it(
-    e2e_profile_dir: Path, real_catalog: None, tmp_path: Path
+    e2e_profile_dir: Path, catalog_copy: Path, tmp_path: Path
 ) -> None:
     """The whole path: catalog row -> clip route -> signed URL -> verified bytes -> DB."""
     from gflow_cli.services.media_recovery import download_media
@@ -95,20 +113,11 @@ async def test_download_recovers_a_billed_clip_and_records_it(
 
     # The catalog must now know about the file, or `data list` keeps reporting
     # `copy_count: 0` for an asset that is on disk — the bug that hid the orphan.
-    db_path = get_settings().resolved_db_path()
-    try:
-        with DataStore.open(db_path) as store:
-            asset = DataRepository(store).get_asset_by_flow_media_id(profile, row.media_id)
-        assert asset is not None
-        recorded = {str(f.path) for f in asset.local_files if f.path is not None}
-        assert str(written) in recorded, f"local_files has {recorded}, not {written}"
-    finally:
-        # This test runs against the user's REAL catalog, and `tmp_path` is deleted
-        # after it. Leaving the row behind would report `copy_count: 1` for a file that
-        # no longer exists — the inverse of the bug under test. Drop just this row.
-        with DataStore.open(db_path) as store:
-            store.conn.execute("DELETE FROM local_files WHERE path = ?", (str(written),))
-            store.conn.commit()
+    with DataStore.open(catalog_copy) as store:
+        asset = DataRepository(store).get_asset_by_flow_media_id(profile, row.media_id)
+    assert asset is not None
+    recorded = {str(f.path) for f in asset.local_files if f.path is not None}
+    assert str(written) in recorded, f"local_files has {recorded}, not {written}"
 
 
 async def test_download_reports_an_unknown_media_id_as_a_catalog_miss(
@@ -178,7 +187,7 @@ async def test_cli_download_settles_an_unfinished_catalog_record(
 
 
 async def test_download_recovers_after_the_first_as29s_reply_body_is_evicted_1484(
-    e2e_profile_dir: Path, real_catalog: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    e2e_profile_dir: Path, catalog_copy: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#1484: when Chrome evicts the first route-load `as29s` body, `_await_signed_record`
     re-opens the clip route and recovers the MP4 at $0."""
@@ -203,16 +212,10 @@ async def test_download_recovers_after_the_first_as29s_reply_body_is_evicted_148
 
     monkeypatch.setattr(Response, "text", text)
     result = await download_media(media_id=row.media_id, profile=profile, out_dir=tmp_path)
-    db_path = get_settings().resolved_db_path()
-    try:
-        assert evicted["count"] == 1
-        assert result.path.exists()
-        body = result.path.read_bytes()
-        assert body[4:8] == b"ftyp" and len(body) == result.bytes
-    finally:
-        with DataStore.open(db_path) as store:
-            store.conn.execute("DELETE FROM local_files WHERE path = ?", (str(result.path),))
-            store.conn.commit()
+    assert evicted["count"] == 1
+    assert result.path.exists()
+    body = result.path.read_bytes()
+    assert body[4:8] == b"ftyp" and len(body) == result.bytes
 
 
 async def test_a_lost_status_poll_settles_the_run_from_the_live_listing_1484(

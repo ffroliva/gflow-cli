@@ -1554,9 +1554,9 @@ async def gflow_download_media(
 ) -> dict[str, Any]:
     """Recover an already-generated asset by media id.
 
-    Preserve differing existing files using a tagged <media_id>_<tag>.mp4 path,
-    reusing identical tagged files. Supersede only differing catalog copies;
-    identical copies remain active.
+    For a Flow video, a differing existing file is kept: the download goes to
+    <media_id>_<tag>.mp4, reusing an identical tagged file. Catalog copies with a
+    matching recorded hash stay active; other or unhashed copies are superseded.
 
     Args:
         media_id: The Flow media ID, as shown by ``gflow_list_projects`` assets or the

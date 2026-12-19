@@ -2752,9 +2752,10 @@ On success the `local_files` row is written too, so `gflow data list videos` sto
 reporting `copy_count: 0` for an asset that is now on disk. If `<media_id>.mp4` already
 exists in the output directory with different bytes (such as an earlier version before an
 in-place edit or extend), gflow keeps the earlier file and writes the recovered clip to a
-tagged `<media_id>_<tag>.mp4` filename, superseding only differing earlier local file rows for that
-asset so `video assemble` and `video captions` use the newer version (re-downloading an
-already matching file reuses it). The asset is marked
+tagged `<media_id>_<tag>.mp4` filename (re-downloading an already matching file reuses it).
+Earlier local file rows for that asset stay active only if their recorded hash matches the
+download; rows with a different hash, or none recorded, are superseded, so `video assemble` and
+`video captions` use the newer version. The asset is marked
 successful and its started operation is completed. An operation already recorded as
 failed, for example by a failed download, stays failed.
 

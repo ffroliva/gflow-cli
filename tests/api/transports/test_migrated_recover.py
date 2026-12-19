@@ -1070,6 +1070,15 @@ async def test_repeated_collision_reuses_existing_hex_tag(tmp_path: Path) -> Non
     assert len(list(tmp_path.glob("*.mp4"))) == 3
 
 
+@pytest.mark.asyncio
+async def test_identical_tagged_copy_wins_over_a_vacant_base_name(tmp_path: Path) -> None:
+    tagged = tmp_path / f"{MEDIA_ID}_{WORKFLOW_ID[:8]}.mp4"
+    tagged.write_bytes(MP4)
+    clip = await _recover(FakePage(), tmp_path)
+    assert clip.path == tagged
+    assert list(tmp_path.iterdir()) == [tagged]
+
+
 def test_an_unreadable_copy_does_not_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     copy = tmp_path / f"{MEDIA_ID}.mp4"
     copy.write_bytes(MP4)
