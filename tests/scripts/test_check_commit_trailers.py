@@ -33,6 +33,8 @@ from scripts.ci import check_commit_trailers as trailers
         "Co-authored-by: Amp <amp@ampcode.com>",
         "Co-Authored-By: opencode <noreply@opencode.ai>",
         "Co-authored-by: multica-agent <github@multica.ai>",
+        "Co-authored-by: Agent <agent@host.docker.internal>",
+        "Co-authored-by: Sandbox <dev@docker.internal>",
         "Co-authored-by: Windsurf <windsurf@codeium.com>",
         "Co-authored-by: Cursor <1+cursor[bot]@users.noreply.github.com>",
         "Co-authored-by: Droid <1+factory-droid[bot]@users.noreply.github.com>",
@@ -129,6 +131,25 @@ def test_main_reports_an_ai_author(
     monkeypatch.setattr(trailers, "_git_log", lambda revisions: log)
     assert trailers.main(["HEAD"]) == 1
     assert "author Claude <noreply@anthropic.com>" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("identities", "expected"),
+    [
+        ("Agent <a@sandbox.docker.internal>\tHuman <h@example.com>", "author Agent"),
+        ("Human <h@example.com>\tAgent <a@sandbox.docker.internal>", "committer Agent"),
+    ],
+)
+def test_main_reports_docker_internal_author_or_committer(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    identities: str,
+    expected: str,
+) -> None:
+    log = f"abc123\n{identities}\nfix: x\n"
+    monkeypatch.setattr(trailers, "_git_log", lambda revisions: log)
+    assert trailers.main(["HEAD"]) == 1
+    assert expected in capsys.readouterr().out
 
 
 def test_main_without_arguments_reads_commits_on_no_remote_develop(

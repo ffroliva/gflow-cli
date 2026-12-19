@@ -218,7 +218,9 @@ async def test_an_about_landing_from_credits_names_googles_reverification() -> N
     assert "gflow auth login --browser chrome --profile" in hint
     assert "Confirm it's you" in hint
     assert "--user-data-dir" in hint
-    assert "gflow auth open --profile" in hint
+    # Only Chrome launched by hand is measured to clear the screen (#2005).
+    assert hint.index("--user-data-dir") < hint.index("gflow auth open --profile")
+    assert "not been measured" in hint
     assert "--password-store=basic" in hint
     assert "--use-mock-keychain" in hint
     assert "project" not in hint
