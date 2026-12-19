@@ -425,6 +425,9 @@ jobs:
       # and checks the billing claim every error envelope makes about them (#1968).
       # test_image_pptx_e2e.py converts an SVG through the installed wheel's CLI and MCP tool and
       # opens the decks with python-pptx to check the slide's structure: no account, no network.
+      # test_agent_composer_error_row_bdd.py shows the agent composer's error row in a page
+      # fulfilled by route and requires the reply wait to end on it (#2168): no account, no
+      # spend.
       # test_auth_open_e2e.py opens a real headed browser on a throwaway signed-out profile, with
       # flow.google.com served by route interception (#1788): no account; xvfb provides the display.
       - name: E2E (auth open, headed, $0, no profile)
@@ -458,6 +461,7 @@ jobs:
           tests/e2e/test_untyped_presubmit_charged_bdd.py
           tests/e2e/test_image_pptx_e2e.py
           tests/e2e/test_collapsed_sidenav_rename_bdd.py
+          tests/e2e/test_agent_composer_error_row_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
