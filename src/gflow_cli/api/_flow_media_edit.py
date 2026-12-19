@@ -37,7 +37,7 @@ from gflow_cli.api.image_upscale import (
     UpsampleImageRequest,
     build_upsample_image_body,
 )
-from gflow_cli.api.submit_policy import VisibilitySetting
+from gflow_cli.api.submit_policy import VisibilitySetting, mark_possibly_billed
 from gflow_cli.api.transports._common import raise_if_migrated
 from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
@@ -851,6 +851,10 @@ class MediaEditSurface(GenerationSurface):
                     # Re-verify staging confinement after extend finishes (#2066).
                     try:
                         ensure_output_parent(out_path, output_root=output_root)
+                    except ConfigurationError as exc:
+                        exc.next_action = "reconcile"  # extended already: a rerun bills again
+                        mark_possibly_billed(exc)
+                        raise
                     except OSError as exc:
                         raise ConfigurationError(
                             detail=(

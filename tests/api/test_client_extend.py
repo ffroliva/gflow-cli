@@ -440,8 +440,13 @@ async def test_migrated_extend_rechecks_output_root_before_writing_and_preserves
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [PermissionError("denied"), ConfigurationError(detail="escaped", next_action="fix_input")],
+    ids=["oserror", "confinement"],
+)
 async def test_migrated_extend_parent_oserror_is_typed_and_charged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
 ) -> None:
     out_root = tmp_path / "out"
     videos = out_root / "videos" / "2026-12-19"
@@ -458,7 +463,7 @@ async def test_migrated_extend_parent_oserror_is_typed_and_charged(
     from gflow_cli.api import _flow_media_edit
 
     def _deny_parent(*_args: Any, **_kwargs: Any) -> None:
-        raise PermissionError("denied")
+        raise failure
 
     monkeypatch.setattr(_flow_media_edit, "ensure_output_parent", _deny_parent)
     with pytest.raises(ConfigurationError) as caught:

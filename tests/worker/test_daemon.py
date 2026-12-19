@@ -1742,3 +1742,21 @@ async def test_image_output_file_passes_output_root_to_download_image(
     assert len(default_calls) == 1
     assert default_calls[0].kwargs.get("output_root") is None
     worker.close()
+
+
+def test_a_refused_output_parent_after_generation_asks_to_reconcile_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run is billed by then: "fix the input and run again" would bill a second time."""
+    from gflow_cli.errors import ConfigurationError
+    from gflow_cli.worker import daemon
+
+    def _refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise ConfigurationError(detail="escaped", next_action="fix_input")
+
+    monkeypatch.setattr(daemon, "ensure_output_parent", _refuse)
+    with pytest.raises(ConfigurationError) as caught:
+        daemon._ensure_post_gen_output_parent(  # pyright: ignore[reportPrivateUsage]
+            tmp_path / "img.png", output_root=tmp_path
+        )
+    assert (caught.value.charged, caught.value.resolved_next_action()) == ("maybe", "reconcile")

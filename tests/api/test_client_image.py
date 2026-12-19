@@ -705,8 +705,13 @@ class TestDownloadImage:
         assert caught.value.charged == "maybe"
         assert not (outside / jpg_name).exists()
 
+    @pytest.mark.parametrize("confinement", [False, True], ids=["oserror", "confinement"])
     async def test_download_image_normalizes_ensure_output_parent_oserror(
-        self, client: FlowApiClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        client: FlowApiClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        confinement: bool,
     ) -> None:
         """CodeRabbit #2177: OSError from ensure_output_parent keeps billed ConfigurationError."""
         from gflow_cli.errors import ConfigurationError
@@ -723,12 +728,15 @@ class TestDownloadImage:
             return resp
 
         def boom(*_args: Any, **_kwargs: Any) -> Path:
+            if confinement:
+                raise ConfigurationError(detail="escaped", next_action="fix_input")
             raise PermissionError(13, "Permission denied")
 
         client._page.request.get = AsyncMock(side_effect=fake_request_get)
         monkeypatch.setattr("gflow_cli.api._flow_generation.ensure_output_parent", boom)
 
-        with pytest.raises(ConfigurationError, match="Could not write the output file") as caught:
+        expected = "escaped" if confinement else "Could not write the output file"
+        with pytest.raises(ConfigurationError, match=expected) as caught:
             await client.download_image(_make_image(), out_root / "img.png", output_root=out_root)
         assert caught.value.charged == "maybe"
         assert caught.value.resolved_next_action() == "reconcile"

@@ -121,6 +121,7 @@ def _ensure_post_gen_output_parent(target: Path, *, output_root: Path) -> None:
     try:
         ensure_output_parent(target, output_root=output_root)
     except ConfigurationError as exc:
+        exc.next_action = "reconcile"  # generated already: a rerun bills again
         mark_possibly_billed(exc)
         raise
 
