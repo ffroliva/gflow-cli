@@ -114,8 +114,9 @@ class LocalFilesRepo(RepositoryBase):
                           AND asset_id = ?
                           AND id != ?
                           AND superseded_at IS NULL
+                          AND sha256 IS NOT ?
                         """,
-                        (now, record.profile_name, record.asset_id, record.id),
+                        (now, record.profile_name, record.asset_id, record.id, record.sha256),
                     )
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="data.upsert_local_file") from exc

@@ -121,6 +121,17 @@ class TestRecordLocalFile:
         assert after is not None
         assert [f.path for f in after.local_files].count(written) == 1
 
+    def test_same_hash_paths_remain_active(self, catalog: Path, tmp_path: Path) -> None:
+        asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+        paths = [tmp_path / "original.mp4", tmp_path / "copy.mp4"]
+        for path in paths:
+            path.write_bytes(MP4)
+            record_local_file(asset, path, len(MP4))
+        with DataStore.open(catalog) as store:
+            after = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+        assert after is not None
+        assert {f.path for f in after.local_files} == set(paths)
+
     def test_new_path_supersedes_earlier_local_file_rows(
         self, catalog: Path, tmp_path: Path
     ) -> None:
