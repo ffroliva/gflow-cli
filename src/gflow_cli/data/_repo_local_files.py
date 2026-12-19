@@ -350,7 +350,7 @@ class LocalFilesRepo(RepositoryBase):
             """
             SELECT path, storage_provider FROM local_files
             WHERE asset_id = ?
-            ORDER BY created_at DESC, id DESC
+            ORDER BY superseded_at IS NOT NULL, created_at DESC, id DESC
             LIMIT 1
             """,
             (asset_id,),

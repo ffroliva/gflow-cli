@@ -1824,3 +1824,31 @@ def test_a_newer_cloud_copy_supersedes_one_with_no_hash_2060(tmp_path: Path) -> 
 
     assert rows["lf-old"] is not None
     assert rows["lf-new"] is None
+
+
+def test_the_latest_local_path_is_the_active_copy_2060(tmp_path: Path) -> None:
+    """A repeat download reactivates the older row, so the newest row can be the superseded one."""
+    from gflow_cli.data.models import LocalFileRecord
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = _catalog_with_source(store, tmp_path)
+        for row_id, name, digest in (("a", "a.mp4", "1"), ("b", "b.mp4", "2"), ("a", "a.mp4", "1")):
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=f"lf-{row_id}",
+                    profile_name="p",
+                    asset_id="src",
+                    path=tmp_path / name,
+                    media_type="video/mp4",
+                    bytes=1,
+                    sha256=digest * 64,
+                ),
+                supersede_existing=True,
+            )
+        latest = repo._latest_local_path("src")
+        # Every row superseded still yields a path, not None.
+        store.conn.execute("UPDATE local_files SET superseded_at = '2026-01-01'")
+        fallback = repo._latest_local_path("src")
+
+    assert latest == tmp_path / "a.mp4"
+    assert fallback is not None
