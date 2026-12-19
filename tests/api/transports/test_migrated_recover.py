@@ -1068,3 +1068,35 @@ async def test_repeated_collision_reuses_existing_hex_tag(tmp_path: Path) -> Non
     second = await _recover(FakePage(), tmp_path)
     assert second.path == first.path
     assert len(list(tmp_path.glob("*.mp4"))) == 3
+
+
+def test_an_unreadable_copy_does_not_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = tmp_path / f"{MEDIA_ID}.mp4"
+    copy.write_bytes(MP4)
+
+    def _deny(_self: Path) -> bytes:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", _deny)
+    assert migrated_recover._matches_existing(copy, MP4) is False
+
+
+def test_write_atomic_closes_the_descriptor_when_fdopen_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[int] = []
+    real_close = os.close
+
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise MemoryError
+
+    def _close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "fdopen", _fail)
+    monkeypatch.setattr(os, "close", _close)
+    with pytest.raises(MemoryError):
+        migrated_recover._write_atomic(tmp_path / f"{MEDIA_ID}.mp4", MP4)
+    assert len(closed) == 1
+    assert list(tmp_path.iterdir()) == []

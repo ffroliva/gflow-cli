@@ -510,8 +510,6 @@ def _pick_recovery_path(
         tagged = out_dir / f"{media_id}_{tag}.mp4"
         if not os.path.lexists(tagged):
             return tagged, False
-        if _matches_existing(tagged, body):
-            return tagged, True
     while True:
         candidate = out_dir / f"{media_id}_{uuid.uuid4().hex[:8]}.mp4"
         if not os.path.lexists(candidate):
