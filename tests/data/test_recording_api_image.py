@@ -253,3 +253,25 @@ def test_asset_model_is_read_by_catalog_id(store: DataStore, tmp_path: Path) -> 
 
     assert recorder.repository.get_asset_model(asset.id) == "gemini-3-pro-image"
     assert recorder.repository.get_asset_model("no-such-asset") is None
+
+
+def test_add_api_image_without_saved_path_catalogs_asset_only(
+    store: DataStore, tmp_path: Path
+) -> None:
+    """#2074: an image whose file was not saved still gets its asset row and interaction id."""
+    recorder = _recorder(store)
+    op_id = _start(recorder, tmp_path)
+    recorder.add_api_image(
+        op_id=op_id,
+        image=_image("api-unsaved-1"),
+        saved_path=None,
+        position=0,
+        interaction_id="interaction-unsaved",
+        stored=True,
+        usage=_USAGE,
+    )
+
+    asset = recorder.repository.get_asset_by_flow_media_id("gemini.api", "api-unsaved-1")
+    assert asset is not None
+    assert asset.local_files == []
+    assert asset.metadata_json["interaction_id"] == "interaction-unsaved"

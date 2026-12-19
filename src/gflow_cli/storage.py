@@ -20,7 +20,12 @@ Security notes
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
 import posixpath
+import secrets
+import shutil
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -36,6 +41,7 @@ if TYPE_CHECKING:
 AnyPath = Path
 
 _CLOUD_SCHEMES: tuple[str, ...] = ("gs://", "s3://", "memory://")
+_WINDOWS = os.name == "nt"
 
 
 # ---------------------------------------------------------------------------
@@ -85,10 +91,47 @@ def _make_upath(uri: str) -> Path:
     return UPath(uri)  # type: ignore[return-value]
 
 
+def _existing_posix_mode(path: Path) -> int | None:
+    if _WINDOWS:
+        return None
+    with contextlib.suppress(OSError):
+        st = os.lstat(path)
+        if stat.S_ISREG(st.st_mode):
+            return stat.S_IMODE(st.st_mode)
+    return None
+
+
 def _write_local(path: Path, data: bytes) -> None:
-    """Synchronous helper: mkdir + write_bytes for local paths."""
+    """Synchronous helper: mkdir + atomic temp write + replace for local paths."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    existing_mode = _existing_posix_mode(path)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    tmp_path: Path | None = None
+    try:
+        candidate = path.parent / f".gflow-write-{secrets.token_hex(8)}.tmp"
+        # O_EXCL avoids symlink/collision clobbering; 0o666 lets POSIX apply umask.
+        fd = os.open(candidate, flags, 0o666)
+        tmp_path = candidate
+        try:
+            handle = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(data)
+            handle.flush()
+        if existing_mode is not None:
+            os.chmod(tmp_path, existing_mode)
+        try:
+            os.replace(tmp_path, path)
+        except PermissionError:
+            if not _WINDOWS or not path.is_file():
+                raise
+            # shortcut: not atomic; reached only when Windows refuses replace over an open file.
+            shutil.copy2(tmp_path, path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

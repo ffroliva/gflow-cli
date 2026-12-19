@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Gemini API image provider reliability and metadata follow-ups (Refs [#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** Local media writes in `storage.py` now stage to a temporary file and publish via atomic `os.replace` (falling back to an in-place copy on Windows when an existing target is held open) so an interrupted write preserves existing files and leaves no truncated output; MCP `files` and `fallback_files` report `cloud_uri` for cloud-stored outputs; paid Gemini images are catalogued with their `interaction_id` even if writing to disk fails or is interrupted; editing a stored Gemini image whose local copy exceeds 14 MiB proceeds via `previous_interaction_id` instead of refusing on local size; and `gflow models show` labels `retires on (Flow)` explicitly.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
