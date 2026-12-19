@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Processes creating a new database at the same time no longer fail with `database is locked`
   ([#2010](https://github.com/ffroliva/gflow-cli/issues/2010)).** SQLite can refuse the switch to
   WAL journal mode without waiting; `DataStore.open()` now retries it for up to 5 s.
+- **`gflow data download` preserves earlier versions ([#2060](https://github.com/ffroliva/gflow-cli/issues/2060)).** Flow video downloads use a tagged filename when the original path contains different bytes and reuse identical tagged files on repeated downloads. Catalog copies with a different or no recorded hash are superseded; copies with a matching hash remain available to `data list`, `video assemble` and `video captions`.
 
 ## [0.120.0] — 2026-12-18
 

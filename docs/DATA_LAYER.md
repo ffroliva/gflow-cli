@@ -121,6 +121,8 @@ use `cloud_uri` as the authoritative location. See
 
 ### Superseded copies
 
+`data download` of a Flow video: existing files with different bytes are preserved; the download uses a tagged `<media_id>_<tag>.mp4` path and reuses an identical tagged file. Only catalog copies whose recorded hash matches the download remain active; copies with a different hash, or none recorded, are superseded.
+
 `local_files.superseded_at` (migration 0011) is set on a copy that a later file
 replaced, for example the earlier copies of a clip that `video extend` extended in
 place on `flow.google.com` (#1299). The row and its `sha256` stay, so
