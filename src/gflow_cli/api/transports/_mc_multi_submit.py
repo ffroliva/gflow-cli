@@ -1107,6 +1107,14 @@ class VideoSubmitSession:
                 self.submit_refused,
             )
         await self._finalize_pending_aborts()
+        if self.lost and not self.submitted.done() and closed.done() and closed.result():
+            # #2168: the body was lost after the composer's error row was stored. The run may
+            # be billed, as when the watch sees the loss first: wait again without the row.
+            # shortcut: the second pass reads the listing again, may end up to one reply
+            # budget past the deadline, and does not see a page that closed before it;
+            # pass those in if a late loss is ever measured.
+            with _obs._closed_after_click(page) as unwatched:
+                return await self._await_single(closed=unwatched, deadline=deadline)
         await _obs._raise_if_ended(
             self.route_error, self.verdicts, self.submit_left, closed, (self.submitted,)
         )

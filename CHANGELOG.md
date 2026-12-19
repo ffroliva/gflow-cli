@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A run stops waiting once Flow's agent composer shows this run's error row** (Refs #2168). On the agent-centric layout Flow can answer a submit with "Something went wrong, please try again" and send no reply for the run; gflow then waited out the reply budget (180 s for an image) before exit 9. For image submits and single-result video, the reply wait now checks the composer card once a second and ends on a visible error row, with exit 9, `charged: maybe` and `next_action: reconcile`. A row already showing before the click is the earlier run's and counts only after the card has been seen without one, so a row Flow renders again is not taken for new. A reply that arrived first is kept, an image whose reply body was lost still goes to recovery, and multi-output video waits are unchanged.
+- **A run stops waiting once Flow's agent composer shows this run's error row** (Refs #2168). On the agent-centric layout Flow can answer a submit with "Something went wrong, please try again" and send no reply for the run; gflow then waited out the reply budget (180 s for an image) before exit 9. For single-image submits and single-result video, the reply wait now checks the composer card once a second and ends on a visible error row, with exit 9, `charged: maybe` and `next_action: reconcile`. A row already showing before the click is the earlier run's and counts only after the card has been seen without one, so a row Flow renders again is not taken for new. A reply that arrived first is kept, an image whose reply body was lost still goes to recovery, and multi-image and multi-output video waits are unchanged.
 
 ## [0.120.0] — 2026-12-18
 

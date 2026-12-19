@@ -270,32 +270,36 @@ async def _closed_or_composer_error(
     page: Page,
     before_click: Callable[[], None] | None = None,
     lost: Callable[[], bool] = lambda: False,
+    *,
+    watch: bool = True,
 ) -> AsyncGenerator[Ended]:
     """:func:`_closed_after_click`, whose future the composer's error row also sets (#2168).
 
     Once ``lost()`` says a reply arrived with an unreadable body, the row is ignored: that
     run may be billed, and a status reply can still deliver it.
 
+    ``watch=False`` leaves the row alone: a run of several images ends on its replies, as
+    a run of several clips does, because one row does not say the others will not arrive.
+
     The card is read before ``before_click`` runs, so nothing is awaited between it and
     the click. If the card cannot be read, the reply wait runs unwatched, as before. The
     watch task is awaited on exit."""
-    try:
-        await page.evaluate(_COMPOSER_ERROR_ARM_JS, AGENT_COMPOSER_ERROR)
-    except Exception as exc:  # noqa: BLE001 - without a first read the wait runs unwatched
-        log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
-        watched = False
-    else:
-        watched = True
+    if watch:
+        try:
+            await page.evaluate(_COMPOSER_ERROR_ARM_JS, AGENT_COMPOSER_ERROR)
+        except Exception as exc:  # noqa: BLE001 - without a first read the wait runs unwatched
+            log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+            watch = False
     with _closed_after_click(page, before_click) as closed:
-        if not watched:
+        if not watch:
             yield closed
             return
-        watch = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed, lost))
+        poll = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed, lost))
         try:
             yield closed
         finally:
-            watch.cancel()
-            await asyncio.wait({watch})
+            poll.cancel()
+            await asyncio.wait({poll})
 
 
 @contextlib.contextmanager
@@ -1219,7 +1223,9 @@ class SubmitObserveMixin(MentionMixin):
                 page, submit, disabled="migrated host: image submit stayed disabled (host=migrated)"
             )
             # #1761: from here on, Flow may have accepted the submit.
-            async with _closed_or_composer_error(page, before_click) as closed:
+            async with _closed_or_composer_error(
+                page, before_click, watch=request.count == 1
+            ) as closed:
                 await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 await _wait_for_outcome(
                     {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
