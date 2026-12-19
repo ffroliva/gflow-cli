@@ -849,7 +849,22 @@ class MediaEditSurface(GenerationSurface):
             try:
                 if output_root is not None and not self.settings.storage_uri:
                     # Re-verify staging confinement after extend finishes (#2066).
-                    ensure_output_parent(out_path, output_root=output_root)
+                    try:
+                        ensure_output_parent(out_path, output_root=output_root)
+                    except OSError as exc:
+                        raise ConfigurationError(
+                            detail=(
+                                "Could not write the output file "
+                                f"({exc.strerror or type(exc).__name__})"
+                            ),
+                            remediation_hint=(
+                                "Point --out (or GFLOW_CLI_OUTPUT_DIR / GFLOW_CLI_STORAGE_URI) "
+                                "at a location this process can write. "
+                                "The asset is still in the Flow project."
+                            ),
+                            charged="maybe",
+                            next_action="reconcile",
+                        ) from exc
                 target = self._write_target(out_path)
                 await write_asset_async(target, outcome.video)
             except Exception as exc:
