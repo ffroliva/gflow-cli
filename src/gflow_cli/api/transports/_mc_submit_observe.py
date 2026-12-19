@@ -24,6 +24,8 @@ from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ABORTED_BEFORE_SEND,
+    AGENT_COMPOSER_ERROR,
+    AGENT_COMPOSER_ERROR_POLL_S,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
     DIRECT_COMMAND_SUBMIT_RPC,
@@ -76,7 +78,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Generator, Sequence
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
 
     from playwright.async_api import Locator, Page
 
@@ -84,6 +86,9 @@ if TYPE_CHECKING:
     from gflow_cli.api.video import VideoStartedCallback
 
 log = structlog.get_logger(__name__)
+
+#: Ends the reply wait early: ``None`` when the page closed, else the error to raise.
+Ended = asyncio.Future["TransportTimeoutError | None"]
 
 #: At most this many ``Zzl0ze`` reads recover one run whose status replies are lost
 #: (#1484), the last read at the poll deadline included; each opens a second tab.
@@ -189,33 +194,127 @@ async def _raise_if_ended(
     route_error: asyncio.Future[Any],
     verdicts: _VerdictTracker,
     submit_left: asyncio.Event,
-    closed: asyncio.Future[None],
+    closed: Ended,
     outcomes: Sequence[asyncio.Future[Any]],
     *,
     accepted: Sequence[str] | None = None,
+    replied: Sequence[asyncio.Future[Any]] = (),
 ) -> None:
-    """:func:`_raise_if_refused`, then a page that closed before any of ``outcomes``."""
+    """:func:`_raise_if_refused`, then a page that closed before any of ``outcomes``, or a
+    composer that reported an error before any of ``outcomes`` or ``replied``."""
     await _raise_if_refused(route_error, verdicts, submit_left, accepted=accepted)
-    if closed.done() and not any(f.done() for f in outcomes):
+    if not closed.done() or any(f.done() for f in outcomes):
+        return
+    composer_error = closed.result()
+    if composer_error is None:
         raise _page_closed()
+    if not any(f.done() for f in replied):
+        raise composer_error
 
 
 def _is_image_submit(url: str) -> bool:
     return IMAGE_SUBMIT_RPC in url_rpcids(url)
 
 
+def _composer_error() -> TransportTimeoutError:
+    """Flow's agent composer showed its error row before a usable reply was seen (#2168).
+
+    Whether it billed is not known from the page, so the outcome stays the one a reply
+    timeout reports, without the wait."""
+    unknown = _outcome_unknown(
+        "migrated host: Flow's composer showed an error before gflow saw a usable reply "
+        "for this run"
+    )
+    unknown.next_action = "reconcile"
+    return unknown
+
+
+# Flow's composer card shows one response header, the latest run's. A row already visible
+# when the watch starts is the earlier run's: a visible row counts only after a poll has
+# seen the card without one, so an unchanged row Flow renders again is not taken for new.
+_COMPOSER_ERROR_ARM_JS = """sel => {
+  const shown = [...document.querySelectorAll(sel)].some(e => e.checkVisibility());
+  window.__gflowComposerErrorArmed = !shown;
+}"""
+
+_NEW_COMPOSER_ERROR_JS = """sel => {
+  const shown = [...document.querySelectorAll(sel)].some(e => e.checkVisibility());
+  if (window.__gflowComposerErrorArmed !== true) {
+    window.__gflowComposerErrorArmed = !shown;
+    return false;
+  }
+  return shown;
+}"""
+
+
+async def _poll_composer_error(
+    page: Page, ended: Ended, lost: Callable[[], bool] = lambda: False
+) -> None:
+    """Set ``ended`` to :func:`_composer_error` once this run's error row is visible.
+
+    If the page cannot be read, the watch stops and the reply wait continues as before."""
+    try:
+        while not ended.done():
+            await asyncio.sleep(AGENT_COMPOSER_ERROR_POLL_S)
+            if await page.evaluate(_NEW_COMPOSER_ERROR_JS, AGENT_COMPOSER_ERROR):
+                if not ended.done() and not lost():
+                    log.warning("migrated.composer_error_row")
+                    ended.set_result(_composer_error())
+                return
+    except Exception as exc:  # noqa: BLE001 - the reply wait still bounds the run
+        log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+
+
+@contextlib.asynccontextmanager
+async def _closed_or_composer_error(
+    page: Page,
+    before_click: Callable[[], None] | None = None,
+    lost: Callable[[], bool] = lambda: False,
+    *,
+    watch: bool = True,
+) -> AsyncGenerator[Ended]:
+    """:func:`_closed_after_click`, whose future the composer's error row also sets (#2168).
+
+    Once ``lost()`` says a reply arrived with an unreadable body, the row is ignored: that
+    run may be billed, and a status reply can still deliver it.
+
+    ``watch=False`` leaves the row alone: a run of several images ends on its replies, as
+    a run of several clips does, because one row does not say the others will not arrive.
+
+    The card is read before ``before_click`` runs, so nothing is awaited between it and
+    the click. If the card cannot be read, the reply wait runs unwatched, as before. The
+    watch task is awaited on exit."""
+    if watch:
+        try:
+            await page.evaluate(_COMPOSER_ERROR_ARM_JS, AGENT_COMPOSER_ERROR)
+        except Exception as exc:  # noqa: BLE001 - without a first read the wait runs unwatched
+            log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
+            watch = False
+    with _closed_after_click(page, before_click) as closed:
+        if not watch:
+            yield closed
+            return
+        poll = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed, lost))
+        try:
+            yield closed
+        finally:
+            poll.cancel()
+            await asyncio.wait({poll})
+
+
 @contextlib.contextmanager
 def _closed_after_click(
     page: Page, before_click: Callable[[], None] | None = None
-) -> Generator[asyncio.Future[None]]:
+) -> Generator[Ended]:
     """Report a closed page inside as :func:`_page_closed`; any other failure travels
-    unchanged. Yields a future set by the page's ``close`` event: a click that lands
-    before the page closes raises nothing, and the reply wait would sit out its budget.
+    unchanged. Yields a future set by the page's ``close`` event (or, under
+    :func:`_closed_or_composer_error`, to the composer's error): a click that lands before the
+    page closes raises nothing, and the reply wait would sit out its budget.
 
     ``before_click`` runs on entry, the last step before gflow's own submit click."""
     if before_click is not None:
         before_click()
-    closed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    closed: Ended = asyncio.get_running_loop().create_future()
 
     def on_close(*_: Any) -> None:
         if not closed.done():
@@ -1124,7 +1223,9 @@ class SubmitObserveMixin(MentionMixin):
                 page, submit, disabled="migrated host: image submit stayed disabled (host=migrated)"
             )
             # #1761: from here on, Flow may have accepted the submit.
-            with _closed_after_click(page, before_click) as closed:
+            async with _closed_or_composer_error(
+                page, before_click, watch=request.count == 1
+            ) as closed:
                 await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 await _wait_for_outcome(
                     {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
@@ -1137,6 +1238,7 @@ class SubmitObserveMixin(MentionMixin):
                     closed,
                     (result,),  # a lost body is no reply: a closed page still ends the run
                     accepted=_accepted(result, _image_ids),
+                    replied=(body_lost,),  # but a composer error does not
                 )
                 if body_lost.done():
                     try:

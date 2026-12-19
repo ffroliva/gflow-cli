@@ -3679,3 +3679,34 @@ async def test_two_clips_for_one_agent_send_are_reported_not_crashed() -> None:
             submit_rpcs=("jIps6", "bOKtO"),
             adopt_ids=(_WF,),
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine_error", [False, True])
+async def test_a_preparation_error_after_a_stray_submit_says_reconcile_2066(
+    engine_error: bool,
+    files: dict[str, Path],
+    composer: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _WatchPage()
+
+    async def stray_then_fail(*_a: Any, **_kw: Any) -> int:
+        page.emit_request_event(
+            SimpleNamespace(
+                url=f"https://aisandbox-pa-webchannel.clients6.google.com/v1{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel",
+                method="POST",
+                post_data="",
+            )
+        )
+        if engine_error:
+            raise edit_mod.retryable_engine_errors()[0]("click timed out")
+        raise UiSelectorDriftError(detail="migrated host: a control is missing (host=migrated)")
+
+    monkeypatch.setattr(edit_mod, "_apply_main_edit_settings", stray_then_fail)
+    with pytest.raises(UiSelectorDriftError) as info:
+        await _run(EditVideoRequest(prompt="g", source_video=files["clip"]), page=page)
+
+    assert info.value.charged == "maybe"
+    assert info.value.retryable is False
+    assert info.value.next_action == "reconcile"

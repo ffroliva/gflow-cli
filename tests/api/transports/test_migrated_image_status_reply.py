@@ -29,6 +29,7 @@ from gflow_cli.errors import (
 from tests.api.transports.test_migrated_composer import (
     LOST_BODY,
     FakePage,
+    FakeResponse,
     _batch_url,
     _frame,
     _image_frame,
@@ -139,6 +140,41 @@ async def test_fewer_images_than_asked_are_returned_at_the_deadline(short_budget
     images = await MigratedComposer().submit_images_and_observe(page, _request(count=2))
 
     assert [i.media_name for i in images] == [MEDIA]
+
+
+async def test_the_composer_error_row_does_not_cut_a_multi_image_wait_2168(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One image in, the row up, the second still coming: the watch is for one image only."""
+    monkeypatch.setattr(_mc_submit_observe, "AGENT_COMPOSER_ERROR_POLL_S", 0.01)
+    monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 1.0)
+    second = FakeResponse(
+        _batch_url("iFxMud"), _frame("iFxMud", [[_record(OTHER, SECOND, ASB + "2")]])
+    )
+    evaluate = FakePage.evaluate
+
+    async def with_error_row(self: FakePage, expression: str, argument: Any = None) -> Any:
+        if expression == _mc_submit_observe._NEW_COMPOSER_ERROR_JS:  # pyright: ignore[reportPrivateUsage]
+            return True
+        return await evaluate(self, expression, argument)
+
+    monkeypatch.setattr(FakePage, "evaluate", with_error_row)
+    page = _page(_z9_reply(PROJECT), _status("ifx_done"))
+    submit = page._fire_submit  # pyright: ignore[reportPrivateUsage]
+
+    def submit_then_second() -> None:
+        submit()
+        asyncio.get_running_loop().call_later(
+            0.2,
+            page._fire_response,  # pyright: ignore[reportPrivateUsage]
+            second,
+        )
+
+    page._fire_submit = submit_then_second  # type: ignore[method-assign]
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request(count=2))
+
+    assert [i.media_name for i in images] == [MEDIA, SECOND]
 
 
 async def test_a_refused_status_submit_is_the_typed_refusal() -> None:

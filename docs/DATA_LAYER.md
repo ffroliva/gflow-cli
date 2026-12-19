@@ -121,6 +121,8 @@ use `cloud_uri` as the authoritative location. See
 
 ### Superseded copies
 
+`data download` of a Flow video: existing files with different bytes are preserved; the download uses a tagged `<media_id>_<tag>.mp4` path and reuses an identical tagged file. Only catalog copies whose recorded hash matches the download remain active; copies with a different hash, or none recorded, are superseded.
+
 `local_files.superseded_at` (migration 0011) is set on a copy that a later file
 replaced, for example the earlier copies of a clip that `video extend` extended in
 place on `flow.google.com` (#1299). The row and its `sha256` stay, so
@@ -534,7 +536,7 @@ All schema changes are SQL files under [`src/gflow_cli/data/migrations/`](../src
 1. On `DataStore.open()`, the runner scans the migrations package via `importlib.resources` (so it works in installed wheels, not just editable installs).
 2. Each file is SHA-256-checksummed (with normalized line endings — CRLF → LF, trailing whitespace trimmed) so contributor newline differences don't trigger drift.
 3. The `schema_migrations` table records `version`, `filename`, `checksum`, `applied_at`.
-4. Pending migrations are applied in a single `BEGIN IMMEDIATE` transaction each. The applied versions are read again inside that transaction, so a process that waited for the write lock skips a migration another process has just applied.
+4. Pending migrations are applied in a single `BEGIN IMMEDIATE` transaction each. The applied versions are read again inside that transaction, so a process that waited for the write lock skips a migration another process has just applied. The earlier switch to WAL journal mode is retried for up to `busy_timeout`, because SQLite can refuse it without waiting while another process is creating the database.
 5. The highest applied version is mirrored into `PRAGMA user_version` as a convenience — `schema_migrations` remains the source of truth.
 
 **Safety guarantees:**

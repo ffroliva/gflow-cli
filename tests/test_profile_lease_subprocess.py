@@ -66,7 +66,9 @@ lease = ProfileLease(profile_dir)
 lease.acquire()
 # Line 1: lock path. Line 2: the holder's REAL pid — Popen.pid can be a venv
 # launcher/trampoline pid on Windows, not the interpreter that owns the lock.
-ready_marker.write_text(f"{lease.lock_path}\\n{os.getpid()}", encoding="utf-8")
+tmp_marker = ready_marker.with_suffix(".tmp")
+tmp_marker.write_text(f"{lease.lock_path}\\n{os.getpid()}", encoding="utf-8")
+tmp_marker.replace(ready_marker)
 
 deadline = time.monotonic() + 150.0  # must exceed _READY_TIMEOUT + _CONTENDER_TIMEOUT
 while not stop_marker.exists() and time.monotonic() < deadline:
@@ -125,11 +127,15 @@ def _subprocess_env(home: Path) -> dict[str, str]:
     return env
 
 
-def _wait_for(path: Path, *, timeout: float) -> None:
+def _wait_for(path: Path, *, timeout: float, min_lines: int = 1) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if path.exists():
-            return
+            try:
+                if len(path.read_text(encoding="utf-8").splitlines()) >= min_lines:
+                    return
+            except OSError:
+                pass
         time.sleep(_POLL_INTERVAL)
     raise AssertionError(f"timed out after {timeout}s waiting for {path}")
 
@@ -172,7 +178,7 @@ def test_holder_wins_and_second_process_fails_fast(tmp_path: Path) -> None:
     env = _subprocess_env(tmp_path / "gflow_home")
     holder, ready_marker, stop_marker = _launch_holder(tmp_path, profile_dir, env)
     try:
-        _wait_for(ready_marker, timeout=_READY_TIMEOUT)
+        _wait_for(ready_marker, timeout=_READY_TIMEOUT, min_lines=2)
 
         result = _run_contender(tmp_path, profile_dir, env)
 
@@ -206,7 +212,7 @@ def test_process_exit_releases_kernel_lock(tmp_path: Path) -> None:
     env = _subprocess_env(tmp_path / "gflow_home")
     holder, ready_marker, _stop_marker = _launch_holder(tmp_path, profile_dir, env)
     try:
-        _wait_for(ready_marker, timeout=_READY_TIMEOUT)
+        _wait_for(ready_marker, timeout=_READY_TIMEOUT, min_lines=2)
         lock_path = Path(ready_marker.read_text(encoding="utf-8").splitlines()[0])
 
         holder.kill()

@@ -184,6 +184,14 @@ AGENT_SETTINGS_GEAR = ", ".join(
 #: recoverable accounts in agent mode, and no account without the Agent switch has been seen
 #: on that build, so a gear-only page stays drift (#1387) until one is measured.
 AGENT_ONLY_ANCHOR = AGENT_SETTINGS_TUNE
+#: The error row Flow's agent composer shows after a submit it gave up on (#2168): the
+#: card's response header carries a ``report`` icon with the ``error-icon`` class, the
+#: message ("Something went wrong, please try again" in the account's language) and a retry
+#: button. Flow sends no further reply for that run, so waiting for one only sits out the
+#: reply budget. Matched by structure and class, never by the localized message.
+AGENT_COMPOSER_ERROR = "flow-creative-agent-prompt-box flow-agent-response-header .error-icon"
+#: How often the reply wait looks for :data:`AGENT_COMPOSER_ERROR`.
+AGENT_COMPOSER_ERROR_POLL_S = 1.0
 #: What `ensure_editor` found: the classic migrated composer, or #799's agent-only one.
 ComposerKind = Literal["classic", "agent_only"]
 #: What :meth:`MigratedComposer._exit_agent_mode` did. `"blocked"` — the chip was there

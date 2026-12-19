@@ -33,6 +33,10 @@ need is locale-dependent.
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import secrets
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -476,6 +480,65 @@ async def read_clip(
     return str(found["workflow_id"]), body
 
 
+def _matches_existing(path: Path, body: bytes) -> bool:
+    """Return True when *path* is a regular file holding the exact *body* bytes."""
+    try:
+        return (
+            not path.is_symlink()
+            and path.is_file()
+            and path.stat().st_size == len(body)
+            and path.read_bytes() == body
+        )
+    except OSError:
+        return False
+
+
+def _pick_recovery_path(
+    out_dir: Path, media_id: str, workflow_id: str, body: bytes
+) -> tuple[Path, bool]:
+    """Choose the output path under ``out_dir`` without overwriting a differing clip (#2060)."""
+    base = out_dir / f"{media_id}.mp4"
+    if _matches_existing(base, body):
+        return base, True
+    for existing in sorted(out_dir.glob(f"{media_id}_*.mp4")):
+        if _matches_existing(existing, body):
+            return existing, True
+    if not os.path.lexists(base):
+        return base, False
+    tag = re.sub(r"[^A-Za-z0-9_-]", "", workflow_id)[:8]
+    if tag:
+        tagged = out_dir / f"{media_id}_{tag}.mp4"
+        if not os.path.lexists(tagged):
+            return tagged, False
+    while True:
+        candidate = out_dir / f"{media_id}_{uuid.uuid4().hex[:8]}.mp4"
+        if not os.path.lexists(candidate):
+            return candidate, False
+
+
+def _write_atomic(path: Path, body: bytes) -> None:
+    """Write *body* to a temp file beside *path* and publish via ``os.replace``."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    tmp_path: Path | None = None
+    try:
+        candidate = path.parent / f".gflow-recover-{secrets.token_hex(8)}.tmp"
+        # O_EXCL avoids symlink/collision clobbering; 0o666 lets POSIX apply umask.
+        fd = os.open(candidate, flags, 0o666)
+        tmp_path = candidate
+        try:
+            handle = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(body)
+            handle.flush()
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
 async def recover_clip(
     page: Page,
     *,
@@ -496,8 +559,9 @@ async def recover_clip(
     )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{media_id}.mp4"
-    path.write_bytes(body)
+    path, already_matches = _pick_recovery_path(out_dir, media_id, workflow_id, body)
+    if not already_matches:
+        _write_atomic(path, body)
     log.info(
         "migrated.recover_download",
         media_id=media_id,
