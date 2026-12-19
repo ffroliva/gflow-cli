@@ -409,7 +409,8 @@ class CharacterRecordingMixin(RecorderCore):
                 height=None,
                 duration_seconds=None,
                 seed=None,
-                metadata_json={},
+                # The sync writes captions and marks here; a re-record must not erase them.
+                metadata_json=existing_asset.metadata_json if existing_asset is not None else {},
                 created_at=created_at,
             ),
         )

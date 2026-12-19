@@ -710,3 +710,30 @@ def test_record_character_completed_keeps_started_when_asset_persistence_fails(
         ).fetchone()
 
     assert status == "started"
+
+
+def test_re_recording_a_slot_keeps_what_the_sync_wrote_on_the_asset(tmp_path: Path) -> None:
+    """A repair re-records every slot; a caption or mark written meanwhile must survive."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        row_id = recorder.record_character_started(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            project_id="flow-project-resync",
+            entity_id="entity-resync",
+            name="Nora",
+            source="prompts",
+            model="NARWHAL",
+        )
+
+        def complete() -> None:
+            recorder.record_character_completed(
+                row_id=row_id, workflow_ids=["wf-resync"], primary_media_ids=["media-resync"]
+            )
+
+        complete()
+        assert repo.mark_asset_missing_remote("default", "media-resync")
+        complete()
+
+        assert repo.list_missing_remote_media("default", "flow-project-resync") == ("media-resync",)
