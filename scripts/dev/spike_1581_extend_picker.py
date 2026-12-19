@@ -80,6 +80,12 @@ def _watch(page: Any) -> None:
             text = await response.text()
         except Exception:  # noqa: BLE001 - an aborted body
             return
+        if any(i in text for i, _ in UPLOADS):
+            # Kept for offline parsing of the record that holds the upload (gitignored).
+            OUT.mkdir(parents=True, exist_ok=True)
+            rpc = parse_qs(urlsplit(response.url).query).get("rpcids", ["x"])[0]
+            (OUT / f"reply-{rpc.replace(',', '-')}.txt").write_text(text, encoding="utf-8")
+            (OUT / "upload-id.txt").write_text(UPLOADS[-1][0], encoding="utf-8")
         RPC.append(
             {
                 "t": round(time.monotonic() - start, 1),
