@@ -247,7 +247,9 @@ _NEW_COMPOSER_ERROR_JS = """sel => {
 }"""
 
 
-async def _poll_composer_error(page: Page, ended: Ended) -> None:
+async def _poll_composer_error(
+    page: Page, ended: Ended, lost: Callable[[], bool] = lambda: False
+) -> None:
     """Set ``ended`` to :func:`_composer_error` once this run's error row is visible.
 
     If the page cannot be read, the watch stops and the reply wait continues as before."""
@@ -255,7 +257,7 @@ async def _poll_composer_error(page: Page, ended: Ended) -> None:
         while not ended.done():
             await asyncio.sleep(AGENT_COMPOSER_ERROR_POLL_S)
             if await page.evaluate(_NEW_COMPOSER_ERROR_JS, AGENT_COMPOSER_ERROR):
-                if not ended.done():
+                if not ended.done() and not lost():
                     log.warning("migrated.composer_error_row")
                     ended.set_result(_composer_error())
                 return
@@ -265,9 +267,14 @@ async def _poll_composer_error(page: Page, ended: Ended) -> None:
 
 @contextlib.asynccontextmanager
 async def _closed_or_composer_error(
-    page: Page, before_click: Callable[[], None] | None = None
+    page: Page,
+    before_click: Callable[[], None] | None = None,
+    lost: Callable[[], bool] = lambda: False,
 ) -> AsyncGenerator[Ended]:
     """:func:`_closed_after_click`, whose future the composer's error row also sets (#2168).
+
+    Once ``lost()`` says a reply arrived with an unreadable body, the row is ignored: that
+    run may be billed, and a status reply can still deliver it.
 
     The card is read before ``before_click`` runs, so nothing is awaited between it and
     the click. If the card cannot be read, the reply wait runs unwatched, as before. The
@@ -283,7 +290,7 @@ async def _closed_or_composer_error(
         if not watched:
             yield closed
             return
-        watch = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed))
+        watch = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed, lost))
         try:
             yield closed
         finally:

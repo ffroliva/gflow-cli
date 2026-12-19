@@ -2260,6 +2260,35 @@ async def test_a_lost_reply_with_no_matching_poll_names_the_project_1112() -> No
     assert not is_retryable(ei.value)
 
 
+async def test_a_lost_reply_is_not_ended_by_the_composer_error_row_2168(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flow answered the submit, so the run may be billed: the row must not cut the
+    status wait that delivers the clip."""
+    from gflow_cli.api.transports import _mc_submit_observe as observe
+
+    monkeypatch.setattr(observe, "AGENT_COMPOSER_ERROR_POLL_S", 0.01)
+    monkeypatch.setattr(observe, "LISTING_READ_BUDGET_S", 0.05)
+    evaluate = FakePage.evaluate
+    status = FakeResponse(_batch_url("as29s"), _frame("as29s", _ours(3, VIDEO_URL)))
+
+    async def with_error_row(self: FakePage, expression: str, argument: Any = None) -> Any:
+        if expression == observe._NEW_COMPOSER_ERROR_JS:  # pyright: ignore[reportPrivateUsage]
+            asyncio.get_running_loop().call_later(
+                0.3,
+                self._fire_response,  # pyright: ignore[reportPrivateUsage]
+                status,
+            )
+            return True
+        return await evaluate(self, expression, argument)
+
+    monkeypatch.setattr(FakePage, "evaluate", with_error_row)
+
+    rec, _ = await _observe_lost([])
+
+    assert rec.workflow_id == WF_OURS and rec.video_url == VIDEO_URL
+
+
 async def test_with_no_status_match_the_listing_in_a_second_tab_adopts_1112(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
