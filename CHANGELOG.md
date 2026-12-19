@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **End-to-end test collection no longer fails without the `pptx` extra
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** The SVG to PowerPoint e2e imports
+  `python-pptx` inside the functions that use it, so the nightly canary can collect the suite.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
