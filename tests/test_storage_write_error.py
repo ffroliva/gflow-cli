@@ -146,6 +146,32 @@ def test_staging_file_is_created_with_the_existing_mode(
     assert created == [expected]
 
 
+def test_the_posix_acl_is_copied_before_the_bytes_are_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replaced file keeps its access ACL, set while the staging file is still empty."""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"old")
+    staged_size: list[int] = []
+
+    def fake_getxattr(path: Path, name: str) -> bytes:
+        assert (path, name) == (target, "system.posix_acl_access")
+        return b"acl"
+
+    def fake_setxattr(path: Path, name: str, value: bytes) -> None:
+        assert (name, value) == ("system.posix_acl_access", b"acl")
+        staged_size.append(path.stat().st_size)
+
+    monkeypatch.setattr(storage, "_existing_posix_mode", lambda _path: 0o660)
+    monkeypatch.setattr(os, "getxattr", fake_getxattr, raising=False)
+    monkeypatch.setattr(os, "setxattr", fake_setxattr, raising=False)
+
+    asyncio.run(write_asset_async(target, b"new"))
+
+    assert staged_size == [0]
+    assert target.read_bytes() == b"new"
+
+
 def _refuse_replace_over(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
     """Make ``os.replace`` onto *target* fail as Windows does for a file held open."""
     real_replace = os.replace

@@ -101,6 +101,18 @@ def _existing_posix_mode(path: Path) -> int | None:
     return None
 
 
+def _copy_access_acl(source: Path, target: Path) -> None:
+    """Carry a POSIX access ACL to the replacement file (Linux; elsewhere there is no call)."""
+    getxattr = getattr(os, "getxattr", None)
+    if getxattr is None:
+        return
+    try:
+        acl = getxattr(source, "system.posix_acl_access")
+    except OSError:  # no ACL, or a filesystem without them
+        return
+    getattr(os, "setxattr")(target, "system.posix_acl_access", acl)  # noqa: B009 - Linux only
+
+
 def _write_local(path: Path, data: bytes) -> None:
     """Synchronous helper: mkdir + atomic temp write + replace for local paths."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -119,6 +131,8 @@ def _write_local(path: Path, data: bytes) -> None:
             os.close(fd)
             raise
         with handle:
+            if existing_mode is not None:
+                _copy_access_acl(path, candidate)  # before the bytes, so never wider
             handle.write(data)
             handle.flush()
         if existing_mode is not None:
