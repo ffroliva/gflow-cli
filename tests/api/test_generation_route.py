@@ -1034,6 +1034,20 @@ def test_an_uncaptioned_in_project_ref_goes_direct() -> None:
     assert direct_can_serve(request) is True
 
 
+@pytest.mark.parametrize(
+    "model", [ImageModel.HARBOR_SEAL, ImageModel.BELUGA_THINKING_MED, ImageModel.GEM_PIX_2]
+)
+def test_an_uncaptioned_in_project_ref_goes_direct_on_every_model(model: ImageModel) -> None:
+    """Measured with nano2-lite and nano3 (#2111); the composer refuses that ref anyway."""
+    request = GenerateImageRequest(
+        prompt="a cat",
+        model=model,
+        aspect=ImageAspect.PORTRAIT,
+        refs=[ImageRef("uuid-1", in_project=True)],
+    )
+    assert direct_can_serve(request) is True
+
+
 def test_an_uncaptioned_in_project_ref_with_its_local_file_goes_direct() -> None:
     """The usual catalogued case: the downloaded file is kept, the caption is not. The UI
     refuses an uncaptioned ref, so the media id goes direct (#1906)."""
@@ -1044,8 +1058,8 @@ def test_an_uncaptioned_in_project_ref_with_its_local_file_goes_direct() -> None
 
 def test_a_run_batch_child_of_an_uncaptioned_parent_goes_direct_only() -> None:
     """A `gflow run` "batch:N" row references its parent in place with no file; a parent
-    Flow returned without a caption gets the stand-in, so with nano2 it goes direct, and
-    direct is its only route (#1906)."""
+    Flow returned without a caption gets the stand-in, so it goes direct, and direct is its
+    only route (#1906, #2111)."""
     from gflow_cli.api.transports.direct_http._route import direct_only
 
     child = ImageRef("uuid-parent", display_name="", in_project=True)
@@ -1053,7 +1067,9 @@ def test_a_run_batch_child_of_an_uncaptioned_parent_goes_direct_only() -> None:
     assert direct_can_serve(request) is True
     assert direct_only(request) is True
     lite = replace(request, model=ImageModel.HARBOR_SEAL)
-    assert direct_can_serve(lite) is False
+    assert direct_only(lite) is True
+    # Outside the measured single shape the child still has no route.
+    assert direct_can_serve(replace(lite, count=2)) is False
 
 
 def test_an_in_project_ref_with_its_local_file_keeps_the_upload_path() -> None:

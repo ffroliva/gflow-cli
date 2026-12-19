@@ -358,7 +358,7 @@ def test_record_character_with_model_and_no_local_files_counts_usage_and_lists_i
     ]
 
 
-def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
+def test_uncaptioned_character_asset_records_its_project_and_goes_direct(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
@@ -412,9 +412,9 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
         )
         return choose_image_route(request, flow_host="flow.google.com", proxy_configured=False)
 
-    assert enriched.in_project is False
+    assert enriched.in_project is True
     assert not enriched.display_name
-    assert recorded_project is None
+    assert recorded_project == "flow-project-route"
     mcp_request = build_image_request(
         {
             "prompt": "portrait",
@@ -423,12 +423,12 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
             "refs": ["media-route"],
             "project_id": "flow-project-route",
             "ref_meta": {
-                "media-route": {"flow_project_id": None},
+                "media-route": {"flow_project_id": recorded_project},
             },
         }
     )
     assert route(enriched) is route(bare) is Route.DIRECT
-    assert mcp_request.refs[0].in_project is False
+    assert mcp_request.refs[0].in_project is True
     assert (
         choose_image_route(mcp_request, flow_host="flow.google.com", proxy_configured=False)
         is Route.DIRECT

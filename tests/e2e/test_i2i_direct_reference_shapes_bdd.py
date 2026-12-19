@@ -167,6 +167,17 @@ def _mcp_pro(
     skip_if_nano_pro_unavailable(result.get("status") != "completed", json.dumps(result))
 
 
+@when("the MCP image tool runs i2i with that image's uuid, nano3 and 9:16 in the e2e project")
+def _mcp_nano3(
+    world: dict[str, Any],
+    e2e_profile_dir: Path,
+    install_log_capture: structlog.testing.LogCapture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del e2e_profile_dir, install_log_capture
+    _mcp(world, monkeypatch, model="nano3", aspect="9:16")
+
+
 @when("the MCP image tool runs i2i with both uuids and 9:16 in the e2e project")
 def _mcp_two(
     world: dict[str, Any],

@@ -392,6 +392,7 @@ class CharacterRecordingMixin(RecorderCore):
         asset_project_id = project_id if path_str is not None else None
         if asset_project_id is None and existing_asset is not None:
             asset_project_id = existing_asset.flow_project_id
+        asset_project_id = asset_project_id or project_id
         repo.upsert_asset(
             AssetRecord(
                 id=asset_id,

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A character image slot with no local file is recorded in its project**
+  ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), so `gflow media trash` and
+  `gflow data sync --names` find it without `--project`.
+- **`image i2i` sends an uncaptioned image of the same project over direct HTTP** with
+  `nano2-lite`, `nano-pro` and `nano3` (9:16, count 1), instead of refusing it in the
+  composer. Measured with `nano2-lite` and `nano3`; `nano-pro` is unmeasured.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
