@@ -25,6 +25,8 @@ import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
+
 _ROOT = Path(__file__).resolve().parent.parent
 _E2E = _ROOT / "tests" / "e2e"
 
@@ -56,7 +58,10 @@ def _extra_only_distributions() -> set[str]:
 def _is_type_checking(node: ast.If) -> bool:
     test = node.test
     return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
-        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+        isinstance(test, ast.Attribute)
+        and test.attr == "TYPE_CHECKING"
+        and isinstance(test.value, ast.Name)
+        and test.value.id == "typing"
     )
 
 
@@ -74,14 +79,23 @@ def _import_time_imports(body: list[ast.stmt]) -> Iterator[tuple[int, str]]:
         elif isinstance(node, ast.If) and _is_type_checking(node):
             yield from _import_time_imports(node.orelse)
         else:
-            for field in ("body", "orelse", "finalbody", "handlers"):
-                children = getattr(node, field, None)
-                if isinstance(children, list):
-                    stmts = [c for c in children if isinstance(c, ast.stmt)]
-                    for handler in children:
-                        if isinstance(handler, ast.ExceptHandler):
-                            stmts.extend(handler.body)
+            # An except handler and a match case are not statements; each holds a body.
+            for field in ("body", "orelse", "finalbody", "handlers", "cases"):
+                for child in getattr(node, field, None) or []:
+                    stmts = [child] if isinstance(child, ast.stmt) else child.body
                     yield from _import_time_imports(stmts)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "match 1:\n    case 1:\n        import pptx\n",
+        "if config.TYPE_CHECKING:\n    import pptx\n",
+    ],
+    ids=["match-case", "not-the-typing-guard"],
+)
+def test_the_scan_reaches_every_import_time_branch(source: str) -> None:
+    assert [name for _, name in _import_time_imports(ast.parse(source).body)] == ["pptx"]
 
 
 def test_every_extra_only_distribution_has_an_import_name() -> None:
