@@ -32,7 +32,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.119.0 中的浏览器模式 | 原因 |
+| 命令 | v0.120.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -65,7 +65,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.119.0 中的浏览器模式 | 原因 |
+| 命令 | v0.120.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
@@ -89,7 +89,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.119.0 中的浏览器模式 | 原因 |
+| 命令 | v0.120.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -154,10 +154,10 @@ gflow auth login --browser chrome
 | 客户端 | 一步完成 |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli`，然后 `/plugin install gflow@gflow-cli`（添加 MCP 服务器以及 `gflow-cli` 和 `video-production` 两个技能） |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | 技能：在克隆的仓库中运行 `codex plugin marketplace add .`，然后 `codex plugin add gflow@gflow-cli`；MCP：将 `gflow mcp run` 注册为 stdio 服务器 |
+| **Codex** | 技能：在克隆的仓库中运行 `codex plugin marketplace add .`，然后 `codex plugin add gflow@gflow-cli`；MCP：`gflow mcp setup --target codex` |
 | **任意 MCP 客户端** | 命令 `uvx`，参数 `gflow-cli mcp run`；或用 `gflow serve` 在 `/mcp` 提供 Streamable HTTP |
 | **OpenAI SDK 代码** | 运行 `gflow serve`，然后设置 `base_url="http://127.0.0.1:8000/v1"`：`POST /v1/images/generations` 和 `POST /v1/images/edits`，使用 Flow 图片模型，返回 `b64_json`；`GET /v1/models` 返回模型对象列表（[docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)） |
 

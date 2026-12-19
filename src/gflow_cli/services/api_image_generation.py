@@ -8,6 +8,7 @@ records that run as succeeded, as it does a partial Flow run.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import mimetypes
 import os
@@ -16,7 +17,7 @@ import uuid
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 
@@ -39,7 +40,7 @@ from gflow_cli.paths import (
 from gflow_cli.redaction import redact_prompt, redact_sensitive_text
 from gflow_cli.services.image_ports import GEMINI_PROFILE, ImageCall, ReferenceImage
 from gflow_cli.services.mentions import parse_mentions
-from gflow_cli.storage import cloud_info_from_path, write_asset_async
+from gflow_cli.storage import cloud_info_from_path, is_cloud_path, write_asset_async
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -181,7 +182,11 @@ async def _run(
             call, result = await _call(provider, call, refs, observe, billed_before=bool(saved))
             in_hand = result
             image = _generated(request, result)
-            path = await _save(settings, target(position + 1, image.media_name), result)
+            path, save_warning = await _save(
+                settings, target(position + 1, image.media_name), result
+            )
+            if save_warning is not None:
+                warnings.append(save_warning)
             images.append(image)
             saved.append(path)
             if len(saved) == 1:
@@ -296,7 +301,20 @@ def _target(
     return image_output_path(settings.output_dir, job_id=media_id, index=index)
 
 
-async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
+async def _inspect_declared_target(declared: Path) -> Literal["free", "occupied", "unverified"]:
+    """Inspect whether *declared* is free, occupied, or unverified on cloud storage."""
+    if is_cloud_path(declared):
+        try:
+            return "occupied" if await asyncio.to_thread(declared.exists) else "free"
+        except Exception:  # noqa: BLE001 - cloud backends raise non-OSError (e.g. gcsfs HttpError)
+            return "unverified"
+    return "occupied" if os.path.lexists(declared) else "free"
+
+
+async def _save(
+    settings: Settings, path: Path, result: ImageResult
+) -> tuple[Path, dict[str, Any] | None]:
+    suffix_warning: dict[str, Any] | None = None
     try:
         path = adjust_key_extension(_flow_session.write_target(settings, path), result.data)
         if (
@@ -308,8 +326,32 @@ async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
             declared = path.with_suffix(mimetypes.guess_extension(result.mime_type) or path.suffix)
             # The preflight could not know this name: take it only when nothing is there.
             # lexists: a dangling Windows junction is neither a symlink nor existing.
-            if settings.storage_uri or not os.path.lexists(declared):
-                path = declared
+            if declared != path:
+                state = await _inspect_declared_target(declared)
+                if state == "free":
+                    path = declared
+                elif state == "occupied":
+                    suffix_warning = {
+                        "type": "declared_suffix_kept_existing",
+                        "path": str(path),
+                        "existing_path": str(declared),
+                        "mime_type": result.mime_type,
+                        "message": (
+                            f"{declared} already exists and was kept; saved the "
+                            f"{result.mime_type} image at {path} instead."
+                        ),
+                    }
+                else:
+                    suffix_warning = {
+                        "type": "declared_suffix_unverified",
+                        "path": str(path),
+                        "existing_path": str(declared),
+                        "mime_type": result.mime_type,
+                        "message": (
+                            f"Could not verify whether {declared} already exists; saved the "
+                            f"{result.mime_type} image at {path} instead."
+                        ),
+                    }
         await write_asset_async(path, result.data, charged="yes", next_action="reconcile")
     except Exception as exc:  # noqa: BLE001 - every fault here comes after a billed image
         said = exc.detail if isinstance(exc, ConfigurationError) else type(exc).__name__
@@ -327,7 +369,7 @@ async def _save(settings: Settings, path: Path, result: ImageResult) -> Path:
             next_action="reconcile",
         )
         raise error from None
-    return path
+    return path, suffix_warning
 
 
 # The first bytes of each format the writer renames a file for.

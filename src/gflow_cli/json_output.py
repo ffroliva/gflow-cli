@@ -93,11 +93,14 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
 
 #: Failures raised before a command's handler ran, with the type URI and outcome the MCP
 #: server already uses for the same failure (``mcp/tools.py``), so both surfaces agree.
-PreflightKind = Literal["no-profile", "no-default-profile", "bad-parameter"]
+PreflightKind = Literal[
+    "no-profile", "no-default-profile", "bad-parameter", "confirmation-required"
+]
 _PREFLIGHT_KINDS: dict[PreflightKind, tuple[str, NextAction]] = {
     "no-profile": ("No Profile Found", "reauth"),
     "no-default-profile": ("No Default Profile", "fix_input"),
     "bad-parameter": ("Invalid Parameter", "fix_input"),
+    "confirmation-required": ("Confirmation required", "fix_input"),
 }
 
 
@@ -113,7 +116,8 @@ def preflight_payload(
     """A failure raised before the command's handler ran (#1589): nothing reached Flow.
 
     ``kind`` is ``no-profile`` (no profile, or no saved session for it),
-    ``no-default-profile`` or ``bad-parameter`` (a usage error raised by the command).
+    ``no-default-profile``, ``bad-parameter`` (a usage error raised by the command) or
+    ``confirmation-required`` (a billed run needs ``--yes`` and stdin is not a terminal).
     ``title`` and ``extra`` members follow the MCP envelope for the same failure, such as
     the ``errors`` list of ``{field, rule, limit}`` a refused title or name carries (#1808).
     """

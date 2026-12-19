@@ -552,6 +552,51 @@ def tool_option(
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
+def _stdin_is_terminal() -> bool:
+    """A closed stdin, or the Windows ``NUL`` device (``isatty()`` is True for it), is not one."""
+    if sys.stdin is None:
+        return False
+    try:
+        if not sys.stdin.isatty():
+            return False
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())  # pyright: ignore[reportAttributeAccessIssue]
+        mode = ctypes.c_uint32()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # pyright: ignore[reportAttributeAccessIssue]
+    except (OSError, ValueError):
+        return False
+
+
+def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool) -> None:
+    """Ask *prompt* on a terminal; off one, refuse unless ``--yes`` was passed.
+
+    ``click.confirm`` reads stdin even when it is not a terminal: under a script
+    or an agent it either aborts with a bare ``Aborted!`` and exit 1, or answers
+    from whatever stdin holds; under ``--json`` stdout then carries the question
+    and no JSON document. Off a terminal this stops before anything is sent,
+    with exit 2 and, under ``--json``, a ``confirmation-required`` problem.
+    """
+    if yes:
+        return
+    if _stdin_is_terminal():
+        click.confirm(prompt, abort=True, err=True)
+        return
+    detail = f"--yes is required when running non-interactively to {action}."
+    if is_json:
+        json_output.emit(
+            json_output.preflight_payload(
+                detail, kind="confirmation-required", cls="ConfirmationRequired"
+            )
+        )
+        sys.exit(2)
+    click.echo(f"Error: Invalid value for '--yes': {detail}", err=True)
+    sys.exit(2)
+
+
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
     """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 

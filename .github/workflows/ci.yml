@@ -457,6 +457,7 @@ jobs:
           tests/e2e/test_engine_timeout_typing_bdd.py
           tests/e2e/test_untyped_presubmit_charged_bdd.py
           tests/e2e/test_image_pptx_e2e.py
+          tests/e2e/test_collapsed_sidenav_rename_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

@@ -35,8 +35,8 @@ gflow video i2v ./your-image.png "镜头缓缓推进，树叶随风摆动"
 ## 接入 AI 助手（MCP）
 
 ```bash
-gflow mcp setup                  # Claude Desktop
-gflow mcp setup --target cursor  # Cursor
+gflow mcp setup                  # 配置本机检测到的所有客户端
+gflow mcp setup --target cursor  # 仅 Cursor
 ```
 
 详见 [MCP 服务器文档](MCP.md)（英文）。

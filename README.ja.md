@@ -35,7 +35,7 @@
 
 **ヘッドレス**（直接 HTTP。ブラウザーは reCAPTCHA トークンの発行のみ）
 
-| コマンド | v0.119.0 でのブラウザーモード | 理由 |
+| コマンド | v0.120.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano-pro` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
@@ -68,7 +68,7 @@
 
 **ヘッド付き**（Flow の UI）
 
-| コマンド | v0.119.0 でのブラウザーモード | 理由 |
+| コマンド | v0.120.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `auth login` | headed | 対話型のサインインです。一度だけディスプレイが必要です |
 | `auth accept-upload-terms` | headed | アカウント所有者が、プロファイルごとに一度、ターミナルから Flow の動画アップロード規約への同意を記録します。ヘッドレスでこの値が保持されるかは未計測です |
@@ -92,7 +92,7 @@
 
 **ブラウザーなし**
 
-| コマンド | v0.119.0 でのブラウザーモード | 理由 |
+| コマンド | v0.120.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
@@ -157,10 +157,10 @@ gflow auth login --browser chrome
 | クライアント | 手順 |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` の後に `/plugin install gflow@gflow-cli`（MCP サーバーと `gflow-cli`、`video-production` の各スキルを追加） |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | スキル：クローンしたリポジトリで `codex plugin marketplace add .`、続いて `codex plugin add gflow@gflow-cli`。MCP：`gflow mcp run` を stdio サーバーとして登録 |
+| **Codex** | スキル：クローンしたリポジトリで `codex plugin marketplace add .`、続いて `codex plugin add gflow@gflow-cli`。MCP：`gflow mcp setup --target codex` |
 | **任意の MCP クライアント** | コマンド `uvx`、引数 `gflow-cli mcp run`。または `gflow serve` で `/mcp` の Streamable HTTP を利用 |
 | **OpenAI SDK のコード** | `gflow serve` を実行し、`base_url="http://127.0.0.1:8000/v1"` を指定：Flow の画像モデルを使う `POST /v1/images/generations` と `POST /v1/images/edits`、`b64_json` 形式の応答、`GET /v1/models`（[docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)） |
 

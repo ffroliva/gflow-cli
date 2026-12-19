@@ -36,3 +36,14 @@ Feature: Renaming a project while Flow's left rail is collapsed (#2145)
     When the project is renamed
     Then the rail's expand toggle was not clicked
     And the rename was sent once and Flow's title is returned
+
+  Scenario: An expand toggle whose ligature is a mat-icon is found and clicked
+    Given a collapsed project page whose expand toggle draws its ligature in a mat-icon
+    When the project is renamed
+    Then the rail's expand toggle was clicked once
+    And the rename was sent once and Flow's title is returned
+
+  Scenario: Two visible expand toggles are not guessed between
+    Given a collapsed project page with a second visible expand toggle ahead of the rail's
+    When the project is renamed
+    Then no expand toggle was clicked and the rename reports selector drift

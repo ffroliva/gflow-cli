@@ -52,7 +52,7 @@
         {"@type": "Question", "name": "Do I need a Gemini or Vertex AI API key?",
          "acceptedAnswer": {"@type": "Answer", "text": "Not by default. gflow-cli uses your Google account's Flow access and Flow credits. Image commands can instead use Google's paid Gemini API with your own key, through --provider gemini."}},
         {"@type": "Question", "name": "How do I connect Claude or Cursor to Google Flow?",
-         "acceptedAnswer": {"@type": "Answer", "text": "Install with uv tool install gflow-cli, sign in once with gflow auth login --browser chrome, then run gflow mcp setup (Claude Desktop), gflow mcp setup --target cursor, or install the Claude Code plugin."}},
+         "acceptedAnswer": {"@type": "Answer", "text": "Install with uv tool install gflow-cli, sign in once with gflow auth login --browser chrome, then run gflow mcp setup, which configures every client it finds (--target picks one), or install the Claude Code plugin."}},
         {"@type": "Question", "name": "Can an AI agent spend my Flow credits without asking?",
          "acceptedAnswer": {"@type": "Answer", "text": "Not when the server runs as gflow mcp run --no-spend: the credit-spending tools are never registered. Image generation spends no credits (it counts against a daily image quota); only video spends credits."}},
         {"@type": "Question", "name": "Is there a Google Flow MCP server?",
@@ -342,7 +342,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
           <h2>You describe it. The agent runs it.</h2>
           <p>gflow-cli ships an MCP server, so an AI assistant connects to it natively, with no pasting docs and no copying commands back and forth. CLI-to-MCP parity is enforced in CI: anything the terminal can do, your assistant can do.</p>
           <ol class="steps">
-            <li><span class="n">01</span><div><b>gflow mcp setup</b><br><span>One command writes the server entry into Claude Desktop, Cursor, or VS Code.</span></div></li>
+            <li><span class="n">01</span><div><b>gflow mcp setup</b><br><span>One command writes the server entry into every client it finds: Claude Desktop, Cursor, VS Code, Codex, Claude Code.</span></div></li>
             <li><span class="n">02</span><div><b>Ask in plain language</b><br><span>The agent picks the Veo, Omni or Nano Banana model, the aspect and the prompt tooling.</span></div></li>
             <li><span class="n">03</span><div><b>Get files back</b><br><span>It runs the generation on your own Flow session and hands you the output.</span></div></li>
           </ol>
@@ -417,7 +417,7 @@ footer { margin-top: 48px; padding-block: 32px; background: var(--card); border-
         <div class="cell"><h3>Is gflow-cli an official Google tool?</h3><p>No. It is an independent, MIT-licensed project that drives your own signed-in Google Flow session.</p></div>
         <div class="cell"><h3>Is this the gflow-cli package on npm or JSR?</h3><p>No. Other projects use the name, including Node.js packages on npm and JSR. This gflow-cli is the Python package on PyPI, maintained at github.com/ffroliva/gflow-cli and listed in the MCP Registry as io.github.ffroliva/gflow-cli.</p></div>
         <div class="cell"><h3>Do I need a Gemini or Vertex AI API key?</h3><p>Not by default. gflow-cli uses your Google account's Flow access and Flow credits. Image commands can instead use Google's paid Gemini API with your own key, through --provider gemini.</p></div>
-        <div class="cell"><h3>How do I connect Claude or Cursor to Google Flow?</h3><p>Install with uv tool install gflow-cli, sign in once with gflow auth login --browser chrome, then run gflow mcp setup (Claude Desktop), gflow mcp setup --target cursor, or install the Claude Code plugin.</p></div>
+        <div class="cell"><h3>How do I connect Claude or Cursor to Google Flow?</h3><p>Install with uv tool install gflow-cli, sign in once with gflow auth login --browser chrome, then run gflow mcp setup, which configures every client it finds (--target picks one), or install the Claude Code plugin.</p></div>
         <div class="cell"><h3>Can an AI agent spend my Flow credits without asking?</h3><p>Not when the server runs as gflow mcp run --no-spend: the credit-spending tools are never registered. Image generation spends no credits (it counts against a daily image quota); only video spends credits.</p></div>
         <div class="cell"><h3>Is there a Google Flow MCP server?</h3><p>Yes. gflow-cli is an open-source, unofficial MCP server and CLI for Google Flow. It runs over stdio (gflow mcp run) or Streamable HTTP (gflow serve), for MCP clients such as Claude Code, Claude Desktop, Cursor, Codex and VS Code.</p></div>
         <div class="cell"><h3>Is there a Google Flow API?</h3><p>gflow-cli is not an official Google API. It automates Google Flow with your own signed-in account through Flow's private web interface, so a change on Google's side can break it. Scripts can use its CLI, its MCP server or its OpenAI-compatible image endpoint.</p></div>
