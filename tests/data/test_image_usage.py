@@ -210,6 +210,7 @@ def test_incomplete_character_operations_are_excluded_even_with_output_links(
         OperationKind.CHARACTER,
         "NARWHAL",
         outputs=1,
+        asset_model="NARWHAL",
         status=OperationStatus.STARTED,
     )
     record(
@@ -218,6 +219,7 @@ def test_incomplete_character_operations_are_excluded_even_with_output_links(
         OperationKind.CHARACTER,
         "NARWHAL",
         outputs=1,
+        asset_model="NARWHAL",
         status=OperationStatus.FAILED,
     )
 

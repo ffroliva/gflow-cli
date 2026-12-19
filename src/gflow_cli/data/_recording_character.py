@@ -392,6 +392,7 @@ class CharacterRecordingMixin(RecorderCore):
         asset_project_id = project_id if path_str is not None else None
         if asset_project_id is None and existing_asset is not None:
             asset_project_id = existing_asset.flow_project_id
+        asset_project_id = asset_project_id or project_id
         repo.upsert_asset(
             AssetRecord(
                 id=asset_id,
@@ -408,7 +409,8 @@ class CharacterRecordingMixin(RecorderCore):
                 height=None,
                 duration_seconds=None,
                 seed=None,
-                metadata_json={},
+                # The sync writes captions and marks here; a re-record must not erase them.
+                metadata_json=existing_asset.metadata_json if existing_asset is not None else {},
                 created_at=created_at,
             ),
         )

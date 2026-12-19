@@ -3720,13 +3720,13 @@ that row's position in `prompts` (0-based).
 - **`batch:N` or a local file.** A media id or `reference_entity` in a row is refused
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
-  picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
-  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)), at one of the five measured
-  aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`). At a dropdown ratio such as `4:5` the child is
-  refused (exit 36) on every account. Direct is its only route, so when direct
+  picker. Its child references it over direct HTTP with the stand-in caption
+  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)): with `nano2` at one of the
+  five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), and with `nano2-lite`, `nano-pro`
+  or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
+  Any other shape, including a dropdown ratio such as `4:5`, is refused (exit 36). Direct is its only route, so when direct
   HTTP cannot start (for example a configured proxy) the row stops with
-  exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
-  image reference").
+  exit 11 naming the cause.
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 

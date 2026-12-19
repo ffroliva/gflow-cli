@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   listing can omit an image uploaded seconds earlier, so the `@` picker offered no such file. The
   editor is now reloaded until every uploaded reference is listed; if the wait runs out, the run
   stops with a timeout error that names the uploads kept in the project, and nothing is submitted.
+- **A character image slot with no local file is recorded in its project**
+  ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), so `gflow media trash` no longer
+  needs `--project` for it and per-project image counts include it.
+- **`image i2i` sends an uncaptioned image of the same project over direct HTTP** with
+  `nano2-lite`, `nano-pro` and `nano3` (9:16, count 1), instead of refusing it in the
+  composer. Measured with `nano2-lite` and `nano3`; `nano-pro` is unmeasured.
 
 ## [0.120.0] — 2026-12-18
 
