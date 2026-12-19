@@ -114,10 +114,12 @@ command too. **`spends_credits` is `true` for a command that spends the user's c
 or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
-generations too, and images bill the daily image quota rather than credits. Reads, exports
-(`image upscale`, `video upscale`), local catalog work and server-side composition
-(`scene create`) are `false`. The cost of `image upscale --scale 4k` (a subscription tier
-feature) has not been measured.
+generations too, and images bill the daily image quota rather than credits. Commands with a
+paid mode are marked `true` conservatively even when another mode is free: `video upscale`
+(4K Ultra spends credits; 1080p/720p/270p are 0 credits), `image upscale` (4K and 8K Ultra
+may spend credits; 2K is 0 credits), and `character create` (`--face-prompt` spends image
+quota; `--image` is free). Reads, local catalog work, local conversions (`image pptx`,
+`video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
 
@@ -1275,6 +1277,12 @@ before the next call, and the run stops at the first failure.
 The `image4` / `imagen4` aliases are refused. Every `--aspect` value is accepted and the size is always 1K.
 `--out` and `--out-file` behave as for Flow, and the extension follows the returned bytes (usually
 JPEG). `--json` adds `"provider": "gemini"`, with `"route": "api"` and `"project_id": null`.
+When the returned bytes are not a recognised image, the file is renamed to the type the provider
+declared, if that gives a different name from the requested one. If that name already exists, the
+existing file is kept, the image is saved under the requested name and the result carries a
+`declared_suffix_kept_existing` warning (`declared_suffix_unverified` when the cloud check for that
+name fails; the same warnings appear in the MCP `warnings`). When the declared type matches the
+requested name, nothing is renamed and no check runs.
 
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
 in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
@@ -2069,7 +2077,7 @@ server-side concat, which is credit-free. Without `--out-file`, render later wit
 | `--resume-from ID` | Continue an interrupted run's scene — appends after the clips already there |
 | `--seed N` | Fixed seed, for a reproducible run |
 | `--jitter S` | Max seconds of pause between submissions |
-| `--dry-run` / `--yes` | Print the plan and stop / skip the confirmation |
+| `--dry-run` / `--yes` | Print the plan and stop / skip the confirmation (a run that would submit needs `--yes` when stdin is not a terminal, else exit 2 before submitting; `--dry-run` never needs it) |
 
 ### Model selection
 
@@ -2092,7 +2100,8 @@ previous clip**, giving visual continuity with no server-side stitching.
 > submitting. An accepted operation may consume credits even if later polling
 > or download fails. Run `--dry-run` first to print the plan without
 > submitting anything. The confirmation prompt is shown unless you pass
-> `-y` / `--yes`.
+> `-y` / `--yes`; when stdin is not a terminal there is no prompt, and a run that
+> would submit exits 2 without `--yes`, before submitting.
 
 > **Requires the `chain` extra.** The last-frame extractor decodes the previous
 > clip with [PyAV](https://pyav.org/) (no system ffmpeg needed) and writes the

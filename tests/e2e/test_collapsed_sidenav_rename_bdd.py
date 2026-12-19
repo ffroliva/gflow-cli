@@ -12,13 +12,13 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
-from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import Route, async_playwright
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.errors import UiSelectorDriftError
 
 scenarios("../features/collapsed_sidenav_rename.feature")
 
@@ -27,7 +27,11 @@ _TITLE = "Renamed title"
 
 
 def _project_page(
-    *, collapsed_prefix: str = "", persistent_prefix: str = "", title_delay_ms: int = 0
+    *,
+    collapsed_prefix: str = "",
+    persistent_prefix: str = "",
+    title_delay_ms: int = 0,
+    icon: str = "i",
 ) -> str:
     prefix_js = json.dumps(collapsed_prefix)
     return f"""{persistent_prefix}<div id="header"></div>
@@ -50,7 +54,7 @@ const render = () => {{
     header.className = "project-header-row is-collapsed";
     header.innerHTML =
       collapsedPrefix +
-      '<button id="open"><i class="google-symbols">left_panel_open</i></button>';
+      '<button id="open"><{icon} class="google-symbols">left_panel_open</{icon}></button>';
     document.getElementById("open").onclick = () => {{
       localStorage.setItem("flow-sidenav-collapsed", "false");
       render();
@@ -59,7 +63,8 @@ const render = () => {{
   }}
   if (titleDelayMs > 0) {{
     header.className = "project-header-row";
-    header.innerHTML = '<button id="open"><i class="google-symbols">left_panel_open</i></button>';
+    header.innerHTML =
+      '<button id="open"><{icon} class="google-symbols">left_panel_open</{icon}></button>';
     setTimeout(renderExpanded, titleDelayMs);
     return;
   }}
@@ -70,64 +75,82 @@ render();
 
 
 @given("a project page whose left rail is collapsed", target_fixture="page_setup")
-def rail_collapsed() -> tuple[bool, str, str, float, int]:
-    return (True, "", "", 10.0, 0)
+def rail_collapsed() -> tuple[bool, str, str, float, int, str]:
+    return (True, "", "", 10.0, 0, "i")
 
 
 @given("a project page whose left rail is open", target_fixture="page_setup")
-def rail_open() -> tuple[bool, str, str, float, int]:
-    return (False, "", "", 10.0, 0)
+def rail_open() -> tuple[bool, str, str, float, int, str]:
+    return (False, "", "", 10.0, 0, "i")
 
 
 @given(
     "an open project page whose expand toggle renders before the title input",
     target_fixture="page_setup",
 )
-def rail_open_toggle_renders_first() -> tuple[bool, str, str, float, int]:
-    return (False, "", "", 10.0, 300)
+def rail_open_toggle_renders_first() -> tuple[bool, str, str, float, int, str]:
+    return (False, "", "", 10.0, 300, "i")
 
 
 @given(
     "a collapsed project page with a hidden expand toggle ahead of the visible one",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, str, float, int]:
+def rail_collapsed_with_hidden_toggle() -> tuple[bool, str, str, float, int, str]:
     decoy = '<button style="display:none"><i class="google-symbols">left_panel_open</i></button>'
-    return (True, decoy, "", 2.0, 0)
+    return (True, decoy, "", 2.0, 0, "i")
 
 
 @given(
     "a collapsed project page with a CSS-hidden title input",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, str, float, int]:
+def rail_collapsed_with_hidden_title_input() -> tuple[bool, str, str, float, int, str]:
     decoy = (
         '<flow-editable-text style="display:none"><input value="Flow default"></flow-editable-text>'
     )
-    return (True, decoy, "", 2.0, 0)
+    return (True, decoy, "", 2.0, 0, "i")
 
 
 @given(
     "a collapsed project page with a persistent CSS-hidden title input",
     target_fixture="page_setup",
 )
-def rail_collapsed_with_persistent_hidden_title_input() -> tuple[bool, str, str, float, int]:
+def rail_collapsed_with_persistent_hidden_title_input() -> tuple[bool, str, str, float, int, str]:
     decoy = (
         '<flow-editable-text style="display:none">'
         '<input id="hidden-title" value="Hidden decoy"></flow-editable-text>'
     )
-    return (True, "", decoy, 2.0, 0)
+    return (True, "", decoy, 2.0, 0, "i")
+
+
+@given(
+    "a collapsed project page whose expand toggle draws its ligature in a mat-icon",
+    target_fixture="page_setup",
+)
+def rail_collapsed_mat_icon_toggle() -> tuple[bool, str, str, float, int, str]:
+    return (True, "", "", 10.0, 0, "mat-icon")
+
+
+@given(
+    "a collapsed project page with a second visible expand toggle ahead of the rail's",
+    target_fixture="page_setup",
+)
+def rail_collapsed_with_visible_decoy() -> tuple[bool, str, str, float, int, str]:
+    decoy = '<button id="decoy"><i class="google-symbols">left_panel_open</i></button>'
+    return (True, decoy, "", 2.0, 0, "i")
 
 
 @when("the project is renamed", target_fixture="outcome")
 def rename(
-    page_setup: tuple[bool, str, str, float, int],
+    page_setup: tuple[bool, str, str, float, int, str],
 ) -> tuple[str, Counter[str], str | None, str | None]:
-    collapsed, collapsed_prefix, persistent_prefix, timeout_s, title_delay_ms = page_setup
+    collapsed, collapsed_prefix, persistent_prefix, timeout_s, title_delay_ms, icon = page_setup
     page_html = _project_page(
         collapsed_prefix=collapsed_prefix,
         persistent_prefix=persistent_prefix,
         title_delay_ms=title_delay_ms,
+        icon=icon,
     )
     counts: Counter[str] = Counter()
 
@@ -161,15 +184,19 @@ def rename(
 
                 await context.route("**/*", respond)
 
-                async def toggle_clicked(_: Any) -> None:
-                    counts["toggle"] += 1
+                async def toggle_clicked(which: int) -> None:
+                    counts["toggle" if which == 1 else "decoy"] += 1
 
                 await page.expose_function("__toggleClicked", toggle_clicked)
                 await page.add_init_script(
                     "document.addEventListener('click', (e) => {"
-                    " if (e.target.closest('#open')) window.__toggleClicked(1); }, true);"
+                    " if (e.target.closest('#open')) window.__toggleClicked(1);"
+                    " if (e.target.closest('#decoy')) window.__toggleClicked(2); }, true);"
                 )
-                saved = await mc.rename_project(page, _PROJECT, _TITLE, timeout_s=timeout_s)
+                try:
+                    saved = await mc.rename_project(page, _PROJECT, _TITLE, timeout_s=timeout_s)
+                except UiSelectorDriftError:
+                    saved = "selector drift"
                 stored = await page.evaluate("localStorage.getItem('flow-sidenav-collapsed')")
                 hidden_val = await page.evaluate(
                     "document.getElementById('hidden-title')?.value ?? null"
@@ -208,3 +235,11 @@ def renamed(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
 def hidden_input_untouched(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
     _, _, _, hidden_val = outcome
     assert hidden_val == "Hidden decoy"
+
+
+@then("no expand toggle was clicked and the rename reports selector drift")
+def ambiguous_not_clicked(outcome: tuple[str, Counter[str], str | None, str | None]) -> None:
+    saved, counts, stored, _ = outcome
+    assert (counts["toggle"], counts["decoy"], counts["rename"]) == (0, 0, 0)
+    assert saved == "selector drift"
+    assert stored == "true"

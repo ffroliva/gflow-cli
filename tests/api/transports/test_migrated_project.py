@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api import _engine
 from gflow_cli.api.transports import migrated_composer as mc
@@ -108,6 +109,8 @@ class _Loc:
                 self.page.on_toggle_click(self.sel, kw.get("timeout"))
             if not self.sel.endswith(":visible") and mc.SIDENAV_EXPAND in self.page.hidden:
                 raise mc.PlaywrightTimeoutError("Locator.click: Timeout exceeded (hidden decoy)")
+            if self.page.toggle_click_error is not None:
+                raise self.page.toggle_click_error
             if self.page.toggle_click_times_out:
                 raise mc.PlaywrightTimeoutError("Locator.click: Timeout exceeded")
             self.page.clicks.append(self.sel)
@@ -241,6 +244,7 @@ class FakePage:
         self.tab_selected = False
         self.sidenav_reveals_title = True
         self.toggle_click_times_out = False
+        self.toggle_click_error: BaseException | None = None
         self.wait_timeouts: list[tuple[str, Any]] = []
         self.click_timeouts: list[tuple[str, Any]] = []
         self.on_wait_for: Any = None
@@ -1259,6 +1263,47 @@ async def test_rename_opens_a_collapsed_sidenav_to_reach_the_title_input() -> No
     assert page.filled == "wanted"
 
 
+async def test_rename_waits_for_a_toggle_that_is_not_mounted_yet_instead_of_giving_up() -> None:
+    """#2145: a toggle absent when the grace wait ends is waited for by the click itself
+    (Playwright auto-waits up to the remaining budget); it is not abandoned at a count of 0."""
+    page = _collapsed_sidenav_page("wanted")
+    page.on_wait_for = lambda sel, _ms: (
+        page.present.__setitem__(mc.SIDENAV_EXPAND, False)  # unmounted through the grace wait
+        if sel == f"{mc.PROJECT_TITLE_INPUT}:visible"
+        else None
+    )
+
+    assert await mc.rename_project(page, PID, "wanted", timeout_s=30.0) == "wanted"  # type: ignore[arg-type]
+
+    assert page.clicks == [f"{mc.SIDENAV_EXPAND}:visible"]
+    assert page.filled == "wanted"
+
+
+async def test_rename_whose_toggle_click_hits_two_visible_toggles_reports_drift() -> None:
+    """A second visible toggle makes Playwright's strict mode refuse the click: nothing is
+    clicked and the title wait reports typed drift."""
+    page = _collapsed_sidenav_page("t")
+    page.toggle_click_error = PlaywrightError(
+        "Locator.click: Error: strict mode violation: locator resolved to 2 elements"
+    )
+
+    with pytest.raises(UiSelectorDriftError, match="title"):
+        await mc.rename_project(page, PID, "t", timeout_s=0.1)  # type: ignore[arg-type]
+
+    assert page.clicks == []
+    assert page.filled is None
+
+
+async def test_rename_reraises_a_toggle_click_error_that_is_not_strict_mode() -> None:
+    page = _collapsed_sidenav_page("t")
+    page.toggle_click_error = PlaywrightError("Target page, context or browser has been closed")
+
+    with pytest.raises(PlaywrightError, match="has been closed"):
+        await mc.rename_project(page, PID, "t", timeout_s=0.1)  # type: ignore[arg-type]
+
+    assert page.filled is None
+
+
 async def test_rename_with_the_sidenav_open_clicks_no_toggle() -> None:
     page = FakePage()
     page.present[mc.SIDENAV_EXPAND] = True  # a stray toggle elsewhere is never clicked
@@ -1412,7 +1457,7 @@ def test_anchors_are_structural_not_labels() -> None:
     assert "flow-projects-page" in mc.NEW_PROJECT_BUTTON
     assert "'add'" in mc.NEW_PROJECT_BUTTON or '"add"' in mc.NEW_PROJECT_BUTTON
     assert mc.PROJECT_TITLE_INPUT.startswith("flow-editable-text")
-    assert "i.google-symbols:text-is('left_panel_open')" in mc.SIDENAV_EXPAND
+    assert ":has(.google-symbols:text-is('left_panel_open'))" in mc.SIDENAV_EXPAND
 
 
 @pytest.mark.parametrize("rpcid", [mc.CREATE_PROJECT_RPC, mc.RENAME_PROJECT_RPC])

@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.119.0"
+version = "0.120.0"
 description = "gflow (gflow-cli) — Google Flow MCP server and CLI: generate Veo 3.1 and Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
