@@ -663,7 +663,13 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_AGENT_CENTRIC_COMPOSER`
 
-`1` allows the agent-centric composer (unmeasured cost, #2109); default `0`: exit 11.
+This setting controls generation when `gflow doctor --composer` reports `direct_command` (#2109).
+
+- **Unset** allows one video (`t2v`, `i2v` or `r2v` with count 1) with an effective credit cap, for example `--max-credits 1`. Other requests stop with exit 11.
+- **`0`** blocks generation on this composer even with a cap (exit 11).
+- **`1`** also allows uncapped requests. Their cost is unmeasured.
+
+For a capped video, gflow checks for one visible positive price in the settings pane before attaching files or entering the prompt. It checks again before submitting. A missing, ambiguous, changed or over-limit price stops the run with exit 45. An initial refusal happens before any upload. The cap checks the displayed quote only. Flow's agent send has no price field and the server determines the actual charge.
 
 ### `GFLOW_CLI_AGENT_CONFIRM`
 

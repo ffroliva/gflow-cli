@@ -70,6 +70,10 @@ class EditorGateMixin(AgentModeMixin):
     :class:`~gflow_cli.api.transports._mc_agent_mode.AgentModeMixin`.
     """
 
+    # Set only on the per-request video composer. Reloads reuse this same object.
+    _capped_video: bool = False
+    _direct_video: bool = False
+
     async def _ui_failure_detail(
         self,
         page: Page,
@@ -174,7 +178,8 @@ class EditorGateMixin(AgentModeMixin):
                 if await _visible_now(trigger):
                     log.info("migrated.agent_mode_left_elsewhere", issue_ref="#1374")
                     if await is_direct_command_surface(page):
-                        require_agent_centric_opt_in()
+                        self._direct_video = self._capped_video
+                        require_agent_centric_opt_in(capped_video=self._capped_video)
                     log.info("migrated.editor_ready", url=safe_page_url(page.url))
                     return "classic"
                 # Nothing was toggled, so the trigger cannot have changed — spending
@@ -217,7 +222,8 @@ class EditorGateMixin(AgentModeMixin):
         # A direct-command chip left mounted keeps the trigger visible, so this load never
         # reached ensure_direct_command: the opt-in is checked on this path too (#2109).
         if await is_direct_command_surface(page):
-            require_agent_centric_opt_in()
+            self._direct_video = self._capped_video
+            require_agent_centric_opt_in(capped_video=self._capped_video)
         log.info("migrated.editor_ready", url=page.url)
         return "classic"
 
@@ -241,7 +247,8 @@ class EditorGateMixin(AgentModeMixin):
         # nothing gflow drives is on the page. A trigger that has LEFT the DOM is
         # the opposite finding, a renamed selector, and stays drift.
         if await is_direct_command_surface(page):
-            await ensure_direct_command(page, "videocam")
+            self._direct_video = self._capped_video
+            await ensure_direct_command(page, "videocam", capped_video=self._capped_video)
             log.info("migrated.editor_ready", url=safe_page_url(page.url), issue_ref="#2109")
             return "classic"
         if await self._is_agent_only_composer(page):

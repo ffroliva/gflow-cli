@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from playwright.async_api import Route, async_playwright
@@ -28,9 +29,11 @@ from gflow_cli.api.transports._mc_direct_command import (
     dismiss_upload_popover,
     open_upload_chooser,
 )
-from gflow_cli.api.transports.migrated_composer import MigratedComposer
+from gflow_cli.api.transports.migrated_composer import MigratedComposer, run_video
 from gflow_cli.api.video import Aspect as VideoAspect
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoModel
+from gflow_cli.config import reset_settings
+from gflow_cli.errors import CreditCapExceededError, exit_code_for
 
 scenarios("../features/agent_centric_direct_command.feature")
 
@@ -146,6 +149,7 @@ window.openSettingsPane = () => {
   overlayRoot.innerHTML = `
     <div class="cdk-overlay-pane">
       <flow-prompt-box-settings>
+        <flow-credit-cost-label class="settings-credit-cost">24 credits</flow-credit-cost-label>
         <div role="radiogroup">
           <button role="radio" aria-checked="true" onclick="toggleRadio(this)">
             <mat-icon>crop_16_9</mat-icon>16:9
@@ -182,9 +186,7 @@ window.openAddPopover = () => {
 
 @pytest.fixture(autouse=True)
 def _agent_centric_composer_opted_in(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """The composer's agent send has an unmeasured cost, so it is off unless opted in."""
-    from gflow_cli.config import reset_settings
-
+    """Allow uncapped scenarios to exercise the command picker."""
     monkeypatch.setenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER", "1")
     reset_settings()
     yield
@@ -340,6 +342,52 @@ def _then_trigger_visible(world: dict[str, Any]) -> None:
 @then("the legacy mode radio is skipped while settings apply cleanly")
 def _then_settings_clean(world: dict[str, Any]) -> None:
     assert world["after_animate"] == "motion_blur"
+
+
+async def _run_capped_flow() -> dict[str, Any]:
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True)
+        try:
+            page = await browser.new_page()
+
+            async def serve_fixture(route: Route) -> None:
+                await route.fulfill(content_type="text/html", body=_AGENT_CENTRIC_HTML)
+
+            await page.route("**/*", serve_fixture)
+            with pytest.raises(CreditCapExceededError) as caught:
+                await run_video(
+                    page,
+                    GenerateVideoRequest(prompt="do not type", max_credits=1),
+                    project_id=PROJECT_ID,
+                    save=AsyncMock(),
+                    poll_timeout_s=1,
+                    download=False,
+                    on_started=None,
+                )
+            return {
+                "error": caught.value,
+                "command": await active_direct_command(page),
+                "draft": await page.locator("#composer").inner_text(),
+            }
+        finally:
+            await browser.close()
+
+
+@when("gflow requests one video with a 1-credit cap and the composer opt-in unset")
+def _when_capped(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER")
+    reset_settings()
+    world.update(asyncio.run(_run_capped_flow()))
+
+
+@then("the 24-credit quote stops the request before prompt entry")
+def _then_capped(world: dict[str, Any]) -> None:
+    error = world["error"]
+    assert exit_code_for(error) == 45
+    assert error.quoted == 24 and error.max_credits == 1
+    assert error.charged == "no"
+    assert world["command"] == "videocam"
+    assert not world["draft"].strip()
 
 
 @when("gflow opens the upload chooser on the agent-centric project")
