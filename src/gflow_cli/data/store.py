@@ -311,16 +311,23 @@ def _enable_wal(conn: sqlite3.Connection) -> None:
 
     ``busy_timeout`` is not enough: SQLite skips the busy handler for this switch while
     another connection holds the write lock of a database not yet in WAL mode (#2010).
+    It is zeroed meanwhile, so a lock that does invoke the handler cannot extend the wait.
     """
+    previous = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute("PRAGMA busy_timeout = 0")
     deadline = time.monotonic() + BUSY_TIMEOUT_MS / 1000
-    while True:
-        try:
-            conn.execute("PRAGMA journal_mode = WAL")
-            return
-        except sqlite3.OperationalError as exc:
-            if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY or time.monotonic() >= deadline:
-                raise
-        time.sleep(0.01)
+    try:
+        while True:
+            try:
+                conn.execute("PRAGMA journal_mode = WAL")
+                return
+            except sqlite3.OperationalError as exc:
+                busy = exc.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+                if not busy or time.monotonic() >= deadline:
+                    raise
+            time.sleep(0.01)
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {previous}")
 
 
 class DataStore:
