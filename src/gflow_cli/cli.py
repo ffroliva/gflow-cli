@@ -31,6 +31,7 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.cli_audio import audio as _audio_group
 from gflow_cli.cli_auth_upload_terms import accept_upload_terms as _accept_upload_terms
+from gflow_cli.cli_auth_upload_terms import is_interactive_terminal
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
@@ -478,9 +479,19 @@ def _run_music_login(name: str, selected_browser: str) -> None:
     ),
 )
 def auth_open(profile: str | None, browser: str, url: str | None) -> None:
-    """Open an existing profile's browser for manual steps without auto-closing."""
+    """Open an existing profile's browser for manual steps without auto-closing.
+
+    A person runs this in a terminal: the window stays open, and the profile stays locked,
+    until they close it.
+    """
     from gflow_cli.errors import GFlowError, exit_code_for
 
+    # An agent following an error hint would open a window nobody closes (#2005).
+    if not is_interactive_terminal():
+        raise click.UsageError(
+            "a person must run this in a terminal: the browser stays open, and the profile "
+            "locked, until they close it"
+        )
     name = profile or _resolve_or_exit()
     try:
         result = asyncio.run(auth_mod.open_browser(name, browser=browser.lower(), url=url))

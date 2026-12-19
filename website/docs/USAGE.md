@@ -188,6 +188,10 @@ gflow auth logout [--profile NAME] [--yes]   # delete a saved session (asks firs
 gflow auth accept-upload-terms [--profile NAME]   # the account owner records Flow's video upload terms
 ```
 
+`gflow auth open` keeps the browser open, and the profile locked, until the window is closed, so
+a person must run it in a terminal. It exits 2, before it locks the profile or starts a browser,
+when stdin or stdout is not a terminal.
+
 ### `gflow auth accept-upload-terms`
 
 Flow asks once, before the first video upload, that the account owner confirm they have

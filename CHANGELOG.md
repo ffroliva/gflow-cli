@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`gflow auth open` refuses a caller that is not in a terminal**
+  ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). An agent or script that followed
+  an error hint opened a window nobody closed, and the profile stayed locked. When stdin or stdout
+  is not a terminal it now exits 2 before it locks the profile or starts a browser.
+
 ## [0.120.0] — 2026-12-18
 
 ### Changed
