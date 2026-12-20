@@ -596,7 +596,11 @@ def _recovery_error(status: str, reason: str, profile_name: str | None = None) -
                 f"Task interrupted ({reason}) after submit was attempted; a credit "
                 "may have been spent and the outcome is unknown. NOT retried automatically."
             ),
-            **({"remediation_hint": GEMINI_RECONCILE} if profile_name == GEMINI_PROFILE else {}),
+            **(
+                {"remediation": GEMINI_RECONCILE, "remediation_hint": GEMINI_RECONCILE}
+                if profile_name == GEMINI_PROFILE
+                else {}
+            ),
             "reason": reason,
             "docs": cli_docs_pointer(indeterminate_type),
             **outcome_members("maybe", "reconcile"),

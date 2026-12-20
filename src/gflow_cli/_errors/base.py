@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args
 from gflow_cli.error_docs import cli_docs_pointer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from gflow_cli.diagnostics import IncidentRef
 
@@ -32,6 +32,16 @@ def outcome_members(charged: Charged, next_action: NextAction) -> dict[str, Any]
     }
 
 
+def stored_remediation(problem: Mapping[str, Any] | None) -> str:
+    """The next-action text of a problem envelope, new or stored before #2140.
+
+    Rows in ``generation_queue.error_json`` written earlier carry only ``remediation_hint``.
+    """
+    if not problem:
+        return ""
+    return str(problem.get("remediation") or problem.get("remediation_hint") or "")
+
+
 class ProblemDetails(TypedDict, total=False):
     """RFC 9457 Problem Details JSON shape (https://datatracker.ietf.org/doc/html/rfc9457).
     gflow extensions: `remediation_hint`, `route`, `incident`, and (#1201) `charged`,
@@ -42,7 +52,8 @@ class ProblemDetails(TypedDict, total=False):
     status: int  # optional — only the literal HTTP status of the failed call
     detail: str  # optional
     instance: str  # optional — `gflow:error:<correlation_id>`
-    remediation_hint: str  # gflow extension
+    remediation: str  # gflow extension (#2140) — canonical name, what to do next
+    remediation_hint: str  # gflow extension — deprecated alias of `remediation`, same value
     route: str  # gflow extension — sanitized route name, NOT full URL
     incident: dict[str, str]  # gflow extension — remote-safe {id, capture_status} ONLY
     charged: Charged  # gflow extension (#1201) — always present
@@ -146,6 +157,15 @@ class GFlowError(Exception):
             if retryable is None:
                 self.retryable = next_action in RETRY_ACTIONS
 
+    @property
+    def remediation(self) -> str:
+        """What to do next (#2140): the canonical name for :attr:`remediation_hint`."""
+        return self.remediation_hint
+
+    @remediation.setter
+    def remediation(self, value: str) -> None:
+        self.remediation_hint = value
+
     def resolved_next_action(self) -> NextAction:
         """``next_action``, reconciled with ``is_retryable`` at emit time.
 
@@ -172,6 +192,9 @@ class GFlowError(Exception):
         if self.instance:
             out["instance"] = self.instance
         if self.remediation_hint:
+            # #2140: `remediation` is the canonical member (musectl's name); the old
+            # `remediation_hint` stays, with the same value, until the next major release.
+            out["remediation"] = self.remediation_hint
             out["remediation_hint"] = self.remediation_hint
         if self.route:
             out["route"] = self.route

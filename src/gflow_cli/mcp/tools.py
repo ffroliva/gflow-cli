@@ -2013,6 +2013,11 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
     if error is None:
         from gflow_cli.errors import AuthExpiredError
 
+        login_hint = (
+            f"Run 'gflow auth login --profile {resolved}' in your local "
+            "terminal (interactive; not available through MCP)."
+        )
+
         error = {
             **_gflow_error_dict(AuthExpiredError(status.detail)),
             # AuthExpiredError only carries an HTTP status when built from a
@@ -2020,10 +2025,8 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
             "status": 401,
             # #1201: a credit-free probe; AuthExpiredError's default "maybe" covers polls.
             "charged": "no",
-            "remediation_hint": (
-                f"Run 'gflow auth login --profile {resolved}' in your local "
-                "terminal (interactive; not available through MCP)."
-            ),
+            "remediation": login_hint,
+            "remediation_hint": login_hint,
         }
     return {
         "status": status.outcome.value,

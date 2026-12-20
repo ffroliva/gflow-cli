@@ -29,6 +29,7 @@ from gflow_cli._errors.base import (
     mark_uncharged,
     nothing_submitted,
     outcome_members,
+    stored_remediation,
 )
 from gflow_cli._errors.config import (
     BrowserEngineUnavailableError,
@@ -202,6 +203,7 @@ __all__ = [
     "legacy_exit_code_for",
     "mark_uncharged",
     "outcome_members",
+    "stored_remediation",
     "nothing_submitted",
     "free_read",
 ]

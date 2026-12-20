@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`remediation` in the problem envelope** (#2140). The member that says what to do next now
+  has the name `remediation`, the one musectl uses. `remediation_hint` stays with the same value
+  and is deprecated; it will be removed in the next major release. Readers of a stored task
+  error can use `stored_remediation()`, which also reads rows written before this change.
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
   talking-presenter video in five steps.
 

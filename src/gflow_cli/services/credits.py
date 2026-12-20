@@ -157,6 +157,7 @@ def _failure(meta: profile_store.ProfileMeta, exc: BaseException) -> dict[str, A
         **{field.name: None for field in fields(CreditsInfo)},
         "error": error,
         "error_type": error_type,
+        "remediation": remediation,
         "remediation_hint": remediation,
     }
 
