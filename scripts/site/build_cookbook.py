@@ -81,6 +81,8 @@ def parse_recipe(path: Path) -> Recipe:
     video_id = meta.get("youtube")
     if video_id is not None and not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
         raise RecipeError(f"{path.name}: youtube is the 11-character video id, not a link")
+    if video_id and meta.get("video"):
+        raise RecipeError(f"{path.name}: set video or youtube, not both")
     # a YouTube recipe has no file of its own to play
     missing = [k for k in REQUIRED if not meta.get(k) and not (k == "video" and video_id)]
     if missing or not facts:
@@ -160,6 +162,8 @@ def _blocks(lines: list[str]) -> list[str]:
             if para:
                 flush()
             items.append(line[2:])
+        elif items and line.startswith("  ") and line.strip():
+            items[-1] += " " + line.strip()
         elif line.strip():
             if items:
                 flush()
@@ -203,6 +207,11 @@ def page(
 ) -> str:  # fmt: skip
     url = SITE + path
     e = html.escape
+    cover = (
+        f'<link rel="preload" as="image" href="{root}{e(preload)}" fetchpriority="high">'
+        if preload
+        else ""
+    )
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -218,7 +227,7 @@ def page(
         f'<link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">'
         f'<link rel="preload" href="{root}assets/fonts/archivo-black-400-latin.woff2" as="font" '
         'type="font/woff2" crossorigin>'
-        f'<link rel="preload" as="image" href="{root}{e(preload)}" fetchpriority="high">'
+        f"{cover}"
         f'<link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">'
         f'<link rel="icon" href="{root}assets/favicon-48.png" sizes="48x48" type="image/png">'
         f"<style>{_theme('style.css', root)}</style>{extra_head}</head><body>"
@@ -284,7 +293,7 @@ def render_recipe(recipe: Recipe) -> str:
         '<p class="crumbs"><a href="../cookbook.html">Cookbook</a> › '
         f'{e(m["title"])}</p><h1>{e(m["title"])}</h1><p class="intro">{inline(m["intro"])}</p>'
         f'<div class="chips">{_chips(recipe)}</div>'
-        f'<section class="s step"><h2>What you get</h2>{player}'
+        f'<section class="s step"><h2>{"Example" if video_id else "What you get"}</h2>{player}'
         f"{note}</section>"
         '<section class="s step"><h2>Ingredients</h2>'
         f'<div class="frame" style="width:fit-content;max-width:100%"><img class="still" '
@@ -298,7 +307,8 @@ def render_recipe(recipe: Recipe) -> str:
     return page(
         root=root, title=f"{m['title']} · gflow cookbook", description=m["description"],
         path=f"cookbook/{recipe.slug}.html", og_title=m.get("page_title", m["title"]),
-        og_type="article", preload=m["poster"], main=main, extra_head=_video_json_ld(recipe),
+        og_type="article", preload="" if video_id else m["poster"], main=main,
+        extra_head=_video_json_ld(recipe),
     )  # fmt: skip
 
 
@@ -325,7 +335,7 @@ def render_catalog(recipes: list[Recipe]) -> str:
     ]
     main = (
         '<main class="wrap recipe catalog"><h1>Cookbook</h1>'
-        '<p class="intro">A finished clip next to the exact commands that made it. Copy a recipe '
+        '<p class="intro">A finished clip next to commands you can copy and run. Copy a recipe '
         "and run it on your own Flow account.</p>"
         f'<div class="chips" role="group" aria-label="Filter recipes">{"".join(chips)}</div>'
         f'<div class="cards">{"".join(render_card(r) for r in recipes)}'
