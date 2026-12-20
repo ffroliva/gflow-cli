@@ -1566,7 +1566,7 @@ async def test_a_mention_the_project_read_lacks_is_refused_with_exit_32(
     assert exit_code_for(caught.value) == 32
     assert "NoSuchName1333" in caught.value.detail
     assert caught.value.charged == "no"
-    assert "gflow character list" in (caught.value.remediation_hint or "")
+    assert "gflow character list" in (caught.value.remediation or "")
     assert ui == []
     assert posts == []
 
@@ -1817,7 +1817,7 @@ async def test_an_upload_failing_after_the_send_is_not_resent(
     assert ended.value.outcome == Indeterminate("maseQ", "HTTP 500", 500)
     assert isinstance(ended.value.error, NetworkError)
     assert ended.value.error.next_action == "reconcile"
-    assert "upload" in (ended.value.error.remediation_hint or "")
+    assert "upload" in (ended.value.error.remediation or "")
     ui.assert_not_awaited()
 
 
@@ -1841,7 +1841,7 @@ async def test_an_upload_flow_refuses_as_invalid_is_media_upload_rejected(
     error = ended.value.error
     assert isinstance(error, MediaUploadRejectedError)
     assert exit_code_for(error) == 27
-    hint = error.remediation_hint or ""
+    hint = error.remediation or ""
     assert "nothing was uploaded" in hint
     assert "generation was aborted" not in hint
 
@@ -1882,7 +1882,7 @@ async def test_an_upload_reply_without_a_media_id_is_reconciled_not_resent(
     )
     assert isinstance(ended.value.error, NetworkError)
     assert ended.value.error.next_action == "reconcile"
-    assert "upload" in (ended.value.error.remediation_hint or "")
+    assert "upload" in (ended.value.error.remediation or "")
     ui.assert_not_awaited()
 
 
@@ -2015,7 +2015,7 @@ async def test_not_found_with_several_references_says_flow_names_none(
         await transport.generate_images(project_id="proj-123", request=req)
     detail = ended.value.error.detail or ""
     assert "one or more of the reference images" in detail
-    assert "one of those media ids" in (ended.value.error.remediation_hint or "")
+    assert "one of those media ids" in (ended.value.error.remediation or "")
     assert first.name in detail and other.name in detail
 
 
@@ -2045,6 +2045,6 @@ def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
     assert "proxy_configured" in (error.detail or "")
     assert "no caption" in (error.detail or "")
     # an uncaptioned image is already in the project: no advice to move it there
-    assert "from this --project" not in (error.remediation_hint or "").split(";")[0]
-    assert "uncaptioned" in (error.remediation_hint or "")
+    assert "from this --project" not in (error.remediation or "").split(";")[0]
+    assert "uncaptioned" in (error.remediation or "")
     assert (exit_code_for(error), error.charged) == (11, "no")

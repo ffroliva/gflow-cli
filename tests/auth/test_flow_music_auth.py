@@ -143,7 +143,7 @@ def test_ensure_valid_music_session_raises_on_missing_or_rejected_refresh(
             pdir, transport=httpx.MockTransport(lambda _r: httpx.Response(400, json={"err": "bad"}))
         )
     assert "bad-refresh" not in str(caught.value)
-    assert "gflow auth login --music" in (caught.value.remediation_hint or "")
+    assert "gflow auth login --music" in (caught.value.remediation or "")
 
     with pytest.raises(NetworkError):
         flow_music.ensure_valid_music_session(

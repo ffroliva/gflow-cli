@@ -364,7 +364,7 @@ def test_missing_record_warns_that_the_submit_may_be_billed_948() -> None:
 
     with pytest.raises(WireFormatError) as exc_info:
         generation_record("YhhmEf", [None, 881, [[MEDIA, None, None, ["t"], PROJ]]])
-    hint = exc_info.value.remediation_hint
+    hint = exc_info.value.remediation
     assert "billed" in hint and "simpler prompt" not in hint
 
 

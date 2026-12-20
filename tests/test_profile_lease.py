@@ -72,7 +72,7 @@ def test_contention_remediation_names_live_owner_not_indefinite_wait(
             ProfileLease(tmp_path / "profile").acquire()
     finally:
         first.release()
-    hint = exc_info.value.remediation_hint
+    hint = exc_info.value.remediation
     assert "Wait for it to finish" not in hint
     assert "live process" in hint
     assert "just retry" in hint

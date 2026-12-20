@@ -229,8 +229,8 @@ class TestCreateFromFilesKeepsTheOrphanId:
 
         with pytest.raises(UiSelectorDriftError) as exc:
             await _create(page, tmp_path)
-        assert EID in (exc.value.remediation_hint or "")
-        assert "does not delete" in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
+        assert "does not delete" in (exc.value.remediation or "")
 
     async def test_a_flow_error_after_the_create_keeps_its_own_hint_too(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -246,7 +246,7 @@ class TestCreateFromFilesKeepsTheOrphanId:
         monkeypatch.setattr(mc, "patch_character", refused)
         with pytest.raises(ReferenceNotFoundError) as exc:
             await _create(_Page(), tmp_path)
-        hint = exc.value.remediation_hint or ""
+        hint = exc.value.remediation or ""
         assert EID in hint and hint.endswith("pick another")
 
     async def test_a_project_served_elsewhere_is_refused_before_any_upload(
@@ -326,7 +326,7 @@ class TestCreateFromFilesHappyPath:
 
         with pytest.raises(MediaUploadRejectedError) as exc:
             await _create(_Page(), tmp_path)
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
 
 class TestUploadBody:
@@ -391,7 +391,7 @@ class TestLostCreateReply:
 
         with pytest.raises(UiSelectorDriftError) as exc:  # stops at the next step, by design
             await _create(page, tmp_path)
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
     async def test_the_page_url_names_the_created_character(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -406,7 +406,7 @@ class TestLostCreateReply:
         monkeypatch.setattr(mc, "_rpc_replies", replies)
         with pytest.raises(UiSelectorDriftError) as exc:
             await _create(page, tmp_path)
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
     async def test_an_unbound_upload_with_no_create_reply_is_not_uploaded_again(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -468,7 +468,7 @@ class TestBothCreateRepliesLost:
         with pytest.raises(WireFormatError) as exc:
             await _create(_Page(), tmp_path)
         assert (uploads, edited) == ([1], [])
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
         assert exc.value.next_action == "reconcile"
 
     async def test_two_new_characters_are_refused_not_added_to(
@@ -498,7 +498,7 @@ class TestBothCreateRepliesLost:
         with pytest.raises(WireFormatError, match="no reply proved") as exc:
             await _create(_Page(), tmp_path)
         assert uploads == [1]
-        assert "may have created a character" in (exc.value.remediation_hint or "")
+        assert "may have created a character" in (exc.value.remediation or "")
 
 
 class TestDriftBeforeTheCreate:
@@ -512,7 +512,7 @@ class TestDriftBeforeTheCreate:
         with pytest.raises(UiSelectorDriftError, match="before the character was created") as exc:
             await _create(_Page(), tmp_path)
         assert exit_code_for(exc.value) == 23
-        assert "does not delete" not in (exc.value.remediation_hint or "")
+        assert "does not delete" not in (exc.value.remediation or "")
         assert exc.value.charged == "no"  # nothing left the page (PR #1887 review)
 
 
@@ -1081,7 +1081,7 @@ class TestUploadTermsDialog:
         with pytest.raises(UploadConsentRequiredError) as exc:
             await _create(_ConsentPage(), tmp_path)
         assert exit_code_for(exc.value) == 46
-        assert exc.value.remediation_hint == upload_terms_remediation("image")
+        assert exc.value.remediation == upload_terms_remediation("image")
 
     async def test_a_dialog_with_no_reply_is_a_dialog_to_read_not_a_retry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1097,7 +1097,7 @@ class TestUploadTermsDialog:
             await _create(_DialogPage(before=0, after=1), tmp_path)
         assert type(exc.value) is MediaUploadRejectedError  # another dialog: never exit 46
         assert attempts == [1]
-        assert "read the dialog" in (exc.value.remediation_hint or "")
+        assert "read the dialog" in (exc.value.remediation or "")
         # accept-upload-terms cannot clear an error, quota or re-login dialog (#1917).
         assert exc.value.resolved_next_action() == "none"
 
@@ -1117,7 +1117,7 @@ class TestNoBlindRetryAfterTheUpload:
         monkeypatch.setattr(mc, "_rpc_replies", _replies({"C4BZMd": other}))
         with pytest.raises(WireFormatError) as exc:
             await _create(_Page(), tmp_path)
-        assert "may have created a character" in (exc.value.remediation_hint or "")
+        assert "may have created a character" in (exc.value.remediation or "")
         assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
 
     async def test_a_read_that_times_out_after_the_upload_is_not_retryable(
@@ -1154,7 +1154,7 @@ class TestOrphanIsNotRetryable:
         with pytest.raises(TransportTimeoutError) as exc:
             await _create(_Page(), tmp_path)
         assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
 
 class TestDraftLanding:
@@ -1370,7 +1370,7 @@ class TestGestureFailsAfterTheRequest:
         with pytest.raises(UiSelectorDriftError, match="after the portrait upload") as exc:
             await _create(_Page(), tmp_path)
         assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
-        assert "may have created a character" in (exc.value.remediation_hint or "")
+        assert "may have created a character" in (exc.value.remediation or "")
 
     async def test_a_body_upload_failure_after_create_from_files_stays_uncharged(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1391,7 +1391,7 @@ class TestGestureFailsAfterTheRequest:
             await _create(_Page(), tmp_path, body=tmp_path / "b.png")
         assert exc.value.charged == "no"
         assert (exc.value.retryable, exc.value.next_action) == (False, "reconcile")
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
 
 def test_a_free_step_after_create_still_asks_to_reconcile_a_signed_out_error() -> None:

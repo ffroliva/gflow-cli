@@ -809,7 +809,7 @@ def check_composer(
         # A typed refusal (a missing project, a signed-out session, a locked profile, no
         # display) names its own cause and remedy; "could not run, file an issue" would not.
         summary = f"{exc.title}: {redact_sensitive_text(exc.detail or '')[:300]}"
-        return [_finding(_COMPOSER, "fail", summary, exc.remediation_hint or "")]
+        return [_finding(_COMPOSER, "fail", summary, exc.remediation or "")]
     severity, note = _COMPOSER_NOTES[verdict]
     return [_finding(_COMPOSER, severity, f"composer={verdict} (project {project_id})", note)]
 

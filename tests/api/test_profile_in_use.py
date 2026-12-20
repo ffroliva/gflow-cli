@@ -33,7 +33,7 @@ def test_profile_in_use_message_is_a_profile_lock(tmp_path: Path) -> None:
 
     assert isinstance(err, ProfileLockedError)
     assert str(tmp_path) in err.detail
-    assert "Close" in err.remediation_hint
+    assert "Close" in err.remediation
 
 
 def test_other_launch_errors_are_not_reclassified(tmp_path: Path) -> None:
@@ -123,7 +123,7 @@ async def test_a_target_closed_launch_keeps_the_293_hint(tmp_path: Path) -> None
     client._pw = _Pw()  # type: ignore[assignment]  # noqa: SLF001
     with pytest.raises(ProfileLockedError) as info:
         await client._launch_persistent_context({})  # noqa: SLF001
-    assert "crashed at startup for another reason" in info.value.remediation_hint
+    assert "crashed at startup for another reason" in info.value.remediation
 
 
 @pytest.mark.asyncio

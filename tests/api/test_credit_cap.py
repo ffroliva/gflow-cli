@@ -62,7 +62,7 @@ def test_generate_video_request_rejects_negative_cap() -> None:
 
 def test_missing_quote_remediation_says_to_run_without_a_cap() -> None:
     error = CreditCapExceededError(quoted=None, max_credits=4)
-    assert "run without a credit cap" in error.remediation_hint
+    assert "run without a credit cap" in error.remediation
 
 
 def test_agents_doc_and_e2e_refusal_pin_credit_cap_exit_and_omni_1_2() -> None:

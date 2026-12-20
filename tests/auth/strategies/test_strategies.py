@@ -229,7 +229,7 @@ class TestRealChromeStrategy:
                 await strategy.login(profile_dir, headless=False)
 
         assert exc_info.value.detail == UNVERIFIED_MESSAGE[outcome]
-        assert exc_info.value.remediation_hint == UNVERIFIED_HINT[outcome]
+        assert exc_info.value.remediation == UNVERIFIED_HINT[outcome]
         assert not (profile_dir / ".gflow_browser_strategy").exists()
 
     @pytest.mark.asyncio
@@ -272,7 +272,7 @@ class TestRealChromeStrategy:
 
         if isinstance(exc_info.value, AuthMissingError):
             outcome = FlowSessionOutcome.PROFILE_UNAVAILABLE
-            assert exc_info.value.remediation_hint == UNVERIFIED_HINT[outcome]
+            assert exc_info.value.remediation == UNVERIFIED_HINT[outcome]
         assert (profile_dir / ".gflow_browser_strategy").read_text(encoding="utf-8") == "chrome"
 
     @pytest.mark.asyncio
@@ -763,7 +763,7 @@ class TestInternalChromiumStrategy:
         # Chrome was rejected WITHOUT them. Pinning the old advice would have kept a
         # now-wrong remediation on the one exit code whose whole job is to explain this.
         # Assert the cause, which is what stays true.
-        hint = excinfo.value.remediation_hint
+        hint = excinfo.value.remediation
         assert hint is not None
         assert "navigator.webdriver" in hint
         assert "gflow auth login" in hint
@@ -1215,7 +1215,7 @@ class TestPendingIdentityRecheck:
                 self._ctx(), page, 600, "chrome", raise_on_close=False
             )
 
-        assert "Confirm it's you" in (excinfo.value.remediation_hint or "")
+        assert "Confirm it's you" in (excinfo.value.remediation or "")
         # Exit 12 via the isinstance walk — no new exit code.
         assert isinstance(excinfo.value, AuthLoginTimeoutError)
 

@@ -66,7 +66,7 @@ async def test_a_non_json_session_reply_is_not_reported_as_a_stale_cookie() -> N
     with pytest.raises(AisandboxAuthError) as excinfo:
         await client._fetch_access_token()
 
-    hint = excinfo.value.remediation_hint
+    hint = excinfo.value.remediation
     assert _no_sapisid_claim(hint), hint
     assert "non-JSON" in hint
     assert "re-authenticating will not" in hint.lower() or "will not change" in hint.lower()
@@ -83,7 +83,7 @@ async def test_a_session_without_a_token_names_the_host_not_the_cookie() -> None
     with pytest.raises(AisandboxAuthError) as excinfo:
         await client._fetch_access_token()
 
-    hint = excinfo.value.remediation_hint
+    hint = excinfo.value.remediation
     assert _no_sapisid_claim(hint), hint
     assert "flow.google.com" in hint
     assert "#803" in hint or "#795" in hint
@@ -96,8 +96,8 @@ def test_the_class_default_no_longer_asserts_a_sapisid_failure() -> None:
     SAPISID."""
     err = AisandboxAuthError("aisandbox-pa returned 401")
 
-    assert _no_sapisid_claim(err.remediation_hint), err.remediation_hint
-    assert "token" in err.remediation_hint.lower()
+    assert _no_sapisid_claim(err.remediation), err.remediation
+    assert "token" in err.remediation.lower()
 
 
 @pytest.mark.unit
@@ -116,5 +116,5 @@ def test_a_401_after_refresh_names_the_route_that_was_refused() -> None:
         ),
     )
 
-    assert "createScene" in err.remediation_hint
-    assert _no_sapisid_claim(err.remediation_hint)
+    assert "createScene" in err.remediation
+    assert _no_sapisid_claim(err.remediation)

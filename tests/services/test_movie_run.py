@@ -930,7 +930,7 @@ async def test_a_run_stopping_error_after_an_unresolved_submit_is_not_uncharged_
         await _run(tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), client)
 
     assert info.value.charged == "maybe"
-    assert "nothing was charged" not in (info.value.remediation_hint or "")
+    assert "nothing was charged" not in (info.value.remediation or "")
 
 
 async def test_a_billed_scene_then_an_untyped_presubmit_error_is_not_uncharged_1968(

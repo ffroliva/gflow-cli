@@ -25,7 +25,7 @@ def test_edge_missing_extra_names_install_command(monkeypatch: pytest.MonkeyPatc
 
     with pytest.raises(ConfigurationError, match="tts extra") as raised:
         EdgeTtsSynthesizer().synthesize(SynthesisRequest("hello", None))
-    assert "tts]" in raised.value.remediation_hint
+    assert "tts]" in raised.value.remediation
 
 
 def test_edge_retries_transient_network_error_with_bound(
@@ -475,8 +475,8 @@ def test_edge_persistent_no_audio_refuses_after_retry_bound(
         EdgeTtsSynthesizer(attempts=3).synthesize(SynthesisRequest("hello", "xx-XX-NobodyNeural"))
 
     assert calls == [3]
-    assert "voice name" in exc_info.value.remediation_hint
-    assert "edge-tts --list-voices" in exc_info.value.remediation_hint
+    assert "voice name" in exc_info.value.remediation
+    assert "edge-tts --list-voices" in exc_info.value.remediation
 
 
 def test_edge_empty_stream_retries_then_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -598,7 +598,7 @@ def test_gemini_rejection_names_the_status_and_a_matching_hint(
         GeminiTtsSynthesizer(api_key="private-key").synthesize(SynthesisRequest("hi", None))
 
     assert f"(HTTP {status})" in str(raised.value)
-    assert hint in raised.value.remediation_hint
+    assert hint in raised.value.remediation
     assert "private" not in str(raised.value)
 
 
@@ -648,4 +648,4 @@ def test_edge_missing_extra_hint_follows_the_installer(monkeypatch: pytest.Monke
     with pytest.raises(ConfigurationError) as raised:
         EdgeTtsSynthesizer().synthesize(SynthesisRequest("hello", None))
 
-    assert 'uv tool install --force "gflow-cli[patchright,tts]"' in raised.value.remediation_hint
+    assert 'uv tool install --force "gflow-cli[patchright,tts]"' in raised.value.remediation

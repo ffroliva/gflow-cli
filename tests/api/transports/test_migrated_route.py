@@ -65,5 +65,5 @@ def test_exit_36_remediation_names_the_switch() -> None:
     which setting put it there."""
     from gflow_cli.errors import FlowHostMigratedError
 
-    hint = FlowHostMigratedError(detail="x").remediation_hint
+    hint = FlowHostMigratedError(detail="x").remediation
     assert "GFLOW_CLI_FLOW_HOST" in hint

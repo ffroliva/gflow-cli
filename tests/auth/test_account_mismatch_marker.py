@@ -178,7 +178,7 @@ async def test_title_sync_names_the_account_to_sign_in_as(
     monkeypatch.setattr(sync.flow_wire, "read_project_page", _refuse)
     with pytest.raises(FlowAccountChooserError) as info:
         await sync.sync_titles_from_flow(marker.parent, object(), "test", wire_reads=True)  # type: ignore[arg-type]
-    assert "--account expected@example.com" in (info.value.remediation_hint or "")
+    assert "--account expected@example.com" in (info.value.remediation or "")
 
 
 def test_openai_route_maps_the_refusal_to_a_4xx() -> None:
@@ -199,7 +199,7 @@ def test_the_refusal_is_exit_38_and_names_the_repair(tmp_path: Path) -> None:
         refuse_if_account_mismatch(pdir)
     assert exit_code_for(info.value) == 38
     assert "gflow auth login --profile work --account expected@example.com" in (
-        info.value.remediation_hint or ""
+        info.value.remediation or ""
     )
 
 

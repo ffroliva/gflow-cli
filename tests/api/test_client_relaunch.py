@@ -313,10 +313,10 @@ async def test_headed_launch_without_display_raises_before_playwright(
                 pass
 
         err = exc_info.value
-        assert "DISPLAY" in (err.remediation_hint or str(err)) or "WAYLAND_DISPLAY" in (
-            err.remediation_hint or str(err)
+        assert "DISPLAY" in (err.remediation or str(err)) or "WAYLAND_DISPLAY" in (
+            err.remediation or str(err)
         )
-        assert "xvfb-run" in (err.remediation_hint or str(err))
+        assert "xvfb-run" in (err.remediation or str(err))
         # Playwright must NEVER have been started
         mock_pw_factory.assert_not_called()
 

@@ -127,7 +127,7 @@ async def test_a_page_that_never_sends_nzlxg_is_a_flow_app_error_not_an_auth_err
 
     assert not isinstance(caught.value, AuthExpiredError)
     assert caught.value.route == f"batchexecute:{mc.CREDITS_RPC}"
-    hint = caught.value.remediation_hint
+    hint = caught.value.remediation
     assert "auth login" not in hint and "SAPISID" not in hint, hint
 
 
@@ -198,7 +198,7 @@ async def test_an_nzlxg_refusal_raises_at_once_and_is_not_called_a_missing_fetch
     with pytest.raises(WireFormatError, match="refused nzlxg") as caught:
         await mc.read_credits(page, timeout_s=5)  # type: ignore[arg-type]
 
-    assert "prompt" not in caught.value.remediation_hint  # not the generation-payload default
+    assert "prompt" not in caught.value.remediation  # not the generation-payload default
     assert caught.value.charged == "no"  # a balance read spends nothing
     # The hint says "Retry once", so the structured field must say retry too.
     assert caught.value.resolved_next_action() == "retry"
@@ -211,7 +211,7 @@ async def test_an_about_landing_from_credits_names_googles_reverification() -> N
     with pytest.raises(FlowAppError) as caught:
         await mc.read_credits(page, timeout_s=0.1)  # type: ignore[arg-type]
 
-    hint = caught.value.remediation_hint
+    hint = caught.value.remediation
     # Both measured causes (live `credits list`, 2026-10-22): no Google session at all,
     # and a signed-in account Google holds at /about for re-verification.
     assert "gflow auth status --profile" in hint

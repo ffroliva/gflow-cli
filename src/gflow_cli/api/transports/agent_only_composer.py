@@ -381,7 +381,7 @@ def _unapproved_media_cap_error(
         completed_media_ids=[media_id] if media_id else None,
     )
     error.charged, error.next_action = "maybe", "reconcile"
-    error.remediation_hint = (
+    error.remediation = (
         "A clip appeared without an approved quote; reconcile the Flow project before retrying."
     )
     return error
@@ -1349,7 +1349,7 @@ class AgentOnlyComposer(_AgentSettingsMixin):
         )
         if not rejected:
             error.charged, error.next_action = "maybe", "reconcile"
-            error.remediation_hint = "The gate is still open in Flow; reconcile before retrying."
+            error.remediation = "The gate is still open in Flow; reconcile before retrying."
         raise error
 
     async def _reject_gate(self, page: Page, baseline_gates: int) -> bool:

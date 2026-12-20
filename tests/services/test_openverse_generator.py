@@ -490,7 +490,7 @@ def test_at_most_three_clips_are_tried_before_the_last_refusal_is_raised() -> No
     assert [r.url.path for r in requests[1:]] == ["/a.mp3", "/b.mp3", "/c.mp3"]
     assert caught.value.charged == "no"
     assert "file" in caught.value.detail
-    assert "run the plan again" not in (caught.value.remediation_hint or "").lower()
+    assert "run the plan again" not in (caught.value.remediation or "").lower()
 
 
 def test_a_licence_without_a_version_names_only_the_licence() -> None:

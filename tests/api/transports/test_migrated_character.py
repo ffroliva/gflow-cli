@@ -65,7 +65,7 @@ async def test_trash_character_with_no_reply_requires_reconciliation(
     assert not is_retryable(exc.value)
     assert exc.value.to_problem_details()["next_action"] == "reconcile"
     assert exc.value.to_problem_details()["charged"] == "no"
-    assert "Trash" in str(exc.value.remediation_hint)
+    assert "Trash" in str(exc.value.remediation)
 
 
 def _trash_with_reply(monkeypatch: pytest.MonkeyPatch, reply: object) -> Mock:
@@ -109,7 +109,7 @@ async def test_trash_character_refuses_an_echo_that_does_not_confirm_the_archive
         await migrated_character.trash_character(page, _PROJECT, _ENTITY)
     assert not is_retryable(exc.value)
     assert exc.value.to_problem_details()["next_action"] == "reconcile"
-    assert "Trash" in str(exc.value.remediation_hint)
+    assert "Trash" in str(exc.value.remediation)
 
 
 async def test_trash_character_types_a_browser_failure(monkeypatch: pytest.MonkeyPatch) -> None:

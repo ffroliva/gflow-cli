@@ -182,4 +182,4 @@ async def test_a_zero_balance_refuses_a_direct_submit_before_sending(
     with pytest.raises(InsufficientCreditsError) as refused:
         await refuse_empty_balance(e2e_profile_dir)
     assert exit_code_for(refused.value) == 37
-    assert "cheaper" not in refused.value.remediation_hint
+    assert "cheaper" not in refused.value.remediation

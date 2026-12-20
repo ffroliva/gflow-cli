@@ -819,7 +819,7 @@ async def test_create_does_not_submit_rename_from_another_project(
         await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
 
     assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
-    assert PID in exc.value.remediation_hint
+    assert PID in exc.value.remediation
     assert len(page.action_timeouts) == (1 if redirect_at == "fill" else 0)
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]
 
@@ -871,7 +871,7 @@ async def test_create_stops_without_a_usable_project_after_rename(
     assert exc.value.charged == "no"
     assert exc.value.next_action == "reconcile"
     assert not is_retryable(exc.value)
-    assert PID in exc.value.remediation_hint
+    assert PID in exc.value.remediation
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]
 
 
@@ -888,7 +888,7 @@ async def test_create_does_not_keep_a_project_whose_saved_title_is_blank(
         await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
 
     assert exc.value.charged == "no"
-    assert PID in exc.value.remediation_hint
+    assert PID in exc.value.remediation
 
 
 async def test_create_does_not_keep_a_project_whose_page_closed_during_readback(
@@ -928,7 +928,7 @@ async def test_a_browser_error_renaming_a_created_project_names_it_and_is_not_re
 
     assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
     assert not is_retryable(exc.value)
-    assert PID in exc.value.remediation_hint
+    assert PID in exc.value.remediation
 
 
 async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
@@ -1027,7 +1027,7 @@ async def test_create_click_timeout_is_typed_drift_charging_nothing(
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
     assert exit_code_for(exc.value) == 23
     assert exc.value.charged == "no"
-    assert "--project" in exc.value.remediation_hint
+    assert "--project" in exc.value.remediation
 
 
 async def test_create_closes_the_bonus_promo_before_clicking_new_project() -> None:
@@ -1155,7 +1155,7 @@ async def test_create_with_no_reply_and_no_navigation_is_outcome_unknown() -> No
     assert not is_retryable(exc.value)
     assert exit_code_for(exc.value) == 7
     assert exc.value.charged == "no"  # a project create bills nothing (#1784)
-    assert "--project" in exc.value.remediation_hint
+    assert "--project" in exc.value.remediation
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]  # never clicked twice
 
 
@@ -1473,7 +1473,7 @@ async def test_unreadable_reply_reply_is_not_misreported_as_a_timeout(rpcid: str
         await mc.rpc_reply(page, rpcid, action, timeout_s=0.02, write=True)  # type: ignore[arg-type]
     assert exc.value.route == f"batchexecute:{rpcid}"
     assert not is_retryable(exc.value)
-    assert "outcome" in exc.value.remediation_hint
+    assert "outcome" in exc.value.remediation
     assert not page._handlers
 
 
@@ -1568,7 +1568,7 @@ async def test_local_title_alone_does_not_prove_rename_saved(
 def test_lost_body_remediation_says_check_before_rerunning() -> None:
     from gflow_cli.errors import RpcResponseUnavailableError
 
-    hint = RpcResponseUnavailableError(detail="x").remediation_hint
+    hint = RpcResponseUnavailableError(detail="x").remediation
     assert "outcome is unknown" in hint
     assert "before re-running" in hint
     assert "simpler prompt" not in hint  # not WireFormatError's generation default
@@ -1922,7 +1922,7 @@ async def test_create_lost_body_remediation_names_the_project_flag() -> None:
     page.on_click[mc.NEW_PROJECT_BUTTON] = (_batch(mc.CREATE_PROJECT_RPC), None)
     with pytest.raises(WireFormatError, match="body was unavailable") as exc:
         await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
-    assert "--project" in exc.value.remediation_hint
+    assert "--project" in exc.value.remediation
 
 
 async def test_rename_timeout_recovers_by_readback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1958,7 +1958,7 @@ async def test_rename_timeout_without_proof_is_outcome_unknown(
         await mc.rename_project(page, PID, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
     assert not is_retryable(exc.value)
     assert exc.value.charged == "no"
-    assert PID in exc.value.remediation_hint
+    assert PID in exc.value.remediation
 
 
 async def test_rename_fill_and_press_carry_explicit_timeouts() -> None:

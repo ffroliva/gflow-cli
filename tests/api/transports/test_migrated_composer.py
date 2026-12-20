@@ -2102,8 +2102,8 @@ async def test_a_video_submit_timeout_after_the_click_is_not_retryable() -> None
             page, poll_timeout_s=0.3, on_started=None, project_id=PROJ
         )
     assert not is_retryable(ei.value)
-    assert "30 s deadline" not in ei.value.remediation_hint
-    assert "project" in ei.value.remediation_hint
+    assert "30 s deadline" not in ei.value.remediation
+    assert "project" in ei.value.remediation
 
 
 async def test_an_unreadable_video_submit_body_is_named_and_not_retryable() -> None:
@@ -2121,7 +2121,7 @@ async def test_an_unreadable_video_submit_body_is_named_and_not_retryable() -> N
         )
     assert "YhhmEf" in ei.value.detail and "unreadable" in ei.value.detail
     assert not is_retryable(ei.value)
-    assert "project" in ei.value.remediation_hint
+    assert "project" in ei.value.remediation
 
 
 #: #1112: a clip whose run uploaded MEDIA_UP, as a poll lists it after a lost submit.
@@ -2427,7 +2427,7 @@ async def test_a_generation_not_terminal_in_time_is_not_retryable() -> None:
         )
     assert "not terminal" in ei.value.detail
     assert not is_retryable(ei.value)
-    assert "project" in ei.value.remediation_hint
+    assert "project" in ei.value.remediation
 
 
 async def test_submit_frame_without_record_is_wire_format_error() -> None:
@@ -2721,10 +2721,10 @@ async def test_attach_names_a_dialog_that_opens_on_upload(
         await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
     assert "a dialog opened after the file was chosen" in str(ei.value)
     # A count is evidence for a guess, not a fact: the hint names both readings.
-    assert "read the dialog" in ei.value.remediation_hint
-    assert "rights to use this image" in ei.value.remediation_hint
+    assert "read the dialog" in ei.value.remediation
+    assert "rights to use this image" in ei.value.remediation
     # The wrong advice this replaces must not survive on this branch.
-    assert "re-encoding" not in ei.value.remediation_hint
+    assert "re-encoding" not in ei.value.remediation
     assert ei.value.route == "batchexecute:maseQ"
     # Not Flow's own consent element, so exit 27 and not "consent": accept-upload-terms
     # cannot clear an error, quota or re-login dialog (#1917).
@@ -2756,7 +2756,7 @@ async def test_attach_does_not_blame_a_dialog_that_was_already_open(
     assert ei.value.resolved_next_action() == "fix_input"
     assert not is_retryable(ei.value)
     assert "already open" in str(ei.value)
-    assert "close" in ei.value.remediation_hint
+    assert "close" in ei.value.remediation
 
 
 async def test_a_hidden_dialog_role_does_not_hold_the_upload(
@@ -2811,7 +2811,7 @@ async def test_a_bot_check_refusal_of_the_upload_is_the_waf_error(
         await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
     assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "wait")
     assert "PUBLIC_ERROR_UNUSUAL_ACTIVITY" in str(ei.value)
-    assert "re-encod" not in (ei.value.remediation_hint or "").lower()
+    assert "re-encod" not in (ei.value.remediation or "").lower()
     assert page.dom.picked == []
 
 
@@ -2829,7 +2829,7 @@ async def test_a_content_safety_refusal_of_the_upload_is_a_content_policy_error(
     assert ei.value.charged == "no"
     assert "PUBLIC_ERROR_UNSAFE_CONTENT" in str(ei.value)
     # The image is at fault, not a prompt (#1917).
-    assert ei.value.remediation_hint == (
+    assert ei.value.remediation == (
         "Flow refused this image under its content policy; use a different image. "
         "Nothing was spent."
     )
@@ -2902,9 +2902,9 @@ async def test_attach_says_the_request_left_the_page_when_flow_just_never_answer
     assert "one-time upload-terms" not in str(ei.value)
     # This message ships a user-visible string, so it must ship somewhere to go with it —
     # and must not repeat the re-encode advice #719 ruled out across three files.
-    assert "re-run" in ei.value.remediation_hint
-    assert "Re-encoding" in ei.value.remediation_hint
-    assert "#719" in ei.value.remediation_hint
+    assert "re-run" in ei.value.remediation
+    assert "Re-encoding" in ei.value.remediation
+    assert "#719" in ei.value.remediation
 
 
 async def test_attach_keeps_exit_27_when_the_dialog_probe_itself_dies(
@@ -2946,7 +2946,7 @@ async def test_a_declined_upload_says_flow_declined_the_image(tmp_path: Path) ->
     with pytest.raises(MediaUploadRejectedError, match="declined the image") as ei:
         await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
     assert "without a media id" not in str(ei.value)
-    assert "normal-sized" in (ei.value.remediation_hint or "")
+    assert "normal-sized" in (ei.value.remediation or "")
     assert EXIT_CODE_MAP[MediaUploadRejectedError] == 27
     assert page.dom.picked == []
 
@@ -3017,7 +3017,7 @@ async def test_each_upload_failure_names_the_next_action_its_cause_needs(
         next_action,
         next_action in ("retry", "retry_after"),
     )
-    hint = ei.value.remediation_hint
+    hint = ei.value.remediation
     if str(reply).startswith("declined:"):
         # #719 disproved re-encoding; only Flow's INVALID_ARGUMENT blames the file (#1917).
         assert "re-encod" not in hint.lower()
@@ -4303,7 +4303,7 @@ async def test_an_image_reply_timeout_after_the_click_is_not_retryable(
             page, GenerateImageRequest(prompt="a blue cup")
         )
     assert not is_retryable(ei.value)
-    assert "project" in ei.value.remediation_hint
+    assert "project" in ei.value.remediation
 
 
 async def test_an_unreadable_image_submit_body_is_a_typed_not_retryable_error(
@@ -4327,7 +4327,7 @@ async def test_an_unreadable_image_submit_body_is_a_typed_not_retryable_error(
         )
     assert "ogiZ0b" in ei.value.detail and "unreadable" in ei.value.detail
     assert not is_retryable(ei.value)
-    assert "project" in ei.value.remediation_hint
+    assert "project" in ei.value.remediation
     # #1075: the reporter could not find the run without the project id.
     assert "p1" in ei.value.detail
 
@@ -4797,7 +4797,7 @@ async def test_the_stray_submit_refusal_says_to_check_the_project_first_2152() -
     page, exc = await _run_images_firing(_batch_url("ogiZ0b"))
     assert page.dom.submit_clicked == 0
     assert isinstance(exc, GFlowError)
-    hint = exc.remediation_hint
+    hint = exc.remediation
     assert "check" in hint.lower() and "project" in hint.lower()
     assert "re-run" in hint.lower()
     assert "upgrade" not in hint.lower()
@@ -4940,7 +4940,7 @@ async def test_upload_unreadable_reply_is_a_service_reply_not_a_bad_image(tmp_pa
             await migrated_composer.MigratedComposer().upload(page, PROJ, _png(tmp_path))
     assert not is_retryable(exc.value)
     assert exc.value.route == "batchexecute:maseQ"
-    assert "outcome" in exc.value.remediation_hint
+    assert "outcome" in exc.value.remediation
 
 
 @pytest.mark.parametrize("count", [0, 1, 2])
@@ -5276,8 +5276,8 @@ async def test_a_billed_clip_that_cannot_be_read_says_recover_it_never_re_run(
     with pytest.raises(MediaDownloadError) as ei:
         await MigratedComposer.clip_bytes(FakePage(), record)
     assert ei.value.retryable is False and ei.value.media_id == MEDIA_OURS
-    assert f"gflow data download {MEDIA_OURS}" in ei.value.remediation_hint
-    assert "Do not re-generate" in ei.value.remediation_hint
+    assert f"gflow data download {MEDIA_OURS}" in ei.value.remediation
+    assert "Do not re-generate" in ei.value.remediation
 
 
 async def test_a_billed_clip_is_read_at_the_version_the_run_made_1352(
@@ -5469,7 +5469,7 @@ async def test_a_wrong_start_end_submit_is_aborted_before_it_is_sent() -> None:
             expect_end_media_id=END_UP,
         )
     assert page.route_outcomes == ["abort"]
-    assert ei.value.remediation_hint == ABORTED_BEFORE_SEND
+    assert ei.value.remediation == ABORTED_BEFORE_SEND
     # #1320: aborted in the browser, so nothing was sent or billed, and a re-run is safe.
     assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "retry")
     assert page.routes[0][0] == BATCHEXECUTE_GLOB  # a glob, not a per-request predicate
@@ -5533,7 +5533,7 @@ async def test_a_problem_the_route_never_saw_is_still_raised_after_send() -> Non
             expect_media_id=MEDIA_UP,
             expect_end_media_id=END_UP,
         )
-    assert "billed nothing" not in (ei.value.remediation_hint or "")
+    assert "billed nothing" not in (ei.value.remediation or "")
     assert ei.value.charged == "maybe"  # #1320: it left the browser, so Flow may have billed
 
 
@@ -6037,7 +6037,7 @@ async def test_a_billed_clip_unreadable_under_another_engine_says_recover_it_148
         await MigratedComposer.clip_bytes(
             FakePage(), GenerationRecord(WF_OURS, PROJ_UUID, MEDIA_OURS, 3)
         )
-    assert f"gflow data download {MEDIA_OURS}" in ei.value.remediation_hint
+    assert f"gflow data download {MEDIA_OURS}" in ei.value.remediation
 
 
 async def test_a_finished_clip_adopted_from_the_listing_skips_the_url_grace_1484(
@@ -6746,7 +6746,7 @@ async def test_a_body_guard_stray_after_the_submit_left_never_says_safe_to_rerun
         )
     assert page.route_outcomes == ["fallback", "abort"]
     assert (ei.value.charged, is_retryable(ei.value)) == ("maybe", False)
-    assert "Safe to re-run" not in (ei.value.remediation_hint or "")
+    assert "Safe to re-run" not in (ei.value.remediation or "")
 
 
 async def test_a_poll_passing_the_guard_does_not_count_as_the_submit_leaving_1518() -> None:
@@ -7167,7 +7167,7 @@ async def test_a_refusal_whose_abort_fails_is_not_reported_unbilled_1529() -> No
         "reconcile",
         False,
     )
-    assert ei.value.remediation_hint != _mc_common.ABORTED_BEFORE_SEND
+    assert ei.value.remediation != _mc_common.ABORTED_BEFORE_SEND
 
 
 async def test_a_batched_submit_counts_as_the_submit_leaving_1529() -> None:

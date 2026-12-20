@@ -693,7 +693,7 @@ def test_save_failure_is_charged_yes(settings: Settings, monkeypatch: pytest.Mon
     assert info.value.charged == "yes"
     assert info.value.next_action == "reconcile"
     assert "int-77" in info.value.detail
-    assert "Flow project" not in (info.value.remediation_hint or "")
+    assert "Flow project" not in (info.value.remediation or "")
     [op] = _operations(settings)
     assert op["status"] == "failed"
 
@@ -760,18 +760,18 @@ def test_partial_result_turns_retry_advice_into_reconcile(settings: Settings) ->
     outcome = _run(FakeProvider(script=[_result(), limited]), _request(), settings, count=2)
     assert outcome.error is limited
     assert (limited.charged, limited.next_action, limited.retryable) == ("yes", "reconcile", False)
-    assert limited.remediation_hint == (
+    assert limited.remediation == (
         "1 of 2 images were billed and saved; ask only for the missing ones."
     )
 
 
 def test_partial_result_keeps_fix_input_advice_and_reports_charged(settings: Settings) -> None:
     refused = _error(ConfigurationError, "no")
-    hint = refused.remediation_hint
+    hint = refused.remediation
     outcome = _run(FakeProvider(script=[_result(), refused]), _request(), settings, count=2)
     assert outcome.error is refused
     assert (refused.charged, refused.next_action) == ("yes", "fix_input")
-    assert refused.remediation_hint == hint
+    assert refused.remediation == hint
 
 
 def test_maybe_charged_failure_is_not_refused(settings: Settings) -> None:
@@ -1052,7 +1052,7 @@ def test_maybe_charged_retry_advice_after_a_saved_image_never_says_ask_for_the_m
     outcome = _run(FakeProvider(script=[_result(), dropped]), _request(), settings, count=2)
     assert outcome.error is dropped
     assert (dropped.charged, dropped.next_action) == ("yes", "reconcile")
-    assert "missing ones" not in (dropped.remediation_hint or "")
+    assert "missing ones" not in (dropped.remediation or "")
 
 
 def test_an_escaped_at_sign_reaches_the_provider_as_one_at_sign(settings: Settings) -> None:

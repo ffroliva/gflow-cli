@@ -136,7 +136,7 @@ def test_retired_labs_rpc_does_not_tell_the_user_to_simplify_a_prompt() -> None:
     with pytest.raises(WireFormatError) as exc_info:
         _raise_for_non_retryable(resp, _RETIRED_BODY, route="projectInitialData")
 
-    hint = exc_info.value.remediation_hint
+    hint = exc_info.value.remediation
     # The three claims the class default makes, none of which this response supports:
     # the payload is fine, `character list` has no prompt, and Flow documents this
     # condition in the body we just classified.
@@ -158,7 +158,7 @@ def test_retired_labs_rpc_is_detected_by_body_not_by_route_or_host() -> None:
     with pytest.raises(WireFormatError) as exc_info:
         _raise_for_non_retryable(resp, _RETIRED_BODY, route="someRouteWeHaveNeverSeen")
 
-    assert "someRouteWeHaveNeverSeen" in exc_info.value.remediation_hint
+    assert "someRouteWeHaveNeverSeen" in exc_info.value.remediation
 
 
 def test_an_ordinary_4xx_keeps_the_class_default_remediation() -> None:
@@ -169,7 +169,7 @@ def test_an_ordinary_4xx_keeps_the_class_default_remediation() -> None:
     with pytest.raises(WireFormatError) as exc_info:
         _raise_for_non_retryable(resp, body, route="commitWorkflow")
 
-    assert "File a bug" in exc_info.value.remediation_hint
+    assert "File a bug" in exc_info.value.remediation
     assert exc_info.value.charged == "maybe"
     assert exc_info.value.resolved_next_action() == "reconcile"
 
@@ -190,8 +190,8 @@ def test_retired_labs_rpc_reports_charged_no_and_next_action_none() -> None:
     assert (problem["charged"], problem["next_action"]) == ("no", "none")
     assert error_payload(err)["error"]["retryable"] is False
     # `none` means nothing a caller can do: the hint must not suggest a re-run.
-    assert "re-run" not in err.remediation_hint.lower()
-    assert "retry" not in err.remediation_hint.lower()
+    assert "re-run" not in err.remediation.lower()
+    assert "retry" not in err.remediation.lower()
 
 
 class _FakeResp:

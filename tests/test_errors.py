@@ -374,7 +374,7 @@ def test_transport_timeout_error_exit_code():
 def test_transport_timeout_default_text_names_no_fixed_ceiling():
     # #1037: the page-RPC ceiling is no longer 30 s; the class text must not claim one.
     err = TransportTimeoutError("x")
-    assert "30" not in err.remediation_hint
+    assert "30" not in err.remediation
     assert "30" not in (TransportTimeoutError.__doc__ or "")
 
 
@@ -398,7 +398,7 @@ def test_configuration_error_exit_code():
 
 def test_configuration_error_default_remediation_names_a_real_command() -> None:
     """#1726: the default hint named `gflow config list-transports`, which never existed."""
-    hint = ConfigurationError("bad").remediation_hint
+    hint = ConfigurationError("bad").remediation
     assert "list-transports" not in hint, hint
     assert "make_transport" not in hint, hint
     assert "gflow config list --show-origin" in hint, hint
@@ -454,9 +454,9 @@ def test_batch_integrity_error_advises_repairing_download_without_rerunning() ->
 
     assert err.charged == "no"
     assert err.resolved_next_action() == "reconcile"
-    assert err.remediation_hint is not None
-    assert "retry" not in err.remediation_hint.lower()
-    assert "integrity" in err.remediation_hint.lower() or "download" in err.remediation_hint.lower()
+    assert err.remediation is not None
+    assert "retry" not in err.remediation.lower()
+    assert "integrity" in err.remediation.lower() or "download" in err.remediation.lower()
 
 
 # ---------- gflow_cli.exceptions alias ----------
@@ -494,7 +494,7 @@ def test_frame_extraction_error_exit_code_20() -> None:
     assert EXIT_CODE_MAP[FrameExtractionError] == 20
     assert isinstance(err, GFlowError)
     # Has a remediation hint (the install-the-extra guidance).
-    assert err.remediation_hint != ""
+    assert err.remediation != ""
 
 
 def test_chain_partial_error_exit_code_21_and_partial_results() -> None:
@@ -538,7 +538,7 @@ def test_ui_selector_drift_error_exit_code_23() -> None:
     assert _exit_code_for(err) == 23
     assert EXIT_CODE_MAP[UiSelectorDriftError] == 23
     assert isinstance(err, GFlowError)
-    assert err.remediation_hint != ""
+    assert err.remediation != ""
 
 
 def test_ui_selector_drift_error_problem_details() -> None:
@@ -624,7 +624,7 @@ def test_media_attribution_error_problem_details() -> None:
     assert pd["type"] == "https://gflow-cli.dev/errors/media-attribution"
     assert pd["title"] == "Generated media could not be attributed"
     assert "remediation_hint" in pd
-    assert err.remediation_hint != ""
+    assert err.remediation != ""
 
 
 def test_media_upload_rejected_error_exit_code_27():
@@ -677,7 +677,7 @@ def test_mention_index_unavailable_error_problem_details():
     assert pd["type"] == "https://gflow-cli.dev/errors/mention-index-unavailable"
     assert pd["title"] == "Mention index unavailable"
     assert "remediation_hint" in pd
-    assert err.remediation_hint != ""
+    assert err.remediation != ""
 
 
 def test_problem_details_incident_is_opaque() -> None:
@@ -757,32 +757,31 @@ def test_specific_remediation_hints() -> None:
     )
 
     assert (
-        WireFormatError().remediation_hint
+        WireFormatError().remediation
         == "Check request payload parameters or retry with a simpler prompt text. "
         "File a bug at https://github.com/ffroliva/gflow-cli/issues with the "
         "discovery payload above."
     )
     assert (
-        ContentPolicyError().remediation_hint
-        == "Reduce prompt text or describe <= 1 person per scene"
+        ContentPolicyError().remediation == "Reduce prompt text or describe <= 1 person per scene"
     )
-    assert RateLimitError().remediation_hint == (
+    assert RateLimitError().remediation == (
         "Daily or per-minute model quota reached; retry with a different model or "
         "wait for quota reset"
     )
     assert (
-        DataStoreError().remediation_hint
+        DataStoreError().remediation
         == "Check database file permissions or run 'gflow data errors prune'"
     )
     assert (
-        SceneConcatError().remediation_hint
+        SceneConcatError().remediation
         == "Ensure video clip dimensions and codecs match before concatenation"
     )
     # #813: the hint must name the extra AND packages it carries. It used to
     # say only "PyAV", so an operator whose `gflow-cli[chain]` install was missing
     # a required package was told to check the one dependency they already had.
     assert (
-        FrameExtractionError().remediation_hint
+        FrameExtractionError().remediation
         == "Verify input video file is readable and non-corrupt. Ensure the gflow-cli[chain] "
         "extra and its packages (av, pillow) are installed: "
         "pip install 'gflow-cli[chain]'"
@@ -790,7 +789,7 @@ def test_specific_remediation_hints() -> None:
     # #493: the hint must name the artifacts drift sites actually write (the
     # mode-switch probe produces a diagnostics JSON, not a screenshot) — exact
     # equality so a phantom-artifact ask cannot silently return.
-    assert UiSelectorDriftError().remediation_hint == (
+    assert UiSelectorDriftError().remediation == (
         "A Flow editor UI element could not be located — Google may have updated "
         "their frontend. Check for a newer gflow-cli release, then file a bug at "
         "https://github.com/ffroliva/gflow-cli/issues referencing the probe name "
@@ -821,7 +820,7 @@ def test_reference_not_found_error_problem_details():
     assert body["type"].endswith("/reference-not-found")
     assert body["title"] == "Referenced media was not found"
     # The remediation must not name a CLI flag that does not exist.
-    assert "--ref-name" not in err.remediation_hint
+    assert "--ref-name" not in err.remediation
 
 
 def test_upscale_unavailable_title_is_media_neutral() -> None:
@@ -840,7 +839,7 @@ def test_refused_2k_image_upscale_does_not_advise_2k() -> None:
     from gflow_cli.api.transports.migrated_upscale import _unavailable_error
 
     err = _unavailable_error(TargetResolution.RES_2K)
-    assert "--scale 2k" not in (err.remediation_hint or "")
+    assert "--scale 2k" not in (err.remediation or "")
 
 
 def test_nothing_submitted_marks_a_pre_submit_error_charged_no() -> None:
@@ -870,8 +869,8 @@ def test_free_read_turns_a_reconcile_into_an_uncharged_retry_1810() -> None:
     assert (problem["charged"], problem["next_action"]) == ("no", "retry")
     assert error_payload(info.value)["error"]["retryable"] is True
     # The class default speaks of payloads and prompts; a free read re-runs.
-    assert "simpler prompt" not in info.value.remediation_hint
-    assert "Re-run" in info.value.remediation_hint
+    assert "simpler prompt" not in info.value.remediation
+    assert "Re-run" in info.value.remediation
 
 
 def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
@@ -883,7 +882,7 @@ def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
     problem = info.value.to_problem_details()
     assert (problem["charged"], problem["next_action"]) == ("no", "retry")
     # A timeout carries no discovery payload, so the hint must not point at one.
-    assert "discovery payload" not in info.value.remediation_hint
+    assert "discovery payload" not in info.value.remediation
 
 
 def test_free_read_keeps_a_site_specific_hint_1810() -> None:
@@ -891,7 +890,7 @@ def test_free_read_keeps_a_site_specific_hint_1810() -> None:
 
     with pytest.raises(WireFormatError) as info, free_read():
         raise WireFormatError(detail="unreadable", remediation_hint="Re-run once.")
-    assert info.value.remediation_hint == "Re-run once."
+    assert info.value.remediation == "Re-run once."
 
 
 @pytest.mark.parametrize(
@@ -1093,9 +1092,9 @@ def test_marking_prior_work_billed_disables_retry_for_retryable_error() -> None:
     problem = error.to_problem_details()
     assert problem["charged"] == "yes"
     assert problem["next_action"] == "reconcile"
-    assert "check Flow" in error.remediation_hint
+    assert "check Flow" in error.remediation
     assert (
-        error.remediation_hint
+        error.remediation
         == "This command already billed Flow for earlier work; check Flow before re-running."
     )
 
@@ -1114,15 +1113,15 @@ def test_mark_prior_work_preserves_non_retry_advice_and_cap_hint() -> None:
     from gflow_cli.errors import AuthExpiredError, CreditCapExceededError, InsufficientCreditsError
 
     auth = AuthExpiredError("login required", charged="no")
-    auth_hint = auth.remediation_hint
+    auth_hint = auth.remediation
     mark_prior_work_billed(auth, True)
-    assert (auth.charged, auth.next_action, auth.remediation_hint) == ("yes", "reauth", auth_hint)
+    assert (auth.charged, auth.next_action, auth.remediation) == ("yes", "reauth", auth_hint)
 
     cap = CreditCapExceededError(quoted=10, max_credits=5)
-    cap_hint = cap.remediation_hint
+    cap_hint = cap.remediation
     mark_prior_work_billed(cap, True)
     assert cap.charged == "yes"
-    assert cap.remediation_hint == cap_hint
+    assert cap.remediation == cap_hint
 
     funds = InsufficientCreditsError("insufficient", charged="no")
     mark_prior_work_billed(funds, True)
@@ -1238,14 +1237,14 @@ def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
 
     err = waf_refusal_final(reason="UNUSUAL_ACTIVITY")
 
-    assert "--browser-visibility headed" in err.remediation_hint
-    assert "docs/ACCOUNT_SAFETY.md" in err.remediation_hint
-    assert "cooldown" in err.remediation_hint.lower()
-    assert "Both attempts were refused" in err.remediation_hint
-    assert "30" in err.remediation_hint
-    assert "60" in err.remediation_hint
-    assert "minute" in err.remediation_hint.lower()
-    assert "nothing" in err.remediation_hint.lower() and "charged" in err.remediation_hint.lower()
+    assert "--browser-visibility headed" in err.remediation
+    assert "docs/ACCOUNT_SAFETY.md" in err.remediation
+    assert "cooldown" in err.remediation.lower()
+    assert "Both attempts were refused" in err.remediation
+    assert "30" in err.remediation
+    assert "60" in err.remediation
+    assert "minute" in err.remediation.lower()
+    assert "nothing" in err.remediation.lower() and "charged" in err.remediation.lower()
 
 
 # --- #1702: each remediation names the step that works on the path that raises it ---
@@ -1254,7 +1253,7 @@ def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
 def test_auth_browser_rejected_remediation_names_the_chrome_login() -> None:
     """Exit 14 surfaces only from the internal browser (internal_chromium.py), which
     `auto` picks when Chrome is absent; the chrome strategy absorbs the rejection."""
-    hint = AuthBrowserRejectedError().remediation_hint or ""
+    hint = AuthBrowserRejectedError().remediation or ""
     assert "Install Google Chrome" in hint
     assert "gflow auth login --browser chrome" in hint
     assert "--profile" in hint
@@ -1266,7 +1265,7 @@ def test_video_model_selection_remediation_agrees_with_fix_input() -> None:
     from gflow_cli.errors import VideoModelSelectionError
 
     err = VideoModelSelectionError()
-    hint = err.remediation_hint or ""
+    hint = err.remediation or ""
     assert err.next_action == "fix_input"
     assert "transient" not in hint
     assert "retry the command" not in hint
@@ -1281,7 +1280,7 @@ def test_flow_access_unavailable_remediation_matches_googles_eligibility() -> No
     Google AI plan only for some features."""
     from gflow_cli.errors import FlowAccessUnavailableError
 
-    hint = FlowAccessUnavailableError().remediation_hint or ""
+    hint = FlowAccessUnavailableError().remediation or ""
     assert "18 or older" in hint
     assert "supported country" in hint
     assert "only for some features" in hint

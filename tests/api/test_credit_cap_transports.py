@@ -108,7 +108,7 @@ async def test_agent_gate_cap_refuses_an_over_limit_quote_even_when_reject_fails
         await composer._gate_within_count(Page(), run)
     assert caught.value.charged == "maybe"
     assert caught.value.next_action == "reconcile"
-    assert "still open" in caught.value.remediation_hint
+    assert "still open" in caught.value.remediation
     reject.assert_awaited_once()
 
 

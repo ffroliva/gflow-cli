@@ -460,12 +460,12 @@ def test_format_mcp_error_with_detail_and_remediation() -> None:
 
     exc = ContentPolicyError("Prompt violates policy")
     formatted = _format_mcp_error(exc)
-    expected = f"[ContentPolicyError] Prompt violates policy (Remediation: {exc.remediation_hint})"
+    expected = f"[ContentPolicyError] Prompt violates policy (Remediation: {exc.remediation})"
     assert formatted == expected
 
     err_dict = _gflow_error_dict(exc)
     assert err_dict["message"] == formatted
-    assert err_dict["remediation_hint"] == exc.remediation_hint
+    assert err_dict["remediation_hint"] == exc.remediation
 
 
 def test_format_mcp_error_fallback_to_title_when_detail_empty() -> None:
@@ -474,7 +474,7 @@ def test_format_mcp_error_fallback_to_title_when_detail_empty() -> None:
 
     exc = WireFormatError("")
     formatted = _format_mcp_error(exc)
-    expected = f"[WireFormatError] {exc.title} (Remediation: {exc.remediation_hint})"
+    expected = f"[WireFormatError] {exc.title} (Remediation: {exc.remediation})"
     assert formatted == expected
 
 

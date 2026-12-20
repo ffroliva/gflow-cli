@@ -374,7 +374,7 @@ async def test_launch_target_closed_raises_profile_locked_error(
         client = FlowApiClient(profile_dir=tmp_path, settings=settings_n4)
         with pytest.raises(ProfileLockedError, match="holds it") as exc_info:
             await client.__aenter__()
-        assert "stale Chrome" in (exc_info.value.remediation_hint or "")
+        assert "stale Chrome" in (exc_info.value.remediation or "")
         pw.stop.assert_awaited()  # partial-setup guard still tears down the driver
 
 
@@ -420,7 +420,7 @@ async def test_process_singleton_access_denied_raises_profile_access_error(
         error = exc_info.value
         assert exit_code_for(error) == 11
         assert error.to_problem_details()["type"] == "https://gflow-cli.dev/errors/profile-access"
-        assert "filesystem permissions" in (error.remediation_hint or "")
+        assert "filesystem permissions" in (error.remediation or "")
         pw.stop.assert_awaited()
 
 

@@ -165,7 +165,7 @@ async def test_a_probe_failure_never_displaces_the_real_diagnosis() -> None:
 async def test_the_message_names_the_requirement_the_user_can_act_on() -> None:
     err = await _raise_on(_Page("https://flow.google.com/unavailable", unavailable=1))
     assert err is not None
-    text = f"{err} {getattr(err, 'remediation_hint', '') or ''}".casefold()
+    text = f"{err} {getattr(err, 'remediation', '') or ''}".casefold()
     assert "subscription" in text or "google ai" in text, text
     assert "support.google.com/flow/answer/16353333" in text, (
         "cite Google's own eligibility page rather than paraphrasing rules that "
@@ -177,7 +177,7 @@ async def test_the_message_names_the_requirement_the_user_can_act_on() -> None:
 async def test_the_message_does_not_send_the_user_back_to_login() -> None:
     err = await _raise_on(_Page("https://flow.google.com/unavailable", unavailable=1))
     assert err is not None
-    text = f"{err} {getattr(err, 'remediation_hint', '') or ''}".casefold()
+    text = f"{err} {getattr(err, 'remediation', '') or ''}".casefold()
     for claim in ("auth login", "sign in again", "expired", "re-run"):
         assert claim not in text, f"re-opens the loop this class exists to close ({claim!r})"
 
@@ -254,8 +254,8 @@ async def test_project_not_found_landing_is_exit_11_and_not_retryable() -> None:
     assert _exit_code_for(exc) == 11
     assert not is_retryable(exc)
     assert "reason=project" in exc.detail and "selector drift" in exc.detail
-    assert "--project" in exc.remediation_hint
-    assert "transport" not in exc.remediation_hint.lower()  # not the class default
+    assert "--project" in exc.remediation
+    assert "transport" not in exc.remediation.lower()  # not the class default
 
 
 @pytest.mark.asyncio
@@ -270,5 +270,5 @@ async def test_about_landing_names_the_measured_identity_recheck() -> None:
 
     assert isinstance(exc, FlowAppError), exc
     assert not is_retryable(exc)
-    assert "Confirm it's you" in exc.remediation_hint
-    assert "gflow auth login" in exc.remediation_hint
+    assert "Confirm it's you" in exc.remediation
+    assert "gflow auth login" in exc.remediation

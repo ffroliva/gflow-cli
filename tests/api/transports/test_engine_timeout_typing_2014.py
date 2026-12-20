@@ -163,8 +163,8 @@ async def test_later_chain_link_pre_create_timeout_keeps_billed_partials(
     assert exc.value.partial_results == [Path("link0.mp4")]
     assert exc.value.completed_media_ids == ["media-0"]
     assert (exc.value.charged, exc.value.next_action) == ("yes", "reconcile")
-    assert "--resume-from" in exc.value.remediation_hint
-    assert "nothing was created or charged" not in exc.value.remediation_hint
+    assert "--resume-from" in exc.value.remediation
+    assert "nothing was created or charged" not in exc.value.remediation
 
 
 @pytest.mark.asyncio
@@ -205,7 +205,7 @@ async def test_later_chain_link_pre_create_network_or_landing_error_keeps_billed
     assert exc.value.partial_results == [Path("link0.mp4")]
     assert exc.value.completed_media_ids == ["media-0"]
     assert (exc.value.charged, exc.value.next_action) == ("yes", "reconcile")
-    assert "--resume-from" in exc.value.remediation_hint
+    assert "--resume-from" in exc.value.remediation
 
 
 # --- the I2V remote-frame picker ---------------------------------------------------

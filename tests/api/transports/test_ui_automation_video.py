@@ -1004,7 +1004,7 @@ class TestDownloadVideo:
             await transport._save_clip("m-1003", b"mp4", tmp_path)
 
         assert caught.value.media_id == "m-1003"
-        assert "gflow data download m-1003" in str(caught.value.remediation_hint)
+        assert "gflow data download m-1003" in str(caught.value.remediation)
         assert "PermissionError" in str(caught.value.detail)
 
     @pytest.mark.asyncio
@@ -1769,8 +1769,8 @@ class TestAttachCharacterEntities:
         message = str(excinfo.value)
         assert "Incluir" not in message, "error message must be locale-neutral"
         assert "ent-123" in message
-        assert excinfo.value.remediation_hint, "expected a remediation hint"
-        assert "Incluir" not in excinfo.value.remediation_hint
+        assert excinfo.value.remediation, "expected a remediation hint"
+        assert "Incluir" not in excinfo.value.remediation
 
     @pytest.mark.asyncio
     async def test_attach_failure_closes_picker_before_raising(self) -> None:
@@ -1896,8 +1896,8 @@ class TestAssertEntitiesAttached:
         with pytest.raises(WireFormatError) as exc_info:
             VideoGenerationMixin._assert_entities_attached(captured, expected=["ent-1"])
         err = exc_info.value
-        assert "github.com/ffroliva/gflow-cli/issues/174" in err.remediation_hint
-        assert err.to_problem_details().get("remediation_hint") == err.remediation_hint
+        assert "github.com/ffroliva/gflow-cli/issues/174" in err.remediation
+        assert err.to_problem_details().get("remediation_hint") == err.remediation
         assert err.discovery == {"entity_attach_context": "video"}
 
 

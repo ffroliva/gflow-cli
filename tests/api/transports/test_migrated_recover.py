@@ -610,7 +610,7 @@ async def test_a_status_check_does_not_report_a_lost_reply_as_absent_1484() -> N
 
     with pytest.raises(WireFormatError, match=r"unreadable .* 3 load\(s\)") as exc:
         await _read_record(_AlwaysUnreadable(), wait_s=0.01)
-    assert "re-run once" in (exc.value.remediation_hint or "")
+    assert "re-run once" in (exc.value.remediation or "")
 
 
 @pytest.mark.asyncio

@@ -190,7 +190,7 @@ async def test_a_failed_poll_names_the_in_flight_segment() -> None:
     assert getattr(result.error, "operation_id", "") == "media-1"
     assert result.error is not None
     assert result.error.resolved_next_action() == "reconcile"
-    assert "retry" not in (result.error.remediation_hint or "").lower()
+    assert "retry" not in (result.error.remediation or "").lower()
 
 
 @pytest.mark.asyncio
@@ -208,7 +208,7 @@ async def test_a_retryable_poll_failure_after_submit_says_reconcile() -> None:
     err = result.error
     assert isinstance(err, RateLimitError)
     assert (err.charged, err.resolved_next_action(), err.retryable) == ("maybe", "reconcile", False)
-    assert "retry" not in (err.remediation_hint or "").lower()
+    assert "retry" not in (err.remediation or "").lower()
 
 
 @pytest.mark.asyncio
@@ -259,7 +259,7 @@ async def test_poll_failure_preserves_non_retry_advice_and_segment_hint(
         # A class whose default is charged="no": the accepted segment must not read uncharged.
         "missing": AuthMissingError("browser context gone"),
     }[error_type]
-    original_hint = error.remediation_hint
+    original_hint = error.remediation
 
     class _PollFails(_FakeClient):
         async def poll_video_status(self, media_id: str, **_k: Any) -> Any:
@@ -273,7 +273,7 @@ async def test_poll_failure_preserves_non_retry_advice_and_segment_hint(
     assert error.charged == "maybe"
     assert error.resolved_next_action() == action
     assert error.retryable is False
-    hint = error.remediation_hint or ""
+    hint = error.remediation or ""
     assert hint.startswith("Flow took segment 1 (media-1)")
     assert hint.endswith((original_hint or "").strip())
     assert error.operation_id == "media-1"
@@ -327,8 +327,8 @@ async def test_value_error_after_a_finished_segment_reports_prior_charge() -> No
     assert result.completed_media_ids == ["media-1"]
     assert result.error is not None
     assert (result.error.charged, result.error.resolved_next_action()) == ("yes", "reconcile")
-    assert "retry" not in (result.error.remediation_hint or "").lower()
-    assert "completed segments are already billed" in (result.error.remediation_hint or "").lower()
+    assert "retry" not in (result.error.remediation or "").lower()
+    assert "completed segments are already billed" in (result.error.remediation or "").lower()
 
 
 @pytest.mark.asyncio
@@ -344,7 +344,7 @@ async def test_value_error_from_poll_keeps_in_flight_segment_uncertain() -> None
     assert result.error is not None
     assert (result.error.charged, result.error.resolved_next_action()) == ("maybe", "reconcile")
     assert result.error.operation_id == "media-1"
-    assert "retry" not in (result.error.remediation_hint or "").lower()
+    assert "retry" not in (result.error.remediation or "").lower()
     assert isinstance(result.error.__cause__, ValueError)
 
 
@@ -410,9 +410,7 @@ async def test_first_submit_wire_error_does_not_claim_completed_segments() -> No
     )
 
     assert result.error is not None
-    assert (
-        "completed segments are already billed" not in (result.error.remediation_hint or "").lower()
-    )
+    assert "completed segments are already billed" not in (result.error.remediation or "").lower()
 
 
 @pytest.mark.asyncio

@@ -120,7 +120,7 @@ async def test_migrated_video_upscale_rejects_the_720p_original_for_1080p() -> N
 
     with pytest.raises(WireFormatError, match="1280x720") as exc_info:
         await _run(page)
-    assert "simpler prompt" not in exc_info.value.remediation_hint
+    assert "simpler prompt" not in exc_info.value.remediation
 
 
 async def test_migrated_video_upscale_rejects_mp4_without_track_dimensions() -> None:
@@ -258,7 +258,7 @@ async def test_default_scale_with_no_free_scale_listed_never_suggests_4k() -> No
         )
 
     assert "1080p, 720p, 270p" in info.value.detail
-    assert "explicit" in info.value.remediation_hint
+    assert "explicit" in info.value.remediation
     assert not any(i.clicked for i in menu)
 
 
@@ -338,8 +338,8 @@ async def test_migrated_video_upscale_4k_rpc_refusal_uses_4k_hint() -> None:
 
     with pytest.raises(WireFormatError, match="p0UkFb refused") as exc_info:
         await _run(page, "4k", timeout_s=30.0)
-    assert "spends credits" in exc_info.value.remediation_hint
-    assert "simpler prompt" not in exc_info.value.remediation_hint
+    assert "spends credits" in exc_info.value.remediation
+    assert "simpler prompt" not in exc_info.value.remediation
 
 
 async def test_migrated_video_upscale_invalid_scale() -> None:
@@ -372,7 +372,7 @@ async def test_migrated_video_upscale_scale_flow_does_not_list_is_unavailable(
         await _run(page)
     assert f"lists {offered}" in exc_info.value.detail
     assert exc_info.value.route == "video_upscale"
-    assert "gflow can export: 270p, 720p." in exc_info.value.remediation_hint
+    assert "gflow can export: 270p, 720p." in exc_info.value.remediation
 
 
 async def test_migrated_video_upscale_unlisted_scale_with_nothing_exportable() -> None:
@@ -380,7 +380,7 @@ async def test_migrated_video_upscale_unlisted_scale_with_nothing_exportable() -
 
     with pytest.raises(UpscaleUnavailableError, match="lists 360p") as exc_info:
         await _run(page)
-    assert "none of the listed ones" in exc_info.value.remediation_hint
+    assert "none of the listed ones" in exc_info.value.remediation
 
 
 async def test_migrated_video_upscale_token_in_text_but_unmatched_raises_drift() -> None:
@@ -412,7 +412,7 @@ async def test_migrated_video_upscale_missing_tile_raises_drift() -> None:
 
     with pytest.raises(UiSelectorDriftError, match="video tile for media_id") as exc_info:
         await _run(page)
-    assert "--project" in exc_info.value.remediation_hint
+    assert "--project" in exc_info.value.remediation
 
 
 async def test_migrated_video_upscale_rpc_refusal_fails_fast() -> None:
@@ -459,8 +459,8 @@ async def test_migrated_video_upscale_timeout_raises_transport_timeout() -> None
     with pytest.raises(TransportTimeoutError, match="Timed out waiting for 1080p") as exc:
         await _run(page, timeout_s=0.01)
     # The class default ("a single API call exceeded the 30 s deadline") is false here.
-    assert "30 s" not in exc.value.remediation_hint
-    assert "no credits" in exc.value.remediation_hint
+    assert "30 s" not in exc.value.remediation
+    assert "no credits" in exc.value.remediation
 
 
 def test_a_gif_export_gets_a_longer_budget_than_an_mp4() -> None:
@@ -661,7 +661,7 @@ async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
     err = exc_info.value
     assert err.route == f"batchexecute:{rpcid}"
     assert (err.charged, err.next_action) == (charged, next_action)
-    assert "Re-run the export" not in err.remediation_hint
+    assert "Re-run the export" not in err.remediation
 
 
 async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
@@ -706,7 +706,7 @@ async def test_export_timeout_outcome_follows_the_scale(
     from gflow_cli.errors import is_retryable
 
     assert is_retryable(err) is (next_action == "retry")
-    assert cost in err.remediation_hint
+    assert cost in err.remediation
 
 
 @pytest.mark.parametrize(
@@ -726,7 +726,7 @@ async def test_wrong_export_bytes_outcome_follows_the_scale(
         await _run(page, scale)
     err = exc_info.value
     assert (err.charged, err.resolved_next_action()) == (charged, next_action)
-    assert "spends no credits" in err.remediation_hint
+    assert "spends no credits" in err.remediation
 
 
 @pytest.mark.parametrize(
@@ -788,7 +788,7 @@ async def test_an_unresponsive_clip_download_button_is_drift_not_an_unexpected_e
         await _run(page)
     assert exit_code_for(exc_info.value) == 23
     assert (exc_info.value.charged, exc_info.value.next_action) == ("no", "retry")
-    assert "no credits" in exc_info.value.remediation_hint
+    assert "no credits" in exc_info.value.remediation
 
 
 async def test_an_unresponsive_grid_tile_is_drift_not_an_unexpected_error() -> None:

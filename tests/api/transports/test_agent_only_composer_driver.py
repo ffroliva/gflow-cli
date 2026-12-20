@@ -295,7 +295,7 @@ async def test_a_gate_quoting_more_clips_than_requested_is_rejected_not_approved
     log = await _log(page)
     assert (log["approvals"], log["rejections"]) == (0, 1)
     assert is_retryable(exc.value) is False
-    assert exc.value.remediation_hint == aoc._REJECTED_HINT  # pyright: ignore[reportPrivateUsage]
+    assert exc.value.remediation == aoc._REJECTED_HINT  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio
@@ -512,7 +512,7 @@ def _assert_not_retried(exc: FlowAgentUiError) -> None:
     """After a submit a retry can bill again: never retryable, and never the default advice
     to switch Chrome profile and re-run."""
     assert is_retryable(exc) is False
-    assert exc.remediation_hint == aoc._AFTER_SUBMIT_HINT  # pyright: ignore[reportPrivateUsage]
+    assert exc.remediation == aoc._AFTER_SUBMIT_HINT  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio

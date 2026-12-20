@@ -306,7 +306,7 @@ class TestCreateFromPrompts:
 
         with pytest.raises(WireFormatError) as exc:
             await _create(_Page())
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
         assert exc.value.retryable is False
 
     async def test_a_refused_generation_names_the_created_entity(
@@ -318,7 +318,7 @@ class TestCreateFromPrompts:
         with pytest.raises(WireFormatError) as exc:
             await _create(_Page())
         assert "ogiZ0b" in str(exc.value) and "POLICY" in str(exc.value)
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
         assert exc.value.retryable is False
 
     async def test_a_click_that_sent_nothing_created_nothing(
@@ -343,7 +343,7 @@ class TestCreateFromPrompts:
 
         with pytest.raises(WireFormatError) as exc:
             await _create(_Page())
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
         assert exc.value.next_action == "reconcile"
 
     async def test_the_editor_route_names_the_entity_when_the_create_reply_is_lost(
@@ -375,7 +375,7 @@ class TestCreateFromPrompts:
 
         with pytest.raises(UiSelectorDriftError) as exc:
             await _create(_Page())
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
     async def test_a_browser_failure_before_any_request_is_plain_drift(
         self, monkeypatch: pytest.MonkeyPatch
@@ -419,7 +419,7 @@ class TestCreateFromPrompts:
 
         with pytest.raises(WireFormatError, match="no second image") as exc:
             await _create(_Page(), body_prompt="red coat")
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
     async def test_a_refused_body_generation_names_the_entity(
         self, monkeypatch: pytest.MonkeyPatch
@@ -431,7 +431,7 @@ class TestCreateFromPrompts:
 
         with pytest.raises(WireFormatError) as exc:
             await _create(_Page(), body_prompt="red coat")
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
 
 async def test_rpc_replies_starts_the_grace_wait_on_its_trigger(
@@ -537,7 +537,7 @@ class TestReviewRound:
         # nothing can be reconciled until the user signs in again.
         assert (exc.value.charged, exc.value.retryable) == ("maybe", False)
         assert exc.value.next_action == "reauth"
-        assert "may have created a character" in (exc.value.remediation_hint or "")
+        assert "may have created a character" in (exc.value.remediation or "")
 
     async def test_an_unreadable_create_reply_after_the_request_is_not_retryable(
         self, monkeypatch: pytest.MonkeyPatch
@@ -564,7 +564,7 @@ class TestReviewRound:
         monkeypatch.setattr(mc, "_rpc_replies", _replies(got))
         with pytest.raises(ContentPolicyError) as exc:
             await _create(_Page())
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
     async def test_a_policy_refused_body_is_exit_5(self, monkeypatch: pytest.MonkeyPatch) -> None:
         face = {"C4BZMd": _create_reply(), "ogiZ0b": _generate_reply()}
@@ -613,7 +613,7 @@ class TestReviewRound:
     async def test_the_labs_refusal_names_the_pin(self) -> None:
         with pytest.raises(ConfigurationError) as exc:
             await _create(_Page(url="https://labs.google/fx/tools/flow/project/x"))
-        assert "GFLOW_CLI_FLOW_HOST=labs.google" in (exc.value.remediation_hint or "")
+        assert "GFLOW_CLI_FLOW_HOST=labs.google" in (exc.value.remediation or "")
 
     async def test_a_quota_refusal_after_character_create_is_possibly_billed(
         self, monkeypatch: pytest.MonkeyPatch
@@ -637,9 +637,9 @@ class TestReviewRound:
 
         assert exc.value.charged == "maybe"
         assert exc.value.next_action == "reconcile"
-        assert EID in exc.value.remediation_hint
-        assert "nothing was generated" not in exc.value.remediation_hint
-        assert "nothing was charged" not in exc.value.remediation_hint
+        assert EID in exc.value.remediation
+        assert "nothing was generated" not in exc.value.remediation
+        assert "nothing was charged" not in exc.value.remediation
 
     async def test_unusual_activity_refusal_on_body_is_possibly_billed(
         self, monkeypatch: pytest.MonkeyPatch
@@ -658,7 +658,7 @@ class TestReviewRound:
         assert exc.value.charged == "maybe"
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
-        hint = exc.value.remediation_hint or ""
+        hint = exc.value.remediation or ""
         assert EID in hint
         assert "nothing was charged" not in hint.lower()
         assert "image quota" in hint.lower()
@@ -679,7 +679,7 @@ class TestReviewRound:
         assert exc.value.charged == "maybe"
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
-        hint = exc.value.remediation_hint or ""
+        hint = exc.value.remediation or ""
         assert EID in hint
         assert "nothing was charged" not in hint.lower()
         assert "image quota" in hint.lower()
@@ -704,9 +704,9 @@ class TestReviewRound:
         assert exc.value.charged == "maybe"
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
-        assert EID in exc.value.remediation_hint
-        assert "nothing was generated" not in exc.value.remediation_hint.lower()
-        assert "nothing was charged" not in exc.value.remediation_hint.lower()
+        assert EID in exc.value.remediation
+        assert "nothing was generated" not in exc.value.remediation.lower()
+        assert "nothing was charged" not in exc.value.remediation.lower()
 
     async def test_model_access_refusal_on_body_is_possibly_billed(
         self, monkeypatch: pytest.MonkeyPatch
@@ -727,7 +727,7 @@ class TestReviewRound:
         assert exc.value.charged == "maybe"
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
     async def test_post_create_uncharged_error_on_prompts_is_possibly_billed(
         self, monkeypatch: pytest.MonkeyPatch
@@ -745,7 +745,7 @@ class TestReviewRound:
         assert exc.value.charged == "maybe"
         assert exc.value.retryable is False
         assert exc.value.next_action == "reconcile"
-        assert EID in (exc.value.remediation_hint or "")
+        assert EID in (exc.value.remediation or "")
 
 
 def _z9catf_body(model: str = "BELUGA_THINKING_MED") -> str:

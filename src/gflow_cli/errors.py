@@ -30,6 +30,7 @@ from gflow_cli._errors.base import (
     nothing_submitted,
     outcome_members,
     stored_remediation,
+    with_remediation_members,
 )
 from gflow_cli._errors.config import (
     BrowserEngineUnavailableError,
@@ -204,6 +205,7 @@ __all__ = [
     "mark_uncharged",
     "outcome_members",
     "stored_remediation",
+    "with_remediation_members",
     "nothing_submitted",
     "free_read",
 ]

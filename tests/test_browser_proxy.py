@@ -337,7 +337,7 @@ async def test_unreachable_proxy_names_the_setting(tmp_path: Path, net_error: st
     client._page = page  # noqa: SLF001
     with pytest.raises(ConfigurationError) as info:
         await client._bootstrap_and_resolve_locale()  # noqa: SLF001
-    assert "GFLOW_CLI_BROWSER_PROXY" in (info.value.remediation_hint or "")
+    assert "GFLOW_CLI_BROWSER_PROXY" in (info.value.remediation or "")
 
 
 @pytest.mark.asyncio

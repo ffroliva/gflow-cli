@@ -2326,7 +2326,7 @@ async def _extend_session(  # noqa: PLR0913
                 billed.charged = "yes"
                 billed.next_action = "reconcile"
                 billed.retryable = False
-                billed.remediation_hint = (
+                billed.remediation = (
                     f"The {len(result.completed_media_ids)} segment(s) are billed and in "
                     f"scene {target_scene}. Render them again without spending credits: "
                     f"{rerender}"

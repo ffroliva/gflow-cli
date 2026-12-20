@@ -387,9 +387,9 @@ async def test_twice_refused_upscale_points_to_the_download_options_and_headed(
 
     assert legacy_exit_code_for(err) == 10
     assert (err.charged, err.next_action, err.retryable) == ("no", "wait", False)
-    assert "download options in Google Flow offer 1080p;" in err.remediation_hint
-    assert "--browser-visibility headed" in err.remediation_hint
-    assert "30-60 minute cooldown" in err.remediation_hint
+    assert "download options in Google Flow offer 1080p;" in err.remediation
+    assert "--browser-visibility headed" in err.remediation
+    assert "30-60 minute cooldown" in err.remediation
 
 
 @pytest.mark.asyncio
@@ -400,9 +400,9 @@ async def test_twice_refused_headed_upscale_does_not_offer_headed_again(
     cooldown only, as the image upscale's own final hint says."""
     err = await _twice_refused(tmp_path, monkeypatch, "headed", "1080p")
 
-    assert "download options" in err.remediation_hint
-    assert "--browser-visibility headed" not in err.remediation_hint
-    assert "already ran in a headed browser" in err.remediation_hint
+    assert "download options" in err.remediation
+    assert "--browser-visibility headed" not in err.remediation
+    assert "already ran in a headed browser" in err.remediation
 
 
 def _twice_refused_default(tmp_path: Path) -> tuple[FlowApiClient, UpscaleFlow]:
@@ -446,7 +446,7 @@ async def test_twice_refused_default_upscale_with_no_smaller_scale_keeps_the_ref
     err = info.value
     assert legacy_exit_code_for(err) == 10
     assert (err.charged, err.next_action) == ("no", "wait")
-    assert "30-60 minute cooldown" in err.remediation_hint
+    assert "30-60 minute cooldown" in err.remediation
     assert err.__cause__ is menu_err
     menu.assert_awaited_once()
 
@@ -527,7 +527,7 @@ async def test_a_wait_refusal_from_the_menu_keeps_its_own_hint(
         await _upscale(client, menu, tmp_path, scale=scale)
 
     assert info.value is own
-    assert info.value.remediation_hint == "the menu's own hint"
+    assert info.value.remediation == "the menu's own hint"
     assert flow.count("p0UkFb") == 0
     menu.assert_awaited_once()  # the retry loop's menu step: no second menu
 
@@ -863,7 +863,7 @@ async def test_a_transient_grpc_code_with_no_scale_is_a_free_retry(tmp_path: Pat
         await _upscale(client, menu, tmp_path, scale=None)
 
     assert (info.value.charged, info.value.resolved_next_action()) == ("no", "retry")
-    assert "rerun" in (info.value.remediation_hint or "")
+    assert "rerun" in (info.value.remediation or "")
     menu.assert_not_awaited()
 
 
@@ -956,7 +956,7 @@ async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(
     assert exit_code_for(err) == 10
     assert (err.charged, err.resolved_next_action(), err.retryable) == ("maybe", "reconcile", False)
     assert err.route == "batchexecute:jwpduf"
-    assert "download options" not in err.remediation_hint  # #1573: reconcile keeps its hint
+    assert "download options" not in err.remediation  # #1573: reconcile keeps its hint
     assert (flow.count("p0UkFb"), flow.count("jwpduf"), flow.count("as29s")) == (1, 2, 0)
     assert not any(e.startswith("relaunch") for e in flow.events)
     menu.assert_not_awaited()

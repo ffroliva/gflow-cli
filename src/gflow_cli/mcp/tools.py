@@ -63,6 +63,7 @@ from gflow_cli.errors import (
     is_marked_uncharged,
     is_retryable,
     outcome_members,
+    with_remediation_members,
 )
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
@@ -547,7 +548,8 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
             failed: dict[str, Any] = {
                 "status": "failed",
                 "task_id": task_id,
-                "error": with_mcp_docs(raw_error),
+                # #2140: a row stored before the rename holds only remediation_hint.
+                "error": with_mcp_docs(with_remediation_members(raw_error)),
             }
             # #1035/#895: media Flow generated before the failure (a lost
             # download) is still reachable by these ids.
@@ -2073,8 +2075,8 @@ def _format_mcp_error(exc: GFlowError) -> str:
     """
     error_class = type(exc).__name__
     main_msg = exc.detail if exc.detail else exc.title
-    if exc.remediation_hint:
-        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation_hint})"
+    if exc.remediation:
+        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation})"
     return f"[{error_class}] {main_msg}"
 
 

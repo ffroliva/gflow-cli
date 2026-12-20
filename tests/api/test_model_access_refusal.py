@@ -62,7 +62,7 @@ async def test_the_direct_image_submit_ends_in_an_uncharged_typed_refusal(tmp_pa
     assert (err.charged, err.next_action, is_retryable(err)) == ("no", "fix_input", False)
     assert err.route == "batchexecute:ogiZ0b"
     assert DENIED in err.detail
-    assert "--model" in err.remediation_hint
+    assert "--model" in err.remediation
 
 
 @pytest.mark.parametrize("rpcid", ["ogiZ0b", "Z9cAtf", "iFxMud"])

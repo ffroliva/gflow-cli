@@ -258,5 +258,5 @@ def _exit_36(world: dict[str, Any]) -> None:
     exc = world["error"]
     assert isinstance(exc, FlowHostMigratedError)
     assert EXIT_CODE_MAP[FlowHostMigratedError] == 36
-    assert "GFLOW_CLI_FLOW_HOST" in exc.remediation_hint
+    assert "GFLOW_CLI_FLOW_HOST" in exc.remediation
     assert world["page"].dom.submit_clicked == 0

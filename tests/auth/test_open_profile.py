@@ -201,8 +201,8 @@ class TestResolveOpenChannel:
         )
         with pytest.raises(ConfigurationError, match="uses the chrome strategy") as caught:
             _resolve_open_channel(pdir, "auto")
-        assert "bundled-Chromium downgrade" in (caught.value.remediation_hint or "")
-        assert "--browser internal" not in (caught.value.remediation_hint or "")
+        assert "bundled-Chromium downgrade" in (caught.value.remediation or "")
+        assert "--browser internal" not in (caught.value.remediation or "")
 
     def test_auto_mode_without_chrome_marker_returns_none(self, tmp_path: Path) -> None:
         _, pdir = _make_profile(tmp_path, strategy=None)
@@ -238,7 +238,7 @@ class TestOpenProfileBrowser:
             mock_settings.return_value.home = home
             with pytest.raises(AuthMissingError, match="does not exist") as caught:
                 await open_profile_browser(missing)
-        assert "gflow auth login --profile missing" in (caught.value.remediation_hint or "")
+        assert "gflow auth login --profile missing" in (caught.value.remediation or "")
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("empty_url", ["", "   "])
@@ -500,7 +500,7 @@ class TestOpenProfileBrowser:
             mock_settings.return_value.lease_wait_seconds = 0.0
             await open_profile_browser(pdir, browser="internal")
         assert isinstance(info.value, ConfigurationError)
-        assert "AppArmor profile" in info.value.remediation_hint
+        assert "AppArmor profile" in info.value.remediation
 
     @pytest.mark.asyncio
     async def test_driver_stop_timeout_is_bounded_and_releases_lease(

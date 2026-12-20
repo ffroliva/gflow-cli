@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args
 
 from gflow_cli.error_docs import cli_docs_pointer
@@ -40,6 +41,20 @@ def stored_remediation(problem: Mapping[str, Any] | None) -> str:
     if not problem:
         return ""
     return str(problem.get("remediation") or problem.get("remediation_hint") or "")
+
+
+def with_remediation_members(problem: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of a stored problem envelope that carries both remediation members (#2140).
+
+    A task row written before the rename holds only ``remediation_hint``; the copy gains
+    ``remediation`` with the same value. A row with neither member is returned unchanged.
+    """
+    out = dict(problem)
+    text = stored_remediation(problem)
+    if text:
+        out["remediation"] = text
+        out["remediation_hint"] = text
+    return out
 
 
 class ProblemDetails(TypedDict, total=False):
@@ -144,7 +159,7 @@ class GFlowError(Exception):
         self.instance = instance or ""
         self.route = route
         self.retryable = retryable
-        self.remediation_hint = (
+        self.remediation = (
             remediation_hint if remediation_hint is not None else self._default_remediation
         )
         if charged is not None:
@@ -158,13 +173,23 @@ class GFlowError(Exception):
                 self.retryable = next_action in RETRY_ACTIONS
 
     @property
-    def remediation(self) -> str:
-        """What to do next (#2140): the canonical name for :attr:`remediation_hint`."""
-        return self.remediation_hint
+    def remediation_hint(self) -> str:
+        """Deprecated alias of :attr:`remediation` (#2140); removed in the next major release."""
+        warnings.warn(
+            "GFlowError.remediation_hint is deprecated; use .remediation",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.remediation
 
-    @remediation.setter
-    def remediation(self, value: str) -> None:
-        self.remediation_hint = value
+    @remediation_hint.setter
+    def remediation_hint(self, value: str) -> None:
+        warnings.warn(
+            "GFlowError.remediation_hint is deprecated; use .remediation",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.remediation = value
 
     def resolved_next_action(self) -> NextAction:
         """``next_action``, reconciled with ``is_retryable`` at emit time.
@@ -191,11 +216,11 @@ class GFlowError(Exception):
             out["detail"] = self.detail
         if self.instance:
             out["instance"] = self.instance
-        if self.remediation_hint:
+        if self.remediation:
             # #2140: `remediation` is the canonical member (musectl's name); the old
             # `remediation_hint` stays, with the same value, until the next major release.
-            out["remediation"] = self.remediation_hint
-            out["remediation_hint"] = self.remediation_hint
+            out["remediation"] = self.remediation
+            out["remediation_hint"] = self.remediation
         if self.route:
             out["route"] = self.route
         if (ref := self.incident_ref) is not None:
@@ -308,8 +333,8 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
             exc.next_action = "retry"
             exc.retryable = True
             default = exc._default_remediation  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            if exc.remediation_hint == default:
-                exc.remediation_hint = _FREE_READ_RETRY_HINT
+            if exc.remediation == default:
+                exc.remediation = _FREE_READ_RETRY_HINT
 
 
 #: The class defaults speak of payloads, prompts and reconciling a charge; a failed free

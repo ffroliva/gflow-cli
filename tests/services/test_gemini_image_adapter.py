@@ -392,7 +392,7 @@ async def test_no_title_says_flow(
     row: tuple[str, Handler, type[GFlowError], int, str, str],
 ) -> None:
     error = await _failure(row[1])
-    shown = f"{error.title} {error} {error.remediation_hint}"
+    shown = f"{error.title} {error} {error.remediation}"
     assert "Gemini" in error.title
     assert "Flow" not in shown
     assert "gflow auth" not in shown

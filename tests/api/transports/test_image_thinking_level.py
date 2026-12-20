@@ -341,7 +341,7 @@ async def test_video_upscale_4k_constants_credit_cap_and_non_retryable_errors() 
     mvu._check_mp4_resolution(_minimal_mp4_with_tkhd(3840, 2160), "4k")  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(WireFormatError, match="smaller than 4k") as wf_exc:
         mvu._check_mp4_resolution(_minimal_mp4_with_tkhd(1920, 1080), "4k")  # pyright: ignore[reportPrivateUsage]
-    assert "spends no credits" not in wf_exc.value.remediation_hint
+    assert "spends no credits" not in wf_exc.value.remediation
 
     # Credit cap blocks 4K BEFORE clicking the 50-credit menu item.
     menu = [

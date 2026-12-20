@@ -1035,8 +1035,8 @@ def test_rename_aside_mismatch_restore_failure_raises_naming_both_paths(
     stale_path = calls[0][1]
     assert str(stale_path) in exc_info.value.detail
     assert ".gflow-stale-" in str(stale_path)
-    assert exc_info.value.remediation_hint is not None
-    assert str(stale_path) in exc_info.value.remediation_hint
+    assert exc_info.value.remediation is not None
+    assert str(stale_path) in exc_info.value.remediation
 
 
 def test_rename_dance_clear_import_error_treated_as_unsupported(

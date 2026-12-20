@@ -66,7 +66,7 @@ async def test_a_retired_labs_route_does_not_blame_the_payload_or_a_prompt(
                 # on it would make an unrelated outage look like a #875 regression.
                 pytest.skip(f"not the retirement refusal: {exc.detail!r}")
 
-            hint = exc.remediation_hint or ""
+            hint = exc.remediation or ""
             assert _PAYLOAD_CLAIM not in hint, f"blames a payload that is fine: {hint}"
             assert _PROMPT_CLAIM not in hint, (
                 f"asks to simplify a prompt that does not exist: {hint}"

@@ -144,14 +144,14 @@ def test_narration_errors_carry_actionable_remediation_hints(tmp_path: Path) -> 
     synthesizer = FakeSynthesizer()
     with pytest.raises(ConfigurationError) as exc_info:
         narrate(text="   ", out_file=target, synthesizer=synthesizer)
-    assert exc_info.value.remediation_hint is not None
-    assert "make_transport" not in exc_info.value.remediation_hint
+    assert exc_info.value.remediation is not None
+    assert "make_transport" not in exc_info.value.remediation
 
     target.write_bytes(b"existing")
     with pytest.raises(ConfigurationError) as exc_info:
         narrate(text="hello", out_file=target, synthesizer=synthesizer)
-    assert exc_info.value.remediation_hint is not None
-    assert "make_transport" not in exc_info.value.remediation_hint
+    assert exc_info.value.remediation is not None
+    assert "make_transport" not in exc_info.value.remediation
 
 
 def test_rate_with_thousands_of_digits_does_not_crash(tmp_path: Path) -> None:
@@ -386,5 +386,5 @@ def test_narrate_restore_failure_names_hidden_reservation_in_remediation_hint(
 
     assert exc_info.value.charged == "no"
     stale_path = calls[0][1]
-    assert exc_info.value.remediation_hint is not None
-    assert str(stale_path) in exc_info.value.remediation_hint
+    assert exc_info.value.remediation is not None
+    assert str(stale_path) in exc_info.value.remediation

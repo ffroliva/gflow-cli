@@ -161,7 +161,7 @@ async def test_no_reply_and_no_navigation_is_outcome_unknown_not_retryable(
 
         assert exit_code_for(exc.value) == 7
         assert is_retryable(exc.value) is False
-        assert "--project" in exc.value.remediation_hint
+        assert "--project" in exc.value.remediation
         await page.context.unroute("**/batchexecute*")
         assert len(await _project_ids(page) - before) == 1  # made, though gflow never saw it
     finally:

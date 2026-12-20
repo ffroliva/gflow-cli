@@ -57,7 +57,7 @@ async def test_every_envelope_carries_the_estimated_reset(db: Path, tmp_path: Pa
     (window,) = collect_image_usage("a", db)["windows"]
     for problem in (error_payload(err)["error"], _gflow_error_dict(err), _abort_record(err)):
         assert problem["resets_at"] == window["resets_at"]
-    assert window["resets_at"] in err.remediation_hint
+    assert window["resets_at"] in err.remediation
     response = openai_errors.tool_failure({"status": "error", "error": _gflow_error_dict(err)})
     assert json.loads(bytes(response.body))["error"]["resets_at"] == window["resets_at"]
 
@@ -81,7 +81,7 @@ def test_a_possibly_billed_refusal_still_names_the_estimate() -> None:
     err.resets_at = "2026-12-14T10:00:00+00:00"
 
     assert err.charged == "maybe"
-    assert err.resets_at in err.remediation_hint
+    assert err.resets_at in err.remediation
 
 
 @pytest.mark.asyncio

@@ -120,7 +120,7 @@ def test_policy_remediation_names_the_levers_that_actually_work() -> None:
     with pytest.raises(ContentPolicyError) as exc_info:
         raise generation_error(status=400, route=IMAGE_ROUTE, body=BARE_400_BODY)
 
-    hint = exc_info.value.remediation_hint.lower()
+    hint = exc_info.value.remediation.lower()
     # (a) the reference-shape lever
     assert "one" in hint and "face" in hint
     assert "--reference-entity" in hint or "reference-entity" in hint

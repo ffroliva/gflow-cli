@@ -259,7 +259,7 @@ def test_missing_extra_names_the_install_command(
 
     with pytest.raises(SvgConversionError) as exc_info:
         convert_svgs_to_pptx([svg], tmp_path / "deck.pptx")
-    assert "gflow-cli[pptx]" in (exc_info.value.remediation_hint or "")
+    assert "gflow-cli[pptx]" in (exc_info.value.remediation or "")
 
 
 def test_bounding_box_gradient_on_a_flat_line_paints_nothing_like_a_browser(

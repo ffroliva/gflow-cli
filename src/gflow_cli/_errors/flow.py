@@ -244,15 +244,15 @@ class ModelQuotaReachedError(GFlowError):
         self._quota_hint_default = "remediation_hint" not in kwargs
 
     @property
-    def remediation_hint(self) -> str:
+    def remediation(self) -> str:
         if getattr(self, "_quota_hint_default", False):
             return self._hint(self.model, self.charged, self.resets_at)
-        return self._remediation_hint
+        return self._remediation
 
-    @remediation_hint.setter
-    def remediation_hint(self, value: str) -> None:
+    @remediation.setter
+    def remediation(self, value: str) -> None:
         self._quota_hint_default = False  # a caller's recovery text replaces the default
-        self._remediation_hint = value
+        self._remediation = value
 
     @staticmethod
     def _hint(model: str | None, charged: Charged, resets_at: str | None) -> str:

@@ -1981,8 +1981,8 @@ async def test_video_upload_detects_a_dialog_and_never_accepts_it(
     assert type(caught.value) is MediaUploadRejectedError
     assert exit_code_for(caught.value) == 27
     assert caught.value.resolved_next_action() == "none"
-    assert "read the dialog" in (caught.value.remediation_hint or "")
-    assert "video upload" in (caught.value.remediation_hint or "")
+    assert "read the dialog" in (caught.value.remediation or "")
+    assert "video upload" in (caught.value.remediation or "")
     assert len(page.clicks) == 2  # toolbar add, then its upload entry: no dialog button
     assert str(page.files).endswith(".mp4")  # a staged path, never the bytes in memory
 
@@ -2014,7 +2014,7 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     with pytest.raises(MediaUploadRejectedError, match="flow-upload-consent-dialog") as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert time.monotonic() - started < 5
-    hint = caught.value.remediation_hint or ""
+    hint = caught.value.remediation or ""
     # accept-upload-terms comes first, followed by gflow auth open, then manual Chrome.
     assert "gflow auth open" in hint
     assert (
@@ -2066,7 +2066,7 @@ async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait
     assert "no upload request" not in str(caught.value)
     # #1914: a sent clip may be stored, so the hint matches next_action "reconcile".
     assert caught.value.resolved_next_action() == "reconcile"
-    assert "check the project" in caught.value.remediation_hint
+    assert "check the project" in caught.value.remediation
     assert '(upload="clip")' in str(caught.value)  # Flow lists a video by its stem
 
 
@@ -2131,7 +2131,7 @@ async def test_a_consent_element_seen_only_when_the_budget_ran_out_is_still_cons
             found_hint="",
         )
     assert exit_code_for(caught.value) == 46
-    assert "once per account" in (caught.value.remediation_hint or "")
+    assert "once per account" in (caught.value.remediation or "")
 
 
 def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
@@ -2242,7 +2242,7 @@ async def test_a_video_upload_http_error_names_the_action_its_status_needs(
     err = caught.value
     assert (err.status, err.charged, err.resolved_next_action()) == (status, "no", next_action)
     assert exit_code_for(err) == 27
-    hint = err.remediation_hint
+    hint = err.remediation
     assert "image" not in hint  # never the image re-encode advice on a video
     if next_action == "reconcile":
         assert "check the project" in hint
@@ -2267,7 +2267,7 @@ async def test_a_video_upload_answered_401_is_the_signed_out_error(tmp_path: Any
         await uv.upload_video(_UploadPage(answered), PID, clip)  # type: ignore[arg-type]
     err = caught.value
     assert (err.status, err.charged, err.resolved_next_action()) == (401, "no", "reauth")
-    assert "ffmpeg" not in (err.remediation_hint or "")
+    assert "ffmpeg" not in (err.remediation or "")
     assert 'answered HTTP 401 (upload="clip")' in str(err)
 
 
@@ -2359,8 +2359,8 @@ async def test_the_agent_only_composer_is_the_unported_refusal_not_drift(
 
 def test_the_upload_timeout_names_the_uploaded_clip_to_extend_later() -> None:
     err = mx._ingest_timeout("x", media_id=UPLOADED_MEDIA, project_id=PID)  # noqa: SLF001
-    assert UPLOADED_MEDIA in err.detail and UPLOADED_MEDIA in (err.remediation_hint or "")
-    assert "gflow data list videos" not in (err.remediation_hint or "")
+    assert UPLOADED_MEDIA in err.detail and UPLOADED_MEDIA in (err.remediation or "")
+    assert "gflow data list videos" not in (err.remediation or "")
 
 
 @pytest.mark.asyncio
@@ -2398,11 +2398,11 @@ async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: An
     outcome = (err.charged, err.resolved_next_action(), is_retryable(err))
     assert outcome == ("no", "reconcile", False)
     assert '(upload="clip")' in str(err)
-    assert "check the project" in err.remediation_hint
+    assert "check the project" in err.remediation
     # The name is the user's own, so an older clip under it is not this upload (#1917).
-    assert "earlier" in err.remediation_hint
-    assert "<media id>" not in err.remediation_hint  # no flag takes an unbound clip's id
-    assert "ffmpeg" not in err.remediation_hint
+    assert "earlier" in err.remediation
+    assert "<media id>" not in err.remediation  # no flag takes an unbound clip's id
+    assert "ffmpeg" not in err.remediation
 
 
 @pytest.mark.asyncio
@@ -2565,5 +2565,5 @@ async def test_extend_missing_uploaded_reference_times_out(monkeypatch: Any) -> 
             ingest_deadline=None,
             reference_ids=(IMAGE_WF,),
         )
-    assert IMAGE_WF in caught.value.remediation_hint
-    assert PID in caught.value.remediation_hint
+    assert IMAGE_WF in caught.value.remediation
+    assert PID in caught.value.remediation

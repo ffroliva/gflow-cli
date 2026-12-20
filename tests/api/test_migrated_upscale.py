@@ -121,7 +121,7 @@ async def test_migrated_upscale_scale_flow_does_not_list_is_unavailable() -> Non
     with pytest.raises(UpscaleUnavailableError, match="Flow does not offer 4K") as exc_info:
         await _run(page, TargetResolution.RES_4K)
     assert "lists 1K, 2K, 14K" in exc_info.value.detail
-    assert "gflow can export: 2K." in exc_info.value.remediation_hint
+    assert "gflow can export: 2K." in exc_info.value.remediation
 
 
 async def test_migrated_upscale_menu_without_any_scale_token_raises_drift() -> None:
@@ -145,7 +145,7 @@ async def test_migrated_upscale_missing_tile_raises_drift() -> None:
     with pytest.raises(UiSelectorDriftError, match="image tile for media_id") as exc_info:
         await _run(page)
     # A wrong id/project is likelier than a frontend change; the class default blames Google.
-    assert "--project" in exc_info.value.remediation_hint
+    assert "--project" in exc_info.value.remediation
     # #1067: the 30 s wait spans three grid loads, not one.
     assert page.reload.await_count == 2
 
@@ -173,7 +173,7 @@ async def test_migrated_upscale_rpc_error_raises_wireformat() -> None:
         await _run(page)
     err = exc_info.value
     assert (err.charged, err.next_action) == ("no", "retry")  # 2K spends no credits
-    assert "spends no credits" in err.remediation_hint
+    assert "spends no credits" in err.remediation
 
 
 @pytest.mark.parametrize(

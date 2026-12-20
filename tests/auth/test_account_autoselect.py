@@ -26,8 +26,8 @@ def test_flow_account_chooser_error_class_invariants() -> None:
     assert not is_retryable(err)
     assert err.problem_type == "https://gflow-cli.dev/errors/flow-account-chooser"
     assert err.title == "Recorded Google account not selectable"
-    assert "gflow auth login" in err.remediation_hint
-    assert "complete the account chooser" in err.remediation_hint
+    assert "gflow auth login" in err.remediation
+    assert "complete the account chooser" in err.remediation
 
 
 def test_flow_account_chooser_error_exit_code_38() -> None:

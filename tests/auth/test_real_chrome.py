@@ -693,7 +693,7 @@ class TestPlaywrightAutoClose:
         # The timeout, not the verifier's "No sign-in detected": it is the one
         # that explains the ten minutes the user just sat through.
         assert "not detected within 0s" in str(excinfo.value)
-        assert "GFLOW_CLI_AUTH_LOGIN_TIMEOUT" in (excinfo.value.remediation_hint or "")
+        assert "GFLOW_CLI_AUTH_LOGIN_TIMEOUT" in (excinfo.value.remediation or "")
         verify.assert_awaited_once()
         ctx.close.assert_awaited()
 
@@ -757,7 +757,7 @@ class TestPlaywrightAutoClose:
             with pytest.raises(IdentityRecheckPendingError) as excinfo:
                 await RealChromeStrategy(timeout_seconds=1).login(profile_dir, headless=False)
 
-        assert "Confirm it's you" in (excinfo.value.remediation_hint or "")
+        assert "Confirm it's you" in (excinfo.value.remediation or "")
         verify.assert_not_awaited()
         assert not (profile_dir / ".gflow_account").exists()
         ctx.close.assert_awaited()

@@ -173,7 +173,7 @@ async def test_a_zero_balance_refuses_a_direct_submit_with_exit_37(
 
     assert exit_code_for(refused.value) == 37
     assert [p.url.params["rpcids"] for p in flow.posts] == ["nzlxg"]
-    hint = refused.value.remediation_hint
+    hint = refused.value.remediation
     # Not the class default: no submit control was replaced and no cheaper model is implied.
     assert "replaced the submit control" not in hint and "cheaper" not in hint, hint
     assert "0 credits" in hint and "nothing was sent" in hint, hint

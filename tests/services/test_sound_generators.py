@@ -111,7 +111,7 @@ def test_an_invalid_key_is_a_configuration_error_that_never_shows_the_key() -> N
         _generator(_refusal(401, "invalid_api_key"), requests).generate(_SOUND)
     assert caught.value.charged == "no"
     assert exit_code_for(caught.value) == 11
-    assert "ELEVENLABS_API_KEY" in (caught.value.remediation_hint or "")
+    assert "ELEVENLABS_API_KEY" in (caught.value.remediation or "")
     assert _KEY not in str(caught.value.to_problem_details())
     assert _KEY not in repr(ElevenLabsSoundGenerator(api_key=_KEY))
 

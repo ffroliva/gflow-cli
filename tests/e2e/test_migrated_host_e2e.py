@@ -472,7 +472,7 @@ async def test_e2e_kill_switch_keeps_exit_36_on_a_moved_account(
         req = GenerateVideoRequest(prompt=_PROMPT, mode=Mode.T2V, aspect=Aspect.LANDSCAPE)
         with pytest.raises(FlowHostMigratedError) as exc_info:
             await transport.generate_video(request=req, project_id=project, download=False)
-        assert "GFLOW_CLI_FLOW_HOST" in exc_info.value.remediation_hint
+        assert "GFLOW_CLI_FLOW_HOST" in exc_info.value.remediation
     finally:
         await transport.teardown()
 

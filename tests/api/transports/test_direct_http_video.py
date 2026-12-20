@@ -364,7 +364,7 @@ async def test_as29s_without_video_url_raises_reconcile_without_resubmit(tmp_pat
     assert host.relaunches == []
     assert caught.value.retryable is False
     assert caught.value.resolved_next_action() == "reconcile"
-    assert _MEDIA in (caught.value.remediation_hint or "")
+    assert _MEDIA in (caught.value.remediation or "")
 
 
 @pytest.mark.asyncio

@@ -86,7 +86,7 @@ async def test_not_found_is_a_configuration_error_naming_the_id(tmp_path: Path) 
     assert raised.value.retryable is False
     assert _MISSING in raised.value.detail
     assert "not found, or not accessible to this account" in raised.value.detail
-    assert "--project" in (raised.value.remediation_hint or "")
+    assert "--project" in (raised.value.remediation or "")
     assert flow.posted == ["ngNC2"]
     assert "tools%2FPINHOLE%2Fprojects%2F" + _MISSING in flow.payloads[0]
 

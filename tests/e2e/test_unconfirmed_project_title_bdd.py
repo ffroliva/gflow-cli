@@ -115,7 +115,7 @@ def reconcile(outcome: tuple[Any, Counter[str]]) -> None:
     error, _ = outcome
     assert isinstance(error, RpcResponseUnavailableError)
     assert (error.charged, error.next_action) == ("no", "reconcile")
-    assert _PROJECT in error.remediation_hint
+    assert _PROJECT in error.remediation
     assert not is_retryable(error)
 
 

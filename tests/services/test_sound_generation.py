@@ -350,7 +350,7 @@ def test_a_failed_write_keeps_the_paid_bytes_and_records_the_charge(
     assert isinstance(report.halted, ConfigurationError)
     assert report.halted.charged == "yes"
     assert part.name in report.halted.detail
-    hint = report.halted.remediation_hint or ""
+    hint = report.halted.remediation or ""
     assert part.name in hint
     assert "run again" not in hint
     assert report.spent == 20
@@ -433,7 +433,7 @@ def test_a_failed_write_of_a_free_sound_says_nothing_was_charged(
     assert isinstance(report.halted, ConfigurationError)
     assert report.halted.charged == "no"
     assert "charged" not in report.halted.detail
-    assert "charged" not in (report.halted.remediation_hint or "")
+    assert "charged" not in (report.halted.remediation or "")
 
 
 def test_a_paid_source_reporting_zero_cost_keeps_paid_wording_on_write_failure(
@@ -452,7 +452,7 @@ def test_a_paid_source_reporting_zero_cost_keeps_paid_wording_on_write_failure(
     assert isinstance(report.halted, ConfigurationError)
     assert report.halted.charged == "yes"
     assert "was charged and was not saved" in report.halted.detail
-    assert "charged again" in (report.halted.remediation_hint or "")
+    assert "charged again" in (report.halted.remediation or "")
 
 
 def test_resuming_a_pending_free_sound_whose_rename_fails_reports_not_charged(
@@ -474,7 +474,7 @@ def test_resuming_a_pending_free_sound_whose_rename_fails_reports_not_charged(
     assert isinstance(report.halted, ConfigurationError)
     assert report.halted.charged == "no"
     assert "free sound" in report.halted.detail
-    assert "charged" not in (report.halted.remediation_hint or "")
+    assert "charged" not in (report.halted.remediation or "")
 
 
 def test_the_default_generator_reads_the_key_from_settings(

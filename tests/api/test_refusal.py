@@ -50,21 +50,21 @@ def test_upscale_refusal_contract(scale: str, rpcid: str, charged: str, next_act
 def test_a_refusal_that_may_have_billed_never_says_nothing_was_charged(
     scale: str, rpcid: str
 ) -> None:
-    hint = upscale_refusal(rpcid=rpcid, code=7, scale=scale).remediation_hint.lower()
+    hint = upscale_refusal(rpcid=rpcid, code=7, scale=scale).remediation.lower()
 
     assert "nothing was charged" not in hint
     assert "docs/account_safety.md" in hint
 
 
 def test_a_reconcile_refusal_says_check_before_running_again() -> None:
-    hint = upscale_refusal(rpcid="p0UkFb", code=7, scale="4k").remediation_hint
+    hint = upscale_refusal(rpcid="p0UkFb", code=7, scale="4k").remediation
 
     assert "credit balance" in hint
     assert "before running it again" in hint
 
 
 def test_a_free_refusal_says_nothing_was_charged_and_names_the_cooldown() -> None:
-    hint = upscale_refusal(rpcid="p0UkFb", code=7, scale="1080p").remediation_hint
+    hint = upscale_refusal(rpcid="p0UkFb", code=7, scale="1080p").remediation
 
     assert "nothing was charged" in hint
     assert "30-60 minute cooldown" in hint
@@ -76,7 +76,7 @@ def test_no_refusal_hint_suggests_switching_profiles() -> None:
         err = unusual_activity_refusal(
             "x", route="batchexecute:x", charged=charged, next_action=action
         )
-        assert "another profile" not in err.remediation_hint
+        assert "another profile" not in err.remediation
 
 
 def _refusal_reply(rpcid: str) -> str:
@@ -98,8 +98,8 @@ def test_a_refused_generation_submit_reads_not_charged_and_wait() -> None:
     assert isinstance(err, WafRejectionError)
     assert (err.charged, err.next_action, is_retryable(err)) == ("no", "wait", False)
     assert err.route == "batchexecute:ogiZ0b"
-    assert "nothing was charged" in err.remediation_hint
-    assert "30-60 minute cooldown" in err.remediation_hint
+    assert "nothing was charged" in err.remediation
+    assert "30-60 minute cooldown" in err.remediation
 
 
 def test_waf_refusal_final_reads_wait() -> None:
@@ -130,7 +130,7 @@ def test_a_ui_refusal_with_a_generation_record_reads_maybe_and_reconcile() -> No
 
     assert isinstance(err, WafRejectionError)
     assert (err.charged, err.next_action, is_retryable(err)) == ("maybe", "reconcile", False)
-    assert "nothing was charged" not in err.remediation_hint
+    assert "nothing was charged" not in err.remediation
 
 
 def test_upscale_refusal_reads_the_scale_case_insensitively() -> None:

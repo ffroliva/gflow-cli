@@ -70,7 +70,7 @@ class TestTyped:
             await discover_site_key(page)
         assert isinstance(info.value, RecaptchaError)
         assert info.value.problem_type == "https://gflow-cli.dev/errors/recaptcha-mint"
-        assert info.value.remediation_hint
+        assert info.value.remediation
 
     async def test_missing_site_key_off_the_web_is_not_retryable(self) -> None:
         from gflow_cli.errors import is_retryable

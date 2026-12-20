@@ -837,7 +837,7 @@ async def test_all_media_trash_errors_charge_no_and_have_correct_remediation(
         await trash_media_service("nonexistent-id")
     err = exc_info.value
     assert err.charged == "no"
-    hint = err.remediation_hint or ""
+    hint = err.remediation or ""
     assert "--project" in hint
     assert "media ID" in hint or "workflow UUID" in hint or "catalog ID" in hint
     assert "file permissions" not in hint.lower()
@@ -903,7 +903,7 @@ async def test_direct_trash_429_has_own_route_and_does_not_throttle_credits(
 
     err = exc_info.value
     assert err.route != "credits_wire"
-    assert "credits" not in (err.remediation_hint or "").lower()
+    assert "credits" not in (err.remediation or "").lower()
     assert err.charged == "no"
     # Crucial: _throttled window must NOT be set on credits throttle
     assert profile_dir not in flow_wire._throttled

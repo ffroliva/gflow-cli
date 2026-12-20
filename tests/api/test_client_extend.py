@@ -103,7 +103,7 @@ async def test_whitespace_prompt_is_pre_submit_configuration_error(tmp_path: Pat
             media_id=MEDIA, project_id=PROJECT, scene_id=SCENE, position=1, prompt="  \t "
         )
     assert (caught.value.charged, caught.value.resolved_next_action()) == ("no", "fix_input")
-    assert "non-empty prompt" in (caught.value.remediation_hint or "")
+    assert "non-empty prompt" in (caught.value.remediation or "")
     c._mint_recaptcha_token.assert_not_awaited()  # type: ignore[attr-defined]
     c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
 
@@ -395,7 +395,7 @@ async def test_a_refused_migrated_extend_is_never_retried(
         )
     assert run.await_count == 1
     c._checkin_page.assert_called_once_with(page)
-    assert ("--browser-visibility headed" in caught.value.remediation_hint) is headless
+    assert ("--browser-visibility headed" in caught.value.remediation) is headless
 
 
 @pytest.mark.asyncio

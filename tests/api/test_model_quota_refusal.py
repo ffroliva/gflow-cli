@@ -82,10 +82,10 @@ def test_the_direct_reply_raises_the_typed_quota_error(reason: str) -> None:
 def test_the_hint_names_the_model_and_the_24_hour_reset() -> None:
     err = _quota_error().with_model("Nano Banana 3")
 
-    assert "Nano Banana 3" in err.remediation_hint
-    assert "24 hours after the first generation" in err.remediation_hint
-    assert "nothing was charged" in err.remediation_hint
-    assert "reconcile" not in err.remediation_hint
+    assert "Nano Banana 3" in err.remediation
+    assert "24 hours after the first generation" in err.remediation
+    assert "nothing was charged" in err.remediation
+    assert "reconcile" not in err.remediation
 
 
 def test_the_hint_tracks_possible_billing_without_image_only_advice() -> None:
@@ -96,13 +96,13 @@ def test_the_hint_tracks_possible_billing_without_image_only_advice() -> None:
 
     assert err.charged == "maybe"
     assert err.next_action == "reconcile"
-    assert "nothing was charged" not in err.remediation_hint
-    assert "Check the project" in err.remediation_hint
-    assert "--model" not in err.remediation_hint
+    assert "nothing was charged" not in err.remediation
+    assert "Check the project" in err.remediation
+    assert "--model" not in err.remediation
 
 
 def test_quota_hint_explains_shared_pools_and_all_generation_surfaces() -> None:
-    hint = _quota_error().remediation_hint
+    hint = _quota_error().remediation
 
     assert "Nano Banana 2.1" in hint and "2 Lite" in hint
     assert "1K" in hint and "2K" in hint
@@ -410,8 +410,8 @@ async def test_any_later_status_refusal_after_acceptance_is_possibly_billed(
 
     assert raised.value.charged == "maybe"
     assert raised.value.next_action == "reconcile"
-    assert "nothing was charged" not in raised.value.remediation_hint
-    assert "may already have accepted" in raised.value.remediation_hint
+    assert "nothing was charged" not in raised.value.remediation
+    assert "may already have accepted" in raised.value.remediation
 
 
 @pytest.mark.parametrize(
@@ -454,9 +454,9 @@ async def test_another_refusal_beside_an_image_still_raises(
 def test_a_hint_assigned_after_construction_is_kept() -> None:
     err = _quota_error()
 
-    err.remediation_hint = "The character was created; do not run this again."
+    err.remediation = "The character was created; do not run this again."
 
-    assert err.remediation_hint == "The character was created; do not run this again."
+    assert err.remediation == "The character was created; do not run this again."
 
 
 def test_the_mcp_envelope_carries_the_same_outcome() -> None:
@@ -514,4 +514,4 @@ async def test_the_client_names_the_requested_model_on_every_transport() -> None
             recaptcha_action="imageGeneration",
         )
     assert MODEL_LABELS[Model.BELUGA_THINKING_MED] == "Nano Banana 3"
-    assert "Nano Banana 3" in caught.value.remediation_hint
+    assert "Nano Banana 3" in caught.value.remediation

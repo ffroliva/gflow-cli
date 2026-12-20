@@ -48,11 +48,11 @@ def test_invalid_schema_raises_configuration_error(tmp_path: Path) -> None:
     (bad / "broken.toml").write_text('name = "x"\n', encoding="utf-8")  # missing required fields
     with pytest.raises(ConfigurationError) as exc:
         _load_dir(bad)
-    assert "broken.toml" in exc.value.remediation_hint
-    assert str(bad / "broken.toml") in exc.value.remediation_hint
-    assert "gflow docs tools" in exc.value.remediation_hint
-    assert "gflow://docs/tools" in exc.value.remediation_hint
-    assert "gflow config list --show-origin" not in exc.value.remediation_hint
+    assert "broken.toml" in exc.value.remediation
+    assert str(bad / "broken.toml") in exc.value.remediation
+    assert "gflow docs tools" in exc.value.remediation
+    assert "gflow://docs/tools" in exc.value.remediation
+    assert "gflow config list --show-origin" not in exc.value.remediation
 
 
 def test_malformed_toml_raises_configuration_error(tmp_path: Path) -> None:
@@ -63,8 +63,8 @@ def test_malformed_toml_raises_configuration_error(tmp_path: Path) -> None:
     (bad / "broken.toml").write_text("this is = = not toml", encoding="utf-8")
     with pytest.raises(ConfigurationError) as exc:
         _load_dir(bad)
-    assert "broken.toml" in exc.value.remediation_hint
-    assert "gflow config list --show-origin" not in exc.value.remediation_hint
+    assert "broken.toml" in exc.value.remediation
+    assert "gflow config list --show-origin" not in exc.value.remediation
 
 
 def test_a_damaged_builtin_tool_says_reinstall() -> None:
@@ -73,4 +73,4 @@ def test_a_damaged_builtin_tool_says_reinstall() -> None:
 
     with pytest.raises(ConfigurationError) as exc:
         _parse("storyboard", "this is = = not toml")
-    assert "reinstall gflow-cli" in exc.value.remediation_hint
+    assert "reinstall gflow-cli" in exc.value.remediation

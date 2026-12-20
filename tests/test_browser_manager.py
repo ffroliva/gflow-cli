@@ -1111,7 +1111,7 @@ class TestConfiguredBrowserBinary:
             )
         # The remedy has to fit the cause: installing Chrome or Playwright's Chromium does
         # not change which browser CHROME_BINARY selects.
-        assert "CHROME_BINARY" in excinfo.value.remediation_hint
+        assert "CHROME_BINARY" in excinfo.value.remediation
 
         for major in (158, 159):
             monkeypatch.setattr(bm, "configured_browser_major", lambda m=major: m)

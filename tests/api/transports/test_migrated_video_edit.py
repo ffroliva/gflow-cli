@@ -682,7 +682,7 @@ async def test_references_on_an_existing_clip_are_refused_before_anything(
             EditVideoRequest(prompt="g", source_media_id=_MID, reference_images=(files["ref"],))
         )
     assert info.value.charged == "no"
-    assert "gflow data download" in (info.value.remediation_hint or "")
+    assert "gflow data download" in (info.value.remediation or "")
     composer.upload.assert_not_called()
     composer.ensure_editor_for.assert_not_called()
     edit_mod._source_clip.assert_not_called()  # type: ignore[attr-defined]
@@ -1826,7 +1826,7 @@ async def test_unconfirmed_route_abort_failure_and_stall_stay_maybe_reconcile(
     assert refusal.charged == "maybe"
     assert refusal.next_action == "reconcile"
     assert refusal.retryable is False
-    assert refusal.remediation_hint == obs_mod.ABORT_UNCONFIRMED
+    assert refusal.remediation == obs_mod.ABORT_UNCONFIRMED
     assert pending_aborts == []
     assert aborts_settled.is_set()
 
@@ -1899,7 +1899,7 @@ async def test_unconfirmed_route_abort_failure_and_stall_stay_maybe_reconcile(
     assert err_info.value.charged == "maybe"
     assert err_info.value.next_action == "reconcile"
     assert err_info.value.retryable is False
-    assert err_info.value.remediation_hint == obs_mod.ABORT_UNCONFIRMED
+    assert err_info.value.remediation == obs_mod.ABORT_UNCONFIRMED
     assert multi_mod.ABORTED_NOTE not in err_info.value.detail
     assert getattr(err_info.value, "completed_media_ids", None) == [
         "1" * 8 + "-7777-7777-7777-777777777777"

@@ -195,7 +195,7 @@ async def test_kill_switch_keeps_exit_36_on_a_moved_account(harness: dict[str, A
     harness["hop_on_enter"] = True
     with pytest.raises(FlowHostMigratedError) as exc_info:
         await harness["transport"].generate_video(request=_req(), project_id="p1")
-    assert "GFLOW_CLI_FLOW_HOST" in exc_info.value.remediation_hint
+    assert "GFLOW_CLI_FLOW_HOST" in exc_info.value.remediation
     assert harness["run_video"] == []
 
 

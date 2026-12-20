@@ -463,7 +463,7 @@ async def test_wire_reads_switched_off_refuses_without_a_read(
 
     with pytest.raises(ConfigurationError) as exc:
         await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=False)
-    assert "GFLOW_CLI_WIRE_READS" in (exc.value.remediation_hint or "")
+    assert "GFLOW_CLI_WIRE_READS" in (exc.value.remediation or "")
 
 
 async def test_a_throttle_window_names_the_title_sync_and_charged_nothing(
@@ -487,7 +487,7 @@ async def test_a_throttle_window_names_the_title_sync_and_charged_nothing(
 
     assert (exc.value.route, exc.value.charged, exc.value.status) == (sync.ROUTE, "no", 429)
     assert exc.value.retry_after == 30.0
-    assert "balance" not in (exc.value.remediation_hint or "")
+    assert "balance" not in (exc.value.remediation or "")
     assert exc.value.__cause__ is original
 
 

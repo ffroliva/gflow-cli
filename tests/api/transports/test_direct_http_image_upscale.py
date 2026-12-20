@@ -172,8 +172,8 @@ async def test_an_explicit_headless_setting_retries_headless(
     with pytest.raises(WafRejectionError) as raised:
         await _upscale(client, menu, tmp_path)
 
-    assert "--browser-visibility" not in raised.value.remediation_hint
-    assert "GFLOW_CLI_BROWSER_VISIBILITY=headed" in raised.value.remediation_hint
+    assert "--browser-visibility" not in raised.value.remediation
+    assert "GFLOW_CLI_BROWSER_VISIBILITY=headed" in raised.value.remediation
     assert flow.events == ["SPrCad", "relaunch:headless", "SPrCad"]
     menu.assert_not_awaited()
 
@@ -565,7 +565,7 @@ async def test_a_throttle_names_no_status_model_or_refusal_route(tmp_path: Path)
 
     assert raised.value.status is None
     assert raised.value.route == "batchexecute:SPrCad:throttled"
-    assert "model" not in raised.value.remediation_hint.lower()
+    assert "model" not in raised.value.remediation.lower()
 
 
 @pytest.mark.asyncio
@@ -615,5 +615,5 @@ async def test_the_final_refusal_under_auto_does_not_name_a_flag(tmp_path: Path)
     with pytest.raises(WafRejectionError) as raised:
         await _upscale(client, menu, tmp_path)
 
-    assert "--browser-visibility" not in raised.value.remediation_hint
-    assert "headed" in raised.value.remediation_hint  # it already retried headed
+    assert "--browser-visibility" not in raised.value.remediation
+    assert "headed" in raised.value.remediation  # it already retried headed

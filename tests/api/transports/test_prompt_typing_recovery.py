@@ -430,7 +430,7 @@ async def test_character_body_prompt_mismatch_preserves_orphan_reconcile_hint(
         )
 
     assert info.value.retryable is False
-    assert "Aria" in info.value.remediation_hint
+    assert "Aria" in info.value.remediation
     assert info.value.charged != "no"
 
 

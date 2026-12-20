@@ -626,7 +626,7 @@ async def test_not_offered_recommends_only_values_gflow_accepts(
             MagicMock(), _pane_offering(labels), requested
         )
     assert ", ".join(labels) in str(exc.value.detail)
-    hint = exc.value.remediation_hint or ""
+    hint = exc.value.remediation or ""
     assert hint_has in hint
     assert hint_lacks not in hint
     assert exc.value.charged == "no"

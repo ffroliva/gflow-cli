@@ -90,8 +90,8 @@ def test_400_content_policy_error_carries_reason_in_remediation() -> None:
     body = _flow_400_body("PUBLIC_ERROR_UNSAFE_GENERATION")
     with pytest.raises(ContentPolicyError) as exc_info:
         _raise_for_non_retryable(_Resp(400), body, route="batchGenerateImages")
-    assert "PUBLIC_ERROR_UNSAFE_GENERATION" in exc_info.value.remediation_hint
-    assert "face" in exc_info.value.remediation_hint.lower()
+    assert "PUBLIC_ERROR_UNSAFE_GENERATION" in exc_info.value.remediation
+    assert "face" in exc_info.value.remediation.lower()
 
 
 def test_400_unknown_reason_still_maps_to_wire_format() -> None:

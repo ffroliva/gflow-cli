@@ -262,7 +262,7 @@ async def test_chain_preserves_partial_result_after_raw_accepted_failure(
     envelope = partial.to_problem_details()
     assert envelope["completed_media_ids"] == ["m0", "m1"]
     assert "synthetic-private-chain-sentinel" not in repr(envelope)
-    assert "--resume-from" in partial.remediation_hint
+    assert "--resume-from" in partial.remediation
     assert exit_code_for(partial) == 21
     result = _chain_json(
         chain_id="fake-chain",

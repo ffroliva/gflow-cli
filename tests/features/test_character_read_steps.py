@@ -160,7 +160,7 @@ def _check_output_contains_disambiguate(cli_result_holder: dict[str, Any]) -> No
     result = cli_result_holder["result"]
     # "disambiguate" originates from the stub's remediation_hint and is surfaced
     # verbatim by the production formatter (_handle_gflow_error:
-    # `_console.print(f"[yellow]-> {exc.remediation_hint}[/yellow]")`).
+    # `_console.print(f"[yellow]-> {exc.remediation}[/yellow]")`).
     # There is no separate production-side word for this concept, so the hint
     # text itself is the stable assertion target.
     assert "disambiguate" in result.output.lower(), (

@@ -236,7 +236,7 @@ class TestDownloadMedia:
         # message said "check that the transport name is registered via
         # make_transport()" — one misleading hint swapped for another, with every
         # test still green because they only read the detail.
-        hint = excinfo.value.remediation_hint
+        hint = excinfo.value.remediation
         assert "make_transport" not in hint, hint
         assert "transport" not in hint.lower(), hint
         assert "image" in hint.lower(), hint
@@ -586,7 +586,7 @@ class TestCheckMedia:
         with pytest.raises(WireFormatError, match="unreadable status reply") as exc:
             await check_media(media_id="vid-media-alice-0", profile="alice")
 
-        assert "re-run once" in (exc.value.remediation_hint or "")
+        assert "re-run once" in (exc.value.remediation or "")
         # #1810: the check is a free read, so its failure is an uncharged retry.
         problem = exc.value.to_problem_details()
         assert (problem["charged"], problem["next_action"]) == ("no", "retry")

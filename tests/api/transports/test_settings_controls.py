@@ -159,7 +159,7 @@ async def test_extend_slider_refuses_an_unoffered_duration_without_touching_it(
     assert caught.value.detail == (
         f"extend duration {duration}s is not offered by this account (3-10s)"
     )
-    assert caught.value.remediation_hint == "Pass --duration between 3 and 10, or omit it."
+    assert caught.value.remediation == "Pass --duration between 3 and 10, or omit it."
     assert slider.keys == []
 
 
@@ -347,7 +347,7 @@ async def test_omni_slider_refuses_an_unoffered_length_without_touching_it(
     with pytest.raises(ConfigurationError) as caught:
         await _select_omni(slider, seconds)
     assert caught.value.detail == f"Omni 1.2 duration {seconds}s is not offered by this account"
-    assert caught.value.remediation_hint == (
+    assert caught.value.remediation == (
         "Choose an offered duration; 11–15s requires a Google AI plan."
     )
     assert slider.keys == []

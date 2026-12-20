@@ -1119,7 +1119,7 @@ async def test_a_second_refusal_counts_both_attempts() -> None:
             setting=VisibilitySetting.AUTO,
         )
     assert caught.value.detail == f"Flow refused 2 submit attempts: {UNUSUAL_ACTIVITY_REASON}"
-    assert (caught.value.remediation_hint or "").startswith("Both attempts were refused")
+    assert (caught.value.remediation or "").startswith("Both attempts were refused")
 
 
 @pytest.mark.asyncio

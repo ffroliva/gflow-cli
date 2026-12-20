@@ -591,7 +591,7 @@ variant="white"
         with pytest.raises(ConfigurationError, match=r"characters\[0\].*variants") as exc:
             MovieManifest.from_toml_path(path)
         # `movie run` prints only str(exc), so the fix must be in the message itself.
-        for text in (str(exc.value), exc.value.remediation_hint):
+        for text in (str(exc.value), exc.value.remediation):
             assert "face_prompt" in text
             assert "body_prompt" in text
 

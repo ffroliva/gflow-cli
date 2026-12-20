@@ -105,7 +105,7 @@ async def test_a_missing_character_is_a_typed_refusal_naming_it() -> None:
     assert "NoSuchName" in err.detail
     assert err.charged == "no"
     # Not the media-picker class default: the user is told how to list characters.
-    assert "gflow character list" in err.remediation_hint
+    assert "gflow character list" in err.remediation
     assert page.enters == 0  # with no picker option, Enter would submit the generation
     assert not page.picker_open
 
@@ -122,5 +122,5 @@ async def test_a_retry_that_drops_an_attached_reference_is_refused() -> None:
     page.chips.append({"text": "ref.png", "entity_id": "", "reference_type": "media"})
     with pytest.raises(ReferenceNotFoundError, match="removed an already-attached") as caught:
         await _attach(page)
-    assert "gflow data list images" not in caught.value.remediation_hint
+    assert "gflow data list images" not in caught.value.remediation
     assert page.enters == 0

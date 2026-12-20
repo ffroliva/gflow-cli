@@ -31,7 +31,7 @@ async def test_experimental_transports_refuse_a_dropdown_aspect(transport: type)
     with pytest.raises(ConfigurationError, match="'4:5' is not offered") as refused:
         await transport.__new__(transport).generate_images(project_id="p1", request=_request("4:5"))
     assert refused.value.charged == "no"
-    hint = refused.value.remediation_hint or ""
+    hint = refused.value.remediation or ""
     assert "default transport" in hint and "account" not in hint
 
 

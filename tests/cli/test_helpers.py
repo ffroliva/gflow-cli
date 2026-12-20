@@ -545,7 +545,7 @@ def test_handle_gflow_error_displays_remediation_hint(capsys: pytest.CaptureFixt
     assert exc.title in captured.out
     assert "Prompt violates policy" in captured.out
     assert "->" in captured.out
-    assert exc.remediation_hint in captured.out
+    assert exc.remediation in captured.out
 
 
 def test_handle_gflow_error_without_remediation_hint(capsys: pytest.CaptureFixture[str]) -> None:

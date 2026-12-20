@@ -561,7 +561,7 @@ def test_a_submit_that_times_out_is_not_retryable(profile_with_music: Path) -> N
 
     error = _generate_error(profile_with_music, httpx.MockTransport(handler))
     assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
-    assert "retry" not in (error.remediation_hint or "")
+    assert "retry" not in (error.remediation or "")
     plan = profile_with_music / "plan.toml"
     plan.write_text(
         'out = "out"\n[[sounds]]\nid = "cue"\nprompt = "calm piano"\nseconds = 2\n'
@@ -662,8 +662,8 @@ def test_a_clip_read_that_fails_after_completion_is_charged(
 ) -> None:
     error = _generate_error(profile_with_music, _failing_at("clips", status))
     assert error.charged == "yes"
-    assert "Run the plan again" not in (error.remediation_hint or "")
-    assert "check www.flowmusic.app" in (error.remediation_hint or "").lower()
+    assert "Run the plan again" not in (error.remediation or "")
+    assert "check www.flowmusic.app" in (error.remediation or "").lower()
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])

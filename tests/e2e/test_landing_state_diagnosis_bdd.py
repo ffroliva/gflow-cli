@@ -245,7 +245,7 @@ def _says_no_access(world: dict[str, Any]) -> None:
     assert isinstance(error, FlowAccessUnavailableError), (
         f"expected FlowAccessUnavailableError, got {error!r}"
     )
-    text = f"{error} {error.remediation_hint or ''}".casefold()
+    text = f"{error} {error.remediation or ''}".casefold()
     assert "subscription" in text or "google ai" in text, (
         "must name the requirements the user can act on (age, country, and a Google "
         f"AI plan for some features): {text}"
@@ -267,7 +267,7 @@ def _no_relogin_loop(world: dict[str, Any]) -> None:
     user back to a login.
     """
     text = str(world["error"]).casefold()
-    hint = (getattr(world["error"], "remediation_hint", "") or "").casefold()
+    hint = (getattr(world["error"], "remediation", "") or "").casefold()
     for claim in ("auth login", "sign in again", "expired", "re-run"):
         assert claim not in text, f"sends the user back into the login loop ({claim!r}): {text}"
         assert claim not in hint, f"sends the user back into the login loop ({claim!r}): {hint}"

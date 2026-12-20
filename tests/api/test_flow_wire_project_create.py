@@ -108,7 +108,7 @@ async def test_a_reply_with_a_blank_or_missing_title_is_reconciled_by_its_id(
     with pytest.raises(RpcResponseUnavailableError) as exc:
         await flow_wire.direct_create_project(profile, "My film")
     assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
-    assert PID in (exc.value.remediation_hint or "")
+    assert PID in (exc.value.remediation or "")
 
 
 @pytest.mark.parametrize("pid", ["", "   ", None, 7], ids=["empty", "blank", "null", "number"])
@@ -310,7 +310,7 @@ async def test_a_throttle_on_jhpbke_names_project_creation(
     flow.rpc = rpc  # type: ignore[assignment]
     with pytest.raises(RateLimitError) as exc:
         await flow_wire.direct_create_project(profile, "My film")
-    hint = exc.value.remediation_hint or ""
+    hint = exc.value.remediation or ""
     assert "project" in hint.lower()
     assert "balance" not in hint.lower()
     assert exc.value.charged == "no"
@@ -337,7 +337,7 @@ async def test_a_throttled_shell_names_project_creation_and_opens_no_window(
     healthy, flow.shell = flow.shell, lambda _r: httpx.Response(429, text="")
     with pytest.raises(RateLimitError) as exc:
         await flow_wire.direct_create_project(profile, "My film")
-    hint = exc.value.remediation_hint or ""
+    hint = exc.value.remediation or ""
     assert "project" in hint.lower()
     assert "balance" not in hint.lower()
     assert exc.value.route == "project_create_wire"

@@ -316,7 +316,7 @@ def test_non_utf8_file_is_refused_with_the_path(tmp_path: Path) -> None:
         assert str(env) in info.value.detail
         assert "UTF-8" in info.value.detail
         assert "secret" not in info.value.detail
-        assert info.value.remediation_hint != ConfigurationError._default_remediation
+        assert info.value.remediation != ConfigurationError._default_remediation
     assert env.read_bytes() == b"GFLOW_CLI_LLM_API_KEY=\xff\xfesecret\n"
 
 

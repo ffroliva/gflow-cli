@@ -645,7 +645,7 @@ class TestRunUpdate:
             uc.run_update(check=False)
         assert "greenlet" in str(excinfo.value)
         # The repair command, not the `upgrade` that cannot fix a half-replaced venv.
-        assert "--force --reinstall" in (excinfo.value.remediation_hint or "")
+        assert "--force --reinstall" in (excinfo.value.remediation or "")
 
     def test_broken_environment_outranks_the_unchanged_version_message(
         self, uv_install: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
@@ -988,7 +988,7 @@ class TestPipWithoutPipModule:
         with pytest.raises(ConfigurationError, match="no `pip` module") as info:
             uc.run_update(check=False)
         # The remediation must not recommend the very `python -m pip` that failed.
-        assert 'uv pip install --upgrade "gflow-cli"' in (info.value.remediation_hint or "")
+        assert 'uv pip install --upgrade "gflow-cli"' in (info.value.remediation or "")
 
     def test_probe_failure_after_run_is_reported_as_unverified(
         self, uv_install: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
@@ -1189,7 +1189,7 @@ class TestLaunchersSetAside:
         msg = str(exc_info.value)
         assert str(gflow_exe) in msg
         assert str(old_file) in msg
-        assert exc_info.value.remediation_hint == uc._reinstall_hint(inst, None)
+        assert exc_info.value.remediation == uc._reinstall_hint(inst, None)
 
     def test_r4c_keyboard_interrupt_not_masked_when_restore_also_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1258,7 +1258,7 @@ class TestLaunchersSetAside:
         msg = str(exc_info.value)
         assert f"`{gflow2}`" in msg
         assert "is in use by another program" in msg
-        hint = exc_info.value.remediation_hint or ""
+        hint = exc_info.value.remediation or ""
         assert "python -m" not in hint
         assert "close every program" in hint.lower()
 
@@ -1336,7 +1336,7 @@ class TestLaunchersSetAside:
 
         assert not manager_called
         assert EXIT_CODE_MAP[type(exc_info.value)] == 11
-        hint = exc_info.value.remediation_hint or ""
+        hint = exc_info.value.remediation or ""
         expected_hint = uc._reinstall_hint(inst, __version__)
         assert hint == expected_hint
 
@@ -1504,7 +1504,7 @@ class TestLaunchersSetAside:
             f"`{second}` disappeared during the update, so `gflow update` changed nothing"
             in str(exc_info.value)
         )
-        assert exc_info.value.remediation_hint == (
+        assert exc_info.value.remediation == (
             "Another `gflow update` may be running. Wait for it to finish, then run "
             "`gflow update` again."
         )

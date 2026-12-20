@@ -253,7 +253,7 @@ async def test_a_failed_renewal_reports_the_fast_paths_diagnosis(
         await credits.inspect_profile(None, refresh=True)
 
     assert renewals == ["one"]
-    assert caught.value.remediation_hint == "the accurate one"
+    assert caught.value.remediation == "the accurate one"
 
 
 async def test_refresh_does_not_renew_a_non_auth_failure(
@@ -349,7 +349,7 @@ async def test_a_renewal_that_cannot_launch_keeps_the_fast_paths_diagnosis(
     with pytest.raises(AuthExpiredError) as caught:
         await credits.inspect_profile(None, refresh=True)
 
-    assert caught.value.remediation_hint == "the accurate one"
+    assert caught.value.remediation == "the accurate one"
     assert isinstance(caught.value.__cause__, PlaywrightError)
 
 

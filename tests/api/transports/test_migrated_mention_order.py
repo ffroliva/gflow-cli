@@ -123,5 +123,5 @@ async def test_a_mention_that_lands_mid_prompt_is_refused(path: str, chip_kind: 
     with pytest.raises(ReferenceNotFoundError, match="out of order") as caught:
         await _mention(page, path, NAMES[3], 4)
     # The chip WAS found; the class default ("not in this project's picker") would mislead.
-    assert "not in this project" not in caught.value.remediation_hint
-    assert "order" in caught.value.remediation_hint
+    assert "not in this project" not in caught.value.remediation
+    assert "order" in caught.value.remediation

@@ -259,7 +259,7 @@ def test_parse_ny6mhc_and_refusal_errors() -> None:
 
     with pytest.raises(ConfigurationError, match="gRPC code 7") as exc_info:
         parse_b7qelb_reply(_err_envelope(LAYERS_RPCID, 7), source_media_id="s", project_id="p")
-    assert "paid Google AI plan" in (exc_info.value.remediation_hint or "")
+    assert "paid Google AI plan" in (exc_info.value.remediation or "")
 
     with pytest.raises(WireFormatError, match="non-Google"):
         parse_as29s_image_url(
@@ -499,7 +499,7 @@ async def test_run_direct_preserves_waf_and_maps_entitlement_errors(
                 SVG_LAYERS_RPCID, [7, None, [[None, ["FLOW_SDK_REQUIRED"]]]]
             ),
         )
-    assert "paid Google AI plan" in (cfg_exc.value.remediation_hint or "")
+    assert "paid Google AI plan" in (cfg_exc.value.remediation or "")
 
     with pytest.raises(InsufficientCreditsError):
         await run_direct_svg_layers(

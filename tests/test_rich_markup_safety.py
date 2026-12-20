@@ -185,7 +185,7 @@ def test_the_rendered_output_really_keeps_the_brackets() -> None:
     from gflow_cli.errors import FrameExtractionError
 
     exc = FrameExtractionError(detail="no module named 'av'")
-    hint = exc.remediation_hint or ""
+    hint = exc.remediation or ""
     assert "[chain]" in hint, "the fixture must carry a bracketed extra or it proves nothing"
 
     buf = io.StringIO()
