@@ -208,6 +208,8 @@ place today:
   scene back or the render itself) reads `yes` / `reconcile`. Its hint is the free
   re-render as a command that runs: `gflow scene create --project <id> <clip refs>
   --out-file <path>`.
+- A queued run with `out_file` (MCP or `gflow serve`) that cannot deliver the file after generation
+  (`ConfigurationError`) reads `yes` or `maybe` and `reconcile`: the result is in the Flow project.
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
   no generation record) is not billed, and is retried once from a new headless browser process.
   A second refusal is final (one exception follows): `WafRejectionError`

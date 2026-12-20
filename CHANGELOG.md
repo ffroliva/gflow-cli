@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.121.0] — 2026-12-20
+
 ### Fixed
 
 - **Processes creating a new database at the same time no longer fail with `database is locked`
@@ -9461,7 +9463,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...HEAD
+[0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...v0.119.0
 [0.118.1]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...v0.118.1

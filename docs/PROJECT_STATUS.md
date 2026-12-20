@@ -6,6 +6,22 @@
 
 ## Current release
 
+**v0.121.0 — beta.** A fix release: database and download safety under concurrency, `gflow auth open` refusing callers outside a terminal, faster failure on Flow's agent-composer error row, atomic replacement of local output files, `video extend --ref` with a local image, and `image i2i` with an uncaptioned image of the same project.
+
+**Fixed.**
+- **Processes creating a new database at the same time no longer fail with `database is locked`** (#2010).
+- **`gflow data download` keeps earlier versions** of a file instead of replacing them (#2060).
+- **Queued `out_file` delivery is confined and video edit browser errors are typed** (#2066).
+- **`gflow auth open` exits 2 outside a terminal**, and the advice for Google's "Confirm it's you" screen puts Chrome launched by hand first (#2005).
+- **A single-image or single-video run stops waiting on Flow's agent-composer error row** (#2168).
+- **Local output writes replace existing files atomically** where the platform allows it, with related Gemini API metadata fixes (#2074).
+- **`video extend --ref` with a local image waits until the upload is listed** (#1581).
+- **`image i2i` sends an uncaptioned same-project image over direct HTTP**, and a character image slot with no local file is recorded in its project (#2111).
+
+Full ledger: [LIVE_VERIFICATION_v0.121.0](LIVE_VERIFICATION_v0.121.0.md).
+
+<details><summary>v0.120.0 — MCP client setup, free and Flow Music audio, image resolution, pptx export</summary>
+
 **v0.120.0 — beta.** `gflow mcp setup` configures every supported client it finds, `gflow audio generate` takes free Openverse sounds and Google Flow Music, image commands gain `--resolution 1k|2k`, 8K upscale and an editable `.pptx` export, and project creation, rename and generation are handled on more of flow.google.com's layouts (the agent-centric composer and collapsible rail changes are not reproduced live).
 
 **Added.**
@@ -26,6 +42,8 @@
 - **A retried `gflow character create` keeps its resumed slots** (#2111), and **sign-in names the AppArmor sandbox restriction** when Chromium cannot start (#2114).
 
 Full ledger: [LIVE_VERIFICATION_v0.120.0](LIVE_VERIFICATION_v0.120.0.md).
+
+</details>
 
 <details><summary>v0.119.0 — browser selection, full-size direct image, first-run notice</summary>
 
@@ -1428,6 +1446,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Fix release: concurrent first-run database creation; earlier downloads kept; confined queued `out_file`; `auth open` refused outside a terminal; agent-composer error row ends the wait; atomic local writes; `video extend --ref` upload wait; uncaptioned in-project `image i2i` | ✅ done (v0.121.0) |
 | `gflow mcp setup` for every supported client (Codex, Claude Code); Openverse and Flow Music sounds in `audio generate`; `--resolution`, 8K upscale and `image pptx`; MCP network-path refusals; project creation and rename on more flow.google.com layouts | ✅ done (v0.120.0) |
 | `CHROME_BINARY` browser selection; full-size direct t2i; first-run notice cleared before project creation; character images counted in `data usage` | ✅ done (v0.119.0) |
 | Gemini API image provider; `data usage` and typed model-quota refusal; `video edit --count`; `auth open`; nine more image aspect ratios; new website | ✅ done (v0.118.0) |
