@@ -13,12 +13,12 @@ poster: assets/first-video-poster.webp
 youtube: EbPpdjdAI7w
 video_label: The kitten presenter from the gflow 0.120 announcement
 note: The kitten from the 0.120 announcement. That video has more scenes and editing than these steps make.
-ingredient_image: assets/first-video-avatar.webp
+ingredient_image: assets/first-video-avatar.jpg
 ingredient_size: 720x720
 ingredient_width: 320
-ingredient_alt: The avatar step 1 draws, an orange tabby kitten with a red knitted scarf on a plain background
-download: assets/first-video-avatar.webp
-download_label: Download the example avatar
+ingredient_alt: The presenter from the video, an orange tabby cat with a red knitted scarf on a plain background
+download: assets/first-video-avatar.jpg
+download_label: Download the cat from the video
 facts:
   - Models: Nano Banana for the pictures, Omni 1.2 Flash for image to video
   - Settings: 6 s, 360p upscaled to 720p, 9:16
@@ -61,6 +61,7 @@ On Debian or Ubuntu, with [Google Chrome](https://www.google.com/chrome/) instal
 ```bash
 sudo apt install git ffmpeg curl
 curl -LsSf https://astral.sh/uv/install.sh | sh
+. "$HOME/.local/bin/env"   # makes uv available in this terminal
 ```
 
 ## Install gflow and sign in
@@ -87,7 +88,13 @@ No Flow credits; Flow's daily image limit applies. A project holds your pictures
 
 ```bash
 PROJECT=$(gflow project create --name "My first video" --json | uv run --no-project python -c "import json,sys; print(json.load(sys.stdin)['project_id'])")
-gflow image t2i "Photorealistic orange tabby kitten with a red knitted scarf, front view, looking into the camera, evenly lit, plain light grey background, no text" --aspect 1:1 --project "$PROJECT" --out-file avatar.jpg
+gflow image t2i "Photorealistic adult orange tabby cat with amber eyes and a chunky red knitted scarf, front view, looking into the camera, evenly lit, plain light grey background, no text" --aspect 1:1 --project "$PROJECT" --out-file avatar.jpg
+```
+
+To use the cat from the video above instead of your own, replace `avatar.jpg` with it:
+
+```bash
+curl -LsSfo avatar.jpg https://ffroliva.github.io/gflow-cli/assets/first-video-avatar.jpg
 ```
 
 Flow asks once whether you have the rights to the images you upload. Run this, open the project
@@ -100,7 +107,7 @@ gflow auth open
 Then turn the picture into a character, which keeps the avatar's face the same from picture to picture:
 
 ```bash
-ENTITY=$(gflow character create --project "$PROJECT" --name Pip --image avatar.jpg --personality "A bright, cheerful kitten who presents videos." --json | uv run --no-project python -c "import json,sys; print(json.load(sys.stdin)['character']['entity_id'])")
+ENTITY=$(gflow character create --project "$PROJECT" --name Pip --image avatar.jpg --personality "A bright, cheerful cat who presents videos." --json | uv run --no-project python -c "import json,sys; print(json.load(sys.stdin)['character']['entity_id'])")
 ```
 
 ## 2. Build the desk studio
@@ -128,7 +135,7 @@ A 6-second draft at 360p; Flow quoted 6 credits for it. A Chrome window opens wh
 until the take is the one you want.
 
 ```bash
-gflow video i2v --initial-frame presenter.jpg "The kitten talks straight to the camera in a bright, animated voice. It says exactly: 'Hi there! This is my first video.' No music. The camera slowly pushes in." --model omni-1.2-flash --duration 6 --resolution 360p --aspect 9:16 --max-credits 8 --out-file talk.mp4 --json
+gflow video i2v --initial-frame presenter.jpg "The cat talks straight to the camera in a bright, animated voice. It says exactly: 'Hi there! This is my first video.' No music. The camera slowly pushes in." --model omni-1.2-flash --duration 6 --resolution 360p --aspect 9:16 --max-credits 8 --out-file talk.mp4 --json
 ```
 
 Keep the `media_id` from the output: step 6 needs it.
