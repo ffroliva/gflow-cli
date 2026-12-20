@@ -51,6 +51,7 @@ Once:
 
 ```bash
 uv tool install musectl
+musectl auth login
 git clone https://github.com/Plachtaa/seed-vc
 cd seed-vc
 python -m venv .venv
@@ -64,6 +65,7 @@ For each take, inside `seed-vc`, with `talk.mp4` copied there:
 musectl voice tts "A ten second sample line in the voice you want." --voice "Scandalized Toast" --out-file sample.mp3
 ffmpeg -i talk.mp4 -vn -ac 1 -ar 44100 talk.wav
 python inference_v2.py --source talk.wav --target sample.mp3 --output converted --diffusion-steps 10 --convert-style false
+cd ..                             # back to the folder that holds talk.mp4
 ```
 
 ## 4. Upscale the take you like
