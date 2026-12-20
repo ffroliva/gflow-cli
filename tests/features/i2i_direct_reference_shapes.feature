@@ -38,3 +38,20 @@ Feature: More image-reference shapes go over direct HTTP on flow.google.com
     Given two images generated in a fresh project
     When the MCP image tool runs i2i with both uuids and 9:16 in the e2e project
     Then the MCP task completes with one image on disk
+
+  Scenario: nano2-lite references an uncaptioned image of this project
+    Given an image generated in the e2e project whose catalog row has no caption
+    When image i2i runs with that image's uuid as --ref and model nano2-lite in the e2e project
+    Then the invocation succeeds and saves one image
+    And the request went direct carrying 1 media ids
+
+  Scenario: nano3 references an uncaptioned image of this project
+    Given an image generated in the e2e project whose catalog row has no caption
+    When image i2i runs with that image's uuid as --ref and model nano3 in the e2e project
+    Then the invocation succeeds and saves one image
+    And the request went direct carrying 1 media ids
+
+  Scenario: the MCP image tool sends an uncaptioned image of this project direct with nano3
+    Given an image generated in the e2e project whose catalog row has no caption
+    When the MCP image tool runs i2i with that image's uuid, nano3 and 9:16 in the e2e project
+    Then the MCP task completes with one image on disk

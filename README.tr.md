@@ -37,7 +37,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.120.0'daki tarayıcı kipi | Neden |
+| Komut | v0.121.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -70,7 +70,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.120.0'daki tarayıcı kipi | Neden |
+| Komut | v0.121.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -94,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.120.0'daki tarayıcı kipi | Neden |
+| Komut | v0.121.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |

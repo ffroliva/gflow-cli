@@ -24,8 +24,8 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from playwright.async_api import Error as PlaywrightError
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.submit_policy import mark_possibly_billed, overruled_by_stray_submit
@@ -473,7 +473,7 @@ async def _clear_main_composer_chips(page: Page) -> None:
         first = chips.first
         try:
             await first.hover(timeout=2000)
-        except PlaywrightError:
+        except retryable_engine_errors():
             log.debug("migrated_video_edit.chip_hover_failed")
         cancel = first.locator("mat-icon:text-is('cancel')").first
         if await cancel.count():
@@ -674,7 +674,7 @@ async def _stable_quote(read: Callable[[], Awaitable[int | None]]) -> int | None
 async def _read_label(page: Page, selector: str) -> int | None:
     try:
         return parse_credit_quote(await page.locator(selector).first.inner_text(timeout=2000))
-    except PlaywrightError:
+    except retryable_engine_errors():
         return None
 
 
@@ -683,7 +683,7 @@ async def _read_clip_editor_quote(page: Page) -> int | None:
     try:
         await page.mouse.move(0, 0)  # a pointer left on the button reopens no tooltip
         await page.locator(CLIP_EDITOR_SUBMIT).first.hover(timeout=2000)
-    except PlaywrightError:
+    except retryable_engine_errors():
         return None
     return await _read_label(page, CLIP_EDITOR_CREDIT_LABEL)
 
@@ -750,7 +750,7 @@ async def _open_clip_editor_model_menu(page: Page) -> tuple[Any, Any]:
     items = page.locator(f"{OVERLAY} {MENU_ITEM}")
     try:
         await items.first.wait_for(state="visible", timeout=5000)
-    except PlaywrightError as exc:
+    except retryable_engine_errors() as exc:
         raise UiSelectorDriftError(
             detail="migrated host: clip editor model menu did not open (host=migrated)",
         ) from exc
@@ -1159,13 +1159,24 @@ async def run_video_edit(  # noqa: PLR0913
             with nothing_submitted(sent=watch.seen):
                 try:
                     prepared = await prepare(composer, page, request, project_id=project_id)
-                except PlaywrightError as exc:  # incl. a click or wait that timed out
-                    raise UiSelectorDriftError(
+                except retryable_engine_errors() as exc:  # incl. a click or wait that timed out
+                    status_note = (
+                        "a submit request was observed" if watch.seen() else "nothing was submitted"
+                    )
+                    drift = UiSelectorDriftError(
                         detail=(
                             "migrated host: a video edit control did not respond "
-                            f"({type(exc).__name__}) — nothing was submitted (host=migrated)"
+                            f"({type(exc).__name__}) — {status_note} (host=migrated)"
                         ),
-                    ) from exc
+                    )
+                    if watch.seen():
+                        mark_possibly_billed(drift)
+                    raise drift from exc
+                except GFlowError as exc:
+                    # A submit that already left may bill, whatever stopped preparation.
+                    if watch.seen():
+                        mark_possibly_billed(exc)
+                    raise
         return await _submit_edit_and_finish(
             composer,
             page,

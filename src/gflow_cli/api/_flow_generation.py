@@ -30,6 +30,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import IMAGES_MISSING_HINT, MODEL_LABELS
 from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.recaptcha import TokenMinter
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import EXPERIMENTAL_TRANSPORTS
 from gflow_cli.api.transports._common import (
     raise_if_migrated,
@@ -54,11 +55,11 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WireFormatError,
 )
-from gflow_cli.paths import adjust_key_extension, looks_like_video
+from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
 from gflow_cli.services.image_usage import quota_reset_estimate
 from gflow_cli.services.model_catalog import resolve_local_catalog
-from gflow_cli.storage import AnyPath, storage_path, write_asset_async
+from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -397,7 +398,13 @@ class GenerationSurface(WorkspaceSurface):
         out_path.write_bytes(await resp.body())
         return out_path
 
-    async def download_image(self, image: GeneratedImage, out_path: Path) -> AnyPath:
+    async def download_image(
+        self,
+        image: GeneratedImage,
+        out_path: Path,
+        *,
+        output_root: Path | None = None,
+    ) -> AnyPath:
         """Download a generated image's signed ``fifeUrl`` to local disk or cloud storage.
 
         Distinct from :meth:`download`: ``fifeUrl`` is already a fully
@@ -475,6 +482,26 @@ class GenerationSurface(WorkspaceSurface):
         # Issue #96: detect actual format from in-memory bytes and correct the
         # suffix before writing — avoids post-write rename (unsupported on cloud).
         target = adjust_key_extension(target, body)
+        if output_root is not None and not is_cloud_path(target):
+            # Re-verify confinement after suffix correction and network wait (#2066).
+            try:
+                ensure_output_parent(target, output_root=output_root)
+            except ConfigurationError as exc:
+                exc.next_action = "reconcile"  # generated already: a rerun bills again
+                mark_possibly_billed(exc)
+                raise
+            except OSError as exc:
+                raise ConfigurationError(
+                    detail=(
+                        f"Could not write the output file ({exc.strerror or type(exc).__name__})"
+                    ),
+                    remediation_hint=(
+                        "Point --out (or GFLOW_CLI_OUTPUT_DIR / GFLOW_CLI_STORAGE_URI) at a "
+                        "location this process can write. The asset is still in the Flow project."
+                    ),
+                    charged="maybe",
+                    next_action="reconcile",
+                ) from exc
         await write_asset_async(target, body)
         return target
 

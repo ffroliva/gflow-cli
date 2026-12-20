@@ -104,7 +104,7 @@ class ApiImageRecordingMixin(RecorderCore):
         *,
         op_id: str,
         image: GeneratedImage,
-        saved_path: Path,
+        saved_path: Path | None,
         position: int,
         interaction_id: str | None,
         stored: bool,
@@ -142,20 +142,24 @@ class ApiImageRecordingMixin(RecorderCore):
             ),
         )
         repo.link_operation_asset(op_id, asset_id, OperationAssetRole.OUTPUT, position)
-        repo.upsert_local_file(
-            LocalFileRecord(
-                id=_new_id(),
-                profile_name=profile_name,
-                asset_id=asset_id,
-                path=None if cloud_info else saved_path.resolve(),
-                # The name, not str(): for a cloud path str() is the full URI.
-                media_type=mimetypes.guess_type(saved_path.name)[0],
-                bytes=None if cloud_info else _file_bytes(saved_path),
-                sha256=None if cloud_info else _file_sha256(saved_path),
-                storage_provider=cloud_info.provider if cloud_info else None,
-                cloud_uri=cloud_info.uri if cloud_info else None,
-            ),
-        )
+        if cloud_info is not None or saved_path is not None:
+            uri = cloud_info.uri if cloud_info is not None else ""
+            file_name = saved_path.name if saved_path is not None else uri.rsplit("/", 1)[-1]
+            local_only = saved_path if cloud_info is None else None
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=_new_id(),
+                    profile_name=profile_name,
+                    asset_id=asset_id,
+                    path=local_only.resolve() if local_only is not None else None,
+                    # The name, not str(): for a cloud path str() is the full URI.
+                    media_type=mimetypes.guess_type(file_name)[0],
+                    bytes=_file_bytes(local_only) if local_only is not None else None,
+                    sha256=_file_sha256(local_only) if local_only is not None else None,
+                    storage_provider=cloud_info.provider if cloud_info is not None else None,
+                    cloud_uri=cloud_info.uri if cloud_info is not None else None,
+                ),
+            )
 
     def finish_api_image(self, *, op_id: str, error: BaseException | None) -> None:
         """Close the operation: SUCCEEDED, or FAILED with ``error`` classified."""

@@ -250,7 +250,8 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
                 media_type="video/mp4",
                 bytes=size,
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-            )
+            ),
+            supersede_existing=True,
         )
         # Flow returned the whole clip, so it is finished whatever the catalog still says.
         repo.update_asset_status(

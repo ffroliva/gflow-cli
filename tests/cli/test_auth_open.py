@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
+import pytest
 from click.testing import CliRunner
 
 from gflow_cli.auth import OpenProfileResult
@@ -20,7 +21,28 @@ from gflow_cli.errors import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
+
+@pytest.fixture(autouse=True)
+def _interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CliRunner is not a terminal; `auth open` refuses such a caller (#2005)."""
+    monkeypatch.setattr("gflow_cli.cli_auth_upload_terms._stdin_is_a_terminal", lambda: True)
+    monkeypatch.setattr("gflow_cli.cli_auth_upload_terms._stdout_is_a_terminal", lambda: True)
+
+
+@pytest.mark.parametrize("stream", ["stdin", "stdout"])
+def test_auth_open_refuses_a_non_interactive_caller(
+    monkeypatch: pytest.MonkeyPatch, stream: str
+) -> None:
+    monkeypatch.setattr(f"gflow_cli.cli_auth_upload_terms._{stream}_is_a_terminal", lambda: False)
+    mock_open = AsyncMock()
+    monkeypatch.setattr("gflow_cli.auth.open_browser", mock_open)
+
+    result = CliRunner().invoke(main, ["auth", "open", "--profile", "ghost"])
+
+    assert result.exit_code == 2, result.output
+    assert "a person must run this in a terminal" in result.output
+    mock_open.assert_not_awaited()
+    assert not get_settings().profile_subdir("ghost").exists()
 
 
 def _make_profile(name: str) -> Path:

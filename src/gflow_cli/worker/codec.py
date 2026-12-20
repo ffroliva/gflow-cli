@@ -60,7 +60,7 @@ from gflow_cli.services.image_ports import GEMINI_PROFILE
 from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from gflow_cli.worker.queue import QueueTask
 
@@ -365,35 +365,43 @@ def task_warnings(task: QueueTask) -> dict[str, Any]:
     return extra
 
 
+def _asset_location(local_file: Any) -> str | None:
+    """Local path or cloud URI for a catalogued ``local_files`` entry."""
+    if local_file.path is not None:
+        return str(local_file.path)
+    cloud_uri = getattr(local_file, "cloud_uri", None)
+    return str(cloud_uri) if cloud_uri else None
+
+
+def _collect_locations(
+    output_assets: Sequence[Any], *, include_media: Callable[[Any], bool]
+) -> list[str]:
+    seen: dict[str, None] = {}
+    for out in output_assets:
+        if not include_media(out):
+            continue
+        for lf in out.local_files:
+            loc = _asset_location(lf)
+            if loc is not None:
+                seen[loc] = None
+    return list(seen)
+
+
 def partition_output_files(
     output_assets: Sequence[Any], checkpoint: Any, *, requested: int = 1
 ) -> tuple[list[str], list[str]]:
-    """Split local asset paths into delivered ``files`` and ``fallback_files`` from checkpoint."""
+    """Split output locations into delivered ``files`` and ``fallback_files`` from checkpoint."""
     cp = cast(_JsonObject, checkpoint) if isinstance(checkpoint, dict) else {}
     if requested > 1 and cp.get("phase") != "completed":
-        unverified = list(
-            dict.fromkeys(
-                str(lf.path)
-                for out in output_assets
-                for lf in out.local_files
-                if lf.path is not None
-            )
-        )
-        return [], unverified
+        return [], _collect_locations(output_assets, include_media=lambda _: True)
     raw_missing: object = cp.get("missing_media_ids", []) if cp else []
     missing_ids = (
         {str(m) for m in cast(_JsonList, raw_missing)}
         if isinstance(raw_missing, list)
         else set[str]()
     )
-    delivered = list(
-        dict.fromkeys(
-            str(lf.path)
-            for out in output_assets
-            if out.flow_media_id not in missing_ids
-            for lf in out.local_files
-            if lf.path is not None
-        )
+    delivered = _collect_locations(
+        output_assets, include_media=lambda out: out.flow_media_id not in missing_ids
     )
     # A saved image whose catalog write failed is still on disk; its warning names the path.
     warned: object = cp.get("result_warnings")
@@ -404,15 +412,13 @@ def partition_output_files(
             delivered.append(path)
     delivered = list(dict.fromkeys(delivered))
     delivered_set = set(delivered)
-    fallback = list(
-        dict.fromkeys(
-            str(lf.path)
-            for out in output_assets
-            if out.flow_media_id in missing_ids
-            for lf in out.local_files
-            if lf.path is not None and str(lf.path) not in delivered_set
+    fallback = [
+        loc
+        for loc in _collect_locations(
+            output_assets, include_media=lambda out: out.flow_media_id in missing_ids
         )
-    )
+        if loc not in delivered_set
+    ]
     return delivered, fallback
 
 

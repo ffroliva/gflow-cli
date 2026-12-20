@@ -1363,3 +1363,150 @@ def test_repeated_out_file_with_unknown_magic_warns_when_keeping_declared_suffix
     assert warning["path"] == str(target)
     assert warning["existing_path"] == str(tmp_path / "hero.bmp")
     assert "already exists and was kept" in describe_result_warning(warning)
+    assert "already exists and was kept" in describe_result_warning(warning)
+
+
+def test_save_failure_and_cancel_still_catalog_paid_gemini_image(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a billed Gemini image is catalogued with its interaction id even if save fails."""
+    import gflow_cli.services.api_image_generation as use_case
+
+    async def broken_save(*_: Any, **__: Any) -> None:
+        raise ConfigurationError("disk full")
+
+    monkeypatch.setattr(use_case, "write_asset_async", broken_save)
+    with pytest.raises(ConfigurationError):
+        _run(FakeProvider(script=[_result(interaction="int-paid-err")]), _request(), settings)
+
+    recorder = OperationRecorder.open(settings)
+    try:
+        assets = recorder.repository.store.conn.execute(
+            "SELECT flow_media_id, metadata_json FROM assets"
+        ).fetchall()
+        files = recorder.repository.store.conn.execute(
+            "SELECT COUNT(*) FROM local_files"
+        ).fetchone()
+    finally:
+        recorder.close()
+    assert len(assets) == 1
+    assert json.loads(assets[0]["metadata_json"])["interaction_id"] == "int-paid-err"
+    assert files[0] == 0
+
+
+def test_cancel_during_save_still_catalogs_paid_gemini_image(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: cancelling while writing to disk still keeps the paid image in assets."""
+    import gflow_cli.services.api_image_generation as use_case
+
+    async def cancelled_save(*_: Any, **__: Any) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(use_case, "write_asset_async", cancelled_save)
+    with pytest.raises(asyncio.CancelledError):
+        _run(FakeProvider(script=[_result(interaction="int-paid-cancel")]), _request(), settings)
+
+    recorder = OperationRecorder.open(settings)
+    try:
+        assets = recorder.repository.store.conn.execute(
+            "SELECT metadata_json FROM assets"
+        ).fetchall()
+    finally:
+        recorder.close()
+    assert len(assets) == 1
+    assert json.loads(assets[0]["metadata_json"])["interaction_id"] == "int-paid-cancel"
+
+
+def test_stored_oversized_gemini_image_edits_via_interaction(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """#2074: editing a stored Gemini image with >14 MiB local file uses interaction id."""
+    big_data = _png(10, 10) + b"\x00" * (14 * 1024 * 1024 + 32)
+    _catalog_asset(
+        settings,
+        tmp_path,
+        media_id="gem-big",
+        profile=GEMINI_PROFILE,
+        metadata={"provider": "gemini", "interaction_id": "int-big", "stored": True},
+        model=Model.NARWHAL.value,
+        data=big_data,
+    )
+    provider = FakeProvider()
+    outcome = _run(provider, _request(refs=(ImageRef(name="gem-big"),)), settings)
+    assert len(outcome.saved_paths) == 1
+    assert provider.calls[0].previous_interaction_id == "int-big"
+    assert provider.calls[0].references == ()
+
+    # If the interaction is gone (404), it refuses cleanly without trying to resend >14 MiB.
+    gone = _error(ConfigurationError, "no", status=404)
+    gone_provider = FakeProvider(script=[gone])
+    with pytest.raises(ConfigurationError) as info:
+        _run(gone_provider, _request(refs=(ImageRef(name="gem-big"),)), settings)
+    assert info.value is gone
+    assert len(gone_provider.calls) == 1
+
+    # Control: an unstored Gemini image > 14 MiB is still refused before calling the API.
+    _catalog_asset(
+        settings,
+        tmp_path,
+        media_id="gem-big-unstored",
+        profile=GEMINI_PROFILE,
+        metadata={"provider": "gemini", "interaction_id": "int-u", "stored": False},
+        model=Model.NARWHAL.value,
+        data=big_data,
+    )
+    unstored_provider = FakeProvider()
+    with pytest.raises(ConfigurationError, match="14 MB"):
+        _run(unstored_provider, _request(refs=(ImageRef(name="gem-big-unstored"),)), settings)
+    assert unstored_provider.calls == []
+
+
+def test_an_oversized_optional_copy_is_not_read_again_after_the_save(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a copy too large to resend is left out of the post-save check too."""
+    from gflow_cli.services import api_image_generation as service
+
+    _catalog_asset(
+        settings,
+        tmp_path,
+        media_id="gem-huge",
+        profile=GEMINI_PROFILE,
+        metadata={"provider": "gemini", "interaction_id": "int-huge", "stored": True},
+        model=Model.NARWHAL.value,
+        data=_png(10, 10) + b"\x00" * (14 * 1024 * 1024 + 32),
+    )
+    checked: list[tuple[Path, ...]] = []
+
+    def spy(*_args: object, reference_files: tuple[Path, ...] = ()) -> list[dict[str, object]]:
+        checked.append(tuple(reference_files))
+        return []
+
+    monkeypatch.setattr(service, "saved_images_warnings", spy)
+    _run(FakeProvider(), _request(refs=(ImageRef(name="gem-huge"),)), settings)
+
+    assert checked == [()]
+
+
+def test_the_post_save_check_uses_a_reference_digest_without_reading_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a catalogued reference brings its digest, so its file is not read again."""
+    from gflow_cli.api.image import saved_images_warnings
+
+    local = tmp_path / "reference.png"
+    local.write_bytes(b"reference")
+    ref = ImageRef(name="ref", local_path=str(local), local_sha256="0" * 64)
+    read: list[Path] = []
+    real_read = Path.read_bytes
+
+    def spy(path: Path) -> bytes:
+        read.append(path)
+        return real_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", spy)
+
+    saved_images_warnings(_request(refs=(ref,)), [], [])
+
+    assert local not in read
