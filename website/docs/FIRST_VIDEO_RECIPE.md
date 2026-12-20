@@ -68,7 +68,6 @@ For each take, inside `seed-vc`, with `talk.mp4` copied there:
 musectl voice tts "A ten second sample line in the voice you want." --voice "Scandalized Toast" --out-file sample.mp3
 ffmpeg -i talk.mp4 -vn -ac 1 -ar 44100 talk.wav
 python inference_v2.py --source talk.wav --target sample.mp3 --output converted --diffusion-steps 10 --convert-style false
-ffmpeg -i talk.mp4 -i converted/<file>.wav -map 0:v -map 1:a -c:v copy talk-voiced.mp4
 ```
 
 ## 4. Upscale the take you like
@@ -77,6 +76,13 @@ ffmpeg -i talk.mp4 -i converted/<file>.wav -map 0:v -map 1:a -c:v copy talk-voic
 
 ```bash
 gflow video upscale <media_id from step 2> --scale 720p --out out
+```
+
+The upscaled file carries the original voice. If you did step 3, put the new voice on it, and use
+`talk-voiced.mp4` in step 5:
+
+```bash
+ffmpeg -i out/videos/<date>/<file>.mp4 -i seed-vc/converted/<file>.wav -map 0:v -map 1:a -c:v copy talk-voiced.mp4
 ```
 
 ## 5. Add music
@@ -96,8 +102,10 @@ source = "openverse"
 
 ```bash
 gflow audio generate sounds.toml
-gflow video assemble out/videos/<date>/<file>.mp4 --music sfx/music.mp3 --out-file first-video.mp4
+gflow video assemble talk-voiced.mp4 --music sfx/music.mp3 --out-file first-video.mp4
 ```
+
+Without step 3, assemble the upscaled file from `out/videos/<date>/` instead.
 
 `sfx/manifest.json` records the licence and the credit line of the track. Include the credit where you
 publish the video, and label the video as AI-generated where the platform asks for it.
