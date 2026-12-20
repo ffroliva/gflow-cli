@@ -10,7 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
-  talking-presenter video in five steps.
+  talking-presenter video starting from a computer with nothing set up: it installs the tools, creates an
+  avatar and a desk studio, and seats the avatar at the desk before it talks. It is also in the
+  [cookbook](https://ffroliva.github.io/gflow-cli/cookbook/first-video.html), and both pages play the
+  YouTube video. A cookbook recipe can now name a YouTube video in place of a video file. The voice step also
+  says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
 
 ## [0.121.0] — 2026-12-20
 

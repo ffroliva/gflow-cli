@@ -78,7 +78,13 @@ def parse_recipe(path: Path) -> Recipe:
         in_facts = key.strip() == "facts"
         if not in_facts:
             meta[key.strip()] = _unquote(value)
-    missing = [key for key in REQUIRED if not meta.get(key)]
+    video_id = meta.get("youtube")
+    if video_id is not None and not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise RecipeError(f"{path.name}: youtube is the 11-character video id, not a link")
+    if video_id and meta.get("video"):
+        raise RecipeError(f"{path.name}: set video or youtube, not both")
+    # a YouTube recipe has no file of its own to play
+    missing = [k for k in REQUIRED if not meta.get(k) and not (k == "video" and video_id)]
     if missing or not facts:
         raise RecipeError(
             f"{path.name}: missing {', '.join(missing + ([] if facts else ['facts']))}"
@@ -156,6 +162,8 @@ def _blocks(lines: list[str]) -> list[str]:
             if para:
                 flush()
             items.append(line[2:])
+        elif items and line.startswith("  ") and line.strip():
+            items[-1] += " " + line.strip()
         elif line.strip():
             if items:
                 flush()
@@ -199,6 +207,11 @@ def page(
 ) -> str:  # fmt: skip
     url = SITE + path
     e = html.escape
+    cover = (
+        f'<link rel="preload" as="image" href="{root}{e(preload)}" fetchpriority="high">'
+        if preload
+        else ""
+    )
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -214,7 +227,7 @@ def page(
         f'<link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">'
         f'<link rel="preload" href="{root}assets/fonts/archivo-black-400-latin.woff2" as="font" '
         'type="font/woff2" crossorigin>'
-        f'<link rel="preload" as="image" href="{root}{e(preload)}" fetchpriority="high">'
+        f"{cover}"
         f'<link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">'
         f'<link rel="icon" href="{root}assets/favicon-48.png" sizes="48x48" type="image/png">'
         f"<style>{_theme('style.css', root)}</style>{extra_head}</head><body>"
@@ -230,14 +243,22 @@ def _chips(recipe: Recipe) -> str:
     return "".join(chips)
 
 
+def _embed(video_id: str) -> str:
+    return f"https://www.youtube-nocookie.com/embed/{video_id}"
+
+
 def _video_json_ld(recipe: Recipe) -> str:
+    video_id = recipe.meta.get("youtube")
+    source = (
+        {"embedUrl": _embed(video_id)} if video_id else {"contentUrl": SITE + recipe.meta["video"]}
+    )
     data = {
         "@context": "https://schema.org",
         "@type": "VideoObject",
         "name": recipe.meta["title"],
         "description": recipe.meta["description"],
         "thumbnailUrl": SITE + recipe.meta["poster"],
-        "contentUrl": SITE + recipe.meta["video"],
+        **source,
         "uploadDate": recipe.meta["date"],
         "duration": recipe.meta["duration"],
     }
@@ -251,19 +272,28 @@ def render_recipe(recipe: Recipe) -> str:
     shown = f' style="max-width:{m["ingredient_width"]}px"' if "ingredient_width" in m else ""
     note = f"<p>{inline(m['note'])}</p>" if m.get("note") else ""
     facts = "".join(f"<dt>{e(label)}</dt><dd>{inline(value)}</dd>" for label, value in recipe.facts)
-    play = (
-        '<button class="big-play" type="button" hidden aria-label="Play the clip">'
-        '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">'
-        '<path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button>'
-    )
+    if video_id := m.get("youtube"):
+        player = (
+            f'<div class="frame"><iframe src="{_embed(video_id)}" title="{e(m["video_label"])}" '
+            'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen>'
+            "</iframe></div>"
+            f'<a class="btn" href="https://youtu.be/{video_id}">Watch on YouTube</a>'
+        )
+    else:
+        player = (
+            '<div class="player on-color">'
+            f'<video preload="metadata" controls playsinline poster="{root}{e(m["poster"])}" '
+            f'src="{root}{e(m["video"])}" aria-label="{e(m["video_label"])}"></video>'
+            '<button class="big-play" type="button" hidden aria-label="Play the clip">'
+            '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">'
+            '<path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button></div>'
+        )
     main = (
         '<main class="wrap recipe">'
         '<p class="crumbs"><a href="../cookbook.html">Cookbook</a> › '
         f'{e(m["title"])}</p><h1>{e(m["title"])}</h1><p class="intro">{inline(m["intro"])}</p>'
         f'<div class="chips">{_chips(recipe)}</div>'
-        '<section class="s step"><h2>What you get</h2><div class="player on-color">'
-        f'<video preload="metadata" controls playsinline poster="{root}{e(m["poster"])}" '
-        f'src="{root}{e(m["video"])}" aria-label="{e(m["video_label"])}"></video>{play}</div>'
+        f'<section class="s step"><h2>{"Example" if video_id else "What you get"}</h2>{player}'
         f"{note}</section>"
         '<section class="s step"><h2>Ingredients</h2>'
         f'<div class="frame" style="width:fit-content;max-width:100%"><img class="still" '
@@ -277,7 +307,8 @@ def render_recipe(recipe: Recipe) -> str:
     return page(
         root=root, title=f"{m['title']} · gflow cookbook", description=m["description"],
         path=f"cookbook/{recipe.slug}.html", og_title=m.get("page_title", m["title"]),
-        og_type="article", preload=m["poster"], main=main, extra_head=_video_json_ld(recipe),
+        og_type="article", preload="" if video_id else m["poster"], main=main,
+        extra_head=_video_json_ld(recipe),
     )  # fmt: skip
 
 
@@ -304,7 +335,7 @@ def render_catalog(recipes: list[Recipe]) -> str:
     ]
     main = (
         '<main class="wrap recipe catalog"><h1>Cookbook</h1>'
-        '<p class="intro">A finished clip next to the exact commands that made it. Copy a recipe '
+        '<p class="intro">A finished clip next to commands you can copy and run. Copy a recipe '
         "and run it on your own Flow account.</p>"
         f'<div class="chips" role="group" aria-label="Filter recipes">{"".join(chips)}</div>'
         f'<div class="cards">{"".join(render_card(r) for r in recipes)}'

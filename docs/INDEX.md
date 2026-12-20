@@ -38,7 +38,7 @@ Guides for gflow-cli, the MCP server and CLI for Google Flow: install and sign i
 | **[docs/EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md)** | S3, MinIO, and Google Cloud Storage output configuration | Sending generated assets to a bucket instead of local disk |
 | **[docs/USER_GUIDE.md](USER_GUIDE.md)** | Task-oriented walkthroughs (first setup, batch video, multi-image, log forensics, recovery, multi-account, migration) | You want to GET SOMETHING DONE — not look up a flag |
 | **[docs/FILM_IMAGE_RECIPE.md](FILM_IMAGE_RECIPE.md)** | Generate a character sheet and matching variants for a film template | Preparing images for Lemo-Opuscar or another film library |
-| **[docs/FIRST_VIDEO_RECIPE.md](FIRST_VIDEO_RECIPE.md)** | A first talking-presenter video in five steps: image, talking take, optional voice change, upscale, music | Making a first video |
+| **[docs/FIRST_VIDEO_RECIPE.md](FIRST_VIDEO_RECIPE.md)** | A first talking-presenter video from nothing: install, avatar, desk studio, talking take, optional voice change, upscale, music | Making a first video |
 | **[docs/AVATAR_VIDEO_RECIPE.md](AVATAR_VIDEO_RECIPE.md)** | Make a talking-avatar video: a character, three spoken takes from three angles, lip-sync checks, the joined cut and optional TV graphics | Making a consistent-character video, or replicating the Avalyn video |
 | **[docs/IMAGE_TO_VIDEO.md](IMAGE_TO_VIDEO.md)** | Turn an image into a video with Google Flow: `gflow video i2v`, frames, models and credits. | Turning a still image into a video |
 | **[docs/QUICKSTART_ZH.md](QUICKSTART_ZH.md)** | 中文快速上手：安装、登录、生成图片和视频、接入 AI 助手。 | Getting started in Chinese |
