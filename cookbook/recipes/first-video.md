@@ -13,11 +13,11 @@ poster: assets/first-video-poster.webp
 youtube: EbPpdjdAI7w
 video_label: The kitten presenter from the gflow 0.120 announcement
 note: The kitten from the 0.120 announcement. That video has more scenes and editing than these steps make.
-ingredient_image: assets/first-video-avatar.jpg
+ingredient_image: assets/first-video-avatar.webp
 ingredient_size: 720x720
 ingredient_width: 320
 ingredient_alt: The presenter from the video, an orange tabby cat with a red knitted scarf on a plain background
-download: assets/first-video-avatar.jpg
+download: assets/first-video-avatar.webp
 download_label: Download the cat from the video
 facts:
   - Models: Nano Banana for the pictures, Omni 1.2 Flash for image to video
@@ -94,7 +94,7 @@ gflow image t2i "Photorealistic adult orange tabby cat with amber eyes and a chu
 To use the cat from the video above instead of your own, replace `avatar.jpg` with it:
 
 ```bash
-curl -LsSfo avatar.jpg https://ffroliva.github.io/gflow-cli/assets/first-video-avatar.jpg
+ffmpeg -y -i https://ffroliva.github.io/gflow-cli/assets/first-video-avatar.webp avatar.jpg
 ```
 
 Flow asks once whether you have the rights to the images you upload. Run this, open the project

@@ -84,7 +84,7 @@ gflow image t2i "Photorealistic adult orange tabby cat with amber eyes and a chu
 To use the cat from the video above instead of your own, replace `avatar.jpg` with it:
 
 ```bash
-curl -LsSfo avatar.jpg https://ffroliva.github.io/gflow-cli/assets/first-video-avatar.jpg
+ffmpeg -y -i https://ffroliva.github.io/gflow-cli/assets/first-video-avatar.webp avatar.jpg
 ```
 
 Flow asks once whether you have the rights to the images you upload. Run this, open the project
