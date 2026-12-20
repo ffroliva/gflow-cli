@@ -3379,8 +3379,10 @@ Under a **`uv tool` install on Windows**, `gflow update` first lists the running
 install's `gflow.exe` launcher or its `python.exe`, the command exits 11 before it starts `uv`,
 names each such process by pid and executable name, and changes nothing. The process running
 the update and the processes that started it are not counted. Close the processes it names, then
-run `gflow update` again. `gflow update --check` does not run this check, and an update goes
-ahead when Windows does not give the process list.
+run `gflow update` again. A process whose image Windows does not let `gflow update` open (an
+elevated process, or one of another user) is not counted. `gflow update --check` does not run
+this check, and an update goes ahead when Windows does not give the process list or the
+install's launcher list cannot be read.
 
 **Stop every other `gflow` process BEFORE you upgrade — not after.** On a Windows pip
 install, another gflow process holding a launcher causes `gflow update` to refuse before

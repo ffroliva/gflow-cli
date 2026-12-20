@@ -22,6 +22,7 @@ import gc
 import importlib
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -576,15 +577,30 @@ def _sweep_set_aside() -> None:
                     os.remove(old)
 
 
-def _running_processes() -> list[tuple[int, Path]]:
-    """``(pid, executable)`` of every running process whose image can be read (Windows)."""
-    images = ((pid, _win_processes.image_path(pid)) for pid, _ in _win_processes.snapshot())
+def _image_key(p: Path | str) -> str:
+    """A path as Windows compares it: case folded, with the directory resolved.
+
+    Resolving the directory makes a junction or an 8.3 short name equal its target. The file
+    itself is not resolved: a venv ``python.exe`` that links to the base interpreter must not
+    make every process of that interpreter look like this install."""
+    parent, name = os.path.split(os.path.abspath(p))
+    return ntpath.normcase(os.path.join(os.path.realpath(parent), name))
+
+
+def _running_processes(
+    table: list[tuple[int, int, str]], names: set[str]
+) -> list[tuple[int, Path]]:
+    """``(pid, executable)`` of the processes in ``table`` named in ``names`` (lower case)
+    whose image can be opened; the others are never opened."""
+    images = (
+        (pid, _win_processes.image_path(pid)) for pid, _, exe in table if exe.lower() in names
+    )
     return [(pid, exe) for pid, exe in images if exe is not None]
 
 
-def _own_process_chain() -> set[int]:
+def _own_process_chain(table: list[tuple[int, int, str]]) -> set[int]:
     """This process and its ancestors: the launcher that started it is not another holder."""
-    parents = dict(_win_processes.snapshot())
+    parents = {pid: ppid for pid, ppid, _ in table}
     chain: set[int] = set()
     pid = os.getpid()
     while pid and pid not in chain:
@@ -598,22 +614,21 @@ def _require_no_other_holder(inst: Installer) -> None:
 
     On Windows another process running this install's launcher or interpreter makes
     ``uv tool upgrade`` fail partway and leave the install unusable. Only the image
-    counts: this process always maps the install's native modules, which is no lock (#848)."""
+    counts: this process always maps the install's native modules, which is no lock (#848).
+    A process whose image cannot be opened (elevated, or another user's) is not counted."""
     if inst.name != "uv" or sys.platform != "win32":
         return
     from gflow_cli.errors import ConfigurationError
 
-    def key(p: Path | str) -> str:
-        return os.path.normcase(os.path.abspath(p))
-
-    try:
-        running = _running_processes()
-        skip = _own_process_chain()
-    except OSError as exc:  # no listing is no reason to block the update, as in `_move_aside`
+    try:  # no listing, or an unreadable RECORD, is no reason to block: as in `_move_aside`
+        mine = {_image_key(p) for p in (*_record_launchers(), sys.executable)}
+        table = _win_processes.snapshot()
+        running = _running_processes(table, {ntpath.basename(k) for k in mine})
+        skip = _own_process_chain(table)
+    except (OSError, ValueError, csv.Error, PackageNotFoundError) as exc:
         log.warning("update.process_listing_failed", error=str(exc))
         return
-    mine = {key(p) for p in (*_record_launchers(), sys.executable)}
-    holders = [(pid, exe) for pid, exe in running if pid not in skip and key(exe) in mine]
+    holders = [(pid, exe) for pid, exe in running if pid not in skip and _image_key(exe) in mine]
     if holders:
         named = ", ".join(f"{exe.name} (pid {pid})" for pid, exe in holders)
         raise ConfigurationError(

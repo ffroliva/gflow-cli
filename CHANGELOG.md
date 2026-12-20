@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
   upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
   names each such process by pid and executable name, and leaves the environment untouched. The process
-  running the update and its parents are not counted, and `--check` is unchanged.
+  running the update and its parents are not counted, a process whose image Windows does not let the
+  command open (elevated, or another user's) is not counted either, and `--check` is unchanged.
 
 ### Added
 
