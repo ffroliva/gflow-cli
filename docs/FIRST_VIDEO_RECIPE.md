@@ -51,11 +51,12 @@ Once:
 
 ```bash
 uv tool install musectl
+uvx --from playwright==1.65.3 playwright install chromium   # the browser musectl uses
 musectl auth login
 git clone https://github.com/Plachtaa/seed-vc
 cd seed-vc
 python -m venv .venv
-.venv/Scripts/activate          # macOS or Linux: source .venv/bin/activate
+source .venv/Scripts/activate    # Git Bash; macOS or Linux: source .venv/bin/activate
 pip install -r requirements.txt  # Mac with Apple Silicon: requirements-mac.txt
 ```
 
@@ -63,7 +64,7 @@ For each take, inside `seed-vc`, with `talk.mp4` copied there:
 
 ```bash
 musectl voice tts "A ten second sample line in the voice you want." --voice "Scandalized Toast" --out-file sample.mp3
-ffmpeg -i talk.mp4 -vn -ac 1 -ar 44100 talk.wav
+ffmpeg -y -i talk.mp4 -vn -ac 1 -ar 44100 talk.wav
 python inference_v2.py --source talk.wav --target sample.mp3 --output converted --diffusion-steps 10 --convert-style false
 cd ..                             # back to the folder that holds talk.mp4
 ```
@@ -80,7 +81,7 @@ The upscaled file carries the original voice. If you did step 3, put the new voi
 `talk-voiced.mp4` in step 5:
 
 ```bash
-ffmpeg -i out/videos/<date>/<file>.mp4 -i seed-vc/converted/<file>.wav -map 0:v -map 1:a -c:v copy talk-voiced.mp4
+ffmpeg -y -i out/videos/<date>/<file>.mp4 -i seed-vc/converted/<file>.wav -map 0:v -map 1:a -c:v copy talk-voiced.mp4
 ```
 
 ## 5. Add music
