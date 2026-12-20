@@ -61,7 +61,7 @@ On Debian or Ubuntu, with [Google Chrome](https://www.google.com/chrome/) instal
 ```bash
 sudo apt install git ffmpeg curl
 curl -LsSf https://astral.sh/uv/install.sh | sh
-. "$HOME/.local/bin/env"   # makes uv available in this terminal
+. "$HOME/.local/bin/env"   # makes uv available here; if the installer prints another path, use that one
 ```
 
 ## Install gflow and sign in
