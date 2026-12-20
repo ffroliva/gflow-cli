@@ -9,6 +9,12 @@ presenter, [`musectl`](https://github.com/ffroliva/musectl) optionally gives it 
 adds the music. For one character across three camera angles, see the
 [avatar video recipe](AVATAR_VIDEO_RECIPE.md).
 
+<iframe src="https://www.youtube-nocookie.com/embed/EbPpdjdAI7w" title="The kitten presenter from the gflow 0.120 announcement" style="width:100%;aspect-ratio:16/9;border:0" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>
+
+The kitten from the 0.120 announcement ([watch on YouTube](https://youtu.be/EbPpdjdAI7w)). That video has
+more scenes and editing than these five steps make. This recipe is also
+[in the cookbook](https://ffroliva.github.io/gflow-cli/cookbook/first-video.html).
+
 ## Prerequisite
 
 - A Google account with [Google Flow](https://labs.google/fx/tools/flow) access. Step 2 spends Flow
@@ -62,6 +68,8 @@ cd seed-vc
 python -m venv .venv
 source .venv/Scripts/activate    # Git Bash; macOS or Linux: source .venv/bin/activate
 pip install -r requirements.txt  # Mac with Apple Silicon: requirements-mac.txt
+# No NVIDIA card? Half precision fails on a CPU, so switch Seed-VC to full precision:
+sed -i.bak 's/^dtype = torch.float16/dtype = torch.float32/' inference_v2.py
 ```
 
 For each take, inside `seed-vc`, with `talk.mp4` copied there:
