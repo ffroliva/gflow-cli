@@ -37,7 +37,7 @@ from typing import cast
 
 import structlog
 
-from gflow_cli import __version__
+from gflow_cli import __version__, _win_processes
 from gflow_cli.config import get_settings
 
 log = structlog.get_logger(__name__)
@@ -576,6 +576,56 @@ def _sweep_set_aside() -> None:
                     os.remove(old)
 
 
+def _running_processes() -> list[tuple[int, Path]]:
+    """``(pid, executable)`` of every running process whose image can be read (Windows)."""
+    images = ((pid, _win_processes.image_path(pid)) for pid, _ in _win_processes.snapshot())
+    return [(pid, exe) for pid, exe in images if exe is not None]
+
+
+def _own_process_chain() -> set[int]:
+    """This process and its ancestors: the launcher that started it is not another holder."""
+    parents = dict(_win_processes.snapshot())
+    chain: set[int] = set()
+    pid = os.getpid()
+    while pid and pid not in chain:
+        chain.add(pid)
+        pid = parents.get(pid, 0)
+    return chain
+
+
+def _require_no_other_holder(inst: Installer) -> None:
+    """Raise ConfigurationError (exit 11) when another process runs this uv-tool install (#2208).
+
+    On Windows another process running this install's launcher or interpreter makes
+    ``uv tool upgrade`` fail partway and leave the install unusable. Only the image
+    counts: this process always maps the install's native modules, which is no lock (#848)."""
+    if inst.name != "uv" or sys.platform != "win32":
+        return
+    from gflow_cli.errors import ConfigurationError
+
+    def key(p: Path | str) -> str:
+        return os.path.normcase(os.path.abspath(p))
+
+    try:
+        running = _running_processes()
+        skip = _own_process_chain()
+    except OSError as exc:  # no listing is no reason to block the update, as in `_move_aside`
+        log.warning("update.process_listing_failed", error=str(exc))
+        return
+    mine = {key(p) for p in (*_record_launchers(), sys.executable)}
+    holders = [(pid, exe) for pid, exe in running if pid not in skip and key(exe) in mine]
+    if holders:
+        named = ", ".join(f"{exe.name} (pid {pid})" for pid, exe in holders)
+        raise ConfigurationError(
+            "Another process runs this gflow-cli install, so `gflow update` changed nothing "
+            f"({named})",
+            remediation_hint=(
+                "Close the processes named above and every program that may be running gflow "
+                "(an MCP server, `gflow serve`, another terminal), then run `gflow update` again."
+            ),
+        )
+
+
 def run_update(
     *,
     check: bool,
@@ -624,6 +674,7 @@ def run_update(
 
     shown = shown_command(inst.command)
     _require_runnable(inst, shown)
+    _require_no_other_holder(inst)
     playwright_before = _version_in_venv("playwright")
     if status_callback is not None:
         target = f"{__version__} -> {latest}" if latest else __version__

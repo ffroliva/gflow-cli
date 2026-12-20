@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
+  runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
+  this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
+  upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
+  names each such process by pid and executable name, and leaves the environment untouched. The process
+  running the update and its parents are not counted, and `--check` is unchanged.
+
 ### Added
 
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
