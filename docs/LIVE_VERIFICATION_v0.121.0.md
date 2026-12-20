@@ -73,4 +73,7 @@ account has no recent result to compare with.
 
 ## Post-tag evidence
 
-Pending: release workflow, PyPI and GitHub Release.
+- Tag `v0.121.0` (SSH signed) pushed 2026-12-20; the release workflow run 50603373725 succeeded, including the
+  MCP registry publish.
+- GitHub Release published 2026-12-20T08:44:23Z with the wheel, the sdist and their attestations; PyPI serves
+  `gflow-cli` 0.121.0.
