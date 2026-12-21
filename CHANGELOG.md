@@ -17,9 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
 
 - **Python 3.14 is supported.** The package declares it and CI runs the offline suite on it, without the
-  browser-backed tests (`test (3.14)`, informational: it does not gate a merge). Python 3.15 is not supported yet: `lz4`, a
-  dependency of `browser-cookie3`, publishes no wheel for it, so an install on 3.15 fails to build. Pin a
-  supported Python with `uv tool install --python 3.13 gflow-cli`.
+  browser-backed tests (`test (3.14)`, informational: it does not gate a merge).
+- **The package declares `requires-python = ">=3.11,<3.15"`.** An installer no longer picks Python 3.15,
+  where `uv tool install gflow-cli` failed to build `lz4`, a dependency of `browser-cookie3` that publishes
+  no wheel for it (measured on an unlocked install: it is the only dependency without a 3.15 wheel). A
+  Python version is supported once every dependency installs from wheels on it, so the bound moves up then.
+  Python 3.15.2 already runs the offline suite with `lz4` built from source.
 
 ### Deprecated
 
