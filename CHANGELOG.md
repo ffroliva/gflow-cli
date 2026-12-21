@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gflow update` and the update notice name the Python a release needs.** When the newest release
+  declares a `Requires-Python` that excludes the running interpreter (Python 3.15 once a release carries
+  `<3.15`, [#2223](https://github.com/ffroliva/gflow-cli/pull/2223)), a `pip` or `pipx` install was told
+  "run `gflow update`", the manager installed nothing, and the update ended in "still X" with no cause.
+  `gflow update --check` now reports the Python the release needs and, for `uv tool` and `pipx`, the command
+  that reinstalls under a supported one. `gflow update` still runs the manager first (an older compatible
+  release may install), and when the version does not change it stops with exit 11 naming the Python. The
+  daily notice says the same and points to `gflow update --check`. `--json` gains `blocked_by_python` and
+  `reinstall_command` (null when nothing blocks). A failed lookup blocks nothing. See
+  [USAGE § `gflow update`](docs/USAGE.md#gflow-update).
+
 - **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
   (Refs [#2222](https://github.com/ffroliva/gflow-cli/issues/2222)).** On Windows, `gflow mcp setup`
   prefers an existing `claude_desktop_config.json` under a `%LOCALAPPDATA%\Claude-Data\<package>`

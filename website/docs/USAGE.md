@@ -3294,9 +3294,24 @@ unreachable the manager still runs — it is the authority on what is installabl
 `-v` / `--verbose` streams the package manager's output live (with `--json` it stays
 captured, so stdout is one JSON document; the root `gflow -v` only raises log verbosity);
 `--json` returns `{status: "ok", installed, latest, update_available, installer,
-command, upgraded, notes}` (`latest` / `update_available` are `null` when PyPI could not
+command, upgraded, notes, blocked_by_python, reinstall_command}` (`latest` / `update_available` are `null` when PyPI could not
 be reached; after an upgrade `latest` is the version the venv actually reports;
-`notes` carries the Playwright hint and the Windows launcher caveat below).
+`notes` carries the Playwright hint and the Windows launcher caveat below;
+`blocked_by_python` and `reinstall_command` are `null` unless the newest release excludes this Python, see below;
+a `gflow update` that stops with the error below prints no JSON, so they appear only with `--check` or on a
+report that did not fail).
+
+**A release this Python cannot install is named, not retried.** The newest release declares the
+Python versions it supports (`Requires-Python`). When the interpreter running gflow is outside that
+range (for example Python 3.15 once a release carries `<3.15`), the manager only sees releases that
+fit: it installs an older one, or exits 0 having installed nothing. `gflow update --check` reports the
+release, the Python it needs, and the command that reinstalls gflow under a supported one
+(`uv tool install --python 3.14 --force "gflow-cli"`; a `pipx` install gets the `pipx` form; a plain `pip`
+install gets no command, because it lives in an environment you chose). `gflow update` runs the manager
+first, and when that leaves the version unchanged it stops with exit 11 naming the Python instead of the
+bare "still X". The daily update notice says the Python the release needs instead of "run `gflow update`"
+and points to `gflow update --check`. When PyPI cannot be asked which Python a release needs, nothing
+is flagged and the manager stays the authority.
 
 `ConfigurationError` (exit 11) cases:
 
@@ -3309,8 +3324,10 @@ be reached; after an upgrade `latest` is the version the venv actually reports;
 - **after the manager ran** — first, the venv can no longer import gflow-cli at
   all (see below); then, the venv still reports the old version (a receipt
   pinned to one version makes `uv tool upgrade` a silent no-op, for instance),
-  or the version could not be re-read at all. The manager's own output is above
-  the error. One carve-out: when PyPI was unreachable *and* the manager exited 0
+  or the version could not be re-read at all. When the cause is that the newest
+  release needs a Python this install does not run, the error says so and names the
+  reinstall command (a `pip` install gets only the requirement). The manager's own
+  output is above the error. One carve-out: when PyPI was unreachable *and* the manager exited 0
   *and* nothing changed, the manager simply found nothing newer — exit 0.
 
 **A half-replaced environment is detected, not reported as a version.** Managers

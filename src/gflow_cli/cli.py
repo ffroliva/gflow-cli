@@ -84,9 +84,17 @@ def _print_update_notice(notice: UpdateNotice) -> None:
     # `latest` is a PyPI-fetched string; fetch_latest() admits only version
     # characters, and escape() keeps a stray `[` from becoming Rich markup.
     latest, installed = escape(notice.latest), escape(notice.installed)
+    if notice.needs_python is not None:
+        # `gflow update` cannot install this release here; say what can.
+        action = (
+            f"It needs Python {escape(notice.needs_python)}; this install runs another.\n"
+            "Run [bold cyan]gflow update --check[/bold cyan] to see how to reinstall.\n"
+        )
+    else:
+        action = "Run [bold cyan]gflow update[/bold cyan] to upgrade.\n"
     body = (
         f"[bold]gflow-cli {latest}[/bold] is available (installed {installed}).\n"
-        "Run [bold cyan]gflow update[/bold cyan] to upgrade.\n"
+        f"{action}"
         f"[dim]Release notes: {escape(notice.release_url)}\n"
         "Set GFLOW_CLI_UPDATE_CHECK=0 to silence this notice.[/dim]"
     )
