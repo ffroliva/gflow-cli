@@ -6,6 +6,7 @@ from typing import Any
 
 import anyio
 import pytest
+import structlog.testing
 from mcp.shared.message import SessionMessage
 from mcp.types import PROTOCOL_VERSION_META_KEY, JSONRPCNotification, JSONRPCRequest
 
@@ -69,6 +70,34 @@ async def test_first_request_that_is_plain_and_not_initialize_is_a_handshake_con
         [_req("ping", {}), _req("initialize", id_=2), _req("tools/list", meta, id_=3)]
     )
     assert _meta(out[2]) == {"progressToken": 7}
+
+
+@pytest.mark.anyio
+async def test_a_notification_does_not_decide_the_era() -> None:
+    # Only a request decides (as in the SDK), never an enveloped notification before initialize.
+    note = SessionMessage(
+        JSONRPCNotification(
+            jsonrpc="2.0",
+            method="notifications/x",
+            params={"_meta": {PROTOCOL_VERSION_META_KEY: "2026-07-28"}},
+        )
+    )
+    meta = {PROTOCOL_VERSION_META_KEY: "2026-07-28"}
+    out = await _drain([note, _req("initialize"), _req("tools/list", meta, id_=2)])
+    assert _meta(out[2]) == {}
+
+
+@pytest.mark.anyio
+async def test_the_drop_is_logged_once_per_connection() -> None:
+    meta = {PROTOCOL_VERSION_META_KEY: "2026-07-28"}
+    items = [
+        _req("initialize"),
+        _req("tools/list", dict(meta), id_=2),
+        _req("ping", dict(meta), id_=3),
+    ]
+    with structlog.testing.capture_logs() as logs:
+        await _drain(items)
+    assert [entry["event"] for entry in logs] == ["mcp.handshake_era.envelope_key_dropped"]
 
 
 @pytest.mark.anyio
