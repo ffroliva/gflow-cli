@@ -270,8 +270,10 @@ def _refresh_cache(cache_path: Path) -> None:
     # `latest` is stored before the second request: a fast command kills this daemon thread.
     _write_cache(cache_path, payload)
     if _is_newer(latest, __version__):
-        payload["requires_python"] = fetch_requires_python(latest, _FETCH_TIMEOUT_SECONDS)
-        _write_cache(cache_path, payload)
+        spec = fetch_requires_python(latest, _FETCH_TIMEOUT_SECONDS)
+        if spec is not None:  # a failed lookup keeps what the cache already knows
+            payload["requires_python"] = spec
+            _write_cache(cache_path, payload)
 
 
 @dataclass(frozen=True)

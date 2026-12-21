@@ -363,6 +363,16 @@ class TestRefreshCache:
         data = json.loads(notify_env.read_text(encoding="utf-8"))
         assert data["requires_python"] == EXCLUDES_RUNNING
 
+    def test_a_failed_lookup_keeps_the_known_requirement(
+        self, notify_env: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _cache(notify_env, latest="999.0.0", requires_python=EXCLUDES_RUNNING)
+        monkeypatch.setattr(uc, "fetch_latest", lambda timeout: "999.0.0")
+        monkeypatch.setattr(uc, "fetch_requires_python", lambda version, timeout: None)
+        uc._refresh_cache(notify_env)
+        data = json.loads(notify_env.read_text(encoding="utf-8"))
+        assert data["requires_python"] == EXCLUDES_RUNNING
+
     def test_a_requirement_is_not_carried_to_another_release(
         self, notify_env: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
