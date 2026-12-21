@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.types import UNSUPPORTED_PROTOCOL_VERSION
 from pytest_bdd import given, scenarios, then, when
 
 scenarios("mcp_stdio_envelope.feature")
@@ -35,11 +36,12 @@ class _Server:
     def __init__(self, home: Path) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GFLOW_CLI_")}
         self.stderr_log = home / "stderr.log"
+        self._stderr = self.stderr_log.open("wb")
         self.proc = subprocess.Popen(
             [sys.executable, "-c", "from gflow_cli.cli import main; main()", "mcp", "run"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=self.stderr_log.open("wb"),
+            stderr=self._stderr,
             cwd=home,  # gflow reads ./.env, so the repo's must not apply
             env={**env, "PYTHONUTF8": "1", "GFLOW_CLI_HOME": str(home)},
         )
@@ -74,6 +76,10 @@ class _Server:
             self.proc.wait(timeout=_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            self.proc.wait()
+        if self.proc.stdout:
+            self.proc.stdout.close()
+        self._stderr.close()
 
 
 def _initialize(server: _Server) -> None:
@@ -152,4 +158,4 @@ def _then_initialize_refused(server: _Server) -> None:
             },
         }
     )
-    assert "error" in reply, reply
+    assert reply["error"]["code"] == UNSUPPORTED_PROTOCOL_VERSION, reply

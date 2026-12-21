@@ -73,6 +73,13 @@ async def test_first_request_that_is_plain_and_not_initialize_is_a_handshake_con
 
 
 @pytest.mark.anyio
+async def test_nothing_is_dropped_before_initialize_arrives() -> None:
+    meta = {PROTOCOL_VERSION_META_KEY: "2026-07-28"}
+    out = await _drain([_req("ping", {}), _req("tools/list", dict(meta), id_=2)])
+    assert _meta(out[1]) == meta  # the SDK's own answer for a call with no handshake stands
+
+
+@pytest.mark.anyio
 async def test_a_notification_does_not_decide_the_era() -> None:
     # Only a request decides (as in the SDK), never an enveloped notification before initialize.
     note = SessionMessage(
