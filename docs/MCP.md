@@ -561,7 +561,7 @@ Add the same entry by hand.
 
 | Client | Config file |
 |---|---|
-| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` (Microsoft Store build: `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`) |
+| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` (Microsoft Store build, as reported: `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`) |
 | Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Claude Desktop, Linux | `~/.config/Claude/claude_desktop_config.json` |
 | Cursor | `~/.cursor/mcp.json` |
@@ -571,9 +571,9 @@ Add the same entry by hand.
 
 On Windows, `gflow mcp setup` prefers an existing `claude_desktop_config.json` under
 `%LOCALAPPDATA%\Claude-Data\*` (first folder by case-insensitive name) over
-`%APPDATA%\Claude\claude_desktop_config.json`, keeps an existing `%APPDATA%\Claude` config over an
-empty `%LOCALAPPDATA%\Claude-Data\<folder>`, uses an existing `%LOCALAPPDATA%\Claude-Data\<folder>`
-when no config file exists yet, and otherwise falls back to
+`%APPDATA%\Claude\claude_desktop_config.json`, uses an existing `%LOCALAPPDATA%\Claude-Data\<folder>`
+when it holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude` file, which the
+Store build does not read), and otherwise falls back to
 `%APPDATA%\Claude\claude_desktop_config.json`. On Linux, `$XDG_CONFIG_HOME`, when set, takes the
 place of `~/.config`; `gflow mcp setup` follows it.
 

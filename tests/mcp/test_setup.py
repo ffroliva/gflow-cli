@@ -130,9 +130,10 @@ class TestConfigPathFor:
         monkeypatch.setenv("LOCALAPPDATA", str(local))
         assert setup_mod.config_path_for("claude-desktop") == first / "claude_desktop_config.json"
 
-    def test_claude_desktop_windows_keeps_classic_config_over_empty_store_folder(
+    def test_claude_desktop_windows_store_folder_wins_over_an_older_classic_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
+        """An earlier setup wrote the classic file; the Store build never reads it."""
         monkeypatch.setattr(sys, "platform", "win32")
         roaming = tmp_path / "Roaming"
         local = tmp_path / "Local"
@@ -142,7 +143,33 @@ class TestConfigPathFor:
         classic.write_text("{}", encoding="utf-8")
         monkeypatch.setenv("APPDATA", str(roaming))
         monkeypatch.setenv("LOCALAPPDATA", str(local))
-        assert setup_mod.config_path_for("claude-desktop") == classic
+        store = local / "Claude-Data" / "claude_pzs8sxrjxfjjc" / "claude_desktop_config.json"
+        assert setup_mod.config_path_for("claude-desktop") == store
+
+    def test_claude_desktop_windows_without_claude_data_uses_the_classic_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))  # no Claude-Data inside
+        expected = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+        assert setup_mod.config_path_for("claude-desktop") == expected
+
+    def test_claude_desktop_windows_unreadable_store_folder_falls_back_to_classic(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        local = tmp_path / "Local"
+        (local / "Claude-Data" / "pkg").mkdir(parents=True)
+        monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+        monkeypatch.setenv("LOCALAPPDATA", str(local))
+
+        def _denied(self: Path) -> bool:
+            raise PermissionError(13, "denied")
+
+        monkeypatch.setattr(Path, "is_file", _denied)
+        expected = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+        assert setup_mod.config_path_for("claude-desktop") == expected
 
     def test_claude_desktop_macos(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(sys, "platform", "darwin")
