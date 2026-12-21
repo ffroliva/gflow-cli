@@ -561,7 +561,7 @@ Add the same entry by hand.
 
 | Client | Config file |
 |---|---|
-| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` (Microsoft Store build, as reported: `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`) |
+| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` (Microsoft Store build: `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`) |
 | Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Claude Desktop, Linux | `~/.config/Claude/claude_desktop_config.json` |
 | Cursor | `~/.cursor/mcp.json` |
@@ -570,9 +570,9 @@ Add the same entry by hand.
 | VS Code, Linux | `~/.config/Code/User/mcp.json` |
 
 On Windows, `gflow mcp setup` prefers an existing `claude_desktop_config.json` under
-`%LOCALAPPDATA%\Claude-Data\*` (first folder by case-insensitive name) over
-`%APPDATA%\Claude\claude_desktop_config.json`, uses the `%LOCALAPPDATA%\Claude-Data\<folder>` when it is the
-only folder there and holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude`
+`%LOCALAPPDATA%\Claude-Data\<package>` (first folder by case-insensitive name) over
+`%APPDATA%\Claude\claude_desktop_config.json`, uses the `%LOCALAPPDATA%\Claude-Data\<package>` folder (named like `claude_` and a 13-character id)
+when it is the only one there and holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude`
 file, which the Store build does not read), and otherwise falls back to
 `%APPDATA%\Claude\claude_desktop_config.json`. With both a Store and a classic config present, only the
 Store one is written; the command prints the path it chose. On Linux, `$XDG_CONFIG_HOME`, when set, takes the

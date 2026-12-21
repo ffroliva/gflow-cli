@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,9 @@ _CODEX_TOOL_TIMEOUT_SEC = 900
 _OUR_KEYS = ("gflow", "gflow-cli")
 
 _CLAUDE_DESKTOP_CONFIG = "claude_desktop_config.json"
+
+#: A Microsoft Store package family name: the app name, ``_``, the 13-character publisher id.
+_STORE_PACKAGE = re.compile(r"claude_[a-z0-9]{13}", re.IGNORECASE)
 
 #: target -> (root key, needs stdio type marker)
 _TARGET_SHAPE: dict[str, tuple[str, bool]] = {
@@ -93,14 +97,19 @@ def _app_config_root() -> Path:
 def _claude_desktop_windows_config() -> Path:
     """Locate Claude Desktop's config on Windows: the Store build's folder, else the classic one.
 
-    A lone Store package folder wins over ``%APPDATA%\\Claude`` even before it holds a config file:
-    an earlier ``gflow mcp setup`` wrote the classic file, which the Store build never reads.
+    A Store package folder (named like a package family) wins over ``%APPDATA%\\Claude`` even
+    before it holds a config file: an earlier ``gflow mcp setup`` wrote the classic file, which the
+    Store build never reads.
     """
     data_dirs: list[Path] = []
     if local := os.environ.get("LOCALAPPDATA"):
         try:
             data_dirs = sorted(
-                (p for p in (Path(local) / "Claude-Data").iterdir() if p.is_dir()),
+                (
+                    p
+                    for p in (Path(local) / "Claude-Data").iterdir()
+                    if _STORE_PACKAGE.fullmatch(p.name) and p.is_dir()
+                ),
                 key=lambda p: p.name.casefold(),
             )
             for folder in data_dirs:
@@ -108,7 +117,7 @@ def _claude_desktop_windows_config() -> Path:
                     return folder / _CLAUDE_DESKTOP_CONFIG
         except OSError:
             data_dirs = []
-    if len(data_dirs) == 1:  # several folders and no config: do not guess which one is Claude's
+    if len(data_dirs) == 1:  # several packages and no config: do not guess which is Claude's
         return data_dirs[0] / _CLAUDE_DESKTOP_CONFIG
     return _app_config_root() / "Claude" / _CLAUDE_DESKTOP_CONFIG
 
