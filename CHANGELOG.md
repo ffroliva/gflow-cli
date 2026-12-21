@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   YouTube video. A cookbook recipe can now name a YouTube video in place of a video file. The voice step also
   says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
 
+### Fixed
+
+- **`gflow mcp run` serves a client that stamps the 2026-07-28 envelope after `initialize`.** A client that
+  opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`
+  (reported for Claude Desktop) had each call refused by the MCP SDK ("this connection serves the handshake
+  protocol era"), so every tool call failed (#2218). The key is now dropped from the requests that follow an
+  `initialize`, and the connection stays in the handshake era. Streamable HTTP (`gflow serve`) does not refuse
+  the key; the deprecated `--transport sse` path is not changed.
+
 ## [0.121.0] — 2026-12-20
 
 ### Fixed
