@@ -33,6 +33,7 @@ from dotenv import dotenv_values
 
 from gflow_cli import __version__
 from gflow_cli.config import _env_files, _resolve_home  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.errors import GFlowError
 
 if TYPE_CHECKING:
     from gflow_cli.tools.spec import ToolSpec
@@ -237,7 +238,7 @@ def _env_sources() -> list[dict[str, str | None]]:
     try:  # unreadable or non-UTF-8 .env (also inside _resolve_home): cannot switch anything
         for path in _env_files():
             sources.append(dict(dotenv_values(path)))
-    except (OSError, ValueError):
+    except (OSError, ValueError, GFlowError):
         pass
     return sources
 

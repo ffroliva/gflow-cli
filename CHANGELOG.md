@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GFLOW_CLI_HISTORY_PROMPTS=redacted` no step text is stored. Generations made before this version show
   the one tool they recorded
   ([#2237](https://github.com/ffroliva/gflow-cli/issues/2237)).
-
+- **Explicit `--env-file PATH` option, `GFLOW_CLI_ENV_FILE` environment variable, and trailing global options (Refs [#2084](https://github.com/ffroliva/gflow-cli/issues/2084)).** A named `.env` file replaces `./.env` in precedence (`flag > env > named file > <home>/.env > default`), fails with exit 11 naming the file when missing, unreadable, or invalid UTF-8 (including under `gflow config`), is targeted by `gflow config set/unset/path --local`, and reports `origin: "env-file"` in `--show-origin --json`. Global options (`--env-file`, `--verbose` / `-v`) are now accepted before or after subcommands (keeping `gflow update`'s own `-v`/`--verbose`).
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
   talking-presenter video starting from a computer with nothing set up: it installs the tools, creates an
   avatar and a desk studio, and seats the avatar at the desk before it talks. It is also in the

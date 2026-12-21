@@ -35,7 +35,7 @@ from gflow_cli.services.config_keys import (
     suggest,
 )
 
-Origin = Literal["env", "./.env", "<home>/.env", "config.toml", "telemetry", "default"]
+Origin = Literal["env", "./.env", "env-file", "<home>/.env", "config.toml", "telemetry", "default"]
 Source = Mapping[str, str | None]
 
 _DOTS = "•" * 4
@@ -105,17 +105,25 @@ class _Sources:
     home: Source
     local_path: Path
     home_path: Path
+    local_origin: Origin = "./.env"
 
     def files(self) -> tuple[tuple[Origin, Path, Source], ...]:
         """The dotenv files in precedence order."""
-        return (("./.env", self.local_path, self.local), ("<home>/.env", self.home_path, self.home))
+        return (
+            (self.local_origin, self.local_path, self.local),
+            ("<home>/.env", self.home_path, self.home),
+        )
 
     def ordered(self) -> tuple[tuple[Origin, Path | None, Source], ...]:
         return (("env", None, self.env), *self.files())
 
 
 def env_paths() -> tuple[Path, Path]:
-    """``(<home>/.env, ./.env)`` as absolute paths, the files Settings reads."""
+    """``(<home>/.env, <named env file or ./.env>)`` as absolute paths."""
+    explicit = _config.explicit_env_file()
+    if explicit is not None:
+        _config.validate_explicit_env_file(explicit)
+        return (_resolve_home() / ".env").absolute(), explicit.absolute()
     return (_resolve_home() / ".env").absolute(), Path.cwd() / ".env"
 
 
@@ -310,7 +318,7 @@ def unset_unknown(name: str, *, local: bool) -> tuple[str, Path]:
         return hit, target
     if any(key.upper() == name.upper() for key in _unknown_in(other)):
         fix = "drop --local" if local else "add --local"
-        where = "<home>/.env" if local else "./.env"
+        where = "<home>/.env" if local else src.local_origin
         raise ConfigUsageError(f"{name.upper()} is in {where}, not in {target}: {fix}")
     hint = suggest(name, tuple(present))
     tail = f"; did you mean {hint}?" if hint else ""
@@ -354,14 +362,21 @@ def row(e: Entry, *, show_origin: bool) -> dict[str, object]:
 
 
 def _sources() -> _Sources:
-    local_path = Path.cwd() / ".env"
-    # Read ./.env first: it reports an unreadable file as exit 11 before _resolve_home reads it.
+    explicit = _config.explicit_env_file()
+    if explicit is not None:
+        _config.validate_explicit_env_file(explicit)
+        local_path = explicit.absolute()
+        local_origin: Origin = "env-file"
+    else:
+        local_path = Path.cwd() / ".env"
+        local_origin = "./.env"
+    # Read the local/named file first: reports an unreadable file as exit 11 before _resolve_home.
     local = dotenv_file.read(local_path)
     home_path, _ = env_paths()
     # When the working directory is the home, one file is read once.
     same = home_path.resolve() == local_path.resolve()
     home = {} if same else dotenv_file.read(home_path)
-    return _Sources(os.environ, local, home, local_path, home_path)
+    return _Sources(os.environ, local, home, local_path, home_path, local_origin)
 
 
 def _canonical_specs() -> list[KeySpec]:

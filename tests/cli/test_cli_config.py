@@ -800,3 +800,109 @@ def test_list_without_all_shows_the_ineffective_home_line(
     assert result.exit_code == 0, result.output
     assert f"GFLOW_CLI_HOME={files[0].parent}\n" in result.stdout
     assert "GFLOW_CLI_HOME: no effect from <home>/.env" in result.stderr
+
+
+# --- #2084: --env-file, GFLOW_CLI_ENV_FILE, and trailing global options ----------------------
+
+
+@pytest.mark.parametrize("position", ["before", "after", "equals"])
+def test_env_file_option_before_and_after_subcommand(
+    files: tuple[Path, Path], tmp_path: Path, position: str
+) -> None:
+    named = tmp_path / "custom.env"
+    named.write_text("GFLOW_CLI_MAX_CREDITS=42\n", encoding="utf-8")
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=99\n", encoding="utf-8")
+
+    cmd = ["config", "get", "GFLOW_CLI_MAX_CREDITS", "--show-origin", "--json"]
+    if position == "before":
+        args = ["--env-file", str(named), *cmd]
+    elif position == "after":
+        args = [*cmd, "--env-file", str(named)]
+    else:
+        args = [*cmd, f"--env-file={named}"]
+    res = CliRunner().invoke(main, args)
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.stdout)
+    assert payload["effective"] == "42"
+    assert payload["origin"] == "env-file"
+    assert payload["path"] == str(named.absolute())
+
+
+def test_env_file_local_commands_target_named_file(
+    files: tuple[Path, Path], tmp_path: Path
+) -> None:
+    named = tmp_path / "custom.env"
+    named.write_text("GFLOW_CLI_MAX_CREDITS=42\n", encoding="utf-8")
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=99\n", encoding="utf-8")
+
+    path_res = CliRunner().invoke(main, ["config", "path", "--local", "--env-file", str(named)])
+    assert path_res.exit_code == 0, path_res.output
+    assert path_res.stdout.strip() == str(named.absolute())
+
+    set_res = CliRunner().invoke(
+        main, ["config", "set", "GFLOW_CLI_CONCURRENCY", "2", "--local", "--env-file", str(named)]
+    )
+    assert set_res.exit_code == 0, set_res.output
+    assert "GFLOW_CLI_CONCURRENCY=2" in named.read_text(encoding="utf-8")
+    assert "GFLOW_CLI_CONCURRENCY" not in files[1].read_text(encoding="utf-8")
+
+    unset_res = CliRunner().invoke(
+        main, ["config", "unset", "GFLOW_CLI_CONCURRENCY", "--local", "--env-file", str(named)]
+    )
+    assert unset_res.exit_code == 0, unset_res.output
+    assert "GFLOW_CLI_CONCURRENCY" not in named.read_text(encoding="utf-8")
+
+
+def test_env_file_missing_or_empty_exits_11_even_for_config(
+    files: tuple[Path, Path], tmp_path: Path
+) -> None:
+    missing = tmp_path / "missing.env"
+    res = CliRunner().invoke(main, ["config", "list", "--env-file", str(missing)])
+    assert res.exit_code == 11
+    assert str(missing) in res.stderr
+
+    res_json = CliRunner().invoke(main, ["--env-file", str(missing), "config", "list", "--json"])
+    assert res_json.exit_code == 11
+    assert str(missing) in json.loads(res_json.stdout)["error"]["detail"]
+
+    empty = CliRunner().invoke(main, ["--env-file", "", "config", "list"])
+    assert empty.exit_code == 11
+    assert "empty" in empty.stderr.lower()
+
+
+def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
+    files: tuple[Path, Path], tmp_path: Path
+) -> None:
+    named = tmp_path / "bad-val.env"
+    named.write_text("GFLOW_CLI_MAX_CREDITS=-5\n", encoding="utf-8")
+
+    other = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
+    assert other.exit_code == 11
+    assert "GFLOW_CLI_MAX_CREDITS" in other.stderr
+    assert "--local" in other.stderr
+
+    listed = CliRunner().invoke(main, ["config", "list", "--env-file", str(named)])
+    assert listed.exit_code == 0, listed.output
+    assert "GFLOW_CLI_MAX_CREDITS=-5" in listed.stdout
+
+    repaired = CliRunner().invoke(
+        main, ["config", "set", "GFLOW_CLI_MAX_CREDITS", "10", "--local", "--env-file", str(named)]
+    )
+    assert repaired.exit_code == 0, repaired.output
+    assert "GFLOW_CLI_MAX_CREDITS=10" in named.read_text(encoding="utf-8")
+
+
+def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
+    from gflow_cli.cli import _hoist_global_options
+
+    assert _hoist_global_options(main, ["config", "list", "-v"]) == ["-v", "config", "list"]
+    assert _hoist_global_options(main, ["config", "list", "--verbose"]) == [
+        "--verbose",
+        "config",
+        "list",
+    ]
+    assert _hoist_global_options(main, ["update", "-v"]) == ["update", "-v"]
+    assert _hoist_global_options(main, ["update", "--verbose"]) == ["update", "--verbose"]
+    assert _hoist_global_options(
+        main, ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
+    ) == ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
