@@ -35,6 +35,8 @@ _CODEX_TOOL_TIMEOUT_SEC = 900
 #: ``gflow-cli``; an existing entry under either key is preserved as-is.
 _OUR_KEYS = ("gflow", "gflow-cli")
 
+_CLAUDE_DESKTOP_CONFIG = "claude_desktop_config.json"
+
 #: target -> (root key, needs stdio type marker)
 _TARGET_SHAPE: dict[str, tuple[str, bool]] = {
     "claude-desktop": ("mcpServers", False),
@@ -88,10 +90,59 @@ def _app_config_root() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 
 
+def _subdirs(parent: Path) -> list[Path]:
+    """Direct child directories of ``parent``, sorted case-insensitively."""
+    try:
+        children = [child for child in parent.iterdir() if child.is_dir()]
+    except OSError:
+        return []
+    return sorted(children, key=lambda p: p.name.casefold())
+
+
+def _windows_store_claude_dirs(local_root: Path) -> tuple[list[Path], list[Path]]:
+    """Candidate Microsoft Store / MSIX Claude Desktop config folders.
+
+    Current Store builds store the config under ``%LOCALAPPDATA%\\Claude-Data\\<pkg>\\``;
+    older MSIX builds virtualize it under
+    ``%LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\``.
+    """
+    data_dirs = _subdirs(local_root / "Claude-Data")
+    msix_dirs = [
+        roaming
+        for pkg in _subdirs(local_root / "Packages")
+        if pkg.name.lower().startswith("claude_")
+        and (roaming := pkg / "LocalCache" / "Roaming" / "Claude").is_dir()
+    ]
+    return data_dirs, msix_dirs
+
+
+def _claude_desktop_windows_config() -> Path:
+    """Locate Claude Desktop's config on Windows, preferring a Microsoft Store install."""
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        data_dirs, msix_dirs = _windows_store_claude_dirs(Path(local))
+        # An existing Store config wins over %APPDATA%\Claude, which an earlier setup
+        # run may have written while the Store build ignores it.
+        for folder in (*data_dirs, *msix_dirs):
+            candidate = folder / _CLAUDE_DESKTOP_CONFIG
+            if candidate.is_file():
+                return candidate
+        appdata = os.environ.get("APPDATA")
+        classic = Path(appdata) / "Claude" / _CLAUDE_DESKTOP_CONFIG if appdata else None
+        if classic and classic.is_file():
+            return classic
+        for folder in (*data_dirs, *msix_dirs):
+            if folder in msix_dirs or folder.name.lower().startswith("claude_"):
+                return folder / _CLAUDE_DESKTOP_CONFIG
+    return _app_config_root() / "Claude" / _CLAUDE_DESKTOP_CONFIG
+
+
 def config_path_for(target: str) -> Path:
     """The target client's MCP config file location on this OS."""
     if target == "claude-desktop":
-        return _app_config_root() / "Claude" / "claude_desktop_config.json"
+        if sys.platform == "win32":
+            return _claude_desktop_windows_config()
+        return _app_config_root() / "Claude" / _CLAUDE_DESKTOP_CONFIG
     if target == "cursor":
         # Cursor uses a home dotfile on every OS.
         return Path.home() / ".cursor" / "mcp.json"
