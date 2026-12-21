@@ -17,11 +17,14 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self, cast
 
 import anyio
+import structlog
 from mcp.shared.message import SessionMessage
 from mcp.types import PROTOCOL_VERSION_META_KEY, JSONRPCRequest
 
 if TYPE_CHECKING:
     from mcp.shared._stream_protocols import ReadStream
+
+log = structlog.get_logger(__name__)
 
 
 class HandshakeEraReadStream:
@@ -30,7 +33,8 @@ class HandshakeEraReadStream:
     def __init__(self, inner: ReadStream[SessionMessage | Exception]) -> None:
         self._inner = inner
         # None until the first request decides the era, as the SDK decides it.
-        self._opened_with_initialize: bool | None = None
+        self._handshake_era: bool | None = None
+        self._dropped_logged = False
 
     @property
     def last_context(self) -> Any:
@@ -43,13 +47,17 @@ class HandshakeEraReadStream:
         return item
 
     def _strip(self, request: JSONRPCRequest) -> None:
-        if self._opened_with_initialize is None:
-            self._opened_with_initialize = request.method == "initialize"
-        if not self._opened_with_initialize or request.method == "initialize":
-            return
         meta = (request.params or {}).get("_meta")
-        if isinstance(meta, dict):
-            cast("dict[str, Any]", meta).pop(PROTOCOL_VERSION_META_KEY, None)
+        enveloped = isinstance(meta, dict) and PROTOCOL_VERSION_META_KEY in meta
+        if self._handshake_era is None:
+            # The SDK's own rule: only an enveloped, non-initialize first request is modern.
+            self._handshake_era = request.method == "initialize" or not enveloped
+        if not self._handshake_era or request.method == "initialize" or not enveloped:
+            return
+        cast("dict[str, Any]", meta).pop(PROTOCOL_VERSION_META_KEY)
+        if not self._dropped_logged:
+            self._dropped_logged = True
+            log.info("mcp.handshake_era.envelope_key_dropped", method=request.method)
 
     async def aclose(self) -> None:
         await self._inner.aclose()

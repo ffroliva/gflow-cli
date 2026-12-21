@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`;
   the MCP SDK refused each one ("this connection serves the handshake protocol era"), so every tool call failed
   (#2218). The key is now dropped from the requests that follow an `initialize`, and the connection stays in the
-  handshake era. Over `gflow serve` the SDK's own check still applies.
+  handshake era. `gflow serve` is not affected: the SDK has no such check on its HTTP path.
 
 ### Added
 

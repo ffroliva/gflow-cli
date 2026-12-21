@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -27,20 +30,42 @@ _TIMEOUT_S = 60
 
 
 class _Server:
-    def __init__(self, home: str) -> None:
+    """A real ``gflow mcp run`` on pipes, in a temp home and cwd, free of ``GFLOW_CLI_*`` env."""
+
+    def __init__(self, home: Path) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GFLOW_CLI_")}
+        self.stderr_log = home / "stderr.log"
         self.proc = subprocess.Popen(
             [sys.executable, "-c", "from gflow_cli.cli import main; main()", "mcp", "run"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env={**os.environ, "PYTHONUTF8": "1", "GFLOW_CLI_HOME": home},
+            stderr=self.stderr_log.open("wb"),
+            cwd=home,  # gflow reads ./.env, so the repo's must not apply
+            env={**env, "PYTHONUTF8": "1", "GFLOW_CLI_HOME": str(home)},
         )
+        self._lines: queue.Queue[bytes] = queue.Queue()
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self._lines.put(line)
+        self._lines.put(b"")  # end of output
 
     def call(self, message: dict[str, Any]) -> dict[str, Any]:
-        assert self.proc.stdin is not None and self.proc.stdout is not None
+        assert self.proc.stdin is not None
         self.proc.stdin.write((json.dumps(message) + "\n").encode())
         self.proc.stdin.flush()
-        return json.loads(self.proc.stdout.readline())
+        try:
+            line = self._lines.get(timeout=_TIMEOUT_S)
+        except queue.Empty:
+            pytest.fail(f"no reply in {_TIMEOUT_S}s; stderr: {self._stderr_tail()}")
+        if not line:
+            pytest.fail(f"server exited; stderr: {self._stderr_tail()}")
+        return json.loads(line)
+
+    def _stderr_tail(self) -> str:
+        return self.stderr_log.read_text(encoding="utf-8", errors="replace")[-600:]
 
     def close(self) -> None:
         if self.proc.stdin:
@@ -72,8 +97,8 @@ def _tools_list(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.fixture
-def server(tmp_path: Any) -> Iterator[_Server]:
-    started = _Server(str(tmp_path))
+def server(tmp_path: Path) -> Iterator[_Server]:
+    started = _Server(tmp_path)
     yield started
     started.close()
 
@@ -94,10 +119,11 @@ def _when_enveloped_after_initialize(server: _Server, reply: dict[str, Any]) -> 
     reply.update(server.call(_tools_list(_ENVELOPE)))
 
 
-@when("the client sends initialize and then a plain tools/list")
-def _when_plain_after_initialize(server: _Server, reply: dict[str, Any]) -> None:
+@when("the client sends ping, then initialize, then tools/list carrying the protocol-version key")
+def _when_ping_first(server: _Server, reply: dict[str, Any]) -> None:
+    assert "result" in server.call({"jsonrpc": "2.0", "id": 9, "method": "ping"})
     _initialize(server)
-    reply.update(server.call(_tools_list({})))
+    reply.update(server.call(_tools_list(_ENVELOPE)))
 
 
 @when("the client sends tools/list carrying the protocol-version key first")

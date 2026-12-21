@@ -52,7 +52,8 @@ is over stdio (`gflow mcp run`): a client that opens with `initialize` and then 
 would have each call refused by the SDK, so that key is dropped from the requests that follow
 an `initialize` and the connection stays in the handshake era (#2218). A connection that opens
 with an enveloped request is served in the modern era untouched. `gflow serve` (Streamable HTTP)
-has no such adapter.
+needs no such adapter: its session manager routes by the `MCP-Protocol-Version` header and does not
+refuse the key.
 
 The 2026-07-28 stateless core costs us nothing structurally: the server holds no
 per-connection state. Cross-call continuity lives in SQLite (`gflow.db`) and the

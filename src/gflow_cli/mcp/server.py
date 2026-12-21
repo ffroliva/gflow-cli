@@ -483,11 +483,12 @@ async def run_stdio() -> None:
 
     This is the entry point for ``gflow mcp run``.
 
-    Protocol era is negotiated by the SDK, not by us: the low-level
-    ``Server.run`` drives ``serve_dual_era_loop``, which serves BOTH the legacy
-    handshake era (2024-11-05 … 2025-11-25) and the stateless 2026-07-28 era.
-    The client's first request decides which — so one binary speaks to both old
-    and new clients with no protocol code on our side.
+    Protocol era is negotiated by the SDK: the low-level ``Server.run`` drives
+    ``serve_dual_era_loop``, which serves BOTH the legacy handshake era
+    (2024-11-05 … 2025-11-25) and the stateless 2026-07-28 era. The client's first
+    request decides which. The one gflow addition is ``HandshakeEraReadStream``, for
+    a client that opens with ``initialize`` and then stamps the 2026-07-28 key on
+    every request (#2218).
     """
     import anyio
     from mcp.server.stdio import stdio_server

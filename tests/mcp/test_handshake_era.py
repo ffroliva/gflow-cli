@@ -61,6 +61,17 @@ async def test_connection_opened_with_an_enveloped_request_is_untouched() -> Non
 
 
 @pytest.mark.anyio
+async def test_first_request_that_is_plain_and_not_initialize_is_a_handshake_connection() -> None:
+    # The SDK serves any connection whose first request is not an enveloped non-initialize
+    # request in the handshake era, so a leading ping still gets the later key dropped.
+    meta = {PROTOCOL_VERSION_META_KEY: "2026-07-28", "progressToken": 7}
+    out = await _drain(
+        [_req("ping", {}), _req("initialize", id_=2), _req("tools/list", meta, id_=3)]
+    )
+    assert _meta(out[2]) == {"progressToken": 7}
+
+
+@pytest.mark.anyio
 async def test_requests_without_meta_notifications_and_errors_pass_through() -> None:
     note = SessionMessage(JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized"))
     boom = ValueError("bad line")

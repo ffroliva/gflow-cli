@@ -8,9 +8,9 @@ Feature: gflow mcp run serves a client that stamps the 2026-07-28 envelope after
     When the client sends initialize and then tools/list carrying the protocol-version key
     Then tools/list returns the gflow tools
 
-  Scenario: A request without the envelope after initialize is still served
+  Scenario: A plain ping before initialize does not change that
     Given a gflow MCP stdio server
-    When the client sends initialize and then a plain tools/list
+    When the client sends ping, then initialize, then tools/list carrying the protocol-version key
     Then tools/list returns the gflow tools
 
   Scenario: A connection that opens with an enveloped request stays in the 2026-07-28 era
