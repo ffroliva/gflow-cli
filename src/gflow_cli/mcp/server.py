@@ -35,6 +35,7 @@ from gflow_cli.error_docs import with_mcp_docs
 from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp import tasks_extension as tasks_module
 from gflow_cli.mcp.envelope_status import is_failure
+from gflow_cli.mcp.handshake_era import HandshakeEraReadStream
 from gflow_cli.mcp.instructions import build_mcp_instructions
 from gflow_cli.mcp.tasks_extension import TasksExtension
 
@@ -514,7 +515,7 @@ async def run_stdio() -> None:
     try:
         async with stdio_server(stdout=protocol_stdout) as (read_stream, write_stream):
             await mcp_server.run(
-                read_stream,
+                HandshakeEraReadStream(read_stream),
                 write_stream,
                 mcp_server.create_initialization_options(),
             )
