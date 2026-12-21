@@ -64,6 +64,8 @@ def test_python_allowed(spec: str | None, version: tuple[int, int, int], allowed
         (">=3.11,<3.15", (3, 15, 2), "3.14"),  # running above the range: the highest it allows
         (">=3.12", (3, 10, 0), "3.12"),  # running below it: the lowest it allows
         (">=99", (3, 15, 0), None),  # nothing to suggest
+        (">=3.11.1,<3.15", (3, 15, 2), "3.14"),  # a patch-level bound still has its minor
+        (">=3.12.1", (3, 10, 0), "3.12"),
     ],
 )
 def test_supported_python(spec: str, version: tuple[int, int, int], expected: str | None) -> None:
@@ -226,7 +228,8 @@ class TestRunUpdate:
         monkeypatch.setattr(uc, "installer", lambda: pipx)
         command = uc.run_update(check=True).reinstall_command
         assert command is not None
-        assert command.startswith("pipx install --python")
+        assert command.startswith("pipx reinstall --python")
+        assert command.endswith(" gflow-cli")
 
     def test_pip_is_given_no_reinstall_command(
         self, update_env: _Env, monkeypatch: pytest.MonkeyPatch
@@ -344,6 +347,35 @@ class TestRefreshCache:
         with pytest.raises(SystemExit):
             uc._refresh_cache(notify_env)
         assert json.loads(notify_env.read_text(encoding="utf-8"))["latest"] == "999.0.0"
+
+    def test_a_known_requirement_survives_an_interrupted_refresh(
+        self, notify_env: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _cache(notify_env, latest="999.0.0", requires_python=EXCLUDES_RUNNING)
+        monkeypatch.setattr(uc, "fetch_latest", lambda timeout: "999.0.0")
+
+        def _killed(version: str, timeout: float) -> str:
+            raise SystemExit
+
+        monkeypatch.setattr(uc, "fetch_requires_python", _killed)
+        with pytest.raises(SystemExit):
+            uc._refresh_cache(notify_env)
+        data = json.loads(notify_env.read_text(encoding="utf-8"))
+        assert data["requires_python"] == EXCLUDES_RUNNING
+
+    def test_a_requirement_is_not_carried_to_another_release(
+        self, notify_env: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _cache(notify_env, latest="998.0.0", requires_python=EXCLUDES_RUNNING)
+        monkeypatch.setattr(uc, "fetch_latest", lambda timeout: "999.0.0")
+
+        def _killed(version: str, timeout: float) -> str:
+            raise SystemExit
+
+        monkeypatch.setattr(uc, "fetch_requires_python", _killed)
+        with pytest.raises(SystemExit):
+            uc._refresh_cache(notify_env)
+        assert "requires_python" not in json.loads(notify_env.read_text(encoding="utf-8"))
 
     def test_no_lookup_when_nothing_newer(
         self, notify_env: Path, monkeypatch: pytest.MonkeyPatch

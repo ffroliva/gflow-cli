@@ -189,7 +189,12 @@ def _supported_python(requires_python: str, version: tuple[int, ...]) -> str | N
     """A ``3.N`` that ``requires_python`` allows and is nearest to ``version``, or None.
 
     A Python above the range gets the highest allowed minor, one below it the lowest."""
-    allowed = [m for m in range(8, 40) if _python_allowed(requires_python, (3, m, 0))]
+    # Both ends of a minor, so a bound like `>=3.11.1` or `<3.12.5` still finds its minor.
+    allowed = [
+        m
+        for m in range(8, 40)
+        if any(_python_allowed(requires_python, (3, m, patch)) for patch in (0, 99))
+    ]
     if not allowed:
         return None
     return f"3.{max(allowed) if version[1] > max(allowed) else min(allowed)}"
@@ -205,8 +210,10 @@ def _python_reinstall_command(inst: Installer, requires_python: str) -> str | No
         return None
     if inst.name == "pipx":
         # pipx takes an executable name; on Windows it takes the version for the `py` launcher.
+        # `reinstall` rebuilds the environment (and keeps its extras); `install --force` into an
+        # existing one keeps its interpreter (measured with pipx 1.18).
         python = minor if sys.platform == "win32" else f"python{minor}"
-        return f'pipx install --python {python} --force "{inst.spec}"'
+        return f"pipx reinstall --python {python} gflow-cli"
     return f'uv tool install --python {minor} --force "{inst.spec}"'
 
 
@@ -257,6 +264,9 @@ def _refresh_cache(cache_path: Path) -> None:
     if latest is None:
         return
     payload: dict[str, object] = {"checked_at": time.time(), "latest": latest}
+    previous = _read_cache(cache_path)
+    if previous.get("latest") == latest and previous.get("requires_python") is not None:
+        payload["requires_python"] = previous["requires_python"]  # still that release's
     # `latest` is stored before the second request: a fast command kills this daemon thread.
     _write_cache(cache_path, payload)
     if _is_newer(latest, __version__):
