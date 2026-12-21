@@ -182,7 +182,7 @@ The Claude Code plugin ships disabled, because enabling it starts a server that 
 
 **Before you install**, check that you have:
 
-- Python 3.11 or newer (`uv tool install` fetches it) and [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
+- Python 3.12 to 3.14 (3.11 still works but is deprecated; see [Which Python version?](#which-python-version)) and [`uv`](https://docs.astral.sh/uv/getting-started/installation/), which fetches Python for `uv tool install`;
 - Google Chrome (it mints the reCAPTCHA token, headless by default, and hosts the sign-in);
 - a display only for the one-time sign-in and for the commands that still drive Flow's interface ([BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/));
 - a Google account with Flow access, in a [region where Google offers Flow](https://support.google.com/flow/answer/16353544).
@@ -338,7 +338,14 @@ Yes. It drives both Flow frontends and chooses the driver from the host that Flo
 
 ### Which Python version?
 
-Python 3.11 or newer. `uv tool install gflow-cli` handles it for you.
+Python 3.12, 3.13 or 3.14 are supported. The browser-backed tests run on 3.13; 3.11, 3.12 and 3.14 run
+the rest of the offline suite. Python 3.11 is **deprecated**: it keeps working, and
+support ends with the first release after its upstream end of life in October 2027. Python 3.15 is not
+supported yet: the package declares `<3.15`, because `lz4` (a dependency of `browser-cookie3`) publishes no
+wheel for it, so an install there needs a C compiler. A Python version is supported once every dependency
+installs from wheels on it. `uv tool install gflow-cli` picks a supported Python on its own; to choose one:
+`uv tool install --python 3.13 gflow-cli`. `pip` and `pipx` use the Python they run on, so on 3.15 they
+install the newest release that does not carry the bound: use `pipx install --python python3.14 gflow-cli`.
 
 ### Is there a Google Flow API?
 

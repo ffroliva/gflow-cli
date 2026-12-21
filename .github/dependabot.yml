@@ -106,6 +106,10 @@ updates:
       time: "08:00"
       timezone: "Europe/Lisbon"
     open-pull-requests-limit: 3
+    # python:3.15-slim would fail the image build: requires-python is capped below 3.15 (pyproject.toml).
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     # Kept in sync with .github/workflows/labels.yml — see the note above.
     labels:
       - "dependencies"
