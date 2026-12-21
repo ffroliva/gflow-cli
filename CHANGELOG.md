@@ -20,11 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
   (Refs [#2218](https://github.com/ffroliva/gflow-cli/issues/2218)).** On Windows, `gflow mcp setup`
-  prefers an existing `claude_desktop_config.json` under `%LOCALAPPDATA%\Claude-Data\*` or
-  `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude` over
-  `%APPDATA%\Claude\claude_desktop_config.json`, keeps an existing `%APPDATA%\Claude` config over
-  an empty Store folder, uses an existing Store profile folder when no config file exists yet, and
-  otherwise falls back to `%APPDATA%\Claude\claude_desktop_config.json`.
+  prefers an existing `claude_desktop_config.json` under `%LOCALAPPDATA%\Claude-Data\*` (first
+  folder by case-insensitive name) over `%APPDATA%\Claude\claude_desktop_config.json`, keeps an
+  existing `%APPDATA%\Claude` config over an empty `%LOCALAPPDATA%\Claude-Data\<folder>`, uses an
+  existing `%LOCALAPPDATA%\Claude-Data\<folder>` when no config file exists yet, and otherwise
+  falls back to `%APPDATA%\Claude\claude_desktop_config.json`. This covers the Store layout
+  reported in [#2218](https://github.com/ffroliva/gflow-cli/issues/2218); confirmation on a live
+  Microsoft Store installation remains with the reporter.
 
 ## [0.121.0] — 2026-12-20
 
