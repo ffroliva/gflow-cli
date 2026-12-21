@@ -548,7 +548,6 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
             failed: dict[str, Any] = {
                 "status": "failed",
                 "task_id": task_id,
-                # #2140: a row stored before the rename holds only remediation_hint.
                 "error": with_mcp_docs(with_remediation_members(raw_error)),
             }
             # #1035/#895: media Flow generated before the failure (a lost
@@ -2015,25 +2014,21 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
     if error is None:
         from gflow_cli.errors import AuthExpiredError
 
-        login_hint = (
-            f"Run 'gflow auth login --profile {resolved}' in your local "
-            "terminal (interactive; not available through MCP)."
-        )
-
         error = {
             **_gflow_error_dict(AuthExpiredError(status.detail)),
-            # AuthExpiredError only carries an HTTP status when built from a
-            # real response; a dead/missing session is semantically a 401.
+            # AuthExpiredError has an HTTP status only from a real response; dead session = 401.
             "status": 401,
             # #1201: a credit-free probe; AuthExpiredError's default "maybe" covers polls.
             "charged": "no",
-            "remediation": login_hint,
-            "remediation_hint": login_hint,
+            "remediation": (
+                f"Run 'gflow auth login --profile {resolved}' in your local "
+                "terminal (interactive; not available through MCP)."
+            ),
         }
     return {
         "status": status.outcome.value,
         "profile": resolved,
-        "error": error,
+        "error": with_remediation_members(error),
         "wire": wire,
     }
 
