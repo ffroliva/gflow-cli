@@ -244,6 +244,24 @@ class TestRunUpdate:
         assert report.blocked_by_python == EXCLUDES_RUNNING
         assert report.reinstall_command is None
 
+    def test_a_failed_lookup_keeps_the_cached_requirement_of_that_release(
+        self, update_env: _Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache = get_settings().home / "update_check.json"
+        _cache(cache, latest="999.0.0", requires_python=EXCLUDES_RUNNING)
+        monkeypatch.setattr(uc, "fetch_requires_python", lambda version, timeout: None)
+        uc.run_update(check=True)
+        assert json.loads(cache.read_text(encoding="utf-8"))["requires_python"] == EXCLUDES_RUNNING
+
+    def test_a_requirement_cached_for_another_release_is_dropped(
+        self, update_env: _Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache = get_settings().home / "update_check.json"
+        _cache(cache, latest="998.0.0", requires_python=EXCLUDES_RUNNING)
+        monkeypatch.setattr(uc, "fetch_requires_python", lambda version, timeout: None)
+        uc.run_update(check=True)
+        assert json.loads(cache.read_text(encoding="utf-8"))["requires_python"] is None
+
     def test_the_requirement_is_cached_for_the_next_notice(
         self, update_env: _Env, monkeypatch: pytest.MonkeyPatch
     ) -> None:

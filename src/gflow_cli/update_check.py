@@ -253,6 +253,12 @@ def _refuse_blocked(inst: Installer, report: UpdateReport) -> None:
     )
 
 
+def _known_requirement(cache: dict[str, object], latest: str) -> object:
+    """The ``requires_python`` the cache holds for ``latest``, else None. A lookup that failed
+    must not erase it; the notice re-judges the stored text against the running Python."""
+    return cache.get("requires_python") if cache.get("latest") == latest else None
+
+
 def _refresh_cache(cache_path: Path) -> None:
     """Fetch the latest version from PyPI and rewrite the cache. The caller
     already stamped ``checked_at``, so a failed fetch writes nothing and the
@@ -264,9 +270,9 @@ def _refresh_cache(cache_path: Path) -> None:
     if latest is None:
         return
     payload: dict[str, object] = {"checked_at": time.time(), "latest": latest}
-    previous = _read_cache(cache_path)
-    if previous.get("latest") == latest and previous.get("requires_python") is not None:
-        payload["requires_python"] = previous["requires_python"]  # still that release's
+    known = _known_requirement(_read_cache(cache_path), latest)
+    if known is not None:
+        payload["requires_python"] = known
     # `latest` is stored before the second request: a fast command kills this daemon thread.
     _write_cache(cache_path, payload)
     if _is_newer(latest, __version__):
@@ -773,9 +779,10 @@ def run_update(
     available = _is_newer(latest, __version__) if latest is not None else None
     blocked, reinstall = _python_blocker(inst, latest, available)
     if latest is not None:
+        cache_path = Path(get_settings().home) / "update_check.json"
+        known = _known_requirement(_read_cache(cache_path), latest) if blocked is None else blocked
         _write_cache(
-            Path(get_settings().home) / "update_check.json",
-            {"checked_at": time.time(), "latest": latest, "requires_python": blocked},
+            cache_path, {"checked_at": time.time(), "latest": latest, "requires_python": known}
         )
     report = UpdateReport(
         installed=__version__,
