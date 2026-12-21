@@ -19,6 +19,7 @@ from gflow_cli.errors import (
     ModelAccessDeniedError,
     ModelQuotaReachedError,
     WafRejectionError,
+    content_safety_remediation,
     model_quota_reason,
 )
 
@@ -81,6 +82,8 @@ def _submit_refusal(  # pyright: ignore[reportUnusedFunction] - the submit paths
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)
         if safety is not None:
             return ContentPolicyError(
-                detail=f"Flow refused the submit: {safety} (gRPC {err.code})", route=route
+                detail=f"Flow refused the submit: {safety} (gRPC {err.code})",
+                route=route,
+                remediation_hint=content_safety_remediation(safety),
             )
     return None

@@ -158,6 +158,23 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
     assert isinstance(err, ContentPolicyError)
 
 
+def test_submit_refusal_maps_ip_filter_to_content_policy_with_ip_hint() -> None:
+    import json
+
+    from gflow_cli.api.transports._mc_refusal import _submit_refusal
+    from gflow_cli.errors import IMAGE_OUTPUT_IP_FILTER_REASON, ContentPolicyError
+
+    frames = [
+        ["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [IMAGE_OUTPUT_IP_FILTER_REASON]]]]],
+    ]
+    err = _submit_refusal(")]}'\n\n1234\n" + json.dumps(frames), ("ogiZ0b",))
+    assert isinstance(err, ContentPolicyError)
+    assert err.resolved_next_action() == "fix_input"
+    assert err.charged == "maybe"
+    assert IMAGE_OUTPUT_IP_FILTER_REASON in err.remediation_hint
+    assert "intellectual property" in err.remediation_hint.lower()
+
+
 # --- non-refusal upscale failures (#1571) --------------------------------------------
 
 

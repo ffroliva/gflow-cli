@@ -79,6 +79,7 @@ from gflow_cli._errors.flow import (
 )
 from gflow_cli._errors.flow_api import (
     CONTENT_SAFETY_REASONS,
+    IMAGE_OUTPUT_IP_FILTER_REASON,
     AisandboxAuthError,
     AuthExpiredError,
     ContentPolicyError,
@@ -92,6 +93,7 @@ from gflow_cli._errors.flow_api import (
     WafRejectionError,
     WireFormatError,
     classify_content_safety,
+    content_safety_remediation,
 )
 from gflow_cli._errors.local import (
     BatchIntegrityError,
@@ -127,6 +129,7 @@ __all__ = [
     "BrowserSandboxUnavailableError",
     "CHARGED_VALUES",
     "CONTENT_SAFETY_REASONS",
+    "IMAGE_OUTPUT_IP_FILTER_REASON",
     "EXIT_CODE_MAP",
     "MODEL_QUOTA_REASON_PREFIX",
     "model_quota_reason",
@@ -195,6 +198,7 @@ __all__ = [
     "active_exit_code",
     "active_exit_code_mode",
     "classify_content_safety",
+    "content_safety_remediation",
     "clear_uncharged",
     "exit_code_for",
     "is_marked_uncharged",

@@ -38,6 +38,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
     classify_content_safety,
+    content_safety_remediation,
     is_marked_uncharged,
 )
 from gflow_cli.profile_lease import ProfileLease
@@ -311,7 +312,8 @@ def _raise_for_non_retryable(resp: Any, body_text: str, *, route: str) -> None:
                 status=resp.status,
                 instance=instance,
                 route=route,
-                remediation_hint=(
+                remediation_hint=content_safety_remediation(safety_reason)
+                or (
                     f"Flow rejected the request due to content-safety policy "
                     f"({safety_reason}). If using multiple human-face reference "
                     f"images, reduce to one primary face and retry; or adjust the "

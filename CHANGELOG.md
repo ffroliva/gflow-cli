@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`.
+
 ### Added
 
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
