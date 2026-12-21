@@ -73,6 +73,14 @@ async def test_first_request_that_is_plain_and_not_initialize_is_a_handshake_con
 
 
 @pytest.mark.anyio
+async def test_an_initialize_that_carries_the_key_is_left_to_the_sdk() -> None:
+    meta = {PROTOCOL_VERSION_META_KEY: "2026-07-28"}
+    out = await _drain([_req("initialize", dict(meta)), _req("tools/call", dict(meta), id_=2)])
+    assert _meta(out[0]) == meta
+    assert _meta(out[1]) == {}
+
+
+@pytest.mark.anyio
 async def test_nothing_is_dropped_before_initialize_arrives() -> None:
     meta = {PROTOCOL_VERSION_META_KEY: "2026-07-28"}
     out = await _drain([_req("ping", {}), _req("tools/list", dict(meta), id_=2)])

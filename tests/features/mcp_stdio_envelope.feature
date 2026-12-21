@@ -8,6 +8,11 @@ Feature: gflow mcp run serves a client that stamps the 2026-07-28 envelope after
     When the client sends initialize and then tools/list carrying the protocol-version key
     Then tools/list returns the gflow tools
 
+  Scenario: A tool call carrying the envelope after initialize is served
+    Given a gflow MCP stdio server
+    When the client sends initialize and then tools/call carrying the protocol-version key
+    Then the tool call returns a result
+
   Scenario: A plain ping before initialize does not change that
     Given a gflow MCP stdio server
     When the client sends ping, then initialize, then tools/list carrying the protocol-version key

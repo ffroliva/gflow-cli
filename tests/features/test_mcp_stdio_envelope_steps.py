@@ -43,10 +43,16 @@ class _Server:
             stdout=subprocess.PIPE,
             stderr=self._stderr,
             cwd=home,  # gflow reads ./.env, so the repo's must not apply
-            env={**env, "PYTHONUTF8": "1", "GFLOW_CLI_HOME": str(home)},
+            env={
+                **env,
+                "PYTHONUTF8": "1",
+                "GFLOW_CLI_HOME": str(home),
+                "GFLOW_CLI_UPDATE_CHECK": "0",  # no PyPI request from a test
+            },
         )
         self._lines: queue.Queue[bytes] = queue.Queue()
-        threading.Thread(target=self._pump, daemon=True).start()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
 
     def _pump(self) -> None:
         assert self.proc.stdout is not None
@@ -77,6 +83,7 @@ class _Server:
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait()
+        self._reader.join(timeout=_TIMEOUT_S)
         if self.proc.stdout:
             self.proc.stdout.close()
         self._stderr.close()
@@ -123,6 +130,27 @@ def _given_server(server: _Server) -> None:
 def _when_enveloped_after_initialize(server: _Server, reply: dict[str, Any]) -> None:
     _initialize(server)
     reply.update(server.call(_tools_list(_ENVELOPE)))
+
+
+@when("the client sends initialize and then tools/call carrying the protocol-version key")
+def _when_tool_call_after_initialize(server: _Server, reply: dict[str, Any]) -> None:
+    _initialize(server)
+    reply.update(
+        server.call(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "gflow_list_tools", "arguments": {}, "_meta": _ENVELOPE},
+            }
+        )
+    )
+
+
+@then("the tool call returns a result")
+def _then_tool_result(reply: dict[str, Any]) -> None:
+    assert "error" not in reply, reply
+    assert reply["result"].get("isError") is not True, reply
 
 
 @when("the client sends ping, then initialize, then tools/list carrying the protocol-version key")
