@@ -21,12 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
   (Refs [#2218](https://github.com/ffroliva/gflow-cli/issues/2218)).** On Windows, `gflow mcp setup`
   prefers an existing `claude_desktop_config.json` under `%LOCALAPPDATA%\Claude-Data\*` (first
-  folder by case-insensitive name) over `%APPDATA%\Claude\claude_desktop_config.json`, uses an
-  existing `%LOCALAPPDATA%\Claude-Data\<folder>` when it holds no config file yet (an older setup
-  wrote the `%APPDATA%\Claude` file, which the Store build does not read), and otherwise falls back
-  to `%APPDATA%\Claude\claude_desktop_config.json`. This covers the Store layout
-  reported in [#2218](https://github.com/ffroliva/gflow-cli/issues/2218); confirmation on a live
-  Microsoft Store installation remains with the reporter.
+  folder by case-insensitive name) over `%APPDATA%\Claude\claude_desktop_config.json`, uses the
+  `%LOCALAPPDATA%\Claude-Data\<folder>` when it is the only folder there and holds no config file
+  yet (an older setup wrote the `%APPDATA%\Claude` file, which the Store build does not read), and
+  otherwise falls back to `%APPDATA%\Claude\claude_desktop_config.json`. This follows the Store layout
+  reported in [#2218](https://github.com/ffroliva/gflow-cli/issues/2218).
 
 - **`gflow mcp run` serves a client that stamps the 2026-07-28 envelope after `initialize`.** A client that
   opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`

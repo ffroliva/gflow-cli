@@ -93,7 +93,7 @@ def _app_config_root() -> Path:
 def _claude_desktop_windows_config() -> Path:
     """Locate Claude Desktop's config on Windows: the Store build's folder, else the classic one.
 
-    A Store package folder wins over ``%APPDATA%\\Claude`` even before it holds a config file:
+    A lone Store package folder wins over ``%APPDATA%\\Claude`` even before it holds a config file:
     an earlier ``gflow mcp setup`` wrote the classic file, which the Store build never reads.
     """
     data_dirs: list[Path] = []
@@ -108,7 +108,7 @@ def _claude_desktop_windows_config() -> Path:
                     return folder / _CLAUDE_DESKTOP_CONFIG
         except OSError:
             data_dirs = []
-    if data_dirs:
+    if len(data_dirs) == 1:  # several folders and no config: do not guess which one is Claude's
         return data_dirs[0] / _CLAUDE_DESKTOP_CONFIG
     return _app_config_root() / "Claude" / _CLAUDE_DESKTOP_CONFIG
 

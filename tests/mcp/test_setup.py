@@ -118,17 +118,28 @@ class TestConfigPathFor:
         expected = roaming / "Claude" / "claude_desktop_config.json"
         assert setup_mod.config_path_for("claude-desktop") == expected
 
-    def test_claude_desktop_windows_uses_store_folder_when_no_config_exists_yet(
+    def test_claude_desktop_windows_uses_the_lone_store_folder_when_no_config_exists_yet(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         monkeypatch.setattr(sys, "platform", "win32")
         local = tmp_path / "Local"
-        (local / "Claude-Data" / "Beta").mkdir(parents=True)
-        first = local / "Claude-Data" / "alpha"
-        first.mkdir(parents=True)
+        only = local / "Claude-Data" / "claude_pzs8sxrjxfjjc"
+        only.mkdir(parents=True)
         monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
         monkeypatch.setenv("LOCALAPPDATA", str(local))
-        assert setup_mod.config_path_for("claude-desktop") == first / "claude_desktop_config.json"
+        assert setup_mod.config_path_for("claude-desktop") == only / "claude_desktop_config.json"
+
+    def test_claude_desktop_windows_does_not_guess_among_several_store_folders(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        local = tmp_path / "Local"
+        (local / "Claude-Data" / "Cache").mkdir(parents=True)
+        (local / "Claude-Data" / "claude_pzs8sxrjxfjjc").mkdir(parents=True)
+        monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+        monkeypatch.setenv("LOCALAPPDATA", str(local))
+        expected = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+        assert setup_mod.config_path_for("claude-desktop") == expected
 
     def test_claude_desktop_windows_store_folder_wins_over_an_older_classic_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
