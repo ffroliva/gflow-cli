@@ -101,8 +101,9 @@ untrusted PR code.
 
 `ci.yml` runs the offline suite on four Pythons. `develop` requires the checks
 `test (3.11)`, `test (3.12)` and `test (3.13)` (ruleset 25428466), so those
-names must not change. `test (3.14)` is not required: it reports whether the newest
-supported Python still passes without blocking a merge.
+names must not change. `test (3.14)` is not in the ruleset, so it does not block a
+pull request merge, but a failure turns the whole `ci.yml` run red, which holds a release
+(the release skill needs a green run on `main`). Add it to the ruleset to make it a merge gate.
 
 | Job | What it runs |
 |---|---|

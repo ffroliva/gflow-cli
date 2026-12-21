@@ -7,7 +7,7 @@ gflow-cli is an independent Python command-line interface. It uses a reverse-eng
 ## Prerequisites
 
 Before you begin, ensure you have:
-* Python 3.11 or newer.
+* Python 3.11 to 3.14.
 * The `uv` package manager.
 * A Google account with access to Google Flow.
 * A desktop environment to complete the one-time authentication.

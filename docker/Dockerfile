@@ -5,7 +5,9 @@
 # the google-chrome-stable .deb installs, so this image satisfies gflow's detector and
 # not merely Playwright's.
 # 3.14, not 3.11. 3.11 is only the project's requires-python FLOOR — a reason for the
-# minimum SUPPORTED version, not for a runtime image.
+# minimum SUPPORTED version, not for a runtime image. 3.14 is also the CEILING: requires-python
+# is capped below 3.15, so a base-image bump past it needs the bound raised first (Dependabot
+# ignores Python minor bumps for that reason).
 #
 # CI's test (3.14) leg runs the unit suite on 3.14 without the browser-backed tests, so the
 # browser path is not covered by it. That matters

@@ -338,12 +338,14 @@ Yes. It drives both Flow frontends and chooses the driver from the host that Flo
 
 ### Which Python version?
 
-Python 3.12, 3.13 or 3.14 are supported and tested. Python 3.11 is **deprecated**: it keeps working, and
+Python 3.12, 3.13 or 3.14 are supported. The browser-backed tests run on 3.13; 3.11, 3.12 and 3.14 run
+the rest of the offline suite. Python 3.11 is **deprecated**: it keeps working, and
 support ends with the first release after its upstream end of life in October 2027. Python 3.15 is not
 supported yet: the package declares `<3.15`, because `lz4` (a dependency of `browser-cookie3`) publishes no
 wheel for it, so an install there needs a C compiler. A Python version is supported once every dependency
 installs from wheels on it. `uv tool install gflow-cli` picks a supported Python on its own; to choose one:
-`uv tool install --python 3.13 gflow-cli`.
+`uv tool install --python 3.13 gflow-cli`. `pip` and `pipx` use the Python they run on, so on 3.15 they
+install the newest release that does not carry the bound: use `pipx install --python python3.14 gflow-cli`.
 
 ### Is there a Google Flow API?
 
