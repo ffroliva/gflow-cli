@@ -99,13 +99,14 @@ untrusted PR code.
 
 ## CI Test Layout
 
-`ci.yml` runs the offline suite on three Pythons. `develop` requires the checks
+`ci.yml` runs the offline suite on four Pythons. `develop` requires the checks
 `test (3.11)`, `test (3.12)` and `test (3.13)` (ruleset 25428466), so those
-names must not change.
+names must not change. `test (3.14)` is not required: it reports whether the newest
+supported Python still passes without blocking a merge.
 
 | Job | What it runs |
 |---|---|
-| `test (3.11)`, `test (3.12)` | Repo gates, lint, types, and the whole offline suite in one job each. |
+| `test (3.11)`, `test (3.12)`, `test (3.14)` | Repo gates, lint, types, and the whole offline suite in one job each. |
 | `test 3.13 (1/3)`, `(2/3)`, `(3/3)` | One third of the offline suite each, with coverage and Chromium for the real-DOM tests. `GFLOW_TEST_SHARD=k/N` makes root `conftest.py` keep only shard k's files. Shard 1/3 also runs the repo gates. |
 | `test 3.13 (e2e)` | The hermetic e2e subset (route-intercepted, $0, no profile), floor 10 tests. |
 | `test (3.13)` | The required check. Fails unless every shard succeeded. Sums the shards' JUnit against the 2000-test floor, runs `coverage combine`, and uploads `coverage-xml` for SonarCloud. |

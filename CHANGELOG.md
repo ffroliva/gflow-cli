@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   YouTube video. A cookbook recipe can now name a YouTube video in place of a video file. The voice step also
   says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
 
+- **Python 3.14 is supported.** The package declares it and CI runs the whole offline suite on it
+  (`test (3.14)`, informational: it does not gate a merge). Python 3.15 is not supported yet: `lz4`, a
+  dependency of `browser-cookie3`, publishes no wheel for it, so an install on 3.15 fails to build. Pin a
+  supported Python with `uv tool install --python 3.13 gflow-cli`.
+
+### Deprecated
+
+- **Python 3.11.** It keeps working and stays tested. Support ends with the first release after its
+  upstream end of life in October 2027, when the minimum becomes Python 3.12. Moving to 3.12 or newer now
+  avoids the change.
+
 ### Fixed
 
 - **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
