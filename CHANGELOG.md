@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folder (named `claude_` and a 13-character id; the first by case-insensitive name) over
   `%APPDATA%\Claude\claude_desktop_config.json`, and uses that folder when it is the only package
   folder there and holds no config file yet (an older setup wrote the `%APPDATA%\Claude` file, which
-  the Store build does not read). Otherwise it falls back to `%APPDATA%\Claude\claude_desktop_config.json`.
+  the Store build is reported not to read). Otherwise it falls back to `%APPDATA%\Claude\claude_desktop_config.json`.
 
 - **`gflow mcp run` serves a client that stamps the 2026-07-28 envelope after `initialize`.** A client that
   opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`

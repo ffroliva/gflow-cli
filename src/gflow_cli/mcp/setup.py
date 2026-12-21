@@ -39,7 +39,7 @@ _OUR_KEYS = ("gflow", "gflow-cli")
 _CLAUDE_DESKTOP_CONFIG = "claude_desktop_config.json"
 
 #: A Microsoft Store package family name: the app name, ``_``, the 13-character publisher id.
-_STORE_PACKAGE = re.compile(r"claude_[a-z0-9]{13}", re.IGNORECASE)
+_STORE_PACKAGE = re.compile(r"claude_[a-z0-9]{13}", re.IGNORECASE | re.ASCII)
 
 #: target -> (root key, needs stdio type marker)
 _TARGET_SHAPE: dict[str, tuple[str, bool]] = {
@@ -99,7 +99,7 @@ def _claude_desktop_windows_config() -> Path:
 
     A Store package folder (named like a package family) wins over ``%APPDATA%\\Claude`` even
     before it holds a config file: an earlier ``gflow mcp setup`` wrote the classic file, which the
-    Store build never reads.
+    Store build is reported not to read.
     """
     data_dirs: list[Path] = []
     if local := os.environ.get("LOCALAPPDATA"):

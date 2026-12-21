@@ -572,8 +572,8 @@ Add the same entry by hand.
 On Windows, `gflow mcp setup` prefers an existing `claude_desktop_config.json` under
 `%LOCALAPPDATA%\Claude-Data\<package>` (first folder by case-insensitive name) over
 `%APPDATA%\Claude\claude_desktop_config.json`, uses the `%LOCALAPPDATA%\Claude-Data\<package>` folder (named like `claude_` and a 13-character id)
-when it is the only one there and holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude`
-file, which the Store build does not read), and otherwise falls back to
+when it is the only package-named folder there and holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude`
+file, which the Store build is reported not to read), and otherwise falls back to
 `%APPDATA%\Claude\claude_desktop_config.json`. With both a Store and a classic config present, only the
 Store one is written; the command prints the path it chose. On Linux, `$XDG_CONFIG_HOME`, when set, takes the
 place of `~/.config`; `gflow mcp setup` follows it.

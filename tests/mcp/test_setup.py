@@ -97,13 +97,13 @@ class TestConfigPathFor:
         monkeypatch.setattr(sys, "platform", "win32")
         local = tmp_path / "Local"
         (local / "Claude-Data" / "Cache").mkdir(parents=True)  # not a package folder
-        for name in ("claude_bbbbbbbbbbbbb", "Claude_aaaaaaaaaaaaa"):
+        for name in ("Claude_bbbbbbbbbbbbb", "claude_aaaaaaaaaaaaa"):
             cfg = local / "Claude-Data" / name / "claude_desktop_config.json"
             cfg.parent.mkdir(parents=True)
             cfg.write_text("{}", encoding="utf-8")
         monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
         monkeypatch.setenv("LOCALAPPDATA", str(local))
-        expected = local / "Claude-Data" / "Claude_aaaaaaaaaaaaa" / "claude_desktop_config.json"
+        expected = local / "Claude-Data" / "claude_aaaaaaaaaaaaa" / "claude_desktop_config.json"
         assert setup_mod.config_path_for("claude-desktop") == expected
 
     def test_claude_desktop_windows_ignores_empty_claude_data(
