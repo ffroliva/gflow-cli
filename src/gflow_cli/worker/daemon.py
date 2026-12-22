@@ -369,7 +369,18 @@ def _finish_edit_result(  # noqa: PLR0913
         if item.status.media_id:
             record_failed_ids.add(item.status.media_id)
 
-    if not result.variants:  # first: the failure handler writes the one FAILED row
+    if not result.variants and not result.status.succeeded:
+        # The clip's row only: the failure handler writes the one FAILED operation row.
+        try:
+            recorder.record_completed_video(
+                profile_name=profile_name,
+                _profile_dir=profile_dir,
+                request=request,
+                result=result,
+                record_operation=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - never replaces the clip's own failure
+            on_record_error(exc, result)
         raise_if_video_failed(result, result.status.media_id)
     output_file = Path(output_file_val) if output_file_val else None
     relocated = relocate_and_record_completed_video(

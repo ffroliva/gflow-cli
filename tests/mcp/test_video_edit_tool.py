@@ -504,6 +504,10 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             # As a success records it: the user's prompt, and what the tool sent. One edit
             # is one row, whether Flow raised or reported the failure (#2066).
             assert [tuple(row) for row in rows] == [("glow", "rewritten: glow")]
+            if route == "returned":  # the clip Flow named is not left pending
+                asset = DataRepository(worker.db).get_asset_by_flow_media_id("p1", _MID)
+                assert asset is not None
+                assert asset.status == "MEDIA_GENERATION_STATUS_FAILED"
         finally:
             worker.close()
     finally:
