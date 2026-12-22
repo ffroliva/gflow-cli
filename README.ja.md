@@ -127,7 +127,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
 | **エージェント向けの機能** | **40 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
-| **動画モデル** | Veo 3.1 Lite、Fast、Quality。Omni Flash と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
+| **動画モデル** | Veo 3.1 Lite と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
 | **画像モデル** | Nano Banana 2.1、Nano Banana 2 Lite、Nano Banana 3 |
 | **対応環境** | Claude Code（プラグイン）、Claude Desktop、Cursor、VS Code、Codex、任意の MCP クライアント、シェルスクリプト、CI |
 | **費用** | 無料、MIT ライセンス。動画はご自身の Flow クレジットを消費します。画像はクレジットを消費しません（1 日あたりの画像の利用枠に計上されます） |
@@ -414,7 +414,7 @@ gflow CLI / MCP server
 
 画像生成は Nano Banana 2.1（`nano2`、[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite、3（`nano3`、[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)）に対応しています。5 つの標準アスペクト比（16:9、4:3、1:1、3:4、9:16）に加え、アスペクト比ドロップダウンの追加の 9 つの比率（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5、[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)。UI 経路を使い、Flow のドロップダウンがないアカウントでは終了コード 11 で拒否されます）と、1～4 の枚数に対応します。通信層では既存のプロジェクトが必要です。画像では `@Name` でキャラクターを指定できます。参照から動画では、`--reference-entity` と `--reference-entity-name` で名前付きのキャラクターを指定します（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。**エージェント専用**のコンポーザー（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）が提供されるアカウントでは、テキストから画像とテキストから動画のみ利用できます。画像の `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）と、動画の `i2v` の `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）は、同じ `--project` に Flow のキャプション付きでカタログに記録されている場合、アップロードせずにその場で指定されます。別のプロジェクトの画像、または gflow がカタログに登録していない画像の `--ref <uuid>` は、直接 HTTP で id を指定して送信する方法に限られます。既定の `nano2` モデルでは、計測済みの 5 つの標準アスペクト比（16:9、4:3、1:1、3:4、9:16）のいずれかで参照 1 つ、または 9:16、枚数 1 でキャプション付きの参照を最大 4 つ指定できます。`nano2-lite`、`nano3` では、9:16、枚数 1、`--thinking-level` なしの場合に限り参照 1 つを指定できます（[#933](https://github.com/ffroliva/gflow-cli/issues/933)、[#1906](https://github.com/ffroliva/gflow-cli/issues/1906)、[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)）。ドロップダウンの比率では、このような UUID は拒否されます（終了コード 36）。
 
-次の機能は、移植されるまで labs ドライバーを使います：その他の UUID メディア参照、名前のないエンティティ id、指示カード、Imagen 4、および対応表の残りの項目（`GFLOW_CLI_FLOW_HOST`、[CONFIGURATION](https://ffroliva.github.io/gflow-cli/docs/CONFIGURATION/#gflow_cli_flow_host) を参照）。
+次の機能は、移植されるまで labs ドライバーを使います：その他の UUID メディア参照、名前のないエンティティ id、指示カード、および対応表の残りの項目（`GFLOW_CLI_FLOW_HOST`、[CONFIGURATION](https://ffroliva.github.io/gflow-cli/docs/CONFIGURATION/#gflow_cli_flow_host) を参照）。
 
 **残っている制限事項。**
 

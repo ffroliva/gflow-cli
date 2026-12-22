@@ -26,6 +26,7 @@ from gflow_cli.api.character import (
     canonical_voice,
 )
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.image import describe_result_warning
 from gflow_cli.api.transports.migrated_character import validate_character_locale
 from gflow_cli.cli_models import ModelChoice
@@ -38,6 +39,7 @@ from gflow_cli.services.character_create import (
     character_create_from_files,
     character_create_from_prompts,
 )
+from gflow_cli.services.model_catalog import check_request_models
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -228,7 +230,6 @@ def create(
         return
     face = cast("str", face_prompt)  # _check_create_sources: no --image means a face prompt
     if settings.flow_host != "labs.google":
-        unported = _unported_prompt_options(model)
         run_with_handlers(
             lambda: _run_create_from_prompts(
                 profile_name=profile_name,
@@ -241,7 +242,7 @@ def create(
                 personality=personality,
                 format_prompt=format_prompt,
                 locale=locale,
-                unported=unported,
+                model=model,
                 output_format=output_format,
                 settings=settings,
             ),
@@ -395,11 +396,6 @@ async def _run_create_from_files(
     _emit_created(result, output_format)
 
 
-def _unported_prompt_options(model: str) -> list[str]:
-    """Model choices absent from the measured flow.google.com editor (#1908)."""
-    return [f"--model {model}"] if model.lower() == "nanopro" else []
-
-
 async def _run_create_from_prompts(
     *,
     profile_name: str,
@@ -412,21 +408,11 @@ async def _run_create_from_prompts(
     personality: str | None,
     format_prompt: bool,
     locale: str | None,
-    unported: list[str],
+    model: str,
     output_format: str,
     settings: object,
 ) -> None:
-    if unported:
-        raise FlowHostMigratedError(
-            detail=(
-                f"{', '.join(unported)}: the measured flow.google.com character editor "
-                "does not offer this model option, so it is not ported yet (#1908)."
-            ),
-            remediation_hint=f"Drop {', '.join(unported)} or choose a model offered by "
-            "the character editor.",
-            route="character_editor",
-            charged="no",
-        )
+    check_request_models(profile_dir, [ImageModel.from_cli(model)])
     async with FlowApiClient(profile_dir=profile_dir) as client:
         recorder = OperationRecorder.open(settings)  # type: ignore[arg-type]
         try:

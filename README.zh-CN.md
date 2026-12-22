@@ -124,7 +124,7 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 | **它是什么** | 一个 Python 包，同时是 Google Flow 的命令行工具（`gflow`）和 MCP 服务器（`gflow mcp run`、`gflow serve`） |
 | **面向 Agent** | **40 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
 | **面向终端** | 70 多个命令，退出码有明确类型，大多数支持 `--json` 输出；`gflow --help --json` 可为 Agent 输出完整命令树 |
-| **视频模型** | Veo 3.1 Lite、Fast 和 Quality；Omni Flash 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
+| **视频模型** | Veo 3.1 Lite 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
 | **图片模型** | Nano Banana 2.1、Nano Banana 2 Lite、Nano Banana 3 |
 | **适用于** | Claude Code（插件）、Claude Desktop、Cursor、VS Code、Codex、任意 MCP 客户端、Shell 脚本和 CI |
 | **费用** | 免费，MIT 许可。视频消耗你自己的 Flow 积分；图片不消耗积分（计入每日图片配额） |
@@ -443,7 +443,7 @@ gflow CLI / MCP server
 
 图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），以及比例菜单中的九种额外选项（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5；[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)）；没有该菜单的账号会以退出码 11 拒绝这九种比例；这些比例走 Flow 界面，来自其他项目、未收录或没有说明文字的图片 UUID 无法使用此路径（退出码 36）。数量为 1 到 4。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）均会原地绑定，无需重复上传。
 
-在移植完成之前，以下功能继续使用 labs 驱动：其他 UUID 媒体引用、没有名称的实体 ID、指令卡、Imagen 4，以及矩阵中的其余部分（`GFLOW_CLI_FLOW_HOST`，见 [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)）。
+在移植完成之前，以下功能继续使用 labs 驱动：其他 UUID 媒体引用、没有名称的实体 ID、指令卡，以及矩阵中的其余部分（`GFLOW_CLI_FLOW_HOST`，见 [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)）。
 
 **其余限制：**
 
@@ -460,7 +460,7 @@ gflow CLI / MCP server
 - 图片：t2i、i2i、upload、upscale 和 batch；
 - 视频：t2v、i2v、r2v、chain、extend 和 upscale；
 - `image generate` 和 `video generate`，它们根据输入自动选择模式；
-- 六个视频模型可选（Veo 3.1 和 Omni），并支持 `--duration` 和 `--count`。
+- 多个视频模型可选（Veo 3.1 和 Omni），并支持 `--duration` 和 `--count`。
 
 除单次生成外：
 
