@@ -120,11 +120,13 @@ def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
     path, command, args = _resolve(argv)
     params = {k: v for k, v in _parse(path, command, args).items() if k not in OMITTED_PARAMS}
     _NORMALIZERS[path](params)
-    for name in ("initial_frame", "end_frame", "source"):
+    for name in ("initial_frame", "end_frame"):
         if params.get(name) is not None:
             params[name] = _media(params[name])
-    if "refs" in params:
-        params["refs"] = [_media(ref) for ref in params["refs"]]
+    if "source" in params:
+        params["source"] = _media(params["source"], in_home=True)
+    if "refs" in params:  # only `image i2i` takes an id there; elsewhere it is a file's name
+        params["refs"] = [_media(ref, or_id=path == "image i2i") for ref in params["refs"]]
     # An unset option is left out, so a release that adds one keeps the existing keys.
     params = {k: v for k, v in sorted(params.items()) if not _unset(v)}
     params = json.loads(json.dumps(params))  # tuples and str enums -> plain JSON
@@ -136,6 +138,7 @@ def _resolve(argv: Sequence[str]) -> tuple[str, click.Command, list[str]]:
     """The mode verb *argv* runs, its path and its own arguments."""
     from gflow_cli.cli import main
 
+    _check_groups(main, argv)
     path, command, args = telemetry.resolve_command(main, argv)
     if isinstance(command, BridgeCommand):
         mode, _why = command.route(_parse(path, command, args))
@@ -145,6 +148,23 @@ def _resolve(argv: Sequence[str]) -> tuple[str, click.Command, list[str]]:
         msg = f"{named} is not one generation command; a key exists for: {_listed(SUPPORTED)}."
         raise click.UsageError(msg)
     return path, command, args
+
+
+def _check_groups(root: click.Group, argv: Sequence[str]) -> None:
+    """Refuse what the groups before the command would: ``resolve_command`` skips their options."""
+    group: click.Command | None = root
+    name, rest = "gflow", list(argv)
+    while isinstance(group, click.Group):
+        ctx = click.Context(group, info_name=name, **group.context_settings)
+        given, rest, _order = group.make_parser(ctx).parse_args(rest)
+        for param in group.get_params(ctx):
+            if not param.expose_value and given.get(param.name or ""):  # --help, --version
+                msg = f"{max(param.opts, key=len)} prints text; it does not generate anything."
+                raise click.UsageError(msg, ctx=ctx)
+        if not rest:
+            return
+        name, group = f"{name} {rest[0]}", group.commands.get(rest[0])
+        rest = rest[1:]
 
 
 def _parse(path: str, command: click.Command, args: list[str]) -> dict[str, Any]:
@@ -171,16 +191,20 @@ def _inert(param: click.Parameter) -> click.Parameter:
     return param
 
 
-def _media(value: str | Path) -> dict[str, str]:
-    """A media argument by what it is: a Flow media id, or a local file's bytes."""
+def _media(value: str | Path, *, or_id: bool = True, in_home: bool = False) -> dict[str, str]:
+    """A media argument by what it is: a Flow media id, or a local file's bytes.
+
+    *or_id* and *in_home* say whether the command takes an id there and expands ``~``.
+    """
     text = str(value)
-    if is_media_uuid(text):
+    if or_id and is_media_uuid(text):
         return {"media_id": text.lower()}
     try:
-        if Path(text).is_file():  # False for a pipe, which reading would drain
-            with Path(text).open("rb") as file:
+        path = Path(text).expanduser() if in_home else Path(text)
+        if path.is_file():  # False for a pipe, which reading would drain
+            with path.open("rb") as file:
                 return {"sha256": hashlib.file_digest(file, "sha256").hexdigest()}
-    except (OSError, ValueError):  # unreadable, or not a path at all (a NUL)
+    except (OSError, ValueError, RuntimeError):  # unreadable, a NUL, or no such home
         pass
     msg = f"{text!r} is neither a media id nor a readable file."
     raise click.UsageError(msg)

@@ -4110,8 +4110,9 @@ async with FlowApiClient(profile_dir=profile_dir) as client:
 Print the canonical form of a generation command, and a SHA-256 key over it, without running
 it. Two command lines that ask for the same generation in different spellings get the same
 key, so a script that retries on another profile can tell whether it is about to ask for the
-same thing twice. No browser, no network, no profile; the local media files the command names
-are read.
+same thing twice. It opens no browser, uses no profile and does not contact Flow; it reads the
+local media files the command names. (gflow's own update check and usage report still run, as they do
+for most commands.)
 
 ```bash
 gflow request-key -- video i2v hero.png "slow pan left"          # table, then the key
@@ -4150,7 +4151,8 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   an entity id or an `@Name` mention belongs to one project: if you retry those elsewhere, add the
   project to your own key.
 - **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
-  prompt is never looked up on disk.
+  prompt always counts as text; one that is only the name of an existing image is refused, as the
+  generation command refuses it.
 - **Equal keys ask for the same generation; different keys do not prove different ones.** A local
   image and the media id it got when uploaded differ, and so do a bare `video t2v`, where Flow picks
   the model, and one that names that model.

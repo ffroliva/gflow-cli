@@ -79,7 +79,8 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 gflow capabilities [--profile NAME] [--json]
 
 # One key per generation request, however it is spelled; runs nothing. Compare keys before retrying on another profile.
-# Equal keys = same request; different keys prove nothing. Not an idempotency token: a second submit is charged again.
+# Equal keys = same request; different keys prove nothing. The project is not in the key: with a media id, entity id or @Name,
+# compare the project too. Not an idempotency token: a second submit is charged again.
 gflow request-key [-o json|id] -- video i2v hero.png "slow pan left"
 
 # Catalog aliases

@@ -23,8 +23,9 @@ console = Console()
     short_help="Print one key per generation request, however it is spelled.",
     help=(
         "Print the canonical form of a generation command and a SHA-256 key over it, "
-        "without running it: no browser, no network, no profile. Two command lines that "
-        "ask for the same generation in different spellings get the same key.\n\n"
+        "without running it: it opens no browser, uses no profile and does not contact Flow. "
+        "Two command lines that ask for the same generation in different spellings get the "
+        "same key.\n\n"
         "Give the command after --, without the leading gflow. Covers image t2i/i2i, "
         "video t2v/i2v/r2v/edit/extend and the generate verbs; any other command exits 2. "
         "The profile, project, output, transport and credit-cap options are not part of "

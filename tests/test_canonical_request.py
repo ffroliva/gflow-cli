@@ -227,6 +227,29 @@ def test_a_file_counts_by_content_not_by_name(files: Path) -> None:
     assert key("video", "i2v", "a.png", "pan") != before
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [("video", "r2v", "x"), ("video", "edit", UUID, "x"), ("video", "extend", UUID, "x")],
+)
+def test_a_reference_these_verbs_only_take_as_a_file_is_read(
+    files: Path, argv: tuple[str, ...]
+) -> None:
+    # A file may be named like a media id; only `image i2i --ref` accepts an id there.
+    Path(UUID).write_bytes(b"one")
+    before = key(*argv, "--ref", UUID)
+    Path(UUID).write_bytes(b"two")
+    assert key(*argv, "--ref", UUID) != before
+
+
+@pytest.mark.parametrize("verb", ["edit", "extend"])
+def test_a_source_is_found_in_the_home_folder(
+    files: Path, monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    monkeypatch.setenv("HOME", str(files))
+    monkeypatch.setenv("USERPROFILE", str(files))
+    assert key("video", verb, "~/clip.mp4", "x") == key("video", verb, "clip.mp4", "x")
+
+
 def test_a_prompt_is_never_read_as_a_file(files: Path) -> None:
     Path("notes").write_text("one")
     before = canonicalize_argv(["video", "t2v", "notes"])
@@ -263,6 +286,11 @@ def test_the_hash_can_be_recomputed_from_the_document(files: Path) -> None:
         (("video", "t2v", "x", "--no-such-option"), "No such option"),
         (("video", "generate", "x", "--ref", "a.png", *FRAMES), "both given"),
         (("video", "t2v", "x", "--help"), "--help"),
+        (("--no-such-option", "video", "t2v", "x"), "No such option"),
+        (("video", "--no-such-option", "t2v", "x"), "No such option"),
+        (("--help", "video", "t2v", "x"), "--help"),
+        (("video", "--help", "t2v", "x"), "--help"),
+        (("--version", "video", "t2v", "x"), "--version"),
         (("image", "t2i", "one", "two"), "one prompt"),
         (("image", "t2i", "--stdin"), "one prompt"),
         (("credits", "user"), "gflow credits user"),
