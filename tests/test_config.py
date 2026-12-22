@@ -915,7 +915,27 @@ class TestExplicitEnvFile2084:
         # Environment variable beats named file.
         monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "7")
         assert Settings().max_credits == 7
+        set_env_file(None)
         reset_settings()
+
+    def test_reset_settings_preserves_env_file_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.config import get_settings, set_env_file
+
+        server_env = tmp_path / "server.env"
+        server_env.write_text("GFLOW_CLI_DAEMON_TOKEN=tok-from-named-file\n", "utf-8")
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+        monkeypatch.delenv("GFLOW_CLI_DAEMON_TOKEN", raising=False)
+        monkeypatch.delenv("GFLOW_CLI_ENV_FILE", raising=False)
+        set_env_file(server_env)
+        try:
+            reset_settings()
+            tok = get_settings().daemon_token
+            assert tok is not None and tok.get_secret_value() == "tok-from-named-file"
+        finally:
+            set_env_file(None)
+            reset_settings()
 
     def test_home_in_named_env_file_resolves_home_env(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -931,13 +951,14 @@ class TestExplicitEnvFile2084:
         monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
         monkeypatch.delenv("GFLOW_CLI_LOCALE", raising=False)
         monkeypatch.chdir(tmp_path)
-        reset_settings()
         set_env_file(named)
-
-        s = Settings()
-        assert s.home == moved_home
-        assert s.locale == "ja"
-        reset_settings()
+        try:
+            s = Settings()
+            assert s.home == moved_home
+            assert s.locale == "ja"
+        finally:
+            set_env_file(None)
+            reset_settings()
 
     def test_missing_directory_and_bad_utf8_explicit_env_file_raise(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -948,22 +969,23 @@ class TestExplicitEnvFile2084:
         from gflow_cli.errors import ConfigurationError
 
         monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
-        reset_settings()
+        try:
+            missing = tmp_path / "does-not-exist.env"
+            set_env_file(missing)
+            with pytest.raises(ConfigurationError, match=re.escape(str(missing))):
+                Settings()
 
-        missing = tmp_path / "does-not-exist.env"
-        set_env_file(missing)
-        with pytest.raises(ConfigurationError, match=re.escape(str(missing))):
-            Settings()
+            directory = tmp_path / "dir.env"
+            directory.mkdir()
+            set_env_file(directory)
+            with pytest.raises(ConfigurationError, match=re.escape(str(directory))):
+                Settings()
 
-        directory = tmp_path / "dir.env"
-        directory.mkdir()
-        set_env_file(directory)
-        with pytest.raises(ConfigurationError, match=re.escape(str(directory))):
-            Settings()
-
-        bad_utf8 = tmp_path / "bad.env"
-        bad_utf8.write_bytes(b"\xff\xfeINVALID")
-        set_env_file(bad_utf8)
-        with pytest.raises(ConfigurationError, match="not valid UTF-8"):
-            Settings()
-        reset_settings()
+            bad_utf8 = tmp_path / "bad.env"
+            bad_utf8.write_bytes(b"\xff\xfeINVALID")
+            set_env_file(bad_utf8)
+            with pytest.raises(ConfigurationError, match="not valid UTF-8"):
+                Settings()
+        finally:
+            set_env_file(None)
+            reset_settings()

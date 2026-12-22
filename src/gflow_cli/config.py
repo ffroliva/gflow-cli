@@ -1040,7 +1040,5 @@ def get_settings() -> Settings:
 
 
 def reset_settings() -> None:
-    """Clear the cache and any ``--env-file`` override. Call between tests."""
-    global _env_file_override
-    _env_file_override = None
+    """Clear the cached Settings singleton without discarding ``--env-file``."""
     get_settings.cache_clear()

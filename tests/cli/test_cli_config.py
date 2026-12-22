@@ -873,13 +873,15 @@ def test_env_file_missing_or_empty_exits_11_even_for_config(
 def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
     files: tuple[Path, Path], tmp_path: Path
 ) -> None:
-    named = tmp_path / "bad-val.env"
+    import shlex
+
+    named = tmp_path / "bad val.env"
     named.write_text("GFLOW_CLI_MAX_CREDITS=-5\n", encoding="utf-8")
 
     other = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
     assert other.exit_code == 11
     assert "GFLOW_CLI_MAX_CREDITS" in other.stderr
-    assert "--local" in other.stderr
+    assert f"--local --env-file {shlex.quote(str(named.absolute()))}" in other.stderr
 
     listed = CliRunner().invoke(main, ["config", "list", "--env-file", str(named)])
     assert listed.exit_code == 0, listed.output
@@ -906,3 +908,19 @@ def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
     assert _hoist_global_options(
         main, ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
     ) == ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
+    # Short cluster ending in a value-taking option consumes the next token (-v).
+    assert _hoist_global_options(main, ["media", "trash", "id1", "-yo", "-v"]) == [
+        "media",
+        "trash",
+        "id1",
+        "-yo",
+        "-v",
+    ]
+    # Short cluster where the value is already attached (-nv) leaves a trailing -v global.
+    assert _hoist_global_options(main, ["image", "t2i", "cat", "-nv", "-v"]) == [
+        "-v",
+        "image",
+        "t2i",
+        "cat",
+        "-nv",
+    ]

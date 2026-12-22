@@ -8,6 +8,7 @@ Settings that live in another store are delegated to the command that owns it:
 from __future__ import annotations
 
 import contextlib
+import shlex
 import sys
 from collections.abc import Generator
 from typing import NoReturn
@@ -357,7 +358,12 @@ def _repairs(bad: config_store.InvalidValue) -> tuple[tuple[str, ...], str]:
     if bad.path is None:
         restore = f"unset {bad.key} in your shell environment"
         return (f"-> Fix it: {restore}",), restore
-    flag = " --local" if bad.origin in ("./.env", "env-file") else ""
+    if bad.origin == "env-file":
+        flag = f" --local --env-file {shlex.quote(str(bad.path))}"
+    elif bad.origin == "./.env":
+        flag = " --local"
+    else:
+        flag = ""
     restore = f"gflow config unset {bad.spec.name}{flag}"
     if bad.spec.deprecated_by is not None:  # `set` refuses a deprecated key
         return (f"-> Fix it: {restore}",), restore

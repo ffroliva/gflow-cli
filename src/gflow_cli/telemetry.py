@@ -236,10 +236,17 @@ def iso_week(now: datetime | None = None) -> str:
 def _env_sources() -> list[dict[str, str | None]]:
     sources: list[dict[str, str | None]] = [dict(os.environ)]
     try:  # unreadable or non-UTF-8 .env (also inside _resolve_home): cannot switch anything
-        for path in _env_files():
+        files = _env_files()
+    except GFlowError:
+        # An invalid explicit --env-file must not bypass <home>/.env's opt-out: fail closed.
+        return [*sources, {"GFLOW_CLI_TELEMETRY": "0"}]
+    except (OSError, ValueError):
+        return sources
+    for path in files:
+        try:
             sources.append(dict(dotenv_values(path)))
-    except (OSError, ValueError, GFlowError):
-        pass
+        except (OSError, ValueError):
+            pass
     return sources
 
 
