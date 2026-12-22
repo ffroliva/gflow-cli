@@ -3467,7 +3467,8 @@ The check and the write happen in one transaction, and a worker re-reads its row
 moment before it submits, so `cancelled` means nothing was submitted. A cancelled or
 abandoned row keeps that state: if the worker finishes later, the queue row still reads
 `abandoned`, and what Flow produced is recorded in the local catalog (and the row's
-`flow_media_id`), which is where [`gflow reconcile`](#gflow-reconcile) looks. Exit 22 is shared with
+`flow_media_id`), which is where [`gflow reconcile`](#gflow-reconcile) looks. Once reconcile has
+recorded the outcome, cancelling again echoes it with exit 0. Exit 22 is shared with
 `UpscaleUnavailableError` (a capability that is not available; do not retry) until the
 exit-code redesign in #1202; branch on the `type` URI
 (`https://gflow-cli.dev/errors/server-cancel-unavailable`, [ERRORS.md](ERRORS.md)).

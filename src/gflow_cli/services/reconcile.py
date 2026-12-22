@@ -205,7 +205,7 @@ def _handles(task: QueueTask) -> tuple[str | None, tuple[str, ...]]:
     checkpoint = task.checkpoint or {}
     # While a submit has no recorded answer, the checkpoint's ids belong to an earlier call.
     unanswered = checkpoint.get("phase") == "submit_attempted"
-    recorded = [] if unanswered else checkpoint.get("media_ids") or []
+    recorded: list[str] = [] if unanswered else checkpoint.get("media_ids") or []
     ids: list[str | None] = [*recorded, task.flow_media_id]
     return checkpoint.get("project_id"), tuple(dict.fromkeys(i for i in ids if i))
 
