@@ -218,6 +218,9 @@ def _hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
     while i < end:
         arg = args[i]
         if arg == "--env-file":
+            if i + 1 >= end:  # in front, it would take the command's name as its path
+                msg = "Option '--env-file' requires an argument."
+                raise click.BadOptionUsage(arg, msg)
             hoisted.extend(args[i : min(i + 2, end)])
             i += 2
             continue

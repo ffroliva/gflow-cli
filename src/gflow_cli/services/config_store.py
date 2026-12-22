@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
+import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -124,6 +127,26 @@ def local_env_path() -> Path:
     if explicit is not None:
         return explicit.absolute()
     return Path.cwd() / ".env"
+
+
+_WIN_SAFE_ARG = re.compile(r"[A-Za-z0-9_./:\\-]+")
+
+
+def quote_arg(value: str) -> str:
+    """Quote a path for repair commands across POSIX and Windows shells."""
+    if sys.platform != "win32":
+        return shlex.quote(value)
+    if _WIN_SAFE_ARG.fullmatch(value):
+        return value
+    if "$" not in value and "`" not in value and '"' not in value:
+        return f'"{value}"'
+    return subprocess.list2cmdline([value])
+
+
+def env_file_flag() -> str:
+    """`` --env-file PATH`` for a repair command, so it acts on the file this run read."""
+    explicit = _config.explicit_env_file()
+    return "" if explicit is None else f" --env-file {quote_arg(str(explicit.absolute()))}"
 
 
 def env_paths() -> tuple[Path, Path]:

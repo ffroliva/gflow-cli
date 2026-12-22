@@ -576,13 +576,15 @@ def _check_unknown_keys() -> list[Finding]:
     """Flag gflow-looking keys in either .env file that nothing reads (#1726), plus
     ``GFLOW_CLI_HOME`` in ``<home>/.env`` (#1746); names only."""
     local = config_store.env_paths()[1]
+    flag = config_store.env_file_flag()
     findings = [
         _finding(
             _UNKNOWN_KEYS,
             "warn",
             f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
             f"correct its spelling (`gflow config list --all` lists the keys) or remove it: "
-            f"gflow config unset {shlex.quote(key)}{' --local' if Path(path) == local else ''}",
+            f"gflow config unset {shlex.quote(key)}"
+            f"{' --local' if Path(path) == local else ''}{flag}",
         )
         for key, path in config_store.unknown_keys()
     ]
@@ -594,8 +596,9 @@ def _check_unknown_keys() -> list[Finding]:
                 "warn",
                 f"GFLOW_CLI_HOME in {_cli_helpers.safe_path_text(home_env)} has no effect"
                 " (the home is resolved before that file is read)",
-                "remove it with `gflow config unset GFLOW_CLI_HOME`; set GFLOW_CLI_HOME"
-                " in the environment or ./.env (--local) instead",
+                f"remove it with `gflow config unset GFLOW_CLI_HOME{flag}`; set GFLOW_CLI_HOME"
+                f" in the environment or {'the --env-file file' if flag else './.env'}"
+                " (--local) instead",
             )
         )
     return findings
