@@ -757,8 +757,8 @@ class VideoRecordingMixin(RecorderCore):
                 asset_id=asset_id,
             )
 
+        in_place_edit = request is not None and _is_in_place_edit(request, flow_media_id)
         if result.local_path is not None or cloud_storage_info is not None:
-            in_place_edit = request is not None and _is_in_place_edit(request, flow_media_id)
             self._persist_completed_video_file(
                 repo=repo,
                 profile_name=profile_name,
@@ -768,6 +768,8 @@ class VideoRecordingMixin(RecorderCore):
                 supersede_existing=in_place_edit,
                 asset_id=asset_id,
             )
+        elif in_place_edit and result.status.succeeded:
+            repo.supersede_local_files(profile_name, asset_id)
 
     def record_failed_operation(
         self,

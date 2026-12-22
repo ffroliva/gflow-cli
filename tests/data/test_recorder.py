@@ -2053,6 +2053,41 @@ def test_an_unreadable_staging_folder_does_not_replace_the_delivery_error_2066(
     assert (raised.value.charged, raised.value.clip_on_disk) == ("yes", False)
 
 
+@pytest.mark.parametrize(("status", "live"), [("SUCCESSFUL", 0), ("FAILED", 1)])
+def test_an_edit_in_place_without_a_verified_file_retires_the_old_copy_2066(
+    tmp_path: Path, status: str, live: int
+) -> None:
+    """A finished edit replaced the clip: the file from before it must not be assembled again."""
+    from gflow_cli.api.video import EditVideoRequest
+
+    media_id = "00000000-0000-0000-0000-000000000012"
+    before = tmp_path / "before.mp4"
+    before.write_bytes(b"before the edit")
+    made = GenerateVideoRequest(prompt="origin", mode=Mode.T2V, aspect=VideoAspect.LANDSCAPE)
+    edit = EditVideoRequest(prompt="brighten", source_media_id=media_id)
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("default", tmp_path)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        for request, state, path in ((made, "SUCCESSFUL", before), (edit, status, None)):
+            recorder.record_completed_video(
+                profile_name="default",
+                _profile_dir=tmp_path,
+                request=request,
+                result=VideoResult(
+                    status=VideoStatus(
+                        media_id=media_id, status=f"MEDIA_GENERATION_STATUS_{state}"
+                    ),
+                    local_path=path,
+                    project_id="proj-1",
+                    workflow_id="wf-1",
+                ),
+            )
+        asset = repo.get_asset_by_flow_media_id("default", media_id)
+    assert asset is not None
+    assert len(asset.local_files) == live
+
+
 @pytest.mark.sharpit(allow_n_plus_one=True)  # two recorded runs of one clip, on purpose
 def test_relocate_move_failure_then_failure_handler_writes_one_op_in_place_edit_2066(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
