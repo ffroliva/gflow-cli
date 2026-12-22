@@ -994,13 +994,12 @@ async def test_a_batch_on_a_retired_model_is_refused_before_the_browser(tmp_path
     from gflow_cli.api.model_catalog import ModelFamily
     from gflow_cli.config import get_settings
     from gflow_cli.services.model_catalog import record_families
+    from tests._catalog_costs import LIVE_KEYS
 
     pdir = get_settings().profile_subdir("default")
     pdir.mkdir(parents=True, exist_ok=True)
-    listed = [ModelFamily("beluga_display", "Nano Banana 2.1", True, None)]
-    assert record_families(
-        pdir, listed, observed_at=datetime.now(UTC), listed=frozenset({"beluga_display"})
-    )
+    listed = [ModelFamily(key, key, True, None) for key in LIVE_KEYS]
+    assert record_families(pdir, listed, observed_at=datetime.now(UTC), listed=frozenset(LIVE_KEYS))
     factory = MagicMock(side_effect=_make_batch_factory())
     items = [
         BatchPromptItem(text="one", model="nano2"),

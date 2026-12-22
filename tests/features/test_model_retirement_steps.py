@@ -71,8 +71,8 @@ def _select(world: dict[str, Any], label: str) -> None:
     world["logs"] = logs
 
 
-@given(parsers.parse("this profile's fresh catalog lists only {first} and {second}"))
-def _fresh_catalog(world: dict[str, Any], first: str, second: str) -> None:
+@given(parsers.parse("this profile's fresh catalog lists only {names}"))
+def _fresh_catalog(world: dict[str, Any], names: str) -> None:
     from datetime import UTC, datetime
 
     from gflow_cli.api.model_catalog import (
@@ -84,12 +84,11 @@ def _fresh_catalog(world: dict[str, Any], first: str, second: str) -> None:
         retires_on,
     )
 
+    keys = names.split(", ")
     observed = datetime(2026, 12, 22, 15, 50, tzinfo=UTC)
     by_key = {key: retires_on(model) for model, key in FAMILY_KEY.items()}  # Flow's dates
-    families = [ModelFamily(key, key, True, by_key.get(key)) for key in (first, second)]
-    snapshot = CatalogSnapshot.from_families(
-        families, observed_at=observed, listed=frozenset((first, second))
-    )
+    families = [ModelFamily(key, key, True, by_key.get(key)) for key in keys]
+    snapshot = CatalogSnapshot.from_families(families, observed_at=observed, listed=frozenset(keys))
     world["resolution"] = CatalogResolution(CatalogSource.LIVE, observed, snapshot)
 
 

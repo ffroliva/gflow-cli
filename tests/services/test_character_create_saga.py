@@ -732,13 +732,12 @@ def _profile_without_nano_pro() -> Path:
     from gflow_cli.api.model_catalog import ModelFamily
     from gflow_cli.config import get_settings
     from gflow_cli.services.model_catalog import record_families
+    from tests._catalog_costs import LIVE_KEYS
 
     pdir = get_settings().profile_subdir("default")
     pdir.mkdir(parents=True, exist_ok=True)
-    listed = [ModelFamily("beluga_display", "Nano Banana 2.1", True, None)]
-    assert record_families(
-        pdir, listed, observed_at=datetime.now(UTC), listed=frozenset({"beluga_display"})
-    )
+    listed = [ModelFamily(key, key, True, None) for key in LIVE_KEYS]
+    assert record_families(pdir, listed, observed_at=datetime.now(UTC), listed=frozenset(LIVE_KEYS))
     return pdir
 
 

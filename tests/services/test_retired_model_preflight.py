@@ -35,11 +35,12 @@ from gflow_cli.services import model_catalog as svc
 from gflow_cli.services import movie_run
 from gflow_cli.worker import daemon
 from gflow_cli.worker.queue import QueueRepository
+from tests._catalog_costs import LIVE_KEYS
 from tests.worker.queue_helpers import claim_and_release_task
 
 CALLS: list[str] = []
-#: Flow after both retirements: one live family of each kind.
-_GONE = ("veo_3_1_lite", "macaron_cookie", "beluga_display")
+#: Flow after both retirements.
+_GONE = LIVE_KEYS
 _DATED = dict.fromkeys(("abra", "veo_3_1_fast", "nano_banana_pro"), date(2026, 12, 7))
 _STILL_LISTED = (*_GONE, "veo_3_1_fast", "nano_banana_pro")
 

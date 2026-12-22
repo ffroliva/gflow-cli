@@ -22,11 +22,14 @@ from gflow_cli.api.model_catalog import (
     FamilySnapshot,
     ModelFamily,
     check_retirement,
+    listed_keys,
+    parse_htrjv_families,
 )
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings
 from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError
 from gflow_cli.services import model_catalog as svc
+from tests._catalog_costs import LIVE_IMAGE, LIVE_KEYS, LIVE_VIDEO
 
 _OBSERVED = datetime(2026, 12, 22, 15, 50, tzinfo=UTC)
 _AFTER = date(2026, 12, 23)
@@ -61,9 +64,7 @@ def test_past_its_day_and_absent_from_a_fresh_catalog_is_refused(
     model: VideoModel | ImageModel, replacement: str
 ) -> None:
     with pytest.raises(ConfigurationError) as caught:
-        check_retirement(
-            model, today=_AFTER, resolution=_resolution("veo_3_1_lite", "beluga_display")
-        )
+        check_retirement(model, today=_AFTER, resolution=_resolution(*LIVE_KEYS))
     err = caught.value
     assert (_exit_code(err), err.charged) == (11, "no")
     assert model.value in err.detail
@@ -99,11 +100,11 @@ def test_a_family_listed_with_an_unreadable_date_counts_as_listed() -> None:
     """Its date falls back to the static table, but Flow still lists it: not refused."""
     families = [
         ModelFamily("veo_3_1_fast", "Veo 3.1 - Fast", True, None, date_readable=False),
-        ModelFamily("veo_3_1_lite", "Veo 3.1 - Lite", True, None),
+        *(ModelFamily(key, key, True, None) for key in LIVE_VIDEO),
     ]
     snapshot = CatalogSnapshot.from_dict(
         CatalogSnapshot.from_families(
-            families, observed_at=_OBSERVED, listed=frozenset({"veo_3_1_fast", "veo_3_1_lite"})
+            families, observed_at=_OBSERVED, listed=frozenset({"veo_3_1_fast", *LIVE_VIDEO})
         ).to_dict()
     )
     assert snapshot is not None
@@ -131,54 +132,44 @@ def _row(key: str, usages: object, *, name: str = "Name") -> list[object]:
     return [name, usages, True, key, None, None, None]
 
 
-_BELUGA = _row("beluga_display", [["BELUGA"]])
-_LITE = _row("veo_3_1_lite", [["veo_3_1_t2v_lite"]])
+_IMAGE = [_row(key, [[f"{key}_usage"]]) for key in LIVE_IMAGE]
+_VIDEO = [_row(key, [[f"{key}_usage"]]) for key in LIVE_VIDEO]
+_PRO, _FAST = ImageModel.GEM_PIX_2, VideoModel.VEO_3_1_FAST
 
 
 @pytest.mark.parametrize(
     ("model", "reply", "refused"),
     [
-        (VideoModel.VEO_3_1_FAST, [_BELUGA], False),
-        (ImageModel.GEM_PIX_2, [_LITE], False),
-        (ImageModel.GEM_PIX_2, [_LITE, _BELUGA, _row("nano_banana_pro", [])], False),
-        (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_banana_pro", {"GEM_PIX_2": 1})], False),
-        (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_pro_renamed", [["GEM_PIX_2"]])], False),
-        (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_pro_renamed", {"GEM_PIX_2": 1})], False),
-        (VideoModel.VEO_3_1_FAST, [_LITE, _row("veo_3_1_fast", None)], False),
-        (VideoModel.VEO_3_1_FAST, [_LITE, [None, [], True, "veo_3_1_fast"]], False),
-        (VideoModel.VEO_3_1_FAST, [_LITE, ["Veo", "veo_3_1_fast", [], True, None]], False),
-        (VideoModel.VEO_3_1_FAST, [_LITE, ["Veo", "veo_3_1_fast"]], False),
-        (VideoModel.VEO_3_1_FAST, [_LITE, {"key": "veo_3_1_fast"}], False),
-        (VideoModel.VEO_3_1_FAST, [_LITE, _row("abra", [["abra_t2v_4s"]])], True),
-        (VideoModel.VEO_3_1_FAST, [_BELUGA, _row("abra", [["abra_t2v_4s"]])], False),
-        (ImageModel.GEM_PIX_2, [_BELUGA], True),
-    ],
-    ids=[
-        "image-only-reply",
-        "video-only-reply",
-        "empty-usages",
-        "dict-usages",
-        "renamed-same-wire-key",
-        "renamed-dict-usages",
-        "null-usages",
-        "null-name",
-        "key-at-another-index",
-        "short-row",
-        "dict-row",
-        "video-gone",
-        "only-another-retiring-family-of-the-kind",
-        "image-gone",
+        pytest.param(_FAST, _VIDEO, True, id="video-gone"),
+        pytest.param(_PRO, _IMAGE, True, id="image-gone"),
+        pytest.param(_FAST, _IMAGE, False, id="image-only-reply"),
+        pytest.param(_PRO, _VIDEO, False, id="video-only-reply"),
+        pytest.param(_PRO, _IMAGE[:1], False, id="one-image-row"),
+        pytest.param(_FAST, _VIDEO[1:], False, id="a-live-video-family-missing"),
+        pytest.param(_PRO, [*_IMAGE, _row("nano_banana_pro", [])], False, id="empty-usages"),
+        pytest.param(
+            _PRO, [*_IMAGE, _row("nano_banana_pro", {"GEM_PIX_2": 1})], False, id="dict-usages"
+        ),
+        pytest.param(_PRO, [*_IMAGE, _row("renamed", [["GEM_PIX_2"]])], False, id="renamed"),
+        pytest.param(
+            _PRO, [*_IMAGE, _row("renamed", {"GEM_PIX_2": 1})], False, id="renamed-dict-usages"
+        ),
+        pytest.param(_FAST, [*_VIDEO, _row("veo_3_1_fast", None)], False, id="null-usages"),
+        pytest.param(_FAST, [*_VIDEO, [None, [], True, "veo_3_1_fast"]], False, id="null-name"),
+        pytest.param(
+            _FAST, [*_VIDEO, ["Veo", "veo_3_1_fast", [], 1]], False, id="key-at-another-index"
+        ),
+        pytest.param(_FAST, [*_VIDEO, ["Veo", "veo_3_1_fast"]], False, id="short-row"),
+        pytest.param(_FAST, [*_VIDEO, {"key": "veo_3_1_fast"}], False, id="dict-row"),
     ],
 )
 def test_only_a_clear_absence_refuses(
     model: VideoModel | ImageModel, reply: list[object], refused: bool
 ) -> None:
-    """The reply goes through the parser and the snapshot file, as a live read does."""
-    pdir = get_settings().profile_subdir("retired_prof")
-    pdir.mkdir(parents=True, exist_ok=True)
-    svc._commit_live_payload(pdir, [reply], datetime.now(UTC))
-    resolution = svc.resolve_local_catalog(pdir)
-    assert resolution.snapshot is not None
+    snapshot = CatalogSnapshot.from_families(
+        parse_htrjv_families(reply), observed_at=_OBSERVED, listed=listed_keys(reply)
+    )
+    resolution = CatalogResolution(CatalogSource.LIVE, _OBSERVED, snapshot)
     with pytest.raises(ConfigurationError) if refused else contextlib.nullcontext():
         check_retirement(model, today=_AFTER, resolution=resolution)
 
@@ -194,7 +185,7 @@ def test_doctors_catalog_read_keeps_what_the_parser_could_not_read(
 
     pdir = get_settings().profile_subdir("retired_prof")
     pdir.mkdir(parents=True, exist_ok=True)
-    reply = [_BELUGA, _row("nano_banana_pro", [])]
+    reply = [*_IMAGE, *_VIDEO, _row("nano_banana_pro", [])]
     monkeypatch.setattr(flow_wire, "read_model_catalog", AsyncMock(return_value=reply))
     monkeypatch.setattr(doctor, "_default_profile", lambda _p: ("retired_prof", ""))
     doctor.check_model_catalog(get_settings().model_copy(update={"wire_reads": True}))

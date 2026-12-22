@@ -305,11 +305,12 @@ def test_flows_retirement_never_refuses_the_gemini_api(
 
     from gflow_cli.api.model_catalog import CatalogSnapshot, FamilySnapshot
     from gflow_cli.services import model_catalog
+    from tests._catalog_costs import LIVE_KEYS
 
     gone = CatalogSnapshot(
         observed_at=datetime.now(UTC),
         families=(FamilySnapshot("beluga_display", None),),
-        listed=frozenset({"beluga_display"}),
+        listed=frozenset(LIVE_KEYS),
     )
     monkeypatch.setattr(model_catalog, "load_snapshot", lambda *_a, **_k: gone)
     provider = FakeProvider()

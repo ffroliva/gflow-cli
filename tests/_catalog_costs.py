@@ -45,3 +45,9 @@ def recorded_families() -> list[Any]:
         for f in families
     ]
     return _with_costs(dated + _LATER_FAMILIES)
+
+
+#: Every mapped family Flow is not retiring: a full listing once the retiring ones are gone.
+LIVE_VIDEO = ("macaron_cookie", "veo_3_1_lite", "veo_3_1_lite_low_priority")
+LIVE_IMAGE = ("beluga_display", "harbor_seal", "paper_volcano")
+LIVE_KEYS = (*LIVE_VIDEO, *LIVE_IMAGE)
