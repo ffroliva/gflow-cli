@@ -114,8 +114,9 @@ class LocalFilesRepo(RepositoryBase):
                           AND asset_id = ?
                           AND id != ?
                           AND superseded_at IS NULL
+                          AND (sha256 IS NULL OR sha256 IS NOT ?)
                         """,
-                        (now, record.profile_name, record.asset_id, record.id),
+                        (now, record.profile_name, record.asset_id, record.id, record.sha256),
                     )
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="data.upsert_local_file") from exc
@@ -348,8 +349,8 @@ class LocalFilesRepo(RepositoryBase):
         row = self._store.conn.execute(
             """
             SELECT path, storage_provider FROM local_files
-            WHERE asset_id = ?
-            ORDER BY created_at DESC, id DESC
+            WHERE asset_id = ? AND storage_provider IS NULL
+            ORDER BY superseded_at IS NOT NULL, created_at DESC, id DESC
             LIMIT 1
             """,
             (asset_id,),

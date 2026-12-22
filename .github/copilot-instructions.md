@@ -16,7 +16,9 @@ For pull request reviews:
   unless explicitly documented.
 - For CI changes, check forked-PR secret behavior and avoid recommending
   `pull_request_target` for jobs that checkout or execute contributor code.
-- For behavior changes, expect focused tests and docs/changelog updates.
+- For behavior changes, expect focused tests, docs/changelog updates, and either a
+  recorded measurement (the command and its result) or an explicit `not measured`.
+  Flag "fixed" or "works" claims that have no measurement behind them.
 - Keep findings concrete: reference files/lines, explain the user-visible risk,
   and separate blocking issues from cosmetic suggestions.
 

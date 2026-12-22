@@ -49,6 +49,7 @@ neither a tool nor an entity leaves the column `NULL`:
 | Key | Shape | Written when |
 |---|---|---|
 | `tool` | `{name, version, model, params, config_hash}` (redacted mode: `{name, version, params_hash, config_hash}`) | `--tool` rewrote the prompt |
+| `tools` | the ordered `--tool` steps: the `tool` shape plus `outcome` (`applied` / `skipped` / `truncated`) and, in `store` mode, the `text` an applied step produced | `--tool` was requested, also when every tool failed |
 | `entity_ids` | `["entity-abc", …]` — Flow CHARACTER entity ids, in attach order | `--reference-entity` was used |
 | `entity_names` | `["Ana", …]` — character display names from prompt mentions or `--reference-entity-name` | For generation operations when names are supplied and prompt history is set to `store` |
 | `entity_id` / `name` | scalar id + display name of the entity being created | `character create` only |
@@ -120,6 +121,8 @@ use `cloud_uri` as the authoritative location. See
 [EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md) for setup and verification.
 
 ### Superseded copies
+
+`data download` of a Flow video: existing files with different bytes are preserved; the download uses a tagged `<media_id>_<tag>.mp4` path and reuses an identical tagged file. Only catalog copies whose recorded hash matches the download remain active; copies with a different hash, or none recorded, are superseded.
 
 `local_files.superseded_at` (migration 0011) is set on a copy that a later file
 replaced, for example the earlier copies of a clip that `video extend` extended in
@@ -435,7 +438,7 @@ reliability analysis — pruning is irreversible.
 ### `gflow data media <media_id>` — read a single asset
 
 ```
-gflow data media MEDIA_ID [--profile NAME]
+gflow data media MEDIA_ID [--profile NAME] [--json]
 ```
 
 Without `--profile`, the lookup spans **every profile** in the catalog (matching the cross-profile default of `gflow data list`). Pass `--profile NAME` to scope to a specific profile in the rare case where the same Flow `media_id` exists under multiple profiles — `data media` refuses to guess and prints the candidate profiles annotated with their `kind` (`image` / `video`) so you can disambiguate. See [#87](https://github.com/ffroliva/gflow-cli/issues/87).
@@ -451,6 +454,7 @@ gflow data media
 │ media_id       │ project.../media-abc-123        │
 │ project_id     │ project-xyz-456                 │
 │ kind           │ image                           │
+│ prompt         │ a red fox in snow               │
 │ local_path_1   │ C:\out\image.png                │
 └────────────────┴─────────────────────────────────┘
 ```
@@ -460,6 +464,8 @@ Cloud-backed rows use `cloud_uri_N` instead:
 ```
 │ cloud_uri_1    │ s3://gflow/out/image.jpg        │
 ```
+
+After `--tool`, the table adds `submitted_prompt` and one `tool_N` row per step. `--json` prints `media_id`, `profile`, `project_id`, `kind`, `prompt`, `submitted_prompt`, `tools` and `local_files`; the MCP twin is `gflow_show_media`. All three prompt fields come from one operation: the asset's latest output operation, passing over ones that never had a prompt and failed ones, unless only the download failed. `submitted_prompt` is null for a character's portraits: their stored `prompt` is the personality text.
 
 Exits with code 16 if the media ID is not in the DB or if multiple profiles claim it without `--profile` disambiguation. Exits 0 with the table if exactly one match is found.
 
@@ -534,7 +540,7 @@ All schema changes are SQL files under [`src/gflow_cli/data/migrations/`](../src
 1. On `DataStore.open()`, the runner scans the migrations package via `importlib.resources` (so it works in installed wheels, not just editable installs).
 2. Each file is SHA-256-checksummed (with normalized line endings — CRLF → LF, trailing whitespace trimmed) so contributor newline differences don't trigger drift.
 3. The `schema_migrations` table records `version`, `filename`, `checksum`, `applied_at`.
-4. Pending migrations are applied in a single `BEGIN IMMEDIATE` transaction each. The applied versions are read again inside that transaction, so a process that waited for the write lock skips a migration another process has just applied.
+4. Pending migrations are applied in a single `BEGIN IMMEDIATE` transaction each. The applied versions are read again inside that transaction, so a process that waited for the write lock skips a migration another process has just applied. The earlier switch to WAL journal mode is retried for up to `busy_timeout`, because SQLite can refuse it without waiting while another process is creating the database.
 5. The highest applied version is mirrored into `PRAGMA user_version` as a convenience — `schema_migrations` remains the source of truth.
 
 **Safety guarantees:**

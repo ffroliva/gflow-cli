@@ -40,11 +40,11 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.121.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level` or `--resolution`: the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
+| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`; an explicit `--resolution 1k|2k` (`nano3` only) uses Flow’s headed UI. These are the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
-| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
+| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project or an uncaptioned one of this project (9:16, count 1; this case unmeasured with `nano-pro`); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 or 16:9, count 1: the measured text-to-video key. With no `--model`, the key is built from the model selected in the account's Flow settings, and the command goes direct when that selection forms a measured key |
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
@@ -73,7 +73,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.121.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -97,7 +97,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.119.0 | Why |
+| Command | Browser mode in v0.121.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -105,7 +105,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video transcribe` | none | Calls the configured transcription endpoint |
 | `voice tts` | none | Calls the configured text-to-speech service |
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
-| `audio generate` | none | Calls ElevenLabs (`ELEVENLABS_API_KEY`) or Google Flow Music (`www.flowmusic.app`, renewing the saved bearer session over HTTP after a one-time headed `gflow auth login --music`) |
+| `audio generate` | none | Calls ElevenLabs (`ELEVENLABS_API_KEY`), Openverse (free, no key) or Google Flow Music (`www.flowmusic.app`, renewing the saved bearer session over HTTP after a one-time headed `gflow auth login --music`) |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on flow.google.com; headed on labs.google | Project titles, then captions and presence, read directly on flow.google.com ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); on labs.google, reads each project in the profile's browser |
@@ -129,7 +129,7 @@ An independent project, not affiliated with Google. It works on your own signed-
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **39 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Agent surface** | **40 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
 | **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
 | **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -157,7 +157,7 @@ Install gflow-cli, sign in once, register the MCP server, then restart your app.
 ```bash
 uv tool install gflow-cli
 gflow auth login --browser chrome
-gflow mcp setup            # Claude Desktop; add --target cursor or --target vscode
+gflow mcp setup            # every client it finds; --target configures one
 ```
 
 After the first two commands, Cursor and VS Code users can click instead of running the third:
@@ -169,10 +169,10 @@ The server these register can spend your Veo credits on video. Other clients:
 | Client | One step |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills) |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: register `gflow mcp run` as a stdio server |
+| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` |
 | **Any MCP client** | command `uvx`, arguments `gflow-cli mcp run`; or `gflow serve` for Streamable HTTP at `/mcp` |
 | **OpenAI SDK code** | `gflow serve`, then `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` and `POST /v1/images/edits` with Flow image models, `b64_json` responses, and `GET /v1/models` ([docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)) |
 
@@ -182,7 +182,7 @@ The Claude Code plugin ships disabled, because enabling it starts a server that 
 
 **Before you install**, check that you have:
 
-- Python 3.11 or newer (`uv tool install` fetches it) and [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
+- Python 3.12 to 3.14 (3.11 still works but is deprecated; see [Which Python version?](#which-python-version)) and [`uv`](https://docs.astral.sh/uv/getting-started/installation/), which fetches Python for `uv tool install`;
 - Google Chrome (it mints the reCAPTCHA token, headless by default, and hosts the sign-in);
 - a display only for the one-time sign-in and for the commands that still drive Flow's interface ([BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/));
 - a Google account with Flow access, in a [region where Google offers Flow](https://support.google.com/flow/answer/16353544).
@@ -280,7 +280,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (39 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (40 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
@@ -338,7 +338,14 @@ Yes. It drives both Flow frontends and chooses the driver from the host that Flo
 
 ### Which Python version?
 
-Python 3.11 or newer. `uv tool install gflow-cli` handles it for you.
+Python 3.12, 3.13 or 3.14 are supported. The browser-backed tests run on 3.13; 3.11, 3.12 and 3.14 run
+the rest of the offline suite. Python 3.11 is **deprecated**: it keeps working, and
+support ends with the first release after its upstream end of life in October 2027. Python 3.15 is not
+supported yet: the package declares `<3.15`, because `lz4` (a dependency of `browser-cookie3`) publishes no
+wheel for it, so an install there needs a C compiler. A Python version is supported once every dependency
+installs from wheels on it. `uv tool install gflow-cli` picks a supported Python on its own; to choose one:
+`uv tool install --python 3.13 gflow-cli`. `pip` and `pipx` use the Python they run on, so on 3.15 they
+install the newest release that does not carry the bound: use `pipx install --python python3.14 gflow-cli`.
 
 ### Is there a Google Flow API?
 

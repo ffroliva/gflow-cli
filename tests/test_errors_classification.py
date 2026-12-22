@@ -94,6 +94,16 @@ def test_400_content_policy_error_carries_reason_in_remediation() -> None:
     assert "face" in exc_info.value.remediation_hint.lower()
 
 
+def test_400_ip_filter_maps_to_content_policy_with_ip_remediation() -> None:
+    body = _flow_400_body("PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER")
+    assert classify_content_safety(body) == "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"
+    with pytest.raises(ContentPolicyError) as exc_info:
+        _raise_for_non_retryable(_Resp(400), body, route="batchGenerateImages")
+    hint = exc_info.value.remediation_hint.lower()
+    assert "intellectual property" in hint
+    assert "human-face" not in hint
+
+
 def test_400_unknown_reason_still_maps_to_wire_format() -> None:
     """A 400 with an unknown reason (not in CONTENT_SAFETY_REASONS) falls
     through to WireFormatError — the safety net still works."""

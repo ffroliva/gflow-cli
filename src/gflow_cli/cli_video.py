@@ -24,6 +24,7 @@ from gflow_cli._cli_helpers import (
     apply_tool_option,
     attach_result_warnings,
     browser_visibility_option,
+    confirm_or_require_yes,
     default_project,
     ensure_project,
     no_max_credits_option,
@@ -1063,12 +1064,10 @@ async def _run_chain(
             max_credits=effective_max_credits,
         )
 
-    if not yes:
-        operation_noun = "operation" if pending_operations == 1 else "operations"
-        click.confirm(
-            f"Submit {pending_operations} pending video {operation_noun}?",
-            abort=True,
-        )
+    noun = "operation" if pending_operations == 1 else "operations"
+    is_json = as_json or output_format == OutputFormat.JSON.value
+    prompt = f"Submit {pending_operations} pending video {noun}?"
+    confirm_or_require_yes(prompt, action="submit a video chain", yes=yes, is_json=is_json)
 
     # Apply --tool per link AFTER the dry-run/confirm gate so a rejected or
     # dry run spends nothing and makes no Gemini calls. Each link's prompt is
@@ -2536,8 +2535,8 @@ def extend(  # noqa: PLR0913
     except ConfigurationError as exc:
         refuse_unported_extend(exc, is_json=is_json, output_format=output_format)
         return
-    if not yes:
-        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
+    prompt = f"Submit {count} extend segment(s)?"
+    confirm_or_require_yes(prompt, action="submit extend segments", yes=yes, is_json=is_json)
     provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _run_extend(

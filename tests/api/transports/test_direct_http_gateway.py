@@ -243,6 +243,25 @@ async def test_a_named_content_refusal_passes_through_unchanged(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+async def test_ip_filter_refusal_passes_through_without_retry(tmp_path: Path) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, text=_error_reply("PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"))
+
+    attempt = SubmitAttempt(_SPEC, tmp_path, FakeTokenSource())
+    async with _client(httpx.MockTransport(handler)) as client:
+        with pytest.raises(ContentPolicyError, match="PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER") as info:
+            async with attempt:
+                await attempt.send(client, _request())
+    assert calls == 1
+    assert info.value.resolved_next_action() == "fix_input"
+    assert "intellectual property" in info.value.remediation_hint.lower()
+
+
+@pytest.mark.asyncio
 async def test_read_timeout_after_send_is_not_resent(tmp_path: Path) -> None:
     """Row 3: the body left; a timeout waiting for the reply is indeterminate."""
     posts = 0

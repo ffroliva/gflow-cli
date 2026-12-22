@@ -147,7 +147,7 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     image outside the project, #933/#1906) or one named character (count 1-4), or
     2 to ``DIRECT_MAX_IMAGE_REFS`` distinct references (portrait, count 1).
     HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait, count 1, with at
-    most one reference, from another project (#1906, #1922).
+    most one reference, from another project or uncaptioned (#1906, #1922, #2111).
     """
     return (
         request.model in IMAGE_WIRE_MODELS
@@ -172,8 +172,10 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
     return (
         request.aspect is ImageAspect.PORTRAIT
         and request.count == 1
-        # one image from another project, measured (#1906); an in-project one was not
-        and all(not ref.in_project for ref in request.refs)
+        # One image from another project (#1906) or an uncaptioned one of this project
+        # (measured with nano2-lite and nano3, #2111); a captioned one keeps the composer.
+        # nano-pro is unmeasured: the composer refuses that ref, so direct is its only route.
+        and not any(ref.in_project and ref.display_name for ref in request.refs)
         and len(request.refs) <= 1
         and not request.reference_entities
         and not request.reference_entity_names

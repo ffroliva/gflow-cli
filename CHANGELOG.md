@@ -7,12 +7,231 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
+  runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
+  this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
+  upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
+  names each such process by pid and executable name, and leaves the environment untouched. The process
+  running the update and its parents are not counted, a process whose image Windows does not let the
+  command open (elevated, or another user's) is not counted either, and `--check` is unchanged.
+
+### Added
+
+- **Problem details name the next action `remediation`** ([#2140](https://github.com/ffroliva/gflow-cli/issues/2140)).
+  The CLI `--json` output and the MCP tools return `remediation` next to `remediation_hint`, with the
+  same value. `remediation_hint` is deprecated and is removed in the next major release; in Python,
+  reading it on an error emits a `DeprecationWarning`.
+- **Prompt history can be read back.** `gflow data media ID` (now also with plain `--json`) and
+  `gflow data list images|videos --json` show the original prompt, the prompt Flow received
+  (`submitted_prompt`) and every `--tool` step in order (`tools`), with its outcome and text. A tool that
+  failed is recorded too. The new MCP tool `gflow_show_media` returns the same record. With
+  `GFLOW_CLI_HISTORY_PROMPTS=redacted` no step text is stored. Generations made before this version show
+  the one tool they recorded
+  ([#2237](https://github.com/ffroliva/gflow-cli/issues/2237)).
+
+- **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
+  talking-presenter video starting from a computer with nothing set up: it installs the tools, creates an
+  avatar and a desk studio, and seats the avatar at the desk before it talks. It is also in the
+  [cookbook](https://ffroliva.github.io/gflow-cli/cookbook/first-video.html), and both pages play the
+  YouTube video. A cookbook recipe can now name a YouTube video in place of a video file. The voice step also
+  says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
+
+- **Python 3.14 is supported.** The package declares it and CI runs the offline suite on it, without the
+  browser-backed tests (`test (3.14)`; it is not in the `develop` ruleset, so it does not block a merge,
+  but a failure turns the CI run red).
+
+### Changed
+
+- **The package declares `requires-python = ">=3.11,<3.15"`.** `uv` no longer picks Python 3.15, where
+  `uv tool install gflow-cli` failed to build `lz4`, a dependency of `browser-cookie3` that publishes no
+  wheel for it (measured on an unlocked install: it is the only dependency without a 3.15 wheel). `pip` and
+  `pipx` use the interpreter they run on, so on 3.15 they skip every release that carries the bound and
+  install the newest one without it; pass a supported Python (`pipx install --python python3.14 gflow-cli`).
+  A Python version is supported once every dependency installs from wheels on it, so the bound moves up
+  then. Python 3.15.2 already runs the offline suite with `lz4` built from source.
+
+### Deprecated
+
+- **Python 3.11.** It keeps working and stays tested. Support ends with the first release after its
+  upstream end of life in October 2027, when the minimum becomes Python 3.12. Moving to 3.12 or newer now
+  avoids the change.
+
+### Fixed
+
+- **The `reverse-engineer` tool no longer analyses the wrong video.** Each video's frames went to a folder named
+  after the last part of its path, so two YouTube links (`watch?v=...`) shared one and the second was analysed
+  as the first. The folder name now starts with a hash of the whole path or URL. A file name that starts with `-`
+  is no longer read as an option.
+- **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`.
+
+- **`gflow update` and the update notice name the Python a release needs.** When the newest release
+  declares a `Requires-Python` that excludes the running interpreter (Python 3.15 once a release carries
+  `<3.15`, [#2223](https://github.com/ffroliva/gflow-cli/pull/2223)), a `pip` or `pipx` install was told
+  "run `gflow update`", the manager installed nothing, and the update ended in "still X" with no cause.
+  `gflow update --check` now reports the Python the release needs and, for `uv tool` and `pipx`, the command
+  that reinstalls under a supported one. `gflow update` still runs the manager first (an older compatible
+  release may install), and when the version does not change it stops with exit 11 naming the Python. The
+  daily notice says the same and points to `gflow update --check`. `--json` gains `blocked_by_python` and
+  `reinstall_command` (null when nothing blocks). A failed lookup blocks nothing. See
+  [USAGE § `gflow update`](docs/USAGE.md#gflow-update).
+
+- **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
+  (Refs [#2222](https://github.com/ffroliva/gflow-cli/issues/2222)).** On Windows, `gflow mcp setup`
+  prefers an existing `claude_desktop_config.json` under a `%LOCALAPPDATA%\Claude-Data\<package>`
+  folder (named `claude_` and a 13-character id; the first by case-insensitive name) over
+  `%APPDATA%\Claude\claude_desktop_config.json`, and uses that folder when it is the only package
+  folder there and holds no config file yet (an older setup wrote the `%APPDATA%\Claude` file, which
+  the Store build is reported not to read). Otherwise it falls back to `%APPDATA%\Claude\claude_desktop_config.json`.
+
+- **`gflow mcp run` serves a client that stamps the 2026-07-28 envelope after `initialize`.** A client that
+  opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`
+  (reported for Claude Desktop) had each call refused by the MCP SDK ("this connection serves the handshake
+  protocol era"), so every tool call failed (#2218). The key is now dropped from the requests that follow an
+  `initialize`, and the connection stays in the handshake era. Streamable HTTP (`gflow serve`) does not refuse
+  the key; the deprecated `--transport sse` path is not changed.
+
+## [0.121.0] — 2026-12-20
+
+### Fixed
+
+- **Processes creating a new database at the same time no longer fail with `database is locked`
+  ([#2010](https://github.com/ffroliva/gflow-cli/issues/2010)).** SQLite can refuse the switch to
+  WAL journal mode without waiting; `DataStore.open()` now retries it for up to 5 s.
+- **`gflow data download` preserves earlier versions ([#2060](https://github.com/ffroliva/gflow-cli/issues/2060)).** Flow video downloads use a tagged filename when the original path contains different bytes and reuse identical tagged files on repeated downloads. Catalog copies with a different or no recorded hash are superseded; copies with a matching hash remain available to `data list`, `video assemble` and `video captions`.
+- **Queued output delivery and video edit errors corrected (Refs [#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** Queued images reject explicit `out_file` targets outside `out_dir` before generation; parent-directory checks for image downloads apply only to explicit `out_file` targets. Queued video extensions stage clips inside `out_dir` before moving them to an explicit `out_file`; staging and relocation apply only to local output. If a staging directory cannot be recreated after generation, the error preserves the completed clip ID, reports that credits may have been charged, and directs reconciliation. Video edit browser failures now report typed errors with either supported browser engine.
+- **End-to-end test collection no longer fails without the `pptx` extra
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** The SVG to PowerPoint e2e imports
+  `python-pptx` inside the functions that use it, so the nightly canary can collect the suite.
+- **`gflow auth open` refuses a caller that is not in a terminal**
+  ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). An agent or script that followed
+  an error hint opened a window nobody closed, and the profile stayed locked. When stdin or stdout
+  is not a terminal it now exits 2 before it locks the profile or starts a browser.
+- **The advice for Google's "Confirm it's you" screen puts Chrome launched by hand first**
+  ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)). That is the measured way to clear
+  it. The `credits` exit hint, the `doctor --composer` hint and the known-issue workaround now name
+  `gflow auth open` as the alternative that has not been measured for this screen.
+- **A run stops waiting once Flow's agent composer shows this run's error row** (Refs #2168). On the agent-centric layout Flow can answer a submit with "Something went wrong, please try again" and send no reply for the run; gflow then waited out the reply budget (180 s for an image) before exit 9. For single-image submits and single-result video, the reply wait now checks the composer card once a second and ends on a visible error row, with exit 9, `charged: maybe` and `next_action: reconcile`. A row already showing before the click is the earlier run's and counts only after the card has been seen without one, so a row Flow renders again is not taken for new. A reply that arrived first is kept, an image whose reply body was lost still goes to recovery, and multi-image and multi-output video waits are unchanged.
+- **Gemini API image provider reliability and metadata follow-ups (Refs [#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** Local media writes in `storage.py` now stage to a temporary file and publish via atomic `os.replace`, so an interrupted write on that path preserves the existing file and leaves no truncated output (on Windows, when the replace is refused because the target is held open, the file is copied over in place instead, which is not atomic); an output path that is a symlink is now replaced by a regular file and its target is not updated; on Linux a read-only existing file is now overwritten (its mode, owner, group and POSIX access ACL are kept; where they cannot be taken over, or the folder refuses a new file, the file is written in place, which is not atomic); on macOS an existing file is written in place, keeping its owner, mode and ACL, so a read-only one is still refused and only new files are published atomically; Windows ACL entries of a replaced file are not carried over, and Windows still reports a write error for a read-only file; MCP `files` and `fallback_files` report `cloud_uri` for cloud-stored outputs; paid Gemini images are catalogued with their `interaction_id` even if writing to disk fails or is interrupted; editing a stored Gemini image whose local copy exceeds 14 MiB proceeds via `previous_interaction_id` instead of refusing on local size; and `gflow models show` labels `retires on (Flow)` explicitly.
+- **`video extend --ref` with a local image no longer exits 32 although the upload succeeded**
+  ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)). The clip editor's first project
+  listing can omit an image uploaded seconds earlier, so the `@` picker offered no such file. The
+  editor is now reloaded until every uploaded reference is listed; if the wait runs out, the run
+  stops with a timeout error that names the uploads kept in the project, and nothing is submitted.
+- **A character image slot with no local file is recorded in its project**
+  ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), so `gflow media trash` no longer
+  needs `--project` for it and per-project image counts include it.
+- **`image i2i` sends an uncaptioned image of the same project over direct HTTP** with
+  `nano2-lite`, `nano-pro` and `nano3` (9:16, count 1), instead of refusing it in the
+  composer. Measured with `nano2-lite` and `nano3`; `nano-pro` is unmeasured.
+
+## [0.120.0] — 2026-12-18
+
+### Changed
+- **`gflow mcp setup` without `--target` configures every supported client found on the machine**
+  ([#2162](https://github.com/ffroliva/gflow-cli/issues/2162)), not only Claude Desktop. Pass
+  `--target claude-desktop` for the previous behaviour. It exits 11 when no client is found.
+- **`gflow mcp setup` writes the full path to `gflow`**, because desktop apps often do not inherit
+  the terminal's `PATH`. Existing entries are left untouched.
+
+### Added
+- **`gflow mcp setup --target codex` and `--target claude-code`** (#2162). The Codex entry sets
+  `tool_timeout_sec = 900`; Claude Code is configured at user scope through `claude mcp add`.
+- **Free library sounds: `source = "openverse"` in `gflow audio generate` / `gflow_generate_audio`** ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).
+  The prompt is a search of Openverse's audio library (Freesound and Jamendo recordings), which
+  needs no account, key or credits. Only CC0 and CC BY clips are chosen. gflow takes the shortest
+  clip that covers `seconds` and trims it to that length; when every match is shorter, the longest
+  is delivered as it is and `delivered_seconds` records its real length. `manifest.json` records
+  each clip's licence, its ready-made credit line and the recording's page. A free source costs 0
+  and does not make a plan "mixed" for `--max-credits`. `influence` is refused, as a search cannot follow it.
+
+- **Google Flow Music (`source = "flow-music"`) in `gflow audio generate` / `gflow_generate_audio` and `gflow auth login --music`** ([#1539](https://github.com/ffroliva/gflow-cli/issues/1539)).
+  `gflow auth login --music` signs an existing gflow profile in to `www.flowmusic.app` once
+  through the profile's browser and stores the Supabase bearer/refresh session in an owner-only
+  file inside the profile directory (omitting Google OAuth provider tokens). Subsequent runs renew
+  the session without a browser and atomically persist the rotated refresh token.
+  `gflow audio generate` and `gflow_generate_audio` now accept `source = "flow-music"` (plus
+  `--profile` / `profile` and `--allow-public-clips` / `allow_public_clips`), sending direct
+  `audio__create_song` tool calls to `www.flowmusic.app`, billing Flow Music credits (estimated at
+  5 credits / 60 tokens per song and measured via before/after credit reads), trimming or looping
+  delivered clips to the requested length as MP3 (`requested_seconds` and `delivered_seconds`
+  both recorded alongside `public_url`), and refusing Flow Music runs pre-submit when
+  `--allow-public-clips` is omitted or when a mixed-provider plan sets `--max-credits`.
+
+- **`--resolution 1k|2k` on `image t2i` / `image i2i` and MCP `resolution` on `gflow_generate_image`
+  choose Nano Banana 3's native image resolution
+  ([#1985](https://github.com/ffroliva/gflow-cli/issues/1985)).** gflow supports the option on Nano
+  Banana 3, where the spike observed Flow's settings pane `1k`/`2k` radio (the Nano Banana 2 and
+  2 Lite panes showed none; Nano Banana Pro was not inspected); gflow selects it by its token (a locale-invariant
+  anchor, provisional until a second locale is measured), reads `aria-checked` back and carries it
+  through the queued payload and worker. Omitted, the pane is left as it is, which was 2K on the
+  measured account (2K and 1K draw different daily quotas). Another model is refused before a
+  browser opens; a pane without the row, or an experimental transport (`evaluate_fetch`, `bearer`,
+  `sapisidhash`, whose request carries no resolution), fails before submit (exit 11,
+  `charged: no`); an explicit value always takes Flow's UI because a direct request carrying it is
+  not measured. A 2K result's
+  size is not measured either: Flow refused the spike's submits at both resolutions with the error
+  string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`, and the spike could not tell
+  which limit or entitlement produced it.
+
+- **`gflow image upscale --scale 8k` / `gflow_upscale_image` scale `8k`: 8K image upscale.**
+  Flow's download menu offers 8K for Nano Banana 3 images; its bundle maps the upscale
+  resolution enum 3 (`UPSAMPLE_IMAGE_RESOLUTION_E`) to 8K. The direct `SPrCad` request sends that
+  enum, the direct route requires an 8K result to have a long edge of at least 6000 px, and 8K is treated like 4K for
+  refusals and billing (`charged: maybe`, never re-run automatically). Measured 2026-12-09 on an
+  Ultra account: a 2048x2048 Nano Banana 3 image gave 4096x4096 at 4K and 8192x8192 at 8K, both at
+  0 credits. That is one account and one image: the 6000 px floor is extrapolated from it, and 8K
+  was not measured on images from other models.
+- **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
+  locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
+  into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface
+  set, shapes and paths become native and custom geometry with gradients, strokes and drop
+  shadows, raster layers become cropped pictures, and named `<g>` become groups. Known effects a
+  deck cannot express are counted under `degraded` (text on a `textPath` among them: its words are
+  not carried); dash patterns and marker shapes are approximated. Inputs are untrusted: only
+  UTF-8 is read, DTDs and entities are refused, nesting is capped at 100 levels and `<use>` at
+  1,000 drawn elements per slide, and images load only from the SVG's folder or `data:` URIs
+  (rooted and UNC paths are refused before any file is touched). Each SVG file may be at most
+  32 MiB, a deck takes at most 100 SVG files, a slide holds at most 5,000 drawn objects (shapes,
+  pictures, text boxes, text runs and groups) with at most 500,000 path segments and 32 MiB of fill and line markup between them,
+  and a picture file over 32 MiB, or one past a deck-wide 128 MiB of picture data, is skipped.
+  Needs
+  the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
+  `charged: no`).
+
 ### Documentation
 - **MCP setup is documented per client.** `docs/MCP.md` shows that `gflow mcp setup` and a manual
   config edit register the same server, covers Codex and Claude Code without the plugin, and adds a
   three-command quick start with Cursor and VS Code install buttons, also in the README.
 
 ### Fixed
+- **A download-menu image upscale that comes back undersized is refused before anything is written**
+  ([#2130](https://github.com/ffroliva/gflow-cli/issues/2130)). The menu route now applies the same
+  per-scale minimum long edge as the direct route (2000 px for 2K, 3000 px for 4K, 6000 px for 8K); an
+  undersized or unreadable result is a `WireFormatError` on route `batchexecute:SPrCad:size`, with the
+  same `charged` and `next_action` as the direct route. Reported by @rahulkodes.
+- **Renaming a project opens a collapsed left rail whose toggle icon is a `<mat-icon>`** (Refs #2145). The expand toggle added in #2154 was matched as `i.google-symbols`; an account served the collapsible rail draws the same `left_panel_open` ligature in a `<mat-icon>`, so the rename still timed out with selector drift there. The toggle is now matched by its `google-symbols` class, whatever the tag, and clicked once exactly one is visible (the click waits for a toggle that mounts late); with two or more, nothing is clicked and the rename reports selector drift.
+- **`video extend` and `video chain` refuse to prompt off a terminal.** Without `--yes`, when stdin is not a terminal, they now stop at the confirmation, before any generation request or browser start, with exit 2 and, under `--json` or `--output json`, a `confirmation-required` failure envelope marked `charged: no` with `next_action: fix_input`. Before, `extend` exited 1 with a bare `Aborted!`, `chain` exited 130, and a `y` waiting on stdin was taken as the answer. The prompt now goes to stderr, so JSON on stdout stays clean, and a closed or `NUL` stdin counts as not a terminal.
+- **Gemini API image target and recovery edge cases fixed
+  ([#2073](https://github.com/ffroliva/gflow-cli/issues/2073)).** `gflow data download`
+  now compares the written destination (`<media_id>.<ext>` or nested file inside a matching
+  directory) with the stored image before checking links or copying, so a sole-source nested
+  copy (avoiding `SameFileError`) and a symlink, junction or hard link to the stored image
+  succeed cleanly, and a directory at the nested path is refused as `fix_input` (exit 11)
+  instead of `retry`;
+  cloud destinations (`GFLOW_CLI_STORAGE_URI`) with unrecognised bytes check declared-suffix
+  existence before renaming; and reusing `--out-file` when the declared-suffix target already
+  exists keeps the earlier file, writes to the requested suffix, and emits a
+  `declared_suffix_kept_existing` (or `declared_suffix_unverified` on cloud check error) warning.
+- **`gflow auth status` prints its fields as they are.** A path such as `profile` or `cookies_path`
+  lost a bracketed part to Rich markup (`[literal]`), had `:smile:` turned into an emoji, and was
+  wrapped across lines at the terminal width, so a script matching `  profile: <path>` missed it.
+  The fields are now printed without markup, emoji codes or inserted line breaks.
+- **Command metadata (`gflow --help --json`) now marks `image upscale` as `spends_credits: true`
+  ([#2131](https://github.com/ffroliva/gflow-cli/issues/2131)).** `--scale 4k` and `--scale 8k`
+  may spend credits, so the leaf carries the conservative spend classification (`gflow_upscale_image`
+  still stays registered under `--no-spend` and rejects non-`2k` scales per call).
 - **MCP local input files refuse UNC, device, and NT-namespace network paths before filesystem access** (Refs #2118). Image and video references, assembly clips/audio, transcription and caption inputs, and audio plans now use the shared network-path check.
 - **An MCP network input or `out_file` is accepted only when it is textually inside the
   configured output directory, as configured or as resolved.** A mapped-drive output directory
@@ -90,72 +309,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The settings-trigger timeout on flow.google.com names the composer it found** ([#2124](https://github.com/ffroliva/gflow-cli/issues/2124)). Flow serves more than one agent-centric composer layout, and the exit 23 "settings trigger did not become visible" error could not say which one a report came from. The error now carries, ahead of Playwright's own message, the signals the page showed (trigger attached and visible, Agent switch present and pressed, agent panel visible) and the verdict `gflow doctor --composer` would give, and points to that command. No selector, route or exit code changes; the underlying layout support is tracked in #2109.
 - **Creating a project no longer fails on flow.google.com's home walkthrough.** Since 2026-12-16 Flow's home opens a three-step tour a few seconds after load until the tour is ended. Opening it switches the home to the quick-flows tab, even from the projects tab, and its full-viewport click shield takes the Projects tab click. Every command that creates a project (`project create`, and `image`/`video` runs without `--project`) could end in exit 23 (`UiSelectorDriftError`) without sending a create. gflow now records the tour as ended, the value Flow's own Skip button stores (`flow-home-walkthrough-seen` in the page's local storage), before it opens the home to create a project, so the tour does not open. If it opens anyway, the overlay guard that closes the bonus-credit promo and the changelog presses the tour's Skip button, matched by its button style and never by its label; Next is never clicked.
 - **A retried `gflow character create` keeps the local-file rows of the slots it resumes** ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)). A retry that skipped a slot the earlier attempt had already downloaded passed no path for it, so completion registered no local-file row and marked the operation succeeded. A resumed run now restores the path each recorded slot saved.
-
-### Added
-- Problem details expose `remediation` alongside the deprecated `remediation_hint` alias (Refs #2140). Reading `remediation_hint` on an error emits a `DeprecationWarning`; the alias is removed in the next major release.
-- **Free library sounds: `source = "openverse"` in `gflow audio generate` / `gflow_generate_audio`** ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).
-  The prompt is a search of Openverse's audio library (Freesound and Jamendo recordings), which
-  needs no account, key or credits. Only CC0 and CC BY clips are chosen. gflow takes the shortest
-  clip that covers `seconds` and trims it to that length; when every match is shorter, the longest
-  is delivered as it is and `delivered_seconds` records its real length. `manifest.json` records
-  each clip's licence, its ready-made credit line and the recording's page. A free source costs 0
-  and does not make a plan "mixed" for `--max-credits`. `influence` is refused, as a search cannot follow it.
-
-- **Google Flow Music (`source = "flow-music"`) in `gflow audio generate` / `gflow_generate_audio` and `gflow auth login --music`** ([#1539](https://github.com/ffroliva/gflow-cli/issues/1539)).
-  `gflow auth login --music` signs an existing gflow profile in to `www.flowmusic.app` once
-  through the profile's browser and stores the Supabase bearer/refresh session in an owner-only
-  file inside the profile directory (omitting Google OAuth provider tokens). Subsequent runs renew
-  the session without a browser and atomically persist the rotated refresh token.
-  `gflow audio generate` and `gflow_generate_audio` now accept `source = "flow-music"` (plus
-  `--profile` / `profile` and `--allow-public-clips` / `allow_public_clips`), sending direct
-  `audio__create_song` tool calls to `www.flowmusic.app`, billing Flow Music credits (estimated at
-  5 credits / 60 tokens per song and measured via before/after credit reads), trimming or looping
-  delivered clips to the requested length as MP3 (`requested_seconds` and `delivered_seconds`
-  both recorded alongside `public_url`), and refusing Flow Music runs pre-submit when
-  `--allow-public-clips` is omitted or when a mixed-provider plan sets `--max-credits`.
-
-- **`--resolution 1k|2k` on `image t2i` / `image i2i` and MCP `resolution` on `gflow_generate_image`
-  choose Nano Banana 3's native image resolution
-  ([#1985](https://github.com/ffroliva/gflow-cli/issues/1985)).** gflow supports the option on Nano
-  Banana 3, where the spike observed Flow's settings pane `1k`/`2k` radio (the Nano Banana 2 and
-  2 Lite panes showed none; Nano Banana Pro was not inspected); gflow selects it by its token (a locale-invariant
-  anchor, provisional until a second locale is measured), reads `aria-checked` back and carries it
-  through the queued payload and worker. Omitted, the pane is left as it is, which was 2K on the
-  measured account (2K and 1K draw different daily quotas). Another model is refused before a
-  browser opens; a pane without the row, or an experimental transport (`evaluate_fetch`, `bearer`,
-  `sapisidhash`, whose request carries no resolution), fails before submit (exit 11,
-  `charged: no`); an explicit value always takes Flow's UI because a direct request carrying it is
-  not measured. A 2K result's
-  size is not measured either: Flow refused the spike's submits at both resolutions with the error
-  string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`, and the spike could not tell
-  which limit or entitlement produced it.
-
-- **`gflow image upscale --scale 8k` / `gflow_upscale_image` scale `8k`: 8K image upscale.**
-  Flow's download menu offers 8K for Nano Banana 3 images; its bundle maps the upscale
-  resolution enum 3 (`UPSAMPLE_IMAGE_RESOLUTION_E`) to 8K. The direct `SPrCad` request sends that
-  enum, the direct route requires an 8K result to have a long edge of at least 6000 px, and 8K is treated like 4K for
-  refusals and billing (`charged: maybe`, never re-run automatically). Measured 2026-12-09 on an
-  Ultra account: a 2048x2048 Nano Banana 3 image gave 4096x4096 at 4K and 8192x8192 at 8K, both at
-  0 credits. That is one account and one image: the 6000 px floor is extrapolated from it, and 8K
-  was not measured on images from other models.
-- **`gflow image pptx` / `gflow_svg_to_pptx`: layered SVG to an editable PowerPoint deck,
-  locally and credit-free.** Converts one or more SVG files (such as `gflow image svg` output)
-  into a `.pptx`, one slide per SVG: `<text>` becomes text boxes with the East Asian typeface
-  set, shapes and paths become native and custom geometry with gradients, strokes and drop
-  shadows, raster layers become cropped pictures, and named `<g>` become groups. Known effects a
-  deck cannot express are counted under `degraded` (text on a `textPath` among them: its words are
-  not carried); dash patterns and marker shapes are approximated. Inputs are untrusted: only
-  UTF-8 is read, DTDs and entities are refused, nesting is capped at 100 levels and `<use>` at
-  1,000 drawn elements per slide, and images load only from the SVG's folder or `data:` URIs
-  (rooted and UNC paths are refused before any file is touched). Each SVG file may be at most
-  32 MiB, a deck takes at most 100 SVG files, a slide holds at most 5,000 drawn objects (shapes,
-  pictures, text boxes, text runs and groups) with at most 500,000 path segments and 32 MiB of fill and line markup between them,
-  and a picture file over 32 MiB, or one past a deck-wide 128 MiB of picture data, is skipped.
-  Needs
-  the new `[pptx]` extra (`python-pptx`); errors are `SvgConversionError` (exit 1,
-  `charged: no`).
-
-### Fixed
 - **Sign-in reports an actionable error when Chromium cannot start its sandbox** ([#2114](https://github.com/ffroliva/gflow-cli/issues/2114)). The exit-11 error identifies the AppArmor restriction and lists browser, profile, or administrator remediation.
 
 ## [0.119.0] — 2026-12-15
@@ -9395,7 +9548,9 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...HEAD
+[0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
+[0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...v0.119.0
 [0.118.1]: https://github.com/ffroliva/gflow-cli/compare/v0.118.0...v0.118.1
 [0.118.0]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...v0.118.0

@@ -37,7 +37,7 @@ from gflow_cli.api.image_upscale import (
     UpsampleImageRequest,
     build_upsample_image_body,
 )
-from gflow_cli.api.submit_policy import VisibilitySetting
+from gflow_cli.api.submit_policy import VisibilitySetting, mark_possibly_billed
 from gflow_cli.api.transports._common import raise_if_migrated
 from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
@@ -54,7 +54,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
-from gflow_cli.paths import adjust_key_extension
+from gflow_cli.paths import adjust_key_extension, ensure_output_parent
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
@@ -794,6 +794,7 @@ class MediaEditSurface(GenerationSurface):
         duration: int | None = None,
         reference_images: tuple[Path, ...] = (),
         out_path: Path,
+        output_root: Path | None = None,
         on_started: ExtendStartedCallback | None = None,
         on_checkpoint: GenerationCheckpointObserver | None = None,
         poll_timeout_s: float = 900.0,
@@ -846,6 +847,28 @@ class MediaEditSurface(GenerationSurface):
             if outcome.video is None:
                 return outcome, None
             try:
+                if output_root is not None and not self.settings.storage_uri:
+                    # Re-verify staging confinement after extend finishes (#2066).
+                    try:
+                        ensure_output_parent(out_path, output_root=output_root)
+                    except ConfigurationError as exc:
+                        exc.next_action = "reconcile"  # extended already: a rerun bills again
+                        mark_possibly_billed(exc)
+                        raise
+                    except OSError as exc:
+                        raise ConfigurationError(
+                            detail=(
+                                "Could not write the output file "
+                                f"({exc.strerror or type(exc).__name__})"
+                            ),
+                            remediation_hint=(
+                                "Point --out (or GFLOW_CLI_OUTPUT_DIR / GFLOW_CLI_STORAGE_URI) "
+                                "at a location this process can write. "
+                                "The asset is still in the Flow project."
+                            ),
+                            charged="maybe",
+                            next_action="reconcile",
+                        ) from exc
                 target = self._write_target(out_path)
                 await write_asset_async(target, outcome.video)
             except Exception as exc:

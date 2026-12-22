@@ -1063,9 +1063,7 @@ class VideoSubmitSession:
         if self.pending_aborts:
             _obs._unconfirmed(self.route_error)
 
-    async def _await_single(
-        self, *, closed: asyncio.Future[None], deadline: float
-    ) -> GenerationRecord:
+    async def _await_single(self, *, closed: _obs.Ended, deadline: float) -> GenerationRecord:
         composer = self.cfg.composer
         page = self.cfg.page
         budget = min(self.cfg.reply_budget_s, self.cfg.poll_timeout_s)
@@ -1109,6 +1107,14 @@ class VideoSubmitSession:
                 self.submit_refused,
             )
         await self._finalize_pending_aborts()
+        if self.lost and not self.submitted.done() and closed.done() and closed.result():
+            # #2168: the body was lost after the composer's error row was stored. The run may
+            # be billed, as when the watch sees the loss first: wait again without the row.
+            # shortcut: the second pass reads the listing again, may end up to one reply
+            # budget past the deadline, and does not see a page that closed before it;
+            # pass those in if a late loss is ever measured.
+            with _obs._closed_after_click(page) as unwatched:
+                return await self._await_single(closed=unwatched, deadline=deadline)
         await _obs._raise_if_ended(
             self.route_error, self.verdicts, self.submit_left, closed, (self.submitted,)
         )
@@ -1178,7 +1184,7 @@ class VideoSubmitSession:
         )
         return [final]
 
-    async def _await_partial_grace(self, *, closed: asyncio.Future[None], deadline: float) -> None:
+    async def _await_partial_grace(self, *, closed: _obs.Ended, deadline: float) -> None:
         if (
             not self.partial_seen.done()
             or self.all_registered.done()
@@ -1197,9 +1203,7 @@ class VideoSubmitSession:
             )
         await self._await_in_flight_submits(closed=closed, deadline=deadline)
 
-    async def _await_in_flight_submits(
-        self, *, closed: asyncio.Future[None], deadline: float
-    ) -> None:
+    async def _await_in_flight_submits(self, *, closed: _obs.Ended, deadline: float) -> None:
         if (
             not self.in_flight_submits
             or self.all_registered.done()
@@ -1222,9 +1226,7 @@ class VideoSubmitSession:
         finally:
             drained.cancel()
 
-    async def _await_multi(
-        self, *, closed: asyncio.Future[None], deadline: float
-    ) -> list[GenerationRecord]:
+    async def _await_multi(self, *, closed: _obs.Ended, deadline: float) -> list[GenerationRecord]:
         budget = min(self.cfg.reply_budget_s, max(0.0, deadline - time.monotonic()))
         await _obs._wait_for_outcome(
             {self.all_registered, self.partial_seen, self.multi_refusal, closed},
@@ -1247,7 +1249,7 @@ class VideoSubmitSession:
         await _drain_started_tasks(self.started_tasks)
         return [e.initial for e in self.multi_watch.ordered]
 
-    async def _recover_lost_multi(self, *, closed: asyncio.Future[None], deadline: float) -> None:
+    async def _recover_lost_multi(self, *, closed: _obs.Ended, deadline: float) -> None:
         if (
             not (self.lost or self.direct_command_seen)
             or not self.cfg.adopt_ids
@@ -1396,7 +1398,9 @@ class VideoSubmitSession:
                     log.info("migrated.submit_clicked", expected_count=cfg.expected_count)
                     await self._await_multi(closed=closed, deadline=deadline)
                 return await self._finish_multi(deadline=deadline)
-            with _obs._closed_after_click(page, cfg.before_click) as closed:
+            async with _obs._closed_or_composer_error(
+                page, cfg.before_click, lambda: bool(self.lost)
+            ) as closed:
                 await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 log.info("migrated.submit_clicked")
                 first = await self._await_single(closed=closed, deadline=deadline)

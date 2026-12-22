@@ -251,7 +251,7 @@ def _worker_client(
     client.generate_images_batch = AsyncMock(return_value=images)
     calls: list[int] = []
 
-    async def _download(image: GeneratedImage, target: Path) -> Path:
+    async def _download(image: GeneratedImage, target: Path, **_kwargs: Any) -> Path:
         calls.append(1)
         if len(calls) > fail_from:
             raise error or PermissionError(13, "Permission denied")
@@ -279,6 +279,7 @@ def test_worker_partial_download_completes_with_every_image_at_its_position(
             "prompt": "a cat",
             "count": 2,
             "project_id": PROJECT,
+            "out_dir": str(tmp_path / "out"),
             "output_file": str(tmp_path / "out" / "cat.png"),
         },
     )
@@ -430,19 +431,22 @@ def _mcp_generate(temp_db: DataStore, tmp_path: Path, client: MagicMock, **kwarg
     from gflow_cli.mcp.image_tools import gflow_generate_image
     from gflow_cli.mcp.tools import _TokenBucket
 
+    settings_mock = MagicMock(
+        resolved_db_path=lambda: temp_db.path,
+        profile_subdir=lambda _: tmp_path / "profile_default",
+        timeout_seconds=30,
+        output_dir=tmp_path / "out",
+        headless=True,
+        transport=None,
+        max_credits=None,
+        history_prompts="store",
+    )
     with (
         patch("gflow_cli.mcp.tools._rate_limiter", _TokenBucket(capacity=8, refill_rate=0.0)),
         patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
         patch("gflow_cli.worker.daemon.FlowApiClient", return_value=client),
-        patch(
-            "gflow_cli.mcp.tools.get_settings",
-            return_value=MagicMock(
-                resolved_db_path=lambda: temp_db.path,
-                profile_subdir=lambda _: tmp_path / "profile_default",
-                timeout_seconds=30,
-                output_dir=tmp_path / "out",
-            ),
-        ),
+        patch("gflow_cli.mcp.tools.get_settings", return_value=settings_mock),
+        patch("gflow_cli.worker.daemon.get_settings", return_value=settings_mock),
     ):
         return asyncio.run(gflow_generate_image(prompt="a cat", project=PROJECT, **kwargs))
 
@@ -572,6 +576,7 @@ def test_worker_interrupt_after_a_saved_image_is_not_completed(
             "prompt": "a cat",
             "count": 2,
             "project_id": PROJECT,
+            "out_dir": str(tmp_path / "out"),
             "output_file": str(tmp_path / "out" / "cat.png"),
         },
     )

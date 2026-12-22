@@ -205,6 +205,8 @@ place today:
   scene back or the render itself) reads `yes` / `reconcile`. Its hint is the free
   re-render as a command that runs: `gflow scene create --project <id> <clip refs>
   --out-file <path>`.
+- A queued run with `out_file` (MCP or `gflow serve`) that cannot deliver the file after generation
+  (`ConfigurationError`) reads `yes` or `maybe` and `reconcile`: the result is in the Flow project.
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
   no generation record) is not billed, and is retried once from a new headless browser process.
   A second refusal is final (one exception follows): `WafRejectionError`
@@ -471,6 +473,19 @@ generations made outside gflow can move it. Nano Banana 3 at 1K and 2K is counte
 its estimate can be earlier than the real reset. The field is omitted when there is no open window
 or the catalog cannot be read, and on video, layer, SVG and character refusals.
 
+### Content-safety and IP-filter reasons
+
+Flow's content-safety reasons (`PUBLIC_ERROR_UNSAFE_GENERATION`, `PUBLIC_ERROR_UNSAFE_CONTENT`,
+`PUBLIC_ERROR_UNSAFE_FACE`, `PUBLIC_ERROR_UNSAFE_IDENTITY`, and
+`PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER`) map to `ContentPolicyError` (exit 5, `next_action: fix_input`,
+never retryable) across HTTP 400 replies, RPC error frames, and status polls.
+
+- `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` means Flow filtered the generated image because its output
+  matched protected intellectual property. gflow does not retry it; describe a
+  different, non-copyrighted subject without recognizable characters, logos, or trademarks. Billing
+  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`. A reply that carries generated images beside this reason is
+  still read as the refusal; whether Flow sends one has not been measured.
+
 ### Provider credits
 
 `provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,
@@ -495,7 +510,7 @@ members. They have no exit code of their own.
 |---|---|---|---|---|
 | `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
 | `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
-| `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`) | — | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`); CLI `gflow video extend` and `gflow video chain` without `--yes` when stdin is not a terminal and a run would submit (exits 2 before any request, in the `{"status": "fail", "error": {...}}` envelope with `next_action`; without `--json` a one-line message on stderr) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/no-default-profile` | MCP and CLI `--json` (exits 2), several profiles and no default | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-marker-missing` | MCP `gflow_auth_status` | — | `no` | `reauth` |

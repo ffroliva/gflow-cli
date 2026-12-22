@@ -22,7 +22,10 @@ import gc
 import importlib
 import importlib.util
 import json
+import ntpath
+import operator
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -37,7 +40,7 @@ from typing import cast
 
 import structlog
 
-from gflow_cli import __version__
+from gflow_cli import __version__, _win_processes
 from gflow_cli.config import get_settings
 
 log = structlog.get_logger(__name__)
@@ -45,7 +48,11 @@ log = structlog.get_logger(__name__)
 _CHECK_INTERVAL_SECONDS = 86_400.0
 _PYPI_JSON_URL = "https://pypi.org/pypi/gflow-cli/json"
 _RELEASE_URL_BASE = "https://github.com/ffroliva/gflow-cli/releases/tag/"
+_PYPI_RELEASE_JSON_URL = "https://pypi.org/pypi/gflow-cli/{version}/json"
 _VERSION_CHARS = re.compile(r"[0-9A-Za-z.!+-]+")
+_REQUIRES_PYTHON_CHARS = re.compile(r"[0-9A-Za-z.,<>=!~* ]{1,80}")
+_SPEC_CLAUSE = re.compile(r"\s*(>=|<=|>|<)\s*(\d+(?:\.\d+)*)\s*")
+_COMPARE = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt}
 _FETCH_TIMEOUT_SECONDS = 3.0  # background notice poll — must never be felt
 _COMMAND_FETCH_TIMEOUT_SECONDS = 10.0  # explicit `gflow update` — the user is waiting for it
 
@@ -128,13 +135,152 @@ def fetch_latest(timeout: float) -> str | None:
     return latest
 
 
+def _clean_requires_python(value: object) -> str | None:
+    """``value`` when it is a plausible ``Requires-Python`` string, else None.
+
+    Trust boundary: the string comes from PyPI or the cache file and is rendered
+    as Rich markup, so it may carry only specifier characters."""
+    if isinstance(value, str) and _REQUIRES_PYTHON_CHARS.fullmatch(value):
+        return value
+    return None
+
+
+def fetch_requires_python(version: str, timeout: float) -> str | None:
+    """The ``Requires-Python`` of the gflow-cli release ``version``, or None on any failure.
+
+    ``fetch_latest`` names the newest release; this says whether the running Python can
+    install it. A separate request keeps ``fetch_latest`` a plain version string."""
+    if not _VERSION_CHARS.fullmatch(version):
+        return None
+    try:
+        import httpx  # lazy, like fetch_latest
+
+        response = httpx.get(
+            _PYPI_RELEASE_JSON_URL.format(version=version), timeout=timeout, follow_redirects=True
+        )
+        response.raise_for_status()
+        return _clean_requires_python(response.json()["info"]["requires_python"])
+    except Exception as exc:  # noqa: BLE001 — best-effort by contract
+        log.debug("update_check.requires_python_failed", error=type(exc).__name__)
+        return None
+
+
+def _python_allowed(requires_python: str | None, version: tuple[int, ...] | None = None) -> bool:
+    """Whether ``version`` (default: the running interpreter) satisfies ``requires_python``.
+
+    shortcut: judges ``>=``, ``>``, ``<=`` and ``<`` only. A clause with any other operator
+    (``!=``, ``==``, ``~=``, a wildcard) or text it cannot read is skipped, so the answer
+    errs toward "allowed" and never raises a false alarm. gflow's own bound is
+    ``>=3.11,<3.15``; upgrade to ``packaging.specifiers`` (a new runtime dependency) if a
+    release ever needs more."""
+    version = version or tuple(sys.version_info[:3])
+    for clause in (requires_python or "").split(","):
+        match = _SPEC_CLAUSE.fullmatch(clause)
+        if match is None:
+            continue
+        bound = tuple(int(part) for part in match[2].split("."))
+        width = max(len(version), len(bound))  # PEP 440 pads with zeros: 3.14 is 3.14.0
+        padded = (version + (0,) * width)[:width], (bound + (0,) * width)[:width]
+        if not _COMPARE[match[1]](*padded):
+            return False
+    return True
+
+
+def _supported_python(requires_python: str, version: tuple[int, ...]) -> str | None:
+    """A ``3.N`` that ``requires_python`` allows and is nearest to ``version``, or None.
+
+    A Python above the range gets the highest allowed minor, one below it the lowest."""
+    # Both ends of a minor, so a bound like `>=3.11.1` or `<3.12.5` still finds its minor.
+    allowed = [
+        m
+        for m in range(8, 40)
+        if any(_python_allowed(requires_python, (3, m, patch)) for patch in (0, 99))
+    ]
+    if not allowed:
+        return None
+    return f"3.{max(allowed) if version[1] > max(allowed) else min(allowed)}"
+
+
+def _python_reinstall_command(inst: Installer, requires_python: str) -> str | None:
+    """The command that installs gflow-cli under a Python ``requires_python`` allows.
+
+    None for a plain pip venv, which `uv`/`pipx` would not replace but duplicate: the hint
+    then names the required Python and leaves the venv to the user."""
+    minor = _supported_python(requires_python, tuple(sys.version_info[:3]))
+    if minor is None or inst.name not in ("uv", "pipx"):
+        return None
+    if inst.name == "pipx":
+        # pipx takes an executable name; on Windows it takes the version for the `py` launcher.
+        # `reinstall` rebuilds the environment (and keeps its extras); `install --force` into an
+        # existing one keeps its interpreter (measured with pipx 1.18).
+        python = minor if sys.platform == "win32" else f"python{minor}"
+        return f"pipx reinstall --python {python} gflow-cli"
+    return f'uv tool install --python {minor} --force "{inst.spec}"'
+
+
+def _python_blocker(
+    inst: Installer, latest: str | None, available: bool | None
+) -> tuple[str | None, str | None]:
+    """``(Requires-Python, reinstall command)`` when the newer release ``latest`` excludes this
+    interpreter, else ``(None, None)``. A lookup that fails reads as "allowed": the manager
+    stays the authority on what is installable."""
+    if not available or latest is None:
+        return None, None
+    spec = fetch_requires_python(latest, _COMMAND_FETCH_TIMEOUT_SECONDS)
+    if spec is None or _python_allowed(spec):
+        return None, None
+    return spec, _python_reinstall_command(inst, spec)
+
+
+def _refuse_blocked(inst: Installer, report: UpdateReport) -> None:
+    """Raise ConfigurationError (exit 11) naming the Python when ``report`` says the newest release
+    excludes this interpreter. Called once the manager ran and changed nothing: it only sees
+    releases that fit, so an older compatible one would have been installed, and the generic
+    "still <version>" would not say why the newest was out of reach."""
+    from gflow_cli.errors import ConfigurationError
+
+    spec = report.blocked_by_python
+    if spec is None:
+        return
+    raise ConfigurationError(
+        f"`{shown_command(inst.command)}` left gflow-cli at {report.installed}: the newest "
+        f"release, {report.latest}, needs Python {spec}, and this install runs Python "
+        f"{platform.python_version()}",
+        remediation_hint=(
+            f"Reinstall under a supported Python: {report.reinstall_command}."
+            if report.reinstall_command
+            else f"Reinstall gflow-cli under a Python that satisfies {spec}."
+        ),
+    )
+
+
+def _known_requirement(cache: dict[str, object], latest: str) -> object:
+    """The ``requires_python`` the cache holds for ``latest``, else None. A lookup that failed
+    must not erase it; the notice re-judges the stored text against the running Python."""
+    return cache.get("requires_python") if cache.get("latest") == latest else None
+
+
 def _refresh_cache(cache_path: Path) -> None:
     """Fetch the latest version from PyPI and rewrite the cache. The caller
     already stamped ``checked_at``, so a failed fetch writes nothing and the
-    once-a-day cap still holds."""
+    once-a-day cap still holds.
+
+    A newer release also has its ``Requires-Python`` cached, so the notice can say
+    when this interpreter cannot install it."""
     latest = fetch_latest(_FETCH_TIMEOUT_SECONDS)
-    if latest is not None:
-        _write_cache(cache_path, {"checked_at": time.time(), "latest": latest})
+    if latest is None:
+        return
+    payload: dict[str, object] = {"checked_at": time.time(), "latest": latest}
+    known = _known_requirement(_read_cache(cache_path), latest)
+    if known is not None:
+        payload["requires_python"] = known
+    # `latest` is stored before the second request: a fast command kills this daemon thread.
+    _write_cache(cache_path, payload)
+    if _is_newer(latest, __version__):
+        spec = fetch_requires_python(latest, _FETCH_TIMEOUT_SECONDS)
+        if spec is not None:  # a failed lookup keeps what the cache already knows
+            payload["requires_python"] = spec
+            _write_cache(cache_path, payload)
 
 
 @dataclass(frozen=True)
@@ -144,6 +290,8 @@ class UpdateNotice:
 
     installed: str
     latest: str
+    # Set when that release excludes this interpreter: `gflow update` would not reach it.
+    needs_python: str | None = None
 
     @property
     def release_url(self) -> str:
@@ -151,10 +299,25 @@ class UpdateNotice:
 
     @property
     def text(self) -> str:
+        if self.needs_python is not None:
+            return (
+                f"gflow-cli {self.latest} is available (installed {self.installed}) but needs "
+                f"Python {self.needs_python}, and this install runs Python "
+                f"{platform.python_version()}. `gflow update --check` shows how to reinstall. "
+                "GFLOW_CLI_UPDATE_CHECK=0 silences this."
+            )
         return (
             f"A newer gflow-cli is available: {self.latest} (installed {self.installed}). "
             "Run `gflow update` to upgrade. Set GFLOW_CLI_UPDATE_CHECK=0 to silence."
         )
+
+    @classmethod
+    def for_release(cls, latest: str, requires_python: object) -> UpdateNotice:
+        """The notice for the newer release ``latest``, given its cached ``Requires-Python``."""
+        spec = _clean_requires_python(requires_python)
+        # No `installer()` here: this runs on every command, and it reads package metadata.
+        needs = None if spec is None or _python_allowed(spec) else spec
+        return cls(installed=__version__, latest=latest, needs_python=needs)
 
 
 def maybe_notify_update() -> UpdateNotice | None:
@@ -179,13 +342,18 @@ def maybe_notify_update() -> UpdateNotice | None:
             # Stamp checked_at SYNCHRONOUSLY before spawning the fetch: the
             # daemon thread dies with fast commands, and an unstamped cache
             # would fire a doomed PyPI request on every invocation.
+            # The cached Requires-Python belongs to the cached `latest`: keep them together.
             _write_cache(
                 cache_path,
-                {"checked_at": now, "latest": latest if isinstance(latest, str) else None},
+                {
+                    "checked_at": now,
+                    "latest": latest if isinstance(latest, str) else None,
+                    "requires_python": cache.get("requires_python"),
+                },
             )
             Thread(target=_refresh_cache, args=(cache_path,), daemon=True).start()
         if isinstance(latest, str) and _is_newer(latest, __version__):
-            return UpdateNotice(installed=__version__, latest=latest)
+            return UpdateNotice.for_release(latest, cache.get("requires_python"))
         return None
     except Exception as exc:  # noqa: BLE001 — the notice must never break a command
         log.debug("update_check.skipped", error=type(exc).__name__)
@@ -212,6 +380,10 @@ class UpdateReport:
     update_available: bool | None  # None: unknown (latest is None)
     upgraded: bool
     notes: tuple[str, ...] = ()  # post-upgrade caveats: stale launcher, Playwright bump
+    # Set when the newest release excludes this interpreter (its Requires-Python), so the
+    # manager would install nothing; `reinstall_command` is the fix when one can be named.
+    blocked_by_python: str | None = None
+    reinstall_command: str | None = None
 
 
 def _is_user_install() -> bool:
@@ -446,6 +618,10 @@ def _require_runnable(inst: Installer, shown: str) -> None:
 _WINERROR_IN_USE = 32  # ERROR_SHARING_VIOLATION
 
 
+#: What reading RECORD raises when it is missing, unreadable or malformed.
+_RECORD_ERRORS = (OSError, ValueError, csv.Error, PackageNotFoundError)
+
+
 def _record_launchers() -> list[Path]:
     """Every ``.exe`` launcher gflow-cli's RECORD lists, present on disk or not.
 
@@ -567,13 +743,84 @@ def _sweep_set_aside() -> None:
         return
     try:
         launchers = _record_launchers()
-    except PackageNotFoundError:
+    except _RECORD_ERRORS:
         return
     for p in launchers:
         if p.is_file():
             for old in p.parent.glob(f"{p.name}.gflow-update-*.old"):
                 with contextlib.suppress(OSError):
                     os.remove(old)
+
+
+def _image_key(p: Path | str) -> str:
+    """A path as Windows compares it: case folded, with the directory resolved.
+
+    Resolving the directory makes a junction or an 8.3 short name equal its target. The file
+    itself is not resolved: a venv ``python.exe`` that links to the base interpreter must not
+    make every process of that interpreter look like this install."""
+    parent, name = os.path.split(os.path.abspath(p))
+    return ntpath.normcase(os.path.join(os.path.realpath(parent), name))
+
+
+def _running_processes(
+    table: list[tuple[int, int, str]], names: set[str]
+) -> list[tuple[int, Path]]:
+    """``(pid, executable)`` of the processes in ``table`` named in ``names`` (lower case)
+    whose image can be opened; the others are never opened."""
+    images = (
+        (pid, _win_processes.image_path(pid)) for pid, _, exe in table if exe.lower() in names
+    )
+    return [(pid, exe) for pid, exe in images if exe is not None]
+
+
+def _own_process_chain(table: list[tuple[int, int, str]], ours: set[int]) -> set[int]:
+    """This process and the parents that started it from this install (``ours``).
+
+    Stops at the first parent outside the install: past it, Windows may have reused the
+    recorded parent id, and a gflow server that started the shell does hold the install."""
+    parents = {pid: ppid for pid, ppid, _ in table}
+    chain: set[int] = set()
+    pid = os.getpid()
+    while pid not in chain:
+        chain.add(pid)
+        parent = parents.get(pid)
+        if parent not in ours:
+            break
+        pid = parent
+    return chain
+
+
+def _require_no_other_holder(inst: Installer) -> None:
+    """Raise ConfigurationError (exit 11) when another process runs this uv-tool install (#2208).
+
+    On Windows another process running this install's launcher or interpreter makes
+    ``uv tool upgrade`` fail partway and leave the install unusable. Only the image
+    counts: this process always maps the install's native modules, which is no lock (#848).
+    A process whose image cannot be opened (elevated, or another user's) is not counted."""
+    if inst.name != "uv" or sys.platform != "win32":
+        return
+    from gflow_cli.errors import ConfigurationError
+
+    try:  # no listing, or an unreadable RECORD, is no reason to block: as in `_move_aside`
+        mine = {_image_key(p) for p in (*_record_launchers(), sys.executable)}
+        table = _win_processes.snapshot()
+        running = _running_processes(table, {ntpath.basename(k) for k in mine})
+        ours = {pid: exe for pid, exe in running if _image_key(exe) in mine}
+        skip = _own_process_chain(table, set(ours))
+    except _RECORD_ERRORS as exc:
+        log.warning("update.process_listing_failed", error=str(exc))
+        return
+    holders = [(pid, exe) for pid, exe in ours.items() if pid not in skip]
+    if holders:
+        named = ", ".join(f"{exe.name} (pid {pid})" for pid, exe in holders)
+        raise ConfigurationError(
+            "Another process runs this gflow-cli install, so `gflow update` changed nothing "
+            f"({named})",
+            remediation_hint=(
+                "Close the processes named above and every program that may be running gflow "
+                "(an MCP server, `gflow serve`, another terminal), then run `gflow update` again."
+            ),
+        )
 
 
 def run_update(
@@ -602,15 +849,16 @@ def run_update(
                 "checkout. `gflow update` only manages index installs (uv tool / pipx / pip)."
             ),
         )
-    _sweep_set_aside()
     log.info("update.installer_detected", installer=inst.name)
     latest = fetch_latest(_COMMAND_FETCH_TIMEOUT_SECONDS)
-    if latest is not None:
-        _write_cache(
-            Path(get_settings().home) / "update_check.json",
-            {"checked_at": time.time(), "latest": latest},
-        )
     available = _is_newer(latest, __version__) if latest is not None else None
+    blocked, reinstall = _python_blocker(inst, latest, available)
+    if latest is not None:
+        cache_path = Path(get_settings().home) / "update_check.json"
+        known = _known_requirement(_read_cache(cache_path), latest) if blocked is None else blocked
+        _write_cache(
+            cache_path, {"checked_at": time.time(), "latest": latest, "requires_python": known}
+        )
     report = UpdateReport(
         installed=__version__,
         latest=latest,
@@ -618,12 +866,17 @@ def run_update(
         command=inst.command,
         update_available=available,
         upgraded=False,
+        blocked_by_python=blocked,
+        reinstall_command=reinstall,
     )
     if check or available is False:
+        _sweep_set_aside()
         return report
 
     shown = shown_command(inst.command)
     _require_runnable(inst, shown)
+    _require_no_other_holder(inst)
+    _sweep_set_aside()  # after the refusals, which say nothing changed
     playwright_before = _version_in_venv("playwright")
     if status_callback is not None:
         target = f"{__version__} -> {latest}" if latest else __version__
@@ -665,6 +918,7 @@ def run_update(
         if returncode == 0 and available is None:
             return report  # PyPI was unreachable and the manager found nothing newer
         _show_output(res.stdout, res.stderr)
+        _refuse_blocked(inst, report)  # names the Python when that is why nothing changed
         raise ConfigurationError(
             f"`{shown}` exited {returncode} and gflow-cli is still {__version__}",
             remediation_hint=f"Read its output above, then run `{shown}` yourself.",

@@ -1797,3 +1797,156 @@ def test_a_separate_clip_extend_records_its_run_path(tmp_path: Path) -> None:
         ).fetchone()[0]
     meta = json.loads(str(raw))
     assert (meta["route"], meta["visibility"], meta["retried"]) == ("ui", "headless", False)
+
+
+def test_a_newer_cloud_copy_supersedes_one_with_no_hash_2060(tmp_path: Path) -> None:
+    """Cloud rows store no sha256, so "keep an identical copy" must not keep them all."""
+    from gflow_cli.data.models import LocalFileRecord
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = _catalog_with_source(store, tmp_path)
+        for row_id in ("old", "new"):
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=f"lf-{row_id}",
+                    profile_name="p",
+                    asset_id="src",
+                    path=None,
+                    media_type="video/mp4",
+                    bytes=1,
+                    sha256=None,
+                    storage_provider="gcs",
+                    cloud_uri=f"gs://bucket/{row_id}.mp4",
+                ),
+                supersede_existing=True,
+            )
+        rows = dict(store.conn.execute("SELECT id, superseded_at FROM local_files").fetchall())
+
+    assert rows["lf-old"] is not None
+    assert rows["lf-new"] is None
+
+
+def test_the_latest_local_path_is_the_active_copy_2060(tmp_path: Path) -> None:
+    """A repeat download reactivates the older row, so the newest row can be the superseded one."""
+    from gflow_cli.data.models import LocalFileRecord
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = _catalog_with_source(store, tmp_path)
+        for row_id, name, digest in (("a", "a.mp4", "1"), ("b", "b.mp4", "2"), ("a", "a.mp4", "1")):
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=f"lf-{row_id}",
+                    profile_name="p",
+                    asset_id="src",
+                    path=tmp_path / name,
+                    media_type="video/mp4",
+                    bytes=1,
+                    sha256=digest * 64,
+                ),
+                supersede_existing=True,
+            )
+        latest = repo._latest_local_path("src")
+        # Every row superseded still yields a path, not None.
+        store.conn.execute("UPDATE local_files SET superseded_at = '2026-01-01'")
+        fallback = repo._latest_local_path("src")
+
+    assert latest == tmp_path / "a.mp4"
+    assert fallback is not None
+
+
+def test_an_active_cloud_copy_does_not_hide_the_local_path_2060(tmp_path: Path) -> None:
+    """``_latest_local_path`` reads local rows only; a cloud row holds a URI."""
+    from gflow_cli.data.models import LocalFileRecord
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = _catalog_with_source(store, tmp_path)
+        for row_id, path, cloud in (
+            ("local", tmp_path / "a.mp4", None),
+            ("cloud", None, "gs://bucket/a.mp4"),
+        ):
+            repo.upsert_local_file(
+                LocalFileRecord(
+                    id=f"lf-{row_id}",
+                    profile_name="p",
+                    asset_id="src",
+                    path=path,
+                    media_type="video/mp4",
+                    bytes=1,
+                    sha256=None,
+                    storage_provider=None if cloud is None else "gcs",
+                    cloud_uri=cloud,
+                ),
+                supersede_existing=True,
+            )
+        latest = repo._latest_local_path("src")
+
+    assert latest == tmp_path / "a.mp4"
+
+
+def _record_with_steps(store: DataStore, tmp_path: Path, prompt_mode: str) -> None:
+    from gflow_cli.tools.invocation import AppliedTool
+
+    first = AppliedTool("first", "1", "m-secret", "a" * 64, (("style", "opt-secret"),), text="mid")
+    last = AppliedTool("second", "2", None, "b" * 64, outcome="skipped", earlier=(first,))
+    saved = tmp_path / "image.png"
+    saved.write_bytes(b"image-bytes")
+    OperationRecorder(DataRepository(store), prompt_mode=prompt_mode).record_generated_images(  # type: ignore[arg-type]
+        profile_name="default",
+        profile_dir=tmp_path / "profile_default",
+        project=ProjectInfo(project_id="p1", title="t"),
+        request=GenerateImageRequest(
+            prompt="mid",
+            aspect=Aspect.PORTRAIT,
+            model=Model.NARWHAL,
+            original_prompt="cat",
+            tool=last,
+        ),
+        images=[_generated_image()],
+        saved_paths=[saved],
+        input_media_ids=[],
+        operation_kind="t2i",
+    )
+
+
+def test_every_tool_step_is_recorded_and_tool_stays_the_last_applied(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        _record_with_steps(store, tmp_path, "store")
+        row = store.conn.execute("SELECT metadata_json FROM operations").fetchone()
+        metadata = json.loads(row["metadata_json"])
+        assert [(t["name"], t["outcome"], t.get("text")) for t in metadata["tools"]] == [
+            ("first", "applied", "mid"),
+            ("second", "skipped", None),
+        ]
+        assert metadata["tool"]["name"] == "first"  # what readers of the old field expect
+
+
+def test_redacted_mode_stores_no_text_of_any_tool_step(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        _record_with_steps(store, tmp_path, "redacted")
+        row = store.conn.execute("SELECT * FROM operations").fetchone()
+        stored = json.dumps([row[key] for key in row.keys()])  # noqa: SIM118 - sqlite3.Row
+        for secret in ("mid", "cat", "m-secret", "opt-secret"):
+            assert f'"{secret}' not in stored and f'\\"{secret}' not in stored
+        tools = json.loads(row["metadata_json"])["tools"]
+        assert [(t["name"], t["outcome"]) for t in tools] == [
+            ("first", "applied"),
+            ("second", "skipped"),
+        ]
+
+
+def test_a_skipped_only_chain_writes_no_tool_field(tmp_path: Path) -> None:
+    """`tool` has always meant "a tool rewrote this prompt"."""
+    from gflow_cli.tools.invocation import AppliedTool
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        metadata = recorder._generation_metadata(  # pyright: ignore[reportPrivateUsage]
+            GenerateImageRequest(
+                prompt="cat",
+                aspect=Aspect.PORTRAIT,
+                model=Model.NARWHAL,
+                tool=AppliedTool("t", "1", None, "a" * 64, outcome="skipped"),
+            )
+        )
+    assert "tool" not in metadata
+    assert [t["outcome"] for t in metadata["tools"]] == ["skipped"]  # type: ignore[index]

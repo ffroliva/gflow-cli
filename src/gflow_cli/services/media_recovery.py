@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+import os
 import shutil
 import uuid
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ import structlog
 
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord, OperationStatus
+from gflow_cli.data.queries import get_prompt_history
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import AuthMissingError, ConfigurationError, DataStoreError, free_read
@@ -106,6 +108,28 @@ def resolve_asset(media_id: str, *, profile: str | None, route: str) -> AssetLoo
             route=route,
         )
     return matches[0]
+
+
+def describe_media(*, media_id: str, profile: str | None, route: str) -> dict[str, Any]:
+    """What the catalog knows about one media id, prompt history included. No Flow call.
+
+    The JSON shape shared by ``gflow data media ID`` and ``gflow_show_media`` (#2237).
+    """
+    asset = resolve_asset(media_id, profile=profile, route=route)
+    return {
+        "media_id": asset.flow_media_id,
+        "profile": asset.profile_name,
+        "project_id": asset.flow_project_id,
+        "kind": asset.kind.value,
+        **get_prompt_history(
+            db_path=get_settings().resolved_db_path(),
+            profile_name=asset.profile_name,
+            media_id=asset.flow_media_id,
+        ),
+        "local_files": [
+            str(f.path) if f.path is not None else f.cloud_uri for f in asset.local_files
+        ],
+    }
 
 
 def find_asset_matches(media_id: str, *, profile: str | None) -> list[AssetLookup]:
@@ -249,7 +273,8 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
                 media_type="video/mp4",
                 bytes=size,
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-            )
+            ),
+            supersede_existing=True,
         )
         # Flow returned the whole clip, so it is finished whatever the catalog still says.
         repo.update_asset_status(
@@ -284,6 +309,14 @@ def _record_copy(asset: AssetLookup, path: Path) -> None:
         log.warning("media.copy_not_recorded", error_class=type(exc).__name__, local_path=str(path))
 
 
+def _is_same_file(candidate: Path, source: Path) -> bool:
+    """True when *candidate* is the stored file itself: a symlink, junction or hard link to it."""
+    try:
+        return os.path.samefile(candidate, source)
+    except (OSError, ValueError):
+        return False
+
+
 def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> DownloadedMedia:
     """A Gemini image exists only where it was saved; nothing is fetched or generated."""
     files = asset.local_files if asset.kind is AssetKind.IMAGE else ()
@@ -303,13 +336,16 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
         )
     source_path = path
     try:
+        source_resolved = source_path.resolve(strict=True)
         if out_dir is not None:
             out_dir.mkdir(parents=True, exist_ok=True)
             target = out_dir / f"{media_id}{path.suffix}"
             # copy2 into a directory writes a child of it. A Windows junction is not a
             # symbolic link to is_symlink, so the destination is also compared resolved.
             written = target / path.name if target.is_dir() else target
-            if (
+            if _is_same_file(written, source_path):
+                path = written
+            elif (
                 target.is_symlink()
                 or written.is_symlink()
                 or written.resolve() != out_dir.resolve() / written.relative_to(out_dir)
@@ -320,10 +356,17 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
                     charged="no",
                     next_action="fix_input",
                 )
-            if path.resolve() != target.resolve():
-                path = Path(shutil.copy2(path, target))
+            elif written.is_dir():
+                # Never pass an unverified nested directory to shutil.copy2(), which would
+                # descend another level without running link/containment guards.
+                raise ConfigurationError(
+                    detail=f"{written.name} is a directory; the image was not copied.",
+                    route=_ROUTE,
+                    charged="no",
+                    next_action="fix_input",
+                )
             else:
-                path = target
+                path = Path(shutil.copy2(path, written))
         size = path.stat().st_size
     except OSError as exc:
         raise ConfigurationError(
@@ -332,7 +375,7 @@ def _gemini_copy(asset: AssetLookup, media_id: str, out_dir: Path | None) -> Dow
             charged="no",
             next_action="retry",
         ) from None
-    if path.resolve() != source_path.resolve():
+    if path.resolve() != source_resolved:
         _record_copy(asset, path)
     return DownloadedMedia(
         media_id=media_id,

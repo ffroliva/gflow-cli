@@ -182,12 +182,7 @@ def _saved_images_warnings(
     from gflow_cli.storage import is_cloud_path
 
     refs = {r.local_sha256 for r in req.refs if r.local_sha256}
-    files = {
-        *reference_files,
-        *req.ref_paths,
-        *(Path(r.local_path) for r in req.refs if r.local_path),
-    }
-    for file in files:
+    for file in {*reference_files, *req.ref_paths}:
         try:
             refs.add(hashlib.sha256(file.read_bytes()).hexdigest())
         except OSError:
@@ -241,6 +236,8 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
         "character_media_unread",
         "character_image_download_failed",
         "catalog_not_updated",
+        "declared_suffix_kept_existing",
+        "declared_suffix_unverified",
     ):
         return f"Warning: {warning['message']}"
     return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."

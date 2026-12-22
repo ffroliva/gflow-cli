@@ -42,7 +42,7 @@ The user wants to:
 
 Before any gflow-cli invocation, verify:
 
-1. **Python 3.11+** is available (`python --version`).
+1. **Python 3.11 to 3.14** is available (`python --version`).
 2. **uv** is installed (`uv --version`). If not, install: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or Windows equivalent from <https://docs.astral.sh/uv/>).
 3. **gflow-cli** is installed OR available via uvx:
    - Quick: `uvx --from gflow-cli gflow --help` (no install)
@@ -56,7 +56,7 @@ Before any gflow-cli invocation, verify:
 ```bash
 # Auth (one-time)
 gflow auth login                                          # opens Chromium, user signs in
-gflow auth open [--profile NAME]                          # open existing profile without auto-closing (manual consent/checks)
+gflow auth open [--profile NAME]                          # a person only, in a terminal: opens an existing profile without auto-closing
 gflow auth status                                         # confirms session
 gflow auth renew [--profile NAME | --all] [--json]        # headless cookie refresh, no re-login
 gflow auth                                                # bare: list profiles or trigger first login

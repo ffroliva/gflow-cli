@@ -88,7 +88,7 @@ CLI_TO_MCP: dict[str, str] = {
     # recover an asset the user already paid for. An agent whose generation died at the
     # download is stranded exactly as a CLI user is, so this one is NOT exempt (#865).
     "data download": "gflow_download_media",
-    "data media": "gflow_check_media",
+    "data media": "gflow_show_media",
     "data stats": "gflow_usage_stats",
     "data usage": "gflow_image_usage",
     "image upscale": "gflow_upscale_image",
@@ -238,6 +238,11 @@ _FREE_TWIN_OF_A_SPENDING_LEAF: dict[str, str] = {
         "--image generates nothing; face_prompt spends image quota, never credits, and the "
         "tool refuses it itself under --no-spend, so the gate keeps the free file path (#1587)"
     ),
+    "image upscale": (
+        "--scale 2k is 0 credits, while --scale 4k and --scale 8k may spend credits; "
+        "gflow_upscale_image stays registered and refuses non-2k scales per call under "
+        "--no-spend (#1688, #2129, #2131)"
+    ),
 }
 
 
@@ -374,7 +379,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
-    "data media:check": "gflow_check_media always performs the check, so it needs no flag",
+    "data media:check": "the --check form is its own tool, gflow_check_media",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
     "voice tts:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",

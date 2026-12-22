@@ -771,9 +771,13 @@ _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     ),
     "unknown": (
         "warn",
-        "no known composer rendered; ask the account owner to run"
-        " `gflow auth open --profile <name>`, open the project in that browser,"
-        " close it, then re-run: gflow doctor --composer PROJECT_ID",
+        "no known composer rendered; ask the account owner to start Chrome by hand on the"
+        ' profile (`chrome --user-data-dir="<profile_dir>" --password-store=basic'
+        " https://flow.google.com/`, adding --use-mock-keychain on macOS; `gflow auth list"
+        " --json` shows profile_dir; KNOWN_ISSUES gives the Chrome path per platform), open the"
+        " project in that browser, close it, then re-run:"
+        " gflow doctor --composer PROJECT_ID. `gflow auth open --profile <name>` is the"
+        " alternative; it has not been measured for Google's \"Confirm it's you\" screen",
     ),
 }
 

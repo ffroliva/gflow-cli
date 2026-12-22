@@ -435,9 +435,9 @@ gflow restricts the database file to your user, so do not share one database bet
 **Default:** `store`
 
 **Tool provenance:** when a prompt tool (e.g. `creative-director`) rewrites a prompt, `store`
-mode also records the submitted `expanded_prompt` and a full `metadata_json.tool` descriptor;
-`redacted` withholds the expanded prompt and reduces the descriptor to
-`{name, version, params_hash, config_hash}`. See [PROMPT_EXPANSION.md](PROMPT_EXPANSION.md).
+mode also records the submitted `expanded_prompt` and each step with its text;
+`redacted` withholds the texts and reduces each step to
+`{name, version, params_hash, config_hash, outcome}`. See [PROMPT_EXPANSION.md](PROMPT_EXPANSION.md).
 
 **Reference-resolution trade-off (v0.58.0, #529):** `redacted` also withholds the
 catalog `display_name` Flow assigns to generated images (the caption can closely

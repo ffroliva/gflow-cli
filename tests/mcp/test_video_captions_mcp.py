@@ -12,6 +12,7 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp.server import server
 from gflow_cli.mcp.video_captions_tools import gflow_video_captions, gflow_video_transcribe
+from tests.mcp._schema import without_titles
 
 
 def test_caption_tools_are_registered_with_expected_parameters() -> None:
@@ -275,7 +276,7 @@ def test_mcp_captions_schema_exposes_style_bounds_and_matches_plugin_manifest() 
     manifest_path = Path(__file__).resolve().parents[2] / "lhm.plugin.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest_entry = next(t for t in manifest["tools"] if t["name"] == "gflow_video_captions")
-    assert manifest_entry["inputSchema"] == tool.parameters
+    assert without_titles(manifest_entry["inputSchema"]) == without_titles(tool.parameters)
 
 
 @pytest.mark.asyncio

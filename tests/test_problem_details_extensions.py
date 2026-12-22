@@ -287,7 +287,7 @@ def _hand_built_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> li
     # The CLI's --json twins of the same failures (#1589).
     from gflow_cli.json_output import preflight_payload
 
-    for kind in ("no-profile", "no-default-profile", "bad-parameter"):
+    for kind in ("no-profile", "no-default-profile", "bad-parameter", "confirmation-required"):
         out.append(preflight_payload("x", kind=kind, cls="X")["error"])
     return out
 
@@ -300,6 +300,7 @@ _EXPECTED_HAND_BUILT = {
     "https://gflow-cli.dev/errors/cancelled": ("no", "none"),
     "https://gflow-cli.dev/errors/no-profile": ("no", "reauth"),
     "https://gflow-cli.dev/errors/no-default-profile": ("no", "fix_input"),
+    "https://gflow-cli.dev/errors/confirmation-required": ("no", "fix_input"),
 }
 
 
