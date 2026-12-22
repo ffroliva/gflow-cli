@@ -83,6 +83,10 @@ def _catalogued_project(profile: str) -> str:
     return str(row[0])
 
 
+async def _refuse_ui_fallback(*_args: object, **_kwargs: object) -> None:
+    pytest.fail("the direct path ended before the submit; the UI fallback would bill a real run")
+
+
 @pytest.mark.asyncio
 async def test_an_ip_filter_reply_to_the_direct_image_submit_is_not_retried(
     e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -99,6 +103,8 @@ async def test_an_ip_filter_reply_to_the_direct_image_submit_is_not_retried(
     async with client:
         assert isinstance(client.transport, DirectHttpTransport)
         client.transport._http_transport = swap  # noqa: SLF001
+        # A UI fallback would run a real generation: refuse it so the test cannot bill.
+        monkeypatch.setattr(DirectHttpTransport, "generate_images_ui", _refuse_ui_fallback)
         with pytest.raises(ContentPolicyError) as caught:
             await client.generate_image(
                 project_id=project_id, req=GenerateImageRequest(prompt="a paper boat on a pond")
