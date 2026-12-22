@@ -12,6 +12,11 @@ plain Markdown under [`skills/<name>/SKILL.md`](skills/): agent-agnostic by desi
 Claude Code (`/gflow:<name>`), Codex (`$gflow:<name>`), Cursor, Aider, Antigravity, or a
 human reading the file all follow the same protocol.
 
+One rule governs every phase: **not measured means not done.** A change is done when its
+behaviour has been run and the command and result are recorded in the PR; reasoning about
+how it should behave is not a substitute. See the *Statement of done* in
+[AGENTS.md](AGENTS.md#statement-of-done--measured-and-verified-or-not-done).
+
 **If you use a coding agent, point it at [AGENTS.md](AGENTS.md) first.** Most tools
 auto-discover it; if yours does not, paste the Skill Routing table into its context. A PR
 whose agent skipped the pipeline is the single biggest source of review churn here.

@@ -289,6 +289,21 @@ git cat-file -p v<NEW_VERSION> | grep -c "BEGIN SSH SIGNATURE"   # expect 1 (or 
 > public GitHub Release**. A pushed release tag must NOT be force-replaced (ship a
 > PATCH instead). Get an explicit go-ahead, then push.
 
+Before the push, preview the notes that CI will publish. Push the release branch first (step 14
+opens its PR), so GitHub can resolve the tagged commit; `develop` can already hold later PRs. The
+preview call itself creates nothing:
+
+```bash
+git push -u origin chore/release-v<NEW_VERSION>
+gh api repos/ffroliva/gflow-cli/releases/generate-notes -f tag_name=v<NEW_VERSION> \
+  -f target_commitish="$(git rev-parse 'v<NEW_VERSION>^{commit}')" \
+  -f previous_tag_name=v<PREVIOUS_VERSION> --jq .body
+```
+
+The notes list PR titles, not their measurement status, so a PR titled "fix: …" whose change is
+`not measured` appears as a fix. Retitle each such PR (`gh pr edit <N> --title`) to say
+`not measured`, and run the preview again until it is accurate.
+
 ```bash
 git push origin v<NEW_VERSION>
 ```
@@ -410,6 +425,7 @@ Upon completing a Release:
 - **NEVER** add `Co-Authored-By: Claude` (or any AI co-author) to the release commit.
 - **NEVER** force-push a release tag once it's on GitHub. Ship a PATCH fix instead.
 - **NEVER** `--no-verify` past hooks. Fix the underlying issue.
+- **NEVER** write "fixed", "works" or "supported" in the changelog, the release notes or an announcement for a change whose measurement is not on record. List it as `not measured` instead ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 - **NEVER** push directly to `main` — branch protection will reject it. Always use a PR.
 - A `git tag -v` `allowedSignersFile` error is **benign** (verify-only) — the tag is still signed and CI passes. Don't treat it as a failure.
 - **CONFIRM with the user before the step 13 tag push** — it's the irreversible PyPI + public Release trigger.
