@@ -336,7 +336,7 @@ async def test_migrated_create_closed_after_write_is_not_a_safe_retry(
     assert caught.value.resolved_next_action() == "reconcile"
     assert not is_retryable(caught.value)
     if phase == "rename":
-        assert f"--project {PID}" in caught.value.remediation_hint
+        assert f"--project {PID}" in caught.value.remediation
     click.assert_awaited_once()
     assert transport.project_ids == []
 

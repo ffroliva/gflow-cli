@@ -33,6 +33,12 @@ FITS_RUNNING = ">=3.8,<4"
 _UV = uc.Installer("uv", ("uv", "tool", "upgrade", "gflow-cli"), "gflow-cli")
 
 
+@pytest.fixture(autouse=True)
+def _no_other_gflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows the update finds other processes of this install, such as xdist workers."""
+    monkeypatch.setattr(uc._win_processes, "snapshot", lambda: [])
+
+
 @pytest.mark.parametrize(
     ("spec", "version", "allowed"),
     [

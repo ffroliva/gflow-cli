@@ -1162,7 +1162,7 @@ def _post_create_rename_reconcile(
             f"Flow created project {project_id}, then hit {what} during rename "
             f"({type(exc).__name__}: {exc.detail})."
         )
-        extra_hint = getattr(exc, "remediation_hint", "")
+        extra_hint = exc.remediation
         hint = f"{reuse_hint} {extra_hint}".strip() if extra_hint else reuse_hint
     else:
         detail = (

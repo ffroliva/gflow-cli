@@ -1357,10 +1357,10 @@ async def _run_data_sync(
                 settings.flow_host == "auto"
                 and profile_store.observed_host_for(profile_name) is None
             ):
-                exc.remediation_hint = (
+                exc.remediation = (
                     "If Flow now serves this account on flow.google.com, run "
                     f"`gflow credits user --profile {profile_name}` once to record the host, "
-                    f"then sync again. Otherwise: {exc.remediation_hint}"
+                    f"then sync again. Otherwise: {exc.remediation}"
                 )
             raise
         except SyncPartialError as exc:

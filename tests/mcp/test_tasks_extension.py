@@ -96,6 +96,16 @@ async def test_a_failed_generation_reads_completed_with_an_error_result(
 
 
 @pytest.mark.asyncio
+async def test_a_failed_row_stored_with_the_old_member_reads_both_on_tasks_get(
+    test_db: DataStore,
+) -> None:
+    """#2140: a row written before the rename carries only ``remediation_hint``."""
+    _enqueue(test_db, "old", "failed", {"title": "Auth expired", "remediation_hint": "Log in"})
+    error = (await _get(test_db, "old"))["result"]["structuredContent"]["error"]
+    assert error["remediation"] == error["remediation_hint"] == "Log in"
+
+
+@pytest.mark.asyncio
 async def test_an_indeterminate_row_never_reads_as_a_clean_success(test_db: DataStore) -> None:
     """A job stopped after submit may have billed: a cancel reads cancelled, anything else an
     error result, and both carry the credit warning."""

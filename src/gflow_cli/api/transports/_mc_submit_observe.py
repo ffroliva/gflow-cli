@@ -398,7 +398,7 @@ def _unconfirmed(route_error: asyncio.Future[Any]) -> None:
     if route_error.done():
         recorded: GFlowError = route_error.result()
         recorded.charged, recorded.next_action, recorded.retryable = "maybe", "reconcile", False
-        recorded.remediation_hint = ABORT_UNCONFIRMED
+        recorded.remediation = ABORT_UNCONFIRMED
 
 
 def _aborted_before_send(problem: str, rpcid: str) -> WireFormatError:
