@@ -136,7 +136,7 @@ def wait_for_reply(url: str, budget: int) -> dict[str, Any]:
                     done, _ = await asyncio.wait({closed}, timeout=budget)
                     error = closed.result() if done else None
                     waited = time.monotonic() - started
-                return {"error": error, "seconds": waited}
+                return {"error": error, "seconds": waited, "done": bool(done), "budget": budget}
             finally:
                 await browser.close()
 
@@ -160,3 +160,5 @@ def waf_rejection(outcome: dict[str, Any]) -> None:
 @then("the wait sits out its budget")
 def sits_out_budget(outcome: dict[str, Any]) -> None:
     assert outcome["error"] is None
+    assert outcome["done"] is False  # the wait timed out; it did not end early with no result
+    assert outcome["seconds"] >= outcome["budget"] - 0.5

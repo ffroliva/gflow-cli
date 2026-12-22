@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A reCAPTCHA refusal on the agent-centric composer is typed as `WafRejectionError` (exit 10).** Flow
   states it as one frame on the `flowCreationAgent/streamCreationAgentChat` stream, which the page aborts
   on, so the run ended as a `TransportTimeoutError` (exit 9) and callers kept retrying. For a single-result
-  run gflow now reads that chunk while it waits and reports `PUBLIC_ERROR_UNUSUAL_ACTIVITY` as the classic
+  run gflow now reads that chunk while it waits (when the read cannot start, the run still ends as exit 9) and reports `PUBLIC_ERROR_UNUSUAL_ACTIVITY` as the classic
   layout does: not retryable, with a hint to check the project and wait out the cooldown (`charged: maybe`,
   `next_action: reconcile`; billing of a refused channel send is unmeasured). A local browser test covers the
   read; a refusal from real Flow is not yet measured ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)).

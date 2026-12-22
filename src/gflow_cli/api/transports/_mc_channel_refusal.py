@@ -79,6 +79,9 @@ class ChannelRefusalWatch:
         except Exception as exc:  # noqa: BLE001 - without the stream the row watch still runs
             log.debug("migrated.channel_watch_failed", error=type(exc).__name__)
             await self._detach()
+        except BaseException:  # a cancelled run: __aexit__ never runs for a failed entry
+            await self._detach()
+            raise
         return self
 
     async def __aexit__(self, *_: object) -> None:
@@ -94,7 +97,7 @@ class ChannelRefusalWatch:
         session, self._session = self._session, None
         if session is not None:
             with contextlib.suppress(Exception):
-                await session.detach()
+                await asyncio.shield(session.detach())  # a cancelled wait still detaches
 
     def _on_request(self, event: dict[str, Any]) -> None:
         if DIRECT_COMMAND_CHANNEL_FRAGMENT not in str(event.get("request", {}).get("url", "")):

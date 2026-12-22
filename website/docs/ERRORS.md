@@ -226,9 +226,11 @@ place today:
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10, `retryable: false`), as on the classic
   layout. It reads `charged: maybe` / `next_action: reconcile`, like the direct command's other refusals:
   the command was sent and whether a refused channel send bills is not measured, so the hint asks to check
-  the project and names the cooldown in [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md). A chunk that states no reason,
-  a page that cannot be read, a run of several results and a refusal that stated another reason still end on
-  the composer's error row or the reply budget as a `TransportTimeoutError` (exit 9, `maybe` / `reconcile`)
+  the project and names the cooldown in [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md). Exit 10 needs the reason to
+  be read: when the CDP session cannot open, or the chunk states no reason, a run of several results is
+  not watched, or the refusal states another reason, the channel is not typed. The wait then ends on the
+  composer's error row or, when no usable result arrives, on the reply budget, as a `TransportTimeoutError`
+  (exit 9, `maybe` / `reconcile`); a later result can still complete the run
   ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)). A refusal from real Flow on this stream has not been measured; a local browser test covers the read.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its

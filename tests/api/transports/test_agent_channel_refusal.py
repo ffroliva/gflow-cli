@@ -229,3 +229,17 @@ async def test_data_past_the_cap_is_not_read() -> None:
         done, _ = await asyncio.wait({closed}, timeout=0.05)
 
     assert not done  # a refusal is a short frame at the head of the stream
+
+
+async def test_a_cancelled_entry_detaches_the_session_it_opened() -> None:
+    from gflow_cli.api.transports._mc_channel_refusal import ChannelRefusalWatch
+
+    class _Cancelled(_CdpSession):
+        async def send(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            raise asyncio.CancelledError
+
+    session = _Cancelled()
+    with pytest.raises(asyncio.CancelledError):
+        await ChannelRefusalWatch(_Page(session), lambda: False).__aenter__()  # pyright: ignore[reportArgumentType]
+
+    assert session.detached
