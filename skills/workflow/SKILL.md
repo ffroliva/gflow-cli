@@ -292,8 +292,9 @@ In order:
 
 1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews. Do not
    promote a draft that fails the Iron Law line in step 3: its e2e run is blocked, unrecorded, or
-   recorded on a commit after which the measured path changed. It stays a draft unless the
-   request records a maintainer's decision to proceed unmeasured.
+   recorded on a commit after which the measured path changed. Unless the
+   request records a maintainer's decision to proceed unmeasured, it stays a draft and the gate
+   ends here as **blocked**: bots skip drafts, so step 2 would wait for reviews that never come.
 2. **Settle.** Wait until every required check has finished and the bot reviews have
    posted. Triage every bot comment as [pr-council-review](../pr-council-review/SKILL.md)
    does; a fix is a commit, so the council runs again on the new head and the gate

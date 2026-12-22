@@ -289,11 +289,15 @@ git cat-file -p v<NEW_VERSION> | grep -c "BEGIN SSH SIGNATURE"   # expect 1 (or 
 > public GitHub Release**. A pushed release tag must NOT be force-replaced (ship a
 > PATCH instead). Get an explicit go-ahead, then push.
 
-Before the push, preview the notes that CI will publish. This call creates nothing:
+Before the push, preview the notes that CI will publish. Push the release branch first (step 14
+opens its PR), so GitHub can resolve the tagged commit; `develop` can already hold later PRs. The
+preview call itself creates nothing:
 
 ```bash
+git push -u origin chore/release-v<NEW_VERSION>
 gh api repos/ffroliva/gflow-cli/releases/generate-notes -f tag_name=v<NEW_VERSION> \
-  -f target_commitish=develop -f previous_tag_name=v<PREVIOUS_VERSION> --jq .body
+  -f target_commitish="$(git rev-parse 'v<NEW_VERSION>^{commit}')" \
+  -f previous_tag_name=v<PREVIOUS_VERSION> --jq .body
 ```
 
 The notes list PR titles, not their measurement status, so a PR titled "fix: …" whose change is
