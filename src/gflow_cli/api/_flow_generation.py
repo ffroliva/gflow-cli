@@ -54,7 +54,6 @@ from gflow_cli.errors import (
     NetworkError,
     TransportTimeoutError,
     WireFormatError,
-    content_safety_remediation,
 )
 from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
@@ -583,15 +582,8 @@ class GenerationSurface(WorkspaceSurface):
                     media_id=media_id,
                     failure_reasons=list(status.failure_reasons),
                 )
-                safety = next(
-                    (r for r in status.failure_reasons if r in CONTENT_SAFETY_REASONS), None
-                )
-                if safety is not None:
-                    raise ContentPolicyError(
-                        detail,
-                        route="batchCheckAsyncVideoGenerationStatus",
-                        remediation_hint=content_safety_remediation(safety),
-                    )
+                if any(r in CONTENT_SAFETY_REASONS for r in status.failure_reasons):
+                    raise ContentPolicyError(detail, route="batchCheckAsyncVideoGenerationStatus")
                 raise FlowApiError(detail, route="batchCheckAsyncVideoGenerationStatus")
             if time.monotonic() >= deadline:
                 raise TransportTimeoutError(

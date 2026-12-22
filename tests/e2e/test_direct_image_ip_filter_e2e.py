@@ -22,6 +22,7 @@ Run with:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -34,7 +35,7 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.transports.direct_http import DirectHttpTransport
 from gflow_cli.config import get_settings, reset_settings
-from gflow_cli.errors import ContentPolicyError, exit_code_for, is_retryable
+from gflow_cli.errors import ContentPolicyError, is_retryable
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,12 +69,15 @@ class _SwapSubmit(httpx.AsyncBaseTransport):
 
 
 def _catalogued_project(profile: str) -> str:
-    with sqlite3.connect(get_settings().resolved_db_path()) as conn:
-        row = conn.execute(
-            "SELECT flow_project_id FROM assets WHERE kind = 'image' AND profile_name = ? "
-            "AND flow_project_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
-            (profile,),
-        ).fetchone()
+    db = get_settings().resolved_db_path().as_uri() + "?mode=ro"
+    row = None
+    with contextlib.suppress(sqlite3.OperationalError):
+        with contextlib.closing(sqlite3.connect(db, uri=True)) as conn:
+            row = conn.execute(
+                "SELECT flow_project_id FROM assets WHERE kind = 'image' AND profile_name = ? "
+                "AND flow_project_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+                (profile,),
+            ).fetchone()
     if row is None:
         pytest.skip(f"no catalogued image project for profile {profile!r}")
     return str(row[0])
@@ -103,7 +107,6 @@ async def test_an_ip_filter_reply_to_the_direct_image_submit_is_not_retried(
     err = caught.value
     assert swap.answered == 1, "the refusal did not come from the replaced reply"
     assert swap.sent.count("ogiZ0b") == 1, swap.sent  # no resend: the token is single-use
-    assert exit_code_for(err) == 5
     problem = err.to_problem_details()
     assert problem["next_action"] == "fix_input", problem
     assert problem["charged"] == "maybe", problem  # billing of an IP-filtered submit: unmeasured

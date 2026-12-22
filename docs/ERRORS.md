@@ -480,9 +480,10 @@ Flow's content-safety reasons (`PUBLIC_ERROR_UNSAFE_GENERATION`, `PUBLIC_ERROR_U
 never retryable) across HTTP 400 replies, RPC error frames, and status polls.
 
 - `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` means Flow filtered the generated image because its output
-  matched protected intellectual property. Retrying the same prompt will not succeed; describe a
+  matched protected intellectual property. gflow does not retry it; describe a
   different, non-copyrighted subject without recognizable characters, logos, or trademarks. Billing
-  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`.
+  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`. A reply that carries generated images beside this reason is
+  still read as the refusal; whether Flow sends one has not been measured.
 
 ### Provider credits
 

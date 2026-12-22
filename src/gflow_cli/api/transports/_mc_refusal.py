@@ -77,8 +77,8 @@ def _submit_refusal(  # pyright: ignore[reportUnusedFunction] - the submit paths
         denied = model_access_refusal([err])
         if denied is not None and not exempt:
             return denied
-        # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
-        # this host; the class default (exit 5, not retryable) is the REST path's answer.
+        # Same reason set the REST path maps to ContentPolicyError (exit 5, not retryable).
+        # Only the IP-filter reason is observed on this host so far (#2215).
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)
         if safety is not None:
             return ContentPolicyError(
