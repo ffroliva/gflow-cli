@@ -239,6 +239,78 @@ def test_pip_venv_update_keeps_a_working_install(
     assert old_files == [], f"Unexpected .old files remain: {old_files}"
 
 
+# Runs inside the installed venv: a PyPI that says 999.0.0 is out and needs a Python below the
+# one running, so the manager would find nothing to install. Only `httpx.get` is faked.
+_NEWER_RELEASE_NEEDS_OLDER_PYTHON = """
+import sys
+import httpx
+
+class _Reply:
+    def __init__(self, body):
+        self._body = body
+    def raise_for_status(self):
+        pass
+    def json(self):
+        return self._body
+
+def _get(url, **_kwargs):
+    if "/999.0.0/" in url:
+        return _Reply({"info": {"requires_python": f"<3.{sys.version_info.minor}"}})
+    return _Reply({"info": {"version": "999.0.0"}})
+
+httpx.get = _get
+from gflow_cli.cli import main
+main(sys.argv[1:], prog_name="gflow")
+"""
+
+
+def test_update_names_a_release_this_python_cannot_install(
+    tmp_path: Path, update_wheels: tuple[Path, Path, Path]
+) -> None:
+    """When the manager installs nothing, the installed wheel says why."""
+    wheels_dir, _, _ = update_wheels
+    python_exe, _ = _make_pip_venv(tmp_path / "venv_py", wheels_dir)
+    env = {
+        **os.environ,
+        "GFLOW_CLI_HOME": str(tmp_path / "home_py"),
+        "GFLOW_CLI_UPDATE_CHECK": "0",
+        "GFLOW_CLI_TELEMETRY": "0",
+        "PYTHONUTF8": "1",
+        # pip reaches no index and no wheel directory: it can install nothing, as a release
+        # this Python is outside of leaves it.
+        "PIP_NO_INDEX": "1",
+        "PIP_FIND_LINKS": str(tmp_path / "no_wheels"),
+    }
+
+    def _gflow(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(python_exe), "-c", _NEWER_RELEASE_NEEDS_OLDER_PYTHON, *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+
+    checked = _gflow("update", "--check", "--json")
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    report = json.loads(checked.stdout)
+    assert report["update_available"] is True
+    assert report["blocked_by_python"].startswith("<3.")
+    assert report["reinstall_command"] is None  # pip installs into an environment the user chose
+
+    updated = _gflow("update")
+    assert updated.returncode == 11, updated.stdout + updated.stderr
+    assert "needs Python" in updated.stdout + updated.stderr
+    # The manager ran and found nothing it could install.
+    version = subprocess.run(
+        [str(python_exe), "-I", "-c", "import gflow_cli; print(gflow_cli.__version__)"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert version.stdout.strip() == "0.0.1"
+
+
 def test_pip_update_moves_an_installed_extras_pin(
     tmp_path: Path, update_wheels: tuple[Path, Path, Path]
 ) -> None:

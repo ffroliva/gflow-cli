@@ -4,7 +4,8 @@ version = "0.121.0"
 description = "gflow (gflow-cli) — Google Flow MCP server and CLI: generate Veo 3.1 and Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.11"
+# Upper bound: lz4 (via browser-cookie3) has no cp315 wheel yet (python-lz4/python-lz4#357); raise it when it does.
+requires-python = ">=3.11,<3.15"
 authors = [{ name = "Flavio Oliva", email = "ffroliva@gmail.com" }]
 # PyPI search matches on these, and every downstream catalog copies the summary
 # above verbatim. Both previously described only image-to-video and never
@@ -62,6 +63,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics",
     "Topic :: Multimedia :: Video",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",

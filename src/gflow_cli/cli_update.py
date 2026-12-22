@@ -4,10 +4,13 @@ put it here (``uv tool`` / ``pipx`` / the venv's own ``pip``).
 Rendering only: the decisions live in :func:`gflow_cli.update_check.run_update`.
 Exit contract: 0 (upgraded, already current, or ``--check``), 11
 (:class:`~gflow_cli.errors.ConfigurationError`: not an index install, manager
-missing from PATH, launcher in use, missing launcher, or the manager failed).
+missing from PATH, launcher in use, missing launcher, the manager failed, or the
+manager changed nothing because the newest release needs another Python).
 """
 
 from __future__ import annotations
+
+import platform
 
 import click
 
@@ -78,6 +81,8 @@ async def _run(check: bool, as_json: bool, *, stream_output: bool) -> None:
                 "command": list(report.command),
                 "upgraded": report.upgraded,
                 "notes": list(report.notes),
+                "blocked_by_python": report.blocked_by_python,
+                "reinstall_command": report.reinstall_command,
             }
         )
         return
@@ -99,7 +104,14 @@ def _render(report: UpdateReport) -> list[str]:
         f"gflow-cli {report.installed} installed; latest on PyPI: {latest}.",
         f"Installer: {report.installer} -> `{shown}`",
     ]
-    if report.update_available:
+    if report.blocked_by_python:
+        lines.append(
+            f"The newest release, {latest}, needs Python {report.blocked_by_python}; this install "
+            f"runs Python {platform.python_version()}, so `gflow update` will not reach it."
+        )
+        if report.reinstall_command:
+            lines.append(f"Reinstall under a supported Python: `{report.reinstall_command}`")
+    elif report.update_available:
         lines.append("Run `gflow update` to upgrade.")
     elif report.update_available is None:
         lines.append("Run `gflow update` to let the installer decide.")

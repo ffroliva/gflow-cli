@@ -220,14 +220,17 @@ jobs:
         run: uv pip list
 
   # ── Main test matrix ──────────────────────────────────────────────────────
-  # 3.11 and 3.12 run everything in one job each. 3.13 is the coverage job and was
+  # 3.11, 3.12 and 3.14 run everything in one job each. 3.13 is the coverage job and was
   # the critical path (Chromium, real-DOM tests, the hermetic e2e), so it runs as
   # parallel shards below and `test-313` aggregates them under the required name.
   test:
     runs-on: ubuntu-latest
     strategy:
+      # test (3.14) is not a required check; without this a failing 3.14 leg would
+      # cancel the in-flight 3.11 and 3.12 legs, which are required.
+      fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -332,7 +335,7 @@ jobs:
       - name: Install deps
         run: uv sync --frozen --extra dev
 
-      # The repo gates are version-independent except pyright; 3.11/3.12 run them
+      # The repo gates are version-independent except pyright; 3.11, 3.12 and 3.14 run them
       # too. On 3.13 they ride on the first unit shard, the lightest after the split.
       - name: Repo gates (hygiene, docs, plugin skills, lint, format, types)
         if: matrix.shard == '1/3'
