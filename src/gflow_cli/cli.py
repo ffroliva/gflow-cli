@@ -59,7 +59,13 @@ from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
 from gflow_cli.cli_video import video as _video_group
 from gflow_cli.cli_voice import voice as _voice_group
-from gflow_cli.config import get_settings, warn_if_removed_gemini_key_set
+from gflow_cli.config import (
+    env_file_override,
+    get_settings,
+    set_env_file,
+    warn_if_removed_gemini_key_set,
+)
+from gflow_cli.errors import ConfigurationError, exit_code_for
 from gflow_cli.observability import DEBUG_LEVEL, configure_logging
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
 
@@ -173,18 +179,98 @@ def _render_profiles_table(profiles: list[profile_store.ProfileMeta]) -> None:
     )
 
 
+def _takes_value(option: click.Option) -> bool:
+    return not option.is_flag and not option.count and bool(option.nargs)
+
+
+def _option_width(cmd: click.Command, arg: str) -> int:
+    """How many tokens the option *arg* takes on *cmd*, itself included."""
+    options = [p for p in cmd.params if isinstance(p, click.Option)]
+    name = arg.split("=", 1)[0]
+    exact = next((o for o in options if name in (*o.opts, *o.secondary_opts)), None)
+    if exact is not None:
+        return exact.nargs + 1 if _takes_value(exact) and "=" not in arg else 1
+    return 1 if name.startswith("--") else _cluster_width(options, arg)
+
+
+def _cluster_width(options: list[click.Option], arg: str) -> int:
+    """The width of joined short options: only a last letter that takes a value reads on."""
+    for pos, letter in enumerate(arg[1:], start=2):
+        option = next((o for o in options if f"-{letter}" in o.opts), None)
+        if option is not None and _takes_value(option):
+            return 1 if arg[pos:] else option.nargs + 1
+    return 1
+
+
+def _global_width(root: click.Group, current: click.Command, args: list[str], i: int) -> int:
+    """How many tokens the global option at *i* takes, or 0 when it is not one."""
+    arg = args[i]
+    if arg == "--env-file":
+        if i + 1 >= len(args):  # in front, it would take the command's name as its path
+            raise click.BadOptionUsage(arg, "Option '--env-file' requires an argument.")
+        return 2
+    if arg.startswith("--env-file="):
+        return 1
+    if arg not in ("-v", "--verbose"):
+        return 0
+    own = any({"-v", "--verbose"} & {*p.opts} for p in current.params)
+    return 1 if current is root or not own else 0
+
+
+def _hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
+    """Accept global options before or after subcommands, respecting option widths (#2084)."""
+    end = args.index("--") if "--" in args else len(args)
+    head, tail = args[:end], args[end:]
+    hoisted: list[str] = []
+    rest: list[str] = []
+    current: click.Command = root
+    i = 0
+    while i < end:
+        arg = head[i]
+        width = _global_width(root, current, head, i)
+        target = hoisted if width else rest
+        if not width:
+            width = _option_width(current, arg) if arg.startswith("-") else 1
+            if isinstance(current, click.Group):
+                current = current.commands.get(arg, current)
+        target.extend(head[i : i + width])
+        i += width
+    return [*hoisted, *rest, *tail]
+
+
 class _RootGroup(telemetry.CountingGroup):
     """Answers ``--help --json`` anywhere in the tree before Click's eager --help prints."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
-        path = None if ctx.resilient_parsing else help_json_path(self, args)
+        if ctx.resilient_parsing:
+            return super().parse_args(ctx, args)
+        hoisted = _hoist_global_options(self, list(args))
+        path = help_json_path(self, hoisted)
         if path is not None:
             tree = command_tree(self, path)
             if tree["commands"]:  # a hidden-only prefix falls through to Click's usage error
                 json_output.emit(tree)
                 ctx.exit(0)
-        return super().parse_args(ctx, args)
+        return super().parse_args(ctx, hoisted)
+
+    def invoke(self, ctx: click.Context) -> object:
+        previous = env_file_override()
+        try:
+            return super().invoke(ctx)
+        finally:
+            if env_file_override() != previous:
+                set_env_file(previous)
+                telemetry.killed.cache_clear()
+
+
+def _exit_on_config_error(ctx: click.Context, exc: ConfigurationError) -> NoReturn:
+    """Emit a start-up ``ConfigurationError`` (e.g. bad ``--env-file``) and exit 11."""
+    args = ctx.meta.get(telemetry.ARGV_META, [])
+    if wants_json_output(main, args):
+        json_output.emit(json_output.error_payload(exc))
+        sys.exit(exit_code_for(exc))
+    sys.exit(_handle_gflow_error(exc, cli_command=telemetry.command_name(main, args), stderr=True))
 
 
 def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
@@ -197,11 +283,50 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
     )
 
 
+def _apply_env_file_option(ctx: click.Context, env_file: str | None) -> None:
+    if env_file is None:
+        return
+    if not env_file.strip():
+        _exit_on_config_error(
+            ctx,
+            ConfigurationError(
+                "Env file path cannot be empty.",
+                remediation_hint="Pass a readable .env file path to --env-file.",
+            ),
+        )
+    set_env_file(env_file)
+    telemetry.killed.cache_clear()
+
+
+def _bootstrap_settings_and_logging(ctx: click.Context) -> None:
+    try:
+        settings = get_settings()
+        configure_logging(settings.log_format, settings.log_level)
+    except ConfigurationError as exc:
+        configure_logging()
+        _exit_on_config_error(ctx, exc)
+    except (PydanticValidationError, UnicodeDecodeError) as exc:
+        # `gflow config` reads the files itself, so it can show and repair the value
+        # that stops every other command; it runs with the default logging.
+        if ctx.invoked_subcommand != "config":
+            if isinstance(exc, UnicodeDecodeError):
+                raise
+            _exit_on_invalid_settings(ctx, exc)
+        configure_logging()
+
+
 @click.group(cls=_RootGroup)
 @click.version_option(__version__, "-V", "--version")
 @click.option("--verbose", "-v", is_flag=True, help="Verbose logging.")
+@click.option(
+    "--env-file",
+    "env_file",
+    type=str,
+    default=None,
+    help="Load this .env file instead of ./.env (overrides GFLOW_CLI_ENV_FILE).",
+)
 @click.pass_context
-def main(ctx: click.Context, verbose: bool) -> None:
+def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
     # 1. bind_contextvars() attaches process-scoped fields that flow through
@@ -215,17 +340,8 @@ def main(ctx: click.Context, verbose: bool) -> None:
         cli_version=__version__,
         correlation_id=str(uuid.uuid4()),
     )
-    try:
-        settings = get_settings()
-        configure_logging(settings.log_format, settings.log_level)
-    except (PydanticValidationError, UnicodeDecodeError) as exc:
-        # `gflow config` reads the files itself, so it can show and repair the value
-        # that stops every other command; it runs with the default logging.
-        if ctx.invoked_subcommand != "config":
-            if isinstance(exc, UnicodeDecodeError):
-                raise
-            _exit_on_invalid_settings(ctx, exc)
-        configure_logging()
+    _apply_env_file_option(ctx, env_file)
+    _bootstrap_settings_and_logging(ctx)
     if verbose:
         # Lower the structlog filter to DEBUG. We DO NOT call
         # `logging.basicConfig` — structlog owns logging in v0.4+. The

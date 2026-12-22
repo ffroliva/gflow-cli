@@ -22,7 +22,7 @@ gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --st
 ```
 
 - Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
-- `set` refuses *environment-only* keys: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
+- `set` refuses *environment-only* keys: `GFLOW_CLI_ENV_FILE`, `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
 - `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` and a `GFLOW_CLI_HOME` line in `<home>/.env` (`env.unknown_keys`, exit `33`).
 
 ## Reference
@@ -767,17 +767,11 @@ For images, `--out DIR` writes flat as `<DIR>/<media_name>_<n>.png` — file pat
 
 ## .env loading
 
-`gflow-cli` (via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)) loads **two** `.env` files at startup: `$GFLOW_CLI_HOME/.env` (machine-wide defaults — useful for processes whose working directory is arbitrary, like the MCP server or a worker service) and a `.env` in the **current working directory** (project-local overrides). On conflicting keys the CWD file wins, for the same spelling of a key; where a key has an alias, the canonical spelling wins over the alias in either file.
+`gflow-cli` loads **two** `.env` files via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/): `$GFLOW_CLI_HOME/.env` and either `--env-file PATH` / `GFLOW_CLI_ENV_FILE` or CWD `./.env`. Precedence: `CLI flag > env > named file (or ./.env) > <home>/.env > default`; canonical spellings beat aliases in either file. When set, `--env-file` / `GFLOW_CLI_ENV_FILE` replaces `./.env` (which is skipped), fails exit 11 if missing, a directory, unreadable, or non-UTF-8 (including `gflow config`), is targeted by `config set/unset/path --local`, and reports `origin: "env-file"` in `--show-origin --json`. Global options (`--env-file`, `--verbose`/`-v`) work before or after subcommands (except subcommands with their own `-v`/`--verbose`, like `gflow update`).
 
-The home used for the first file is resolved from the `GFLOW_CLI_HOME` env var, else a `GFLOW_CLI_HOME` entry in the CWD `.env`, else the platform default — the same home `Settings.home` reports for profiles, `config.toml`, the database, locks, incidents, and telemetry. A `GFLOW_CLI_HOME` line inside `<home>/.env` is ignored by every component and reported as having no effect by `gflow config get GFLOW_CLI_HOME` and `gflow doctor` (`env.unknown_keys`, exit 33); set the env var or the CWD `.env` (`--local`) instead. `gflow config list` (with or without `--all`) and the MCP resource `gflow://config` show the note. When upgrading an installation whose `<home>/.env` set `GFLOW_CLI_HOME=B` and whose profiles were logged in under `B`, move that setting to the environment or `./.env`, or move the contents of `B` (profiles, `config.toml`, `gflow.db`) into the home.
+Home resolves from `GFLOW_CLI_HOME` env, else the named/CWD `.env`, else the platform default (`Settings.home`). A `GFLOW_CLI_HOME` line inside `<home>/.env` is ignored (`config get`, `config list`, `gflow://config`, `gflow doctor` `env.unknown_keys`, exit 33); move it to env or the active named/CWD file (`--local`). Blank `GFLOW_CLI_HOME=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_DB_PATH=`, or `GFLOW_CLI_HAR_PATH=` means unset, never CWD.
 
-An empty or blank path setting (`GFLOW_CLI_HOME=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_HAR_PATH=`) means unset (its built-in default, or none for `GFLOW_CLI_HAR_PATH`), never the current working directory.
-
-Variables already set in the actual environment always beat both `.env` files. Anything explicitly passed on the CLI beats everything else.
-
-An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), on stderr, naming the key as written, its value (masked for a secret), the file or the environment that holds it, and the command that repairs it; `--json` prints one Problem Details object with `key` and `origin`. `gflow config` still runs so the value can be repaired. See [Troubleshooting](#troubleshooting).
-
-Use [`.env.template`](https://github.com/ffroliva/gflow-cli/blob/develop/.env.template) as your starting point:
+An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), naming the key, masked value, source, and repair (`--json`: Problem Details with `key` and `origin`; see [Troubleshooting](#troubleshooting)). Template: [`.env.template`](https://github.com/ffroliva/gflow-cli/blob/develop/.env.template).
 
 ```bash
 cp .env.template .env
