@@ -308,7 +308,7 @@ gflow auth open --browser internal               # force Playwright's bundled Ch
 
 A person must run it in a terminal: it exits 2, before it locks the profile or starts a browser, when stdin or stdout is not a terminal ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)).
 
-Opening a profile in Chrome records Chrome as its browser, also when another one was recorded, so later commands use Chrome. `--browser internal` applies to that one window and leaves the recorded browser as it is. When `CHROME_BINARY` is set, that browser opens whatever `--browser` says, and Chrome is recorded.
+Opening a profile in Chrome records Chrome as its browser, also when another one was recorded, so later commands use Chrome. `--browser internal` applies to that one window and records nothing; it is refused for a profile recorded for Chrome, which Playwright's Chromium must not open. When `CHROME_BINARY` is set, that browser opens whatever `--browser` says, and Chrome is recorded.
 
 For Google's "Confirm it's you" screen, the measured way is [Chrome launched by hand on the profile directory](KNOWN_ISSUES.md#every-command-lands-on-flowgooglecomabout-exit-31-while-gflow-auth-status-says-the-session-is-fine); `gflow auth open` has not been measured for it.
 
