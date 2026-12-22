@@ -79,6 +79,7 @@ from gflow_cli._errors.flow import (
 )
 from gflow_cli._errors.flow_api import (
     CONTENT_SAFETY_REASONS,
+    IMAGE_OUTPUT_IP_FILTER_REASON,
     AisandboxAuthError,
     AuthExpiredError,
     ContentPolicyError,
@@ -129,6 +130,7 @@ __all__ = [
     "CHARGED_VALUES",
     "CONTENT_SAFETY_REASONS",
     "EXIT_CODE_MAP",
+    "IMAGE_OUTPUT_IP_FILTER_REASON",
     "MODEL_QUOTA_REASON_PREFIX",
     "model_quota_reason",
     "NEXT_ACTION_VALUES",
