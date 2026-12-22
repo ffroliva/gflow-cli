@@ -482,8 +482,7 @@ never retryable) across HTTP 400 replies, RPC error frames, and status polls.
 - `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` means Flow filtered the generated image because its output
   matched protected intellectual property. Retrying the same prompt will not succeed; describe a
   different, non-copyrighted subject without recognizable characters, logos, or trademarks. Billing
-  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`
-  (except on an upload refusal, which reports `no`).
+  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`.
 
 ### Provider credits
 

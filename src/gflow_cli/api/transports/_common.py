@@ -693,8 +693,7 @@ def generation_error(*, status: int, route: str, body: object) -> FlowApiError:
             detail=detail,
             status=400,
             route=route,
-            remediation_hint=(content_safety_remediation(reason) if reason else None)
-            or GENERATION_POLICY_HINT,
+            remediation_hint=content_safety_remediation(reason) or GENERATION_POLICY_HINT,
         )
     return WireFormatError(
         detail=f"generation route returned HTTP {status}",

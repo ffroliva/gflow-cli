@@ -120,7 +120,7 @@ this set was maintained in three places and the transports had no copy at all.
 """
 
 
-def content_safety_remediation(reason: str) -> str | None:
+def content_safety_remediation(reason: str | None) -> str | None:
     """Return a reason-specific remediation hint when the generic policy hint is misleading."""
     if reason == IMAGE_OUTPUT_IP_FILTER_REASON:
         return (
@@ -219,7 +219,8 @@ class ContentPolicyError(FlowApiError):
     2. **HTTP 400 with a content-safety reason** — ``_raise_for_non_retryable``
        in ``client.py``. The body carries ``details[].reason`` =
        ``PUBLIC_ERROR_UNSAFE_GENERATION`` (or ``_CONTENT``,
-       ``_FACE``, ``_IDENTITY``). ``status=400`` is set on the exception
+       ``_FACE``, ``_IDENTITY``, or the image IP filter
+       ``PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER``). ``status=400`` is set on the exception
        but stripped from ``to_problem_details()`` per the same RFC 9457
        contract.
 

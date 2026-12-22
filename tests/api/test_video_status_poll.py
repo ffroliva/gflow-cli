@@ -100,6 +100,25 @@ async def test_content_safety_failure_maps_to_content_policy(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+async def test_ip_filter_failure_carries_the_ip_remediation(tmp_path: Path) -> None:
+    """An IP-filter reason on a terminal FAILED is a content-policy error whose hint names
+    the intellectual-property filter, not the generic face/person advice (#2215)."""
+    c = _client(
+        tmp_path,
+        [
+            _status(
+                "MEDIA_GENERATION_STATUS_FAILED",
+                reasons=["PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"],
+            )
+        ],
+    )
+    with pytest.raises(ContentPolicyError) as caught:
+        await c.poll_video_status(MEDIA, project_id=PROJECT)
+    assert "intellectual property" in caught.value.remediation_hint.lower()
+    assert caught.value.resolved_next_action() == "fix_input"
+
+
+@pytest.mark.asyncio
 async def test_waits_before_the_first_poll(tmp_path: Path, _no_real_sleep: list[float]) -> None:
     """`veo_3_1_extension_lite` takes ~110s. Polling immediately just burns
     requests against a WAF-scored host for a job that cannot be done yet."""

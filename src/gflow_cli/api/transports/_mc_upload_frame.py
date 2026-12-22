@@ -13,10 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from gflow_cli._errors.flow_api import (
-    CONTENT_SAFETY_REASONS,
-    IMAGE_OUTPUT_IP_FILTER_REASON,
-)
+from gflow_cli._errors.flow_api import CONTENT_SAFETY_REASONS
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api.refusal import unusual_activity_refusal
 from gflow_cli.api.transports._common import safe_page_url, upload_marker
@@ -100,22 +97,14 @@ def _upload_error_frame(errors: list[RpcError], display_name: str, route: str) -
         )
     safety = next((r for r in reasons if r in CONTENT_SAFETY_REASONS), None)
     if safety is not None:
-        hint = (
-            "Flow filtered this image for intellectual property "
-            f"({IMAGE_OUTPUT_IP_FILTER_REASON}); "
-            "use a different subject or image. Nothing was spent."
-            if safety == IMAGE_OUTPUT_IP_FILTER_REASON
-            # the class default is about a prompt; here it is the image
-            else (
-                "Flow refused this image under its content policy; use a different image. "
-                "Nothing was spent."
-            )
-        )
         return ContentPolicyError(
             detail=f"migrated host: Flow refused the upload: {named}, {safety}",
             route=route,
             charged="no",
-            remediation_hint=hint,
+            remediation_hint=(  # the class default is about a prompt; here it is the image
+                "Flow refused this image under its content policy; use a different image. "
+                "Nothing was spent."
+            ),
         )
     if err.code == _UNAUTHENTICATED:
         return AuthExpiredError(

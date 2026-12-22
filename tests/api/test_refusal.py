@@ -162,16 +162,15 @@ def test_submit_refusal_maps_ip_filter_to_content_policy_with_ip_hint() -> None:
     import json
 
     from gflow_cli.api.transports._mc_refusal import _submit_refusal
-    from gflow_cli.errors import IMAGE_OUTPUT_IP_FILTER_REASON, ContentPolicyError
+    from gflow_cli.errors import ContentPolicyError
 
-    frames = [
-        ["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [IMAGE_OUTPUT_IP_FILTER_REASON]]]]],
-    ]
+    reason = "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"
+    frames = [["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [reason]]]]]]
     err = _submit_refusal(")]}'\n\n1234\n" + json.dumps(frames), ("ogiZ0b",))
     assert isinstance(err, ContentPolicyError)
     assert err.resolved_next_action() == "fix_input"
-    assert err.charged == "maybe"
-    assert IMAGE_OUTPUT_IP_FILTER_REASON in err.remediation_hint
+    assert err.charged == "maybe"  # billing of an IP-filtered submit is unmeasured
+    assert reason in err.remediation_hint
     assert "intellectual property" in err.remediation_hint.lower()
 
 
