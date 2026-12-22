@@ -135,6 +135,12 @@ def _row(key: str, usages: object, *, name: str = "Name") -> list[object]:
 _IMAGE = [_row(key, [[f"{key}_usage"]]) for key in LIVE_IMAGE]
 _VIDEO = [_row(key, [[f"{key}_usage"]]) for key in LIVE_VIDEO]
 _PRO, _FAST = ImageModel.GEM_PIX_2, VideoModel.VEO_3_1_FAST
+#: Flow's reply also labels every model it ever had, retired ones too (live reply, 2026-12-22).
+_LABELS = [
+    ["veo_3_1_fast", ["Veo 3.1 - Fast"]],
+    ["GEM_PIX_2", ["Nano Banana Pro"]],
+    ["nano_banana_pro", ["Nano Banana Pro"]],
+]
 
 
 @pytest.mark.parametrize(
@@ -142,6 +148,8 @@ _PRO, _FAST = ImageModel.GEM_PIX_2, VideoModel.VEO_3_1_FAST
     [
         pytest.param(_FAST, _VIDEO, True, id="video-gone"),
         pytest.param(_PRO, _IMAGE, True, id="image-gone"),
+        pytest.param(_FAST, [_LABELS, _VIDEO], True, id="video-gone-but-still-labelled"),
+        pytest.param(_PRO, [_LABELS, _IMAGE], True, id="image-gone-but-still-labelled"),
         pytest.param(_FAST, _IMAGE, False, id="image-only-reply"),
         pytest.param(_PRO, _VIDEO, False, id="video-only-reply"),
         pytest.param(_PRO, _IMAGE[:1], False, id="one-image-row"),

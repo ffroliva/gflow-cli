@@ -564,7 +564,8 @@ def listed_keys(payload: object) -> frozenset[str]:
     """Every family or image wire key gflow knows that an ``HTrJv`` payload holds anywhere (#2068).
 
     Wider than :func:`parse_htrjv_families`, which skips a row that changed shape: such a row
-    still shows Flow lists the model.
+    still shows Flow lists the model. Not counted: the reply's label table, ``[key, [label]]``,
+    which keeps the models Flow has retired.
     """
     known = _mapped_keys().keys() | {wire for _, wire in IMAGE_FAMILY.values()}
     found: set[str] = set()
@@ -576,12 +577,17 @@ def listed_keys(payload: object) -> frozenset[str]:
         elif isinstance(node, dict):
             for item in cast("dict[object, object]", node).items():
                 walk(list(item))
-        else:
-            for child in _as_list(node) or []:
+        elif not _is_label(row := _as_list(node) or []):
+            for child in row:
                 walk(child)
 
     walk(payload)
     return frozenset(found)
+
+
+def _is_label(node: list[object]) -> bool:
+    label = _as_list(node[1]) if len(node) == 2 and isinstance(node[0], str) else None
+    return label is not None and len(label) == 1 and isinstance(label[0], str)
 
 
 def _mapped_keys() -> dict[str, str]:
