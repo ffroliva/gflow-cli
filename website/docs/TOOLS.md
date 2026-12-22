@@ -358,7 +358,7 @@ for the full comparison and migration guidance.
 
 - [PROMPT_EXPANSION.md](PROMPT_EXPANSION.md) — the Creative Director tool in depth.
 - [CONFIGURATION.md](CONFIGURATION.md) — `GFLOW_CLI_LLM_BASE_URL` / `_API_KEY` / `_MODEL`.
-- [DATA_LAYER.md](DATA_LAYER.md) — how `expanded_prompt` and `metadata_json.tool` are recorded.
+- [DATA_LAYER.md](DATA_LAYER.md) — how `expanded_prompt`, `metadata_json.tool` and `metadata_json.tools` are recorded.
 - [MCP.md](MCP.md) — the MCP server.
 - [tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
   the deferred S3 dispatch-framework design.

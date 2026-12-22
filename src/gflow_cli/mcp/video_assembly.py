@@ -6,6 +6,8 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from gflow_cli.config import get_settings
+from gflow_cli.mcp.out_file import network_input_is_refused
 from gflow_cli.mcp.server import server
 from gflow_cli.services.video_assembly import (
     assemble_videos,
@@ -66,6 +68,12 @@ async def gflow_video_assemble(
         _bad_param,  # pyright: ignore[reportPrivateUsage]
         _resolve_out_file,  # pyright: ignore[reportPrivateUsage]
     )
+
+    for value in (*clips, music, voiceover):
+        if value is not None and network_input_is_refused(value, get_settings().output_dir):
+            return _bad_param(
+                "Invalid Input", f"Input '{value}' is a network path; use a local file."
+            )
 
     destination = _resolve_out_file(out_file)
     if isinstance(destination, dict):

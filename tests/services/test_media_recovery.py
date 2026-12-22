@@ -121,6 +121,43 @@ class TestRecordLocalFile:
         assert after is not None
         assert [f.path for f in after.local_files].count(written) == 1
 
+    def test_same_hash_paths_remain_active(self, catalog: Path, tmp_path: Path) -> None:
+        asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+        paths = [tmp_path / "original.mp4", tmp_path / "copy.mp4"]
+        for path in paths:
+            path.write_bytes(MP4)
+            record_local_file(asset, path, len(MP4))
+        with DataStore.open(catalog) as store:
+            after = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+        assert after is not None
+        assert {f.path for f in after.local_files} == set(paths)
+
+    def test_new_path_supersedes_earlier_local_file_rows(
+        self, catalog: Path, tmp_path: Path
+    ) -> None:
+        """#2060: recovering a newer clip path supersedes earlier local_files rows."""
+        asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+        first = tmp_path / "vid-media-alice-0.mp4"
+        first.write_bytes(MP4)
+        record_local_file(asset, first, len(MP4))
+
+        newer_bytes = MP4 + b"-edited"
+        second = tmp_path / "vid-media-alice-0_wf2.mp4"
+        second.write_bytes(newer_bytes)
+        record_local_file(asset, second, len(newer_bytes))
+
+        with DataStore.open(catalog) as store:
+            after = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
+            rows = store.conn.execute(
+                "SELECT path, superseded_at FROM local_files WHERE asset_id = ? ORDER BY path",
+                (asset.id,),
+            ).fetchall()
+        assert after is not None
+        assert [f.path for f in after.local_files] == [second]
+        by_path = {Path(r["path"]): r["superseded_at"] for r in rows}
+        assert by_path[first] is not None
+        assert by_path[second] is None
+
 
 class TestSettleOnRecovery:
     # Every non-terminal status the recorder writes: a timed-out variant is PENDING (#2034).

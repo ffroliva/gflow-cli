@@ -10,6 +10,8 @@
 
 > **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
+
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
 [![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
 [![Python versions](https://img.shields.io/pypi/pyversions/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -33,7 +35,7 @@
 
 **ヘッドレス**（直接 HTTP。ブラウザーは reCAPTCHA トークンの発行のみ）
 
-| コマンド | v0.119.0 でのブラウザーモード | 理由 |
+| コマンド | v0.121.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano-pro` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
@@ -66,7 +68,7 @@
 
 **ヘッド付き**（Flow の UI）
 
-| コマンド | v0.119.0 でのブラウザーモード | 理由 |
+| コマンド | v0.121.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `auth login` | headed | 対話型のサインインです。一度だけディスプレイが必要です |
 | `auth accept-upload-terms` | headed | アカウント所有者が、プロファイルごとに一度、ターミナルから Flow の動画アップロード規約への同意を記録します。ヘッドレスでこの値が保持されるかは未計測です |
@@ -90,7 +92,7 @@
 
 **ブラウザーなし**
 
-| コマンド | v0.119.0 でのブラウザーモード | 理由 |
+| コマンド | v0.121.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
@@ -106,6 +108,7 @@
 | `update` | none | インストーラーを実行します |
 | `models list` | none | 提供終了日の最新情報を、既定のプロファイル（その Cookie）で多くても 1 日 1 回読み取ります。静的な一覧表がフォールバックで、`--refresh` は再読み取りを強制します（`models show` も同様） |
 | `capabilities` | none | 静的な機能レポート |
+| `request-key` | none | コマンドラインと、そこで指定されたローカルファイルを読むだけ |
 | `cancel` | none | ローカルのジョブキュー |
 | `auth renew` | none または headless | サインインなしで、保存済みセッションをヘッドレスで更新します |
 | `credits user` | none または headless | 保存済みセッションが受け付けられる場合は直接読み取り、それ以外はプロファイルのブラウザーで読み取ります（`credits list` も同様） |
@@ -122,7 +125,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | | |
 |---|---|
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
-| **エージェント向けの機能** | **39 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
+| **エージェント向けの機能** | **40 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
 | **動画モデル** | Veo 3.1 Lite、Fast、Quality。Omni Flash と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
 | **画像モデル** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
@@ -155,10 +158,10 @@ gflow auth login --browser chrome
 | クライアント | 手順 |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` の後に `/plugin install gflow@gflow-cli`（MCP サーバーと `gflow-cli`、`video-production` の各スキルを追加） |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | スキル：クローンしたリポジトリで `codex plugin marketplace add .`、続いて `codex plugin add gflow@gflow-cli`。MCP：`gflow mcp run` を stdio サーバーとして登録 |
+| **Codex** | スキル：クローンしたリポジトリで `codex plugin marketplace add .`、続いて `codex plugin add gflow@gflow-cli`。MCP：`gflow mcp setup --target codex` |
 | **任意の MCP クライアント** | コマンド `uvx`、引数 `gflow-cli mcp run`。または `gflow serve` で `/mcp` の Streamable HTTP を利用 |
 | **OpenAI SDK のコード** | `gflow serve` を実行し、`base_url="http://127.0.0.1:8000/v1"` を指定：Flow の画像モデルを使う `POST /v1/images/generations` と `POST /v1/images/edits`、`b64_json` 形式の応答、`GET /v1/models`（[docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)） |
 
@@ -266,7 +269,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 提供形態 | CLI と MCP サーバー（39 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
+| 提供形態 | CLI と MCP サーバー（40 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
 | インストール | `uv tool install gflow-cli`（PyPI） | git clone、npm ビルド | npm、バイナリ | クローン、`pip install -e`、パッケージ化されていない Chrome 拡張機能、ブリッジプロセス | npm | git clone、パッケージ化されていない拡張機能を読み込み |
 | 公式 MCP Registry | あり | — | — | — | MCP なし | MCP なし |
 | HTTP 経由の MCP | あり（`gflow serve`） | — | — | SSE（同プロジェクトの `docs/MCP_GUIDE.md` による） | MCP なし | MCP なし |

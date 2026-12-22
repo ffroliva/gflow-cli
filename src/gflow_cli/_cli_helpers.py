@@ -45,6 +45,7 @@ import re
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeVar
@@ -87,6 +88,7 @@ if TYPE_CHECKING:
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.video import GenerateVideoRequest
     from gflow_cli.config import Settings
+    from gflow_cli.tools.expander import ExpansionResult
     from gflow_cli.tools.invocation import AppliedTool
     from gflow_cli.tools.spec import ToolSpec
 
@@ -552,6 +554,51 @@ def tool_option(
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
+def _stdin_is_terminal() -> bool:
+    """A closed stdin, or the Windows ``NUL`` device (``isatty()`` is True for it), is not one."""
+    if sys.stdin is None:
+        return False
+    try:
+        if not sys.stdin.isatty():
+            return False
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())  # pyright: ignore[reportAttributeAccessIssue]
+        mode = ctypes.c_uint32()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # pyright: ignore[reportAttributeAccessIssue]
+    except (OSError, ValueError):
+        return False
+
+
+def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool) -> None:
+    """Ask *prompt* on a terminal; off one, refuse unless ``--yes`` was passed.
+
+    ``click.confirm`` reads stdin even when it is not a terminal: under a script
+    or an agent it either aborts with a bare ``Aborted!`` and exit 1, or answers
+    from whatever stdin holds; under ``--json`` stdout then carries the question
+    and no JSON document. Off a terminal this stops before anything is sent,
+    with exit 2 and, under ``--json``, a ``confirmation-required`` problem.
+    """
+    if yes:
+        return
+    if _stdin_is_terminal():
+        click.confirm(prompt, abort=True, err=True)
+        return
+    detail = f"--yes is required when running non-interactively to {action}."
+    if is_json:
+        json_output.emit(
+            json_output.preflight_payload(
+                detail, kind="confirmation-required", cls="ConfirmationRequired"
+            )
+        )
+        sys.exit(2)
+    click.echo(f"Error: Invalid value for '--yes': {detail}", err=True)
+    sys.exit(2)
+
+
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
     """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 
@@ -848,6 +895,21 @@ def resolve_tool_specs(
     return resolved
 
 
+def _tool_step(
+    spec: ToolSpec, options: dict[str, str], result: ExpansionResult, previous: AppliedTool | None
+) -> AppliedTool:
+    """The provenance record of one ``--tool`` step, carrying the steps before it."""
+    from gflow_cli.tools.invocation import applied_tool_from_spec
+
+    outcome = "truncated" if result.was_truncated else "skipped"
+    return replace(
+        applied_tool_from_spec(spec, options),
+        outcome="applied" if result.was_expanded else outcome,
+        text=result.expanded if result.was_expanded else None,
+        earlier=previous.steps() if previous is not None else (),
+    )
+
+
 def apply_tool_option(
     text: str,
     tool_specs: tuple[str, ...],
@@ -860,14 +922,13 @@ def apply_tool_option(
     original_prompt|None, applied_tool|None)``. Unknown tool / wrong category →
     UsageError (pre-network). ``warning_sink`` collects failures for queued MCP replies.
 
-    ``applied_tool`` is the provenance snapshot of the LAST tool that rewrote the
-    prompt — recorded in ``operations.metadata_json.tool``. It is built from the
+    ``applied_tool`` is the provenance snapshot of the last tool requested, carrying the
+    steps before it — recorded in ``operations.metadata_json.tools``, a tool that failed
+    included (#2237). It is built from the
     resolved spec + options (not the tool's output), so it stays accurate even
     under a monkeypatched ``apply_tool`` in tests. ``apply_tool`` is imported at
     MODULE scope so tests can monkeypatch it.
     """
-    from gflow_cli.tools.invocation import applied_tool_from_spec
-
     if not tool_specs:
         return text, None, None
     # Validate the whole chain before making the first LLM request.
@@ -879,10 +940,10 @@ def apply_tool_option(
     applied: AppliedTool | None = None
     for spec, options in resolved:
         result = apply_tool(spec, current, options, category=category)
+        applied = _tool_step(spec, options, result, applied)
         if result.was_expanded:
             changed = True
             current = result.expanded
-            applied = applied_tool_from_spec(spec, options)
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
@@ -1173,6 +1234,28 @@ async def video_client_visibility(
     return client_visibility(settings, routes)
 
 
+def forgive_console_encoding() -> None:
+    """Make stdout replace characters it cannot encode instead of raising.
+
+    Pages and prompts hold `—`, `→` and emoji, and a Windows console is frequently cp1252.
+    Printing straight into one raises `UnicodeEncodeError` part-way through a page — the
+    exact shape of #846, shipped one release ago.
+
+    One `reconfigure` covers `click.echo`, Rich's tables **and** Rich's box-drawing
+    glyphs; the per-string helper this replaces covered only the strings it was wrapped
+    around, and a review proved it: replacing every one of its call sites with `str` left
+    the whole suite green. A stdout without `reconfigure` (a captured stream in a test
+    harness) is already text-mode and UTF-8, so there is nothing to forgive there.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is None:
+        return
+    try:
+        reconfigure(errors="replace")
+    except (ValueError, OSError):  # pragma: no cover - a stream that refuses to be retuned
+        pass
+
+
 def safe_path_text(path: Path) -> str:
     """Format a path for terminal display, avoiding absolute path leaks.
 
@@ -1213,8 +1296,8 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
     console = Console(stderr=True) if stderr else _console
     print_result_warnings(console, exc.result_warnings or [])  # #1804
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
-    if exc.remediation_hint:
-        console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")
+    if exc.remediation:
+        console.print(f"[yellow]-> {escape(exc.remediation)}[/yellow]")
     console.print(f"Docs: {cli_docs_pointer(exc.problem_type)}", markup=False)
     _print_incident_ref(exc.incident_ref, console=console)
     return exit_code_for(exc)
@@ -1280,6 +1363,9 @@ class BridgeCommand(click.Command):
 
     #: Deprecated spellings the mode verbs accept and a bridge refuses (set by bridge_params).
     refused: tuple[click.Option, ...] = ()
+
+    #: The verb's routing rule: loosely read values -> the mode verb and why (#1193).
+    route: Callable[[dict[str, Any]], tuple[click.Command, str]]
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         ahead = args[: args.index("--")] if "--" in args else args

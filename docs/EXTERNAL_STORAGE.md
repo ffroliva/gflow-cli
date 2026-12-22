@@ -19,6 +19,10 @@ generated asset bytes are uploaded to the configured bucket instead of being
 saved as local asset copies. The SQLite catalog remains local and records the
 cloud URI for lookup through [`gflow data media`](USAGE.md#gflow-data-media).
 
+In MCP tool results, an output stored in the bucket is listed in `files` /
+`fallback_files` by its `gs://` or `s3://` URI, which a client cannot open as a local
+file.
+
 ## Install Extras
 
 Cloud backends are optional dependencies. Install the matching extra in the

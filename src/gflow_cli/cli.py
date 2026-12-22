@@ -31,6 +31,7 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.cli_audio import audio as _audio_group
 from gflow_cli.cli_auth_upload_terms import accept_upload_terms as _accept_upload_terms
+from gflow_cli.cli_auth_upload_terms import is_interactive_terminal
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
@@ -50,6 +51,7 @@ from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
 from gflow_cli.cli_movie import movie as _movie_group
 from gflow_cli.cli_project import project as _project_group
+from gflow_cli.cli_request_key import request_key as _request_key_command
 from gflow_cli.cli_run import run as _run_command
 from gflow_cli.cli_scene import scene as _scene_group
 from gflow_cli.cli_telemetry import telemetry as _telemetry_group
@@ -57,7 +59,13 @@ from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
 from gflow_cli.cli_video import video as _video_group
 from gflow_cli.cli_voice import voice as _voice_group
-from gflow_cli.config import get_settings, warn_if_removed_gemini_key_set
+from gflow_cli.config import (
+    env_file_override,
+    get_settings,
+    set_env_file,
+    warn_if_removed_gemini_key_set,
+)
+from gflow_cli.errors import ConfigurationError, exit_code_for
 from gflow_cli.observability import DEBUG_LEVEL, configure_logging
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
 
@@ -72,6 +80,17 @@ def _stderr_is_terminal() -> bool:
     return sys.stderr.isatty()
 
 
+def _start_telemetry(subcommand: str | None) -> None:
+    """Show the one-time notice and start the weekly upload, where the command allows it."""
+    if not subcommand or subcommand in ("telemetry", "config"):
+        return
+    if sys.argv[1:3] not in (["auth", "login"], ["mcp", "setup"]):
+        telemetry.maybe_show_notice()
+    # The detached uploader runs this install's python.exe, which `update` refuses on.
+    if subcommand != "update":
+        telemetry_upload.maybe_upload()
+
+
 def _print_update_notice(notice: UpdateNotice) -> None:
     """Claude-Code-style banner on stderr when it is a terminal; the one-line
     form when piped, so a log file or a `2>&1 | jq` stays one line per event.
@@ -83,9 +102,17 @@ def _print_update_notice(notice: UpdateNotice) -> None:
     # `latest` is a PyPI-fetched string; fetch_latest() admits only version
     # characters, and escape() keeps a stray `[` from becoming Rich markup.
     latest, installed = escape(notice.latest), escape(notice.installed)
+    if notice.needs_python is not None:
+        # `gflow update` cannot install this release here; say what can.
+        action = (
+            f"It needs Python {escape(notice.needs_python)}; this install runs another.\n"
+            "Run [bold cyan]gflow update --check[/bold cyan] to see how to reinstall.\n"
+        )
+    else:
+        action = "Run [bold cyan]gflow update[/bold cyan] to upgrade.\n"
     body = (
         f"[bold]gflow-cli {latest}[/bold] is available (installed {installed}).\n"
-        "Run [bold cyan]gflow update[/bold cyan] to upgrade.\n"
+        f"{action}"
         f"[dim]Release notes: {escape(notice.release_url)}\n"
         "Set GFLOW_CLI_UPDATE_CHECK=0 to silence this notice.[/dim]"
     )
@@ -152,18 +179,98 @@ def _render_profiles_table(profiles: list[profile_store.ProfileMeta]) -> None:
     )
 
 
+def _takes_value(option: click.Option) -> bool:
+    return not option.is_flag and not option.count and bool(option.nargs)
+
+
+def _option_width(cmd: click.Command, arg: str) -> int:
+    """How many tokens the option *arg* takes on *cmd*, itself included."""
+    options = [p for p in cmd.params if isinstance(p, click.Option)]
+    name = arg.split("=", 1)[0]
+    exact = next((o for o in options if name in (*o.opts, *o.secondary_opts)), None)
+    if exact is not None:
+        return exact.nargs + 1 if _takes_value(exact) and "=" not in arg else 1
+    return 1 if name.startswith("--") else _cluster_width(options, arg)
+
+
+def _cluster_width(options: list[click.Option], arg: str) -> int:
+    """The width of joined short options: only a last letter that takes a value reads on."""
+    for pos, letter in enumerate(arg[1:], start=2):
+        option = next((o for o in options if f"-{letter}" in o.opts), None)
+        if option is not None and _takes_value(option):
+            return 1 if arg[pos:] else option.nargs + 1
+    return 1
+
+
+def _global_width(root: click.Group, current: click.Command, args: list[str], i: int) -> int:
+    """How many tokens the global option at *i* takes, or 0 when it is not one."""
+    arg = args[i]
+    if arg == "--env-file":
+        if i + 1 >= len(args):  # in front, it would take the command's name as its path
+            raise click.BadOptionUsage(arg, "Option '--env-file' requires an argument.")
+        return 2
+    if arg.startswith("--env-file="):
+        return 1
+    if arg not in ("-v", "--verbose"):
+        return 0
+    own = any({"-v", "--verbose"} & {*p.opts} for p in current.params)
+    return 1 if current is root or not own else 0
+
+
+def _hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
+    """Accept global options before or after subcommands, respecting option widths (#2084)."""
+    end = args.index("--") if "--" in args else len(args)
+    head, tail = args[:end], args[end:]
+    hoisted: list[str] = []
+    rest: list[str] = []
+    current: click.Command = root
+    i = 0
+    while i < end:
+        arg = head[i]
+        width = _global_width(root, current, head, i)
+        target = hoisted if width else rest
+        if not width:
+            width = _option_width(current, arg) if arg.startswith("-") else 1
+            if isinstance(current, click.Group):
+                current = current.commands.get(arg, current)
+        target.extend(head[i : i + width])
+        i += width
+    return [*hoisted, *rest, *tail]
+
+
 class _RootGroup(telemetry.CountingGroup):
     """Answers ``--help --json`` anywhere in the tree before Click's eager --help prints."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
-        path = None if ctx.resilient_parsing else help_json_path(self, args)
+        if ctx.resilient_parsing:
+            return super().parse_args(ctx, args)
+        hoisted = _hoist_global_options(self, list(args))
+        path = help_json_path(self, hoisted)
         if path is not None:
             tree = command_tree(self, path)
             if tree["commands"]:  # a hidden-only prefix falls through to Click's usage error
                 json_output.emit(tree)
                 ctx.exit(0)
-        return super().parse_args(ctx, args)
+        return super().parse_args(ctx, hoisted)
+
+    def invoke(self, ctx: click.Context) -> object:
+        previous = env_file_override()
+        try:
+            return super().invoke(ctx)
+        finally:
+            if env_file_override() != previous:
+                set_env_file(previous)
+                telemetry.killed.cache_clear()
+
+
+def _exit_on_config_error(ctx: click.Context, exc: ConfigurationError) -> NoReturn:
+    """Emit a start-up ``ConfigurationError`` (e.g. bad ``--env-file``) and exit 11."""
+    args = ctx.meta.get(telemetry.ARGV_META, [])
+    if wants_json_output(main, args):
+        json_output.emit(json_output.error_payload(exc))
+        sys.exit(exit_code_for(exc))
+    sys.exit(_handle_gflow_error(exc, cli_command=telemetry.command_name(main, args), stderr=True))
 
 
 def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
@@ -176,11 +283,50 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
     )
 
 
+def _apply_env_file_option(ctx: click.Context, env_file: str | None) -> None:
+    if env_file is None:
+        return
+    if not env_file.strip():
+        _exit_on_config_error(
+            ctx,
+            ConfigurationError(
+                "Env file path cannot be empty.",
+                remediation_hint="Pass a readable .env file path to --env-file.",
+            ),
+        )
+    set_env_file(env_file)
+    telemetry.killed.cache_clear()
+
+
+def _bootstrap_settings_and_logging(ctx: click.Context) -> None:
+    try:
+        settings = get_settings()
+        configure_logging(settings.log_format, settings.log_level)
+    except ConfigurationError as exc:
+        configure_logging()
+        _exit_on_config_error(ctx, exc)
+    except (PydanticValidationError, UnicodeDecodeError) as exc:
+        # `gflow config` reads the files itself, so it can show and repair the value
+        # that stops every other command; it runs with the default logging.
+        if ctx.invoked_subcommand != "config":
+            if isinstance(exc, UnicodeDecodeError):
+                raise
+            _exit_on_invalid_settings(ctx, exc)
+        configure_logging()
+
+
 @click.group(cls=_RootGroup)
 @click.version_option(__version__, "-V", "--version")
 @click.option("--verbose", "-v", is_flag=True, help="Verbose logging.")
+@click.option(
+    "--env-file",
+    "env_file",
+    type=str,
+    default=None,
+    help="Load this .env file instead of ./.env (overrides GFLOW_CLI_ENV_FILE).",
+)
 @click.pass_context
-def main(ctx: click.Context, verbose: bool) -> None:
+def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
     # 1. bind_contextvars() attaches process-scoped fields that flow through
@@ -194,17 +340,8 @@ def main(ctx: click.Context, verbose: bool) -> None:
         cli_version=__version__,
         correlation_id=str(uuid.uuid4()),
     )
-    try:
-        settings = get_settings()
-        configure_logging(settings.log_format, settings.log_level)
-    except (PydanticValidationError, UnicodeDecodeError) as exc:
-        # `gflow config` reads the files itself, so it can show and repair the value
-        # that stops every other command; it runs with the default logging.
-        if ctx.invoked_subcommand != "config":
-            if isinstance(exc, UnicodeDecodeError):
-                raise
-            _exit_on_invalid_settings(ctx, exc)
-        configure_logging()
+    _apply_env_file_option(ctx, env_file)
+    _bootstrap_settings_and_logging(ctx)
     if verbose:
         # Lower the structlog filter to DEBUG. We DO NOT call
         # `logging.basicConfig` — structlog owns logging in v0.4+. The
@@ -237,11 +374,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
         update_notice = maybe_notify_update()
         if update_notice:
             _print_update_notice(update_notice)
-    if ctx.invoked_subcommand and ctx.invoked_subcommand not in ("telemetry", "config"):
-        notice_at_command = sys.argv[1:3]
-        if notice_at_command not in (["auth", "login"], ["mcp", "setup"]):
-            telemetry.maybe_show_notice()
-        telemetry_upload.maybe_upload()
+    _start_telemetry(ctx.invoked_subcommand)
     ctx.ensure_object(dict)
 
 
@@ -336,26 +469,32 @@ def _login_profile_name(profile: str | None) -> str:
     default=None,
     help="Assert that login authenticates as this exact Google account (email address).",
 )
-def auth_login(profile: str | None, browser: str | None, account: str | None = None) -> None:
+@click.option(
+    "--music",
+    is_flag=True,
+    default=False,
+    help="Sign in to Google Flow Music (www.flowmusic.app) in this profile.",
+)
+def auth_login(
+    profile: str | None,
+    browser: str | None,
+    account: str | None = None,
+    music: bool = False,
+) -> None:
     """One-time interactive sign-in. Opens a browser window."""
-    from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
+
+    if music and account:
+        raise click.UsageError("--account cannot be combined with --music.")
 
     name = _login_profile_name(profile)
     # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
+    _announce_login_browser(selected_browser)
 
-    # Announce the launch strategy (peek at Chrome availability for auto mode)
-    if selected_browser == "internal":
-        console.print("Launching internal Chromium...")
-    elif selected_browser == "chrome":
-        console.print("Launching real Chrome...")
-    else:  # auto
-        console.print(
-            "Launching real Chrome..."
-            if is_chrome_available()
-            else "Launching internal Chromium...",
-        )
+    if music:
+        _run_music_login(name, selected_browser)
+        return
 
     try:
         pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))
@@ -392,8 +531,8 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
         # Escape: Rich silently drops an unrecognised `[...]` tag, which would
         # eat the extra out of any "install gflow-cli[extra]" hint (#813).
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
         console.print(f"[red]Unexpected error during login: {escape(str(e))}[/red]")
@@ -413,6 +552,41 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     if len(profiles) == 1:
         profile_store.set_default_profile(profiles[0].name)
         console.print(f"[dim]Set [bold]{profiles[0].name}[/bold] as default profile.[/dim]")
+
+
+def _announce_login_browser(selected_browser: str) -> None:
+    """Print which browser strategy ``gflow auth login`` will launch."""
+    from gflow_cli.browser_manager import is_chrome_available
+
+    if selected_browser == "internal":
+        console.print("Launching internal Chromium...")
+    elif selected_browser == "chrome":
+        console.print("Launching real Chrome...")
+    else:
+        console.print(
+            "Launching real Chrome..."
+            if is_chrome_available()
+            else "Launching internal Chromium...",
+        )
+
+
+def _run_music_login(name: str, selected_browser: str) -> None:
+    """Sign in to www.flowmusic.app in profile *name* and persist the session."""
+    from gflow_cli.errors import GFlowError, exit_code_for
+
+    console.print("Sign in with Google on www.flowmusic.app in the opened browser window...")
+    try:
+        pdir = asyncio.run(auth_mod.login_flow_music(name, browser=selected_browser))
+    except GFlowError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
+        sys.exit(exit_code_for(e))
+    except Exception as e:
+        console.print(f"[red]Unexpected error during Flow Music login: {escape(str(e))}[/red]")
+        sys.exit(1)
+    console.print(f"[green]Flow Music session saved.[/green] Profile dir: {pdir}")
+    telemetry.maybe_show_notice()
 
 
 @spends_credits(False)
@@ -437,9 +611,19 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
     ),
 )
 def auth_open(profile: str | None, browser: str, url: str | None) -> None:
-    """Open an existing profile's browser for manual steps without auto-closing."""
+    """Open an existing profile's browser for manual steps without auto-closing.
+
+    A person runs this in a terminal: the window stays open, and the profile stays locked,
+    until they close it.
+    """
     from gflow_cli.errors import GFlowError, exit_code_for
 
+    # An agent following an error hint would open a window nobody closes (#2005).
+    if not is_interactive_terminal():
+        raise click.UsageError(
+            "a person must run this in a terminal: the browser stays open, and the profile "
+            "locked, until they close it"
+        )
     name = profile or _resolve_or_exit()
     try:
         result = asyncio.run(auth_mod.open_browser(name, browser=browser.lower(), url=url))
@@ -448,8 +632,8 @@ def auth_open(profile: str | None, browser: str, url: str | None) -> None:
         sys.exit(130)
     except GFlowError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
         from gflow_cli.data.redaction import scrub_secrets
@@ -484,7 +668,7 @@ def auth_status(profile: str | None) -> None:
     name = profile or _resolve_or_exit()
     s = auth_mod.status(name)
     for k, v in s.items():
-        console.print(f"  {k}: {v}")
+        click.echo(f"  {k}: {v}", color=True)
     # Surface the active browser engine so a two-engine setup is debuggable.
     from gflow_cli.config import get_settings
 
@@ -700,7 +884,7 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         pdir = auth_mod.profile_dir(name)
         if (required := profile_store.read_account_mismatch(pdir)) is not None:  # #773
             row["result"] = "account_mismatch"
-            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation_hint
+            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation
             continue
         if not (as_json or output_format == OutputFormat.ID.value):
             console.print(f"[dim]Renewing {escape(name)}...[/dim]")
@@ -711,12 +895,12 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
             continue
         except ProfileEngineDowngradeError as exc:
             row["result"] = "engine_downgrade"
-            row["hint"] = exc.remediation_hint
+            row["hint"] = exc.remediation
             continue
         except ConfigurationError as exc:
             # Like a launch error: this profile's row, and the other profiles still renew.
             row["result"] = "configuration_error"
-            row["hint"] = " ".join(p for p in (exc.detail, exc.remediation_hint) if p)
+            row["hint"] = " ".join(p for p in (exc.detail, exc.remediation) if p)
             continue
         except PlaywrightError as exc:
             # The browser never started: the user's own Chrome holds the profile, or
@@ -854,6 +1038,7 @@ for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen
     _video_group.add_command(_video_gen_command, name=_name)
     _image_group.add_command(_image_gen_command, name=_name)
 main.add_command(_instructions_group)
+main.add_command(_request_key_command)
 main.add_command(_run_command)
 main.add_command(_models_command)
 main.add_command(_scene_group)
@@ -945,45 +1130,66 @@ def mcp_run(profile: str | None, no_spend: bool) -> None:
 @mcp.command("setup")
 @click.option(
     "--target",
-    type=click.Choice(["claude-desktop", "cursor", "vscode"]),
-    default="claude-desktop",
-    help="Target IDE/agent to configure.",
+    type=click.Choice(["claude-desktop", "cursor", "vscode", "codex", "claude-code"]),
+    help="Configure only this client. Default: every client found on this machine.",
 )
-def mcp_setup(target: str) -> None:
-    """Auto-configure the gflow MCP server for a supported IDE/agent.
+def mcp_setup(target: str | None) -> None:
+    """Add the gflow MCP server to your AI clients.
 
-    Merges the server entry into the target's config file (existing content
-    is preserved; a pre-existing file is backed up as <name>.gflow-backup).
+    Without --target, configures every supported client found on this machine.
+    An existing gflow entry is left untouched, and a config file that changes
+    is first backed up as <name>.gflow-backup (Claude Code is configured
+    through its own `claude mcp add` command).
     """
+    from gflow_cli.mcp import setup as setup_mod
+
+    targets = [target] if target else setup_mod.detect()
+    if not targets:
+        console.print(
+            "[yellow]No supported MCP client found.[/yellow] Name one with "
+            f"--target ({', '.join(setup_mod.TARGETS)})."
+        )
+        sys.exit(11)
+    results = [_setup_mcp_client(name) for name in targets]  # a failure never skips the rest
+    if not all(results):
+        sys.exit(11)
+    telemetry.maybe_show_notice()
+
+
+def _setup_mcp_client(target: str) -> bool:
+    """Configure one client and report it; False when it could not be done."""
     from gflow_cli.errors import ConfigurationError
     from gflow_cli.mcp import setup as setup_mod
 
     try:
         path, changed = setup_mod.apply(target)
     except ConfigurationError as exc:
-        console.print(f"[red]{ConfigurationError.title}:[/red] {escape(str(exc.detail or exc))}")
         console.print(
-            "[dim]Fix (or move away) the existing config file and re-run "
-            "gflow mcp setup — it never overwrites a file it cannot parse.[/dim]"
+            f"[red]{ConfigurationError.title} ({target}):[/red] {escape(str(exc.detail or exc))}"
         )
-        sys.exit(11)
+        return False
     except OSError as exc:
         # Read-only/locked config file, permission problems, disk errors.
         console.print(
-            f"[red]Could not write the client config:[/red] "
+            f"[red]Could not write the client config ({target}):[/red] "
             f"{type(exc).__name__}: {escape(str(exc))}"
         )
-        sys.exit(11)
-    if changed:
+        return False
+    if not changed and path.name == "settings.json":
+        console.print(
+            f"[green]Already configured[/green] ({target}) — the gflow plugin already "
+            "provides the server."
+        )
+    elif changed:
         console.print(f"[green]gflow MCP server configured for {target}.[/green]")
-        console.print(f"  config: {path}")
+        console.print(f"  config: {escape(str(path))}")
         console.print(f"[dim]Restart {target} to load the server.[/dim]")
     else:
         console.print(
-            f"[green]Already configured[/green] — an existing gflow entry in {path} "
-            "was left untouched."
+            f"[green]Already configured[/green] ({target}) — an existing gflow entry in "
+            f"{escape(str(path))} was left untouched."
         )
-    telemetry.maybe_show_notice()
+    return True
 
 
 # --- serve ------------------------------------------------------------------

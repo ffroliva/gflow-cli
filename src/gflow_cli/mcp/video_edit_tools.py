@@ -14,7 +14,7 @@ from gflow_cli.api.transports.migrated_video_edit import (
 )
 from gflow_cli.api.video import EDIT_DEFAULT_MODEL, Aspect, EditVideoRequest, VideoModel
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import OutFileParam
+from gflow_cli.mcp.out_file import OutFileParam, network_input_is_refused
 from gflow_cli.mcp.server import server
 
 # One source, reference and project resolution for both clip tools, so they cannot drift.
@@ -103,16 +103,12 @@ def _confine_numbered_outputs(resolved: str | None, count: int) -> dict[str, Any
     if resolved is None:
         return None
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
-    from gflow_cli.paths import numbered_path, validate_output_target  # noqa: PLC0415
+    from gflow_cli.paths import validate_output_target  # noqa: PLC0415
 
-    base = Path(resolved)
-    if count > 1:
-        for idx in range(1, count + 1):
-            derived = common._confined_output_file(str(numbered_path(base, idx)))  # pyright: ignore[reportPrivateUsage]
-            if isinstance(derived, dict):
-                return derived
     try:
-        validate_output_target(base, count)
+        # The worker's check: numbered from ``resolved`` (the paths written) and confined
+        # resolved-to-resolved, so a mapped drive's UNC form stays inside (#2150).
+        validate_output_target(Path(resolved), count, output_root=common.get_settings().output_dir)
     except ConfigurationError as exc:
         return common._bad_param("Invalid Output", str(exc))  # pyright: ignore[reportPrivateUsage]
     return None
@@ -131,6 +127,11 @@ def _preflight_edit_inputs(  # noqa: PLR0913
     project: str | None,
     out_file: str | None,
 ) -> tuple[tuple[dict[str, str], dict[str, Any], str | None] | None, dict[str, Any] | None]:
+    for value in (source, *(reference_images or ())):
+        if network_input_is_refused(value, common.get_settings().output_dir):
+            return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
+                "Invalid Input", f"Input '{value}' is a network path; use a local file."
+            )
     if (proj_err := common._validate_project(project)) is not None:  # pyright: ignore[reportPrivateUsage]
         return None, proj_err
     if isinstance(resolved := common._resolve_out_file(out_file, local_only=True), dict):  # pyright: ignore[reportPrivateUsage]

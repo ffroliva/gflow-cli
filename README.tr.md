@@ -12,6 +12,8 @@
 
 > Bu, [README.md](README.md) belgesinin Türkçe çevirisidir. Farklılık olması durumunda İngilizce sürüm geçerlidir. Komutlar, bayraklar, ortam değişkenleri ve program çıktıları İngilizce bırakılmıştır. Bir çeviri hatası mı buldunuz? Bir [issue](https://github.com/ffroliva/gflow-cli/issues) veya pull request açın.
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
+
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
 [![CI](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/ffroliva/gflow-cli/actions/workflows/ci.yml)
 [![Python versions](https://img.shields.io/pypi/pyversions/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -35,7 +37,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.119.0'daki tarayıcı kipi | Neden |
+| Komut | v0.121.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -68,7 +70,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.119.0'daki tarayıcı kipi | Neden |
+| Komut | v0.121.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -92,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.119.0'daki tarayıcı kipi | Neden |
+| Komut | v0.121.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -108,6 +110,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `update` | none | Kurucuyu çalıştırır |
 | `models list` | none | Canlı kaldırılma tarihleri, varsayılan profil üzerinden (çerezleri) günde en fazla bir kez okunur; yedek statik tablodur; `--refresh` okumayı zorlar (`models show` da öyle) |
 | `capabilities` | none | Statik yetenek raporu |
+| `request-key` | none | Bir komut satırını ve adını verdiği yerel dosyaları okur |
 | `cancel` | none | Yerel iş kuyruğu |
 | `auth renew` | none veya headless | Kayıtlı oturumları oturum açmadan, başsız yeniler |
 | `credits user` | none veya headless | Kayıtlı oturum kabul edildiğinde doğrudan okunur; aksi halde profilin tarayıcısında (`credits list` de öyle) |
@@ -124,7 +127,7 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 | | |
 |---|---|
 | **Nedir?** | Google Flow için hem CLI (`gflow`) hem de MCP sunucusu (`gflow mcp run`, `gflow serve`) olan tek bir Python paketi |
-| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **39 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
+| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **40 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
 | **Terminal yüzeyi** | Çoğu `--json` çıktılı, tipli çıkış kodlarına sahip 70+ komut; `gflow --help --json` ajanlar için tüm ağacı yazdırır |
 | **Video modelleri** | Veo 3.1 Lite, Fast ve Quality; Omni Flash ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
 | **Görsel modelleri** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -157,10 +160,10 @@ gflow auth login --browser chrome
 | İstemci | Tek adım |
 |---|---|
 | **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` ardından `/plugin install gflow@gflow-cli` (MCP sunucusu ile `gflow-cli` ve `video-production` becerilerini ekler) |
-| **Claude Desktop** | `gflow mcp setup` |
+| **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Beceriler: klondan `codex plugin marketplace add .` ardından `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp run` komutunu stdio sunucusu olarak kaydedin |
+| **Codex** | Beceriler: klondan `codex plugin marketplace add .` ardından `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` |
 | **Herhangi bir MCP istemcisi** | komut `uvx`, argümanlar `gflow-cli mcp run`; veya `/mcp` üzerinde Streamable HTTP için `gflow serve` |
 | **OpenAI SDK kodu** | `gflow serve`, ardından `base_url="http://127.0.0.1:8000/v1"`: Flow görsel modelleriyle `POST /v1/images/generations` ve `POST /v1/images/edits`, `b64_json` yanıtları ve `GET /v1/models` ([docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)) |
 
@@ -268,7 +271,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Yüzeyler | CLI ve MCP sunucusu (39 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
+| Yüzeyler | CLI ve MCP sunucusu (40 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
 | Kurulum | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, ikili dosyalar | klon, `pip install -e`, paketlenmemiş Chrome uzantısı, köprü süreci | npm | git clone, paketlenmemiş uzantıyı yükleme |
 | Resmî MCP Kayıt Defteri | Evet | — | — | — | MCP yok | MCP yok |
 | HTTP üzerinden MCP | Evet (`gflow serve`) | — | — | SSE (kendi `docs/MCP_GUIDE.md` belgesine göre) | MCP yok | MCP yok |

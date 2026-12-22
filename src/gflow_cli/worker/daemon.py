@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from functools import partial
@@ -28,7 +29,7 @@ from gflow_cli.api.image import (
     partial_missing_ids,
     saved_images_warnings,
 )
-from gflow_cli.api.submit_policy import VisibilitySetting
+from gflow_cli.api.submit_policy import VisibilitySetting, mark_possibly_billed
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
 from gflow_cli.api.video import (
@@ -36,6 +37,7 @@ from gflow_cli.api.video import (
     GenerateVideoRequest,
     VideoResult,
     VideoStarted,
+    VideoStatus,
     raise_if_video_failed,
 )
 from gflow_cli.api.video_extend import ExtendStarted, MigratedExtendRequest
@@ -75,7 +77,12 @@ from gflow_cli.paths import (
     validate_output_target,
 )
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
-from gflow_cli.storage import cloud_info_from_path
+from gflow_cli.storage import (
+    AnyPath,
+    cloud_info_from_path,
+    is_cloud_path,
+    refuse_cloud_storage_for_local_file,
+)
 from gflow_cli.worker import codec
 from gflow_cli.worker.queue import (
     QueueRepository,
@@ -101,6 +108,73 @@ def _check_video_out_file(payload: dict[str, Any], out_dir: Path) -> None:
     if output_file_val := payload.get("output_file"):
         # 1, whatever the request's count: a queued video saves one clip, to PATH itself.
         validate_output_target(Path(output_file_val), 1, output_root=out_dir)
+
+
+def _check_image_out_file(payload: dict[str, Any], count: int, out_dir: Path) -> None:
+    """Refuse a bad ``out_file`` before submitting a queued image generation."""
+    if output_file_val := payload.get("output_file"):
+        validate_output_target(Path(output_file_val), count, output_root=out_dir)
+
+
+def _ensure_post_gen_output_parent(target: Path, *, output_root: Path) -> None:
+    """Validate ``target`` parent after generation, marking failures possibly billed (#2066)."""
+    try:
+        ensure_output_parent(target, output_root=output_root)
+    except ConfigurationError as exc:
+        exc.next_action = "reconcile"  # generated already: a rerun bills again
+        mark_possibly_billed(exc)
+        raise
+    except OSError as exc:
+        raise ConfigurationError(
+            detail=f"Could not write the output file ({exc.strerror or type(exc).__name__})",
+            charged="maybe",
+            next_action="reconcile",
+            retryable=False,
+        ) from exc
+
+
+def _relocate_extend_output(
+    target: AnyPath | None,
+    output_file: Path,
+    *,
+    media_id: str,
+    output_root: Path,
+) -> tuple[AnyPath | None, ConfigurationError | None]:
+    """Move a staged queued extend clip to ``output_file`` under ``output_root`` containment.
+
+    Keeps the staged clip and surfaces any confinement failure as a billed delivery error so
+    the caller still records the completed clip in the local catalog first.
+    """
+    if target is None or is_cloud_path(target):
+        return target, None
+    staged = VideoResult(
+        status=VideoStatus(media_id=media_id, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=target,
+    )
+    try:
+        relocated = cast(
+            "VideoResult", relocate_video_output(staged, output_file, output_root=output_root)
+        )
+    except ConfigurationError as exc:
+        return target, exc
+    except OSError as exc:
+        delivery = ConfigurationError(
+            detail=(
+                "Video extend delivery failed after Flow completed generation "
+                f"({type(exc).__name__})."
+            ),
+            charged="yes",
+            next_action="reconcile",
+            retryable=False,
+        )
+        if media_id:
+            delivery.completed_media_ids = [media_id]
+        try:
+            delivery.clip_on_disk = Path(target).is_file()
+        except OSError:
+            delivery.clip_on_disk = False
+        return target, delivery
+    return relocated.local_path, None
 
 
 def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None) -> Any:
@@ -571,6 +645,7 @@ class FlowWorker:
                 recorder = OperationRecorder(
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
+                _check_image_out_file(task.payload, count, out_dir)
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
@@ -656,12 +731,16 @@ class FlowWorker:
                                         target = output_file
                                     else:
                                         target = numbered_path(output_file, i)
-                                    target.parent.mkdir(parents=True, exist_ok=True)
+                                    _ensure_post_gen_output_parent(target, output_root=out_dir)
                                 else:
                                     target = image_output_path(
                                         settings.output_dir, job_id=img.media_name, index=i
                                     )
-                                saved = await client.download_image(img, target)
+                                saved = await client.download_image(
+                                    img,
+                                    target,
+                                    **({"output_root": out_dir} if output_file is not None else {}),
+                                )
                                 saved_paths.append(saved)
                         except BaseException as exc:
                             # #1477: some files saved -> a partial result; the task completes.
@@ -1136,13 +1215,19 @@ class FlowWorker:
             req.source_video.stem if req.source_video is not None else "extend"
         )
         output_file_val = task.payload.get("output_file")
-        out_path = (
-            Path(output_file_val)
-            if output_file_val
-            else extend_output_path(out_dir, media_id=path_key)
-        )
         if output_file_val:
-            ensure_output_parent(out_path, output_root=out_dir)
+            refuse_cloud_storage_for_local_file(
+                getattr(settings, "storage_uri", None), "output_file"
+            )
+        cloud_only = bool(getattr(settings, "storage_uri", None)) and not output_file_val
+        # Keep staging basenames short and task-scoped when relocating to output_file (#2066).
+        staging_key = f"extend-{uuid.uuid4().hex[:12]}" if output_file_val else path_key
+        out_path = extend_output_path(out_dir, media_id=staging_key)
+        extend_root: Path | None = None if cloud_only else out_dir
+        if extend_root is not None:
+            ensure_output_parent(out_path, output_root=extend_root)
+        if output_file_val:
+            ensure_output_parent(Path(output_file_val), output_root=out_dir)
 
         visibility = ui_surface_visibility(settings, "video extend", transport=transport)
         async with FlowApiClient(
@@ -1185,8 +1270,18 @@ class FlowWorker:
                 reference_images=req.reference_images,
                 max_credits=effective_cap,
                 out_path=out_path,
+                output_root=extend_root,
                 on_started=on_started,
                 on_checkpoint=observe_checkpoint,
+            )
+
+        delivery_error: ConfigurationError | None = None
+        if target is not None and output_file_val:
+            target, delivery_error = _relocate_extend_output(
+                target,
+                Path(output_file_val),
+                media_id=outcome.record.media_id,
+                output_root=out_dir,
             )
 
         try:
@@ -1201,6 +1296,8 @@ class FlowWorker:
             )
         except DataStoreError as exc:  # the catalog never fails a paid run
             logger.warning("Failed to record video extend", exc_info=exc)
+        if delivery_error is not None:
+            raise delivery_error
         if target is None:
             raise FlowApiError(
                 f"Video extend failed: {outcome.record.failure_message}",

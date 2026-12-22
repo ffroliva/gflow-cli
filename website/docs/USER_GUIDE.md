@@ -9,7 +9,7 @@ description: "Task-oriented gflow-cli walkthroughs: sign in, then generate Veo v
 **Audience:** anyone with a Google account and Flow access who wants to drive Flow (Veo + Imagen) from the terminal instead of the web UI.
 
 **Prerequisites:**
-- Python 3.11+ (required for `from source` installs; `uvx` / `uv tool install` ship a managed Python)
+- Python 3.11 to 3.14 (needed for `from source` installs; `uvx` / `uv tool install` ship a managed Python). Python 3.11 is deprecated: it still works, and support ends after its upstream end of life in October 2027. Python 3.15 is not supported yet.
 - A Google account with access to Google Flow (a paid AI Pro/Ultra plan only affects credit allowances)
 - ~500 MB disk (Chromium binary via Playwright)
 

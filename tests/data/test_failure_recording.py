@@ -8,8 +8,16 @@ import pytest
 import structlog
 
 from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
-from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoStarted
+from gflow_cli.api.video import (
+    EditVideoRequest,
+    GenerateVideoRequest,
+    Mode,
+    VideoResult,
+    VideoStarted,
+    VideoStatus,
+)
 from gflow_cli.data.models import OperationKind, OperationStatus
+from gflow_cli.data.queries import get_prompt_history
 from gflow_cli.data.recorder import (
     OperationRecorder,
     _classify_failure,
@@ -516,3 +524,49 @@ def test_failed_generation_leaves_the_clip_pending(tmp_path: Path) -> None:
             flow_media_ids=["media-1"],
         )
         assert _asset_status(store, "media-1") == "pending"
+
+
+_CLIP = "11111111-2222-4333-8444-555555555555"
+
+
+def _edit(prompt: str) -> EditVideoRequest:
+    return EditVideoRequest(prompt=prompt, source_media_id=_CLIP)
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (MediaDownloadError(detail="reset", media_id=_CLIP), "snow"),
+        (MediaDownloadError(detail="reset", media_id="another-new-clip"), "rain"),
+        (WafRejectionError(detail="blocked"), "rain"),
+    ],
+)
+def test_a_raised_in_place_edit_names_the_clip_only_when_flow_finished_it(
+    tmp_path: Path, exc: Exception, expected: str
+) -> None:
+    db = tmp_path / "gflow.db"
+    profile_dir = tmp_path / "profile_default"
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        repo.upsert_profile("default", profile_dir)
+        recorder.record_completed_video(
+            profile_name="default",
+            _profile_dir=profile_dir,
+            request=_edit("rain"),
+            result=VideoResult(
+                status=VideoStatus(media_id=_CLIP, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=None,
+            ),
+        )
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=profile_dir,
+            command="video edit",
+            mode=OperationKind.EDIT,
+            exc=exc,
+            request=_edit("snow"),
+            flow_media_ids=[_CLIP],
+        )
+    history = get_prompt_history(db_path=db, profile_name="default", media_id=_CLIP)
+    assert history["submitted_prompt"] == expected

@@ -358,7 +358,7 @@ def test_record_character_with_model_and_no_local_files_counts_usage_and_lists_i
     ]
 
 
-def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
+def test_uncaptioned_character_asset_records_its_project_and_goes_direct(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
@@ -412,9 +412,9 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
         )
         return choose_image_route(request, flow_host="flow.google.com", proxy_configured=False)
 
-    assert enriched.in_project is False
+    assert enriched.in_project is True
     assert not enriched.display_name
-    assert recorded_project is None
+    assert recorded_project == "flow-project-route"
     mcp_request = build_image_request(
         {
             "prompt": "portrait",
@@ -423,12 +423,12 @@ def test_uncaptioned_character_asset_keeps_uuid_route_unchanged(
             "refs": ["media-route"],
             "project_id": "flow-project-route",
             "ref_meta": {
-                "media-route": {"flow_project_id": None},
+                "media-route": {"flow_project_id": recorded_project},
             },
         }
     )
     assert route(enriched) is route(bare) is Route.DIRECT
-    assert mcp_request.refs[0].in_project is False
+    assert mcp_request.refs[0].in_project is True
     assert (
         choose_image_route(mcp_request, flow_host="flow.google.com", proxy_configured=False)
         is Route.DIRECT
@@ -710,3 +710,30 @@ def test_record_character_completed_keeps_started_when_asset_persistence_fails(
         ).fetchone()
 
     assert status == "started"
+
+
+def test_re_recording_a_slot_keeps_what_the_sync_wrote_on_the_asset(tmp_path: Path) -> None:
+    """A repair re-records every slot; a caption or mark written meanwhile must survive."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        row_id = recorder.record_character_started(
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            project_id="flow-project-resync",
+            entity_id="entity-resync",
+            name="Nora",
+            source="prompts",
+            model="NARWHAL",
+        )
+
+        def complete() -> None:
+            recorder.record_character_completed(
+                row_id=row_id, workflow_ids=["wf-resync"], primary_media_ids=["media-resync"]
+            )
+
+        complete()
+        assert repo.mark_asset_missing_remote("default", "media-resync")
+        complete()
+
+        assert repo.list_missing_remote_media("default", "flow-project-resync") == ("media-resync",)

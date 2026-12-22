@@ -237,6 +237,9 @@ from gflow_cli.api.transports._mc_common import (
     RENAME_PROJECT_RPC as RENAME_PROJECT_RPC,
 )
 from gflow_cli.api.transports._mc_common import (
+    SIDENAV_EXPAND as SIDENAV_EXPAND,
+)
+from gflow_cli.api.transports._mc_common import (
     STATUS_RPCS as STATUS_RPCS,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -315,6 +318,9 @@ from gflow_cli.api.transports._mc_common import (
     _wait_anchor as _wait_anchor,
 )
 from gflow_cli.api.transports._mc_common import (
+    _wait_title_input as _wait_title_input,
+)
+from gflow_cli.api.transports._mc_common import (
     body_rpcid as body_rpcid,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -339,6 +345,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
 )
+from gflow_cli.api.transports._mc_direct_command import is_direct_command_surface
 from gflow_cli.api.transports._mc_page_guards import goto_migrated, mark_home_walkthrough_seen
 from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
 from gflow_cli.api.transports.batchexecute import GenerationRecord
@@ -629,6 +636,7 @@ async def run_video(
                     ),
                 )
         quoted_credits = await _refresh_credit_quote(page, request.max_credits, quoted_credits)
+        direct_command = await is_direct_command_surface(page)
     # Listening again up to the click: a late stray can leave while the gates are proven.
     with watch, overruled_by_stray_submit(watch.seen):
         record = await _submit_video_with_evidence(
@@ -643,7 +651,7 @@ async def run_video(
             expect_end_media_id=end_media_id,
             reference_ids=reference_ids,
             entity_ids=entity_ids,
-            before_click=watch.close,
+            before_click=lambda: watch.close_before_click(direct_command=direct_command),
         )
     return await finish_video_result(
         composer,
@@ -777,6 +785,7 @@ async def run_images(
         await composer.send_prompt(
             page, request.prompt, append=bool(reference_ids) or bool(entity_ids)
         )
+        direct_command = await is_direct_command_surface(page)
     # The submit guard holds the body to EXACTLY these references: a lost character, or
     # any reference that is not on this list, aborts the run before Flow generates it.
     with watch, overruled_by_stray_submit(watch.seen):
@@ -785,7 +794,7 @@ async def run_images(
             request,
             reference_ids=reference_ids,
             entity_ids=tuple(e for e in entity_ids if e),
-            before_click=watch.close,
+            before_click=lambda: watch.close_before_click(direct_command=direct_command),
         )
 
 
@@ -1153,7 +1162,7 @@ def _post_create_rename_reconcile(
             f"Flow created project {project_id}, then hit {what} during rename "
             f"({type(exc).__name__}: {exc.detail})."
         )
-        extra_hint = getattr(exc, "remediation_hint", "")
+        extra_hint = exc.remediation
         hint = f"{reuse_hint} {extra_hint}".strip() if extra_hint else reuse_hint
     else:
         detail = (
@@ -1334,10 +1343,8 @@ async def rename_project(
             no_write_note="No rename request was sent.",
         )
     await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    field = await _wait_anchor(
+    field = await _wait_title_input(
         page,
-        PROJECT_TITLE_INPUT,
-        named="project title input",
         requested=target,
         at="migrated.rename_project",
         timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
@@ -1422,13 +1429,15 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                     "If it reports no Google session, sign in: `gflow auth login "
                     "--browser chrome --profile <name>`. If it reports you are signed in, "
                     "Google may want the account to confirm its identity, which `gflow auth "
-                    "login` cannot clear: run `gflow auth open --profile <name>` (or open "
-                    'Chrome by hand: `chrome --user-data-dir="<profile dir>" '
+                    "login` cannot clear. Ask the account owner to open Chrome by hand on the "
+                    "profile: "
+                    '`chrome --user-data-dir="<profile dir>" '
                     "--password-store=basic https://flow.google.com/` on Linux, adding "
                     "`--use-mock-keychain` on macOS so Chrome reads gflow's saved sign-in, "
-                    "#222, #1787; Chrome ignores both on Windows), click "
+                    "#222, #1787; Chrome ignores both on Windows. Click "
                     "through, finish Google's \"Confirm it's you\", wait for the app, close "
-                    "Chrome and re-run. See KNOWN_ISSUES."
+                    "Chrome and re-run. `gflow auth open --profile <name>` is the "
+                    "alternative; it has not been measured for this screen. See KNOWN_ISSUES."
                 ),
                 retryable=False,
                 charged="no",  # a balance read spends nothing

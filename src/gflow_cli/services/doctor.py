@@ -576,13 +576,15 @@ def _check_unknown_keys() -> list[Finding]:
     """Flag gflow-looking keys in either .env file that nothing reads (#1726), plus
     ``GFLOW_CLI_HOME`` in ``<home>/.env`` (#1746); names only."""
     local = config_store.env_paths()[1]
+    flag = config_store.env_file_flag()
     findings = [
         _finding(
             _UNKNOWN_KEYS,
             "warn",
             f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
             f"correct its spelling (`gflow config list --all` lists the keys) or remove it: "
-            f"gflow config unset {shlex.quote(key)}{' --local' if Path(path) == local else ''}",
+            f"gflow config unset {shlex.quote(key)}"
+            f"{' --local' if Path(path) == local else ''}{flag}",
         )
         for key, path in config_store.unknown_keys()
     ]
@@ -594,8 +596,9 @@ def _check_unknown_keys() -> list[Finding]:
                 "warn",
                 f"GFLOW_CLI_HOME in {_cli_helpers.safe_path_text(home_env)} has no effect"
                 " (the home is resolved before that file is read)",
-                "remove it with `gflow config unset GFLOW_CLI_HOME`; set GFLOW_CLI_HOME"
-                " in the environment or ./.env (--local) instead",
+                f"remove it with `gflow config unset GFLOW_CLI_HOME{flag}`; set GFLOW_CLI_HOME"
+                f" in the environment or {'the --env-file file' if flag else './.env'}"
+                " (--local) instead",
             )
         )
     return findings
@@ -771,9 +774,13 @@ _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     ),
     "unknown": (
         "warn",
-        "no known composer rendered; ask the account owner to run"
-        " `gflow auth open --profile <name>`, open the project in that browser,"
-        " close it, then re-run: gflow doctor --composer PROJECT_ID",
+        "no known composer rendered; ask the account owner to start Chrome by hand on the"
+        ' profile (`chrome --user-data-dir="<profile_dir>" --password-store=basic'
+        " https://flow.google.com/`, adding --use-mock-keychain on macOS; `gflow auth list"
+        " --json` shows profile_dir; KNOWN_ISSUES gives the Chrome path per platform), open the"
+        " project in that browser, close it, then re-run:"
+        " gflow doctor --composer PROJECT_ID. `gflow auth open --profile <name>` is the"
+        " alternative; it has not been measured for Google's \"Confirm it's you\" screen",
     ),
 }
 
@@ -805,7 +812,7 @@ def check_composer(
         # A typed refusal (a missing project, a signed-out session, a locked profile, no
         # display) names its own cause and remedy; "could not run, file an issue" would not.
         summary = f"{exc.title}: {redact_sensitive_text(exc.detail or '')[:300]}"
-        return [_finding(_COMPOSER, "fail", summary, exc.remediation_hint or "")]
+        return [_finding(_COMPOSER, "fail", summary, exc.remediation or "")]
     severity, note = _COMPOSER_NOTES[verdict]
     return [_finding(_COMPOSER, severity, f"composer={verdict} (project {project_id})", note)]
 

@@ -76,7 +76,7 @@ from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
-from gflow_cli.mcp.out_file import OutFileParam
+from gflow_cli.mcp.out_file import OutFileParam, confine_to_output_dir, network_input_is_refused
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.mcp.tasks_extension import detach
@@ -683,19 +683,8 @@ async def _run_generation_task(
 
 
 def _confine_to_output_dir(value: str) -> Path:
-    """Resolve a caller-supplied path and require it to stay inside the output directory.
-
-    MCP callers may be driven by untrusted content, so ``output`` / ``out_dir`` must not be
-    able to write outside ``settings.output_dir``. Relative values are taken relative to it.
-    Raises ``ValueError`` for escapes (``..``, absolute paths elsewhere, symlinks out).
-    """
-    base = get_settings().output_dir.resolve()
-    candidate = (base / Path(value)).resolve()  # absolute `value` replaces base; checked below
-    if not candidate.is_relative_to(base):
-        raise ValueError(
-            f"path {value!r} is outside the configured output directory; pass a path relative to it"
-        )
-    return candidate
+    """Resolve a caller-supplied path and require it to stay inside the output directory."""
+    return confine_to_output_dir(value, get_settings().output_dir)
 
 
 def _confined_output_file(output: str) -> str | dict[str, Any]:
@@ -909,6 +898,8 @@ def _resolve_image_path(
     ``(None, error_dict)`` with an RFC 9457 bad-parameter error otherwise.
     Shared by the image and video tools so the validation message stays uniform.
     """
+    if network_input_is_refused(raw, get_settings().output_dir):
+        return None, _bad_param(title, f"{label} '{raw}' is a network path; use a local file.")
     path = Path(raw).resolve()
     if not path.is_file():
         return None, _bad_param(title, f"{label} '{raw}' does not exist or is not a file.")
@@ -1563,6 +1554,10 @@ async def gflow_download_media(
 ) -> dict[str, Any]:
     """Recover an already-generated asset by media id.
 
+    For a Flow video, a differing existing file is kept: the download goes to
+    <media_id>_<tag>.mp4, reusing an identical tagged file. Catalog copies with a
+    matching recorded hash stay active; other or unhashed copies are superseded.
+
     Args:
         media_id: The Flow media ID, as shown by ``gflow_list_projects`` assets or the
             catalog. This is the id a failed-download generation left behind.
@@ -2018,17 +2013,17 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
     if error is None:
         from gflow_cli.errors import AuthExpiredError
 
+        login = (
+            f"Run 'gflow auth login --profile {resolved}' in your local "
+            "terminal (interactive; not available through MCP)."
+        )
         error = {
-            **_gflow_error_dict(AuthExpiredError(status.detail)),
+            **_gflow_error_dict(AuthExpiredError(status.detail, remediation=login)),
             # AuthExpiredError only carries an HTTP status when built from a
             # real response; a dead/missing session is semantically a 401.
             "status": 401,
             # #1201: a credit-free probe; AuthExpiredError's default "maybe" covers polls.
             "charged": "no",
-            "remediation_hint": (
-                f"Run 'gflow auth login --profile {resolved}' in your local "
-                "terminal (interactive; not available through MCP)."
-            ),
         }
     return {
         "status": status.outcome.value,
@@ -2075,8 +2070,8 @@ def _format_mcp_error(exc: GFlowError) -> str:
     """
     error_class = type(exc).__name__
     main_msg = exc.detail if exc.detail else exc.title
-    if exc.remediation_hint:
-        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation_hint})"
+    if exc.remediation:
+        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation})"
     return f"[{error_class}] {main_msg}"
 
 
@@ -2224,6 +2219,8 @@ async def gflow_instructions_add(
     """
 
     await asyncio.to_thread(refuse_provider_refs, refs)
+    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in refs or ()):
+        return _bad_param("Invalid Input", "Instruction ref is a network path; use a local file.")
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         brief = await client.get_agent_info(project)
@@ -2395,6 +2392,9 @@ async def gflow_instructions_apply(
     """
 
     await asyncio.to_thread(refuse_provider_refs, *(card.get("ref") for card in cards))
+    card_refs = [str(r) for c in cards if isinstance(c.get("ref"), list) for r in c["ref"]]
+    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in card_refs):
+        return _bad_param("Invalid Input", "Instruction ref is a network path; use a local file.")
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)

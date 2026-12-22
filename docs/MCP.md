@@ -1,8 +1,27 @@
 # Model Context Protocol (MCP) Server for gflow-cli
 
-The gflow-cli MCP server connects Claude Code, Claude Desktop, Cursor, VS Code, Codex and any other MCP client to Google Flow. Its tools generate Veo 3.1 and Omni video and Nano Banana images, create local speech narration, manage reusable Characters, upscale, download, and read the Flow credit balance, over stdio (`gflow mcp run`) or Streamable HTTP (`gflow serve`). `gflow mcp run --no-spend` registers no credit-spending tool. Quick setup: `uv tool install gflow-cli`, `gflow auth login --browser chrome`, then `gflow mcp setup` (Claude Desktop) or the Claude Code plugin ([§ 4](#4-setup-instructions)).
+The gflow-cli MCP server connects Claude Code, Claude Desktop, Cursor, VS Code, Codex and any other MCP client to Google Flow. Its tools generate Veo 3.1 and Omni video and Nano Banana images, create local speech narration, manage reusable Characters, upscale, download, and read the Flow credit balance, over stdio (`gflow mcp run`) or Streamable HTTP (`gflow serve`). `gflow mcp run --no-spend` registers no credit-spending tool. Quick setup: `uv tool install gflow-cli`, `gflow auth login --browser chrome`, then `gflow mcp setup` (every client it finds) or the Claude Code plugin ([§ 4](#4-setup-instructions)).
 
 This document describes the design, configuration, security model, and developer setup for the `gflow-cli` MCP server.
+
+## Quick start
+
+Run these three commands, then restart the app:
+
+```bash
+uv tool install gflow-cli
+gflow auth login --browser chrome
+gflow mcp setup            # every client it finds; --target configures one
+```
+
+After the first two commands, Cursor and VS Code users can click a button instead of running the
+third, and confirm in the app:
+
+[![Add gflow to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=gflow&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJnZmxvdy1jbGkiLCJtY3AiLCJydW4iXX0%3D) [![Add gflow to VS Code](https://img.shields.io/badge/VS_Code-Add_gflow_MCP-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522gflow%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522gflow-cli%2522%252C%2522mcp%2522%252C%2522run%2522%255D%257D)
+
+The server can spend Veo credits on video generation. For one that cannot, see
+[Read-only server](#read-only-server). For other clients and manual configuration, see
+[Setup Instructions](#4-setup-instructions).
 
 ---
 
@@ -22,8 +41,15 @@ The server is built on the `mcp>=2` Python SDK and negotiates the protocol
 | Handshake (legacy) | `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` | `initialize`/`initialized` exchange, `Mcp-Session-Id` |
 | Modern (stateless) | `2026-07-28` | No handshake, no session id; protocol version and client capabilities ride in `_meta` on every request |
 
-We write no protocol code for this — the SDK's low-level `Server.run` drives
-`serve_dual_era_loop`, and the client's first request decides the era.
+We write almost no protocol code for this — the SDK's low-level `Server.run` drives
+`serve_dual_era_loop`, and the client's first request decides the era. The one exception
+is over stdio (`gflow mcp run`): a client that opens with `initialize` and then stamps the
+2026-07-28 `io.modelcontextprotocol/protocolVersion` key on every request (reported for Claude
+Desktop) would have each call refused by the SDK, so that key is dropped from the requests that
+follow an `initialize` and the connection stays in the handshake era (#2218). A connection that
+opens with an enveloped request is served in the modern era untouched. `gflow serve` (Streamable
+HTTP) needs no such adapter: its session manager routes by the `MCP-Protocol-Version` header and
+does not refuse the key. The deprecated `--transport sse` path is not changed.
 
 The 2026-07-28 stateless core costs us nothing structurally: the server holds no
 per-connection state. Cross-call continuity lives in SQLite (`gflow.db`) and the
@@ -99,32 +125,31 @@ with the same input schema. Both stay registered under `--no-spend`. Narration t
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
-`gflow_generate_audio(plan, force, dry_run, max_credits)` is the twin of `gflow audio generate`
+`gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
 `GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
-ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
+ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) or Flow
+Music (`source = "flow-music"`: sign in with `gflow auth login --music`, 5 Flow Music credits per
+song, needs `allow_public_clips: true`) or Openverse (`source = "openverse"`, free). No Flow video/image
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
-needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is checked
-against each sound's estimated cost (10 credits per second): a request whose estimate would
-bring the run's spend over the cap is refused. The estimate does not bound the charge: a sound
-estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
-A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
+needs no key or session, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is
+checked against each sound's estimate (ElevenLabs 10 credits per second, Flow Music 5 per song; refused
+on mixed-provider plans) and a request that would pass it is refused. The estimate does not
+bound the charge: a sound estimated at 20 credits and charged 25 passes a cap of 20 by 5, and the run
+then stops. A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
 makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
-run with exit 45 only if a later sound needs a request. If it was the last request or every
-later sound is kept, the run succeeds with the lower-bound flag. A dry run applies the cap to
+run with exit 45 only if a later sound needs a request; otherwise the run succeeds. A refused plan returns just the error. A dry run caps
 the expected cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
 provider error halts the run: the result is the standard failure envelope (`status: "error"`,
-the problem details with `message`, `docs` and `exit_code` under `error`, the same `exit_code`
-and problem `type` as the CLI) alongside the run report (`sounds`, `spent`), with the sound that
-failed as `failed` and the remaining sounds as `skipped`. A billed call passes the same generation rate
-limit as the other spending tools (`status: "rate_limited"`); a dry run does not. Cancelling the
+with the CLI's `exit_code` and problem `type`, and `message` and `docs` under `error`) alongside the run report (`sounds`, `spent`), with the sound that
+failed as `failed` and sounds still needing a request as `skipped`. A billed call is rate limited like all
+spending tools (`status: "rate_limited"`). Cancelling the
 call stops the run before its next request, and a second run on the same output folder is refused
-while one holds it. Every sound's outcome and provenance is written to `manifest.json` in the
-output folder after every sound. If a pending record cannot be written, the paid `.part` is not
-renamed and the run returns the typed error; its attempt is added to the manifest if the later
-error-result write succeeds. A pending publication resumes without a request and replaces the
-target even without `force=true`, so copy any existing file to keep first. A dry run reports it
+meanwhile. Each sound's outcome and provenance go to `manifest.json` in the
+output folder per sound. If a pending record fails to write, the paid `.part` keeps its name
+and the run returns the typed error (recorded if the later result write succeeds). A pending publication resumes without a request and replaces the
+target even without `force=true`: copy it first. A dry run reports it
 as kept and moves nothing. If the rename succeeded but the final manifest write failed, the
 record stays pending with its `.part` gone; the next run, with or without `force=true`, keeps
 the published file with that attempt's provenance and makes no request. If its digest
@@ -167,7 +192,7 @@ completed result (blocking and queued alike) carries `route` (`direct` / `ui`), 
 is [BROWSER_MODES](BROWSER_MODES.md).
 
 * `gflow_generate_image(prompt, provider, model, aspect, count, reference_images, reference_entities, reference_entity_names, tools, profile, project, project_name, instructions, ui_mode, thinking_level, resolution, out_file, wait, browser_visibility)`: Triggers text-to-image / image-to-image (Imagen / Nano Banana). `resolution` (`1k`/`2k`, #1985): `nano3` only, UI route only (a direct-only UUID ref exits 36); omitted leaves the pane as is. `thinking_level` (`low`/`medium`/`high`, matched case-insensitively, mirroring CLI `--thinking-level`) binds Flow's image thinking-level toggle in the settings pane (omitting leaves Flow's existing setting untouched). `out_file` sets an explicit destination file path (mirrors CLI `--out-file`; legacy `output` removed in #1158). There is no `seed` parameter: Flow picks the seed and the image request cannot carry one (removed, [#1013](https://github.com/ffroliva/gflow-cli/issues/1013)). A completed result reports the catalogued seed under `seed`: the seed Flow chose on the classic image paths, `0` on the agentic / agent-only arms (which observe none), `null` if none was recorded. `instructions` is an optional list of ephemeral agent-instruction strings (agentic cohort only). `reference_images` switches to i2i and accepts **either a local file path or a generated image's Flow media UUID**. A UUID reference is attached by **selecting the already-existing asset in Flow's reference picker — no duplicate copy is uploaded** (located by the media id in its thumbnail URL); gflow falls back to uploading the asset's on-disk local file only when it can't be located in place (e.g. it lives in a different project's picker). `project` generates into an existing Flow project id (mirrors CLI `--project`; when omitted, [`GFLOW_CLI_PROJECT`](CONFIGURATION.md#gflow_cli_project) is used unless `project_name` asks for a new project, #1039) — pass the reference's project to keep it selectable in place. `ui_mode` selects the Flow UI arm (`auto`/`classic`/`agentic`, mirroring CLI `--ui-mode`, matched case-insensitively). Since [#595](https://github.com/ffroliva/gflow-cli/issues/595) `auto` means "no arm was asked for" and **resolves to `classic`** — the arm that can satisfy an image request — so an account in Flow's agentic cohort aborts pre-submit (exit-28 equivalent envelope, zero credits) instead of failing mid-run with selector drift or video bytes; the agentic arm is bound only when named. Passing `instructions` forces `agentic` automatically, so `ui_mode="classic"` + `instructions` is a hard conflict rather than a silent drop. An unknown value returns a 400 problem-details envelope. See [CONFIGURATION § GFLOW_CLI_UI_MODE](CONFIGURATION.md#gflow_cli_ui_mode). Flow retires `nano-pro` on 2026-12-22 ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)): gflow does not refuse the run (Flow may), and the reply carries a `model_retiring` entry in `warnings`.
-  `model` is `nano2` (Nano Banana 2.1 on flow.google.com; `nano2.1` also accepted), `nano2-lite` (Nano Banana 2 Lite), `nano-pro` (Nano Banana Pro), `nano3` (Nano Banana 3) or `image4` (Imagen 4, no longer in Flow's menu); other aliases are accepted too. On migrated `flow.google.com` accounts, T2I and local-file I2I are supported with Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro / 3, all five classic aspects (`16:9`, `4:3`, `1:1`, `3:4`, `9:16`) plus Flow's nine additional aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); UI-routed when Flow serves the dropdown, refused pre-submit with exit 11 on legacy 5-radio/agent-only/labs surfaces) ; the measured shapes are sent as `ogiZ0b` request with a token from a headless browser, and others use Flow's page ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)). `@Name` character mentions in the prompt are attached through the composer's `@` picker and verified as character chips before submit (#723). each explicit `reference_entities` id needs its `reference_entity_names` entry or a matching `@Name` in the prompt (otherwise exit 36); a `reference_images` UUID is referenced in place when the catalog records it in the same `project` (#995); Cross-project or uncatalogued UUIDs go by id over direct HTTP: `nano2` accepts one ref at one of the five classic measured aspects (`16:9`, `4:3`, `1:1`, `3:4`, `9:16`), or 2–4 captioned refs at `9:16` and count 1; `nano2-lite`/`nano-pro`/`nano3` accept one ref at `9:16` and count 1 only; direct also requires no `thinking_level`, character, `@` mention or agentic mode, [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), an uncaptioned in-project UUID needs direct HTTP (`nano2`, classic aspect); UI refuses it, and an unknown id fails with the reference-not-found envelope (exit 32 equivalent, `next_action: fix_input`) when Flow does not find it ([#933](https://github.com/ffroliva/gflow-cli/issues/933)); and a local `reference_images` file is uploaded into the project once and mentioned in place on later calls with the same file, like the CLI's `--ref` ([#772](https://github.com/ffroliva/gflow-cli/issues/772)); an output path gflow cannot write ends in the exit-11-equivalent envelope, with the image still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091)); other UUID references, instructions and Imagen 4 remain pre-submit refusals there. An agent-only composer (see below) takes T2I only. When Flow returns fewer images than `count`, the reply is still `completed`, `files` lists the images produced, and the `warnings` list includes the object `{"type": "images_missing", "requested": 4, "returned": 3}` (a `failed` reply carries it too when the images came back short before the failure) ([#1489](https://github.com/ffroliva/gflow-cli/issues/1489)). Each saved image is checked against the request at no cost, and a mismatch adds a `warnings` entry carrying its `media_name`: `aspect_mismatch` (decoded `width`/`height` more than 5 % off the `requested` aspect), `echoed_reference` (byte-identical to a local reference image) or `tiny_file` (under 8 KB, with `bytes` and `min_bytes`); the reply stays `completed` and the file is kept, and `wait=true` and `tasks/get` report the same entries ([#1534](https://github.com/ffroliva/gflow-cli/issues/1534)). A path that reads the images off the page (Agent mode, an agent-only composer, or a lost reply) fails instead when some are missing. The queued (`wait=false`) and blocking (`wait=true`) calls use the same typed payload and worker path.
+  `model` is `nano2` (Nano Banana 2.1 on flow.google.com; `nano2.1` also accepted), `nano2-lite` (Nano Banana 2 Lite), `nano-pro` (Nano Banana Pro), `nano3` (Nano Banana 3) or `image4` (Imagen 4, no longer in Flow's menu); other aliases are accepted too. On migrated `flow.google.com` accounts, T2I and local-file I2I are supported with Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro / 3, all five classic aspects (`16:9`, `4:3`, `1:1`, `3:4`, `9:16`) plus Flow's nine additional aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); UI-routed when Flow serves the dropdown, refused pre-submit with exit 11 on legacy 5-radio/agent-only/labs surfaces) ; the measured shapes are sent as `ogiZ0b` request with a token from a headless browser, and others use Flow's page ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)). `@Name` character mentions in the prompt are attached through the composer's `@` picker and verified as character chips before submit (#723). each explicit `reference_entities` id needs its `reference_entity_names` entry or a matching `@Name` in the prompt (otherwise exit 36); a `reference_images` UUID is referenced in place when the catalog records it in the same `project` (#995); Cross-project or uncatalogued UUIDs go by id over direct HTTP: `nano2` accepts one ref at one of the five classic measured aspects (`16:9`, `4:3`, `1:1`, `3:4`, `9:16`), or 2–4 captioned refs at `9:16` and count 1 (`nano3`: 2-5 at `3:4`); `nano2-lite`/`nano-pro`/`nano3` accept one ref at `9:16` and count 1 only; direct also requires no `thinking_level`, character, `@` mention or agentic mode, [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), an uncaptioned in-project UUID needs direct HTTP (same shape; `nano2` also classic aspects); UI refuses it, and an unknown id fails as reference-not-found (exit 32, `next_action: fix_input`) when Flow does not find it ([#933](https://github.com/ffroliva/gflow-cli/issues/933)); and a local `reference_images` file is uploaded into the project once and mentioned in place on later calls with the same file, like the CLI's `--ref` ([#772](https://github.com/ffroliva/gflow-cli/issues/772)); an output path gflow cannot write ends in the exit-11-equivalent envelope, with the image still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091)); other UUID references, instructions and Imagen 4 remain pre-submit refusals there. An agent-only composer (see below) takes T2I only. When Flow returns fewer images than `count`, the reply is still `completed`, `files` lists the images produced, and the `warnings` list includes the object `{"type": "images_missing", "requested": 4, "returned": 3}` (a `failed` reply carries it too when the images came back short before the failure) ([#1489](https://github.com/ffroliva/gflow-cli/issues/1489)). Each saved image is checked against the request at no cost, and a mismatch adds a `warnings` entry carrying its `media_name`: `aspect_mismatch` (decoded `width`/`height` more than 5 % off the `requested` aspect), `echoed_reference` (byte-identical to a local reference image) or `tiny_file` (under 8 KB, with `bytes` and `min_bytes`); the reply stays `completed` and the file is kept, and `wait=true` and `tasks/get` report the same entries ([#1534](https://github.com/ffroliva/gflow-cli/issues/1534)). A path that reads the images off the page (Agent mode, an agent-only composer, or a lost reply) fails instead when some are missing. The queued (`wait=false`) and blocking (`wait=true`) calls use the same typed payload and worker path.
 * `gflow_generate_video(prompt, mode, aspect, initial_frame, end_frame, reference_images, reference_entities, reference_entity_names, model, duration, resolution, count, tools, profile, project, project_name, ui_mode, out_file, max_credits, wait, browser_visibility)`: Triggers vertical or landscape video generation (Veo). `out_file` sets an explicit destination file path (mirrors CLI `--out-file`; legacy `output` removed in #1158). `mode` is `t2v`/`i2v`/`r2v`; `model` (`veo_lite`/`veo_fast`/`veo_quality`/`omni_flash`/`omni_1_2_flash`, aliases accepted), `duration` (seconds — 4/6/8 for Veo 3.1, 4/6/8/10 for omni_flash, every integer 3–15 for omni_1_2_flash, at most 10 with an `end_frame`; with no `model`, 4/6/8/10), `resolution` ('360p' or '720p', supported on the Omni models; on any other model, or on the labs editor, the job fails pre-submit with the exit-11-equivalent envelope and no credits spent). **Whether Flow renders a duration control at all is account/cohort-dependent**: on an account that renders none, the job is accepted here and fails in the worker pre-submit (exit 23 equivalent on the labs driver, exit 11 equivalent on the migrated `flow.google.com` host — now the default t2v route, #650 — no credits spent either way) rather than being rejected up front — see [KNOWN_ISSUES](https://github.com/ffroliva/gflow-cli/blob/main/KNOWN_ISSUES.md) (#451/#288/#630), and `count` mirror the CLI `gflow video` flags — an omitted `model` lets the transport apply its i2v veo-lite default (issue #125), and every model — `omni_flash` included — accepts i2v with a start frame and with an end frame (wire-verified 2026-09-02, issue #626); `i2v` requires `initial_frame`, `r2v` requires `reference_images` **or** `reference_entities`; `project` generates into an existing Flow project id (mirrors CLI `--project`; when omitted, [`GFLOW_CLI_PROJECT`](CONFIGURATION.md#gflow_cli_project) is used unless `project_name` asks for a new project, #1039); on an account Google has moved to `flow.google.com` (`GFLOW_CLI_FLOW_HOST`, read from the server/daemon environment, not per call — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host)) omitting `project` creates one there first (#864); there, on the classic migrated composer (an agent-only one takes text-to-video only — see below), the ported modes are text-to-video; image-to-video with a **local** `initial_frame` (at the measured key, 9:16 with the default Veo 3.1 Lite and no `duration` / `resolution` / `end_frame`, the frame is uploaded and the request sent over direct HTTP with a headless browser; see [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)), optionally with a **local** `end_frame` (start+end interpolation, #639 — on the UI path local files are uploaded under a **run-unique** name like `hero-a1b2c3d4.png`, [#792](https://github.com/ffroliva/gflow-cli/issues/792)), **or** captioned image UUIDs the local catalog records in the same `project` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542), bound in place on the UI path via `/asb/<token>` — the UUID frame skips upload, including Start+End and mixed local+UUID pairs where only the local frame uploads); and reference-to-video with local `reference_images` (each file is uploaded the same way — run-unique name included — and attached as an `@` mention of *that* name in the prompt; `duration` there accepts every integer from `3` through `15` with explicit `model="omni_1_2_flash"` (set through its duration slider; Google AI plans are required above `10`) and `4/6/8/10` with explicit `omni_flash`; Veo or an unspecified model accepts only `8`, because measured shorter Veo requests dropped the references and billed text-to-video, so any other value returns the exit-11-equivalent envelope. An omitted r2v duration still pins `8` to avoid inheriting the editor's previous setting). A cross-project Flow media UUID (or an un-captioned UUID with a verified local fallback) as `initial_frame`/`end_frame`, a character on `t2v` or `i2v`, and a character id missing its display name return the exit-36-equivalent envelope (an uncatalogued/unusable UUID or a non-path string such as `@Name` returns 400 before dispatch); `r2v` takes named characters with or without local `reference_images`. An explicit id's display name can come from its `reference_entity_names` entry or a matching `@Name` in the prompt ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). `initial_frame`, `end_frame`, and `reference_images` each accept **either a local file path or the Flow image UUID of a generated asset** — pass a generated image's id straight in to chain image→video, and gflow attaches it for you. Since v0.58.0 (#529) the CLI and MCP surfaces are unified for i2v frames: the UUID keeps its identity and is enriched with the catalog's recorded display name plus an integrity-verified local fallback, so both transports prefer **selecting the exact asset in the project's media picker** (no duplicate upload). On `labs.google`, a missing tile falls back to re-uploading the recorded local file only if its byte count/SHA-256 still match; on `flow.google.com` (#1542), there is no local-file upload fallback — a missing or unrendered same-project tile reloads the grid up to ~90 s (plus at most one reload cycle) and fails with the exit-32-equivalent envelope. A UUID that isn't in your local asset catalog is rejected up front with a clear "Reference Not Found" error; a catalogued asset with neither a display name nor a verified local file gives a "Reference Not Usable" error (re-generate it or pass a local path). A video clip, or the media UUID of a catalogued clip, in `reference_images` returns a 400 naming `gflow_edit_video`, which edits a local clip with reference images ([#1540](https://github.com/ffroliva/gflow-cli/issues/1540)). For `r2v`, MCP resolves a catalogued image UUID to a verified local file before queuing the job. The flow.google.com driver receives the file for upload. A UUID without a local copy cannot be used this way. `ui_mode` selects the Flow UI arm (#299 PR-A, mirroring CLI `--ui-mode`) and **applies to every mode of this tool, including `r2v`** — unlike the CLI, where `video r2v`/`chain` have no flag and follow the env-only path. On labs and the classic migrated composer, video generation has **only a classic driver**, so `auto` ≡ `classic`: both verify the classic editor pre-submit and abort before spending credits if it is unreachable. `ui_mode="agentic"` is rejected with a 400 problem-details envelope, because no agentic video driver exists yet. (An agent-only migrated composer is routed before this check: text-to-video runs through its chat agent under `ui_mode` `auto` or `classic` — `"agentic"` is still rejected with the 400 above, before any browser work — and other video forms return the exit-36-equivalent envelope before anything is clicked.) Values are matched case-insensitively. (MCP tools return envelopes, never process exit codes — the CLI equivalents of these aborts are exit 28 and exit 2 respectively.) See [CONFIGURATION § GFLOW_CLI_UI_MODE](CONFIGURATION.md#gflow_cli_ui_mode). On a model Flow is retiring, the reply (the `wait=true` result and the queued task's `tasks/get` result alike) also carries `"warnings": [{"type": "model_retiring", "model": "<name>", "retires_on": "<ISO date>"}]` ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)); the job still runs, and once Flow's menu stops offering the model it fails before submit, charged nothing.
 
 * `gflow_edit_video(source, prompt, reference_images, model, aspect, resolution, count, max_credits, tools, profile, project, project_name, out_file, wait)`: Edits a local video or Flow clip UUID on `flow.google.com` (flags/formats in [USAGE.md](USAGE.md#gflow-video-edit)). Local files accept `0–5` `reference_images`, `aspect`, `resolution`, and `count` (`1–4`, [#1948](https://github.com/ffroliva/gflow-cli/issues/1948)), returning `files`; above `count` 1 also `results[]`, `requested`, `returned`, `failed_count`, plus `pending_count`/`fallback_files` when non-empty. A partial run adds `partial: true`, `missing_media_ids`, `charged`, `next_action`, `retryable`. UUID edits refuse `reference_images` (exit 11) and `count > 1` (exit 36) pre-queue. Enforces `max_credits`, keeps `out_file` inside `GFLOW_CLI_OUTPUT_DIR`, and honors `--no-spend`.
@@ -236,8 +261,9 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 * `gflow_image_usage(profile)`: twin of `gflow data usage`, local counts, not Flow's quota.
 * `gflow_usage_stats(weeks)`: Summarize local gflow-cli usage statistics over the last N weeks (default 12, range 1..53). Returns command invocation counts across surfaces from local telemetry (or null when telemetry is off) and generation counts by command, model, status, and month from the local catalog. Its `telemetry` block includes `state`, `switch`, `upload` (`enabled` and `reason`), and the current report (#1164). The tool reads local data and spends no credits; like other MCP calls, its telemetry hook may start a separate weekly upload when eligible. MCP does not expose telemetry `on` or `off`; those controls are CLI-only by design.
 * `gflow_feedback(incident_id)`: Drafts a GitHub issue from the newest complete local incident bundle, or from `incident_id` (1-80 letters, digits, `_` or `-`; anything else is a `bad-parameter` error before any file is read). Returns `{status, title, body, url}`, the same draft as `gflow feedback --json`: allow-listed manifest fields only (versions, OS, command and flag names, error class, exit code, Flow host), each checked against the values gflow writes, never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. The `url` opens the repository's Bug report form, prefilled. It reads local files only, sends no incident data, has no parameter that files the issue and spends no credits; like other MCP calls, its telemetry hook may start the separate weekly usage upload when eligible. No bundle is a `configuration` error (CLI exit 11) naming `GFLOW_CLI_INCIDENT_CAPTURE`. Over `gflow serve`, a remote client can read this allow-listed metadata (#1803).
-* `gflow_check_media(media_id, profile)`: Reads the catalog row to resolve the profile and project, then opens the clip's Flow route and reads the same generation record used by `gflow data download`. It does not download the clip or spend credits. Returns `status: "ok"` as the MCP envelope and the CLI result fields `media_id`, `state`, `profile`, `project_id`, `workflow_id`, `flow_status`, `failure_message`, `local_state`, `catalog_status` and `local_files`. `state` is Flow's answer (`generated`, `still_running`, `failed`, `unknown` or `not_found_on_flow`); an unreadable reply on every load, or an error reply in place of a record, raises the typed wire-format error rather than reporting absence. A clip in Flow's Trash still reads as `generated`, since Trash keeps it restorable. The check waits for other work of this server on the same profile. `local_state` gives an existing local file priority (`stored`), then a successful asset status (`generated_not_stored`), then failed or pending catalog state. An ID missing from the catalog or ambiguous across profiles returns the standard error envelope.
-* `gflow_download_media(media_id, out_dir, profile)`: Fetches an already-generated video by its Flow media ID and writes it to disk, like `gflow download` or `gflow data download` — the recovery path for a generation that was billed but whose download failed. Spends no credits. The bytes are verified against the size Flow reports before the file is written, and the catalog's `local_files` row is updated. The asset becomes successful; its started operation is completed. Returns `path`, `bytes`, `media_id`, `workflow_id`, `project_id` and `profile`. The transfer retries a dropped connection internally ([#895](https://github.com/ffroliva/gflow-cli/issues/895)), so a failure marked `retryable` means pause and call again — not immediately, and not in a tight loop: each call opens a browser under a per-profile lease, and a second concurrent call fails on that lease instead (exit 11).
+* `gflow_show_media(media_id, profile)`: the recorded prompts and tool steps of an image or video (twin of `gflow data media ID`).
+* `gflow_check_media(media_id, profile)`: Reads the catalog row to resolve the profile and project, then opens the clip's Flow route and reads the generation record `gflow data download` uses. No download, no credits. Returns `status: "ok"` as the MCP envelope and the [`--check --json` fields](USAGE.md#gflow-data-media). `state` is Flow's answer (`generated`, `still_running`, `failed`, `unknown` or `not_found_on_flow`); an unreadable reply on every load, or an error reply in place of a record, raises the typed wire-format error rather than reporting absence. A clip in Flow's Trash still reads as `generated`, since Trash keeps it restorable. The check waits for other work of this server on the same profile. `local_state` gives an existing local file priority (`stored`), then a successful asset status (`generated_not_stored`), then failed or pending catalog state. An ID missing from the catalog or ambiguous across profiles returns the standard error envelope.
+* `gflow_download_media(media_id, out_dir, profile)`: Fetches an already-generated video by its Flow media ID and writes it to disk, like `gflow data download` — the recovery path for a billed generation whose download failed. A different file already there is kept: the download is saved as `<media_id>_<tag>.mp4`. Spends no credits. The bytes are checked against Flow's reported size before writing, and the catalog's `local_files` row is updated. The asset and its operation are marked successful. Returns `path`, `bytes`, `media_id`, `workflow_id`, `project_id` and `profile`. The transfer retries a dropped connection ([#895](https://github.com/ffroliva/gflow-cli/issues/895)), so a failure marked `retryable` means pause, then call again, never in a tight loop: each call opens a browser under a per-profile lease, and a second concurrent call fails on that lease instead (exit 11).
 * `gflow_upscale_image(media_id, scale, project, out_dir, profile)`: Upscales a generated image to 2K, 4K or 8K over direct HTTP (`SPrCad`, headless token, #1592); under `auto` a refused token is retried once headed; the result's `route` is `direct` or `ui` (menu). `scale` is `2k`, `4k` or `8k` (4K and 8K need Ultra; Pro accounts support 2K). A 2K upscale refused with a named reason, or a scale the menu does not list, is exit 22 (`upscale-unavailable`, `charged: no` for the direct refusal); a throttle is `rate-limit`, `charged: no`. 2K spends no credits. No-spend mode refuses 4K and 8K before profile lookup (`configuration`, 403, `charged: no`, `next_action: fix_input`). Outside no-spend mode, a 4K or 8K request Flow refuses before upscaling goes on to the menu; a lost or unreadable reply is `charged: maybe`, `next_action: reconcile`; an unusual-activity refusal on both attempts is `charged: no`, `next_action: wait`.
 * `gflow_decompose_image_layers(source, prompt, project, out_dir, profile, browser_visibility)`: Splits one image (`source`: local file or Flow UUID) into Layer 0 background + transparent RGBA PNGs (`b7qELb` + `as29s`, `flow.google.com`, paid AI plan, 0 Veo credits). With a project/pin, proxy/`ui_automation` uses headless page context; omitting `project` with no pin auto-creates a project headed under `auto`. `out_dir` stays inside `GFLOW_CLI_OUTPUT_DIR`.
 * `gflow_generate_svg_layers(prompt, aspect, image, reference_images, embed, project, out_dir, profile, browser_visibility)`: Generates a layered SVG (`NY6MHc`, `<g>`, `<text>`, RGBA PNGs; up to 14 `image`+`reference_images`, `flow.google.com`, paid AI plan, 0 Veo credits). `embed=true` inlines `data:` URIs. Same headless page/headed-create rule; `out_dir` stays inside `GFLOW_CLI_OUTPUT_DIR`.
@@ -331,7 +357,7 @@ finished result on `tasks/get` has `isError: true` unless the job completed (see
 
 MCP tool failures return a structured error object built from the same RFC 9457
 Problem Details as the CLI, plus a **`retryable`** boolean. Beside `type`, `title`, `detail`
-and `remediation_hint`, the object carries `charged` (`no` / `maybe` / `yes`), `next_action`,
+and `remediation` (also sent as the deprecated `remediation_hint`), the object carries `charged` (`no` / `maybe` / `yes`), `next_action`,
 `docs` (a `gflow://docs/<topic>` resource to read) and, when Flow accepted clips before the
 failure, `completed_media_ids`; [ERRORS](ERRORS.md) is the full member table. `retryable: true`
 marks a transient failure a scheduler can re-run without operator intervention —
@@ -437,6 +463,9 @@ the daily image quota again. A complete task carries none of these keys. When no
 saved the task still fails as described above. The CLI reports the same run with exit 80
 ([ERRORS](ERRORS.md#partial-image-results)).
 
+An output stored in a bucket (`GFLOW_CLI_STORAGE_URI`) is listed in `files` / `fallback_files` by
+its `gs://` or `s3://` URI ([EXTERNAL_STORAGE](EXTERNAL_STORAGE.md)).
+
 ### Gemini API images
 
 `gflow_generate_image(provider="gemini")` is the twin of
@@ -485,8 +514,8 @@ billed by Google to your own key.
 >
 > **The hard guarantee, if you want one, is `--no-spend`.** It is not a policy the model is asked
 > to respect: the credit-spending tools are never registered, so they do not appear in
-> `tools/list` at all. Register the server yourself with `gflow mcp run --no-spend` (see the
-> manual setup below) instead of using the bundled entry.
+> `tools/list` at all. Register the server yourself with `gflow mcp run --no-spend` (see
+> [Read-only server](#read-only-server)) instead of using the bundled entry.
 
 The plugin runs `gflow mcp run`, so `gflow` must be on your `PATH` (`uv tool install gflow-cli`)
 and you must have authenticated once with `gflow auth login --browser chrome`.
@@ -498,56 +527,146 @@ and you must have authenticated once with `gflow auth login --browser chrome`.
 > released state. If you want a released revision, install from a tag instead of the default
 > branch, or use the manual MCP setup below and a pinned `gflow-cli` from PyPI.
 
-### Claude Desktop Integration
-Run the configuration helper command in your terminal:
+### Claude Desktop, Cursor and VS Code
+
+There are two ways to register the server, and both have the same result: an entry in the client's
+MCP config file that tells the client to start `gflow mcp run`. There is no need to run
+`gflow mcp run` yourself, because the client launches it. Restart the client after either method.
+
+#### Option 1: the setup command
+
 ```bash
-gflow mcp setup
+gflow mcp setup                            # every client found on this machine
+gflow mcp setup --target claude-desktop    # Claude Desktop only
+gflow mcp setup --target cursor            # Cursor
+gflow mcp setup --target vscode            # VS Code (user profile)
+gflow mcp setup --target codex             # Codex
+gflow mcp setup --target claude-code       # Claude Code (user scope)
 ```
-This merges the server entry into your Claude Desktop configuration file — existing content is preserved, and a pre-existing file is backed up as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never overwritten:
-* **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
-* **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-* **Linux:** `~/.config/Claude/claude_desktop_config.json`
 
-Other targets: `gflow mcp setup --target cursor` (`~/.cursor/mcp.json`) and `--target vscode` (the user-profile `mcp.json`, written with VS Code's `servers` + `"type": "stdio"` schema).
+Without `--target`, a client counts as found when its config folder exists, or, for Claude Code,
+when the `claude` command is on `PATH`.
 
-> **Existing entries are preserved:** if your config already has a `gflow` or `gflow-cli` server entry (including the local-clone `uv --directory` variant below), `gflow mcp setup` leaves it completely untouched and reports "Already configured" — it only ever adds a missing entry.
+The command adds a `gflow` entry whose `command` is the full path to `gflow`, because desktop apps
+often do not inherit the terminal's `PATH`. It preserves the rest of the file, backing up a
+pre-existing file as `<name>.gflow-backup` first. A corrupt config fails loud (exit 11) and is never
+overwritten; the other clients are still configured. Claude Code is the exception: its own
+`claude mcp add` makes the change, and gflow writes no backup.
 
-#### Manual Configuration
-Depending on how you installed `gflow-cli`, add one of the following configuration blocks under the `mcpServers` key of your `claude_desktop_config.json`:
+> **Existing entries are preserved:** if the config already has a `gflow` or `gflow-cli` server
+> entry, `gflow mcp setup` leaves it untouched and reports "Already configured".
 
-##### Option A: Global Installation (Recommended)
-Use this if you installed `gflow-cli` globally (e.g. via `uv tool install gflow-cli` or `pip install gflow-cli`):
+#### Option 2: edit the config file
+
+Add the same entry by hand.
+
+| Client | Config file |
+|---|---|
+| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` (Microsoft Store build: `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`) |
+| Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Claude Desktop, Linux | `~/.config/Claude/claude_desktop_config.json` |
+| Cursor | `~/.cursor/mcp.json` |
+| VS Code, Windows | `%APPDATA%\Code\User\mcp.json` |
+| VS Code, macOS | `~/Library/Application Support/Code/User/mcp.json` |
+| VS Code, Linux | `~/.config/Code/User/mcp.json` |
+
+On Windows, `gflow mcp setup` prefers an existing `claude_desktop_config.json` under
+`%LOCALAPPDATA%\Claude-Data\<package>` (first folder by case-insensitive name) over
+`%APPDATA%\Claude\claude_desktop_config.json`, uses the `%LOCALAPPDATA%\Claude-Data\<package>` folder (named like `claude_` and a 13-character id)
+when it is the only package-named folder there and holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude`
+file, which the Store build is reported not to read), and otherwise falls back to
+`%APPDATA%\Claude\claude_desktop_config.json`. With both a Store and a classic config present, only the
+Store one is written; the command prints the path it chose. On Linux, `$XDG_CONFIG_HOME`, when set, takes the
+place of `~/.config`; `gflow mcp setup` follows it.
+
+Claude Desktop and Cursor:
+
 ```json
 {
   "mcpServers": {
-    "gflow-cli": {
+    "gflow": {
       "command": "gflow",
-      "args": [
-        "mcp",
-        "run"
-      ]
+      "args": ["mcp", "run"]
     }
   }
 }
 ```
 
-##### Option A2: Read-only server
+VS Code uses the root key `servers` and requires `type`:
 
-Use this when the agent must never be able to spend credits (#496). The seven
-credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
+```json
+{
+  "servers": {
+    "gflow": {
+      "type": "stdio",
+      "command": "gflow",
+      "args": ["mcp", "run"]
+    }
+  }
+}
+```
+
+If the file already lists other servers, add only the `gflow` entry inside the existing
+`mcpServers` or `servers` object.
+
+### Codex
+
+```bash
+gflow mcp setup --target codex
+```
+
+This appends the server to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) with a longer tool
+timeout, because Codex allows a tool call 60 seconds by default and video generation takes longer:
+
+```toml
+[mcp_servers.gflow]
+command = "/full/path/to/gflow"
+args = ["mcp", "run"]
+tool_timeout_sec = 900
+```
+
+An entry that already exists is not changed. If it was added with `codex mcp add`, add the
+`tool_timeout_sec` line to it by hand.
+
+### Claude Code without the plugin
+
+```bash
+gflow mcp setup --target claude-code
+```
+
+This runs `claude mcp add --scope user gflow -- <full path to gflow> mcp run`. It changes nothing
+when a user-scope entry exists or the gflow plugin is enabled. Before enabling the plugin later,
+remove the entry with `claude mcp remove gflow -s user`, or every tool appears twice.
+
+### Variations
+
+These apply to any client. The examples use the `mcpServers` shape.
+
+- **The client reports that `gflow` is not found.** Desktop apps often do not inherit the terminal's
+  `PATH`. Use the full path as `command`, as printed by `which gflow` (Windows: `where.exe gflow`).
+- **`gflow` is not installed.** Set `"command": "uvx"` and `"args": ["gflow-cli", "mcp", "run"]`.
+  Sign in once with `uvx gflow-cli auth login --browser chrome`.
+- **Local clone (development).** Set `"command": "uv"` and
+  `"args": ["--directory", "/path/to/gflow-cli", "run", "gflow", "mcp", "run"]`.
+
+#### Read-only server
+
+Use this when the agent must never be able to spend credits (#496). The nine
+credit-spending tools (`gflow_generate_image`, `gflow_decompose_image_layers`, `gflow_generate_svg_layers`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
 **never registered**, so they do not appear in `tools/list` at all — invisible
 rather than refused. Every read-only tool stays available. Image upscale stays available for `2k` only.
+
+In VS Code, keep the `servers` root key and `"type": "stdio"`, and add `"--no-spend"` to `args`.
+
+Replace any existing `gflow` or `gflow-cli` entry with this one. A second entry kept beside it can
+still spend credits.
 
 ```json
 {
   "mcpServers": {
-    "gflow-cli": {
+    "gflow": {
       "command": "gflow",
-      "args": [
-        "mcp",
-        "run",
-        "--no-spend"
-      ]
+      "args": ["mcp", "run", "--no-spend"]
     }
   }
 }
@@ -555,41 +674,8 @@ rather than refused. Every read-only tool stays available. Image upscale stays a
 
 Setting `GFLOW_MCP_NO_SPEND=1` in the environment, or in a `.env` file, does the same
 thing and also covers `gflow serve`. An MCP client starts the server from a working
-directory it chooses, so put the line in `$GFLOW_CLI_HOME/.env` rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. `gflow mcp setup` writes the plain (spending) block above —
+directory it chooses, so put the line in the home `.env` file, whose location `gflow config path` prints, rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. A value in the process environment, such as one the client sets, wins over every `.env` file, so use the `--no-spend` flag when no-spend must hold. `gflow mcp setup` writes the plain (spending) entry —
 add the flag or the env var yourself if you want the read-only server.
-
-##### Option B: Local Clone (Development)
-Use this if you cloned the repository locally and run it via `uv`:
-```json
-{
-  "mcpServers": {
-    "gflow-cli": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/path/to/gflow-cli",
-        "run",
-        "gflow",
-        "mcp",
-        "run"
-      ]
-    }
-  }
-}
-```
-
-### Cursor Setup
-1. Open Cursor Settings -> Features -> MCP.
-2. Click **+ Add New MCP Server**.
-3. Configure depending on your installation:
-   * **Global Installation:**
-     * **Name:** `gflow-cli`
-     * **Type:** `command`
-     * **Command:** `gflow mcp run`
-   * **Local Clone (Development):**
-     * **Name:** `gflow-cli`
-     * **Type:** `command`
-     * **Command:** `uv --directory /path/to/gflow-cli run gflow mcp run`
 
 ### HTTP Daemon Setup (`gflow serve`)
 For decoupled clients, local web interfaces, or multi-process frontends, run the daemon as an HTTP service:

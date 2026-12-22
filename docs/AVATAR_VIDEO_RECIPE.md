@@ -11,7 +11,7 @@ The files to copy are in [`examples/avatar-video/`](../examples/avatar-video/): 
 | Requirement | Why |
 |---|---|
 | A Google account with Flow access and 48 Flow credits | `--max-credits` caps the three video takes at 15 + 15 + 18 = 48 credits, so a run cannot spend more. Flow has quoted `omni-1.2-flash` at about 1 credit per second, so the takes usually cost less. Images use the daily image quota, not credits. |
-| Python 3.11+ and gflow-cli 0.115.0 or later, with the `chain` extra | `uv tool install "gflow-cli[chain]"` or `pip install "gflow-cli[chain]"`. The extra adds PyAV, which `gflow video assemble` needs to join the takes. |
+| Python 3.11 to 3.14 and gflow-cli 0.115.0 or later, with the `chain` extra | `uv tool install "gflow-cli[chain]"` or `pip install "gflow-cli[chain]"`. The extra adds PyAV, which `gflow video assemble` needs to join the takes. |
 | A signed-in gflow profile | `gflow auth login --browser chrome`, once per account |
 | ffmpeg and ffprobe on `PATH` | The completeness and lip-sync checks read the takes with them. |
 | A display | Creating the character and the reference-to-video takes open a visible Chrome window. |

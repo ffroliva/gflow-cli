@@ -124,9 +124,12 @@ DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: measured (spike 2026-12-08); 4K and 8K (Ultra only; 8K is offered for Nano Banana 3 images)
 #: were each measured once on 2026-12-09 on a contributor's Ultra account, at 0 credits.
 DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k", "8k"})
-#: Most image references one direct ``ogiZ0b`` carries: 2, 3 and 4 were measured with nano2
-#: (#1906), and up to 5 with nano3 (BELUGA_THINKING_MED) at 3:4 on flow.google.com.
-DIRECT_MAX_IMAGE_REFS = 5
+#: Several image references in one direct ``ogiZ0b``, per model: the one measured aspect and
+#: the most references, count 1 only. nano2: 2, 3 and 4 (#1906). nano3: 2, 4 and 5 (#2142).
+_MULTI_REF_SHAPES = {
+    ImageModel.NARWHAL: (ImageAspect.PORTRAIT, 4),
+    ImageModel.BELUGA_THINKING_MED: (ImageAspect.PORTRAIT_THREE_FOUR, 5),
+}
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
 #: The CLI name a user types for each image model, for messages.
 _MODEL_NAMES = {
@@ -145,13 +148,10 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     (9:16, 16:9, 1:1, 4:3, 3:4; the 9 dropdown-only ratios route via UI, #1967),
     count 1-4, with one reference (an in-project image, captioned or not, or any
     image outside the project, #933/#1906) or one named character (count 1-4), or
-    2 to ``DIRECT_MAX_IMAGE_REFS`` distinct references (any of the 5 measured
-    aspects, count 1).
-    BELUGA_THINKING_MED (Nano Banana 3): any of the 5 measured aspects, count 1,
-    with 0 to ``DIRECT_MAX_IMAGE_REFS`` distinct references (live-verified with
-    5 refs at 3:4 on flow.google.com).
-    HARBOR_SEAL and GEM_PIX_2: portrait, count 1, with at most one reference,
-    from another project (#1906, #1922).
+    several distinct ones (:func:`multi_ref_limit`).
+    HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait, count 1, with at
+    most one reference, from another project or uncaptioned (#1906, #1922, #2111).
+    BELUGA_THINKING_MED also takes several references (:func:`multi_ref_limit`, #2142).
     """
     return (
         request.model in IMAGE_WIRE_MODELS
@@ -173,40 +173,38 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
 def _model_shape_measured(request: GenerateImageRequest) -> bool:
     if request.model is ImageModel.NARWHAL:
         return True
-    if request.model is ImageModel.BELUGA_THINKING_MED:
-        return (
-            request.count == 1
-            and len(request.refs) <= DIRECT_MAX_IMAGE_REFS
-            and not request.reference_entities
-            and not request.reference_entity_names
-        )
+    if len(request.refs) > 1:
+        return multi_ref_limit(request) is None
     return (
         request.aspect is ImageAspect.PORTRAIT
         and request.count == 1
-        # one image from another project, measured (#1906); an in-project one was not
-        and all(not ref.in_project for ref in request.refs)
-        and len(request.refs) <= 1
+        # One image from another project (#1906) or an uncaptioned one of this project
+        # (measured with nano2-lite and nano3, #2111); a captioned one keeps the composer.
+        # nano-pro is unmeasured: the composer refuses that ref, so direct is its only route.
+        and not any(ref.in_project and ref.display_name for ref in request.refs)
         and not request.reference_entities
         and not request.reference_entity_names
     )
 
 
 def multi_ref_limit(request: GenerateImageRequest) -> str | None:
-    """The measured limit several image references break, or ``None`` (#1906): 2 to
-    ``DIRECT_MAX_IMAGE_REFS`` distinct, captioned references with nano2/nano3, any of the
-    5 measured direct aspects, and count 1."""
+    """The measured limit several image references break, or ``None`` (#1906, #2142):
+    distinct, captioned references, count 1, in a shape of ``_MULTI_REF_SHAPES``."""
     refs = request.refs
     if len(refs) < 2:  # noqa: PLR2004 - one reference has its own rules
         return None
-    if request.model not in (ImageModel.NARWHAL, ImageModel.BELUGA_THINKING_MED):
+    shape = _MULTI_REF_SHAPES.get(request.model)
+    if shape is None:
         name = _MODEL_NAMES.get(request.model, request.model.value)
-        return f"several image references with {name} (nano2/nano3 only)"
-    if len(refs) > DIRECT_MAX_IMAGE_REFS:
-        return f"more than {DIRECT_MAX_IMAGE_REFS} image references"
+        return f"several image references with {name} (nano2 or nano3 only)"
+    aspect, most = shape
+    if len(refs) > most:
+        return f"more than {most} image references"
     if request.count != 1:
         return "several image references with a count above 1"
-    if request.aspect not in MEASURED_DIRECT_ASPECTS:
-        return f"several image references at {ASPECT_TO_CLI[request.aspect]} (unmeasured aspect)"
+    if request.aspect is not aspect:
+        asked, measured = ASPECT_TO_CLI[request.aspect], ASPECT_TO_CLI[aspect]
+        return f"several image references at {asked} ({measured} only)"
     if len({ref.name.lower() for ref in refs}) != len(refs):
         return "the same image reference twice"
     if not all(ref.display_name for ref in request.refs):

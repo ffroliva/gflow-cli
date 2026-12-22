@@ -194,6 +194,42 @@ def test_a_new_recipe_gets_a_new_chip_and_an_old_one_does_not(tmp_path: Path) ->
     )
 
 
+def test_a_youtube_recipe_plays_from_youtube(tmp_path: Path) -> None:
+    recipes = tmp_path / "recipes"
+    recipes.mkdir()
+    _write(recipes, "tube", FRONT.replace("video: assets/v.mp4", "youtube: EbPpdjdAI7w"))
+    bc.build(tmp_path / "site", bc.load_recipes(recipes))
+    page = (tmp_path / "site" / "cookbook" / "tube.html").read_text(encoding="utf-8")
+    embed = "https://www.youtube-nocookie.com/embed/EbPpdjdAI7w"
+    assert f'<iframe src="{embed}"' in page
+    assert 'href="https://youtu.be/EbPpdjdAI7w"' in page
+    assert "<video" not in page
+    assert 'rel="preload" as="image"' not in page  # nothing shows the poster here
+    found = re.search(r'<script type="application/ld\+json">(.*?)</script>', page)
+    assert found is not None
+    data = json.loads(found.group(1))
+    assert data["embedUrl"] == embed
+    assert "contentUrl" not in data
+
+
+def test_a_youtube_link_in_place_of_the_id_is_refused(tmp_path: Path) -> None:
+    front = FRONT.replace("video: assets/v.mp4", "youtube: https://youtu.be/EbPpdjdAI7w")
+    with pytest.raises(bc.RecipeError, match="video id"):
+        bc.parse_recipe(_write(tmp_path, "tube", front))
+
+
+def test_a_recipe_with_a_clip_and_a_youtube_id_is_refused(tmp_path: Path) -> None:
+    front = FRONT.replace("video: assets/v.mp4", "video: assets/v.mp4\nyoutube: EbPpdjdAI7w")
+    with pytest.raises(bc.RecipeError, match="video or youtube"):
+        bc.parse_recipe(_write(tmp_path, "tube", front))
+
+
+def test_a_wrapped_list_item_stays_one_item() -> None:
+    steps = bc.render_steps("## One\n\n- first line\n  second line\n- next\n\nafter")
+    assert "<li>first line second line</li><li>next</li>" in steps
+    assert "<p>after</p>" in steps
+
+
 def test_no_recipes_at_all_is_refused(tmp_path: Path) -> None:
     with pytest.raises(bc.RecipeError, match="no recipes"):
         bc.build(tmp_path / "site", [])

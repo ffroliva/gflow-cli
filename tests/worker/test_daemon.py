@@ -203,7 +203,12 @@ async def test_a_short_reply_keeps_the_numbered_output_file(
         task_id="task-short-out-file",
         profile_name="default",
         task_type="t2i",
-        payload={"prompt": "a lighthouse", "count": 2, "output_file": str(out_file)},
+        payload={
+            "prompt": "a lighthouse",
+            "count": 2,
+            "out_dir": str(tmp_path),
+            "output_file": str(out_file),
+        },
     )
     worker = FlowWorker("default", str(temp_db.path))
     fake_client = FakeFlowApiClient()
@@ -1609,3 +1614,152 @@ async def test_worker_i2i_with_only_a_local_ref_plans_the_measured_launch(
 
     assert client_cls.call_args.kwargs["visibility"] is launch
     worker.close()
+
+
+@pytest.mark.asyncio
+async def test_image_output_file_outside_out_dir_refused_before_submitting(
+    temp_db: DataStore, tmp_path: Path
+) -> None:
+    """#2066: queued image tasks validate `output_file` against `out_dir` before generating."""
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-img-outside",
+        profile_name="default",
+        task_type="t2i",
+        payload={
+            "prompt": "a lighthouse",
+            "count": 1,
+            "out_dir": str(tmp_path / "root"),
+            "output_file": str(tmp_path / "elsewhere" / "img.png"),
+        },
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
+        await worker.process_task(task)
+    updated = repo.get_task("task-img-outside")
+    assert updated is not None and updated.status == "failed"
+    assert "outside the configured output directory" in str(updated.error)
+    fake_client.generate_image.assert_not_called()
+    assert not (tmp_path / "elsewhere").exists()
+    worker.close()
+
+
+@pytest.mark.asyncio
+async def test_image_output_file_parent_checked_with_output_root_at_download(
+    temp_db: DataStore, tmp_path: Path
+) -> None:
+    """#2066: if a parent symlink swaps under `out_dir` mid-run, download refuses without mkdir."""
+    out_root = tmp_path / "out"
+    out_root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sub = out_root / "sub"
+    sub.mkdir()
+    out_file = sub / "img.png"
+
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-img-swap",
+        profile_name="default",
+        task_type="t2i",
+        payload={
+            "prompt": "a lighthouse",
+            "count": 1,
+            "out_dir": str(out_root),
+            "output_file": str(out_file),
+        },
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    fake_client.create_project.return_value = MagicMock(project_id="proj-1", title="T")
+
+    async def _gen_then_swap(**_kwargs: Any) -> FakeGeneratedImage:
+        sub.rmdir()
+        try:
+            sub.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks are not permitted here")
+        return FakeGeneratedImage(media_name="media-swap-1")
+
+    fake_client.generate_image.side_effect = _gen_then_swap
+    with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
+        await worker.process_task(task)
+    updated = repo.get_task("task-img-swap")
+    assert updated is not None and updated.status == "failed"
+    assert updated.error is not None and updated.error["charged"] == "maybe"
+    assert "outside the configured output directory" in str(updated.error)
+    fake_client.download_image.assert_not_awaited()
+    assert not (outside / "img.png").exists()
+    worker.close()
+
+
+@pytest.mark.asyncio
+async def test_image_output_file_passes_output_root_to_download_image(
+    temp_db: DataStore, tmp_path: Path
+) -> None:
+    """#2066: queued image download gets ``output_root=out_dir`` only for explicit output_file."""
+    out_root = tmp_path / "out"
+    out_root.mkdir()
+    out_file = out_root / "named.png"
+
+    repo = QueueRepository(temp_db)
+    task_named = repo.enqueue_task(
+        task_id="task-img-named-root",
+        profile_name="default",
+        task_type="t2i",
+        payload={
+            "prompt": "a lighthouse",
+            "count": 2,
+            "out_dir": str(out_root),
+            "output_file": str(out_file),
+        },
+    )
+    task_default = repo.enqueue_task(
+        task_id="task-img-default-root",
+        profile_name="default",
+        task_type="t2i",
+        payload={"prompt": "a lighthouse", "count": 1, "out_dir": str(out_root)},
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    fake_client.create_project.return_value = MagicMock(project_id="proj-1", title="T")
+    fake_client.generate_images_batch.return_value = [
+        FakeGeneratedImage(media_name="m-root-1"),
+        FakeGeneratedImage(media_name="m-root-2"),
+    ]
+    fake_client.generate_image.return_value = FakeGeneratedImage(media_name="m-root-3")
+
+    with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
+        await worker.process_task(task_named)
+        named_calls = list(fake_client.download_image.await_args_list)
+        fake_client.download_image.reset_mock()
+        await worker.process_task(task_default)
+        default_calls = list(fake_client.download_image.await_args_list)
+
+    assert len(named_calls) == 2
+    assert all(c.kwargs.get("output_root") == out_root for c in named_calls)
+    assert len(default_calls) == 1
+    assert default_calls[0].kwargs.get("output_root") is None
+    worker.close()
+
+
+@pytest.mark.parametrize("confinement", [True, False], ids=["confinement", "oserror"])
+def test_a_refused_output_parent_after_generation_asks_to_reconcile_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, confinement: bool
+) -> None:
+    """The run is billed by then: "fix the input and run again" would bill a second time."""
+    from gflow_cli.errors import ConfigurationError
+    from gflow_cli.worker import daemon
+
+    def _refuse(*_args: Any, **_kwargs: Any) -> None:
+        if confinement:
+            raise ConfigurationError(detail="escaped", next_action="fix_input")
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(daemon, "ensure_output_parent", _refuse)
+    with pytest.raises(ConfigurationError) as caught:
+        daemon._ensure_post_gen_output_parent(  # pyright: ignore[reportPrivateUsage]
+            tmp_path / "img.png", output_root=tmp_path
+        )
+    assert (caught.value.charged, caught.value.resolved_next_action()) == ("maybe", "reconcile")

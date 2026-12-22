@@ -23,6 +23,7 @@ A file starts with a front matter block between two `---` lines, then the steps.
 | `date`, `duration` | `YYYY-MM-DD`, and the clip length as an ISO 8601 duration (`PT42S`) |
 | `card_meta` | Short line under the card summary (length, resolution, cost) |
 | `poster`, `video`, `video_label` | Site-root paths and the accessible description of the clip |
+| `youtube` | Optional, in place of `video`: the YouTube video id (not the link). The page shows that player and a "Watch on YouTube" link |
 | `note` | Optional line under the clip |
 | `ingredient_image`, `ingredient_size`, `ingredient_alt` | The still shown under Ingredients, its `WIDTHxHEIGHT`, its description. `ingredient_width` optionally limits its displayed width in pixels |
 | `download`, `download_label` | The file offered for download and the button text |

@@ -132,7 +132,8 @@ is published to `127.0.0.1` only for the same reason.
 
 ## Verified on this image
 
-CI's matrix is `["3.11","3.12","3.13"]`, so the 3.14 base is not covered by the test suite.
+CI's `test (3.14)` leg runs the unit suite on 3.14 without the browser-backed tests, so the
+3.14 base's browser path is not covered by it.
 A container pins its interpreter, so this is deterministic rather than an ambient version that
 could surprise someone — and the gap is closed by verifying the image's runtime contract directly
 rather than by staying on an older interpreter:
@@ -173,9 +174,9 @@ repo root first). All figures from this machine; treat them as shape, not as a s
 The MCP figure is the one that matters for agents: roughly **2.3 s from cold container to a usable
 tool list**. A long-lived `serve` pays that once; a one-shot `docker run` pays it every call.
 
-**The suite result is the point of the 3.14 base.** CI's matrix is `["3.11","3.12","3.13"]`, so
-this is the first time gflow's tests have run on 3.14 at all — which is what makes the interpreter
-choice a measurement rather than a preference.
+**The suite result is the point of the 3.14 base.** This measurement predates the `test (3.14)` CI
+leg: gflow's tests ran on 3.14 here first, which is what made the interpreter choice a measurement
+rather than a preference.
 
 ### Two tests cannot pass in a container built from a git WORKTREE
 

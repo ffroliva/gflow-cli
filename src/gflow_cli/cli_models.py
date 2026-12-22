@@ -306,7 +306,7 @@ _LABELS = {
     "providers": "providers",
     "max_duration": "max dur (s)",
     "durations": "durations (s)",
-    "retires_on": "retires on",
+    "retires_on": "retires on (Flow)",
     "retires_on_source": "retires source",
     "retires_on_observed_at": "observed at",
 }

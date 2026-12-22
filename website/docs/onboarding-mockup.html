@@ -517,7 +517,7 @@
   <!-- ── Requirements check ── -->
   <h2>Prerequisites</h2>
   <div class="req-badges">
-    <span class="req-badge"><span class="check">✓</span> Python 3.11+ (uv installs a managed Python)</span>
+    <span class="req-badge"><span class="check">✓</span> Python 3.11 to 3.14 (uv installs a managed Python)</span>
     <span class="req-badge"><span class="check">✓</span> Google account with Flow access</span>
     <span class="req-badge"><span class="check">✓</span> Google Chrome installed</span>
     <span class="req-badge"><span class="check">✓</span> Display for one-time browser login</span>
@@ -646,15 +646,15 @@
           <button class="copy-btn" onclick="copyCode(this)">Copy</button>
         </div>
         <div class="terminal-body">
-<span class="prompt">$</span> <span class="cmd">gflow mcp setup</span><br>
+<span class="prompt">$</span> <span class="cmd">gflow mcp setup --target claude-desktop</span><br>
 <span class="prompt">$</span> <span class="cmd">gflow mcp setup --target cursor</span><br>
 <span class="prompt">$</span> <span class="cmd">gflow mcp setup --target vscode</span>
         </div>
       </div>
       <div class="output">
         <div class="output-label">What happens</div>
-        <div>The gflow entry is merged into the client's config file.</div>
-        <div>Existing content is kept; the old file is backed up as &lt;name&gt;.gflow-backup.</div>
+        <div>Without --target, the gflow entry is added to every client found on this machine.</div>
+        <div>Existing content is kept; a file gflow edits is backed up as &lt;name&gt;.gflow-backup (Claude Code edits its own).</div>
         <div>An entry that is already there is left untouched.</div>
         <div>Restart the client to load the server.</div>
       </div>

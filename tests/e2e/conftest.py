@@ -10,7 +10,7 @@ so you can run only what you can afford:
 
     pytest -m "e2e_auth"                         # zero credits
     pytest -m "e2e_tts"                          # network TTS, zero Flow credits
-    pytest -m "e2e_audio"                        # ElevenLabs credits; GFLOW_CLI_E2E_RUN_AUDIO=1
+    pytest -m "e2e_audio"                        # provider credits; GFLOW_CLI_E2E_RUN_AUDIO=1
     pytest -m "e2e_gemini"                       # billed Gemini key; GFLOW_CLI_E2E_RUN_GEMINI=1
     pytest -m "e2e_auth" tests/e2e/test_upload_consent_e2e.py  # $0; GFLOW_CLI_E2E_RUN_CONSENT=1
     pytest -m "e2e and not e2e_batch and not e2e_video"  # cheap
@@ -24,7 +24,7 @@ so you can run only what you can afford:
 | e2e_video  | 1 Veo credit     | 1–10 min          |
 | e2e_data   | same as above *  | +0 s              |
 | e2e_tts    | 0 Flow credits; provider network use may apply | 1–5 min |
-| e2e_audio  | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min |
+| e2e_audio  | 0 Flow credits; ~20 ElevenLabs credits a test; Openverse free | 1–3 min |
 | e2e_gemini | 0 Flow credits; ~10 US cents on the Gemini key | 1–3 min |
 
 ``e2e_data`` is combined with ``e2e_image`` or ``e2e_video`` when its

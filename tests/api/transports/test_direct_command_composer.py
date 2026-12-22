@@ -55,6 +55,7 @@ class _FakeState:
     empty_chip: bool = False
     popover_open: bool = False
     popover_upload: bool = True
+    remount_add_during_wait: bool = False
     clicks: list[str] = field(default_factory=list)
     typed: list[str] = field(default_factory=list)
     pressed: list[str] = field(default_factory=list)
@@ -115,7 +116,11 @@ class _FakeLocator:
             return _FakeLocator(self._page, "chip_icon", command=lig)
         raise AssertionError(f"unexpected nested locator {self._kind!r} -> {css!r}")
 
-    def filter(self, *, has: Any = None, has_text: Any = None) -> _FakeLocator:
+    def filter(
+        self, *, has: Any = None, has_text: Any = None, visible: bool | None = None
+    ) -> _FakeLocator:
+        if self._kind == "add_trigger_any" and visible:
+            return self
         if self._kind == "icon" and has_text is not None:
             return _FakeLocator(self._page, "icon_filter", command=has_text.pattern)
         if self._kind == "menu_option" and isinstance(has, _FakeLocator):
@@ -169,6 +174,12 @@ class _FakeLocator:
             if state == "visible" and not await self.is_visible():
                 raise TimeoutError("trigger still hidden")
             return
+        if self._kind == "add_trigger_any":
+            if s.remount_add_during_wait:
+                s.prompt_box_add = True
+            if not (s.prompt_box_add or s.empty_chip):
+                raise TimeoutError("no add trigger mounted")
+            return
         if self._kind == "popover_upload":
             if not (s.popover_open and s.popover_upload):
                 raise TimeoutError("popover upload button missing")
@@ -209,6 +220,7 @@ class _FakePage:
             TOOLBAR_ADD: "toolbar_add",
             UPLOAD_MENU_ITEM: "upload_item",
             dc.PROMPT_BOX_ADD: "prompt_box_add",
+            dc.ADD_TRIGGER_ANY: "add_trigger_any",
             EMPTY_CHIP: "empty_chip",
             dc.POPOVER_UPLOAD_BUTTON: "popover_upload",
             f"{OVERLAY} {PICKER}": "popover",
@@ -599,6 +611,16 @@ async def test_upload_popover_without_any_add_trigger_is_selector_drift() -> Non
     page = _FakePage(_FakeState(toolbar_add=False, prompt_box_add=False, empty_chip=False))
     with pytest.raises(UiSelectorDriftError, match="add/frame trigger"):
         await dc.open_upload_chooser(page)  # type: ignore[arg-type]
+
+
+async def test_upload_popover_waits_for_the_add_button_angular_remounts() -> None:
+    page = _FakePage(
+        _FakeState(toolbar_add=False, prompt_box_add=False, remount_add_during_wait=True)
+    )
+    chooser, opened_popover = await dc.open_upload_chooser(page)  # type: ignore[arg-type]
+    assert chooser is page.chooser
+    assert opened_popover is True
+    assert "prompt_box_add:" in page.state.clicks
 
 
 async def test_upload_popover_without_an_upload_button_is_selector_drift() -> None:

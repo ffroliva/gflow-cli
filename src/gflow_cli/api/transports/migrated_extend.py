@@ -146,6 +146,7 @@ class SourceClip:
     workflow_id: str
     kind: str  # "video" | "image" | "unknown"
     ready: bool = True
+    missing_references: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,7 +604,22 @@ def _listing_clip(text: str, media_id: str) -> tuple[bool, SourceClip | None]:
     return seen, None
 
 
-async def _source_clip(page: Page, *, project_id: str, media_id: str) -> SourceClip | None:
+def _lists_upload(text: str, upload_id: str) -> bool:
+    """Whether a ``Zzl0ze`` frame holds the upload (#1581).
+
+    ``maseQ`` answers with the record's slot 0 id. An upload recovered from its project tile
+    carries the tile's id, which may be the slot 2 media id, so either slot counts.
+    """
+    return any(
+        rid == LISTING_RPC
+        and any(find_record(payload, (slot, upload_id)) is not None for slot in (0, 2))
+        for rid, payload in parse_frames(text)
+    )
+
+
+async def _source_clip(
+    page: Page, *, project_id: str, media_id: str, reference_ids: tuple[str, ...] = ()
+) -> SourceClip | None:
     """Open the clip editor and read its own ``Zzl0ze`` replies (no request of ours).
 
     Settles on the reply that holds ``media_id``; at the budget, ``None`` if a read
@@ -625,7 +641,8 @@ async def _source_clip(page: Page, *, project_id: str, media_id: str) -> SourceC
         listed, clip = _listing_clip(text, media_id)
         seen = seen or listed
         if clip is not None and not found.done():
-            found.set_result(clip)
+            missing = tuple(ref for ref in reference_ids if not _lists_upload(text, ref))
+            found.set_result(SourceClip(clip.workflow_id, clip.kind, clip.ready, missing))
 
     # The clip editor is entered directly, not through the editor gate, so the
     # bonus-credit promo that opens after load needs its own guard here (#1641).
@@ -670,15 +687,39 @@ def _ingest_timeout(state: str, *, media_id: str, project_id: str) -> TransportT
 
 
 async def _load_source_clip(
-    page: Page, *, project_id: str, media_id: str, ingest_deadline: float | None
+    page: Page,
+    *,
+    project_id: str,
+    media_id: str,
+    ingest_deadline: float | None,
+    reference_ids: tuple[str, ...] = (),
 ) -> SourceClip | None:
     """Open the clip editor and read ``media_id``'s record.
 
     For a clip uploaded in this run (``ingest_deadline`` set), re-read until it is listed
     ready; still not ready at the deadline is a timeout, never returned.
     """
+    deadline = ingest_deadline
+    if reference_ids and deadline is None:
+        deadline = time.monotonic() + VIDEO_INGEST_READY_BUDGET_S
     while True:
-        clip = await _source_clip(page, project_id=project_id, media_id=media_id)
+        clip = await _source_clip(
+            page, project_id=project_id, media_id=media_id, reference_ids=reference_ids
+        )
+        if clip is not None and clip.missing_references:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TransportTimeoutError(
+                    detail=(
+                        "migrated host: the clip editor did not list the uploaded references "
+                        "in time; nothing was submitted"
+                    ),
+                    remediation_hint=(
+                        f"Flow keeps the uploads in project {project_id} under upload ids "
+                        f"{', '.join(clip.missing_references)}. Retry after processing completes."
+                    ),
+                )
+            await asyncio.sleep(_VIDEO_INGEST_POLL_S)
+            continue
         if ingest_deadline is None or (clip is not None and clip.ready):
             return clip
         if time.monotonic() >= ingest_deadline:
@@ -1198,6 +1239,7 @@ async def _prepare_clip_extend(  # noqa: PLR0913
         project_id=project_id,
         media_id=resolved_media_id,
         ingest_deadline=ingest_deadline,
+        reference_ids=tuple(ref_id for ref_id, _ in ref_uploads),
     )
     workflow_id = require_video_source(clip, media_id=resolved_media_id, project_id=project_id)
     _confirm_editor(page, project_id=project_id, media_id=resolved_media_id)

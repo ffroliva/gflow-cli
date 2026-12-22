@@ -57,6 +57,34 @@ def _zzl0ze() -> list[Any]:
     return [[[_image_record(), _video_record()]], None]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slot", [0, 2], ids=["upload-reply-id", "recovered-tile-id"])
+async def test_extend_reloads_until_uploaded_reference_is_listed(
+    monkeypatch: Any, slot: int
+) -> None:
+    monkeypatch.setattr(mx, "_VIDEO_INGEST_POLL_S", 0)
+    page = _Page([[[_video_record()]], None])
+    original = page.goto
+    loads = []
+
+    async def goto(*args: Any, **kwargs: Any) -> None:
+        loads.append(1)
+        assert len(loads) < 5, "the reload that lists the upload was not accepted"
+        if len(loads) == 2:
+            page._listings = [_zzl0ze()]
+        await original(*args, **kwargs)
+
+    page.goto = goto
+    await mx._load_source_clip(
+        page,
+        project_id=PID,
+        media_id=MEDIA,
+        ingest_deadline=None,
+        reference_ids=(_image_record()[slot],),
+    )
+    assert len(loads) == 2
+
+
 def _body(rpcid: str, inner: Any) -> str:
     """What ``_post_data`` hands a guard: the form-decoded ``f.req`` plus ``at``."""
     outer = [[[rpcid, json.dumps(inner), None, "generic"]]]
@@ -1354,8 +1382,10 @@ async def test_local_video_and_refs_upload_and_attach_flow(
         async def evaluate(self, *_a: Any) -> None:
             return None
 
+    reference_record = _image_record()
+    reference_record[0] = REF1  # the upload answers with the workflow id
     page = _EvalPage(
-        [[[_uploaded_video_record()]], None],
+        [[[_uploaded_video_record(), reference_record]], None],
         land=f"https://flow.google.com/project/{PID}/edit/{UPLOADED_MEDIA}",
     )
     out = await mx.run_extend(
@@ -2522,3 +2552,18 @@ async def test_the_video_consent_key_is_read_and_written_and_never_cleared() -> 
     for script, arg in page.calls:
         assert "removeItem" not in script and "clear" not in script
         assert consent.VIDEO_CONSENT_KEY in (arg if isinstance(arg, list) else [arg])
+
+
+@pytest.mark.asyncio
+async def test_extend_missing_uploaded_reference_times_out(monkeypatch: Any) -> None:
+    monkeypatch.setattr(mx, "VIDEO_INGEST_READY_BUDGET_S", 0)
+    with pytest.raises(TransportTimeoutError, match="nothing was submitted") as caught:
+        await mx._load_source_clip(
+            _Page([[[_video_record()]], None]),
+            project_id=PID,
+            media_id=MEDIA,
+            ingest_deadline=None,
+            reference_ids=(IMAGE_WF,),
+        )
+    assert IMAGE_WF in caught.value.remediation_hint
+    assert PID in caught.value.remediation_hint

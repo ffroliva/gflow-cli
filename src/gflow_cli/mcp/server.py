@@ -35,6 +35,7 @@ from gflow_cli.error_docs import with_mcp_docs
 from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp import tasks_extension as tasks_module
 from gflow_cli.mcp.envelope_status import is_failure
+from gflow_cli.mcp.handshake_era import HandshakeEraReadStream
 from gflow_cli.mcp.instructions import build_mcp_instructions
 from gflow_cli.mcp.tasks_extension import TasksExtension
 
@@ -482,11 +483,12 @@ async def run_stdio() -> None:
 
     This is the entry point for ``gflow mcp run``.
 
-    Protocol era is negotiated by the SDK, not by us: the low-level
-    ``Server.run`` drives ``serve_dual_era_loop``, which serves BOTH the legacy
-    handshake era (2024-11-05 … 2025-11-25) and the stateless 2026-07-28 era.
-    The client's first request decides which — so one binary speaks to both old
-    and new clients with no protocol code on our side.
+    Protocol era is negotiated by the SDK: the low-level ``Server.run`` drives
+    ``serve_dual_era_loop``, which serves BOTH the legacy handshake era
+    (2024-11-05 … 2025-11-25) and the stateless 2026-07-28 era. The client's first
+    request decides which. The one gflow addition is ``HandshakeEraReadStream``, for
+    a client that opens with ``initialize`` and then stamps the 2026-07-28 key on
+    every request (#2218).
     """
     import anyio
     from mcp.server.stdio import stdio_server
@@ -514,7 +516,7 @@ async def run_stdio() -> None:
     try:
         async with stdio_server(stdout=protocol_stdout) as (read_stream, write_stream):
             await mcp_server.run(
-                read_stream,
+                HandshakeEraReadStream(read_stream),
                 write_stream,
                 mcp_server.create_initialization_options(),
             )

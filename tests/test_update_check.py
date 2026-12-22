@@ -11,6 +11,7 @@ cap holds even when the daemon fetch thread dies with a fast command.
 from __future__ import annotations
 
 import contextlib
+import csv
 import json
 import os
 import subprocess
@@ -287,6 +288,9 @@ def index_install(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(uc.sys, "prefix", str(tmp_path))
     monkeypatch.setattr(uc, "_launchers_set_aside", lambda inst: contextlib.nullcontext())
     monkeypatch.setattr(uc, "_sweep_set_aside", lambda: None)
+    # Hermetic on Windows: the process table is never read (#2208); the RECORD, if read, is
+    # only read.
+    monkeypatch.setattr(uc._win_processes, "snapshot", lambda: [])
     return tmp_path
 
 
@@ -938,6 +942,277 @@ class TestRunUpdate:
         assert res.returncode == 0
         assert "valid utf8 á" in res.stdout
         assert "\ufffd" in res.stdout
+
+
+class TestUvHolderPreflight:
+    """#2208: on Windows, `uv tool upgrade` stops before it runs when another process holds
+    this install's launcher or interpreter. uv fails partway and leaves the install unusable."""
+
+    @pytest.fixture
+    def win_uv(
+        self,
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> list[tuple[int, Path]]:
+        """A Windows uv-tool install; the returned list is the process listing the test fills."""
+        scripts = tmp_path / "Scripts"
+        monkeypatch.setattr(uc.sys, "platform", "win32")
+        monkeypatch.setattr(uc.sys, "executable", str(scripts / "python.exe"))
+        monkeypatch.setattr(uc, "_record_launchers", lambda: [scripts / "gflow.exe"])
+        monkeypatch.setattr(uc, "_own_process_chain", lambda table, ours: {100, 50})
+        monkeypatch.setattr(uc, "fetch_latest", lambda timeout: "999.0.0")
+        listing: list[tuple[int, Path]] = []
+        monkeypatch.setattr(uc, "_running_processes", lambda table, names: listing)
+        return listing
+
+    @pytest.mark.parametrize("holder", ["gflow.exe", "python.exe"])
+    def test_another_process_holding_the_install_stops_the_update(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        tmp_path: Path,
+        holder: str,
+    ) -> None:
+        from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError
+
+        win_uv.append((4242, tmp_path / "Scripts" / holder))
+        with pytest.raises(ConfigurationError) as info:
+            uc.run_update(check=False)
+        assert EXIT_CODE_MAP[type(info.value)] == 11
+        assert info.value.charged == "no"
+        assert f"{holder} (pid 4242)" in str(info.value)
+        assert str(tmp_path) not in str(info.value)  # names, never paths
+        assert uv_install == []  # no package manager was spawned
+
+    def test_every_holder_is_named(self, win_uv: list[tuple[int, Path]], tmp_path: Path) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        win_uv += [
+            (7, tmp_path / "Scripts" / "gflow.exe"),
+            (8, tmp_path / "Scripts" / "python.exe"),
+        ]
+        with pytest.raises(
+            ConfigurationError, match=r"gflow\.exe \(pid 7\).*python\.exe \(pid 8\)"
+        ):
+            uc.run_update(check=False)
+
+    def test_the_image_is_matched_without_regard_to_case(
+        self, win_uv: list[tuple[int, Path]], tmp_path: Path
+    ) -> None:
+        from gflow_cli.errors import ConfigurationError
+
+        win_uv.append((4242, tmp_path / "SCRIPTS" / "GFLOW.EXE"))
+        with pytest.raises(ConfigurationError, match=r"GFLOW\.EXE \(pid 4242\)"):
+            uc.run_update(check=False)
+
+    def test_no_other_process_updates_as_before(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        tmp_path: Path,
+    ) -> None:
+        win_uv.append((4242, tmp_path / "elsewhere" / "python.exe"))  # another install's python
+        report = uc.run_update(check=False)
+        assert report.upgraded is True
+        assert uv_install == [("uv", "tool", "upgrade", "gflow-cli")]
+
+    def test_this_process_and_its_parents_are_not_holders(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        tmp_path: Path,
+    ) -> None:
+        # 100 is this process, 50 the trampoline `gflow.exe` that started it.
+        win_uv += [
+            (100, tmp_path / "Scripts" / "python.exe"),
+            (50, tmp_path / "Scripts" / "gflow.exe"),
+        ]
+        assert uc.run_update(check=False).upgraded is True
+        assert len(uv_install) == 1
+
+    def test_a_refused_update_deletes_no_leftover(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """The refusal says nothing changed, so the leftover sweep must not have run."""
+        from gflow_cli.errors import ConfigurationError
+
+        win_uv.append((4242, tmp_path / "Scripts" / "gflow.exe"))
+        monkeypatch.setattr(uc, "_sweep_set_aside", lambda: pytest.fail("must not sweep"))
+        with pytest.raises(ConfigurationError):
+            uc.run_update(check=False)
+
+    @pytest.mark.parametrize("name", ["pip", "pipx"])
+    def test_only_a_uv_install_is_checked(
+        self, win_uv: list[tuple[int, Path]], monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        win_uv.append((4242, Path(sys.executable)))  # would block a uv install
+        monkeypatch.setattr(uc, "_record_launchers", lambda: pytest.fail("must not read RECORD"))
+        uc._require_no_other_holder(uc.Installer(name, ("manager",)))
+
+    def test_the_process_table_is_read_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        reads: list[int] = []  # the real `_running_processes` and `_own_process_chain`
+        monkeypatch.setattr(uc.sys, "platform", "win32")
+        monkeypatch.setattr(uc, "_record_launchers", lambda: [])
+        monkeypatch.setattr(uc._win_processes, "snapshot", lambda: reads.append(1) or [])
+        uc._require_no_other_holder(uc.Installer("uv", ("uv",)))
+        assert reads == [1]
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            OSError("listing refused"),
+            uc.PackageNotFoundError("gflow-cli"),
+            csv.Error("bad RECORD"),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad RECORD"),
+        ],
+    )
+    def test_an_unreadable_listing_or_record_does_not_block_the_update(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+        error: Exception,
+    ) -> None:
+        def _fail(*_: object) -> list[tuple[int, Path]]:
+            raise error
+
+        monkeypatch.setattr(uc, "_record_launchers", _fail)
+        assert uc.run_update(check=False).upgraded is True
+        assert len(uv_install) == 1
+
+    def test_the_sweep_survives_an_unreadable_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _fail() -> list[Path]:
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad RECORD")
+
+        monkeypatch.setattr(uc.sys, "platform", "win32")
+        monkeypatch.setattr(uc, "_record_launchers", _fail)
+        uc._sweep_set_aside()
+
+    def test_a_refused_process_table_does_not_block_the_update(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def _refused() -> list[tuple[int, int, str]]:
+            raise OSError("Process32FirstW failed")
+
+        monkeypatch.setattr(uc._win_processes, "snapshot", _refused)
+        assert uc.run_update(check=False).upgraded is True
+        assert len(uv_install) == 1
+
+    def test_check_does_not_look_for_holders(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(uc._win_processes, "snapshot", lambda: pytest.fail("must not list"))
+        assert uc.run_update(check=True).upgraded is False
+        assert uv_install == []
+
+    def test_off_windows_nothing_is_listed(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(uc.sys, "platform", "linux")
+        monkeypatch.setattr(uc._win_processes, "snapshot", lambda: pytest.fail("must not list"))
+        assert uc.run_update(check=False).upgraded is True
+
+
+class TestProcessListing:
+    def test_own_chain_follows_parents_and_survives_a_cycle(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(uc.os, "getpid", lambda: 100)
+        table = [(1, 100, "a"), (50, 1, "b"), (100, 50, "c"), (7, 1, "d")]  # 1 <-> 100
+        assert uc._own_process_chain(table, {1, 7, 50, 100}) == {1, 50, 100}
+
+    def test_own_chain_stops_at_the_first_parent_that_is_not_this_install(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Beyond the shell a parent id may be reused, or be a server that holds the install."""
+        monkeypatch.setattr(uc.os, "getpid", lambda: 100)
+        table = [(100, 50, "python"), (50, 20, "gflow"), (20, 9, "shell"), (9, 0, "gflow")]
+        assert uc._own_process_chain(table, {100, 50, 9}) == {100, 50}
+
+    def test_only_candidates_are_opened_and_unreadable_images_are_dropped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        opened: list[int] = []
+
+        def _image(pid: int) -> Path | None:
+            opened.append(pid)
+            return None if pid == 3 else Path(f"C:/x/{pid}.exe")
+
+        monkeypatch.setattr(uc._win_processes, "image_path", _image)
+        table = [(1, 0, "Chrome.exe"), (2, 1, "GFLOW.EXE"), (3, 1, "python.exe")]
+        found = uc._running_processes(table, {"gflow.exe", "python.exe"})
+        assert found == [(2, Path("C:/x/2.exe"))]  # pid 3 is a candidate that cannot be opened
+        assert opened == [2, 3]  # pid 1 was never opened
+
+    def test_the_directory_is_resolved_and_the_file_is_not(self, tmp_path: Path) -> None:
+        real = tmp_path / "real"
+        real.mkdir()
+        try:
+            (tmp_path / "link").symlink_to(real, target_is_directory=True)
+            (real / "python.exe").symlink_to(tmp_path / "base.exe")
+        except OSError:
+            pytest.skip("this account may not create symlinks")
+        # a junction or short name in the directory compares equal; a file link is not followed
+        assert uc._image_key(tmp_path / "link" / "python.exe") == uc._image_key(real / "python.exe")
+        assert uc._image_key(real / "python.exe") != uc._image_key(tmp_path / "base.exe")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="reads the real Windows process table")
+class TestWindowsProcessTable:
+    """The `_win_processes` glue, run for real: CI runs this class on its Windows leg."""
+
+    def test_this_process_is_listed_with_its_parent_and_file_name(self) -> None:
+        table = uc._win_processes.snapshot()
+        image = uc._win_processes.image_path(os.getpid())
+        assert image is not None
+        assert (os.getpid(), os.getppid(), image.name.lower()) in {
+            (pid, ppid, name.lower()) for pid, ppid, name in table
+        }
+
+    def test_the_install_interpreter_is_in_the_chain_of_this_process(self) -> None:
+        """A venv's ``python.exe`` on Windows is a redirector that starts the base interpreter
+        as a child, so this process's image may be the base interpreter while its parent runs
+        ``sys.executable``. Either way ``sys.executable`` is an image in the chain the check
+        skips, which is why the updater is never counted as another holder."""
+        table = uc._win_processes.snapshot()
+        ours = {
+            pid
+            for pid, exe in uc._running_processes(table, {Path(sys.executable).name.lower()})
+            if uc._image_key(exe) == uc._image_key(sys.executable)
+        }
+        chain = uc._own_process_chain(table, ours)
+        images = {uc._win_processes.image_path(pid) for pid in chain}
+        assert uc._image_key(sys.executable) in {uc._image_key(p) for p in images if p}
+
+    def test_an_unopenable_process_has_no_image(self) -> None:
+        assert uc._win_processes.image_path(4) is None  # System: not openable without elevation
+
+    def test_a_refused_first_entry_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        closed: list[object] = []
+
+        class _Kernel32:
+            CreateToolhelp32Snapshot = staticmethod(lambda flags, pid: 7)
+            Process32FirstW = staticmethod(lambda handle, entry: 0)
+            CloseHandle = staticmethod(closed.append)
+
+        monkeypatch.setattr(uc._win_processes, "_kernel32", lambda: _Kernel32)
+        with pytest.raises(OSError):
+            uc._win_processes.snapshot()
+        assert closed == [7]
 
 
 class TestFetchLatest:

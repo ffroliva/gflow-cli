@@ -73,6 +73,20 @@ TOKEN_SUBS: tuple[tuple[re.Pattern[str], str], ...] = (
 # maintainer's email in SECURITY's reporting table becomes actionable GitHub
 # private-reporting steps, not a placeholder address.
 FILE_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
+    # GitHub and `gflow docs` show an iframe as raw text, so the canonical page carries a
+    # linked thumbnail and only the site gets the player.
+    "FIRST_VIDEO_RECIPE.md": (
+        (
+            "[![Watch the video: the kitten presenter from the gflow 0.120 announcement]"
+            "(https://i.ytimg.com/vi/EbPpdjdAI7w/maxresdefault.jpg)](https://youtu.be/EbPpdjdAI7w)",
+            '<iframe src="https://www.youtube-nocookie.com/embed/EbPpdjdAI7w" '
+            'title="The kitten presenter from the gflow 0.120 announcement" '
+            'style="width:100%;aspect-ratio:16/9;border:0" '
+            'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen '
+            'loading="lazy">'
+            "</iframe>",
+        ),
+    ),
     # The privacy notice must name its controller; the site names the public handle, not
     # the private name the token pass would otherwise mangle into "your.name Oliva".
     "TELEMETRY.md": (
@@ -133,6 +147,10 @@ DESCRIPTIONS: dict[str, str] = {
     "BROWSER_MODES.md": (
         "When gflow-cli opens a browser: headless to mint reCAPTCHA tokens or drive measured Flow "
         "surfaces, a visible window for the rest, and the mode of each command."
+    ),
+    "FIRST_VIDEO_RECIPE.md": (
+        "Make a first AI video with gflow-cli from nothing: create an avatar and a desk studio "
+        "in Google Flow, make the avatar talk, give it a voice and add free music."
     ),
     "AVATAR_VIDEO_RECIPE.md": (
         "A gflow-cli recipe for a talking-avatar video: one Google Flow character speaking across "

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import stat
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -945,3 +947,165 @@ class TestSharedReadKeepsTheClassOutcome:
             await MediaMixin.clip_bytes(FakePage(frames=[]), rec, wait_s=0.05)  # type: ignore[arg-type]
         assert exc.value.charged == "yes"
         assert exc.value.resolved_next_action() == "reconcile"
+
+
+class TestPreserveExistingClip2060:
+    @pytest.mark.asyncio
+    async def test_preserves_differing_existing_file_with_workflow_tag(
+        self, tmp_path: Path
+    ) -> None:
+        base = tmp_path / f"{MEDIA_ID}.mp4"
+        earlier = b"\x00\x00\x00\x18ftypmp42\x00\x00earlier-version"
+        base.write_bytes(earlier)
+
+        clip = await _recover(FakePage(), tmp_path)
+
+        assert base.read_bytes() == earlier
+        assert clip.path != base
+        assert clip.path.name.startswith(f"{MEDIA_ID}_")
+        assert clip.path.read_bytes() == MP4
+
+    @pytest.mark.asyncio
+    async def test_reuses_identical_existing_file_idempotently(self, tmp_path: Path) -> None:
+        base = tmp_path / f"{MEDIA_ID}.mp4"
+        base.write_bytes(MP4)
+
+        clip = await _recover(FakePage(), tmp_path)
+
+        assert clip.path == base
+        assert [p.name for p in tmp_path.iterdir()] == [f"{MEDIA_ID}.mp4"]
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_unique_tag_when_workflow_tagged_file_also_differs(
+        self, tmp_path: Path
+    ) -> None:
+        import re
+
+        base = tmp_path / f"{MEDIA_ID}.mp4"
+        base.write_bytes(b"\x00\x00\x00\x18ftypmp42earlier")
+        tag = re.sub(r"[^A-Za-z0-9_-]", "", WORKFLOW_ID)[:8]
+        first_tagged = tmp_path / f"{MEDIA_ID}_{tag}.mp4"
+        first_tagged.write_bytes(b"\x00\x00\x00\x18ftypmp42mid-edit")
+
+        clip = await _recover(FakePage(), tmp_path)
+
+        assert base.read_bytes() == b"\x00\x00\x00\x18ftypmp42earlier"
+        assert first_tagged.read_bytes() == b"\x00\x00\x00\x18ftypmp42mid-edit"
+        assert clip.path not in (base, first_tagged)
+        assert clip.path.read_bytes() == MP4
+
+    @pytest.mark.asyncio
+    async def test_does_not_overwrite_symlink_at_default_target(self, tmp_path: Path) -> None:
+        outside = tmp_path / "outside.mp4"
+        outside.write_bytes(b"keep-me")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+        link = out_dir / f"{MEDIA_ID}.mp4"
+        try:
+            link.symlink_to(outside)
+        except OSError:
+            pytest.skip("symlinks are not permitted here")
+
+        clip = await _recover(FakePage(), out_dir)
+
+        assert outside.read_bytes() == b"keep-me"
+        assert clip.path != link
+        assert clip.path.read_bytes() == MP4
+
+    def test_write_atomic_cleans_temp_on_close_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / f"{MEDIA_ID}.mp4"
+        real_fdopen = os.fdopen
+
+        class _FailingCloseWrapper:
+            def __init__(self, inner: Any) -> None:
+                self._inner = inner
+
+            def write(self, data: bytes) -> int:
+                return self._inner.write(data)
+
+            def flush(self) -> None:
+                self._inner.flush()
+
+            def close(self) -> None:
+                self._inner.close()
+                raise OSError(28, "delayed flush error on close")
+
+            def __enter__(self) -> _FailingCloseWrapper:
+                return self
+
+            def __exit__(self, *_exc: object) -> None:
+                self.close()
+
+        monkeypatch.setattr(
+            os,
+            "fdopen",
+            lambda fd, mode="r", *a, **kw: _FailingCloseWrapper(real_fdopen(fd, mode, *a, **kw)),
+        )
+        with pytest.raises(OSError, match="delayed flush error"):
+            migrated_recover._write_atomic(target, MP4)
+
+        assert not target.exists()
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX file mode bits are not enforced on Windows")
+    def test_write_atomic_uses_umask_not_0600(self, tmp_path: Path) -> None:
+        old_umask = os.umask(0o022)
+        try:
+            target = tmp_path / f"{MEDIA_ID}.mp4"
+            migrated_recover._write_atomic(target, MP4)
+            assert stat.S_IMODE(target.stat().st_mode) == 0o644
+        finally:
+            os.umask(old_umask)
+
+
+@pytest.mark.asyncio
+async def test_repeated_collision_reuses_existing_hex_tag(tmp_path: Path) -> None:
+    (tmp_path / f"{MEDIA_ID}.mp4").write_bytes(b"earlier")
+    (tmp_path / f"{MEDIA_ID}_{WORKFLOW_ID[:8]}.mp4").write_bytes(b"middle")
+    first = await _recover(FakePage(), tmp_path)
+    second = await _recover(FakePage(), tmp_path)
+    assert second.path == first.path
+    assert len(list(tmp_path.glob("*.mp4"))) == 3
+
+
+@pytest.mark.asyncio
+async def test_identical_tagged_copy_wins_over_a_vacant_base_name(tmp_path: Path) -> None:
+    tagged = tmp_path / f"{MEDIA_ID}_{WORKFLOW_ID[:8]}.mp4"
+    tagged.write_bytes(MP4)
+    clip = await _recover(FakePage(), tmp_path)
+    assert clip.path == tagged
+    assert list(tmp_path.iterdir()) == [tagged]
+
+
+def test_an_unreadable_copy_does_not_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = tmp_path / f"{MEDIA_ID}.mp4"
+    copy.write_bytes(MP4)
+
+    def _deny(_self: Path) -> bytes:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", _deny)
+    assert migrated_recover._matches_existing(copy, MP4) is False
+
+
+def test_write_atomic_closes_the_descriptor_when_fdopen_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[int] = []
+    real_close = os.close
+
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise MemoryError
+
+    def _close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "fdopen", _fail)
+    monkeypatch.setattr(os, "close", _close)
+    with pytest.raises(MemoryError):
+        migrated_recover._write_atomic(tmp_path / f"{MEDIA_ID}.mp4", MP4)
+    assert len(closed) == 1
+    assert list(tmp_path.iterdir()) == []

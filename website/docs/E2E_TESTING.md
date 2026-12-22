@@ -71,7 +71,7 @@ exactly the cost tier you can afford:
 | `e2e_config` | 0 | < 60 s | `gflow config` against an installed wheel — zero credits, no browser, no Flow account |
 | `e2e_media` | 0 | < 120 s | Local media commands (`video assemble`, `video captions`) against an installed wheel on generated H264/AAC clips — zero credits, no browser, no Flow account |
 | `e2e_tts` | 0 Flow credits; provider network use may apply | 1–5 min | Edge or Gemini narration through installed CLI/MCP, followed by local voiceover assembly — no browser or Flow account |
-| `e2e_audio` | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min | `gflow audio generate` of one 2 s sound through installed CLI/MCP, checked with ffprobe and the manifest — opt in with `GFLOW_CLI_E2E_RUN_AUDIO=1` and `ELEVENLABS_API_KEY`; needs `ffprobe` on `PATH`, which the test checks before its paid request; no browser or Flow account |
+| `e2e_audio` | 0 Flow credits; ~20 ElevenLabs credits per ElevenLabs test, Flow Music credits per Flow Music test, nothing for Openverse | 1–3 min | `gflow audio generate` of one sound through installed CLI/MCP, checked against the file and the manifest — opt in with `GFLOW_CLI_E2E_RUN_AUDIO=1`; the ElevenLabs tests also need `ELEVENLABS_API_KEY` and `ffprobe` on `PATH` (checked before the paid request), the Flow Music test `GFLOW_CLI_E2E_FLOW_MUSIC_PROFILE`; the Openverse tests need only the network; no browser |
 | `e2e_gemini` | 0 Flow credits; about 10 US cents on the Gemini key | 1–3 min | `--provider gemini` through installed CLI/MCP: t2i, an edit that continues the stored interaction, and a refused key — opt in with `GFLOW_CLI_E2E_RUN_GEMINI=1` and `GFLOW_CLI_GEMINI_MEDIA_API_KEY`; not run in CI, which has no paid key; no browser or Flow account |
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
 | `e2e_batch` | **0** (daily cap) | 2–10 min | batch image generation |
@@ -93,7 +93,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
      ├─ e2e_config    (gflow config in an installed wheel — zero credits)
      ├─ e2e_media     (local media commands — zero credits)
      ├─ e2e_tts       (network TTS providers; zero Flow credits)
-     ├─ e2e_audio     (ElevenLabs sound generation; provider credits, zero Flow credits)
+     ├─ e2e_audio     (ElevenLabs, Flow Music or Openverse sounds; provider credits except Openverse, zero Flow credits)
      ├─ e2e_gemini    (Gemini API images; paid key, zero Flow credits, not in CI)
      ├─ e2e_data      (DB assertions without a generation marker; see above for which cost credits)
      ├─ e2e_image     (t2i, i2i — ZERO credits, daily cap only)

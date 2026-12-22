@@ -297,7 +297,7 @@ use another `--profile` ([#984](https://github.com/ffroliva/gflow-cli/issues/984
 
 ### `gflow auth open`
 
-Opens a headed browser on an **existing** profile without auto-closing, holding the profile's exclusive lock until you close the window or press `Ctrl-C`. For Flow's video upload-rights dialog, prefer [`gflow auth accept-upload-terms --profile <name>`](#accepting-flows-video-upload-terms); use `gflow auth open` for general one-time manual steps that live in the browser profile — such as completing an interstitial, identity check, or manual inspection — without risking lock contention or macOS Keychain cookie loss ([#1787](https://github.com/ffroliva/gflow-cli/issues/1787), [#1788](https://github.com/ffroliva/gflow-cli/issues/1788)).
+Opens a headed browser on an **existing** profile without auto-closing, holding the profile's exclusive lock until you close the window or press `Ctrl-C`. For Flow's video upload-rights dialog, prefer [`gflow auth accept-upload-terms --profile <name>`](#accepting-flows-video-upload-terms); use `gflow auth open` for general one-time manual steps that live in the browser profile — such as completing an interstitial or manual inspection — without risking lock contention or macOS Keychain cookie loss ([#1787](https://github.com/ffroliva/gflow-cli/issues/1787), [#1788](https://github.com/ffroliva/gflow-cli/issues/1788)).
 
 ```bash
 gflow auth open                                  # default profile, matching its saved strategy
@@ -306,7 +306,16 @@ gflow auth open --url https://flow.google.com/   # explicit https:// landing URL
 gflow auth open --browser internal               # force Playwright's bundled Chromium
 ```
 
-Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. If `gflow` prints a teardown warning (browser close or driver stop timed out or failed), cookies and `localStorage` may not have flushed and a browser process may still hold the profile — close any remaining browser window for that profile before running another `gflow` command. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
+A person must run it in a terminal: it exits 2, before it locks the profile or starts a browser, when stdin or stdout is not a terminal ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)).
+
+Opening a profile in Chrome records Chrome as its browser, also when another one was recorded, so later commands use Chrome. `--browser internal` applies to that one window and records nothing; it is refused for a profile recorded for Chrome, which Playwright's Chromium must not open. When `CHROME_BINARY` is set, that browser opens whatever `--browser` says, and Chrome is recorded.
+
+For Google's "Confirm it's you" screen, the measured way is [Chrome launched by hand on the profile directory](KNOWN_ISSUES.md#every-command-lands-on-flowgooglecomabout-exit-31-while-gflow-auth-status-says-the-session-is-fine); `gflow auth open` has not been measured for it.
+
+Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. If `gflow` prints a teardown warning (browser close or driver stop timed out or failed), cookies and `localStorage` may not have flushed and a browser process may still hold the profile — close any remaining browser window for that profile before running another `gflow` command. The exit code does not report the warning: it is 0 after you close the window and 130 after `Ctrl-C`. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
+
+A project create that runs in the browser on flow.google.com records Flow's home walkthrough as seen
+in the profile's `localStorage` (`flow-home-walkthrough-seen`), so the tour no longer opens in that profile.
 
 ### `gflow auth status`
 

@@ -370,6 +370,7 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "errors",
         "external-storage",
         "film-image-recipe",
+        "first-video-recipe",
         "image-to-video",
         "instructions",
         "mcp",

@@ -22,6 +22,7 @@ from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.api.transports.direct_http import DirectHttpTransport
+from gflow_cli.api.transports.migrated_upscale import IMAGE_UPSCALE_WRONG_SIZE
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     GFlowError,
@@ -440,6 +441,41 @@ async def test_the_8k_floor_is_exactly_6000_px(tmp_path: Path, edge: int, saved:
         with pytest.raises(WireFormatError):
             await _upscale(client, menu, tmp_path, TargetResolution.RES_8K)
         assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resolution", "floor", "charged", "next_action"),
+    [
+        (TargetResolution.RES_2K, 2000, "no", "retry"),
+        (TargetResolution.RES_4K, 3000, "maybe", "reconcile"),
+        (TargetResolution.RES_8K, 6000, "maybe", "reconcile"),
+    ],
+)
+@pytest.mark.parametrize("edge_offset", [-1, 0])
+async def test_each_scale_floor_is_exact_on_the_direct_route(
+    tmp_path: Path,
+    resolution: TargetResolution,
+    floor: int,
+    charged: str,
+    next_action: str,
+    edge_offset: int,
+) -> None:
+    edge = floor + edge_offset
+    data = _jpeg(edge, edge // 2)
+    flow = Flow({"SPrCad": [_image_reply(data)]})
+    client, menu = _client(tmp_path, flow)
+
+    if edge_offset == 0:
+        target = await _upscale(client, menu, tmp_path, resolution)
+        assert Path(str(target)).read_bytes() == data
+    else:
+        with pytest.raises(WireFormatError) as raised:
+            await _upscale(client, menu, tmp_path, resolution)
+        assert raised.value.route == IMAGE_UPSCALE_WRONG_SIZE
+        assert (raised.value.charged, raised.value.next_action) == (charged, next_action)
+        assert not (tmp_path / "out").exists()
+    menu.assert_not_awaited()
 
 
 @pytest.mark.asyncio

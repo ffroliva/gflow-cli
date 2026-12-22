@@ -87,6 +87,8 @@ DIRECT_COMMAND_ANCHOR = f"{AGENT_CENTRIC_BOX} {AGENT_CENTRIC_GEAR}, {DIRECT_COMM
 
 #: Prompt-box ``+`` button that opens ``flow-add-menu-popover-content`` when not in ``/animate``.
 PROMPT_BOX_ADD = "flow-prompt-box button:has(mat-icon:text-is('add'))"
+#: Either upload trigger of the popover path: the prompt-box ``+`` or an empty frame chip.
+ADD_TRIGGER_ANY = f"{PROMPT_BOX_ADD}, {EMPTY_CHIP}"
 #: Upload button inside ``flow-add-menu-popover-content`` on the 2026-12-15 layout.
 POPOVER_UPLOAD_BUTTON = (
     f"{OVERLAY} {PICKER} button.sidebar-upload-btn:has(mat-icon:text-is('upload'))"
@@ -144,7 +146,9 @@ async def is_direct_command_surface(page: Page) -> bool:
         if not await _async_count(page.locator(READY_ANCHOR).first):
             return False
         return not await _async_count(page.locator(AGENT_MODE_CHIP_ANY).first)
-    except Exception:  # noqa: BLE001 - fail-closed on an unreadable page
+    # An unreadable page is not a direct-command surface. For the stray-submit guard that
+    # fails open (a channel POST does not refuse the click), as on the edit path.
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -244,12 +248,29 @@ async def ensure_direct_command(page: Page, command: DirectCommandLigature) -> b
     return True
 
 
+async def _popover_add_trigger(page: Page) -> Any:
+    """The visible prompt-box ``+``, else an empty frame chip, else ``None``."""
+    prompt_add = page.locator(PROMPT_BOX_ADD).first
+    if await _safe_count(prompt_add) and await _safe_visible(prompt_add):
+        return prompt_add
+    empty_chip = page.locator(EMPTY_CHIP).first
+    return empty_chip if await _safe_count(empty_chip) else None
+
+
 async def _open_popover_upload_chooser(page: Page) -> Any:
     """Open the file chooser via the prompt-box/frame-chip add-menu popover (#2109)."""
-    opener = page.locator(PROMPT_BOX_ADD).first
-    if not (await _safe_count(opener) and await _safe_visible(opener)):
-        opener = page.locator(EMPTY_CHIP).first
-    if not await _safe_count(opener):
+    opener = await _popover_add_trigger(page)
+    if opener is None:
+        # Angular remounts the prompt box's add button after each attachment, so a single
+        # read can land in that gap; wait briefly for either trigger before calling it drift.
+        with contextlib.suppress(TimeoutError, *engine_timeout_errors()):
+            await (
+                page.locator(ADD_TRIGGER_ANY)
+                .filter(visible=True)
+                .first.wait_for(state="visible", timeout=DIRECT_COMMAND_WAIT_MS)
+            )
+        opener = await _popover_add_trigger(page)
+    if opener is None:
         raise UiSelectorDriftError(
             detail=(
                 "migrated host: neither the toolbar add button (outside flow-prompt-box and "

@@ -181,7 +181,22 @@ async def _open_profile(profile: Path, mp: pytest.MonkeyPatch) -> None:
     await open_profile_browser(profile)
 
 
+async def _music_login(profile: Path, mp: pytest.MonkeyPatch) -> None:
+    from gflow_cli.auth.flow_music import login_flow_music
+
+    # It imports async_playwright inside the function: patch it at its source.
+    mp.setattr("playwright.async_api.async_playwright", _MUSIC_FAKE[0])
+    mp.setattr(
+        "gflow_cli.auth.flow_music.ensure_profile_engine_compatible", lambda *_a, **_kw: None
+    )
+    await login_flow_music(profile.name.removeprefix("profile_"), timeout_s=0.1)
+
+
+_MUSIC_FAKE: list[Any] = []
+
+
 SITES = {
+    "auth/flow_music.py": _music_login,
     "api/client.py": _client,
     "api/transports/ui_automation.py": _ui_automation,
     "auth/internal_chromium.py": _internal_login,
@@ -205,6 +220,7 @@ async def test_every_launch_site_carries_the_proxy(
     reset_settings()
     seen: list[dict[str, Any]] = []
     fake = _recording_playwright(seen)
+    _MUSIC_FAKE[:] = [fake]
     monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", fake)
     monkeypatch.setattr("gflow_cli.api.transports.ui_automation.async_playwright", fake)
     monkeypatch.setattr("gflow_cli.browser_manager.channel_for_profile", lambda _p: None)

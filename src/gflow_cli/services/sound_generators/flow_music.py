@@ -1,0 +1,619 @@
+"""Google Flow Music (www.flowmusic.app) sound-generation adapter (#1539).
+
+Measured in docs/superpowers/spikes/2026-12-06-flow-music-generation-wire.md and
+docs/superpowers/spikes/2026-12-06-flow-music-open-questions.md:
+
+- Direct ``POST /__api/producer/tool-call`` with ``audio__create_song`` skips the LLM
+  chat agent and sends the sound prompt unchanged.
+- One song debits 60 tokens (5 Flow Music credits), measured by before/after reads of
+  ``GET /__api/billing/credits``.
+- Flow Music does not enforce exact clip durations; delivered clips are trimmed or looped
+  to ``sound.seconds`` and encoded as MP3, recording both ``requested_seconds`` and
+  ``delivered_seconds``.
+- Clips are served from an unlisted public bucket URL by default, so ``allow_public_clips``
+  (CLI ``--allow-public-clips`` / MCP ``allow_public_clips=true``) is required pre-submit.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import time
+import uuid
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast
+
+import httpx
+
+from gflow_cli import profile_store
+from gflow_cli.api._retry import parse_retry_after
+from gflow_cli.api.submit_policy import mark_possibly_billed
+from gflow_cli.auth import profile_dir as resolve_profile_dir
+from gflow_cli.auth.flow_music import (
+    FLOW_MUSIC_SITE,
+    FlowMusicSession,
+    ensure_valid_music_session,
+)
+from gflow_cli.errors import (
+    Charged,
+    ConfigurationError,
+    GFlowError,
+    NetworkError,
+    ProviderCreditsError,
+    RateLimitError,
+    TransportTimeoutError,
+)
+from gflow_cli.services.sound_generators._audio_fit import (
+    fit_audio_to_mp3,
+    require_audio_transcoder,
+)
+from gflow_cli.services.sound_plan import Cost, Provenance, Sound
+from gflow_cli.services.speech_ports import GeneratedSound
+
+_LYRICS_NAMESPACE = uuid.UUID("b8f9e3a1-7c2d-4f5e-9a8b-1c3d5e7f9a2b")
+_EXPECTED_CREDITS_PER_SONG = 5
+_TOKENS_PER_CREDIT = 12
+_SSE_NEWLINE = re.compile(r"\r\n|\r|\n")  # not splitlines(): JSON data may hold U+2028
+_ACCEPTED_HINT = (
+    "Flow Music may have accepted this song. Check www.flowmusic.app before running it again: "
+    "a re-run can bill twice."
+)
+_MIN_SECONDS, _MAX_SECONDS = 0.5, 600.0
+_SELECTED_MODEL = "Lyria 3.5"
+_LICENCE = (
+    "Google Terms of Service and Generative AI Prohibited Use Policy "
+    "(no Google ownership claim; user responsible for lawful use and third-party rights)"
+)
+_HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
+_PUBLIC_CLIPS_HINT = (
+    "Pass --allow-public-clips on the CLI or allow_public_clips=true over MCP to acknowledge "
+    "that Flow Music clips are reachable by public URL."
+)
+_LOGIN_HINT = "Run `gflow auth login --music` to sign in or refresh your Flow Music session."
+
+
+@dataclass(frozen=True)
+class FlowMusicSoundGenerator:
+    """Generate instrumental cues via www.flowmusic.app's direct ``audio__create_song`` tool."""
+
+    profile: str | None = None
+    profile_dir: Path | None = None
+    allow_public_clips: bool = False
+    transport: httpx.BaseTransport | None = field(default=None, repr=False)
+    poll_interval_s: float = 5.0
+    poll_timeout_s: float = 420.0
+    sleep: Callable[[float], None] = field(default=time.sleep, repr=False)
+
+    def check(self, sound: Sound) -> None:
+        if not _MIN_SECONDS <= sound.seconds <= _MAX_SECONDS:
+            raise ConfigurationError(
+                f"{sound.id}: Flow Music makes sounds of 0.5 to 600 seconds, "
+                f"not {sound.seconds:g}.",
+                charged="no",
+                remediation_hint="Set the sound's seconds between 0.5 and 600.",
+            )
+        if sound.influence is not None:
+            raise ConfigurationError(
+                f"{sound.id}: Flow Music does not support 'influence'; omit it.",
+                charged="no",
+                remediation_hint="Remove the influence field from Flow Music sounds.",
+            )
+        if not self.allow_public_clips:
+            raise ConfigurationError(
+                f"{sound.id}: Flow Music keeps generated clips reachable by public URL; "
+                "refusing without --allow-public-clips.",
+                charged="no",
+                remediation_hint=_PUBLIC_CLIPS_HINT,
+            )
+        require_audio_transcoder()
+
+    def expected_cost(self, sound: Sound) -> int:
+        del sound
+        return _EXPECTED_CREDITS_PER_SONG
+
+    def generate(self, sound: Sound) -> GeneratedSound:
+        self.check(sound)
+        pdir = self._resolved_profile_dir()
+        # One token has to outlast the three polls after the submit: a 401 there loses a paid clip.
+        session = ensure_valid_music_session(
+            pdir, transport=self.transport, skew_s=int(3 * self.poll_timeout_s)
+        )
+        session, tokens_before = self._preflight_balance(pdir, session)
+        body = _tool_call_body(sound)
+        with _api_client(session, self.transport) as client:
+            job_id = self._submit_tool_call(client, body)
+            clip_urls: list[str] = []
+            with _after_submit(job_id, clip_urls):
+                ret = self._follow_stream(client, job_id)
+                op_id, clip_id = _extract_job_ids(ret)
+                self._wait_for_operation(client, op_id)
+                audio_url = self._wait_for_clip_url(client, clip_id)
+                clip_urls.append(audio_url)
+                raw_audio = self._download_public_audio(audio_url)
+                tokens_after = _read_tokens_best_effort(client)
+                mp3_bytes, delivered_seconds = fit_audio_to_mp3(raw_audio, sound.seconds)
+        cost = _compute_cost(tokens_before, tokens_after)
+        return GeneratedSound(
+            mp3_bytes,
+            Provenance(
+                source="flow-music",
+                prompt=sound.prompt,
+                licence=_LICENCE,
+                attribution="",
+                cost=cost,
+                requested_seconds=sound.seconds,
+                delivered_seconds=delivered_seconds,
+                public_url=audio_url,
+            ),
+        )
+
+    def _resolved_profile_dir(self) -> Path:
+        if self.profile_dir is not None:
+            return self.profile_dir
+        try:
+            name = profile_store.resolve_profile(self.profile)
+        except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError) as exc:
+            raise ConfigurationError(
+                str(exc),
+                charged="no",
+                remediation_hint=_LOGIN_HINT,
+            ) from exc
+        return resolve_profile_dir(name)
+
+    def _preflight_balance(
+        self, pdir: Path, session: FlowMusicSession
+    ) -> tuple[FlowMusicSession, int | None]:
+        with _api_client(session, self.transport) as client:
+            reply = _send(
+                lambda: client.get(f"{FLOW_MUSIC_SITE}/__api/billing/credits"),
+                action="reading Flow Music balance",
+                charged_on_error="no",
+            )
+        if reply.status_code == 401:
+            session = ensure_valid_music_session(pdir, transport=self.transport, force_refresh=True)
+            with _api_client(session, self.transport) as client:
+                reply = _send(
+                    lambda: client.get(f"{FLOW_MUSIC_SITE}/__api/billing/credits"),
+                    action="reading Flow Music balance",
+                    charged_on_error="no",
+                )
+        _check_status(reply, charged="no")
+        tokens = _parse_tokens(reply)
+        min_tokens = _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT
+        if tokens is not None and tokens < min_tokens:
+            raise ProviderCreditsError(
+                f"Flow Music has {tokens // _TOKENS_PER_CREDIT} credits ({tokens} tokens) "
+                f"remaining; one song needs {_EXPECTED_CREDITS_PER_SONG} credits."
+            )
+        return session, tokens
+
+    def _submit_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
+        """The job id. A failure that cannot claim "no" may follow an accepted job."""
+        try:
+            return self._post_tool_call(client, body)
+        except GFlowError as exc:
+            if exc.charged != "no":
+                mark_possibly_billed(exc)
+                exc.remediation = _ACCEPTED_HINT
+            raise
+
+    def _post_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
+        reply = _send(
+            lambda: client.post(f"{FLOW_MUSIC_SITE}/__api/producer/tool-call", json=body),
+            action="submitting Flow Music generation",
+            charged_on_error="maybe",
+        )
+        # A 4xx refused the job; a redirect or 5xx may have accepted it.
+        refused = 400 <= reply.status_code < 500
+        _check_status(reply, charged="no" if refused else "maybe")
+        data = _json_dict(reply, charged="maybe")
+        job_id = data.get("job_id")
+        if not isinstance(job_id, str) or not job_id:
+            raise ConfigurationError(
+                "Flow Music tool-call reply did not contain a job_id.",
+                charged="maybe",
+                remediation_hint="Check www.flowmusic.app before retrying.",
+            )
+        return job_id
+
+    def _follow_stream(self, client: httpx.Client, job_id: str) -> dict[str, Any]:
+        lines: list[str] = []
+        deadline = time.monotonic() + self.poll_timeout_s
+        try:
+            with client.stream(
+                "GET",
+                f"{FLOW_MUSIC_SITE}/__api/messages/{job_id}/stream",
+                params={"last_id": "0", "tool_progress": "true"},
+            ) as reply:
+                _check_status(reply, charged="maybe")
+                current_event = ""
+                for line in _lines_until(reply, deadline):
+                    lines.append(line)
+                    if line.startswith("event:"):
+                        current_event = line[6:].strip()
+                    if current_event == "final" and line == "":
+                        break
+        except (ConfigurationError, NetworkError, ProviderCreditsError, RateLimitError):
+            raise
+        except httpx.TimeoutException as exc:
+            raise TransportTimeoutError(
+                "Flow Music event stream timed out.",
+                charged="maybe",
+                remediation_hint="Check www.flowmusic.app before retrying.",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise NetworkError(
+                "Flow Music event stream was interrupted.",
+                charged="maybe",
+                remediation_hint="Check connectivity and www.flowmusic.app before retrying.",
+            ) from exc
+        ret = extract_song_tool_return(parse_sse_parts(lines))
+        if ret is None:
+            raise ConfigurationError(
+                "Flow Music event stream ended without an audio__create_song result.",
+                charged="maybe",
+                remediation_hint="Check www.flowmusic.app before retrying.",
+            )
+        return ret
+
+    def _wait_for_operation(self, client: httpx.Client, operation_id: str) -> None:
+        deadline = time.monotonic() + self.poll_timeout_s
+        while True:
+            reply = _send(
+                lambda: client.get(
+                    f"{FLOW_MUSIC_SITE}/__api/audio-create-song-status/{operation_id}"
+                ),
+                action="polling Flow Music job status",
+                charged_on_error="maybe",
+            )
+            _check_status(reply, charged="maybe")
+            body = _json_dict(reply, charged="maybe")
+            status = str(body.get("status") or "").lower()
+            if status == "complete":
+                return
+            if status in ("failed", "error"):
+                raise ConfigurationError(
+                    f"Flow Music generation failed (status={status}).",
+                    charged="maybe",
+                    remediation_hint="Adjust the prompt and retry.",
+                )
+            if time.monotonic() >= deadline:
+                raise TransportTimeoutError(
+                    f"Flow Music operation {operation_id} did not complete in time.",
+                    charged="maybe",
+                    remediation_hint="Check www.flowmusic.app before retrying.",
+                )
+            self.sleep(self.poll_interval_s)
+
+    def _wait_for_clip_url(self, client: httpx.Client, clip_id: str) -> str:
+        """The clip's URL. The operation is complete, so every failure here was billed."""
+        try:
+            return self._poll_clip_url(client, clip_id)
+        except GFlowError as exc:
+            exc.charged = "yes"
+            raise
+
+    def _poll_clip_url(self, client: httpx.Client, clip_id: str) -> str:
+        deadline = time.monotonic() + self.poll_timeout_s
+        while True:
+            reply = _send(
+                lambda: client.post(f"{FLOW_MUSIC_SITE}/__api/clips", json={"clip_ids": [clip_id]}),
+                action="reading Flow Music clip metadata",
+                charged_on_error="yes",
+            )
+            _check_status(reply, charged="yes")
+            body = _json_dict(reply, charged="yes")
+            clips_raw: Any = body.get("clips")
+            clip_raw: Any = (
+                cast(dict[str, Any], clips_raw).get(clip_id)
+                if isinstance(clips_raw, dict)
+                else None
+            )
+            if isinstance(clip_raw, dict):
+                clip = cast(dict[str, Any], clip_raw)
+                dur: Any = clip.get("duration")
+                done = (
+                    isinstance(dur, dict) and cast(dict[str, Any], dur).get("status") == "completed"
+                )
+                url: Any = clip.get("audio_url")
+                if done and isinstance(url, str) and url.startswith("https://"):
+                    return url
+            if time.monotonic() >= deadline:
+                raise TransportTimeoutError(
+                    f"Flow Music clip {clip_id} did not publish an audio URL in time.",
+                    charged="yes",
+                    remediation_hint="Check www.flowmusic.app to download the completed clip.",
+                )
+            self.sleep(self.poll_interval_s)
+
+    def _download_public_audio(self, audio_url: str) -> bytes:
+        # Plain client with NO Authorization header so bearer tokens never leave flowmusic.app.
+        with httpx.Client(
+            follow_redirects=False, timeout=_HTTP_TIMEOUT, transport=self.transport
+        ) as plain:
+            reply = _send(
+                lambda: plain.get(audio_url),
+                action="downloading Flow Music audio",
+                charged_on_error="yes",
+            )
+        _check_status(reply, charged="yes")
+        if not reply.content:
+            raise ConfigurationError(
+                "Flow Music audio download returned empty bytes.",
+                charged="yes",
+                remediation_hint="Download the clip from www.flowmusic.app or retry.",
+            )
+        return reply.content
+
+
+@contextmanager
+def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
+    """Flow Music accepted the job: no later failure may read as free, and each names it.
+
+    ``clip_urls`` holds the clip's URL once it exists, which also makes the charge certain.
+    """
+    try:
+        yield
+    except Exception as exc:
+        error = exc if isinstance(exc, GFlowError) else None
+        if error is None:
+            error = ConfigurationError(
+                f"Flow Music clip processing failed ({type(exc).__name__}).",
+                remediation_hint="Check www.flowmusic.app before retrying.",
+            )
+        if clip_urls:
+            error.charged = "yes"
+        mark_possibly_billed(error)
+        error.remediation = _ACCEPTED_HINT
+        vars(error)["accepted_job"] = job_id  # the run records it as a paid attempt
+        where = f" at {clip_urls[0]}" if clip_urls else ""
+        error.detail = (
+            f"{error.detail} Flow Music accepted job {job_id}{where}; "
+            "check www.flowmusic.app before running this sound again."
+        )
+        if error is exc:
+            raise
+        raise error from exc
+
+
+def _lines_until(reply: httpx.Response, deadline: float) -> Generator[str]:
+    """The stream's lines. The deadline is checked per chunk: a line may never end."""
+    buffer = ""
+    after_cr = False
+    for chunk in reply.iter_text():
+        if not chunk:
+            continue
+        if after_cr:
+            chunk = chunk.removeprefix("\n")  # the second half of a "\r\n" cut in two
+        after_cr = chunk.endswith("\r")
+        *lines, buffer = _SSE_NEWLINE.split(buffer + chunk)
+        yield from lines
+        if time.monotonic() >= deadline:
+            return
+    if buffer:
+        yield buffer
+
+
+def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None) -> httpx.Client:
+    return httpx.Client(
+        follow_redirects=False,
+        timeout=_HTTP_TIMEOUT,
+        transport=transport,
+        headers={
+            "Authorization": f"Bearer {session.access_token}",
+            "Referer": f"{FLOW_MUSIC_SITE}/",
+            "Origin": FLOW_MUSIC_SITE,
+        },
+    )
+
+
+def _tool_call_body(sound: Sound) -> dict[str, Any]:
+    whole = max(1, round(sound.seconds))
+    minutes, secs = divmod(whole, 60)
+    lyrics = f"[Instrumental]\n[End - {minutes}:{secs:02d}]"
+    lyrics_id = str(uuid.uuid5(_LYRICS_NAMESPACE, lyrics))
+    return {
+        "part": {
+            "tool_name": "audio__create_song",
+            "args": {
+                "sound_prompt": sound.prompt,
+                "lyrics_id": lyrics_id,
+                "title": sound.id,
+                "seed": None,
+                "image_id": None,
+            },
+            "part_kind": "tool-call",
+            "tool_call_id": str(uuid.uuid4()),
+        },
+        "client_context": {
+            "song_queue": [],
+            "selected_model": _SELECTED_MODEL,
+            "lyrics_id_map": {lyrics_id: lyrics},
+            "ghostwriter_version": "standard",
+            "onboarding_variant": None,
+            "client_platform": "web",
+        },
+    }
+
+
+def parse_sse_parts(lines: list[str]) -> list[dict[str, Any]]:
+    """Extract final event-stream parts from Flow Music's ``/messages/{job_id}/stream``."""
+    parts: list[dict[str, Any]] = []
+    event_name = "message"
+    data_lines: list[str] = []
+    for raw_line in [*lines, ""]:
+        line = raw_line.rstrip("\r")
+        if line.startswith((":", "id:")):
+            continue
+        if line.startswith("event:"):
+            event_name = line[6:].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[5:].strip())
+        elif line == "" and data_lines:
+            _collect_sse_data(event_name, "\n".join(data_lines), parts)
+            data_lines = []
+            event_name = "message"
+    return parts
+
+
+def _collect_sse_data(event_name: str, raw_json: str, parts: list[dict[str, Any]]) -> None:
+    try:
+        data: Any = json.loads(raw_json)
+    except ValueError:
+        return
+    if not isinstance(data, dict):
+        return
+    payload = cast(dict[str, Any], data)
+    part = payload.get("part")
+    if isinstance(part, dict) and payload.get("status") == "final":
+        parts.append(cast(dict[str, Any], part))
+    raw_parts: Any = payload.get("parts")
+    if event_name != "suggestion" and isinstance(raw_parts, list):
+        for item in cast(list[Any], raw_parts):
+            if isinstance(item, dict):
+                parts.append(cast(dict[str, Any], item))
+
+
+def extract_song_tool_return(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the decoded ``audio__create_song`` ``tool-return`` payload, or ``None``."""
+    for part in parts:
+        if part.get("part_kind") != "tool-return" or part.get("tool_name") != "audio__create_song":
+            continue
+        content = part.get("content")
+        if isinstance(content, str):
+            try:
+                content = json.loads(content)
+            except ValueError:
+                return None
+        if isinstance(content, dict):
+            return cast(dict[str, Any], content)
+    return None
+
+
+def _extract_job_ids(ret: dict[str, Any]) -> tuple[str, str]:
+    op_id = ret.get("operation_id")
+    clip_id = ret.get("clip_id")
+    if not (isinstance(op_id, str) and op_id and isinstance(clip_id, str) and clip_id):
+        raise ConfigurationError(
+            "Flow Music tool-return did not include operation_id and clip_id.",
+            charged="maybe",
+            remediation_hint="Check www.flowmusic.app before retrying.",
+        )
+    return op_id, clip_id
+
+
+def _send(
+    call: Callable[[], httpx.Response], *, action: str, charged_on_error: Charged
+) -> httpx.Response:
+    try:
+        return call()
+    except httpx.TimeoutException as exc:
+        charged: Charged = "no" if isinstance(exc, httpx.ConnectTimeout) else charged_on_error
+        raise TransportTimeoutError(
+            f"Flow Music timed out while {action}.",
+            charged=charged,
+            remediation_hint="Check your connection and retry.",
+        ) from exc
+    except httpx.HTTPError as exc:
+        charged = "no" if isinstance(exc, httpx.ConnectError) else charged_on_error
+        raise NetworkError(
+            f"Flow Music network error while {action}.",
+            charged=charged,
+            remediation_hint="Check connectivity to www.flowmusic.app and retry.",
+        ) from exc
+
+
+def _check_status(response: httpx.Response, *, charged: Charged) -> None:
+    status = response.status_code
+    if status < 300:
+        return
+    if status == 402:
+        raise ProviderCreditsError(
+            "Flow Music refused the request (HTTP 402, insufficient credits)."
+        )
+    if status == 429:
+        raise RateLimitError(
+            "Flow Music rate limit reached.",
+            retry_after=parse_retry_after(response),
+            remediation_hint="Wait, then run the plan again; sounds already made are kept.",
+        )
+    if status >= 500:
+        raise NetworkError(
+            f"Flow Music failed (HTTP {status}).",
+            charged=charged,
+            remediation_hint="Run the plan again after a moment.",
+        )
+    if status < 400:
+        raise ConfigurationError(
+            "Flow Music redirected the request; it was not followed.",
+            charged=charged,
+            remediation_hint="Check network proxies between this machine and www.flowmusic.app.",
+        )
+    raise ConfigurationError(
+        f"Flow Music refused the request (HTTP {status}).",
+        charged=charged,
+        remediation_hint=_LOGIN_HINT if status in (401, 403) else "Check the sound prompt.",
+    )
+
+
+def _json_dict(response: httpx.Response, *, charged: Charged) -> dict[str, Any]:
+    try:
+        data: Any = response.json()
+    except ValueError as exc:
+        raise ConfigurationError(
+            "Flow Music returned non-JSON data.",
+            charged=charged,
+            remediation_hint="Retry in a moment.",
+        ) from exc
+    if not isinstance(data, dict):
+        raise ConfigurationError(
+            "Flow Music returned an unexpected JSON shape.",
+            charged=charged,
+            remediation_hint="Retry in a moment.",
+        )
+    return cast(dict[str, Any], data)
+
+
+def _parse_tokens(response: httpx.Response) -> int | None:
+    try:
+        body: Any = response.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    data = cast(dict[str, Any], body).get("data")
+    if not isinstance(data, dict):
+        return None
+    tokens = cast(dict[str, Any], data).get("tokens_remaining")
+    if isinstance(tokens, (int, float)) and not isinstance(tokens, bool) and math.isfinite(tokens):
+        return int(tokens)
+    credits_rem = cast(dict[str, Any], data).get("credits_remaining")
+    if (
+        isinstance(credits_rem, (int, float))
+        and not isinstance(credits_rem, bool)
+        and math.isfinite(credits_rem * _TOKENS_PER_CREDIT)
+    ):
+        return int(round(credits_rem * _TOKENS_PER_CREDIT))
+    return None
+
+
+def _read_tokens_best_effort(client: httpx.Client) -> int | None:
+    try:
+        reply = client.get(f"{FLOW_MUSIC_SITE}/__api/billing/credits")
+    except httpx.HTTPError:
+        return None
+    return _parse_tokens(reply) if reply.status_code == 200 else None
+
+
+def _compute_cost(tokens_before: int | None, tokens_after: int | None) -> Cost | None:
+    if tokens_before is None or tokens_after is None:
+        return None
+    delta = tokens_before - tokens_after
+    # Less than a song's price: something else moved the balance, so the charge is unknown.
+    if delta < _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
+        return None
+    return Cost(math.ceil(delta / _TOKENS_PER_CREDIT), "credits")

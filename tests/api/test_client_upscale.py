@@ -19,7 +19,9 @@ from structlog.testing import capture_logs
 
 from gflow_cli.api.client import MAX_UPSAMPLE_B64_LEN, FlowApiClient
 from gflow_cli.api.image_upscale import TargetResolution
+from gflow_cli.api.transports.migrated_upscale import IMAGE_UPSCALE_WRONG_SIZE
 from gflow_cli.errors import UpscaleUnavailableError, WafRejectionError, WireFormatError
+from tests.api._upscale_fakes import FakeItem, emit_response, fake_page, png_bytes, sprcad_body
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -217,6 +219,55 @@ async def test_upsample_migrated_host_routes_to_migrated_upscale(
         target_resolution=TargetResolution.RES_2K,
     )
     c._checkin_page.assert_called_once_with(mock_page)  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resolution", "label", "floor", "charged", "next_action"),
+    [
+        (TargetResolution.RES_2K, "2K", 2000, "no", "retry"),
+        (TargetResolution.RES_4K, "4K", 3000, "maybe", "reconcile"),
+        (TargetResolution.RES_8K, "8K", 6000, "maybe", "reconcile"),
+    ],
+)
+async def test_upsample_migrated_menu_rejects_undersized_image_and_writes_nothing(
+    tmp_path: Path,
+    resolution: TargetResolution,
+    label: str,
+    floor: int,
+    charged: str,
+    next_action: str,
+) -> None:
+    c = FlowApiClient(profile_dir=tmp_path / "prof")
+    c.settings.flow_host = "flow.google.com"
+
+    undersized = png_bytes(floor - 1, floor // 2)
+    body = sprcad_body(base64.b64encode(undersized).decode("ascii"))
+    holder: list = []
+
+    async def reply() -> None:
+        await emit_response(holder[0], body, rpcid="SPrCad")
+
+    page = fake_page([FakeItem(label, on_click=reply)])
+    holder.append(page)
+    c._checkout_page = AsyncMock(return_value=page)  # type: ignore[method-assign]
+    c._checkin_page = MagicMock()  # type: ignore[method-assign]
+
+    out = tmp_path / "out" / f"{_MEDIA_ID}_upscaled.png"
+    with pytest.raises(WireFormatError) as exc_info:
+        await c.upsample_image(
+            media_id=_MEDIA_ID,
+            project_id=_PROJECT_ID,
+            target_resolution=resolution,
+            out_path=out,
+        )
+
+    err = exc_info.value
+    assert err.route == IMAGE_UPSCALE_WRONG_SIZE
+    assert (err.charged, err.next_action) == (charged, next_action)
+    assert not out.exists()
+    assert not out.parent.exists()
+    c._checkin_page.assert_called_once_with(page)  # type: ignore[attr-defined]
 
 
 @pytest.mark.asyncio

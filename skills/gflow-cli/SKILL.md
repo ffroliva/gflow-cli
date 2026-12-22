@@ -36,13 +36,13 @@ The user wants to:
 **Do NOT use this skill** when:
 
 - The user wants production-grade reliability with SLAs — recommend the [official Gen AI SDK](https://github.com/googleapis/python-genai) instead.
-- The user asks for music generation — wrong tool. Speech from text is `gflow voice tts`; sound effects from a TOML plan are `gflow audio generate` (ElevenLabs, `ELEVENLABS_API_KEY`, billed by the provider, not Flow).
+- The user asks for sung music or a full song with lyrics — wrong tool. Speech from text is `gflow voice tts`; sound effects and Flow Music instrumentals from a TOML plan are `gflow audio generate` (ElevenLabs with `ELEVENLABS_API_KEY`, `source = "flow-music"` after `gflow auth login --music`, or the free `source = "openverse"`, a search for a CC0 or CC BY library recording; the paid ones are billed by the provider, not Veo credits).
 
 ## Prerequisites
 
 Before any gflow-cli invocation, verify:
 
-1. **Python 3.11+** is available (`python --version`).
+1. **Python 3.11 to 3.14** is available (`python --version`).
 2. **uv** is installed (`uv --version`). If not, install: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or Windows equivalent from <https://docs.astral.sh/uv/>).
 3. **gflow-cli** is installed OR available via uvx:
    - Quick: `uvx --from gflow-cli gflow --help` (no install)
@@ -56,7 +56,7 @@ Before any gflow-cli invocation, verify:
 ```bash
 # Auth (one-time)
 gflow auth login                                          # opens Chromium, user signs in
-gflow auth open [--profile NAME]                          # open existing profile without auto-closing (manual consent/checks)
+gflow auth open [--profile NAME]                          # a person only, in a terminal: opens an existing profile without auto-closing
 gflow auth status                                         # confirms session
 gflow auth renew [--profile NAME | --all] [--json]        # headless cookie refresh, no re-login
 gflow auth                                                # bare: list profiles or trigger first login
@@ -77,6 +77,14 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 # cancel.server and idempotent_submit are "no": a submitted generation runs and may still be charged.
 # MCP twin: resources capabilities://self and capabilities://self/{profile} (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
 gflow capabilities [--profile NAME] [--json]
+
+# One key per generation request, however it is spelled; runs nothing. Compare keys before retrying on another profile.
+# Equal keys = equal commands, not equal state: the key cannot see what Flow or the project decides at run time (an option not
+# given, a same-name project asset, enabled instruction cards, a clip changed in place, the last clip for extend). Different keys
+# prove nothing, and a key does not mean the command would run. The project is not in the key: with a media id, entity id or name, or
+# @Name, compare the project too. --tool exits 2 (an LLM rewrites the prompt). Not an idempotency token: a second submit is
+# charged again, so after `charged: maybe` check the project in Flow first, whatever the key says.
+gflow request-key [-o json|id] -- video i2v hero.png "slow pan left"
 
 # Catalog aliases
 gflow generations list images --json                      # gflow data list images (also videos)
@@ -111,7 +119,8 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
 # Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
 # --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
-# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
+# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several;
+# 2 to 5 with nano3, captioned, 3:4 and count 1; or one with nano2-lite/nano-pro/nano3 at
 # 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
 # a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with

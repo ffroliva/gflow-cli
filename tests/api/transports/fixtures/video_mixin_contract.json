@@ -56,7 +56,7 @@
     "_search_picker_for_tile": "staticmethod (page: 'Page', tile: 'Locator', term: 'str') -> 'bool | None' sha=5a5c4cec38001381",
     "_select_existing_asset": "staticmethod (page: 'Page', media_id: 'str', display_name: 'str', *, out_dir: 'Path | None', dialog_timeout_s: 'float' = 120.0, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'bool' sha=0696f99f8f50257d",
     "_select_video_aspect": "staticmethod (page: 'Page', aspect: 'Aspect') -> 'None' sha=6d28c10152285103",
-    "_select_video_duration": "staticmethod (page: 'Page', seconds: 'int', *, out_dir: 'Path | None') -> 'None' sha=c4f726ad61913919",
+    "_select_video_duration": "staticmethod (page: 'Page', seconds: 'int', *, out_dir: 'Path | None') -> 'None' sha=78b63695171935e9",
     "_select_video_model": "staticmethod (page: 'Page', model: 'VideoModel', *, out_dir: 'Path | None') -> 'None' sha=754e9fc31c71dc4c",
     "_set_output_count": "staticmethod (page: 'Page', n: 'int', *, out_dir: 'Path | None' = None) -> 'None' sha=6fc43c077201cd8b",
     "_strip_flow_branding": "staticmethod (title: 'str') -> 'str' sha=0368315f8468fb23",
