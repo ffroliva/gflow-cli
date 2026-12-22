@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from gflow_cli.data.models import (
@@ -237,7 +238,31 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
     from gflow_cli.storage import cloud_info_from_path
 
     resolve_cloud = cloud_info_fn or cloud_info_from_path
-    relocated: VideoResult = relocate_video_variants(result, output_file, output_root=output_root)
+    try:
+        relocated: VideoResult = relocate_video_variants(
+            result, output_file, output_root=output_root
+        )
+    except Exception as exc:
+        if not result.variants and result.status.succeeded:
+            kept = (
+                result.local_path
+                if result.local_path is not None and result.local_path.is_file()
+                else None
+            )
+            _record_one_completed_video(
+                recorder,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                request=request,
+                item=replace(
+                    result,
+                    local_path=kept,
+                    download_error=getattr(exc, "detail", str(exc)),
+                ),
+                resolve_cloud=resolve_cloud,
+                on_error=on_error,
+            )
+        raise
     for item in relocated.variants or (relocated,):
         _record_one_completed_video(
             recorder,

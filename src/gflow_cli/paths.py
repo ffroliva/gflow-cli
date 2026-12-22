@@ -684,7 +684,12 @@ def relocate_video_output(
             relocated.append(relocate_video(item, target, output_root=output_root))
         return relocated
 
-    return relocate_video(result, output_file, output_root=output_root)
+    try:
+        return relocate_video(result, output_file, output_root=output_root)
+    except OSError as exc:
+        if getattr(getattr(result, "status", None), "media_id", None):
+            raise _post_submit_delivery_error(result, exc) from exc
+        raise
 
 
 def _verify_staged_variant(item: Any) -> Any:

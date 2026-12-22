@@ -266,13 +266,49 @@ def error_payload_for(exc: Exception) -> dict[str, Any]:
 
 def _relocate_video_output_file(
     result: VideoResult, output_file_val: str | None, *, output_root: Path | None = None
-) -> VideoResult:
+) -> tuple[VideoResult, Exception | None]:
     """Move a downloaded video into caller-requested ``output_file`` across mounts."""
-    if output_file_val and result.local_path and result.local_path.exists():
-        output_file = Path(output_file_val)
-        relocated = relocate_video_output(result, output_file, output_root=output_root)
-        return cast("VideoResult", relocated)
-    return result
+    if not (output_file_val and result.local_path and result.local_path.exists()):
+        return result, None
+    try:
+        relocated = relocate_video_output(result, Path(output_file_val), output_root=output_root)
+        return cast("VideoResult", relocated), None
+    except Exception as exc:
+        kept = result.local_path if result.local_path.is_file() else None
+        return (
+            replace(result, local_path=kept, download_error=getattr(exc, "detail", str(exc))),
+            exc,
+        )
+
+
+def _record_and_check_video_result(  # noqa: PLR0913
+    *,
+    profile_name: str,
+    recorder: OperationRecorder,
+    profile_dir: Path,
+    request: GenerateVideoRequest,
+    result: VideoResult,
+    delivery_error: Exception | None,
+    flow_media_id: str | None,
+) -> None:
+    try:
+        recorder.record_completed_video(
+            profile_name=profile_name,
+            _profile_dir=profile_dir,
+            request=request,
+            result=result,
+            cloud_storage_info=(
+                cloud_info_from_path(result.local_path) if result.local_path is not None else None
+            ),
+        )
+    except Exception as exc:
+        # Post-success recording must never flip a credit-spent
+        # video to "failed" — warn and continue (cf. exit-code-16
+        # data-store contract, on_started recorder safety).
+        logger.warning("Failed to record completed video", exc_info=exc)
+    if delivery_error is not None:
+        raise delivery_error
+    raise_if_video_failed(result, flow_media_id)
 
 
 def _edit_variant_checkpoints(
@@ -888,29 +924,19 @@ class FlowWorker:
                             on_checkpoint=observe_checkpoint,
                         )
                         flow_media_id = result.status.media_id
-                        result = _relocate_video_output_file(
+                        result, delivery_error = _relocate_video_output_file(
                             result, task.payload.get("output_file"), output_root=out_dir
                         )
 
-                    try:
-                        recorder.record_completed_video(
-                            profile_name=self.profile_name,
-                            _profile_dir=profile_dir,
-                            request=req,
-                            result=result,
-                            cloud_storage_info=(
-                                cloud_info_from_path(result.local_path)
-                                if result.local_path is not None
-                                else None
-                            ),
-                        )
-                    except Exception as exc:
-                        # Post-success recording must never flip a credit-spent
-                        # video to "failed" — warn and continue (cf. exit-code-16
-                        # data-store contract, on_started recorder safety).
-                        logger.warning("Failed to record completed video", exc_info=exc)
-
-                    raise_if_video_failed(result, flow_media_id)
+                    _record_and_check_video_result(
+                        profile_name=self.profile_name,
+                        recorder=recorder,
+                        profile_dir=profile_dir,
+                        request=req,
+                        result=result,
+                        delivery_error=delivery_error,
+                        flow_media_id=flow_media_id,
+                    )
                 except Exception as exc:
                     logger.warning("Failed during video generation or recording", exc_info=exc)
                     raise

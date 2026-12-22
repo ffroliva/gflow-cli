@@ -1950,3 +1950,62 @@ def test_a_skipped_only_chain_writes_no_tool_field(tmp_path: Path) -> None:
         )
     assert "tool" not in metadata
     assert [t["outcome"] for t in metadata["tools"]] == ["skipped"]  # type: ignore[index]
+
+
+def test_relocate_and_record_persists_completed_clip_when_single_move_fails_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a single-clip move failure records the completed asset and its kept file."""
+    import errno
+
+    from gflow_cli import paths
+    from gflow_cli.data.recorder import relocate_and_record_completed_video
+    from gflow_cli.errors import ConfigurationError
+
+    staged = tmp_path / "staged.mp4"
+    staged.write_bytes(b"mp4-bytes")
+    target = tmp_path / "dest.mp4"
+    target.write_bytes(b"old-bytes")
+
+    def refuse_overwrite(_src: object, _dst: object) -> None:
+        raise FileExistsError(errno.EEXIST, "mount refuses rename over existing")
+
+    monkeypatch.setattr(paths.os, "replace", refuse_overwrite)
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("default", tmp_path / "profile_default")
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        request = GenerateVideoRequest(
+            prompt="video prompt", mode=Mode.T2V, aspect=VideoAspect.PORTRAIT
+        )
+        result = VideoResult(
+            status=VideoStatus(
+                media_id="media-move-fail",
+                status="MEDIA_GENERATION_STATUS_SUCCESSFUL",
+            ),
+            local_path=staged,
+            project_id="proj-1",
+            workflow_id="wf-1",
+        )
+        errors: list[Exception] = []
+        with pytest.raises(ConfigurationError) as raised:
+            relocate_and_record_completed_video(
+                recorder,
+                profile_name="default",
+                profile_dir=tmp_path / "profile_default",
+                request=request,
+                result=result,
+                output_file=target,
+                on_error=lambda exc, _item: errors.append(exc),
+            )
+
+        assert not errors
+        asset = repo.get_asset_by_flow_media_id("default", "media-move-fail")
+        assert asset is not None
+        assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        assert [f.path for f in asset.local_files] == [staged.resolve()]
+    assert raised.value.charged == "yes"
+    assert raised.value.completed_media_ids == ["media-move-fail"]
+    assert str(staged) in raised.value.detail
+    assert staged.read_bytes() == b"mp4-bytes"
