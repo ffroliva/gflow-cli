@@ -140,3 +140,13 @@ def test_legacy_flow_api_constructor_forwards_remediation(kwargs, expected):
         expected,
         expected,
     )
+
+
+def test_a_failed_credits_row_carries_both_members():
+    from types import SimpleNamespace
+
+    from gflow_cli.services.credits import _failure
+
+    meta = SimpleNamespace(name="p", is_default=True, google_account=None)
+    row = _failure(meta, GFlowError(remediation="Sign in again"))
+    assert row["remediation"] == row["remediation_hint"] == "Sign in again"
