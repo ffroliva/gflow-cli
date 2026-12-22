@@ -552,12 +552,11 @@ def test_pip_user_update_keeps_a_working_install(
     assert old_files == [], f"Unexpected .old files remain: {old_files}"
 
 
-def test_uv_tool_update_still_works(tmp_path: Path, update_wheels: tuple[Path, Path, Path]) -> None:
-    """Case D: uv tool upgrade still works and leaves a working installation."""
+def _install_uv_tool(tmp_path: Path, wheels_dir: Path) -> tuple[Path, dict[str, str]]:
+    """Install 0.0.1 as a uv tool under ``tmp_path``; return its launcher and environment."""
     if shutil.which("uv") is None:
         pytest.skip("uv is not installed")
 
-    wheels_dir, _, _ = update_wheels
     tool_dir = tmp_path / "uv_tools"
     bin_dir = tmp_path / "uv_bin"
     home_dir = tmp_path / "home_d"
@@ -598,6 +597,12 @@ def test_uv_tool_update_still_works(tmp_path: Path, update_wheels: tuple[Path, P
 
     gflow_bin = bin_dir / ("gflow.exe" if sys.platform == "win32" else "gflow")
     assert gflow_bin.exists(), f"Launcher missing at {gflow_bin}"
+    return gflow_bin, env
+
+
+def test_uv_tool_update_still_works(tmp_path: Path, update_wheels: tuple[Path, Path, Path]) -> None:
+    """Case D: uv tool upgrade still works and leaves a working installation."""
+    gflow_bin, env = _install_uv_tool(tmp_path, update_wheels[0])
 
     up_res = subprocess.run(
         [str(gflow_bin), "update"],
@@ -617,6 +622,47 @@ def test_uv_tool_update_still_works(tmp_path: Path, update_wheels: tuple[Path, P
     )
     assert ver_res.returncode == 0
     assert "9999.0.0" in ver_res.stdout
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows locks a running executable")
+def test_uv_tool_update_refuses_untouched_while_another_gflow_runs(
+    tmp_path: Path, update_wheels: tuple[Path, Path, Path]
+) -> None:
+    """#2208: refuse before uv starts, then update once the other process has ended."""
+    gflow_bin, env = _install_uv_tool(tmp_path, update_wheels[0])
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(gflow_bin), *args], capture_output=True, text=True, env=env, check=False
+        )
+
+    child = subprocess.Popen(
+        [str(gflow_bin), "mcp", "run"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=env,
+    )
+    try:
+        _wait_until_mcp_answers(child)
+        held = run("update")
+        output = " ".join((held.stdout + held.stderr).split())  # undo line wraps
+        assert held.returncode == 11, output
+        assert "Another process runs this gflow-cli install" in output
+        assert "0.0.1" in run("--version").stdout
+    finally:
+        assert child.stdin is not None
+        child.stdin.close()  # the server ends with its client, launcher and interpreter alike
+        try:
+            child.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+    freed = run("update")
+    assert freed.returncode == 0, freed.stdout + freed.stderr
+    assert "9999.0.0" in run("--version").stdout
 
 
 def test_pipx_update_still_works(tmp_path: Path, update_wheels: tuple[Path, Path, Path]) -> None:

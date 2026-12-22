@@ -3320,7 +3320,8 @@ is flagged and the manager stays the authority.
   installed (`git pull`, reinstall from the checkout); `uv` / `pipx` detected
   but not on `PATH`, or a plain venv with no `pip` module (a `uv venv`): the
   message carries the exact command to run yourself; on Windows under pip, a
-  launcher held by another program or missing from an interrupted update;
+  launcher held by another program or missing from an interrupted update; on Windows
+  under `uv tool`, another process running this install's launcher or interpreter;
 - **after the manager ran** — first, the venv can no longer import gflow-cli at
   all (see below); then, the venv still reports the old version (a receipt
   pinned to one version makes `uv tool upgrade` a silent no-op, for instance),
@@ -3390,9 +3391,21 @@ are removed on subsequent runs, including `gflow update --check`.
 >
 > Once upgraded past 0.99.0, normal `gflow update` handles future upgrades cleanly.
 
+Under a **`uv tool` install on Windows**, `gflow update` first lists the running processes
+([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)). When another process runs this
+install's `gflow.exe` launcher or its `python.exe`, the command exits 11 before it starts `uv`,
+names each such process by pid and executable name, and changes nothing. The process running
+the update and its own launcher are not counted; a `gflow` server whose terminal runs the update is. Close the processes it names, then
+run `gflow update` again. A process whose image Windows does not let `gflow update` open (an
+elevated process, or one of another user) is not counted. `gflow update --check` does not run
+this check. An update goes ahead when Windows does not give the process list or the install's
+launcher list is damaged; when that list is missing, only `python.exe` is looked for.
+
 **Stop every other `gflow` process BEFORE you upgrade — not after.** On a Windows pip
 install, another gflow process holding a launcher causes `gflow update` to refuse before
-`pip` runs, which protects the install; an interrupted or failed `pip` / installer run can
+`pip` runs, which protects the install, and on a `uv tool` install it refuses before `uv`
+runs when another process runs this install's launcher or interpreter; under `pipx` and on
+other platforms nothing checks. An interrupted or failed `pip` / installer run can
 still leave `gflow` unimportable, and the repair is the force-reinstall command `gflow update`
 prints. The holder
 reported so far is **`gflow mcp run`**: an editor with gflow registered as an MCP server
@@ -3408,8 +3421,9 @@ Close the editor sessions (or stop the servers) first. On Windows,
 `tasklist | findstr gflow` lists image names only — a server registered as
 `uv run gflow …` shows up as `uv.exe`, not `gflow.exe`; elsewhere
 `pgrep -fa gflow` prints the command line it matched, so you can see what you
-are about to stop. `gflow update` cannot run this check for you: it is itself
-one of those processes. If an upgrade does abort anyway, the exit-11 **forced
+are about to stop. The `uv tool` check on Windows sees only processes that run this
+install's launcher or interpreter, so a server started through another program is not
+named. If an upgrade does abort anyway, the exit-11 **forced
 reinstall** above is the repair — run it from a shell with no gflow running.
 
 Restart any running `gflow serve` / MCP server afterwards too; a long-lived
