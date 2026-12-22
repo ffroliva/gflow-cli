@@ -873,7 +873,7 @@ def test_env_file_missing_or_empty_exits_11_even_for_config(
 def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
     files: tuple[Path, Path], tmp_path: Path
 ) -> None:
-    import shlex
+    from gflow_cli.cli_config import _quote_arg
 
     named = tmp_path / "bad val.env"
     named.write_text("GFLOW_CLI_MAX_CREDITS=-5\n", encoding="utf-8")
@@ -881,7 +881,7 @@ def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
     other = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
     assert other.exit_code == 11
     assert "GFLOW_CLI_MAX_CREDITS" in other.stderr
-    assert f"--local --env-file {shlex.quote(str(named.absolute()))}" in other.stderr
+    assert f"--local --env-file {_quote_arg(str(named.absolute()))}" in other.stderr
 
     listed = CliRunner().invoke(main, ["config", "list", "--env-file", str(named)])
     assert listed.exit_code == 0, listed.output
@@ -897,7 +897,7 @@ def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
 def test_home_repair_via_named_env_file_keeps_env_file_without_local(
     files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import shlex
+    from gflow_cli.cli_config import _quote_arg
 
     moved_home = tmp_path / "moved-home"
     moved_home.mkdir()
@@ -908,8 +908,30 @@ def test_home_repair_via_named_env_file_keeps_env_file_without_local(
 
     res = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
     assert res.exit_code == 11
-    assert f"--env-file {shlex.quote(str(named.absolute()))}" in res.stderr
+    assert f"--env-file {_quote_arg(str(named.absolute()))}" in res.stderr
     assert "--local" not in res.stderr
+
+
+def test_config_path_reports_non_utf8_cwd_env_as_exit_11(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    files[1].write_bytes(b"GFLOW_CLI_HOME=\xff\n")
+
+    res = _run("path")
+
+    assert res.exit_code == 11
+    assert "not valid UTF-8" in res.stderr
+
+
+def test_quote_arg_uses_shell_safe_quoting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli import cli_config
+
+    monkeypatch.setattr(cli_config.sys, "platform", "linux")
+    assert cli_config._quote_arg("/tmp/a b.env") == "'/tmp/a b.env'"
+    monkeypatch.setattr(cli_config.sys, "platform", "win32")
+    assert cli_config._quote_arg(r"C:\tmp\plain.env") == r"C:\tmp\plain.env"
+    assert cli_config._quote_arg(r"C:\tmp\a b.env") == r'"C:\tmp\a b.env"'
 
 
 def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:

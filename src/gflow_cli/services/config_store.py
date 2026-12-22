@@ -118,13 +118,20 @@ class _Sources:
         return (("env", None, self.env), *self.files())
 
 
+def local_env_path() -> Path:
+    """Active ``--env-file`` / ``GFLOW_CLI_ENV_FILE`` path, else ``./.env``."""
+    explicit = _config.explicit_env_file()
+    if explicit is not None:
+        return explicit.absolute()
+    return Path.cwd() / ".env"
+
+
 def env_paths() -> tuple[Path, Path]:
     """``(<home>/.env, <named env file or ./.env>)`` as absolute paths."""
     explicit = _config.explicit_env_file()
     if explicit is not None:
         _config.validate_explicit_env_file(explicit)
-        return (_resolve_home() / ".env").absolute(), explicit.absolute()
-    return (_resolve_home() / ".env").absolute(), Path.cwd() / ".env"
+    return (_resolve_home() / ".env").absolute(), local_env_path()
 
 
 def mask(spec: KeySpec, value: str) -> str:
@@ -365,11 +372,10 @@ def _sources() -> _Sources:
     explicit = _config.explicit_env_file()
     if explicit is not None:
         _config.validate_explicit_env_file(explicit)
-        local_path = explicit.absolute()
         local_origin: Origin = "env-file"
     else:
-        local_path = Path.cwd() / ".env"
         local_origin = "./.env"
+    local_path = local_env_path()
     # Read the local/named file first: reports an unreadable file as exit 11 before _resolve_home.
     local = dotenv_file.read(local_path)
     home_path, _ = env_paths()

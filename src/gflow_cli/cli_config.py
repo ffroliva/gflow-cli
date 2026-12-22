@@ -8,7 +8,9 @@ Settings that live in another store are delegated to the command that owns it:
 from __future__ import annotations
 
 import contextlib
+import re
 import shlex
+import subprocess
 import sys
 from collections.abc import Generator
 from typing import NoReturn
@@ -304,9 +306,9 @@ def unset_cmd(key: str, local: bool) -> None:
 def path_cmd(local: bool) -> None:
     """Print the file `gflow config set` writes."""
     with _errors("path"):
-        home_path, local_path = config_store.env_paths()
         # The home is resolved from ./.env too: read it first so a bad file exits 11.
-        dotenv_file.read(local_path)
+        dotenv_file.read(config_store.local_env_path())
+        home_path, local_path = config_store.env_paths()
         click.echo(local_path if local else home_path)
 
 
@@ -352,6 +354,20 @@ def _headline(bad: config_store.InvalidValue) -> tuple[str, ...]:
     return (f"{title}: {bad.key}={bad.shown} in {where}:", f"  {bad.reason}")
 
 
+_WIN_SAFE_ARG = re.compile(r"[A-Za-z0-9_./:\\-]+")
+
+
+def _quote_arg(value: str) -> str:
+    """Quote a path for repair commands across POSIX and Windows shells."""
+    if sys.platform != "win32":
+        return shlex.quote(value)
+    if _WIN_SAFE_ARG.fullmatch(value):
+        return value
+    if "$" not in value and "`" not in value and '"' not in value:
+        return f'"{value}"'
+    return subprocess.list2cmdline([value])
+
+
 def _repairs(bad: config_store.InvalidValue) -> tuple[tuple[str, ...], str]:
     """The text lines that repair *bad*, and the one command that restores the default."""
     if bad.spec is None or bad.origin is None:
@@ -361,9 +377,7 @@ def _repairs(bad: config_store.InvalidValue) -> tuple[tuple[str, ...], str]:
         return (f"-> Fix it: {restore}",), restore
     local_flag = " --local" if bad.origin in ("./.env", "env-file") else ""
     explicit = explicit_env_file()
-    env_flag = (
-        f" --env-file {shlex.quote(str(explicit.absolute()))}" if explicit is not None else ""
-    )
+    env_flag = f" --env-file {_quote_arg(str(explicit.absolute()))}" if explicit is not None else ""
     flag = f"{local_flag}{env_flag}"
     restore = f"gflow config unset {bad.spec.name}{flag}"
     if bad.spec.deprecated_by is not None:  # `set` refuses a deprecated key
