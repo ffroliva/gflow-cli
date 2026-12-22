@@ -85,7 +85,9 @@ def _report(
 ) -> None:
     if outcome is None or task is None:
         raise TaskNotFoundError(detail=f"No queued job with id {task_id!r}.")
-    if outcome.state == "abandoned":
+    if (task.error or {}).get("reconciled"):
+        _reconciled(task, outcome.previous, as_json, output_format)
+    elif outcome.state == "abandoned":
         _abandoned(task_id, outcome.previous, as_json, output_format, task=task)
     else:
         _settled(task_id, outcome.state, outcome.previous, as_json, output_format)
@@ -129,6 +131,31 @@ def _abandoned(
             markup=False,
         )
     sys.exit(json_output.exit_code_for(exc))
+
+
+def _reconciled(task: QueueTask, previous: str, as_json: bool, output_format: str) -> None:
+    """A cancelled job whose outcome `gflow reconcile` recorded since (#1199)."""
+    error = task.error or {}
+    if as_json:
+        json_output.emit(
+            {
+                "status": "ok",
+                "task_id": task.task_id,
+                "state": task.status,
+                "previous_state": previous,
+                "outcome": error["reconciled"],
+                "charged": error.get("charged"),
+                "next_action": error.get("next_action"),
+            }
+        )
+    elif output_format == OutputFormat.ID.value:
+        click.echo(task.task_id)
+    else:
+        _console.print(
+            f"{task.task_id} is {task.status}. gflow reconcile found it {error['reconciled']} "
+            f"in Flow; charged: {error.get('charged')}. Nothing changed.",
+            markup=False,
+        )
 
 
 def _settled(task_id: str, state: str, previous: str, as_json: bool, output_format: str) -> None:

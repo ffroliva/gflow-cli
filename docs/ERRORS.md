@@ -531,8 +531,9 @@ A task `gflow cancel` / `tasks/cancel` aborts after its submit is stored `abando
 `server-cancel-unavailable` (`maybe` / `reconcile`); one a server shutdown stopped after
 its submit is `indeterminate-outcome`, still `reconcile`, because Flow may have made it.
 `TaskCancelledError` is what a worker raises when it finds its row aborted at the submit
-gate; it never reaches the queue row, which stays `cancelled`. `gflow reconcile <id>` settles such
-a task, or a `failed` one that says `reconcile`, when Flow's listing proves its outcome. None of the worker's documents carries an
+gate; it never reaches the queue row, which stays `cancelled`. `gflow reconcile <id>` settles an
+`abandoned` or `indeterminate` task, or a `failed` one that says `reconcile`, when Flow's listing
+proves its outcome. None of the worker's documents carries an
 HTTP `status`: no HTTP call failed.
 
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row

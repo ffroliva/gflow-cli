@@ -11,8 +11,10 @@ import pytest
 from click.testing import CliRunner
 
 from gflow_cli.cli import main
+from gflow_cli.data.store import DataStore
 from gflow_cli.errors import EXIT_CODE_MAP, MediaAttributionError
 from gflow_cli.mcp.reconcile_tools import gflow_reconcile_task
+from gflow_cli.worker.queue import QueueRepository
 from tests.services.test_reconcile import (  # noqa: F401 - db is a fixture
     M1,
     PROJECT,
@@ -88,6 +90,47 @@ def test_an_unsettled_job_exits_non_zero_and_never_says_uncharged(
     code, text = _plain("job")
     assert code == _UNSETTLED
     assert "Nothing changed" in text
+
+
+def test_a_known_charge_is_the_same_in_the_error_envelope(
+    db: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed(db, end="failed")
+    with DataStore.open(db) as store:
+        QueueRepository(store).update_task_status(
+            "job", "failed", error={"charged": "yes", "next_action": "reconcile"}
+        )
+    Flow(monkeypatch, frame())
+
+    code, doc = _run("job")
+
+    assert code == _UNSETTLED
+    assert (doc["charged"], doc["error"]["charged"]) == ("yes", "yes")
+
+
+def test_a_second_cancel_reports_what_reconcile_recorded(
+    db: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed(db, end="abandoned")
+    Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+    _run("job")
+
+    result = CliRunner().invoke(main, ["cancel", "job", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "status": "ok",
+        "task_id": "job",
+        "state": "abandoned",
+        "previous_state": "abandoned",
+        "outcome": "completed",
+        "charged": "yes",
+        "next_action": "none",
+    }
+    plain = CliRunner().invoke(main, ["cancel", "job"])
+    assert "reconcile found it completed" in " ".join(plain.stdout.split())
 
 
 def test_plain_and_id_output(

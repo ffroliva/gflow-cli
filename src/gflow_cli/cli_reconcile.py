@@ -55,6 +55,7 @@ def _unsettled(result: ReconcileResult) -> MediaAttributionError:
         remediation_hint="Run `gflow reconcile` again later."
         if result.outcome == "running"
         else "Check the project in Flow before generating again; the job may have been charged.",
+        charged=result.charged,
     )
     exc.title = "Generation outcome not settled"
     return exc

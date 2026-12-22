@@ -364,6 +364,21 @@ def test_a_late_media_id_on_an_abandoned_job_is_a_handle(
     assert run().outcome == "completed"
 
 
+def test_a_late_media_id_counts_when_the_checkpoint_after_the_submit_was_lost(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the checkpoint's own ids can belong to an earlier call; the row's cannot."""
+    earlier = "bbbbbbbb-0000-4000-8000-000000000002"
+    seed(db, end="abandoned", phase="submit_attempted", media_ids=(earlier,))
+    with DataStore.open(db) as store:
+        QueueRepository(store).update_task_status("job", "completed", flow_media_id=M1)
+    Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+
+    result = run()
+
+    assert (result.outcome, result.media_ids) == ("completed", (M1,))
+
+
 def test_a_row_that_changed_during_the_read_is_not_overwritten(
     db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

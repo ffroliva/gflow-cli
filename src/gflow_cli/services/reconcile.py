@@ -203,7 +203,10 @@ def _echo(task: QueueTask, previous: str) -> ReconcileResult:
 def _handles(task: QueueTask) -> tuple[str | None, tuple[str, ...]]:
     """The project and the media ids Flow returned for the job."""
     checkpoint = task.checkpoint or {}
-    ids: list[str | None] = [*(checkpoint.get("media_ids") or []), task.flow_media_id]
+    # While a submit has no recorded answer, the checkpoint's ids belong to an earlier call.
+    unanswered = checkpoint.get("phase") == "submit_attempted"
+    recorded = [] if unanswered else checkpoint.get("media_ids") or []
+    ids: list[str | None] = [*recorded, task.flow_media_id]
     return checkpoint.get("project_id"), tuple(dict.fromkeys(i for i in ids if i))
 
 
@@ -213,8 +216,7 @@ def _cannot_look_up(
     """Why the job names nothing the listing could prove, or None when it does."""
     if task.task_type not in SETTLEABLE_TASKS:
         return f"gflow cannot settle a {task.task_type} job yet: it may hold several generations."
-    if (task.checkpoint or {}).get("phase") == "submit_attempted":
-        # Media ids in this phase belong to an earlier call, never to the lost one.
+    if (task.checkpoint or {}).get("phase") == "submit_attempted" and not media_ids:
         return "The job stopped before Flow answered its submit, so gflow has no id to look up."
     if not media_ids:
         return "The job recorded no media id, so gflow has nothing to look up."
