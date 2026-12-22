@@ -153,7 +153,11 @@ media id and never submits the scene again, even if its prompt changed since
 clip cannot be fetched: give the scene a new `id` in the manifest to generate it again.
 A scene whose submit was sent but not answered before the run stopped is reported
 `unconfirmed` and is not sent again automatically, because Flow may have taken it: check
-the Flow project, and give the scene a new `id` to generate it again. A state file that
+the Flow project, and give the scene a new `id` to generate it again. A scene Flow refused
+with `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is kept the same way, even if its prompt changes,
+because whether Flow bills that refusal is not measured; one Flow proved uncharged is `failed`
+([#2232](https://github.com/ffroliva/gflow-cli/issues/2232)). A scene refused for another
+content-safety reason is `failed`, and a re-run generates it again. A state file that
 exists but cannot be read stops the run (exit 11) rather than starting over and billing
 every scene again. One run of a manifest holds a lock beside it, so `gflow movie run` and
 `gflow_movie_run` never run the same manifest at once.

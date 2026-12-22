@@ -325,7 +325,13 @@ def _style_tag(s: Scene, style: StyleSpec) -> str:
 
 
 def _format_scene_line(
-    s: Scene, style: StyleSpec, *, done: bool, stale: bool, fetch: bool = False
+    s: Scene,
+    style: StyleSpec,
+    *,
+    done: bool,
+    stale: bool,
+    fetch: bool = False,
+    unconfirmed: bool = False,
 ) -> str:
     """Return the single-line plan summary for one scene."""
     mode = "r2v" if s.characters else "t2v"
@@ -335,6 +341,8 @@ def _format_scene_line(
     dur_tag = f"  {s.duration}s" if s.duration else ""
     if done and fetch:
         status = "fetch (billed, not downloaded)"
+    elif unconfirmed:
+        status = "skip (unconfirmed: check the Flow project)"
     elif done:
         status = "[dim]skip (done)[/dim]"
     elif stale:
@@ -366,14 +374,19 @@ def _print_plan(
         done = False
         stale = False
         if done_state is not None and done_state.status in ("submitted", "submitting"):
-            done = True  # sent in a stopped run: fetched or reported, never re-submitted
+            done = True  # sent, may be billed: fetched or reported, never re-submitted
         elif done_state is not None and done_state.status == "completed":
             stale = done_state.is_stale_for(compose_prompt(manifest.style, s, manifest.characters))
             done = not stale
         if not done:
             pending_operations += 1
         fetch = done and done_state is not None and needs_fetch(done_state)
-        console.print(_format_scene_line(s, manifest.style, done=done, stale=stale, fetch=fetch))
+        unconfirmed = done_state is not None and done_state.status == "submitting"
+        console.print(
+            _format_scene_line(
+                s, manifest.style, done=done, stale=stale, fetch=fetch, unconfirmed=unconfirmed
+            )
+        )
 
     operation_noun = "operation" if pending_operations == 1 else "operations"
     console.print(f"\n  {pending_operations} pending video {operation_noun}")
