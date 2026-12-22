@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unconfirmed` (CLI and `gflow_movie_run`) with its media id when Flow gave one, the error says
   `next_action: reconcile`, and `--dry-run` no longer calls it done. Check the Flow project, then give the
   scene a new id to generate it again. Every other refusal can still be sent again as before.
+- **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
+  `gflow_upscale_image` looked for the image in the project grid, which may never list an older one. On the
+  download-menu route they now open the image's own editor first and use the grid only if the editor does not
+  open. The fallback applies before the export is requested, never after it.
 - **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
   runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
   this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
