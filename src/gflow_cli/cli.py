@@ -73,6 +73,17 @@ def _stderr_is_terminal() -> bool:
     return sys.stderr.isatty()
 
 
+def _start_telemetry(subcommand: str | None) -> None:
+    """Show the one-time notice and start the weekly upload, where the command allows it."""
+    if not subcommand or subcommand in ("telemetry", "config"):
+        return
+    if sys.argv[1:3] not in (["auth", "login"], ["mcp", "setup"]):
+        telemetry.maybe_show_notice()
+    # The detached uploader runs this install's python.exe, which `update` refuses on.
+    if subcommand != "update":
+        telemetry_upload.maybe_upload()
+
+
 def _print_update_notice(notice: UpdateNotice) -> None:
     """Claude-Code-style banner on stderr when it is a terminal; the one-line
     form when piped, so a log file or a `2>&1 | jq` stays one line per event.
@@ -246,11 +257,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
         update_notice = maybe_notify_update()
         if update_notice:
             _print_update_notice(update_notice)
-    if ctx.invoked_subcommand and ctx.invoked_subcommand not in ("telemetry", "config"):
-        notice_at_command = sys.argv[1:3]
-        if notice_at_command not in (["auth", "login"], ["mcp", "setup"]):
-            telemetry.maybe_show_notice()
-        telemetry_upload.maybe_upload()
+    _start_telemetry(ctx.invoked_subcommand)
     ctx.ensure_object(dict)
 
 

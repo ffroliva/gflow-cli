@@ -570,8 +570,9 @@ jobs:
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
   # (see .superpowers/sdd/task-D1-report.md). Runs the lease unit +
-  # subprocess tests, the OS-specific database permission tests and, on macOS, the
-  # #1787 cookie keychain parity test; not the full suite.
+  # subprocess tests, the OS-specific database permission tests, on Windows the #2208
+  # process table tests and, on macOS, the #1787 cookie keychain parity test; not the
+  # full suite.
   profile-lease-matrix:
     name: ProfileLease (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -611,6 +612,16 @@ jobs:
         # Floor well below the ~29 executed per OS leg — catches collapse, not
         # routine test consolidation.
         run: uv run python scripts/ci/check_test_count.py pytest-lease.xml 10
+
+      # #2208: the Windows process listing `gflow update` relies on runs for real here; the
+      # class is skipped on the other legs.
+      - name: Windows process table tests (#2208)
+        if: runner.os == 'Windows'
+        run: uv run python -m pytest tests/test_update_check.py -k TestWindowsProcessTable -q --junitxml=pytest-winproc.xml
+
+      - name: Test-count guard (Windows process table tests ran, not skipped)
+        if: runner.os == 'Windows'
+        run: uv run python scripts/ci/check_test_count.py pytest-winproc.xml 3
 
       # #1787: Playwright seals a profile's cookies with the mock keychain on macOS;
       # gflow's bare Chrome launch must read them back. Hermetic: local server, no account.
