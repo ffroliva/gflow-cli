@@ -105,6 +105,7 @@
 | `update` | none | 运行安装程序 |
 | `models list` | none | 实时停用日期，每天最多通过默认配置（其 Cookie）读取一次；静态表作为回退；`--refresh` 强制重新读取（`models show` 同样） |
 | `capabilities` | none | 静态能力报告 |
+| `request-key` | none | 只读取命令行及其中指定的本地文件 |
 | `cancel` | none | 本地任务队列 |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
 | `credits user` | none or headless | 已保存的会话被接受时直接读取；否则在该配置文件的浏览器中读取（`credits list` 同样） |

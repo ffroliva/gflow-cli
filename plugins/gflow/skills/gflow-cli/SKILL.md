@@ -78,6 +78,10 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 # MCP twin: resources capabilities://self and capabilities://self/{profile} (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
 gflow capabilities [--profile NAME] [--json]
 
+# One key per generation request, however it is spelled; runs nothing. Compare keys before retrying on another profile.
+# Equal keys = same request; different keys prove nothing. Not an idempotency token: a second submit is charged again.
+gflow request-key [-o json|id] -- video i2v hero.png "slow pan left"
+
 # Catalog aliases
 gflow generations list images --json                      # gflow data list images (also videos)
 gflow generations show MEDIA_ID                           # gflow data media

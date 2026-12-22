@@ -4109,6 +4109,62 @@ async with FlowApiClient(profile_dir=profile_dir) as client:
 
 `health_check()` returns `True` if the underlying Playwright page is alive and the current URL is on a Google domain. It returns `False` (never raises) on `TargetClosedError` or any other exception.
 
+### `gflow request-key`
+
+Print the canonical form of a generation command, and a SHA-256 key over it, without running
+it. Two command lines that ask for the same generation in different spellings get the same
+key, so a script that retries on another profile can tell whether it is about to ask for the
+same thing twice. No browser, no network, no profile; the local media files the command names
+are read.
+
+```bash
+gflow request-key -- video i2v hero.png "slow pan left"          # table, then the key
+gflow request-key --json -- image generate "a lake" --ref hero.png
+gflow request-key -o id -- video t2v "a lake at dawn"            # only the key
+```
+
+Put the command after `--`, without the leading `gflow`. These three print one key:
+
+```bash
+gflow request-key -o id -- video i2v a.png "pan" --end-image b.png
+gflow request-key -o id -- video i2v --initial-frame a.png --end-frame b.png --model veo-lite "pan"
+gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.png "pan"
+```
+
+```json
+{
+  "schema": 1,
+  "path": "video i2v",
+  "params": {
+    "aspect": "9:16",
+    "count": 1,
+    "end_frame": {"sha256": "..."},
+    "initial_frame": {"sha256": "..."},
+    "model": "veo_3_1_lite",
+    "prompt": "pan"
+  },
+  "sha256": "..."
+}
+```
+
+- **Covered:** `image t2i` (one prompt), `image i2i`, `video t2v`, `i2v`, `r2v`, `edit`, `extend`, and
+  the `generate` verbs. Any other command, a missing file or a bad option exits 2.
+- **Not in the key:** the profile, the project, output and format options, `--transport`,
+  `--ui-mode`, `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id,
+  an entity id or an `@Name` mention belongs to one project: if you retry those elsewhere, add the
+  project to your own key.
+- **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
+  prompt is never looked up on disk.
+- **Equal keys ask for the same generation; different keys do not prove different ones.** A local
+  image and the media id it got when uploaded differ, and so do a bare `video t2v`, where Flow picks
+  the model, and one that names that model.
+- **It is not an idempotency token.** Flow never sees the key, and submitting twice is two
+  generations ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
+  (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
+
+From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and
+`sha256`.
+
 ## See also
 
 - [CONFIGURATION](CONFIGURATION.md) — env vars, output paths, defaults

@@ -170,6 +170,10 @@ _MCP_EXEMPT: dict[str, str] = {
         "project character removal is CLI-only. The labs route is irreversible, "
         "and the interactive CLI confirmation has no MCP equivalent"
     ),
+    "request-key": (
+        "names a CLI command line: an MCP client calls a tool with typed arguments, so it "
+        "has no argv spelling to put in canonical form"
+    ),
     # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604, #1685).
     # `gflow://docs` lists the topic index, `gflow://docs/{topic}` serves each page, and
     # `gflow://docs/{topic}/{section}` serves one `##` section (split in `gflow_cli.mcp.resources`);

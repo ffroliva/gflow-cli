@@ -108,6 +108,7 @@
 | `update` | none | インストーラーを実行します |
 | `models list` | none | 提供終了日の最新情報を、既定のプロファイル（その Cookie）で多くても 1 日 1 回読み取ります。静的な一覧表がフォールバックで、`--refresh` は再読み取りを強制します（`models show` も同様） |
 | `capabilities` | none | 静的な機能レポート |
+| `request-key` | none | コマンドラインと、そこで指定されたローカルファイルを読むだけ |
 | `cancel` | none | ローカルのジョブキュー |
 | `auth renew` | none または headless | サインインなしで、保存済みセッションをヘッドレスで更新します |
 | `credits user` | none または headless | 保存済みセッションが受け付けられる場合は直接読み取り、それ以外はプロファイルのブラウザーで読み取ります（`credits list` も同様） |

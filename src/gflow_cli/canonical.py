@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: MIT
+"""One canonical form, and one key, for a generation request however it was typed.
+
+A caller that retries generations has to know whether two command lines ask Flow for the
+same thing. Comparing argv does not say: a start frame can be positional or
+``--initial-frame``, ``--end-image`` is ``--end-frame``, ``video generate`` is ``video i2v``,
+``omni-1.2`` is ``omni-1.2-flash``, and i2v without ``--model`` is veo-lite.
+:func:`canonicalize_argv` reads a command line with the real Click tree and applies the same
+rules the command body applies, so those rules live in this package only.
+
+What the key promises: **equal keys ask for the same generation. Different keys do not prove
+different ones.** In particular:
+
+* A local file counts by its bytes and a media id by its value, so an image and the media id
+  it got when uploaded differ.
+* An option left out stays out when Flow picks its value (the model of a bare ``video t2v``),
+  so it differs from naming that value.
+* The account and the project are not part of the key (:data:`OMITTED_PARAMS`). A media id, an
+  entity id or an ``@Name`` mention only means something in its own project, so a caller that
+  uses those across projects adds the project itself.
+
+It is not an idempotency token: gflow and Flow never look at it, and a second submit is a
+second, separately charged generation (``gflow capabilities``, ``idempotent_submit: no``).
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import click
+
+from gflow_cli import telemetry
+from gflow_cli._cli_helpers import BridgeCommand
+from gflow_cli.api.image import Model
+from gflow_cli.api.video import I2V_DEFAULT_MODEL, VideoModel, is_media_uuid
+
+SCHEMA_VERSION = 1
+
+#: Parameters left out of the key: which account and project, which browser or transport, the
+#: spending guard, pacing, and where or how the result is written.
+OMITTED_PARAMS = frozenset(
+    {
+        "browser_visibility",
+        "continue_on_error",
+        "dry_run",
+        "jitter",
+        "jitter_spec",
+        "json_alias",
+        "max_credits",
+        "no_max_credits",
+        "out",
+        "out_dir",
+        "output_file",
+        "output_format",
+        "profile",
+        "project_id",
+        "project_name",
+        "transport",
+        "ui_mode",
+        "yes",
+    }
+)
+
+#: Paid commands with no key: one run makes several generations, or reads them from a
+#: manifest, or the command is not a prompt-to-media generation.
+UNSUPPORTED = frozenset(
+    {
+        "audio generate",
+        "character create",
+        "image batch",
+        "image layers",
+        "image svg",
+        "image upscale",
+        "movie run",
+        "run",
+        "video chain",
+        "video upscale",
+    }
+)
+
+
+@dataclass(frozen=True)
+class CanonicalRequest:
+    """A generation request in canonical form.
+
+    ``path`` is the mode verb that runs (never the ``generate`` bridge), ``params`` the
+    options that decide what is generated, and ``sha256`` the key over both.
+    """
+
+    path: str
+    params: dict[str, Any]
+    sha256: str
+
+    def as_dict(self) -> dict[str, Any]:
+        """The ``gflow request-key --json`` document."""
+        return {
+            "schema": SCHEMA_VERSION,
+            "path": self.path,
+            "params": self.params,
+            "sha256": self.sha256,
+        }
+
+
+def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
+    """The canonical form of the generation *argv* asks for (without the leading ``gflow``).
+
+    Runs nothing: no browser, no network, no profile. It reads the local media files the
+    command line names. It does not check that Flow would accept the request.
+
+    Raises:
+        click.UsageError: *argv* does not parse, names a missing file, or is not one
+            generation (see :data:`SUPPORTED`).
+    """
+    path, command, args = _resolve(argv)
+    params = {k: v for k, v in _parse(path, command, args).items() if k not in OMITTED_PARAMS}
+    _NORMALIZERS[path](params)
+    for name in ("initial_frame", "end_frame", "source"):
+        if params.get(name) is not None:
+            params[name] = _media(params[name])
+    if "refs" in params:
+        params["refs"] = [_media(ref) for ref in params["refs"]]
+    # An unset option is left out, so a release that adds one keeps the existing keys.
+    params = {k: v for k, v in sorted(params.items()) if not _unset(v)}
+    params = json.loads(json.dumps(params))  # tuples and str enums -> plain JSON
+    body = json.dumps({"path": path, "params": params}, sort_keys=True, separators=(",", ":"))
+    return CanonicalRequest(path, params, hashlib.sha256(body.encode()).hexdigest())
+
+
+def _resolve(argv: Sequence[str]) -> tuple[str, click.Command, list[str]]:
+    """The mode verb *argv* runs, its path and its own arguments."""
+    from gflow_cli.cli import main
+
+    path, command, args = telemetry.resolve_command(main, argv)
+    if isinstance(command, BridgeCommand):
+        mode, _why = command.route(_parse(path, command, args))
+        path, command = f"{path.rsplit(' ', 1)[0]} {mode.name}", mode
+    if path not in SUPPORTED:
+        named = f"`gflow {path}`" if command is not main else f"{' '.join(argv)!r}"
+        msg = f"{named} is not one generation command; a key exists for: {_listed(SUPPORTED)}."
+        raise click.UsageError(msg)
+    return path, command, args
+
+
+def _parse(path: str, command: click.Command, args: list[str]) -> dict[str, Any]:
+    """*command*'s own parse of *args*, without what running the omitted options would do.
+
+    The callback of ``--browser-visibility`` changes a process-wide setting, so the omitted
+    options are read without theirs.
+    """
+    command = copy.copy(command)
+    command.params = [_inert(p) if p.name in OMITTED_PARAMS else p for p in command.params]
+    ctx = click.Context(command, info_name=f"gflow {path}", **command.context_settings)
+    ahead = args[: args.index("--")] if "--" in args else args
+    if asked := next((a for a in ahead if a in ctx.help_option_names), None):
+        msg = f"{asked} prints help; it does not generate anything."
+        raise click.UsageError(msg, ctx=ctx)
+    with ctx.scope(cleanup=False):
+        command.parse_args(ctx, list(args))
+    return dict(ctx.params)
+
+
+def _inert(param: click.Parameter) -> click.Parameter:
+    param = copy.copy(param)
+    param.callback = None
+    return param
+
+
+def _media(value: str | Path) -> dict[str, str]:
+    """A media argument by what it is: a Flow media id, or a local file's bytes."""
+    text = str(value)
+    if is_media_uuid(text):
+        return {"media_id": text.lower()}
+    try:
+        if Path(text).is_file():  # False for a pipe, which reading would drain
+            with Path(text).open("rb") as file:
+                return {"sha256": hashlib.file_digest(file, "sha256").hexdigest()}
+    except (OSError, ValueError):  # unreadable, or not a path at all (a NUL)
+        pass
+    msg = f"{text!r} is neither a media id nor a readable file."
+    raise click.UsageError(msg)
+
+
+def _unset(value: object) -> bool:
+    return value is None or value is False or value in ((), [], "")
+
+
+def _listed(paths: frozenset[str]) -> str:
+    return ", ".join(sorted(paths))
+
+
+def _image(params: dict[str, Any]) -> None:
+    params["model"] = Model.from_cli(params["model"]).value
+
+
+def _t2i(params: dict[str, Any]) -> None:
+    prompts = params.pop("prompts")
+    if params.pop("prompts_file") is not None or params.pop("read_stdin") or len(prompts) != 1:
+        msg = "A key covers one prompt: give exactly one PROMPT, not a list, a file or stdin."
+        raise click.UsageError(msg)
+    params["prompt"] = prompts[0]
+    _image(params)
+
+
+def _video(params: dict[str, Any]) -> None:
+    model = VideoModel.from_cli(params["model"])
+    params["model"] = model.value if model is not None else None
+    if params.get("duration") is not None:
+        params["duration"] = int(params["duration"])
+
+
+def _i2v(params: dict[str, Any]) -> None:
+    from gflow_cli.cli_video import _resolve_i2v_args  # pyright: ignore[reportPrivateUsage]
+
+    params["initial_frame"], params["prompt"] = _resolve_i2v_args(
+        params.pop("image"), params["prompt"], params["initial_frame"]
+    )
+    deprecated = params.pop("end_image_deprecated")
+    if params["end_frame"] is None:
+        params["end_frame"] = deprecated
+    _video(params)
+    params["model"] = params["model"] or I2V_DEFAULT_MODEL.value
+
+
+def _extend(params: dict[str, Any]) -> None:
+    params["scene_id"] = params.pop("resume_from") or params["scene_id"]
+    if params["segments"] is None:
+        params["segments"] = len(params["prompts"])
+
+
+_NORMALIZERS: dict[str, Callable[[dict[str, Any]], None]] = {
+    "image t2i": _t2i,
+    "image i2i": _image,
+    "video t2v": _video,
+    "video i2v": _i2v,
+    "video r2v": _video,
+    "video edit": _video,
+    "video extend": _extend,
+}
+
+#: The commands a key exists for. The bridge verbs (``image generate``, ``video generate``)
+#: resolve to one of these.
+SUPPORTED = frozenset(_NORMALIZERS)

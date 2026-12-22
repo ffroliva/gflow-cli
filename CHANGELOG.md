@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow request-key` names a generation request however it is spelled.** The start frame can be
+  positional or `--initial-frame`, `video generate` can be `video i2v`, `omni-1.2` is `omni-1.2-flash`,
+  and i2v without `--model` is veo-lite, so a script that retries on another profile cannot tell from
+  argv whether it is asking for the same thing. `gflow request-key -- video i2v a.png "pan"` prints the
+  canonical form and a SHA-256 key over it, and runs nothing (no browser, no network, no profile).
+  `gflow_cli.canonical.canonicalize_argv()` returns the same from Python. It covers `image t2i`/`i2i`,
+  `video t2v`/`i2v`/`r2v`/`edit`/`extend` and the `generate` verbs. It is not an idempotency token: a
+  second submit is still a second generation. See
+  [USAGE § `gflow request-key`](docs/USAGE.md#gflow-request-key).
+
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
   talking-presenter video starting from a computer with nothing set up: it installs the tools, creates an
   avatar and a desk studio, and seats the avatar at the desk before it talks. It is also in the
