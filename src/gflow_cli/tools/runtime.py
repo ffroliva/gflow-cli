@@ -75,7 +75,7 @@ def _get_clean_name(prompt: str) -> str:
         raw = path_parts[-1] if path_parts else "url_video"
     else:
         raw = Path(prompt).stem
-    sanitized = re.sub(r"[^A-Za-z0-9._-]+", "_", raw).strip("._-")
+    sanitized = re.sub(r"[^\w.-]+", "_", raw).strip("._-")
     if not sanitized or sanitized in {".", ".."}:
         return "video"
     return sanitized

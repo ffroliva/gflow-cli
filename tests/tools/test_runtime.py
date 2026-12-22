@@ -391,3 +391,10 @@ def test_collect_frames_uses_end_of_options_separator(tmp_path: object) -> None:
         _collect_frames("-flag.mp4")
 
     assert captured[-2:] == ["--", "-flag.mp4"]
+
+
+def test_get_clean_name_keeps_non_latin_names_apart() -> None:
+    """Frames are globbed from this directory, so two videos must not share one."""
+    assert _get_clean_name("クリップ.mp4") == "クリップ"
+    assert _get_clean_name("映画.mp4") == "映画"
+    assert _get_clean_name("a/b c.mp4") == "b_c"
