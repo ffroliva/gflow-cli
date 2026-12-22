@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from gflow_cli.config import Settings, reset_settings
 from gflow_cli.mcp import image_tools, openai_api, tools, video_captions_tools
 from gflow_cli.mcp.server import build_app, server
+from gflow_cli.mcp.video_assembly import gflow_video_assemble
 from tests.mcp.openai_fakes import PNG
 
 SETTING = "GFLOW_CLI_MCP_INPUT_DIRS"
@@ -271,6 +272,18 @@ async def test_an_openai_edit_reads_the_files_the_server_wrote(
     assert reply.status_code == 200
     assert len(seen) == 1
     assert seen[0] is not None
+
+
+async def test_a_clip_id_never_opens_a_file_of_that_name_in_the_working_directory(
+    dirs: dict[str, Path], http: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    outside = dirs["outside"]
+    (outside / clip).write_bytes(b"private")
+    monkeypatch.chdir(outside)
+    reply = await gflow_video_assemble(clips=[clip, clip], out_file="o.mp4")
+    # Looked up in the catalog, which has no such clip; never opened as a file.
+    assert "No local media record" in reply["error"]["detail"]
 
 
 def test_a_relative_listed_dir_is_refused_and_blank_entries_are_not_the_working_directory(
