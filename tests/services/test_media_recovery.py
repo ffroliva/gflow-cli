@@ -319,6 +319,58 @@ class TestSettleOnRecovery:
         assert operation is not None
         assert operation.status.value == "started"
 
+    @pytest.mark.asyncio
+    async def test_a_killed_t2v_still_settles_when_flow_serves_an_edited_workflow_2066(
+        self, catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#2066: the version check applies to edits only; a t2v at w1 settles if Flow serves w2."""
+        from gflow_cli.api.transports.migrated_recover import RecoveredClip
+        from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoStarted
+        from gflow_cli.data.recorder import OperationRecorder
+
+        media_id = "00000000-0000-0000-0000-000000000004"
+        with DataStore.open(catalog) as store:
+            recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+            recorder.record_started_video(
+                profile_name="alice",
+                profile_dir=tmp_path / "profile_alice",
+                request=GenerateVideoRequest(
+                    prompt="ocean", mode=Mode.T2V, aspect=Aspect.LANDSCAPE
+                ),
+                started=VideoStarted(
+                    media_id=media_id,
+                    project_id="flow-proj-alice-000",
+                    flow_operation_id="w1",
+                    workflow_id="w1",
+                ),
+            )
+
+        written = tmp_path / "out" / f"{media_id}.mp4"
+        written.parent.mkdir(parents=True)
+        written.write_bytes(MP4)
+
+        async def _serve_edited(_page: Any, **kwargs: Any) -> RecoveredClip:
+            return RecoveredClip(
+                media_id=kwargs["media_id"],
+                workflow_id="w2",
+                path=written,
+                bytes=len(MP4),
+            )
+
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
+        monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
+        monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _serve_edited)
+
+        await download_media(media_id=media_id, profile="alice", out_dir=tmp_path / "out")
+
+        with DataStore.open(catalog) as store:
+            operation = DataRepository(store).get_operation_for_output_asset(
+                "alice", media_id, None
+            )
+        assert operation is not None
+        assert operation.status.value == "succeeded"
+        assert operation.completed_at is not None
+
 
 class TestDownloadMedia:
     @pytest.mark.asyncio

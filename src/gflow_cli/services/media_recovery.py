@@ -263,20 +263,17 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
 
 
 def _recovered_version_settles_operation(
-    asset: AssetLookup,
     operation: OperationRecord,
     workflow_id: str | None,
 ) -> bool:
     """True when the version Flow served proves *operation* finished (#2066)."""
-    if operation.mode is OperationKind.EDIT:
-        # An in-place edit shares the source clip's media id; Flow serving an older
-        # version of that clip does not prove the edit succeeded.
-        expected = operation.flow_operation_id or asset.flow_workflow_id
-        return bool(expected and workflow_id and workflow_id == expected)
-    expected_versions = {v for v in (operation.flow_operation_id, asset.flow_workflow_id) if v}
-    if not expected_versions or not workflow_id:
+    if operation.mode is not OperationKind.EDIT:
         return True
-    return workflow_id in expected_versions
+    # An in-place edit shares the source clip's media id; Flow serving an older
+    # version of that clip does not prove the edit succeeded.
+    return bool(
+        operation.flow_operation_id and workflow_id and workflow_id == operation.flow_operation_id
+    )
 
 
 def record_local_file(
@@ -318,7 +315,7 @@ def record_local_file(
         if (
             operation is not None
             and operation.status is OperationStatus.STARTED
-            and _recovered_version_settles_operation(asset, operation, workflow_id)
+            and _recovered_version_settles_operation(operation, workflow_id)
         ):
             repo.update_operation_status(
                 operation.id, OperationStatus.SUCCEEDED, datetime.now(UTC).isoformat(), None, None
