@@ -197,7 +197,7 @@ class OperationRecorder(
         return recorder
 
 
-def _record_one_completed_video(
+def _record_one_completed_video(  # noqa: PLR0913
     recorder: OperationRecorder,
     *,
     profile_name: str,
@@ -205,19 +205,30 @@ def _record_one_completed_video(
     request: Any,
     item: VideoResult,
     resolve_cloud: Callable[[Path], Any],
-    on_error: Callable[[DataStoreError, VideoResult], None],
+    on_error: Callable[[Exception, VideoResult], None],
+    record_operation: bool = True,
+    record_errors: type[Exception] = DataStoreError,
 ) -> None:
     try:
-        recorder.record_completed_video(
-            profile_name=profile_name,
-            _profile_dir=profile_dir,
-            request=cast("GenerateVideoRequest | EditVideoRequest", request),
-            result=item,
-            cloud_storage_info=(
-                resolve_cloud(item.local_path) if item.local_path is not None else None
-            ),
-        )
-    except DataStoreError as exc:
+        cloud_info = resolve_cloud(item.local_path) if item.local_path is not None else None
+        if record_operation:
+            recorder.record_completed_video(
+                profile_name=profile_name,
+                _profile_dir=profile_dir,
+                request=cast("GenerateVideoRequest | EditVideoRequest", request),
+                result=item,
+                cloud_storage_info=cloud_info,
+            )
+        else:
+            recorder.record_completed_video(
+                profile_name=profile_name,
+                _profile_dir=profile_dir,
+                request=cast("GenerateVideoRequest | EditVideoRequest", request),
+                result=item,
+                cloud_storage_info=cloud_info,
+                record_operation=False,
+            )
+    except record_errors as exc:
         on_error(exc, item)
 
 
@@ -229,9 +240,10 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
     request: Any,
     result: VideoResult,
     output_file: Path | None,
-    on_error: Callable[[DataStoreError, VideoResult], None],
+    on_error: Callable[[Exception, VideoResult], None],
     cloud_info_fn: Callable[[Path], Any] | None = None,
     output_root: Path | None = None,
+    record_errors: type[Exception] = DataStoreError,
 ) -> VideoResult:
     """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
     from gflow_cli.paths import relocate_video_variants
@@ -242,25 +254,25 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
         relocated: VideoResult = relocate_video_variants(
             result, output_file, output_root=output_root
         )
-    except Exception as exc:
+    except Exception:
         if not result.variants and result.status.succeeded:
             kept = (
                 result.local_path
                 if result.local_path is not None and result.local_path.is_file()
                 else None
             )
+            # Record only the completed asset and kept staged file; the caller's
+            # failure handler writes the single FAILED operation row (#2066).
             _record_one_completed_video(
                 recorder,
                 profile_name=profile_name,
                 profile_dir=profile_dir,
                 request=request,
-                item=replace(
-                    result,
-                    local_path=kept,
-                    download_error=getattr(exc, "detail", str(exc)),
-                ),
+                item=replace(result, local_path=kept),
                 resolve_cloud=resolve_cloud,
                 on_error=on_error,
+                record_operation=False,
+                record_errors=record_errors,
             )
         raise
     for item in relocated.variants or (relocated,):
@@ -272,5 +284,6 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
             item=item,
             resolve_cloud=resolve_cloud,
             on_error=on_error,
+            record_errors=record_errors,
         )
     return relocated

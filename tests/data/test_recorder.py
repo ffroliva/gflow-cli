@@ -2009,3 +2009,208 @@ def test_relocate_and_record_persists_completed_clip_when_single_move_fails_2066
     assert raised.value.completed_media_ids == ["media-move-fail"]
     assert str(staged) in raised.value.detail
     assert staged.read_bytes() == b"mp4-bytes"
+
+
+def test_relocate_move_failure_then_failure_handler_writes_one_op_in_place_edit_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: an in-place edit move failure leaves one FAILED op and supersedes the old file."""
+    import errno
+
+    from gflow_cli import paths
+    from gflow_cli.api.video import EditVideoRequest
+    from gflow_cli.data.models import OperationKind, OperationStatus
+    from gflow_cli.data.recorder import relocate_and_record_completed_video
+    from gflow_cli.errors import ConfigurationError
+
+    source_file = tmp_path / "source.mp4"
+    source_file.write_bytes(b"original-bytes")
+    staged = tmp_path / "staged-edit.mp4"
+    staged.write_bytes(b"edited-bytes")
+    target = tmp_path / "dest.mp4"
+    target.write_bytes(b"old-target")
+
+    def refuse_overwrite(_src: object, _dst: object) -> None:
+        raise FileExistsError(errno.EEXIST, "mount refuses rename over existing")
+
+    monkeypatch.setattr(paths.os, "replace", refuse_overwrite)
+
+    media_id = "00000000-0000-0000-0000-000000000011"
+    profile_dir = tmp_path / "profile_default"
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("default", profile_dir)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+
+        source_req = GenerateVideoRequest(
+            prompt="origin", mode=Mode.T2V, aspect=VideoAspect.LANDSCAPE
+        )
+        recorder.record_started_video(
+            profile_name="default",
+            profile_dir=profile_dir,
+            request=source_req,
+            started=VideoStarted(
+                media_id=media_id,
+                project_id="proj-1",
+                flow_operation_id="wf-1",
+                workflow_id="wf-1",
+            ),
+        )
+        recorder.record_completed_video(
+            profile_name="default",
+            _profile_dir=profile_dir,
+            request=source_req,
+            result=VideoResult(
+                status=VideoStatus(media_id=media_id, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                local_path=source_file,
+                project_id="proj-1",
+                workflow_id="wf-1",
+            ),
+        )
+
+        edit_req = EditVideoRequest(prompt="brighten", source_media_id=media_id)
+        recorder.record_started_video(
+            profile_name="default",
+            profile_dir=profile_dir,
+            request=edit_req,
+            started=VideoStarted(
+                media_id=media_id,
+                project_id="proj-1",
+                flow_operation_id="wf-edit-2",
+                workflow_id="wf-edit-2",
+            ),
+        )
+        edit_result = VideoResult(
+            status=VideoStatus(media_id=media_id, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+            project_id="proj-1",
+            workflow_id="wf-edit-2",
+        )
+        errors: list[Exception] = []
+        with pytest.raises(ConfigurationError) as raised:
+            relocate_and_record_completed_video(
+                recorder,
+                profile_name="default",
+                profile_dir=profile_dir,
+                request=edit_req,
+                result=edit_result,
+                output_file=target,
+                on_error=lambda exc, _item: errors.append(exc),
+            )
+
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=profile_dir,
+            command="video edit",
+            mode=OperationKind.EDIT,
+            exc=raised.value,
+            request=edit_req,
+            flow_project_id="proj-1",
+            flow_media_ids=[media_id],
+        )
+
+        assert not errors
+        edit_ops = store.conn.execute(
+            "SELECT status, error_type FROM operations WHERE mode = ?",
+            (OperationKind.EDIT.value,),
+        ).fetchall()
+        assert [(r["status"], r["error_type"]) for r in edit_ops] == [
+            (OperationStatus.FAILED.value, "configuration")
+        ]
+        asset = repo.get_asset_by_flow_media_id("default", media_id)
+        assert asset is not None
+        assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        assert asset.flow_workflow_id == "wf-edit-2"
+        assert [f.path for f in asset.local_files] == [staged.resolve()]
+        rows = store.conn.execute(
+            "SELECT path, superseded_at FROM local_files WHERE asset_id = ?",
+            (asset.id,),
+        ).fetchall()
+        by_path = {Path(r["path"]): r["superseded_at"] for r in rows}
+        assert by_path[source_file.resolve()] is not None
+        assert by_path[staged.resolve()] is None
+
+
+def test_relocate_move_failure_then_failure_handler_writes_one_op_new_media_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a move failure on a new-media clip leaves one FAILED op and the kept local file."""
+    import errno
+
+    from gflow_cli import paths
+    from gflow_cli.data.models import OperationKind, OperationStatus
+    from gflow_cli.data.recorder import relocate_and_record_completed_video
+    from gflow_cli.errors import ConfigurationError
+
+    staged = tmp_path / "staged-t2v.mp4"
+    staged.write_bytes(b"new-bytes")
+    target = tmp_path / "dest.mp4"
+    target.write_bytes(b"old-target")
+
+    def refuse_overwrite(_src: object, _dst: object) -> None:
+        raise FileExistsError(errno.EEXIST, "mount refuses rename over existing")
+
+    monkeypatch.setattr(paths.os, "replace", refuse_overwrite)
+
+    media_id = "media-new-move-fail"
+    profile_dir = tmp_path / "profile_default"
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        repo.upsert_profile("default", profile_dir)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+
+        request = GenerateVideoRequest(
+            prompt="video prompt", mode=Mode.T2V, aspect=VideoAspect.PORTRAIT
+        )
+        recorder.record_started_video(
+            profile_name="default",
+            profile_dir=profile_dir,
+            request=request,
+            started=VideoStarted(
+                media_id=media_id,
+                project_id="proj-1",
+                flow_operation_id="wf-1",
+                workflow_id="wf-1",
+            ),
+        )
+        result = VideoResult(
+            status=VideoStatus(media_id=media_id, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+            project_id="proj-1",
+            workflow_id="wf-1",
+        )
+        errors: list[Exception] = []
+        with pytest.raises(ConfigurationError) as raised:
+            relocate_and_record_completed_video(
+                recorder,
+                profile_name="default",
+                profile_dir=profile_dir,
+                request=request,
+                result=result,
+                output_file=target,
+                on_error=lambda exc, _item: errors.append(exc),
+            )
+
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=profile_dir,
+            command="video t2v",
+            mode=OperationKind.T2V,
+            exc=raised.value,
+            request=request,
+            flow_project_id="proj-1",
+            flow_media_ids=[media_id],
+        )
+
+        assert not errors
+        ops = store.conn.execute(
+            "SELECT status, error_type FROM operations WHERE mode = ?",
+            (OperationKind.T2V.value,),
+        ).fetchall()
+        assert [(r["status"], r["error_type"]) for r in ops] == [
+            (OperationStatus.FAILED.value, "configuration")
+        ]
+        asset = repo.get_asset_by_flow_media_id("default", media_id)
+        assert asset is not None
+        assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        assert [f.path for f in asset.local_files] == [staged.resolve()]
