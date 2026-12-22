@@ -308,9 +308,11 @@ gflow auth open --browser internal               # force Playwright's bundled Ch
 
 A person must run it in a terminal: it exits 2, before it locks the profile or starts a browser, when stdin or stdout is not a terminal ([#2005](https://github.com/ffroliva/gflow-cli/issues/2005)).
 
+`gflow auth open` records Chrome as the browser of a profile that has none recorded, when Chrome is the browser it opens. `--browser internal` applies to that one window: it records nothing and does not change a recorded choice.
+
 For Google's "Confirm it's you" screen, the measured way is [Chrome launched by hand on the profile directory](KNOWN_ISSUES.md#every-command-lands-on-flowgooglecomabout-exit-31-while-gflow-auth-status-says-the-session-is-fine); `gflow auth open` has not been measured for it.
 
-Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. If `gflow` prints a teardown warning (browser close or driver stop timed out or failed), cookies and `localStorage` may not have flushed and a browser process may still hold the profile — close any remaining browser window for that profile before running another `gflow` command. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
+Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. If `gflow` prints a teardown warning (browser close or driver stop timed out or failed), cookies and `localStorage` may not have flushed and a browser process may still hold the profile — close any remaining browser window for that profile before running another `gflow` command. The command still exits 0, because the manual steps are over and the lock is released. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
 
 A project create that runs in the browser on flow.google.com records Flow's home walkthrough as seen
 in the profile's `localStorage` (`flow-home-walkthrough-seen`), so the tour no longer opens in that profile.
