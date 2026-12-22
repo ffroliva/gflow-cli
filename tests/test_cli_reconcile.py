@@ -52,7 +52,7 @@ def test_a_settled_job_exits_zero_with_the_outcome(
 
     assert code == 0
     reason = doc.pop("reason")
-    assert "gflow data download" in reason and M1 in reason and PROJECT in reason
+    assert PROJECT in reason and "gflow data download" not in reason  # no catalog row to use
     assert doc == {
         "status": "ok",
         "task_id": "job",

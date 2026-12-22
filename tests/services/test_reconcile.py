@@ -161,6 +161,22 @@ def test_a_finished_clip_settles_the_job_as_completed_and_billed(
     assert (task.status, task.flow_media_id, task.error) == ("completed", M1, None)
 
 
+def test_the_download_command_is_named_for_a_catalogued_clip(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(db)
+    with DataStore.open(db) as store:
+        OperationRecorder(DataRepository(store), prompt_mode="store").record_started_video(
+            profile_name="default",
+            profile_dir=db.parent,
+            request=GenerateVideoRequest(prompt="p", mode=Mode.T2V),
+            started=VideoStarted(media_id=M1, project_id=PROJECT, flow_operation_id="op"),
+        )
+    Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+
+    assert f"`gflow data download {M1}`" in run().reason
+
+
 def test_a_completed_job_with_no_local_file_says_so_over_mcp(
     db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

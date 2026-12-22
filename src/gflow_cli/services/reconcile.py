@@ -293,7 +293,6 @@ def _settle(
     failure: FlowApiError | None = None
     if outcome == "completed":
         charged = "no" if image else "yes"  # images spend daily quota, not credits
-        reason = f"{reason} {_where(unknown, image=image)}"
     else:
         charged = "maybe"  # as for a run that saw Flow fail a job it had accepted
         failure = FlowApiError(
@@ -310,6 +309,13 @@ def _settle(
             repo, task, charged=charged, media_id=unknown.media_ids[0], failure=failure
         )
         current = repo.get_task(task.task_id)
+        if outcome == "completed":
+            catalog = DataRepository(store)
+            listed = not image and all(
+                catalog.get_asset_by_flow_media_id(task.profile_name, media_id)
+                for media_id in unknown.media_ids
+            )
+            reason = f"{reason} {_where(unknown, catalogued=listed)}"
     if current is None:
         raise TaskNotFoundError(detail=f"No queued job with id {task.task_id!r}.")
     if not changed:
@@ -328,9 +334,10 @@ def _settle(
     )
 
 
-def _where(result: ReconcileResult, *, image: bool) -> str:
+def _where(result: ReconcileResult, *, catalogued: bool) -> str:
+    """Where the result is. ``gflow data download`` needs a video with a local catalog row."""
     in_flow = f"open project {result.project_id} in Flow"
-    if image:
-        return f"This command downloads nothing: {in_flow} to save it."
+    if not catalogued:
+        return f"This command downloads nothing: {in_flow} to save {', '.join(result.media_ids)}."
     commands = ", ".join(f"`gflow data download {media_id}`" for media_id in result.media_ids)
     return f"This command downloads nothing: run {commands}, or {in_flow}."
