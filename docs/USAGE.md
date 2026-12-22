@@ -1289,6 +1289,16 @@ existing file is kept, the image is saved under the requested name and the resul
 name fails; the same warnings appear in the MCP `warnings`). When the declared type matches the
 requested name, nothing is renamed and no check runs.
 
+Returned PNG, JPEG, WebP and GIF payloads are verified before the command reports success. With
+optional Pillow installed (for example via the `[chain]` extra), the image is decoded in full within
+Pillow's `Image.MAX_IMAGE_PIXELS` limit off the event loop. Without Pillow, gflow checks the header
+dimensions, the same pixel limit, and container framing and terminators only; corrupt compressed
+pixel data inside an otherwise complete container is not detected. When verification fails, the raw
+bytes are still written to the output path and catalogued under the interaction id, no second
+request is sent, and the run fails with `WireFormatError` (exit 7, `charged: "maybe"`,
+`next_action: "reconcile"` — or exit 80 as a partial result when an earlier image in `-n N`
+succeeded).
+
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
 in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
 copy is sent. When the only reference is an image the Gemini API made with the same model and

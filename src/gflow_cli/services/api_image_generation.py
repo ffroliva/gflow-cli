@@ -29,7 +29,7 @@ from gflow_cli.api.image import ASPECT_TO_CLI, Model, saved_images_warnings
 from gflow_cli.data.models import AssetKind, OperationKind
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import verified_local_path
-from gflow_cli.errors import ConfigurationError, GFlowError
+from gflow_cli.errors import ConfigurationError, GFlowError, WireFormatError
 from gflow_cli.paths import (
     adjust_key_extension,
     extension_from_magic,
@@ -38,7 +38,12 @@ from gflow_cli.paths import (
     numbered_path,
 )
 from gflow_cli.redaction import redact_prompt, redact_sensitive_text
-from gflow_cli.services.image_ports import GEMINI_PROFILE, ImageCall, ReferenceImage
+from gflow_cli.services.image_ports import (
+    GEMINI_PROFILE,
+    ImageCall,
+    ReferenceImage,
+    check_image_decodes,
+)
 from gflow_cli.services.mentions import parse_mentions
 from gflow_cli.storage import cloud_info_from_path, is_cloud_path, write_asset_async
 
@@ -158,6 +163,7 @@ class _PendingImage:
     image: GeneratedImage
     result: ImageResult
     position: int
+    saved_path: Path | None = None
 
 
 async def _run(
@@ -192,6 +198,9 @@ async def _run(
             path, save_warning = await _save(
                 settings, target(position + 1, image.media_name), result
             )
+            pending = _PendingImage(image=image, result=result, position=position, saved_path=path)
+            if (decode_reason := await check_image_decodes(result.data)) is not None:
+                raise _decode_error(decode_reason, path, result)
             if save_warning is not None:
                 warnings.append(save_warning)
             images.append(image)
@@ -468,12 +477,14 @@ def _record_unsaved(
         recorder.add_api_image(
             op_id=op_id,
             image=pending.image,
-            saved_path=None,
+            saved_path=pending.saved_path,
             position=pending.position,
             interaction_id=pending.result.interaction_id,
             stored=stored,
             usage=pending.result.usage,
-            cloud_info=None,
+            cloud_info=(
+                cloud_info_from_path(pending.saved_path) if pending.saved_path is not None else None
+            ),
         )
     except Exception as exc:  # noqa: BLE001 - never mask the save error or interrupt
         detail = redact_sensitive_text(redact_prompt(str(exc), prompt))
@@ -482,8 +493,27 @@ def _record_unsaved(
             error_class=type(exc).__name__,
             detail=detail,
             media_id=pending.image.media_name,
-            local_path=None,
+            local_path=str(pending.saved_path) if pending.saved_path is not None else None,
         )
+
+
+def _decode_error(reason: str, path: Path, result: ImageResult) -> WireFormatError:
+    """A returned paid image failed to decode after its raw bytes were preserved at *path*."""
+    interaction = f" (interaction {result.interaction_id})" if result.interaction_id else ""
+    error = WireFormatError(
+        detail=(
+            f"The returned image{interaction} did not decode ({reason}); "
+            f"raw bytes were kept at {path}."
+        ),
+        route=_ROUTE,
+        remediation_hint=f"Inspect the preserved bytes at {path}. {_RECONCILE_HINT}",
+    )
+    error.title = "Gemini API returned an unreadable image"
+    error.args = (f"{error.title}: {error.detail}",)
+    error.charged = "maybe"
+    error.next_action = "reconcile"
+    error.retryable = False
+    return error
 
 
 def _finish_quietly(recorder: OperationRecorder, op_id: str, error: BaseException | None) -> None:

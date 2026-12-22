@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
+import io
 import json
 import logging
 import subprocess
@@ -18,6 +19,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from PIL import Image
 from pydantic import SecretStr
 
 from gflow_cli.config import Settings
@@ -38,7 +40,15 @@ from gflow_cli.services.image_ports import ImageCall, ReferenceImage
 
 _KEY = "AIza-test-media-key-000000000000000"
 _CALL = ImageCall(prompt="a red square", model="nano2", aspect="16:9")
-_IMAGE = b"\xff\xd8\xff\xe0 a jpeg"
+
+
+def _encoded_image(fmt: str, size: tuple[int, int] = (8, 8)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, (10, 20, 30)).save(buf, format=fmt)
+    return buf.getvalue()
+
+
+_IMAGE = _encoded_image("JPEG")
 
 _OK: dict[str, Any] = {
     "id": "v1_interaction",
@@ -652,3 +662,27 @@ async def test_an_image_in_an_unrecognised_format_is_still_returned() -> None:
     body = _image_block(data=base64.b64encode(other).decode(), mime_type="image/avif")
     result = await _provider(_reply(200, body)).generate(_CALL)
     assert result.data == other
+
+
+async def test_a_truncated_image_block_does_not_beat_a_later_valid_image_block() -> None:
+    valid = _encoded_image("PNG")
+    truncated = valid[: len(valid) // 2]
+    body = _image_block(data=base64.b64encode(truncated).decode(), mime_type="image/png")
+    body["steps"][1]["content"].append(
+        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(valid).decode()}
+    )
+    requests: list[httpx.Request] = []
+    result = await _provider(_reply(200, body), requests).generate(_CALL)
+    assert result.data == valid
+    assert len(requests) == 1
+
+
+async def test_a_sole_truncated_image_block_is_still_returned_not_dropped() -> None:
+    """The call is billed: raw truncated bytes are returned so the caller can preserve them."""
+    valid = _encoded_image("PNG")
+    truncated = valid[: len(valid) // 2]
+    body = _image_block(data=base64.b64encode(truncated).decode(), mime_type="image/png")
+    requests: list[httpx.Request] = []
+    result = await _provider(_reply(200, body), requests).generate(_CALL)
+    assert result.data == truncated
+    assert len(requests) == 1
