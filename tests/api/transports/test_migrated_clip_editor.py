@@ -103,6 +103,9 @@ async def test_clip_editor_quote_and_label_catch_non_playwright_engine_errors(
         def __init__(self) -> None:
             self.first = self
 
+        async def count(self) -> int:
+            return 0
+
         async def hover(self, **_kwargs: object) -> None:
             raise _FakePatchrightError("hover failed")
 
@@ -123,6 +126,63 @@ async def test_clip_editor_quote_and_label_catch_non_playwright_engine_errors(
     fake_page: Any = _FakePage()
     assert await ve._read_clip_editor_quote(fake_page) is None  # pyright: ignore[reportPrivateUsage]
     assert await ve._read_label(fake_page, ".credit-quote") is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+async def test_two_different_visible_prices_read_as_unknown(page: Page) -> None:
+    """A cap must not be checked against the wrong one of two prices (#2066)."""
+    other = '<div role="tooltip"><flow-credit-cost-label>20 credits</flow-credit-cost-label></div>'
+    await page.set_content(FIXED_MODEL + other)
+
+    assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("opens_ms", "closes_ms"), [(0, 0), (0, 75), (20, 0), (100, 75)])
+async def test_the_quote_settles_while_the_tooltip_opens_and_closes(
+    page: Page, monkeypatch: pytest.MonkeyPatch, opens_ms: int, closes_ms: int
+) -> None:
+    """Every read leaves and re-enters the button, so its own closing tooltip may still show."""
+    handlers = (
+        f'onmouseenter="window.opening = setTimeout(quote, {opens_ms})" '
+        'onmouseleave="clearTimeout(window.opening); const open = '
+        "document.querySelectorAll('[role=tooltip]'); "
+        f'setTimeout(() => open.forEach(t => t.remove()), {closes_ms})"'
+    )
+    await page.set_content(FIXED_MODEL.replace('onmouseenter="quote()"', handlers))
+    monkeypatch.setattr(ve, "QUOTE_SETTLE_S", 0.8)
+
+    async def read() -> int | None:
+        return await ve._read_clip_editor_quote(page)  # pyright: ignore[reportPrivateUsage]
+
+    assert await ve._stable_quote(read) == 8  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        ([("5-10 credits", True), ("8 credits", True)], None),
+        ([("8 credits", True), ("5-10 credits", True)], None),
+        ([("5-10 credits", False), ("8 credits", True)], 8),
+    ],
+    ids=["unparseable_first", "unparseable_second", "hidden_unparseable_ignored"],
+)
+async def test_read_label_counts_unparseable_visible_label_2066(
+    page: Page, labels: list[tuple[str, bool]], expected: int | None
+) -> None:
+    """#2066: a visible quote label that parses to None beside a numeric one fails closed."""
+    divs = "".join(
+        f"<flow-credit-cost-label{'' if visible else ' hidden'}><span>{text}</span>"
+        "</flow-credit-cost-label>"
+        for text, visible in labels
+    )
+    await page.set_content(f"<flow-edit-video-prompt-box>{divs}</flow-edit-video-prompt-box>")
+
+    assert (
+        await ve._read_label(page, "flow-edit-video-prompt-box flow-credit-cost-label")  # pyright: ignore[reportPrivateUsage]
+        == expected
+    )
 
 
 @pytest.mark.asyncio

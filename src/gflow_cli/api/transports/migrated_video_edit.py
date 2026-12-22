@@ -671,11 +671,27 @@ async def _stable_quote(read: Callable[[], Awaitable[int | None]]) -> int | None
         await asyncio.sleep(0.25)
 
 
+#: Each label's text, and whether it is on screen.
+_LABEL_TEXTS_JS = """labels => labels.map(e => {
+  const box = e.getBoundingClientRect();
+  return [e.innerText, box.width > 0 && box.height > 0
+    && getComputedStyle(e).visibility === 'visible'];
+})"""
+
+
 async def _read_label(page: Page, selector: str) -> int | None:
+    """The one price the visible labels agree on; two prices, or one unreadable, is ``None``."""
+    locator = page.locator(selector)
     try:
-        return parse_credit_quote(await page.locator(selector).first.inner_text(timeout=2000))
+        first_text = await locator.first.inner_text(timeout=2000)
+        # One snapshot: a closing tooltip must not vanish between two reads of its label.
+        labels: list[tuple[str, bool]] = await locator.evaluate_all(_LABEL_TEXTS_JS)
     except retryable_engine_errors():
         return None
+    if len(labels) <= 1:
+        return parse_credit_quote(first_text)
+    quotes = {parse_credit_quote(text) for text, visible in labels if visible}
+    return next(iter(quotes)) if len(quotes) == 1 else None
 
 
 async def _read_clip_editor_quote(page: Page) -> int | None:

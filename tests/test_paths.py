@@ -838,3 +838,60 @@ class TestMultiVariantRelocationAndValidation:
         assert relocated.variants[1].local_path is None
         assert relocated.variants[1].download_error is not None
         assert str(gone) in relocated.variants[1].download_error
+
+    @pytest.mark.parametrize("failure", ["enospc", "eexist", "posix_perm"])
+    def test_single_clip_move_failure_reports_billed_delivery_error_and_keeps_clip_2066(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+    ) -> None:
+        """#2066: a move failure on a billed clip keeps the file, names it and asks to reconcile."""
+        import errno
+
+        from gflow_cli.api.video import VideoResult, VideoStatus
+        from gflow_cli.errors import ConfigurationError
+
+        staged = tmp_path / "staged.mp4"
+        staged.write_bytes(b"new clip")
+        target = tmp_path / "dest" / "clip.mp4"
+        target.parent.mkdir()
+        target.write_bytes(b"old clip")
+        item = VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=staged,
+        )
+
+        if failure == "enospc":
+
+            def cross_device(_src: object, _dst: object) -> None:
+                raise OSError(errno.EXDEV, "cross-device link")
+
+            def disk_full(_src: object, _dst: object) -> str:
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            monkeypatch.setattr(paths.os, "replace", cross_device)
+            monkeypatch.setattr(paths.shutil, "copy2", disk_full)
+        elif failure == "eexist":
+
+            def refuse_overwrite(_src: object, _dst: object) -> None:
+                raise FileExistsError(errno.EEXIST, "mount refuses rename over existing")
+
+            monkeypatch.setattr(paths.os, "replace", refuse_overwrite)
+        else:
+
+            def refuse_perm(_src: object, _dst: object) -> None:
+                raise PermissionError(errno.EACCES, "denied")
+
+            monkeypatch.setattr(paths, "_WINDOWS", False)
+            monkeypatch.setattr(paths.os, "replace", refuse_perm)
+
+        with pytest.raises(ConfigurationError) as raised:
+            paths.relocate_video_output(item, target)
+
+        assert raised.value.charged == "yes"
+        assert raised.value.next_action == "reconcile"
+        assert raised.value.retryable is False
+        assert raised.value.completed_media_ids == ["m1"]
+        assert raised.value.clip_on_disk is True
+        assert str(staged) in raised.value.detail
+        assert staged.read_bytes() == b"new clip"
+        assert target.read_bytes() == b"old clip"
+        assert [p.name for p in target.parent.iterdir()] == ["clip.mp4"]

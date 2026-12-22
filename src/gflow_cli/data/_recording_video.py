@@ -89,12 +89,22 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
 
 
 def _link_finished_edit(
-    repo: DataRepository, op_id: str, profile_name: str, request: object, media_id: str
+    repo: DataRepository, op_id: str, profile_name: str, request: object, exc: BaseException
 ) -> None:
-    """Flow finished this in-place edit, so the clip is its output though the download failed."""
-    asset = repo.get_asset_by_flow_media_id(profile_name, media_id)
-    if asset is not None and _is_in_place_edit(request, media_id):
-        repo.link_operation_asset(op_id, asset.id, OperationAssetRole.OUTPUT, 0)
+    """Flow finished this in-place edit, so the clip is its output though delivery failed."""
+    media_ids: list[str] = []
+    if isinstance(exc, MediaDownloadError) and exc.media_id:
+        media_ids.append(exc.media_id)
+    elif getattr(exc, "clip_on_disk", False):
+        media_ids.extend(
+            str(mid)
+            for mid in dict.fromkeys(getattr(exc, "completed_media_ids", None) or ())
+            if mid
+        )
+    for media_id in media_ids:
+        asset = repo.get_asset_by_flow_media_id(profile_name, media_id)
+        if asset is not None and _is_in_place_edit(request, media_id):
+            repo.link_operation_asset(op_id, asset.id, OperationAssetRole.OUTPUT, 0)
 
 
 def _mark_completed_download_assets(
@@ -720,6 +730,7 @@ class VideoRecordingMixin(RecorderCore):
         cloud_storage_info: CloudStorageInfo | None = None,
         model: str | None = None,
         aspect_ratio: str | None = None,
+        record_operation: bool = True,
     ) -> None:
         # VideoResult carries status.media_id (the flow_media_id) and local_path
         repo = self.repository
@@ -736,7 +747,7 @@ class VideoRecordingMixin(RecorderCore):
             aspect_ratio=aspect_ratio,
         )
 
-        if request is not None:
+        if request is not None and record_operation:
             self._persist_completed_video_operation(
                 repo=repo,
                 profile_name=profile_name,
@@ -746,8 +757,8 @@ class VideoRecordingMixin(RecorderCore):
                 asset_id=asset_id,
             )
 
+        in_place_edit = request is not None and _is_in_place_edit(request, flow_media_id)
         if result.local_path is not None or cloud_storage_info is not None:
-            in_place_edit = request is not None and _is_in_place_edit(request, flow_media_id)
             self._persist_completed_video_file(
                 repo=repo,
                 profile_name=profile_name,
@@ -757,6 +768,8 @@ class VideoRecordingMixin(RecorderCore):
                 supersede_existing=in_place_edit,
                 asset_id=asset_id,
             )
+        elif in_place_edit and result.status.succeeded:
+            repo.supersede_local_files(profile_name, asset_id)
 
     def record_failed_operation(
         self,
@@ -852,5 +865,4 @@ class VideoRecordingMixin(RecorderCore):
         metadata = self._generation_metadata(request) if request is not None else {}
         if metadata:
             repo.set_operation_metadata(op_id, metadata)
-        if isinstance(exc, MediaDownloadError):
-            _link_finished_edit(repo, op_id, profile_name, request, exc.media_id)
+        _link_finished_edit(repo, op_id, profile_name, request, exc)
