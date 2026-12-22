@@ -51,6 +51,7 @@ from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
 from gflow_cli.cli_movie import movie as _movie_group
 from gflow_cli.cli_project import project as _project_group
+from gflow_cli.cli_request_key import request_key as _request_key_command
 from gflow_cli.cli_run import run as _run_command
 from gflow_cli.cli_scene import scene as _scene_group
 from gflow_cli.cli_telemetry import telemetry as _telemetry_group
@@ -1040,6 +1041,7 @@ for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen
     _video_group.add_command(_video_gen_command, name=_name)
     _image_group.add_command(_image_gen_command, name=_name)
 main.add_command(_instructions_group)
+main.add_command(_request_key_command)
 main.add_command(_run_command)
 main.add_command(_models_command)
 main.add_command(_scene_group)

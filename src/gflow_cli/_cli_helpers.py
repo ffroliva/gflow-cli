@@ -1364,6 +1364,9 @@ class BridgeCommand(click.Command):
     #: Deprecated spellings the mode verbs accept and a bridge refuses (set by bridge_params).
     refused: tuple[click.Option, ...] = ()
 
+    #: The verb's routing rule: loosely read values -> the mode verb and why (#1193).
+    route: Callable[[dict[str, Any]], tuple[click.Command, str]]
+
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         ahead = args[: args.index("--")] if "--" in args else args
         if ctx.resilient_parsing or any(a in ctx.help_option_names for a in ahead):
