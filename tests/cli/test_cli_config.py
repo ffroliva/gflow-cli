@@ -415,6 +415,14 @@ def test_config_neither_shows_the_notice_nor_uploads(monkeypatch: pytest.MonkeyP
     upload.assert_called_once()
 
 
+def test_update_does_not_start_the_uploader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The detached uploader runs this install's python.exe, which blocks the update (#2208)."""
+    upload = MagicMock()
+    monkeypatch.setattr(telemetry_upload, "maybe_upload", upload)
+    CliRunner().invoke(main, ["update", "--not-an-option"])
+    upload.assert_not_called()
+
+
 # --- list / get / path -----------------------------------------------------------------------
 
 
