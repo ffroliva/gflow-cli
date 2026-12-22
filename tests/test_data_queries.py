@@ -1155,3 +1155,18 @@ def test_an_operation_that_never_had_a_prompt_is_passed_over(seeded: Path) -> No
     _rerun(seeded, "rain", 2098, "rain")
     _rerun(seeded, "upscale", 2099, None)
     assert _image(seeded).prompt == "rain"
+
+
+def test_an_edit_flow_finished_but_gflow_could_not_download_is_the_current_one(
+    seeded: Path,
+) -> None:
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "snow", 2099, "snow", status="failed", error_type="media-download")
+    assert _image(seeded).submitted_prompt == "snow"
+
+
+def test_a_character_portrait_has_no_submitted_prompt(seeded: Path) -> None:
+    """The stored text is the personality, which Flow's image model never received."""
+    _rerun(seeded, "sailor", 2099, "a grumpy sailor", mode="character")
+    row = _image(seeded)
+    assert (row.prompt, row.submitted_prompt) == ("a grumpy sailor", None)

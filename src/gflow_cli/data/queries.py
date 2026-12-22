@@ -121,15 +121,17 @@ def list_projects(
 
 
 # The operation that explains an asset: its latest output operation, passing over a failed one
-# (a refused in-place edit left the clip as it was) and one that never had a prompt. A redacted
-# prompt still has its hash. Every prompt field comes from this one row, never from two runs.
+# (a refused in-place edit left the clip as it was; after `media-download` Flow had finished it)
+# and one that never had a prompt. A redacted prompt still has its hash. Every prompt field comes
+# from this one row, never from two runs.
 # The queries below insert this constant only (hence their S608 exemption); values stay bound.
 _OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
         SELECT o2.id
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.asset_id = a.id AND oa2.role = 'output'
-         ORDER BY o2.status = 'failed', (o2.prompt IS NULL AND o2.prompt_hash IS NULL),
+         ORDER BY (o2.status = 'failed' AND COALESCE(o2.error_type, '') <> 'media-download'),
+                  (o2.prompt IS NULL AND o2.prompt_hash IS NULL),
                   o2.started_at DESC, o2.id DESC
          LIMIT 1
     )"""
@@ -137,7 +139,8 @@ _OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
 _PROMPT_HISTORY_SQL = f"""
     SELECT op.prompt AS prompt,
            op.expanded_prompt AS expanded_prompt,
-           op.metadata_json AS operation_metadata
+           op.metadata_json AS operation_metadata,
+           op.mode AS operation_mode
       FROM assets a
     {_OUTPUT_OPERATION_JOIN}
      WHERE a.profile_name = :profile AND a.flow_media_id = :media_id
@@ -170,8 +173,10 @@ def _tool_steps(raw: str | None, expanded: str | None) -> list[_Json]:
 
 def _prompt_history(row: Any) -> _Json:
     prompt, expanded = row["prompt"], row["expanded_prompt"]
+    submitted = expanded if expanded is not None else prompt
     return {
-        "submitted_prompt": expanded if expanded is not None else prompt,
+        # A character's stored text is its personality, which no image model received.
+        "submitted_prompt": None if row["operation_mode"] == "character" else submitted,
         "tools": _tool_steps(row["operation_metadata"], expanded),
     }
 
@@ -211,6 +216,7 @@ _LIST_IMAGES_SQL = f"""
         op.prompt         AS prompt,
         op.expanded_prompt AS expanded_prompt,
         op.metadata_json  AS operation_metadata,
+        op.mode           AS operation_mode,
         a.aspect_ratio    AS aspect,
         COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
@@ -249,6 +255,7 @@ _LIST_IMAGES_ALL_COPIES_SQL = f"""
         op.prompt         AS prompt,
         op.expanded_prompt AS expanded_prompt,
         op.metadata_json  AS operation_metadata,
+        op.mode           AS operation_mode,
         a.aspect_ratio    AS aspect,
         COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
@@ -392,6 +399,7 @@ _LIST_VIDEOS_SQL = f"""
         op.prompt         AS prompt,
         op.expanded_prompt AS expanded_prompt,
         op.metadata_json  AS operation_metadata,
+        op.mode           AS operation_mode,
         a.aspect_ratio    AS aspect,
         a.model           AS model,
         a.duration_seconds AS duration,
@@ -432,6 +440,7 @@ _LIST_VIDEOS_ALL_COPIES_SQL = f"""
         op.prompt         AS prompt,
         op.expanded_prompt AS expanded_prompt,
         op.metadata_json  AS operation_metadata,
+        op.mode           AS operation_mode,
         a.aspect_ratio    AS aspect,
         a.model           AS model,
         a.duration_seconds AS duration,
