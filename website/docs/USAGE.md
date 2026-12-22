@@ -3517,7 +3517,7 @@ under SEP-2663. The outcome is recorded next to that state, and `outcome` and `c
 
 The read uses the profile's saved session and needs `GFLOW_CLI_WIRE_READS` (off by default on macOS; not
 used with a proxy). When it is not available the command exits 11, names the setting and records no outcome.
-`charged` in an error of this command is the job's, so it reads `maybe` although the read is free.
+`charged` in an error of this command is the job's: `yes` when that is recorded, else `maybe`, although the read is free.
 
 ```bash
 gflow reconcile 3f2c… --json | jq '{outcome, state, charged, next_action, reason, media_ids}'

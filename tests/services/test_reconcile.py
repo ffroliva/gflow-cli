@@ -443,6 +443,7 @@ def test_a_failed_job_known_to_be_uncharged_is_left_alone(
     result = run()
 
     assert (result.outcome, result.charged, result.changed) == (None, "no", False)
+    assert result.next_action == "none"  # "reconcile" would send an agent round in circles
     assert flow.calls == []
 
 
@@ -460,6 +461,11 @@ def test_an_unproven_job_known_to_be_charged_stays_charged(
     result = run()
 
     assert (result.outcome, result.charged) == ("unknown", "yes")
+
+    Flow(monkeypatch, NetworkError(detail="connection reset"))
+    with pytest.raises(NetworkError) as caught:
+        run()
+    assert caught.value.charged == "yes"
 
 
 def test_classifying_a_dead_job_is_reported_as_a_change(

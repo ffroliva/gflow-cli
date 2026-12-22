@@ -94,7 +94,7 @@ async def reconcile_task(task_id: str) -> ReconcileResult:
     except GFlowError as exc:
         # The read is free, but callers take this field as the job's: "no" would invite a
         # second, charged generation.
-        exc.charged = "maybe"
+        exc.charged = "yes" if (task.error or {}).get("charged") == "yes" else "maybe"
         raise
     return replace(
         result, previous_state=previous, changed=result.changed or task.status != previous
@@ -183,6 +183,7 @@ def _catalog_project(profile_name: str, media_id: str) -> str | None:
 def _echo(task: QueueTask, previous: str) -> ReconcileResult:
     """A job with nothing to settle, or one an earlier run settled without changing its status."""
     error = task.error or {}
+    next_action = error.get("next_action")
     project_id, media_ids = _handles(task)
     return ReconcileResult(
         task_id=task.task_id,
@@ -193,7 +194,7 @@ def _echo(task: QueueTask, previous: str) -> ReconcileResult:
         if task.status in ("pending", "processing")
         else "The job has nothing left to settle.",
         charged=error.get("charged"),
-        next_action=error.get("next_action"),
+        next_action="none" if next_action == "reconcile" else next_action,
         project_id=project_id,
         media_ids=media_ids,
     )
