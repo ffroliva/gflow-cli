@@ -19,6 +19,11 @@ notice (see [#174](https://github.com/ffroliva/gflow-cli/issues/174)). This gate
 things, both evidence-based (no claim without a fresh verification artifact — see the
 `superpowers:verification-before-completion` skill):
 
+**Not measured means not done.** A claim that a generation path works is made by this gate's
+recorded run and by nothing else: the command, the result and the commit it ran on. Reasoning
+about how Flow probably behaves is not a verification
+([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
+
 1. **Part 1 — Pre-flight**, at the *start* of feature/fix work: confirm the checkout reflects
    current `develop` before investing effort.
 2. **Part 2 — Live-verify**, *before claiming done* (after `/code-review` and

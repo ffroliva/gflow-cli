@@ -292,6 +292,36 @@ the five other mirror axes), which no command here can check and no CI gate can 
 
 These rules exist because docs alone don't bind under momentum: a "check open PRs first" rule was already written and still got skipped, and a PR was merged without seeing an entangled open one. Follow them on every task.
 
+### Statement of done — measured and verified, or not done
+
+```
+NOT MEASURED = NOT DONE.
+DONE = MEASURED AND VERIFIED, WITH THE RESULT ON RECORD.
+```
+
+Behaviour is not decided by reasoning about it. It is measured: the command runs, its
+result is read, and the command and result are recorded where a reviewer can read them.
+Whoever claims a behaviour owns the measurement of it. The rules that follow:
+
+- **No guessing words about behaviour.** "Should work", "likely", "probably", "I think",
+  "expected to" and "low risk" are not findings. Write `measured: <command> → <result>` or
+  `not measured`. There is no third form.
+- **Done is a state with a precondition.** Closing an issue, `Closes #N`, and the words
+  "fixed", "works" or "shipped" in a PR title, changelog entry, release note or hand-off
+  require the measurement. Without it the work stays open: `Refs #N`, a draft PR, or a hold.
+- **A blocker makes the work blocked, never done.** A named external blocker (see the Iron
+  Law) explains why a measurement is missing; it does not stand in for it. A change that
+  touches a Flow surface and has no measurement merges only on a maintainer's recorded
+  decision, and is listed as `not measured` in the PR and the changelog with what would
+  settle it.
+- **Measure the claim, not a proxy.** A mock, a loopback server or an offline fixture
+  measures our code against our assumption; record it as exactly that. A negative result
+  (`nothing happened`, `no refusal`) counts only beside a positive control that uses the
+  same method and does show the effect.
+- **A measurement belongs to the tree it ran on.** Record the command, the date, the commit
+  and the result, without account identifiers or tokens. A later commit that changes the
+  measured path voids it.
+
 ### The Iron Law — done means verified by a run
 
 ```
@@ -311,9 +341,10 @@ fix → e2e, and which steps a given bug may skip — is
 [`skills/issue-resolve/SKILL.md`](skills/issue-resolve/SKILL.md) § The Bug Lane. It is
 written once, there; this section states the law, that one states the route.
 
-**The only permitted exception is a named external blocker** you cannot remove: an
+**The only permitted reason not to run it is a named external blocker** you cannot remove: an
 exhausted API quota, hardware you do not have, an account you do not control, a cohort
-Google has not put you in. Write the blocker down. Then these are **not** blockers, and
+Google has not put you in. Write the blocker down. It leaves the work blocked, not done
+(see the statement of done above). Then these are **not** blockers, and
 naming one is a rule violation, not a caveat:
 
 - "I didn't get to it" · "it's covered by unit tests" · "it's a thin adapter"
@@ -374,7 +405,7 @@ reason when whatever justified it changes.
 - **Check what's already in flight before coding a fix, opening a PR, or merging.** Run `gh pr list` and `git ls-remote` first — another open PR may already touch the same issue or files. Reconcile against it; don't re-derive "the only thing left" from a stale handoff. (A `PreToolUse` hook also surfaces same-issue open PRs at `gh pr create`/`merge` time, but treat that as a backstop, not a substitute for looking.)
 - **Truth is the CLI and running the code — not IDE/LSP "reminder" diagnostics.** Editor / `pyright`-in-worktree warnings go stale for an entire session and throw false positives (especially across multiple worktrees). Confirm with `ruff` / `pyright` / `pytest` from the terminal — or trust the worktree's own venv — never an IDE squiggle.
 - **Verify third-party runtime behavior empirically before wiring it in.** Don't assume how an external library, API, or browser actually behaves — exercise it once and observe, then build on the observed contract.
-- **A claim you have not run is not a finding — it is a guess with formatting.** Confidence labels are not evidence: do not grade an unrun claim as "likely", "probably correct" or "low risk" and move on. Where a genuine external blocker stops the run (see the Iron Law), keep the issue open, reference it with `Refs #N` (not `Closes #N`), ship diagnostics rather than a blind fix, and hand it to whoever can reproduce it — naming what would settle it.
+- **A claim you have not run is not a finding — it is a guess with formatting. We measure; we do not guess** (see the statement of done). Confidence labels are not evidence: do not grade an unrun claim as "likely", "probably correct" or "low risk" and move on. Where a genuine external blocker stops the run (see the Iron Law), keep the issue open, reference it with `Refs #N` (not `Closes #N`), ship diagnostics rather than a blind fix, and hand it to whoever can reproduce it — naming what would settle it.
 - **This project reverse-engineers a blackbox.** gflow-cli doesn't own Google Flow — it drives real Flow through inspected HAR/DOM/browser-log behavior. Offline checks (types, lint, unit/BDD tests) verify *our* code does what we think it does; they cannot verify Flow still behaves the way we captured it. Every feature that touches a generation path is **live-verified**, not just offline-tested, before it's called done — see `/gflow:live-verify`.
 
 ## Standard Workflow Sequence

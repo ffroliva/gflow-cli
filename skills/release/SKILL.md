@@ -410,6 +410,7 @@ Upon completing a Release:
 - **NEVER** add `Co-Authored-By: Claude` (or any AI co-author) to the release commit.
 - **NEVER** force-push a release tag once it's on GitHub. Ship a PATCH fix instead.
 - **NEVER** `--no-verify` past hooks. Fix the underlying issue.
+- **NEVER** write "fixed", "works" or "supported" in the changelog, the release notes or an announcement for a change whose measurement is not on record. List it as `not measured` instead ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 - **NEVER** push directly to `main` — branch protection will reject it. Always use a PR.
 - A `git tag -v` `allowedSignersFile` error is **benign** (verify-only) — the tag is still signed and CI passes. Don't treat it as a failure.
 - **CONFIRM with the user before the step 13 tag push** — it's the irreversible PyPI + public Release trigger.
