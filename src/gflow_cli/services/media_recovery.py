@@ -23,7 +23,14 @@ from typing import Any
 import structlog
 
 from gflow_cli.config import get_settings
-from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord, OperationStatus
+from gflow_cli.data.models import (
+    AssetKind,
+    AssetLookup,
+    LocalFileRecord,
+    OperationKind,
+    OperationRecord,
+    OperationStatus,
+)
 from gflow_cli.data.queries import get_prompt_history
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
@@ -255,7 +262,30 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     )
 
 
-def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
+def _recovered_version_settles_operation(
+    asset: AssetLookup,
+    operation: OperationRecord,
+    workflow_id: str | None,
+) -> bool:
+    """True when the version Flow served proves *operation* finished (#2066)."""
+    if operation.mode is OperationKind.EDIT:
+        # An in-place edit shares the source clip's media id; Flow serving an older
+        # version of that clip does not prove the edit succeeded.
+        expected = operation.flow_operation_id or asset.flow_workflow_id
+        return bool(expected and workflow_id and workflow_id == expected)
+    expected_versions = {v for v in (operation.flow_operation_id, asset.flow_workflow_id) if v}
+    if not expected_versions or not workflow_id:
+        return True
+    return workflow_id in expected_versions
+
+
+def record_local_file(
+    asset: AssetLookup,
+    path: Path,
+    size: int,
+    *,
+    workflow_id: str | None = None,
+) -> None:
     """Write the ``local_files`` row for a recovered asset.
 
     Without this the file is on disk and the catalog still reports ``copy_count: 0``,
@@ -283,8 +313,13 @@ def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:
         operation = repo.get_operation_for_output_asset(
             asset.profile_name, asset.flow_media_id, None
         )
-        # A video operation links one output, so this clip is all it was waiting for.
-        if operation is not None and operation.status is OperationStatus.STARTED:
+        # A video operation links one output, so this clip is all it was waiting for —
+        # provided Flow served that operation's version, not an earlier one.
+        if (
+            operation is not None
+            and operation.status is OperationStatus.STARTED
+            and _recovered_version_settles_operation(asset, operation, workflow_id)
+        ):
             repo.update_operation_status(
                 operation.id, OperationStatus.SUCCEEDED, datetime.now(UTC).isoformat(), None, None
             )
@@ -421,7 +456,7 @@ async def download_media(
                 out_dir=target_dir,
             )
 
-    record_local_file(asset, clip.path, clip.bytes)
+    record_local_file(asset, clip.path, clip.bytes, workflow_id=clip.workflow_id)
     log.info(
         "data.download.recovered",
         media_id=media_id,
