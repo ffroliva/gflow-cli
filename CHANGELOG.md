@@ -16,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   canonical form and a SHA-256 key over it, without running it or contacting Flow.
   Equal keys ask for the same generation; different keys do not prove different ones.
   `gflow_cli.canonical.canonicalize_argv()` returns the same from Python. It covers `image t2i`/`i2i`,
-  `video t2v`/`i2v`/`r2v`/`edit`/`extend` and the `generate` verbs. It is not an idempotency token: a
-  second submit is still a second generation. See
+  `video t2v`/`i2v`/`r2v`/`edit`/`extend` and the `generate` verbs, and refuses
+  `--tool`, whose prompt an LLM rewrites at run time. It is not an idempotency token: a second submit is
+  still a second generation. See
   [USAGE § `gflow request-key`](docs/USAGE.md#gflow-request-key).
 
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short

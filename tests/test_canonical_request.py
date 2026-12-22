@@ -17,13 +17,21 @@ from click.testing import CliRunner
 from gflow_cli import cli_video
 from gflow_cli._cli_helpers import BridgeCommand, cli_leaves, spends_credits_decision
 from gflow_cli.api.video import GenerateVideoRequest
-from gflow_cli.canonical import OMITTED_PARAMS, SUPPORTED, UNSUPPORTED, canonicalize_argv
+from gflow_cli.canonical import (
+    OMITTED_PARAMS,
+    REFUSED_PARAMS,
+    SUPPORTED,
+    UNSUPPORTED,
+    canonicalize_argv,
+)
 from gflow_cli.cli import main
+from gflow_cli.config import reset_settings
 
 UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 #: What each verb's key is made of. A new option on one of these verbs fails
-#: ``test_every_option_is_classified`` until it is added here or to ``OMITTED_PARAMS``.
+#: ``test_every_option_is_classified`` until it is added here, to ``OMITTED_PARAMS`` or to
+#: ``REFUSED_PARAMS``.
 CONTENT: dict[str, set[str]] = {
     "image t2i": {
         "prompts",
@@ -33,7 +41,6 @@ CONTENT: dict[str, set[str]] = {
         "model",
         "aspect",
         "count",
-        "tool_specs",
         "reference_entities",
         "reference_entity_names",
         "instructions",
@@ -47,7 +54,6 @@ CONTENT: dict[str, set[str]] = {
         "model",
         "aspect",
         "count",
-        "tool_specs",
         "reference_entities",
         "reference_entity_names",
         "instructions",
@@ -63,7 +69,6 @@ CONTENT: dict[str, set[str]] = {
         "count",
         "reference_entities",
         "reference_entity_names",
-        "tool_specs",
     },
     "video i2v": {
         "image",
@@ -76,7 +81,6 @@ CONTENT: dict[str, set[str]] = {
         "duration",
         "resolution",
         "count",
-        "tool_specs",
     },
     "video r2v": {
         "prompt",
@@ -88,7 +92,6 @@ CONTENT: dict[str, set[str]] = {
         "count",
         "reference_entities",
         "reference_entity_names",
-        "tool_specs",
     },
     "video edit": {
         "source",
@@ -98,7 +101,6 @@ CONTENT: dict[str, set[str]] = {
         "aspect",
         "resolution",
         "count",
-        "tool_specs",
     },
     "video extend": {
         "source",
@@ -306,6 +308,68 @@ def test_refusals_are_usage_errors(files: Path, argv: tuple[str, ...], message: 
     assert message in caught.value.format_message()
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("image", "t2i", "x"),
+        ("image", "i2i", "x", "--ref", UUID),
+        ("image", "generate", "x"),
+        ("video", "t2v", "x"),
+        ("video", "i2v", *FRAMES, "x"),
+        ("video", "r2v", "x", "--ref", "a.png"),
+        ("video", "edit", "clip.mp4", "x"),
+        ("video", "generate", "x"),
+    ],
+)
+def test_a_prompt_tool_has_no_key(files: Path, argv: tuple[str, ...]) -> None:
+    # The prompt Flow gets depends on the tool's file and on an LLM, not only on argv.
+    key(*argv)
+    with pytest.raises(click.UsageError, match="--tool has no key"):
+        canonicalize_argv([*argv, "--tool", "creative-director"])
+
+
+IMAGES = [
+    ("image", "t2i", "x", "--model", "nano-pro"),
+    ("image", "i2i", "x", "--ref", UUID),
+    ("image", "generate", "x"),
+]
+
+
+@pytest.mark.parametrize("argv", IMAGES)
+def test_the_agentic_ui_is_another_image_request(argv: tuple[str, ...]) -> None:
+    plain = canonicalize_argv(argv)
+    agentic = canonicalize_argv([*argv, "--ui-mode", "agentic"])
+    assert agentic.sha256 != plain.sha256
+    assert agentic.params == {**plain.params, "ui_mode": "agentic"}
+    for mode in ("classic", "auto"):  # both resolve to the classic UI
+        assert canonicalize_argv([*argv, "--ui-mode", mode]) == plain
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("GFLOW_CLI_UI_MODE", "agentic"), ("GFLOW_CLI_FORCE_AGENT_UI", "1")]
+)
+@pytest.mark.filterwarnings("ignore:GFLOW_CLI_FORCE_AGENT_UI:DeprecationWarning")
+def test_the_agentic_ui_counts_when_a_setting_asks_for_it(
+    files: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    video = ("video", "t2v", "x")
+    gemini = ("image", "t2i", "x", "--provider", "gemini")
+    before = {argv: canonicalize_argv(argv) for argv in (*IMAGES, video, gemini)}
+    monkeypatch.setenv(name, value)
+    reset_settings()
+    for argv in IMAGES:
+        assert canonicalize_argv(argv) == canonicalize_argv([*argv, "--ui-mode", "agentic"])
+        assert canonicalize_argv([*argv, "--ui-mode", "classic"]) == before[argv]
+    # Video has no agentic driver, and the Gemini API has no UI.
+    assert canonicalize_argv(video) == before[video]
+    assert canonicalize_argv(gemini) == before[gemini]
+
+
+def test_instructions_ask_for_the_agentic_ui_by_themselves() -> None:
+    argv = ["image", "t2i", "x", "-i", "crayon"]
+    assert canonicalize_argv(argv) == canonicalize_argv([*argv, "--ui-mode", "agentic"])
+
+
 def test_reading_a_command_line_has_no_side_effects(
     files: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -337,9 +401,9 @@ def test_every_paid_command_is_supported_or_refused_by_name() -> None:
 @pytest.mark.parametrize("path", sorted(CONTENT))
 def test_every_option_is_classified(path: str) -> None:
     names = {p.name for p in _paid()[path].params}
-    assert names - OMITTED_PARAMS == CONTENT[path], (
+    assert names - OMITTED_PARAMS - REFUSED_PARAMS == CONTENT[path], (
         "Decide whether the option changes what Flow is asked to make: add it to CONTENT "
-        "here, or to gflow_cli.canonical.OMITTED_PARAMS."
+        "here, or to OMITTED_PARAMS or REFUSED_PARAMS in gflow_cli.canonical."
     )
 
 
@@ -381,10 +445,11 @@ def test_command_needs_no_profile_browser_or_network(files: Path) -> None:
     """An empty home, and any socket or browser start is an error."""
     home = files / "home"
     code = (
-        "import socket, subprocess, sys\n"
+        # First: on Windows asyncio subclasses the real subprocess.Popen when it is imported.
+        "from gflow_cli.cli import main\n"
+        "import socket, subprocess\n"
         "def refuse(*a, **k): raise AssertionError('no network or process expected')\n"
         "socket.socket.connect = socket.create_connection = subprocess.Popen = refuse\n"
-        "from gflow_cli.cli import main\n"
         "main(['request-key', '--json', '--', 'video', 'i2v', 'a.png', 'pan'])\n"
     )
     env = {**os.environ, "GFLOW_CLI_HOME": str(home), "GFLOW_CLI_UPDATE_CHECK": "0"}

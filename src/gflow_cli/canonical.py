@@ -18,6 +18,10 @@ different ones.** In particular:
 * The account and the project are not part of the key (:data:`OMITTED_PARAMS`). A media id, an
   entity id or an ``@Name`` mention only means something in its own project, so a caller that
   uses those across projects adds the project itself.
+* ``video extend`` continues from the last clip the scene has when it runs, so the same command
+  line run twice has one key and can extend two different clips.
+* ``--tool`` is refused: the prompt Flow gets then depends on a tool file and an LLM's answer.
+* The key is for comparing requests now, not for storing: a gflow release may change it.
 
 It is not an idempotency token: gflow and Flow never look at it, and a second submit is a
 second, separately charged generation (``gflow capabilities``, ``idempotent_submit: no``).
@@ -39,11 +43,13 @@ from gflow_cli import telemetry
 from gflow_cli._cli_helpers import BridgeCommand
 from gflow_cli.api.image import Model
 from gflow_cli.api.video import I2V_DEFAULT_MODEL, VideoModel, is_media_uuid
+from gflow_cli.config import UiMode, resolve_ui_mode
 
 SCHEMA_VERSION = 1
 
 #: Parameters left out of the key: which account and project, which browser or transport, the
-#: spending guard, pacing, and where or how the result is written.
+#: spending guard, pacing, and where or how the result is written. ``ui_mode`` is the exception
+#: for images: see :func:`_agentic`.
 OMITTED_PARAMS = frozenset(
     {
         "browser_visibility",
@@ -66,6 +72,9 @@ OMITTED_PARAMS = frozenset(
         "yes",
     }
 )
+
+#: Options no key can cover: what they make Flow receive is not on the command line.
+REFUSED_PARAMS = frozenset({"tool_specs"})
 
 #: Paid commands with no key: one run makes several generations, or reads them from a
 #: manifest, or the command is not a prompt-to-media generation.
@@ -111,15 +120,19 @@ def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
     """The canonical form of the generation *argv* asks for (without the leading ``gflow``).
 
     Runs nothing: no browser, no network, no profile. It reads the local media files the
-    command line names. It does not check that Flow would accept the request.
+    command line names, and for an image the UI mode setting (``GFLOW_CLI_UI_MODE``). It does
+    not check that Flow would accept the request.
 
     Raises:
-        click.UsageError: *argv* does not parse, names a missing file, or is not one
-            generation (see :data:`SUPPORTED`).
+        click.UsageError: *argv* does not parse, names a missing file, uses ``--tool``, or is
+            not one generation (see :data:`SUPPORTED`).
     """
     path, command, args = _resolve(argv)
-    params = {k: v for k, v in _parse(path, command, args).items() if k not in OMITTED_PARAMS}
+    given = _parse(path, command, args)
+    params = {k: v for k, v in given.items() if k not in OMITTED_PARAMS}
     _NORMALIZERS[path](params)
+    if path.startswith("image ") and _agentic(given):
+        params["ui_mode"] = UiMode.AGENTIC.value
     for name in ("initial_frame", "end_frame"):
         if params.get(name) is not None:
             params[name] = _media(params[name])
@@ -170,11 +183,13 @@ def _check_groups(root: click.Group, argv: Sequence[str]) -> None:
 def _parse(path: str, command: click.Command, args: list[str]) -> dict[str, Any]:
     """*command*'s own parse of *args*, without what running the omitted options would do.
 
-    The callback of ``--browser-visibility`` changes a process-wide setting, so the omitted
-    options are read without theirs.
+    The callback of ``--browser-visibility`` changes a process-wide setting and that of
+    ``--tool`` reads the user's tool files, so the omitted and refused options are read without
+    theirs.
     """
     command = copy.copy(command)
-    command.params = [_inert(p) if p.name in OMITTED_PARAMS else p for p in command.params]
+    inert = OMITTED_PARAMS | REFUSED_PARAMS
+    command.params = [_inert(p) if p.name in inert else p for p in command.params]
     ctx = click.Context(command, info_name=f"gflow {path}", **command.context_settings)
     ahead = args[: args.index("--")] if "--" in args else args
     if asked := next((a for a in ahead if a in ctx.help_option_names), None):
@@ -182,6 +197,12 @@ def _parse(path: str, command: click.Command, args: list[str]) -> dict[str, Any]
         raise click.UsageError(msg, ctx=ctx)
     with ctx.scope(cleanup=False):
         command.parse_args(ctx, list(args))
+    if ctx.params.get("tool_specs"):
+        msg = (
+            "--tool has no key: an LLM rewrites the prompt when the command runs. Rewrite it first "
+            "with `gflow tools run`, then use the new prompt without --tool."
+        )
+        raise click.UsageError(msg, ctx=ctx)
     return dict(ctx.params)
 
 
@@ -216,6 +237,17 @@ def _unset(value: object) -> bool:
 
 def _listed(paths: frozenset[str]) -> str:
     return ", ".join(sorted(paths))
+
+
+def _agentic(given: dict[str, Any]) -> bool:
+    """Whether an image command asks for Flow's agentic UI, by the flag, ``-i`` or the settings.
+
+    The agentic driver can send a reworded prompt that names no model, so that is another
+    request. The Gemini API has no UI.
+    """
+    if given["provider"].lower() == "gemini":
+        return False
+    return bool(given["instructions"]) or resolve_ui_mode(given["ui_mode"]) is UiMode.AGENTIC
 
 
 def _image(params: dict[str, Any]) -> None:

@@ -4146,16 +4146,25 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
 
 - **Covered:** `image t2i` (one prompt), `image i2i`, `video t2v`, `i2v`, `r2v`, `edit`, `extend`, and
   the `generate` verbs. Any other command, a missing file or a bad option exits 2.
+- **`--tool` exits 2.** The prompt Flow gets then depends on the tool's definition and on an LLM's
+  answer, which the command line does not show. Rewrite the prompt first with `gflow tools run`, and
+  use the result, without `--tool`, for both the key and the generation.
 - **Not in the key:** the profile, the project, output and format options, `--transport`,
-  `--ui-mode`, `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id,
-  an entity id or an `@Name` mention belongs to one project: if you retry those elsewhere, add the
-  project to your own key.
+  `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id, an entity id,
+  a `--reference-entity-name` or an `@Name` mention belongs to one project: if you retry those
+  elsewhere, add the project to your own key.
+- **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
+  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` ask for the same UI and
+  count the same, so compute the key with the settings the generation runs with.
 - **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
   prompt always counts as text; one that is only the name of an existing image is refused, as the
   generation command refuses it.
 - **Equal keys ask for the same generation; different keys do not prove different ones.** A local
   image and the media id it got when uploaded differ, and so do a bare `video t2v`, where Flow picks
   the model, and one that names that model.
+- **`video extend` continues from the last clip the scene has when it runs.** Repeating the same line
+  can extend a different clip under the same key.
+- **A key may change between gflow versions.** Compare keys made by the same version.
 - **It is not an idempotency token.** Flow never sees the key, and submitting twice is two
   generations ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
   (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.

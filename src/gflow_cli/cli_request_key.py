@@ -27,9 +27,10 @@ console = Console()
         "Two command lines that ask for the same generation in different spellings get the "
         "same key.\n\n"
         "Give the command after --, without the leading gflow. Covers image t2i/i2i, "
-        "video t2v/i2v/r2v/edit/extend and the generate verbs; any other command exits 2. "
-        "The profile, project, output, transport and credit-cap options are not part of "
-        "the key. Different keys do not prove different requests.\n\n"
+        "video t2v/i2v/r2v/edit/extend and the generate verbs; any other command, and --tool, "
+        "exits 2. The profile, project, output, transport and credit-cap options are not part of "
+        "the key. Different keys do not prove different requests, and equal keys do not stop a "
+        "second submit: it is a new generation and is charged again.\n\n"
         "\b\n"
         "Examples:\n"
         '  gflow request-key -- video i2v hero.png "slow pan left"\n'
