@@ -136,13 +136,8 @@ class GFlowError(Exception):
         self.instance = instance or ""
         self.route = route
         self.retryable = retryable
-        self.remediation = (
-            remediation
-            if remediation is not None
-            else remediation_hint
-            if remediation_hint is not None
-            else self._default_remediation
-        )
+        given = remediation if remediation is not None else remediation_hint
+        self.remediation = given if given is not None else self._default_remediation
         if charged is not None:
             self.charged = charged
         if operation_id is not None:
