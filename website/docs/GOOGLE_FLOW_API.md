@@ -4,7 +4,7 @@ description: "Google Flow has no public API. Compare the official Gemini API wit
 
 # Google Flow API: what exists and what does not
 
-Google does not offer a public API for Google Flow. There are two ways to generate the same kind of
+There is no public Google Flow API: Google does not offer one. There are two ways to generate the same kind of
 media from code: Google's paid Gemini API, which gives official access to the Veo and Nano Banana
 models, or a third-party tool that automates Flow with your own account and its credits. gflow-cli
 is a tool of the second kind.
@@ -62,7 +62,7 @@ No. Keys from Google AI Studio are for the Gemini API and do not give access to 
 
 ### Is there a free Google Flow API?
 
-gflow-cli is free and open source, but Flow's own limits and credits still apply to each generation.
+gflow-cli is free and [open source on GitHub](https://github.com/ffroliva/gflow-cli), but Flow's own limits and credits still apply to each generation.
 
 ### Can an AI assistant call Google Flow?
 

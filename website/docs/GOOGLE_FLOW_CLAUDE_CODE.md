@@ -1,0 +1,71 @@
+---
+description: "Google Flow in Claude Code: add the free gflow-cli MCP server or plugin to generate Veo video and Nano Banana images with your own Google account."
+---
+
+# Google Flow in Claude Code: setup
+
+To use Google Flow in Claude Code, add gflow-cli, a free and open-source MCP server, with
+`gflow mcp setup --target claude-code`. Claude Code can then generate Veo video and Nano Banana
+images with the credits of your own Google account. Neither Google nor Anthropic publishes this
+server.
+
+## Before you start
+
+You need a Google account with access to Flow, Google Chrome and
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```bash
+uv tool install gflow-cli
+gflow auth login --browser chrome
+```
+
+## Choose one way to add it
+
+### The MCP server only
+
+```bash
+gflow mcp setup --target claude-code
+claude mcp list
+```
+
+The list shows `gflow` as connected. It is registered for your user, so it works in every project.
+
+### The plugin, with two skills
+
+```bash
+claude plugin marketplace add ffroliva/gflow-cli
+claude plugin install gflow@gflow-cli
+claude plugin enable gflow@gflow-cli
+```
+
+The plugin adds the MCP server and the `gflow-cli` and `video-production` skills. It installs
+disabled, because the server can spend Flow credits on video. Use one way, not both, or every tool
+appears twice.
+
+## Check that it works
+
+Ask Claude Code: *"Check my Google Flow session."* It calls a read-only gflow tool, which spends no
+credits.
+
+## What to ask for
+
+- *"Make a 16:9 hero image for this project's landing page and save it in `assets/`."*
+- *"Animate `assets/hero.png` with a slow push-in, and spend at most 20 credits."*
+- *"How many Flow credits do I have left?"*
+
+## Keep control of the credits
+
+Video generation spends Flow credits. Ask for a maximum per request, or register the server without
+the tools that spend credits:
+
+```bash
+claude mcp add --scope user gflow -- gflow mcp run --no-spend
+```
+
+If `gflow` is already registered, run `claude mcp remove gflow -s user` first.
+
+## Next steps
+
+- [Google Flow MCP server](GOOGLE_FLOW_MCP.md): the other clients
+- [Bulk image generation](GOOGLE_FLOW_BULK_IMAGE_GENERATOR.md)
+- [MCP reference](MCP.md): every tool and the security model

@@ -208,6 +208,28 @@ DESCRIPTIONS: dict[str, str] = {
         "Connect Claude, Codex, Cursor or Antigravity to Google Flow: a free, open-source MCP "
         "server for Veo video and Nano Banana images, set up in three commands."
     ),
+    "GOOGLE_FLOW_ANTIGRAVITY.md": (
+        "Google Flow MCP setup for Antigravity: add gflow-cli with one command to generate Veo "
+        "video and Nano Banana images from the Antigravity app, CLI or IDE."
+    ),
+    "GOOGLE_FLOW_CLAUDE_CODE.md": (
+        "Google Flow in Claude Code: add the free gflow-cli MCP server or plugin to "
+        "generate Veo video and Nano Banana images with your own Google account."
+    ),
+    "GOOGLE_FLOW_CODEX.md": (
+        "Google Flow in Codex: add the free gflow-cli MCP server with one command to "
+        "generate Veo video and Nano Banana images with your own Google account."
+    ),
+    "GOOGLE_FLOW_BULK_IMAGE_GENERATOR.md": (
+        "A free Google Flow bulk image generator for the command line: put one prompt per "
+        "line in a text file and download every image, with no browser extension."
+    ),
+    "QUICKSTART_JA.md": (
+        "gflow-cli 日本語クイックスタート：インストールとサインインのあと、コマ"
+        "ンドラインや AI アシスタント（MCP）から Google Flow を使い、"
+        "Veo の動画と Nano Banana の画像を生成します。インストール手順、"
+        "生成の例、Claude Code と Codex の接続方法を掲載しています。"
+    ),
     "GOOGLE_FLOW_API.md": (
         "Google Flow has no public API. Compare the official Gemini API with automating Flow on "
         "your own credits, and call Flow from a script or over HTTP."

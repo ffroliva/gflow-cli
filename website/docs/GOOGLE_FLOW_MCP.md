@@ -4,8 +4,8 @@ description: "Connect Claude, Codex, Cursor or Antigravity to Google Flow: a fre
 
 # Google Flow MCP server for Claude, Codex, Cursor and VS Code
 
-Google does not publish an MCP server for Google Flow. gflow-cli is an independent, open-source
-one: it lets Claude Code, Claude Desktop, Codex, Cursor, VS Code and other MCP clients generate
+A Google Flow MCP server lets an AI assistant generate video and images in Google Flow. Google
+does not publish one. gflow-cli is an independent, open-source server: it lets Claude Code, Claude Desktop, Codex, Cursor, VS Code and other MCP clients generate
 Veo 3.1 and Omni video and Nano Banana images on Google Flow, with the credits of your own Google
 account. It runs on your computer and needs no Gemini API key.
 
@@ -34,11 +34,30 @@ supported client it finds. Restart the client afterwards, then ask it:
 | Cursor | `gflow mcp setup --target cursor` |
 | VS Code | `gflow mcp setup --target vscode` |
 
-### Antigravity and other clients
+### Claude
 
-Antigravity keeps its servers in a file named `mcp_config.json`, which its MCP settings open. It and
-any other client that starts local (stdio) servers and reads the common `mcpServers` format take
-this entry:
+Claude Code and Claude Desktop both run gflow on your computer. See the
+[Claude Code setup page](GOOGLE_FLOW_CLAUDE_CODE.md).
+
+### Codex
+
+`gflow mcp setup --target codex`. See the [Codex setup page](GOOGLE_FLOW_CODEX.md).
+
+### ChatGPT
+
+ChatGPT connects only to MCP servers reachable over the internet. gflow-cli runs on your computer,
+and a ChatGPT connection has not been tested, so this project does not document one. Codex,
+OpenAI's coding agent, runs gflow locally.
+
+### Antigravity
+
+`agy mcp add gflow gflow mcp run`. The [Antigravity setup page](GOOGLE_FLOW_ANTIGRAVITY.md) covers
+the app, the CLI and the IDE.
+
+### Other clients
+
+A client that starts local (stdio) servers and reads the common `mcpServers` format takes this
+entry:
 
 ```json
 {

@@ -76,11 +76,16 @@ nav:
       - Introduction: index.md
       - Onboarding: onboarding.md
       - 中文快速上手: QUICKSTART_ZH.md
+      - 日本語クイックスタート: QUICKSTART_JA.md
       - Install the Google Flow CLI: installation.md
       - Authentication: AUTHENTICATION.md
       - Account safety: ACCOUNT_SAFETY.md
       - Browser modes: BROWSER_MODES.md
   - Google Flow MCP server: GOOGLE_FLOW_MCP.md
+  - Claude Code setup: GOOGLE_FLOW_CLAUDE_CODE.md
+  - Codex setup: GOOGLE_FLOW_CODEX.md
+  - Antigravity setup: GOOGLE_FLOW_ANTIGRAVITY.md
+  - Bulk image generator: GOOGLE_FLOW_BULK_IMAGE_GENERATOR.md
   - Google Flow API: GOOGLE_FLOW_API.md
   - Compare tools: COMPARISON.md
   - User Guide: USER_GUIDE.md
