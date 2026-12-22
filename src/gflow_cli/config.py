@@ -273,6 +273,12 @@ def _env_files() -> tuple[str, str]:
 MAX_JITTER_SECONDS = 3600.0
 
 
+def _split_dirs(value: str | None) -> tuple[Path, ...]:
+    """The directories of an ``os.pathsep`` list; blank entries are skipped, never the cwd."""
+    entries = (entry.strip() for entry in (value or "").split(os.pathsep))
+    return tuple(Path(os.path.expanduser(entry)) for entry in entries if entry)
+
+
 def parse_jitter_range(spec: str) -> tuple[float, float]:
     """Parse a jitter spec: ``MIN-MAX`` seconds, a single ``N`` (uniform 0-N),
     or ``0`` to disable. Raises ``ValueError`` with a user-facing message on an
@@ -1017,8 +1023,27 @@ class Settings(BaseSettings):
             ".env file enables it like the process environment (#1700)."
         ),
     )
+    mcp_input_dirs: str | None = Field(
+        default=None,
+        description=(
+            "Directories, separated by os.pathsep, whose files MCP tools may read besides the "
+            "output directory. Enforced over HTTP always, over stdio only when set. Override "
+            "via GFLOW_CLI_MCP_INPUT_DIRS."
+        ),
+    )
+
+    @field_validator("mcp_input_dirs")
+    @classmethod
+    def _mcp_input_dirs_must_be_absolute(cls, value: str | None) -> str | None:
+        """A relative entry would depend on where the server was started."""
+        if any(not path.is_absolute() for path in _split_dirs(value)):
+            raise ValueError(f"list absolute directories separated by {os.pathsep!r}")
+        return value
 
     # --- derived path helpers --------------------------------------------
+
+    def mcp_input_roots(self) -> tuple[Path, ...]:
+        return _split_dirs(self.mcp_input_dirs)
 
     def resolved_db_path(self) -> Path:
         return self.db_path or paths.database_path(self.home)

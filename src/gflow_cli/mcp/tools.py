@@ -76,7 +76,7 @@ from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
-from gflow_cli.mcp.out_file import OutFileParam, confine_to_output_dir, network_input_is_refused
+from gflow_cli.mcp.out_file import OutFileParam, checked_input, checked_refs, confine_to_output_dir
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.mcp.tasks_extension import detach
@@ -894,13 +894,13 @@ def _resolve_image_path(
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Resolve a user-supplied image path.
 
-    Returns ``(resolved_path, None)`` when ``raw`` is an existing file, or
-    ``(None, error_dict)`` with an RFC 9457 bad-parameter error otherwise.
-    Shared by the image and video tools so the validation message stays uniform.
+    Returns ``(resolved_path, None)`` when ``raw`` is an existing file the caller may read,
+    or ``(None, error_dict)`` with an RFC 9457 bad-parameter error otherwise.
     """
-    if network_input_is_refused(raw, get_settings().output_dir):
-        return None, _bad_param(title, f"{label} '{raw}' is a network path; use a local file.")
-    path = Path(raw).resolve()
+    allowed, refusal = checked_input(raw)
+    if refusal:
+        return None, _bad_param(title, f"{label} {refusal}")
+    path = Path(allowed).resolve()
     if not path.is_file():
         return None, _bad_param(title, f"{label} '{raw}' does not exist or is not a file.")
     return str(path), None
@@ -2217,14 +2217,14 @@ async def gflow_instructions_add(
     Returns:
         Dict with 'status', 'project_id', and the created 'card'.
     """
-
     await asyncio.to_thread(refuse_provider_refs, refs)
-    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in refs or ()):
-        return _bad_param("Invalid Input", "Instruction ref is a network path; use a local file.")
+    checked, refusal = checked_refs(refs or ())
+    if refusal:
+        return _bad_param("Invalid Input", f"Instruction ref {refusal}")
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         brief = await client.get_agent_info(project)
-        image_ids, char_ids = await classify_refs(client, project, tuple(refs or ()))
+        image_ids, char_ids = await classify_refs(client, project, tuple(refs or ()), checked)
         card = AgentInstruction(
             text=text,
             enabled=enabled,
@@ -2390,11 +2390,11 @@ async def gflow_instructions_apply(
     Returns:
         Dict with 'status', 'project_id', and the applied 'cards'.
     """
-
     await asyncio.to_thread(refuse_provider_refs, *(card.get("ref") for card in cards))
     card_refs = [str(r) for c in cards if isinstance(c.get("ref"), list) for r in c["ref"]]
-    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in card_refs):
-        return _bad_param("Invalid Input", "Instruction ref is a network path; use a local file.")
+    checked, refusal = checked_refs(card_refs)
+    if refusal:
+        return _bad_param("Invalid Input", f"Instruction ref {refusal}")
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
@@ -2405,7 +2405,7 @@ async def gflow_instructions_apply(
                 msg = "each card's 'ref' must be a list of strings."
                 raise ValueError(msg)
             refs = tuple(str(r) for r in cast("list[Any]", raw_refs))
-            image_ids, char_ids = await classify_refs(client, project, refs)
+            image_ids, char_ids = await classify_refs(client, project, refs, checked)
             built.append(
                 AgentInstruction(
                     text=str(entry.get("text", "")),

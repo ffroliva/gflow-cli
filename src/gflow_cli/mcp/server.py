@@ -37,6 +37,7 @@ from gflow_cli.mcp import tasks_extension as tasks_module
 from gflow_cli.mcp.envelope_status import is_failure
 from gflow_cli.mcp.handshake_era import HandshakeEraReadStream
 from gflow_cli.mcp.instructions import build_mcp_instructions
+from gflow_cli.mcp.out_file import confine_inputs_for_http
 from gflow_cli.mcp.tasks_extension import TasksExtension
 
 log = structlog.get_logger()
@@ -415,6 +416,7 @@ def build_app(
         token: Daemon token. ``None`` adds no auth layer at all — the local
             no-token posture stays exactly as open as it was.
     """
+    confine_inputs_for_http()
     app = (
         server.streamable_http_app(streamable_http_path=HTTP_PATH, host=host)
         if transport == "http"

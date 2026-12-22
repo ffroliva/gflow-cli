@@ -49,6 +49,12 @@ def _fresh_rate_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tools, "_rate_limiter", tools._TokenBucket())  # pyright: ignore[reportPrivateUsage]
 
 
+@pytest.fixture(autouse=True)
+def _no_http_server_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``build_app`` confines local inputs for the life of the process; undo it per test."""
+    monkeypatch.setattr("gflow_cli.mcp.out_file._http_server", False, raising=False)
+
+
 @pytest.fixture
 def png_files(tmp_path: Path) -> list[str]:
     """Two distinct PNG files, as a finished image generation leaves them."""

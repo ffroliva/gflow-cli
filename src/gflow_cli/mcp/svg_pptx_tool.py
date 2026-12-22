@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from gflow_cli.mcp.out_file import is_network_path
+from gflow_cli.mcp.out_file import checked_input, is_network_path
 from gflow_cli.mcp.server import server
 from gflow_cli.services.svg_pptx import limits, svg_pptx_result_payload
 from gflow_cli.services.svg_pptx.wiring import build_converter
@@ -66,13 +66,19 @@ async def gflow_svg_to_pptx(svgs: list[str], out_file: str) -> dict[str, Any]:
         return _bad_param(
             "Network Path", f"SVG path {network!r} is a network (UNC) path; use a local file."
         )
+    allowed: list[str] = []
+    for value in svgs:
+        path, refusal = checked_input(value)
+        if refusal:
+            return _bad_param("Invalid Input", f"SVG path {refusal}")
+        allowed.append(path)
     destination = _resolve_out_file(out_file)
     if isinstance(destination, dict):
         return destination
     if destination is None:
         return _bad_param("Missing Output", "'out_file' is required.")
     output = Path(destination)
-    paths = [Path(value).expanduser() for value in svgs]
+    paths = [Path(value).expanduser() for value in allowed]
     missing = [str(p) for p in paths if not p.is_file()]
     if missing:
         return _bad_param("Missing Input", f"SVG file not found: {missing[0]}")

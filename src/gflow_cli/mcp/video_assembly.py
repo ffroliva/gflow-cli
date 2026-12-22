@@ -6,8 +6,8 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from gflow_cli.config import get_settings
-from gflow_cli.mcp.out_file import network_input_is_refused
+from gflow_cli.api.video import is_media_uuid
+from gflow_cli.mcp.out_file import checked_input
 from gflow_cli.mcp.server import server
 from gflow_cli.services.video_assembly import (
     assemble_videos,
@@ -69,11 +69,12 @@ async def gflow_video_assemble(
         _resolve_out_file,  # pyright: ignore[reportPrivateUsage]
     )
 
-    for value in (*clips, music, voiceover):
-        if value is not None and network_input_is_refused(value, get_settings().output_dir):
-            return _bad_param(
-                "Invalid Input", f"Input '{value}' is a network path; use a local file."
-            )
+    allowed: dict[str, str] = {}
+    for value in (*(c for c in clips if not is_media_uuid(c)), music, voiceover):
+        if value is not None:
+            allowed[value], refusal = checked_input(value)
+            if refusal:
+                return _bad_param("Invalid Input", f"Input {refusal}")
 
     destination = _resolve_out_file(out_file)
     if isinstance(destination, dict):
@@ -84,12 +85,12 @@ async def gflow_video_assemble(
     output.parent.mkdir(parents=True, exist_ok=True)
 
     def assemble() -> Any:
-        paths = [resolve_assembly_input(value, profile=profile) for value in clips]
+        paths = [resolve_assembly_input(allowed.get(c, c), profile=profile) for c in clips]
         return assemble_videos(
             paths,
             output,
-            music=Path(music).expanduser() if music is not None else None,
-            voiceover=Path(voiceover).expanduser() if voiceover is not None else None,
+            music=Path(allowed[music]).expanduser() if music is not None else None,
+            voiceover=Path(allowed[voiceover]).expanduser() if voiceover is not None else None,
             clip_volume=clip_volume,
             music_volume=music_volume,
             voiceover_volume=voiceover_volume,

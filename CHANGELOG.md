@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **`gflow serve` reads local input files only from allowed directories.** An MCP tool called over HTTP
+  accepted any image, video, subtitle or SVG path the server process could read. Such a path must now
+  resolve, after symlinks, inside the output directory or a directory listed in the new
+  `GFLOW_CLI_MCP_INPUT_DIRS` setting (absolute paths separated by `;` on Windows, `:` elsewhere; empty by
+  default). Any other path gets a `400` error before anything is queued, opened or uploaded, and the
+  error does not say whether the file exists. **Behaviour change:** a `gflow serve` client that passes
+  files from elsewhere needs their directory listed. `gflow mcp run` (stdio) is unchanged unless the
+  setting is set; the same rule then applies to it.
+
 ### Fixed
 
 - **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
