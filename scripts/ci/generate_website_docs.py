@@ -204,6 +204,18 @@ DESCRIPTIONS: dict[str, str] = {
         "Known gflow-cli issues: behaviour that is broken, surprising or limited by design when "
         "driving Google Flow, each with its workaround and tracking issue."
     ),
+    "GOOGLE_FLOW_MCP.md": (
+        "Connect Claude, Codex, Cursor or VS Code to Google Flow: a free, open-source MCP server "
+        "for Veo video and Nano Banana images, set up in three commands."
+    ),
+    "GOOGLE_FLOW_API.md": (
+        "Google Flow has no public API. Compare the official Gemini API with automating Flow on "
+        "your own credits, and call Flow from a script or over HTTP."
+    ),
+    "COMPARISON.md": (
+        "gflow-cli, flow-mcp, FlowKit and useapi.net compared: how each Google Flow automation "
+        "tool installs, runs and is priced, and which one fits."
+    ),
     "MCP.md": (
         "The gflow-cli MCP server connects Claude Code, Cursor, Codex and VS Code to Google Flow "
         "for Veo video and Nano Banana images: tools, transports and security."

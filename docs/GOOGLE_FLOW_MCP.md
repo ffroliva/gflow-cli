@@ -1,0 +1,89 @@
+# Google Flow MCP server for Claude, Codex, Cursor and VS Code
+
+Google does not publish an MCP server for Google Flow. gflow-cli is an independent, open-source
+one: it lets Claude Code, Claude Desktop, Codex, Cursor, VS Code and other MCP clients generate
+Veo 3.1 and Omni video and Nano Banana images on Google Flow, with the credits of your own Google
+account. It runs on your computer and needs no Gemini API key.
+
+## Set it up in three commands
+
+You need a Google account with access to Flow, Google Chrome and
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```bash
+uv tool install gflow-cli
+gflow auth login --browser chrome
+gflow mcp setup
+```
+
+The second command opens Chrome once, for the Google sign-in. The third adds gflow to every
+supported client it finds. Restart the client afterwards, then ask it:
+*"Check my Google Flow session."*
+
+## Set up one client
+
+| Client | Command |
+|---|---|
+| Claude Code | `gflow mcp setup --target claude-code` |
+| Claude Desktop | `gflow mcp setup --target claude-desktop` |
+| Codex | `gflow mcp setup --target codex` |
+| Cursor | `gflow mcp setup --target cursor` |
+| VS Code | `gflow mcp setup --target vscode` |
+
+Any other client that starts local (stdio) MCP servers and reads the common `mcpServers` format
+takes this entry:
+
+```json
+{
+  "mcpServers": {
+    "gflow": {
+      "command": "gflow",
+      "args": ["mcp", "run"]
+    }
+  }
+}
+```
+
+If the client cannot find `gflow`, use the full path to the program as `command`.
+
+## What to ask for
+
+- *"Make a 9:16 image of a paper boat on a rainy street, then animate it with a slow push-in."*
+- *"Use product.png as the reference and make four variations on a white background."*
+- *"How many Flow credits do I have left?"*
+
+## Keep control of the credits
+
+Video generation spends Flow credits. Two controls limit that:
+
+- **A cap per request.** Ask for a maximum, for example *"spend at most 20 credits"*. The tools take
+  `max_credits` and refuse before submitting when Flow's own quote is higher.
+- **No spending at all.** Use `"args": ["mcp", "run", "--no-spend"]`. The tools that spend credits
+  are then never registered, so the assistant cannot call them.
+
+## Common questions
+
+### Is there an official Google Flow MCP server?
+
+No. Every Google Flow MCP server, this one included, is a third-party project.
+
+### Does it need a Gemini API key?
+
+No. It uses the Flow access of your signed-in Google account. A Gemini API key is only needed for
+the optional `--provider gemini` image route, which Google bills separately.
+
+### Does a browser window open?
+
+Sign-in opens Chrome. After that, the most common image and video requests run with a headless
+browser. Some features still open a window; [browser modes](BROWSER_MODES.md) lists them.
+
+### Is it safe for my Google account?
+
+Automating Flow carries account risk that no tool removes. Read
+[account safety](ACCOUNT_SAFETY.md) before you install.
+
+## Next steps
+
+- [MCP reference](MCP.md): every tool, the HTTP server and the security model
+- [Google Flow API options](GOOGLE_FLOW_API.md)
+- [Comparison with other Google Flow tools](COMPARISON.md)
