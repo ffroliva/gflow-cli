@@ -100,9 +100,10 @@ did something else. Write `tests/e2e/test_<slug>_bdd.py`, binding the Gherkin fr
 step 2 — see [`docs/E2E_TESTING.md`](../../docs/E2E_TESTING.md) § BDD-bound e2e for
 the tag/marker mechanics.
 
-The only exit is a **named external blocker** (AGENTS.md Iron Law): an account you
-do not control, hardware you do not have, an exhausted quota. Write it down, use
-`Refs #N` not `Closes #N`, and leave the issue open. "I could not reach it here" is
+The only reason not to run it is a **named external blocker** (AGENTS.md Iron Law): an
+account you do not control, hardware you do not have, an exhausted quota. The fix is then
+**not measured, so not done**: write the blocker down, use `Refs #N` not `Closes #N`, keep the
+PR a draft, and leave the issue open until the measurement exists. "I could not reach it here" is
 a blocker only after you have said *what* stopped you.
 
 > **Written from the contradiction it removes.** Until 2026-09-10 step 3 of this

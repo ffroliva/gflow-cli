@@ -98,15 +98,18 @@ class AisandboxAuthError(AuthExpiredError):
     )
 
 
+IMAGE_OUTPUT_IP_FILTER_REASON = "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"
+
 CONTENT_SAFETY_REASONS: frozenset[str] = frozenset(
     {
         "PUBLIC_ERROR_UNSAFE_GENERATION",
         "PUBLIC_ERROR_UNSAFE_CONTENT",
         "PUBLIC_ERROR_UNSAFE_FACE",
         "PUBLIC_ERROR_UNSAFE_IDENTITY",
+        IMAGE_OUTPUT_IP_FILTER_REASON,
     }
 )
-"""Flow's content-safety ``details[].reason`` values on an HTTP 400.
+"""Flow's content-safety ``details[].reason`` values on an HTTP 400 or RPC error frame.
 
 Lives here, next to :class:`ContentPolicyError` whose docstring documents the
 wire shape, because the error modules are leaves: ``api.client``,
@@ -115,6 +118,17 @@ import each other (``client`` imports ``transports``; ``diagnostics`` must stay
 leaf-level because ``FlowApiClient`` owns the ``IncidentRecorder``). Before #528
 this set was maintained in three places and the transports had no copy at all.
 """
+
+
+def content_safety_remediation(reason: str | None) -> str | None:
+    """Return a reason-specific remediation hint when the generic policy hint is misleading."""
+    if reason == IMAGE_OUTPUT_IP_FILTER_REASON:
+        return (
+            "Flow filtered the generated image because its output matched protected "
+            f"intellectual property ({IMAGE_OUTPUT_IP_FILTER_REASON}). Describe a different, "
+            "non-copyrighted subject and avoid recognizable characters, logos, or trademarks."
+        )
+    return None
 
 
 def classify_content_safety(body: object) -> str | None:
@@ -205,7 +219,8 @@ class ContentPolicyError(FlowApiError):
     2. **HTTP 400 with a content-safety reason** — ``_raise_for_non_retryable``
        in ``client.py``. The body carries ``details[].reason`` =
        ``PUBLIC_ERROR_UNSAFE_GENERATION`` (or ``_CONTENT``,
-       ``_FACE``, ``_IDENTITY``). ``status=400`` is set on the exception
+       ``_FACE``, ``_IDENTITY``, or the image IP filter
+       ``PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER``). ``status=400`` is set on the exception
        but stripped from ``to_problem_details()`` per the same RFC 9457
        contract.
 

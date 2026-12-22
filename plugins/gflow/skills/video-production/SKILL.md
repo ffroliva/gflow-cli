@@ -50,7 +50,7 @@ A single clip with no continuity requirement, one image, or a pure command-synta
 
 ## Prerequisites
 
-**Everything gflow** — Python 3.11+, `uv`, an installed `gflow`, Playwright Chromium, a signed-in profile, Flow access — belongs to the [`gflow-cli` skill](../gflow-cli/SKILL.md)'s Prerequisites. Run its checks; do not restate them.
+**Everything gflow** — Python 3.11 to 3.14, `uv`, an installed `gflow`, Playwright Chromium, a signed-in profile, Flow access — belongs to the [`gflow-cli` skill](../gflow-cli/SKILL.md)'s Prerequisites. Run its checks; do not restate them.
 
 This skill adds three:
 

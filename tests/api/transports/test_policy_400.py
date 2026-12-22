@@ -104,6 +104,20 @@ def test_image_400_with_a_safety_reason_raises_content_policy() -> None:
     assert err.status == 400
 
 
+def test_image_400_with_ip_filter_uses_ip_remediation() -> None:
+    body = {
+        "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT",
+            "details": [{"reason": "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"}],
+        }
+    }
+    with pytest.raises(ContentPolicyError) as exc_info:
+        raise generation_error(status=400, route=IMAGE_ROUTE, body=body)
+    assert "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER" in exc_info.value.remediation_hint
+    assert "intellectual property" in exc_info.value.remediation_hint.lower()
+
+
 def test_image_400_without_a_reason_is_still_a_policy_rejection() -> None:
     """#528's own evidence: every bundle showed a bare 400, no reason field.
 

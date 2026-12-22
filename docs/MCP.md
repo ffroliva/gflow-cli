@@ -41,8 +41,15 @@ The server is built on the `mcp>=2` Python SDK and negotiates the protocol
 | Handshake (legacy) | `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` | `initialize`/`initialized` exchange, `Mcp-Session-Id` |
 | Modern (stateless) | `2026-07-28` | No handshake, no session id; protocol version and client capabilities ride in `_meta` on every request |
 
-We write no protocol code for this — the SDK's low-level `Server.run` drives
-`serve_dual_era_loop`, and the client's first request decides the era.
+We write almost no protocol code for this — the SDK's low-level `Server.run` drives
+`serve_dual_era_loop`, and the client's first request decides the era. The one exception
+is over stdio (`gflow mcp run`): a client that opens with `initialize` and then stamps the
+2026-07-28 `io.modelcontextprotocol/protocolVersion` key on every request (reported for Claude
+Desktop) would have each call refused by the SDK, so that key is dropped from the requests that
+follow an `initialize` and the connection stays in the handshake era (#2218). A connection that
+opens with an enveloped request is served in the modern era untouched. `gflow serve` (Streamable
+HTTP) needs no such adapter: its session manager routes by the `MCP-Protocol-Version` header and
+does not refuse the key. The deprecated `--transport sse` path is not changed.
 
 The 2026-07-28 stateless core costs us nothing structurally: the server holds no
 per-connection state. Cross-call continuity lives in SQLite (`gflow.db`) and the
@@ -554,7 +561,7 @@ Add the same entry by hand.
 
 | Client | Config file |
 |---|---|
-| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` (Microsoft Store build: `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`) |
 | Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Claude Desktop, Linux | `~/.config/Claude/claude_desktop_config.json` |
 | Cursor | `~/.cursor/mcp.json` |
@@ -562,7 +569,14 @@ Add the same entry by hand.
 | VS Code, macOS | `~/Library/Application Support/Code/User/mcp.json` |
 | VS Code, Linux | `~/.config/Code/User/mcp.json` |
 
-On Linux, `$XDG_CONFIG_HOME`, when set, takes the place of `~/.config`; `gflow mcp setup` follows it.
+On Windows, `gflow mcp setup` prefers an existing `claude_desktop_config.json` under
+`%LOCALAPPDATA%\Claude-Data\<package>` (first folder by case-insensitive name) over
+`%APPDATA%\Claude\claude_desktop_config.json`, uses the `%LOCALAPPDATA%\Claude-Data\<package>` folder (named like `claude_` and a 13-character id)
+when it is the only package-named folder there and holds no config file yet (even if an older setup wrote the `%APPDATA%\Claude`
+file, which the Store build is reported not to read), and otherwise falls back to
+`%APPDATA%\Claude\claude_desktop_config.json`. With both a Store and a classic config present, only the
+Store one is written; the command prints the path it chose. On Linux, `$XDG_CONFIG_HOME`, when set, takes the
+place of `~/.config`; `gflow mcp setup` follows it.
 
 Claude Desktop and Cursor:
 

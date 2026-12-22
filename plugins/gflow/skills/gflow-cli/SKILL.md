@@ -42,7 +42,7 @@ The user wants to:
 
 Before any gflow-cli invocation, verify:
 
-1. **Python 3.11+** is available (`python --version`).
+1. **Python 3.11 to 3.14** is available (`python --version`).
 2. **uv** is installed (`uv --version`). If not, install: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or Windows equivalent from <https://docs.astral.sh/uv/>).
 3. **gflow-cli** is installed OR available via uvx:
    - Quick: `uvx --from gflow-cli gflow --help` (no install)
