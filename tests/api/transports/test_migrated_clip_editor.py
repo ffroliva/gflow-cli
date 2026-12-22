@@ -103,6 +103,9 @@ async def test_clip_editor_quote_and_label_catch_non_playwright_engine_errors(
         def __init__(self) -> None:
             self.first = self
 
+        async def count(self) -> int:
+            return 0
+
         async def hover(self, **_kwargs: object) -> None:
             raise _FakePatchrightError("hover failed")
 
@@ -177,8 +180,10 @@ async def test_clip_editor_quote_fails_closed_on_multiple_distinct_visible_quote
         def locator(self, selector: str) -> _MultiLocator:
             if selector == ve.CLIP_EDITOR_SUBMIT:
                 return _MultiLocator([_Item("arrow_forward", True)])
-            assert selector == ve.CLIP_EDITOR_CREDIT_LABEL
-            return _MultiLocator([_Item(text, visible) for text, visible in labels])
+            if selector == ve.CLIP_EDITOR_OWN_CREDIT_LABEL:
+                return _MultiLocator([_Item(text, visible) for text, visible in labels])
+            assert selector == ve.CLIP_EDITOR_TOOLTIP_CREDIT_LABEL
+            return _MultiLocator([])
 
     fake_page: Any = _FakePage()
     quoted = await ve._read_clip_editor_quote(fake_page)  # pyright: ignore[reportPrivateUsage]
@@ -186,6 +191,76 @@ async def test_clip_editor_quote_fails_closed_on_multiple_distinct_visible_quote
     if expected is None:
         with pytest.raises(CreditCapExceededError):
             enforce_credit_cap(quoted=quoted, max_credits=100, route="test")
+
+
+@pytest.mark.asyncio
+async def test_foreign_tooltip_already_open_before_hover_returns_none_2066(page: Page) -> None:
+    """#2066: a foreign tooltip already open before hover must not be read as the submit quote."""
+    from gflow_cli.api.credit_cap import enforce_credit_cap
+    from gflow_cli.errors import CreditCapExceededError
+
+    foreign = (
+        '<div role="tooltip" class="other-tooltip"><flow-credit-cost-label>'
+        "<span>20 credits</span></flow-credit-cost-label></div>"
+    )
+    await page.set_content(FIXED_MODEL.replace('onmouseenter="quote()"', "") + foreign)
+
+    quoted = await ve._read_clip_editor_quote(page)  # pyright: ignore[reportPrivateUsage]
+    assert quoted is None
+    with pytest.raises(CreditCapExceededError):
+        enforce_credit_cap(quoted=quoted, max_credits=100, route="test")
+
+
+@pytest.mark.asyncio
+async def test_multiple_tooltips_appearing_after_hover_returns_none_2066(page: Page) -> None:
+    """#2066: more than one tooltip appearing after hovering submit fails closed."""
+    await page.set_content(
+        FIXED_MODEL.replace('onmouseenter="quote()"', 'onmouseenter="quote(); quote()"')
+    )
+
+    assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+async def test_clip_editor_own_label_keeps_returning_its_quote_2066(page: Page) -> None:
+    """#2066: when the prompt box carries its own quote label, behaviour is unchanged."""
+    html = (
+        "<flow-edit-video-prompt-box>"
+        "<flow-credit-cost-label><span>8 credits</span></flow-credit-cost-label>"
+        "<flow-generate-icon-button><button type='submit'>arrow_forward</button>"
+        "</flow-generate-icon-button>"
+        "</flow-edit-video-prompt-box>"
+    )
+    await page.set_content(html)
+
+    assert await ve._read_clip_editor_quote(page) == 8  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        ([("5-10 credits", True), ("8 credits", True)], None),
+        ([("8 credits", True), ("5-10 credits", True)], None),
+        ([("5-10 credits", False), ("8 credits", True)], 8),
+    ],
+    ids=["unparseable_first", "unparseable_second", "hidden_unparseable_ignored"],
+)
+async def test_read_label_counts_unparseable_visible_label_2066(
+    page: Page, labels: list[tuple[str, bool]], expected: int | None
+) -> None:
+    """#2066: a visible quote label that parses to None beside a numeric one fails closed."""
+    divs = "".join(
+        f"<flow-credit-cost-label{'' if visible else ' hidden'}><span>{text}</span>"
+        "</flow-credit-cost-label>"
+        for text, visible in labels
+    )
+    await page.set_content(f"<flow-edit-video-prompt-box>{divs}</flow-edit-video-prompt-box>")
+
+    assert (
+        await ve._read_label(page, "flow-edit-video-prompt-box flow-credit-cost-label")  # pyright: ignore[reportPrivateUsage]
+        == expected
+    )
 
 
 @pytest.mark.asyncio
