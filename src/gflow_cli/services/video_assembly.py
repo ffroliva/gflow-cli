@@ -87,6 +87,11 @@ def resolve_assembly_input(value: str, *, profile: str | None = None) -> Path:
         raise VideoAssemblyError(
             detail=f"Input file does not exist: {path}", route="video.assemble"
         )
+    return catalog_video_path(value, profile=profile)
+
+
+def catalog_video_path(value: str, *, profile: str | None = None) -> Path:
+    """The integrity-verified local copy of a catalog video, by media id."""
     asset = resolve_asset(value, profile=profile, route="video.assemble")
     if asset.kind is not AssetKind.VIDEO:
         raise DataStoreError(

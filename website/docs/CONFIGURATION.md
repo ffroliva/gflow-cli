@@ -329,6 +329,13 @@ gflow tools run creative-director "cat in space" --json   # check "was_expanded"
 **Default:** unset — a loopback bind then serves unauthenticated requests (the local single-user posture), and startup logs `mcp.server.auth_disabled` saying so.
 **Security:** stored as a Pydantic `SecretStr` (since v0.55.0), so a `repr()`/`str()`/`model_dump_json()` of the settings object masks it by construction — on top of the existing logging-boundary redaction. Treat it like any credential: set it via `.env`/environment, never commit it.
 
+### `GFLOW_CLI_MCP_INPUT_DIRS`
+
+**What:** Directories (subdirectories included) whose files MCP tools may read as local inputs, besides `GFLOW_CLI_OUTPUT_DIR`. Details: [MCP.md § Local input files](MCP.md#local-input-files).
+**Default:** unset.
+**Accepted:** absolute paths separated by `;` on Windows and `:` elsewhere; a relative entry is refused at start-up.
+**Enforced:** always by `gflow serve` (unset means the output directory only); by `gflow mcp run` (stdio) only when set.
+
 ### `GFLOW_MCP_NO_SPEND`
 
 **What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run` and `gflow_generate_audio`, so a connected agent cannot even see them in `tools/list`. `gflow_upscale_image` remains available for `2k`. Requesting `4k` returns a configuration error before profile lookup (`charged: no`, `next_action: fix_input`).

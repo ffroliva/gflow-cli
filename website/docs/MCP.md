@@ -729,6 +729,21 @@ Non-loopback binds (e.g. `--host 0.0.0.0`) **require** the token — `gflow serv
 refuses to start without one (exit 11). A loopback bind with no token stays
 unauthenticated, which is the local single-user default.
 
+### Local input files
+
+A tool parameter that names a local file (`reference_images`, `initial_frame`, `source`,
+`clips`, `svgs`, instruction `refs`, …) is a path on the machine running the server. Under
+`gflow serve`, that path must be inside the output directory or a directory listed in
+[`GFLOW_CLI_MCP_INPUT_DIRS`](CONFIGURATION.md#gflow_cli_mcp_input_dirs); anything else is refused with
+a `400` envelope before the job is queued or the file is opened. The refusal is the same whether or
+not the file exists. A Flow media id is not a path and is not affected, and neither are the images a
+client uploads to `/v1/images/edits`. In an instruction card, a bare word outside those directories
+is read as a character name, never as a file.
+
+Under `gflow mcp run` (stdio) the same rule applies only when the setting is set.
+`gflow_movie_run` and `gflow_generate_audio` accept a manifest or plan inside the output directory
+only, on every transport.
+
 ### OpenAI-compatible image endpoint
 
 `gflow serve` (either transport) also answers `POST /v1/images/generations` and
