@@ -23,6 +23,9 @@ from tests.services.test_reconcile import (  # noqa: F401 - db is a fixture
     video_record,
 )
 
+# Some tests settle one row two or three times: a fixed number of lookups by id.
+pytestmark = pytest.mark.sharpit(allow_n_plus_one=True)
+
 _UNSETTLED = EXIT_CODE_MAP[MediaAttributionError]
 
 
