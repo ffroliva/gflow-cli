@@ -960,7 +960,7 @@ class TestUvHolderPreflight:
         monkeypatch.setattr(uc.sys, "platform", "win32")
         monkeypatch.setattr(uc.sys, "executable", str(scripts / "python.exe"))
         monkeypatch.setattr(uc, "_record_launchers", lambda: [scripts / "gflow.exe"])
-        monkeypatch.setattr(uc, "_own_process_chain", lambda table: {100, 50})
+        monkeypatch.setattr(uc, "_own_process_chain", lambda table, ours: {100, 50})
         monkeypatch.setattr(uc, "fetch_latest", lambda timeout: "999.0.0")
         listing: list[tuple[int, Path]] = []
         monkeypatch.setattr(uc, "_running_processes", lambda table, names: listing)
@@ -1031,6 +1031,21 @@ class TestUvHolderPreflight:
         assert uc.run_update(check=False).upgraded is True
         assert len(uv_install) == 1
 
+    def test_a_refused_update_deletes_no_leftover(
+        self,
+        win_uv: list[tuple[int, Path]],
+        uv_install: list[tuple[str, ...]],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """The refusal says nothing changed, so the leftover sweep must not have run."""
+        from gflow_cli.errors import ConfigurationError
+
+        win_uv.append((4242, tmp_path / "Scripts" / "gflow.exe"))
+        monkeypatch.setattr(uc, "_sweep_set_aside", lambda: pytest.fail("must not sweep"))
+        with pytest.raises(ConfigurationError):
+            uc.run_update(check=False)
+
     @pytest.mark.parametrize("name", ["pip", "pipx"])
     def test_only_a_uv_install_is_checked(
         self, win_uv: list[tuple[int, Path]], monkeypatch: pytest.MonkeyPatch, name: str
@@ -1069,6 +1084,14 @@ class TestUvHolderPreflight:
         monkeypatch.setattr(uc, "_record_launchers", _fail)
         assert uc.run_update(check=False).upgraded is True
         assert len(uv_install) == 1
+
+    def test_the_sweep_survives_an_unreadable_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _fail() -> list[Path]:
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad RECORD")
+
+        monkeypatch.setattr(uc.sys, "platform", "win32")
+        monkeypatch.setattr(uc, "_record_launchers", _fail)
+        uc._sweep_set_aside()
 
     def test_a_refused_process_table_does_not_block_the_update(
         self,
@@ -1110,7 +1133,15 @@ class TestProcessListing:
     ) -> None:
         monkeypatch.setattr(uc.os, "getpid", lambda: 100)
         table = [(1, 100, "a"), (50, 1, "b"), (100, 50, "c"), (7, 1, "d")]  # 1 <-> 100
-        assert uc._own_process_chain(table) == {1, 50, 100}
+        assert uc._own_process_chain(table, {1, 7, 50, 100}) == {1, 50, 100}
+
+    def test_own_chain_stops_at_the_first_parent_that_is_not_this_install(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Beyond the shell a parent id may be reused, or be a server that holds the install."""
+        monkeypatch.setattr(uc.os, "getpid", lambda: 100)
+        table = [(100, 50, "python"), (50, 20, "gflow"), (20, 9, "shell"), (9, 0, "gflow")]
+        assert uc._own_process_chain(table, {100, 50, 9}) == {100, 50}
 
     def test_only_candidates_are_opened_and_unreadable_images_are_dropped(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1157,7 +1188,13 @@ class TestWindowsProcessTable:
         as a child, so this process's image may be the base interpreter while its parent runs
         ``sys.executable``. Either way ``sys.executable`` is an image in the chain the check
         skips, which is why the updater is never counted as another holder."""
-        chain = uc._own_process_chain(uc._win_processes.snapshot())
+        table = uc._win_processes.snapshot()
+        ours = {
+            pid
+            for pid, exe in uc._running_processes(table, {Path(sys.executable).name.lower()})
+            if uc._image_key(exe) == uc._image_key(sys.executable)
+        }
+        chain = uc._own_process_chain(table, ours)
         images = {uc._win_processes.image_path(pid) for pid in chain}
         assert uc._image_key(sys.executable) in {uc._image_key(p) for p in images if p}
 

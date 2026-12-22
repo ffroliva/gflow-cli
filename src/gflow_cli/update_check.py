@@ -618,6 +618,10 @@ def _require_runnable(inst: Installer, shown: str) -> None:
 _WINERROR_IN_USE = 32  # ERROR_SHARING_VIOLATION
 
 
+#: What reading RECORD raises when it is missing, unreadable or malformed.
+_RECORD_ERRORS = (OSError, ValueError, csv.Error, PackageNotFoundError)
+
+
 def _record_launchers() -> list[Path]:
     """Every ``.exe`` launcher gflow-cli's RECORD lists, present on disk or not.
 
@@ -739,7 +743,7 @@ def _sweep_set_aside() -> None:
         return
     try:
         launchers = _record_launchers()
-    except PackageNotFoundError:
+    except _RECORD_ERRORS:
         return
     for p in launchers:
         if p.is_file():
@@ -769,14 +773,20 @@ def _running_processes(
     return [(pid, exe) for pid, exe in images if exe is not None]
 
 
-def _own_process_chain(table: list[tuple[int, int, str]]) -> set[int]:
-    """This process and its ancestors: the launcher that started it is not another holder."""
+def _own_process_chain(table: list[tuple[int, int, str]], ours: set[int]) -> set[int]:
+    """This process and the parents that started it from this install (``ours``).
+
+    Stops at the first parent outside the install: past it, Windows may have reused the
+    recorded parent id, and a gflow server that started the shell does hold the install."""
     parents = {pid: ppid for pid, ppid, _ in table}
     chain: set[int] = set()
     pid = os.getpid()
-    while pid and pid not in chain:
+    while pid not in chain:
         chain.add(pid)
-        pid = parents.get(pid, 0)
+        parent = parents.get(pid)
+        if parent not in ours:
+            break
+        pid = parent
     return chain
 
 
@@ -795,11 +805,12 @@ def _require_no_other_holder(inst: Installer) -> None:
         mine = {_image_key(p) for p in (*_record_launchers(), sys.executable)}
         table = _win_processes.snapshot()
         running = _running_processes(table, {ntpath.basename(k) for k in mine})
-        skip = _own_process_chain(table)
-    except (OSError, ValueError, csv.Error, PackageNotFoundError) as exc:
+        ours = {pid: exe for pid, exe in running if _image_key(exe) in mine}
+        skip = _own_process_chain(table, set(ours))
+    except _RECORD_ERRORS as exc:
         log.warning("update.process_listing_failed", error=str(exc))
         return
-    holders = [(pid, exe) for pid, exe in running if pid not in skip and _image_key(exe) in mine]
+    holders = [(pid, exe) for pid, exe in ours.items() if pid not in skip]
     if holders:
         named = ", ".join(f"{exe.name} (pid {pid})" for pid, exe in holders)
         raise ConfigurationError(
@@ -838,7 +849,6 @@ def run_update(
                 "checkout. `gflow update` only manages index installs (uv tool / pipx / pip)."
             ),
         )
-    _sweep_set_aside()
     log.info("update.installer_detected", installer=inst.name)
     latest = fetch_latest(_COMMAND_FETCH_TIMEOUT_SECONDS)
     available = _is_newer(latest, __version__) if latest is not None else None
@@ -860,11 +870,13 @@ def run_update(
         reinstall_command=reinstall,
     )
     if check or available is False:
+        _sweep_set_aside()
         return report
 
     shown = shown_command(inst.command)
     _require_runnable(inst, shown)
     _require_no_other_holder(inst)
+    _sweep_set_aside()  # after the refusals, which say nothing changed
     playwright_before = _version_in_venv("playwright")
     if status_callback is not None:
         target = f"{__version__} -> {latest}" if latest else __version__
