@@ -12,7 +12,10 @@ from typing import Any
 
 import pytest
 
+from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoStarted
 from gflow_cli.config import reset_settings
+from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     ConfigurationError,
@@ -228,7 +231,8 @@ def test_a_cancelled_job_keeps_its_status_and_records_the_outcome(
     seed(db, end=end)
     before = row(db)
     assert _mcp_status(before) == "cancelled"
-    flow = Flow(monkeypatch, frame(media=[video_record(M1, status)]))
+    error = _REFUSED if outcome == "failed" else None
+    flow = Flow(monkeypatch, frame(media=[video_record(M1, status, error)]))
 
     result = run()
 
@@ -266,6 +270,7 @@ def test_a_running_clip_leaves_the_job_unchanged(
 
 
 _FULL = [image_item(M1)] * 377
+_REFUSED = (3, "PUBLIC_ERROR_SAFETY")
 
 
 @pytest.mark.parametrize(
@@ -276,15 +281,18 @@ _FULL = [image_item(M1)] * 377
         ({"task_type": "t2i"}, frame(items=[image_item(M2)]), "does not list"),
         (
             {"media_ids": (M1, M2), "count": 2},
-            frame(media=[video_record(M1, 3), video_record(M2, 5)]),
+            frame(media=[video_record(M1, 3), video_record(M2, 5, _REFUSED)]),
             "different outcomes",
         ),
+        # A status gflow has never seen, with no error from Flow, proves no failure.
+        ({}, frame(media=[video_record(M1, 5)]), "with a status"),
+        ({}, frame(items=_FULL, media=[video_record(M1, 5, _REFUSED)]), "may be incomplete"),
         (
             {"media_ids": (M1, M2), "count": 2},
             frame(media=[video_record(M1, 3)]),
             "does not list",
         ),
-        ({"task_type": "t2i"}, frame(items=_FULL), "may be incomplete"),
+        ({"task_type": "t2i"}, frame(items=[image_item(M2)] * 377), "may be incomplete"),
         ({}, ProjectGone(PROJECT), "no longer"),
     ],
 )
@@ -327,7 +335,7 @@ def test_a_job_with_nothing_to_look_up_stays_unknown_without_a_read(
     assert flow.calls == [] and row(db).status == "indeterminate"
 
 
-@pytest.mark.parametrize("end", ["pending", "processing", "completed", "failed"])
+@pytest.mark.parametrize("end", ["pending", "completed", "failed"])
 def test_any_other_status_is_echoed_unchanged(
     db: Path, monkeypatch: pytest.MonkeyPatch, end: str
 ) -> None:
@@ -369,6 +377,124 @@ def test_a_row_that_changed_during_the_read_is_not_overwritten(
     assert row(db).error == {"detail": "theirs"}
 
 
+def test_a_job_that_changed_with_the_same_status_is_not_overwritten(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker that outlived the cancel writes its checkpoint; the status stays abandoned."""
+    seed(db, end="abandoned")
+
+    def its_worker() -> None:
+        with DataStore.open(db) as store:
+            QueueRepository(store).update_checkpoint(
+                "job",
+                claimant="worker",
+                phase="completed",
+                may_have_spent=True,
+                project_id=PROJECT,
+                media_ids=(M1,),
+                workflow_ids=(W1,),
+            )
+
+    Flow(monkeypatch, its_worker)
+
+    result = run()
+
+    assert (result.outcome, result.charged, result.changed) == ("unknown", "maybe", False)
+    checkpoint = row(db).checkpoint
+    assert checkpoint is not None and checkpoint["phase"] == "completed"
+    Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+    assert run().outcome == "completed"
+
+
+# --- lost jobs that are not indeterminate or abandoned -----------------------------------
+
+
+def test_a_failed_job_that_says_reconcile_is_settled(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A poll that timed out after the submit is stored as failed, with maybe / reconcile."""
+    seed(db, end="failed")
+    with DataStore.open(db) as store:
+        QueueRepository(store).update_task_status(
+            "job", "failed", error={"charged": "maybe", "next_action": "reconcile"}
+        )
+    Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+
+    result = run()
+
+    assert (result.outcome, result.previous_state, result.charged) == ("completed", "failed", "yes")
+    assert (row(db).status, row(db).error) == ("completed", None)
+
+
+def test_a_job_whose_process_died_is_settled(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seed(db, end="processing")
+    Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+
+    result = run()
+
+    assert (result.outcome, result.previous_state, result.changed) == (
+        "completed",
+        "processing",
+        True,
+    )
+    assert row(db).status == "completed"
+
+
+def test_a_job_that_died_before_its_submit_is_recorded_as_not_charged(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(db, end="processing", phase="claimed")
+    flow = Flow(monkeypatch, frame())
+
+    result = run()
+
+    assert (result.state, result.previous_state, result.changed) == ("failed", "processing", True)
+    assert result.charged == "no" and flow.calls == []
+
+
+def test_a_job_still_running_in_gflow_is_left_alone(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with DataStore.open(db) as store:
+        repo = QueueRepository(store)
+        repo.enqueue_task("job", "default", "t2v", {"prompt": "p", "count": 1})
+        flow = Flow(monkeypatch, frame())
+        with repo.hold_task("job", "worker"):
+            result = run()
+
+    assert (result.outcome, result.state, result.changed) == (None, "processing", False)
+    assert "still" in result.reason and flow.calls == []
+
+
+def test_a_video_job_without_a_recorded_project_uses_the_catalogs(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A video job given no project lets the client create one, which only the catalog records."""
+    seed(db, project_id=None)
+    with DataStore.open(db) as store:
+        OperationRecorder(DataRepository(store), prompt_mode="full").record_started_video(
+            profile_name="default",
+            profile_dir=db.parent / "profile_default",
+            request=GenerateVideoRequest(prompt="p", mode=Mode.T2V),
+            started=VideoStarted(media_id=M1, project_id=PROJECT),
+        )
+    flow = Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
+
+    result = run()
+
+    assert (result.outcome, result.project_id) == ("completed", PROJECT)
+    assert flow.calls == [(PROJECT, True)]
+
+
+def test_a_finished_result_settles_even_in_a_listing_that_may_be_cut(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(db)
+    Flow(monkeypatch, frame(items=_FULL, media=[video_record(M1, 3)]))
+
+    assert run().outcome == "completed"
+
+
 # --- refused -----------------------------------------------------------------------------
 
 
@@ -394,12 +520,13 @@ def test_the_direct_read_switched_off_is_a_typed_error_that_names_the_setting(
     with pytest.raises(ConfigurationError) as caught:
         run()
 
+    assert caught.value.charged == "maybe"
     assert "GFLOW_CLI_WIRE_READS=1" in str(caught.value.to_problem_details())
     assert row(db).status == "indeterminate"
 
 
 @pytest.mark.parametrize("reply", [{"not": "a listing"}, NetworkError("offline")])
-def test_a_failed_read_settles_nothing_and_charges_nothing(
+def test_a_failed_read_settles_nothing_and_never_says_uncharged(
     db: Path, monkeypatch: pytest.MonkeyPatch, reply: Any
 ) -> None:
     seed(db)
@@ -408,5 +535,6 @@ def test_a_failed_read_settles_nothing_and_charges_nothing(
     with pytest.raises((WireFormatError, NetworkError)) as caught:
         run()
 
-    assert caught.value.charged == "no"
+    # The read is free, but this field is read as the job's: "no" would invite a second charge.
+    assert caught.value.charged == "maybe"
     assert row(db).status == "indeterminate"

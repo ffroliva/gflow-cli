@@ -3471,7 +3471,8 @@ gflow cancel 3f2c… --json | jq '{state, charged, next_action, server: ."cancel
 ## `gflow reconcile`
 
 Settle a queued job whose outcome gflow lost (#1199): a `wait=false` job that a restart, a crash or
-`gflow cancel` stopped after its submit, so the queue reads `indeterminate` or `abandoned`. The command
+`gflow cancel` stopped after its submit (`indeterminate`, `abandoned`, or `processing` with no gflow process
+left running it), or a `failed` one whose error says `next_action: reconcile`. The command
 reads the job's Flow project once, with no browser and for 0 credits, and records what Flow shows. It
 submits nothing and downloads nothing. The MCP twin is `gflow_reconcile_task`.
 
@@ -3486,7 +3487,8 @@ gflow reconcile TASK_ID [--json]
 | a clip still being generated | `running` | unchanged | 26 | `maybe` / `wait` |
 | anything else | `unknown` | unchanged | 26 | `maybe` / `reconcile` |
 
-A job in any other state is echoed with `outcome: null` and exit 0. An unknown id is `TaskNotFoundError`
+A job in any other state is echoed with `outcome: null` and exit 0; one whose process died before the
+submit is recorded as `failed` with `charged: no`. An unknown id is `TaskNotFoundError`
 (exit 1), and a Gemini API job is refused (exit 11).
 
 The job is matched only by the media ids Flow returned for it, never by its prompt. `reason` says why a job
@@ -3495,7 +3497,8 @@ stays `unknown`:
 - the job stopped before Flow answered its submit, or recorded no media id or project;
 - it recorded fewer results than it asked for;
 - Flow's listing does not name one of its results, names results with different outcomes, or may be
-  incomplete (377 or more items);
+  incomplete (377 or more items; a result it lists as finished still settles);
+- the job changed while Flow was being read (run the command again);
 - the project no longer exists;
 - it is a movie, edit or extend job, which can hold several generations.
 
@@ -3507,6 +3510,7 @@ under SEP-2663. The outcome is recorded next to that state, and `outcome` and `c
 
 The read uses the profile's saved session and needs `GFLOW_CLI_WIRE_READS` (off by default on macOS; not
 used with a proxy). When it is not available the command exits 11, names the setting and changes nothing.
+`charged` in an error of this command is the job's, so it reads `maybe` although the read is free.
 
 ```bash
 gflow reconcile 3f2c… --json | jq '{outcome, state, charged, next_action, reason, media_ids}'

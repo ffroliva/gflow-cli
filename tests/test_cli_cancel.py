@@ -100,6 +100,25 @@ def test_a_submitted_job_in_plain_output_never_claims_flow_stopped(db: Path) -> 
     assert "cancelled" not in text.lower()
 
 
+@pytest.mark.parametrize(
+    ("task_type", "advice"),
+    [("t2v", "`gflow reconcile r`"), ("movie", "Check the Flow project."), ("edit", "Check the")],
+)
+def test_the_advice_names_reconcile_only_for_a_job_it_can_settle(
+    db: Path, task_type: str, advice: str
+) -> None:
+    with DataStore.open(db) as store, store.transaction():
+        store.conn.execute(
+            "UPDATE generation_queue SET task_type = ? WHERE task_id = 'r'", (task_type,)
+        )
+
+    result = CliRunner().invoke(main, ["cancel", "r"])
+
+    text = " ".join(result.output.split())
+    assert advice in text
+    assert ("gflow reconcile" in text) == (task_type == "t2v")
+
+
 def test_a_second_cancel_of_an_abandoned_job_still_says_it_may_be_charged(db: Path) -> None:
     """`abandoned` is not final: the generation may still be running (review of #1214)."""
     _run("r")

@@ -16,10 +16,12 @@ import structlog
 
 from gflow_cli.api.transports.batchexecute import GenerationRecord, generation_records
 from gflow_cli.config import get_settings
+from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     ConfigurationError,
     FlowApiError,
+    GFlowError,
     TaskNotFoundError,
     WireFormatError,
     free_read,
@@ -27,7 +29,7 @@ from gflow_cli.errors import (
 from gflow_cli.services.catalog_sync import ProjectGone, parse_project_contents
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.services.project_title_sync import read_project_contents_from_flow
-from gflow_cli.worker.queue import QueueRepository, QueueTask, settle_reconciled
+from gflow_cli.worker.queue import QueueRepository, QueueTask, recover_task, settle_reconciled
 
 if TYPE_CHECKING:
     from gflow_cli.errors import Charged, NextAction
@@ -37,7 +39,7 @@ log = structlog.get_logger(__name__)
 Outcome = Literal["completed", "failed", "running", "unknown"]
 
 _IMAGE_TASKS = frozenset({"t2i", "i2i"})
-_VIDEO_TASKS = frozenset({"t2v", "i2v", "r2v"})
+SETTLEABLE_TASKS = _IMAGE_TASKS | {"t2v", "i2v", "r2v"}
 
 
 @dataclass(frozen=True)
@@ -79,18 +81,32 @@ class ReconcileResult:
 
 
 async def reconcile_task(task_id: str) -> ReconcileResult:
-    """Settle one ``indeterminate`` or ``abandoned`` job; any other status is echoed."""
-    task = await asyncio.to_thread(_load, task_id)
+    """Settle one job whose outcome gflow lost (:func:`_is_lost`); any other is echoed."""
+    task, previous = await asyncio.to_thread(_load, task_id)
+    if not _is_lost(task):
+        return replace(_echo(task, previous), changed=task.status != previous)
+    try:
+        result = await _look_up(task)
+    except GFlowError as exc:
+        # The read is free, but callers take this field as the job's: "no" would invite a
+        # second, charged generation.
+        exc.charged = "maybe"
+        raise
+    return replace(result, previous_state=previous)
+
+
+async def _look_up(task: QueueTask) -> ReconcileResult:
+    """Read the lost job's project and record the outcome it proves."""
+    task_id = task.task_id
     if task.profile_name == GEMINI_PROFILE:
         raise ConfigurationError(
             detail=f"Job {task_id!r} ran on the Gemini API, which keeps no list to check.",
             route="reconcile",
             remediation_hint=GEMINI_RECONCILE,
         )
-    if task.status not in ("indeterminate", "abandoned") or "reconciled" in (task.error or {}):
-        return _echo(task)
-
     project_id, media_ids = _handles(task)
+    if project_id is None and media_ids:
+        project_id = await asyncio.to_thread(_catalog_project, task.profile_name, media_ids[0])
     unknown = ReconcileResult(
         task_id=task_id,
         outcome="unknown",
@@ -124,15 +140,39 @@ async def reconcile_task(task_id: str) -> ReconcileResult:
     return await asyncio.to_thread(_settle, task, unknown, outcome, reason)
 
 
-def _load(task_id: str) -> QueueTask:
+def _load(task_id: str) -> tuple[QueueTask, str]:
+    """The job and the state it was found in; one whose process died is classified first."""
     with DataStore.open(get_settings().resolved_db_path()) as store:
-        task = QueueRepository(store).get_task(task_id)
+        repo = QueueRepository(store)
+        task = repo.get_task(task_id)
+        previous = task.status if task is not None else ""
+        if previous == "processing" and recover_task(repo, task_id) is not None:
+            task = repo.get_task(task_id)
     if task is None:
         raise TaskNotFoundError(detail=f"No queued job with id {task_id!r}.")
-    return task
+    return task, previous
 
 
-def _echo(task: QueueTask) -> ReconcileResult:
+def _is_lost(task: QueueTask) -> bool:
+    """Whether Flow may hold an outcome this row does not say. A poll that timed out after
+    the submit is stored as ``failed`` with ``next_action: reconcile``."""
+    error = task.error or {}
+    if "reconciled" in error:
+        return False
+    return task.status in ("indeterminate", "abandoned") or (
+        task.status == "failed" and error.get("next_action") == "reconcile"
+    )
+
+
+def _catalog_project(profile_name: str, media_id: str) -> str | None:
+    """The project the catalog has for a clip whose job recorded none: a video job given no
+    project lets the client create one."""
+    with DataStore.open(get_settings().resolved_db_path()) as store:
+        asset = DataRepository(store).get_asset_by_flow_media_id(profile_name, media_id)
+    return asset.flow_project_id if asset is not None else None
+
+
+def _echo(task: QueueTask, previous: str) -> ReconcileResult:
     """A job with nothing to settle, or one an earlier run settled without changing its status."""
     error = task.error or {}
     project_id, media_ids = _handles(task)
@@ -140,8 +180,10 @@ def _echo(task: QueueTask) -> ReconcileResult:
         task_id=task.task_id,
         outcome=error.get("reconciled"),
         state=task.status,
-        previous_state=task.status,
-        reason="The job has nothing left to settle.",
+        previous_state=previous,
+        reason="The job is still queued or running in gflow."
+        if task.status in ("pending", "processing")
+        else "The job has nothing left to settle.",
         charged=error.get("charged"),
         next_action=error.get("next_action"),
         project_id=project_id,
@@ -160,7 +202,7 @@ def _cannot_look_up(
     task: QueueTask, project_id: str | None, media_ids: tuple[str, ...]
 ) -> str | None:
     """Why the job names nothing the listing could prove, or None when it does."""
-    if task.task_type not in _IMAGE_TASKS | _VIDEO_TASKS:
+    if task.task_type not in SETTLEABLE_TASKS:
         return f"gflow cannot settle a {task.task_type} job yet: it may hold several generations."
     if (task.checkpoint or {}).get("phase") == "submit_attempted":
         # Media ids in this phase belong to an earlier call, never to the lost one.
@@ -187,14 +229,15 @@ def _judge(frame: object, task_type: str, media_ids: tuple[str, ...]) -> tuple[O
             remediation_hint="Nothing was submitted or changed. Please report it with "
             "`gflow doctor` output.",
         ) from exc
-    if not listing.complete:
-        return "unknown", "Flow's listing of this project may be incomplete."
     if task_type in _IMAGE_TASKS:
         # Flow answers an image submit with the finished images, so a listed one is done.
         found = ["completed" if m in listing.present else None for m in media_ids]
     else:
         records = _video_records(frame)
         found = [_video_outcome([r for r in records if r.media_id == m]) for m in media_ids]
+    if not listing.complete and not {"completed", "running"}.issuperset(found):
+        # Only a result that is missing, or a newer version of a failed one, can be cut off.
+        return "unknown", "Flow's listing of this project may be incomplete."
     if None in found:
         return "unknown", (
             f"Flow's listing does not list {found.count(None)} of the job's {len(found)} "
@@ -219,12 +262,13 @@ def _video_records(frame: object) -> list[GenerationRecord]:
 
 def _video_outcome(records: list[GenerationRecord]) -> str | None:
     """One media id's outcome. A clip edited later has a record per version (#1346), and only a
-    finished clip gets one, so a finished record settles it whatever the others say."""
+    finished clip gets one, so a finished record settles it whatever the others say. A status
+    gflow does not know proves a failure only with Flow's error beside it."""
     if any(r.is_done for r in records):
         return "completed"
     if any(r.is_running for r in records):
         return "running"
-    if records and all(r.is_failed for r in records):
+    if records and all(r.is_failed and r.error_code is not None for r in records):
         return "failed"
     return None
 
@@ -258,7 +302,9 @@ def _settle(
     if current is None:
         raise TaskNotFoundError(detail=f"No queued job with id {task.task_id!r}.")
     if not changed:
-        return _echo(current)
+        if _is_lost(current):
+            return replace(unknown, reason="The job changed during the read. Run this again.")
+        return _echo(current, task.status)
     log.info("reconcile.settled", task_id=task.task_id, outcome=outcome, state=current.status)
     return replace(
         unknown,

@@ -23,6 +23,7 @@ from gflow_cli.services.reconcile import reconcile_task
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
 async def gflow_reconcile_task(task_id: str) -> dict[str, Any]:
-    """Return the document of ``gflow reconcile ID --json``."""
+    """Return the outcome members of ``gflow reconcile ID --json``. An unsettled job is an
+    answer here (``status: ok``); the CLI adds an ``error`` and exits 26."""
     result = await reconcile_task(task_id)
     return {"status": "ok", **result.as_dict()}

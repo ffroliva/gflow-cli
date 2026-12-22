@@ -25,8 +25,8 @@ from gflow_cli.services.reconcile import ReconcileResult, reconcile_task
 def reconcile(task_id: str, as_json: bool, output_format: str = "table") -> None:
     """Settle a queued job whose outcome gflow lost, by reading its Flow project.
 
-    For a job that is indeterminate or abandoned: gflow stopped, or was told to cancel,
-    after the submit. One read, no browser, 0 credits; it submits and downloads nothing.
+    For a job gflow stopped, lost or was told to cancel after its submit. One read,
+    no browser, 0 credits; it submits and downloads nothing.
 
     \b
     Flow finished or failed it -> outcome recorded, exit 0
@@ -74,17 +74,9 @@ def _report(result: ReconcileResult, as_json: bool, output_format: str) -> None:
 
 
 def _print(result: ReconcileResult) -> None:
-    console = Console()
-    if result.changed:
-        console.print(
-            f"{result.task_id} is {result.outcome}. {result.reason} Charged: {result.charged}.",
-            markup=False,
-            soft_wrap=True,
-        )
-        return
-    state = result.outcome or result.state
-    console.print(
-        f"{result.task_id} is {state}. {result.reason} Nothing changed.",
+    tail = f"Charged: {result.charged}." if result.changed else "Nothing changed."
+    Console().print(
+        f"{result.task_id} is {result.outcome or result.state}. {result.reason} {tail}",
         markup=False,
         soft_wrap=True,
     )

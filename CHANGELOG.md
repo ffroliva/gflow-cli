@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`gflow reconcile <id>` settles a queued job whose outcome gflow lost** ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)).
-  A `wait=false` job that a restart, a crash or `gflow cancel` stopped after its submit reads
-  `indeterminate` or `abandoned`. The command reads the job's Flow project once, with no browser and
+  It covers a `wait=false` job that a restart, a crash or `gflow cancel` stopped after its submit, and one
+  that failed with `next_action: reconcile`. The command reads the job's Flow project once, with no browser and
   for 0 credits, matches the job by the media ids Flow returned for it, and records `completed` or
   `failed` when the listing proves it. A running or unproven job is left as it is with exit 26 and
   `charged: maybe`. It submits and downloads nothing, and covers single image and video jobs. The MCP

@@ -677,28 +677,36 @@ def recover_processing(
     """
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
-    lease_for_task = lease or partial(make_task_lease, repo.store.path)
     for task in repo.get_processing_tasks(profile_name):
-        held = None
-        acquired = False
-        try:
-            held = lease_for_task(task.task_id)
-            acquired = held.try_acquire()
-            if not acquired:
-                continue
-            status = _settle_if_processing(repo.store, task.task_id)
-        except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
-            logger.warning("task_recovery_failed", task_id=task.task_id, exc_info=exc)
-            continue
-        finally:
-            if held is not None and acquired:
-                try:
-                    held.release_and_remove()
-                except (GFlowError, OSError) as exc:
-                    logger.warning("task_lease_release_failed", task_id=task.task_id, exc_info=exc)
+        status = recover_task(repo, task.task_id, lease)
         if status is not None:
             counts[status] += 1
     return counts
+
+
+def recover_task(
+    repo: QueueRepository,
+    task_id: str,
+    lease: Callable[[str], ProfileLease] | None = None,
+) -> str | None:
+    """Settle one ``processing`` row whose job is gone; ``None`` if left (its lease is taken,
+    the row moved on, or a lock or store error, which is logged)."""
+    lease_for_task = lease or partial(make_task_lease, repo.store.path)
+    held = None
+    acquired = False
+    try:
+        held = lease_for_task(task_id)
+        acquired = held.try_acquire()
+        return _settle_if_processing(repo.store, task_id) if acquired else None
+    except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
+        logger.warning("task_recovery_failed", task_id=task_id, exc_info=exc)
+        return None
+    finally:
+        if held is not None and acquired:
+            try:
+                held.release_and_remove()
+            except (GFlowError, OSError) as exc:
+                logger.warning("task_lease_release_failed", task_id=task_id, exc_info=exc)
 
 
 def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
@@ -733,7 +741,10 @@ def settle_reconciled(
     media_id: str,
     failure: GFlowError | None,
 ) -> bool:
-    """Record the outcome Flow shows for ``task`` (#1199); ``False`` if its status moved on.
+    """Record the outcome Flow shows for ``task`` (#1199); ``False`` if the row changed since.
+
+    The whole row is compared, not only its status: a worker that outlived a cancel writes its
+    checkpoint while the status stays ``abandoned``.
 
     ``failure`` is None for a generation Flow finished. A job MCP clients already read as
     cancelled (``abandoned``, or ``indeterminate`` with that reason) keeps its status, because
@@ -758,10 +769,12 @@ def settle_reconciled(
                 },
             ]
     with repo.store.transaction(immediate=True):
-        written = repo.store.conn.execute(
+        if repo.get_task(task.task_id) != task:
+            return False
+        repo.store.conn.execute(
             "UPDATE generation_queue SET status = ?, error_json = ?, checkpoint_json = ?, "
             "flow_media_id = COALESCE(flow_media_id, ?), updated_at = ? "
-            "WHERE task_id = ? AND status = ?",
+            "WHERE task_id = ?",
             (
                 status,
                 json.dumps(record) if record is not None else None,
@@ -769,7 +782,6 @@ def settle_reconciled(
                 media_id,
                 _utc_now(),
                 task.task_id,
-                task.status,
             ),
         )
-    return written.rowcount == 1
+    return True
