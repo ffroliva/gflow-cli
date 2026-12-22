@@ -200,7 +200,11 @@ async def test_migrated_image_upscale_2k_e2e(
         )
     # flow.google.com was the host driven: the migrated transport ran end to end.
     seen = _events(install_log_capture)
-    for required in ("migrated_upscale.navigate", "migrated_upscale.completed"):
+    for required in (
+        "migrated_upscale.navigate",
+        "migrated_upscale.image_editor_ready",  # not the grid fallback
+        "migrated_upscale.completed",
+    ):
         assert required in seen, f"{required} missing; events: {seen}"
 
 
