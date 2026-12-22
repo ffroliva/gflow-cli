@@ -1763,3 +1763,137 @@ def test_a_refused_output_parent_after_generation_asks_to_reconcile_2066(
             tmp_path / "img.png", output_root=tmp_path
         )
     assert (caught.value.charged, caught.value.resolved_next_action()) == ("maybe", "reconcile")
+
+
+@pytest.mark.asyncio
+async def test_worker_single_clip_move_failure_records_completed_clip_and_names_kept_path_2066(
+    temp_db: DataStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a move OSError after a queued t2v records the kept clip and reports billed details."""
+    import errno
+
+    from gflow_cli import paths
+    from gflow_cli.data.repository import DataRepository
+
+    staged = tmp_path / "dl" / "media-move-fail.mp4"
+    staged.parent.mkdir()
+    staged.write_bytes(b"clip-bytes")
+    out_file = tmp_path / "dest.mp4"
+    out_file.write_bytes(b"old")
+
+    real_replace = paths.os.replace
+
+    def fail_video_move(src: object, dst: object) -> None:
+        if Path(str(src)) == staged:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real_replace(src, dst)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(paths.os, "replace", fail_video_move)
+
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-move-fail",
+        profile_name="default",
+        task_type="t2v",
+        payload={
+            "prompt": "p",
+            "aspect": "16:9",
+            "out_dir": str(tmp_path),
+            "output_file": str(out_file),
+        },
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    result = _completed_video_result("media-move-fail")
+    fake_client.generate_video.return_value = VideoResult(
+        status=result.status,
+        local_path=staged,
+        project_id=result.project_id,
+        flow_operation_id=result.flow_operation_id,
+    )
+
+    with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
+        await worker.process_task(task)
+
+    updated = repo.get_task("task-move-fail")
+    assert updated is not None
+    assert updated.status == "failed"
+    assert updated.error is not None
+    assert updated.error["charged"] == "yes"
+    assert updated.error["next_action"] == "reconcile"
+    assert updated.error["completed_media_ids"] == ["media-move-fail"]
+    assert str(staged) in updated.error["detail"]
+    assert staged.read_bytes() == b"clip-bytes"
+
+    asset = DataRepository(temp_db).get_asset_by_flow_media_id("default", "media-move-fail")
+    assert asset is not None
+    assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+    assert [f.path for f in asset.local_files] == [staged.resolve()]
+    ops = temp_db.conn.execute("SELECT status, error_type FROM operations").fetchall()
+    assert [(r["status"], r["error_type"]) for r in ops] == [("failed", "configuration")]
+    worker.close()
+
+
+@pytest.mark.asyncio
+async def test_worker_move_failure_with_recording_error_surfaces_billed_delivery_error_2066(
+    temp_db: DataStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2066: a recording error of any kind never hides a billed move-failure delivery error."""
+    import errno
+
+    from gflow_cli import paths
+
+    staged = tmp_path / "dl" / "media-move-rec-err.mp4"
+    staged.parent.mkdir()
+    staged.write_bytes(b"clip-bytes")
+    out_file = tmp_path / "dest.mp4"
+    out_file.write_bytes(b"old")
+
+    real_replace = paths.os.replace
+
+    def fail_video_move(src: object, dst: object) -> None:
+        if Path(str(src)) == staged:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real_replace(src, dst)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(paths.os, "replace", fail_video_move)
+
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-move-rec-err",
+        profile_name="default",
+        task_type="t2v",
+        payload={
+            "prompt": "p",
+            "aspect": "16:9",
+            "out_dir": str(tmp_path),
+            "output_file": str(out_file),
+        },
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    result = _completed_video_result("media-move-rec-err")
+    fake_client.generate_video.return_value = VideoResult(
+        status=result.status,
+        local_path=staged,
+        project_id=result.project_id,
+        flow_operation_id=result.flow_operation_id,
+    )
+    failing_recorder = MagicMock()
+    failing_recorder.record_completed_video.side_effect = RuntimeError("DB write failed")
+
+    with (
+        patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client),
+        patch("gflow_cli.worker.daemon.OperationRecorder", return_value=failing_recorder),
+    ):
+        await worker.process_task(task)
+
+    updated = repo.get_task("task-move-rec-err")
+    assert updated is not None
+    assert updated.status == "failed"
+    assert updated.error is not None
+    assert updated.error["charged"] == "yes"
+    assert updated.error["next_action"] == "reconcile"
+    assert updated.error["completed_media_ids"] == ["media-move-rec-err"]
+    assert str(staged) in updated.error["detail"]
+    worker.close()

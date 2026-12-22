@@ -278,6 +278,19 @@ secrets.json             # generic secrets file (commonly used by other tools)
 
 These are belt-and-braces protection for the case where a user puts profiles inside the repo dir. **Default profile location is outside the repo** (`$LOCALAPPDATA/ffroliva/gflow-cli/...`, `~/.local/share/gflow-cli/...`). The `.gitignore` is the second line of defence.
 
+## Local files over MCP
+
+Several MCP tools read a local file and may upload it to the signed-in Flow account. `gflow serve`
+therefore reads inputs only from the output directory and the directories listed in
+`GFLOW_CLI_MCP_INPUT_DIRS`, after resolving symlinks and `..`. `gflow mcp run` (stdio) is started by the
+user on their own machine and applies the same rule only when that setting is set. See
+[MCP.md § Local input files](MCP.md#local-input-files).
+
+- List directories that hold only material intended for Flow, never a home directory.
+- The check runs when the tool is called. A local user who can write inside a listed directory can
+  still replace a checked file before the queued job opens it.
+- Set `GFLOW_CLI_DAEMON_TOKEN` as well: confinement limits what a caller can read, not who may call.
+
 ## TLS / network
 
 - All API calls use HTTPS to:

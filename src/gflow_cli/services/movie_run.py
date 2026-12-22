@@ -529,7 +529,7 @@ async def _fetch_one(
     context.state.save(context.state_path)
     if asset is not None:
         try:  # the local_files row, so `gflow data list` sees the copy
-            record_local_file(asset, clip.path, clip.bytes)
+            record_local_file(asset, clip.path, clip.bytes, workflow_id=clip.workflow_id)
         except (DataStoreError, OSError) as exc:
             log.warning("movie.refetch_not_catalogued", media_id=media_id, error=str(exc))
     _say(f"    saved: {clip.path}")

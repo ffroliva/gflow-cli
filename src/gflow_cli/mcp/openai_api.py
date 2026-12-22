@@ -40,6 +40,7 @@ from starlette.types import Message
 
 from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, aspect_choices, reference_cap_for
 from gflow_cli.mcp import openai_errors
+from gflow_cli.mcp.out_file import server_files
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
 log = structlog.get_logger()
@@ -477,12 +478,14 @@ def _edits_route(*, check_origin: bool) -> Route:
         except _RequestError as exc:
             return exc.response()
         folder = Path(tempfile.mkdtemp(prefix="gflow-openai-edit-"))
+        own = server_files.set(folder)
         try:
             paths = await asyncio.to_thread(_write_references, folder, images)
             # shortcut: an edit still queued when wait=True gives up (504) finds its files gone
             # and fails unbilled; keep the folder until the job ends if that shows up in use.
             return await _generate(req, reference_images=paths)
         finally:
+            server_files.reset(own)
             shutil.rmtree(folder, ignore_errors=True)
 
     return Route(EDITS_PATH, images_edits, methods=_ALL_METHODS)
