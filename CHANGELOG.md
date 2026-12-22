@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and i2v without `--model` is veo-lite, so a script that retries on another profile cannot tell from
   argv whether it is asking for the same thing. `gflow request-key -- video i2v a.png "pan"` prints the
   canonical form and a SHA-256 key over it, without running it or contacting Flow.
-  Equal keys ask for the same generation, except where Flow's state decides at run time (the last clip for
-  `video extend`, the resolution for `nano3` without `--resolution`); different keys do not prove different ones.
+  Equal keys ask for the same generation, apart from what the command leaves to Flow at run time (an
+  option not given, such as the model of `video t2v`, or the last clip for `video extend`); different keys do not prove different ones.
   `gflow_cli.canonical.canonicalize_argv()` returns the same from Python. It covers `image t2i`/`i2i`,
   `video t2v`/`i2v`/`r2v`/`edit`/`extend` and the `generate` verbs, and refuses
   `--tool`, whose prompt an LLM rewrites at run time. It is not an idempotency token: a second submit is

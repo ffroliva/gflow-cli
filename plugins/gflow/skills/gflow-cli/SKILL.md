@@ -79,8 +79,8 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 gflow capabilities [--profile NAME] [--json]
 
 # One key per generation request, however it is spelled; runs nothing. Compare keys before retrying on another profile.
-# Equal keys = same request, except where Flow's state at run time decides: `video extend` continues from the scene's last clip,
-# and nano3 without --resolution uses the resolution Flow is set to (give --resolution to compare those). Different keys
+# Equal keys = same request, except for what the command leaves to Flow at run time: any option not given (--model on t2v/r2v,
+# --resolution on nano3; give it to compare) and, for `video extend`, the scene's last clip. Different keys
 # prove nothing, and a key does not mean the command would run. The project is not in the key: with a media id, entity id or name, or
 # @Name, compare the project too. --tool exits 2 (an LLM rewrites the prompt). Not an idempotency token: a second submit is
 # charged again, so after `charged: maybe` check the project in Flow first, whatever the key says.
