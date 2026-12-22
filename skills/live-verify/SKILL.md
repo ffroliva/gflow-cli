@@ -20,7 +20,9 @@ things, both evidence-based (no claim without a fresh verification artifact — 
 `superpowers:verification-before-completion` skill):
 
 **Not measured means not done.** A claim that a generation path works is made by this gate's
-recorded run and by nothing else: the command, the result and the commit it ran on. Reasoning
+recorded run and by nothing else: the command, the result and the tree it ran on. A run before
+the commit records `HEAD` plus a hash of `git diff HEAD`, and the commit that later holds that
+tree; a run after the commit records the commit. Reasoning
 about how Flow probably behaves is not a verification
 ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 
@@ -143,7 +145,7 @@ gh issue list --repo ffroliva/gflow-cli --search "<error text>" --state all
    | Outcome | Route |
    |---|---|
    | Same failure, same code, no known-issue match | **Real bug.** Back to execution — fix it (use `superpowers:systematic-debugging` if the cause isn't obvious). Re-run this gate after the fix. |
-   | Different outcome, same code, no changes in between — OR a known-issue match | **External flake.** Do not loop trying to "fix" it. Record it in the evidence note (what failed, that it's not reproducible against unchanged code, link to the matching issue if any). Gate passes-with-caveat for this run. |
+   | Different outcome, same code, no changes in between — OR a known-issue match | **External flake.** Do not loop trying to "fix" it. Record it in the evidence note (what failed, that it's not reproducible against unchanged code, link to the matching issue if any). The run stays failed and **not measured**: the gate passes only after a re-run of the unchanged path passes and is recorded with its command, result and tree. |
    | The failure reveals the *plan's premise* was wrong (not a bug, not a flake) | **Back to planning/design**, not execution. Don't keep patching code against a wrong premise. |
 
 **4. Record every outcome** in the evidence note — passes, fails, and flakes are all

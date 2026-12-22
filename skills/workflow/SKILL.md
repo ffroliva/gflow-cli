@@ -290,7 +290,9 @@ ends at (original or takeover) with the merge gate's outcome, in the run log.
 
 In order:
 
-1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews.
+1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews. Do not
+   promote a draft whose e2e run is blocked or unrecorded: it stays a draft unless the request
+   records a maintainer's decision to proceed unmeasured (the Iron Law line in step 3).
 2. **Settle.** Wait until every required check has finished and the bot reviews have
    posted. Triage every bot comment as [pr-council-review](../pr-council-review/SKILL.md)
    does; a fix is a commit, so the council runs again on the new head and the gate
@@ -301,7 +303,8 @@ In order:
    - The council verdict on `REVIEWED_SHA` is GREEN, and the PR head is still `REVIEWED_SHA`.
    - Every required check passed, and SonarCloud is green (≥ 90% coverage floor,
      95% target), or skipped only on a fork PR that R6 admits.
-   - The Iron Law holds: the e2e run **passed** and its command and result are in the PR, or
+   - The Iron Law holds: the e2e run **passed** on `REVIEWED_SHA` (or on a commit that left the
+     measured path unchanged, said so in the PR) and its command and result are in the PR, or
      feature-lane step 8 was skipped by its Runs-when column (the reason in the PR). A named
      external blocker fails this line, because the change is not measured: the run ends
      **blocked** unless the request records a maintainer's decision to merge it unmeasured, and

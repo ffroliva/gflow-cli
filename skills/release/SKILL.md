@@ -295,7 +295,11 @@ git push origin v<NEW_VERSION>
 
 CI will start building the release. Watch <https://github.com/ffroliva/gflow-cli/actions>.
 Wait for the `Release` run to report **completed / success** and confirm the GitHub
-Release published before continuing (`gh release view v<NEW_VERSION>`).
+Release published before continuing (`gh release view v<NEW_VERSION>`). Then read the
+generated Release body (`gh release view v<NEW_VERSION> --json body`): it lists PR titles,
+not their measurement status, so a PR titled "fix: …" whose change is `not measured` appears
+as a fix. Edit the body (`gh release edit`) to mark each such item `not measured` before the
+release is announced.
 
 **14. Push the release branch and open the PR.**
 
