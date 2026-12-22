@@ -88,6 +88,7 @@ if TYPE_CHECKING:
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.video import GenerateVideoRequest
     from gflow_cli.config import Settings
+    from gflow_cli.tools.expander import ExpansionResult
     from gflow_cli.tools.invocation import AppliedTool
     from gflow_cli.tools.spec import ToolSpec
 
@@ -894,6 +895,21 @@ def resolve_tool_specs(
     return resolved
 
 
+def _tool_step(
+    spec: ToolSpec, options: dict[str, str], result: ExpansionResult, previous: AppliedTool | None
+) -> AppliedTool:
+    """The provenance record of one ``--tool`` step, carrying the steps before it."""
+    from gflow_cli.tools.invocation import applied_tool_from_spec
+
+    outcome = "truncated" if result.was_truncated else "skipped"
+    return replace(
+        applied_tool_from_spec(spec, options),
+        outcome="applied" if result.was_expanded else outcome,
+        text=result.expanded if result.was_expanded else None,
+        earlier=previous.steps() if previous is not None else (),
+    )
+
+
 def apply_tool_option(
     text: str,
     tool_specs: tuple[str, ...],
@@ -913,8 +929,6 @@ def apply_tool_option(
     under a monkeypatched ``apply_tool`` in tests. ``apply_tool`` is imported at
     MODULE scope so tests can monkeypatch it.
     """
-    from gflow_cli.tools.invocation import applied_tool_from_spec
-
     if not tool_specs:
         return text, None, None
     # Validate the whole chain before making the first LLM request.
@@ -926,18 +940,7 @@ def apply_tool_option(
     applied: AppliedTool | None = None
     for spec, options in resolved:
         result = apply_tool(spec, current, options, category=category)
-        applied = replace(
-            applied_tool_from_spec(spec, options),
-            outcome=(
-                "applied"
-                if result.was_expanded
-                else "truncated"
-                if result.was_truncated
-                else "skipped"
-            ),
-            text=result.expanded if result.was_expanded else None,
-            earlier=applied.steps() if applied is not None else (),
-        )
+        applied = _tool_step(spec, options, result, applied)
         if result.was_expanded:
             changed = True
             current = result.expanded

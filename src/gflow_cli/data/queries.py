@@ -123,6 +123,7 @@ def list_projects(
 # The operation that explains an asset: its latest output operation, passing over a failed one
 # (a refused in-place edit left the clip as it was) and one that never had a prompt. A redacted
 # prompt still has its hash. Every prompt field comes from this one row, never from two runs.
+# The queries below insert this constant only (hence their S608 exemption); values stay bound.
 _OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
         SELECT o2.id
           FROM operation_assets oa2
@@ -140,10 +141,13 @@ _PROMPT_HISTORY_SQL = f"""
       FROM assets a
     {_OUTPUT_OPERATION_JOIN}
      WHERE a.profile_name = :profile AND a.flow_media_id = :media_id
-"""  # noqa: S608 - constant join, values stay bound
+"""  # noqa: S608
 
 
-def _tool_steps(raw: str | None, expanded: str | None) -> list[dict[str, Any]]:
+_Json = dict[str, Any]
+
+
+def _tool_steps(raw: str | None, expanded: str | None) -> list[_Json]:
     """The recorded ``--tool`` steps; a record from before ``tools`` is one applied step."""
     try:
         decoded: Any = json.loads(raw) if raw else {}
@@ -151,20 +155,20 @@ def _tool_steps(raw: str | None, expanded: str | None) -> list[dict[str, Any]]:
         return []
     if not isinstance(decoded, dict):
         return []
-    metadata = cast("dict[str, Any]", decoded)
+    metadata = cast("_Json", decoded)
     steps = metadata.get("tools")
     if steps is None and isinstance(metadata.get("tool"), dict):
         steps = [{**metadata["tool"], "outcome": "applied", "text": expanded}]
     if not isinstance(steps, list):
         return []
     return [
-        {**cast("dict[str, Any]", step), "text": cast("dict[str, Any]", step).get("text")}
+        {**cast("_Json", step), "text": cast("_Json", step).get("text")}
         for step in cast("list[Any]", steps)
         if isinstance(step, dict)
     ]
 
 
-def _prompt_history(row: sqlite3.Row) -> dict[str, Any]:
+def _prompt_history(row: Any) -> _Json:
     prompt, expanded = row["prompt"], row["expanded_prompt"]
     return {
         "submitted_prompt": expanded if expanded is not None else prompt,
@@ -234,7 +238,7 @@ _LIST_IMAGES_SQL = f"""
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""  # noqa: S608 - constant join, values stay bound
+"""  # noqa: S608
 
 # Flat: one row per local_file (current row-per-file behaviour).
 _LIST_IMAGES_ALL_COPIES_SQL = f"""
@@ -257,7 +261,7 @@ _LIST_IMAGES_ALL_COPIES_SQL = f"""
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""  # noqa: S608 - constant join, values stay bound
+"""  # noqa: S608
 
 
 _ASSET_PROMPT_SQL = """
@@ -417,7 +421,7 @@ _LIST_VIDEOS_SQL = f"""
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""  # noqa: S608 - constant join, values stay bound
+"""  # noqa: S608
 
 # Flat: one row per local_file (current row-per-file behaviour).
 _LIST_VIDEOS_ALL_COPIES_SQL = f"""
@@ -442,7 +446,7 @@ _LIST_VIDEOS_ALL_COPIES_SQL = f"""
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""  # noqa: S608 - constant join, values stay bound
+"""  # noqa: S608
 
 
 def list_videos(
