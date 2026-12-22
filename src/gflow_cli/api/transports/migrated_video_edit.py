@@ -672,10 +672,23 @@ async def _stable_quote(read: Callable[[], Awaitable[int | None]]) -> int | None
 
 
 async def _read_label(page: Page, selector: str) -> int | None:
+    locator = page.locator(selector)
     try:
-        return parse_credit_quote(await page.locator(selector).first.inner_text(timeout=2000))
+        first_text = await locator.first.inner_text(timeout=2000)
+        count = await locator.count()
+        if count <= 1:
+            return parse_credit_quote(first_text)
+        quotes: set[int] = set()
+        for i in range(count):
+            item = locator.nth(i)
+            if not await item.is_visible():
+                continue
+            parsed = parse_credit_quote(await item.inner_text(timeout=2000))
+            if parsed is not None:
+                quotes.add(parsed)
     except retryable_engine_errors():
         return None
+    return next(iter(quotes)) if len(quotes) == 1 else None
 
 
 async def _read_clip_editor_quote(page: Page) -> int | None:

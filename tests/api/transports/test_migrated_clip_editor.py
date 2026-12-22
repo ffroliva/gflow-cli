@@ -126,6 +126,69 @@ async def test_clip_editor_quote_and_label_catch_non_playwright_engine_errors(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        ([("20 créditos", True), ("8 créditos", True)], None),
+        ([("8 créditos", True), ("8 créditos", True)], 8),
+        ([("20 créditos", False), ("8 créditos", True)], 8),
+    ],
+    ids=["distinct_visible_fails_closed", "same_visible_accepted", "hidden_label_ignored"],
+)
+async def test_clip_editor_quote_fails_closed_on_multiple_distinct_visible_quotes(
+    labels: list[tuple[str, bool]], expected: int | None
+) -> None:
+    """#2066: more than one distinct visible quote reads as unreadable so credit caps refuse."""
+    from gflow_cli.api.credit_cap import enforce_credit_cap
+    from gflow_cli.errors import CreditCapExceededError
+
+    class _Item:
+        def __init__(self, text: str, visible: bool) -> None:
+            self._text = text
+            self._visible = visible
+
+        async def hover(self, **_kwargs: object) -> None:
+            return None
+
+        async def is_visible(self) -> bool:
+            return self._visible
+
+        async def inner_text(self, **_kwargs: object) -> str:
+            return self._text
+
+    class _MultiLocator:
+        def __init__(self, items: list[_Item]) -> None:
+            self._items = items
+            self.first = items[0]
+
+        async def count(self) -> int:
+            return len(self._items)
+
+        def nth(self, index: int) -> _Item:
+            return self._items[index]
+
+    class _FakeMouse:
+        async def move(self, _x: int, _y: int) -> None:
+            return None
+
+    class _FakePage:
+        mouse = _FakeMouse()
+
+        def locator(self, selector: str) -> _MultiLocator:
+            if selector == ve.CLIP_EDITOR_SUBMIT:
+                return _MultiLocator([_Item("arrow_forward", True)])
+            assert selector == ve.CLIP_EDITOR_CREDIT_LABEL
+            return _MultiLocator([_Item(text, visible) for text, visible in labels])
+
+    fake_page: Any = _FakePage()
+    quoted = await ve._read_clip_editor_quote(fake_page)  # pyright: ignore[reportPrivateUsage]
+    assert quoted == expected
+    if expected is None:
+        with pytest.raises(CreditCapExceededError):
+            enforce_credit_cap(quoted=quoted, max_credits=100, route="test")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("saw_submit", [False, True])
 async def test_edit_video_preparation_error_detail_tracks_submit_watch(
     monkeypatch: pytest.MonkeyPatch, saw_submit: bool
