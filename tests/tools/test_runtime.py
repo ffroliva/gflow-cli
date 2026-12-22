@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,6 +11,7 @@ from gflow_cli.tools.registry import get_tool, reset_registry
 from gflow_cli.tools.runtime import (
     _apply_multimodal_reverse_engineering,
     _collect_frames,
+    _get_clean_name,
     apply_tool,
     build_instruction,
 )
@@ -359,3 +361,58 @@ def test_apply_tool_does_not_return_truncated_reply() -> None:
     assert result.was_expanded is False
     assert result.was_truncated is True
     assert result.expanded == "chase premise"
+
+
+def test_get_clean_name_rejects_traversal() -> None:
+    assert _get_clean_name("https://example.com/reel/..").endswith("-video")
+    assert _get_clean_name("https://example.com/..").endswith("-video")
+    assert _get_clean_name("..").endswith("-video")
+    reel = "https://example.com/reel/Dag0kcwMrX0/"
+    assert _get_clean_name(reel).endswith("-Dag0kcwMrX0")
+    assert _get_clean_name(reel) == _get_clean_name(reel)
+
+
+def test_collect_frames_uses_end_of_options_separator(tmp_path: Path) -> None:
+    fake_dir = tmp_path / "claude-video"
+    scripts = fake_dir / "scripts"
+    scripts.mkdir(parents=True)
+    watch_py = scripts / "watch.py"
+    watch_py.write_text("import sys\n")
+
+    captured: list[str] = []
+
+    def fake_run(cmd, **kwargs):  # noqa: ANN001
+        captured.extend(cmd)
+        return MagicMock(returncode=1, stderr="")
+
+    with (
+        patch("gflow_cli.tools.runtime.DEFAULT_CLAUDE_VIDEO_DIR", str(fake_dir)),
+        patch("gflow_cli.tools.runtime.subprocess.run", side_effect=fake_run),
+    ):
+        _collect_frames("-flag.mp4")
+
+    assert captured[-2:] == ["--", "-flag.mp4"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("https://www.youtube.com/watch?v=aaa", "https://www.youtube.com/watch?v=bbb"),
+        ("クリップ.mp4", "映画.mp4"),
+        ("one/clip.mp4", "two/clip.mp4"),
+        ("a b.mp4", "a!b.mp4"),
+        ("dir158708/clip!.mp4", "dir171093/clip .mp4"),  # share the first 8 hash digits
+    ],
+)
+def test_two_videos_never_share_a_directory(first: str, second: str) -> None:
+    """The watcher keeps a download it finds there, so the second would be read as the first."""
+    assert _get_clean_name(first) != _get_clean_name(second)
+
+
+def test_the_directory_name_fits_a_255_byte_limit() -> None:
+    assert len(_get_clean_name("\U00020000" * 60 + ".mp4").encode()) <= 255
+
+
+@pytest.mark.parametrize("prompt", ["nul", ".NUL.part.mp4", "x" * 300 + ".mp4", "clip\udcff.mp4"])
+def test_the_directory_can_be_created(prompt: str, tmp_path: Path) -> None:
+    (tmp_path / _get_clean_name(prompt) / "frames").mkdir(parents=True)
