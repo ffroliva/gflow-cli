@@ -62,6 +62,7 @@ from gflow_cli.api.video import (
     reference_cap_for,
     validate_duration_for_model,
 )
+from gflow_cli.cli_models import VIDEO_MODEL_CHOICE, ModelChoice
 from gflow_cli.cli_video_captions import captions, transcribe
 from gflow_cli.cli_video_edit import edit
 from gflow_cli.cli_video_extend import (
@@ -1258,21 +1259,8 @@ def assemble(
 @click.option(
     "--model",
     default=None,
-    type=click.Choice(
-        [
-            "omni-flash",
-            "omni-1.2-flash",
-            "omni-1.2",
-            "veo-lite",
-            "veo-fast",
-            "veo-quality",
-            "veo-lite-lp",
-        ]
-    ),
-    help=(
-        "Video model. Omit to use Flow's current default. "
-        "omni-1.2-flash supports 3–15 seconds; omni-flash supports 4/6/8/10."
-    ),
+    type=VIDEO_MODEL_CHOICE,
+    help=("Video model. Omit to use Flow's current default. omni-1.2-flash supports 3–15 seconds."),
 )
 @click.option(
     "--duration",
@@ -1280,7 +1268,7 @@ def assemble(
     type=click.Choice([str(n) for n in range(3, 16)]),
     help=(
         "Clip length: 3–15 by one second for omni-1.2-flash; "
-        "4/6/8/10 for omni-flash; 4/6/8 for Veo 3.1. "
+        "4/6/8 for Veo 3.1. "
         "Omit for Flow's default length. Refused pre-submit (no credits) when your "
         "account's cohort renders no duration control for the model."
     ),
@@ -1462,20 +1450,9 @@ def _classify_frame(value: str | None, param_hint: str) -> tuple[str | None, str
 @click.option(
     "--model",
     default=None,
-    type=click.Choice(
-        [
-            "omni-flash",
-            "omni-1.2-flash",
-            "omni-1.2",
-            "veo-lite",
-            "veo-fast",
-            "veo-quality",
-            "veo-lite-lp",
-        ]
-    ),
+    type=VIDEO_MODEL_CHOICE,
     help=(
-        "Video model. Defaults to veo-lite (cheapest). omni-flash supports both "
-        "--initial-frame and --end-frame, and unlocks --duration 10; "
+        "Video model. Defaults to veo-lite (cheapest). "
         "omni-1.2-flash takes any --duration from 3 to 15 (at most 10 with --end-frame)."
     ),
 )
@@ -1485,7 +1462,7 @@ def _classify_frame(value: str | None, param_hint: str) -> tuple[str | None, str
     type=click.Choice([str(n) for n in range(3, 16)]),
     help=(
         "Clip length: 3–15 by one second for omni-1.2-flash (at most 10 with "
-        "--end-frame); 4/6/8/10 for omni-flash; 4/6/8 for Veo 3.1. "
+        "--end-frame); 4/6/8 for Veo 3.1. "
         "Omit for Flow's default length. Refused pre-submit (no credits) when your "
         "account's cohort renders no duration control for the model."
     ),
@@ -1620,9 +1597,8 @@ def i2v(  # NOSONAR
     short_help="Generate a video from reference images + prompt (ingredients).",
     help=(
         "Reference-to-video: condition a generation on reference images "
-        "(Flow's 'ingredients' / Elementos). Per-model cap: omni-flash accepts "
-        "up to 7, veo-lite/veo-fast/veo-lite-lp accept up to 3, veo-quality "
-        "does not support R2V at all.\n\n"
+        "(Flow's 'ingredients' / Elementos). Per-model cap: omni-1.2-flash accepts "
+        "up to 7, veo-lite/veo-lite-lp accept up to 3.\n\n"
         "\b\n"
         "Examples:\n"
         '  gflow video r2v "knight walks forward" --ref armor.png --model omni-1.2\n'
@@ -1642,7 +1618,7 @@ def i2v(  # NOSONAR
     type=click.Path(exists=True, dir_okay=False, path_type=str),
     help=(
         "Reference image (repeat per ref). Per-model cap on images + characters: "
-        "omni-flash/omni-1.2-flash=7, veo-lite/veo-fast/veo-lite-lp=3, veo-quality rejects R2V."
+        "omni-1.2-flash=7, veo-lite/veo-lite-lp=3."
     ),
 )
 @click.option(
@@ -1655,17 +1631,7 @@ def i2v(  # NOSONAR
 @click.option(
     "--model",
     default=None,
-    type=click.Choice(
-        [
-            "omni-flash",
-            "omni-1.2-flash",
-            "omni-1.2",
-            "veo-lite",
-            "veo-fast",
-            "veo-quality",
-            "veo-lite-lp",
-        ]
-    ),
+    type=VIDEO_MODEL_CHOICE,
     help="Veo model. Omit to use Flow's current default.",
 )
 @click.option(
@@ -1674,7 +1640,7 @@ def i2v(  # NOSONAR
     type=click.Choice([str(n) for n in range(3, 16)]),
     help=(
         "Clip length: 3–15 by one second for omni-1.2-flash; "
-        "4/6/8/10 for omni-flash; 4/6/8 for Veo 3.1. "
+        "4/6/8 for Veo 3.1. "
         "Omit for Flow's default length. Refused pre-submit (no credits) when your "
         "account's cohort renders no duration control for the model."
     ),
@@ -1791,7 +1757,7 @@ def r2v(
         "varies by model, duration, account tier, and Flow policy; check Google "
         "Flow before submitting. Use --dry-run first to print the plan without "
         "submitting anything.\n\n"
-        "Only Veo 3.1 models are accepted (omni-flash is single-clip only for "
+        "Only Veo 3.1 models are accepted (Omni is single-clip only for "
         "now — not proven at chain scale, refs #125). The MANIFEST is a JSONL "
         'file: one JSON object per line, each with a required "prompt" and '
         'optional "model"/"aspect"/"duration" overrides. Veo links accept '
@@ -1814,11 +1780,11 @@ def r2v(
     "--model",
     default="veo-lite",
     show_default=True,
-    # omni-flash is intentionally absent: single-clip start-frame i2v was
+    # Omni is intentionally absent: single-clip start-frame i2v was
     # wire-verified 2026-08-03 (refs #125), but chains render N seeded links
     # back-to-back and stay on the long-verified Veo 3.1 models for now.
-    type=click.Choice(["veo-lite", "veo-fast", "veo-quality", "veo-lite-lp"]),
-    help="Veo 3.1 model for every link. omni-flash is rejected (single-clip i2v only).",
+    type=ModelChoice(("veo-lite", "veo-lite-lp"), ("veo-fast", "veo-quality")),
+    help="Veo 3.1 model for every link. Omni models are rejected (single-clip i2v only).",
 )
 @click.option(
     "--max-links",

@@ -53,15 +53,14 @@ The output confirms your cookie status.
 Generate images using the `image t2i` command. Define your prompt and select an aspect ratio:
 
 ```bash
-gflow image t2i "a serene mountain lake at dawn" --model nano-pro --aspect 16:9
+gflow image t2i "a serene mountain lake at dawn" --model nano3 --aspect 16:9
 ```
 
 Supported image aspect ratios are `9:16`, `16:9`, `1:1`, `4:3`, `3:4`, `8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, and `4:5`. The nine Flow dropdown ratios are UI-routed when the dropdown is available; accounts without it refuse them with exit code 11.
 
 Model choices:
 * `nano2`: Fast generation with balanced quality. This is the default.
-* `nano-pro`: Higher quality.
-* `image4`: Photorealistic outputs.
+* `nano3`: Higher quality.
 
 The command saves the files to a date-partitioned folder inside your output directory. You can specify a custom output directory:
 

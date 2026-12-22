@@ -78,7 +78,7 @@ duration = 6
 > `count` fail before anything runs or spends credits ([#1520](https://github.com/ffroliva/gflow-cli/issues/1520)).
 
 > **Scene `duration` values depend on the model** (issue #634). Veo 3.1 models
-> support `4`, `6`, and `8`; `omni-flash` also supports `10`; an explicit `omni-1.2-flash` takes every
+> support `4`, `6`, and `8`; an explicit `omni-1.2-flash` takes every
 > integer from `3` to `15`. Whether your account
 > renders a duration control at all is cohort-dependent — where it does not, the run
 > aborts pre-submit with no credits spent. Values are checked

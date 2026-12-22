@@ -44,6 +44,7 @@ from gflow_cli.api.video import (
     VideoStarted,
     is_media_uuid,
 )
+from gflow_cli.cli_models import ModelChoice
 from gflow_cli.cli_video_extend import refuse_unported_extend, resolve_extend_project
 from gflow_cli.cli_video_reporting import (
     _emit_video_result,
@@ -188,7 +189,7 @@ async def _edit_and_report(
     "--model",
     default="omni-1.2",
     show_default=True,
-    type=click.Choice(["omni-1.2", "omni-1.2-flash", "omni-flash"]),
+    type=ModelChoice(("omni-1.2", "omni-1.2-flash"), ("omni-flash",)),
     help="Video edit model (Omni models only; default omni-1.2).",
 )
 @click.option(

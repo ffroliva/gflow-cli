@@ -41,6 +41,9 @@ from gflow_cli.worker.queue import QueueRepository
 from tests._catalog_costs import LIVE_KEYS
 from tests.worker.queue_helpers import claim_and_release_task
 
+#: These dated models stand for one that is still leaving (#2068).
+pytestmark = pytest.mark.usefixtures("no_retired_models")
+
 CALLS: list[str] = []
 #: Flow after both retirements.
 _GONE = LIVE_KEYS

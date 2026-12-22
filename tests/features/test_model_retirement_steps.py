@@ -18,6 +18,9 @@ from gflow_cli.api.video import VideoModel
 from gflow_cli.cli_models import build_catalog
 from tests._catalog_costs import LIVE_KEYS, recorded_families
 
+#: These dated models stand for one that is still leaving (#2068).
+pytestmark = pytest.mark.usefixtures("no_retired_models")
+
 scenarios("model_retirement.feature")
 
 _RECORDED = date(2026, 11, 19)  # the fixture's capture day, before any retirement

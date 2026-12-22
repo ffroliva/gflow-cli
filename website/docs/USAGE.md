@@ -897,7 +897,7 @@ Generate 1–4 images from one text prompt, or run a shell-friendly batch of 1�
 prompts through one Flow session/project.
 
 > **Migrated `flow.google.com` accounts (#639):** T2I is supported with Nano Banana 2.1
-> (`nano2`, #958), Nano Banana 2 Lite (`nano2-lite`), Nano Banana Pro (`nano-pro`) and Nano Banana 3 (`nano3`, #1922), all five classic aspects (`16:9`,
+> (`nano2`, #958), Nano Banana 2 Lite (`nano2-lite`) and Nano Banana 3 (`nano3`, #1922), all five classic aspects (`16:9`,
 > `4:3`, `1:1`, `3:4`, `9:16`) plus the nine additional aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`, #1967; UI-routed on accounts served Flow's aspect dropdown), and count 1–4. Without `--project` (and without `GFLOW_CLI_PROJECT`), gflow creates a fresh project
 > there first ([#864](https://github.com/ffroliva/gflow-cli/issues/864)). The
 > migrated page owns its reCAPTCHA + `ogiZ0b` submit. A character id without its name,
@@ -930,7 +930,7 @@ Options:
                             to disable. Widen (e.g. 10-30) if runs hit WAF
                             403s. [default: 0.5-1.5; GFLOW_CLI_JITTER_RANGE
                             overrides the default]
-  --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
+  --model [nano2|nano21|nano2.1|nano-2.1|nano2-lite|nano3|nano-3]
                             Image model alias.                [default: nano2]
   --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
                             Aspect ratio (the 9 ratios beyond 9:16/16:9/1:1/4:3/3:4
@@ -984,10 +984,8 @@ Options:
 | Alias | Backing model | Notes |
 |---|---|---|
 | `nano2` (also `nano21`, `nano2.1`, `nano-2.1`) | Nano Banana 2 (`NARWHAL`) | Default. Fast, balanced quality. On `flow.google.com` Flow now offers Nano Banana 2.1 (wire `BELUGA`) in its place, and `nano2` selects it (#958). The `2.1` spellings select the same tier (#1038); a labs request for that tier carries `NARWHAL` (last seen there as Nano Banana 2). |
-| `nano-pro` | Nano Banana Pro (`GEM_PIX_2`) | Higher quality, slower. |
 | `nano2-lite` | Nano Banana 2 Lite (`HARBOR_SEAL`) | Lightweight Nano Banana 2 variant. Its i2i reference cap is a provisional 3 and its daily quota is unmeasured (#787). |
 | `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution, and its output size is not measured). |
-| `image4` | Imagen 4 (`IMAGEN_3_5`) | Photoreal-leaning Imagen variant. No longer in Flow's model menu (absent since 2026-08-26), and the flow.google.com composer refuses it before submit. |
 
 **Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
 radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
@@ -1068,13 +1066,13 @@ gflow image t2i "cat in space" --tool creative-director:style=cinema
 gflow image t2i "a serene mountain lake at dawn"
 
 # 16:9 with the higher-quality model
-gflow image t2i "neon cyberpunk alley" --model nano-pro --aspect 16:9
+gflow image t2i "neon cyberpunk alley" --model nano3 --aspect 16:9
 
 # 4 variations of a logo at 1:1, written flat into ./logos/
 gflow image t2i "variations of a minimalist fox logo" -n 4 --aspect 1:1 --out ./logos
 
 # Three prompts in one warm Flow session/project
-gflow image t2i "p1" "p2" "p3" --aspect 16:9 --model image4
+gflow image t2i "p1" "p2" "p3" --aspect 16:9 --model nano2-lite
 
 # Text file input: comments and blank lines are ignored
 gflow image t2i --prompts-file prompts.txt --fail-fast
@@ -1114,7 +1112,7 @@ Options:
   --ref PATH_OR_UUID        Reference image. Repeat for multiple. [required]
   --provider [flow|gemini]  Gemini is billed to your API key.  [default: flow]
                             See "Images through the Gemini API".
-  --model [nano2|nano21|nano2.1|nano-2.1|nano-pro|nano2-lite|nano3|nano-3|image4|imagen4]
+  --model [nano2|nano21|nano2.1|nano-2.1|nano2-lite|nano3|nano-3]
                             Image model alias.                [default: nano2]
   --aspect [9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5]
                             Aspect ratio (the 9 ratios beyond 9:16/16:9/1:1/4:3/3:4
@@ -1398,43 +1396,32 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 - `image_batch.inter_submission_latency_ms {row_idx, latency_ms}` (fires from row 1 onward)
 
 > **Shared video flags** (`t2v` / `i2v` / `r2v`):
-> `--model [omni-flash|omni-1.2-flash|omni-1.2|veo-lite|veo-fast|veo-quality|veo-lite-lp]`
+> `--model [omni-1.2-flash|omni-1.2|veo-lite|veo-lite-lp]`
 > (omit → Flow's current UI default), `--duration [3..15]` (4/6/8 for Veo 3.1;
-> 4/6/8/10 for omni-flash; every integer 3–15 for omni-1.2-flash (at most 10 with `--end-frame`); 4/6/8/10
+> every integer 3–15 for omni-1.2-flash (at most 10 with `--end-frame`); 4/6/8/10
 > when `--model` is omitted),
 > `--count INTEGER` (1–4; >1 multiplies credit cost), `--aspect [9:16|16:9]`,
 > `--profile NAME`, `--out-dir DIR` (default `tmp/`), and `--max-credits INTEGER` (hard
 > per-command cap; defaults to `GFLOW_CLI_MAX_CREDITS`).
 >
-> **Leaving models (#1375).** Flow retires `omni-flash` (Omni 1.1 Flash), `veo-fast` and
-> `veo-quality` on 2026-12-07. `gflow models` shows the date in its `retires on` column, and a
-> run on one of them logs a `model.retiring` warning on stderr (MCP: a `warnings` entry). gflow
-> keeps accepting the names, so scripts and history still parse. Flow's catalog no longer listed
-> them on 2026-12-22: when the profile's catalog snapshot (written by `gflow models`,
-> `gflow_list_models` or `gflow doctor`, used for 24 hours) no longer lists a model from its
-> date on, the run is refused before submit (exit 11, `charged: no`), naming what to use
-> instead. `movie run`, `video chain` and image batches check every model still to be generated
-> first, so nothing is created or billed; gflow never switches models itself, since price and output differ
-> ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)). Without such a snapshot, once
-> Flow's menu stops offering one, the run stops before submit, charged nothing (on
-> flow.google.com's composer, exit 11 with a message naming the date). Use `veo-lite` or
-> `omni-1.2` instead. A run with no `--model` on t2v or r2v uses Flow's current
-> default, which gflow cannot read yet, so it is not warned about.
+> **Retired models ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)).** Flow has retired
+> `omni-flash`, `veo-fast`, `veo-quality`, `nano-pro` and `image4`. gflow no longer offers them, and a
+> Flow run that names one is refused before submit (exit 11, `charged: no`) with the replacement to
+> use. `movie run`, `video chain` and image batches check every model still to be generated first, so
+> nothing is created or billed. gflow never switches models itself, since price and output differ.
+> `nano-pro` still works with `--provider gemini`.
 >
-> **Image models ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires
-> `nano-pro` (Nano Banana Pro) on 2026-12-22. An `image` command, `gflow run` or `image batch`
-> that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry). From
-> that date, once the profile's catalog snapshot no longer lists it, the run is refused the
-> same way, naming `nano3`; while Flow still lists it, the run proceeds and Flow may refuse it.
-> `--provider gemini` is never refused on Flow's date. The date is Flow's own, and
-> `gflow models` shows it in the `retires on` column for image models too.
+> When Flow dates another model, a run that uses it logs `model.retiring` on stderr (MCP: a `warnings`
+> entry), and `gflow models` shows the date. From that date the run is refused the same way once the
+> profile's catalog snapshot (written by `gflow models`, `gflow_list_models` or `gflow doctor`, used
+> for 24 hours) is complete and no longer lists the model. See
+> [KNOWN_ISSUES](KNOWN_ISSUES.md#models-flow-has-retired).
 >
 > **`--duration` support across models**: Flow's settings
-> popover is model- and cohort-conditional: `omni-flash` renders a `4s/6s/8s/10s` row,
-> while Veo 3.1 models accept `4s/6s/8s` where the current Flow account/cohort exposes
+> popover is model- and cohort-conditional: Veo 3.1 models accept `4s/6s/8s` where the current Flow account/cohort exposes
 > those controls (positive capture: a third, contributor-owned account on `labs.google`, 2026-09-04, PR #650;
 > the historical negative matrix on `my-profile` remains valid for its cohort).
-> 10s needs `omni-flash` or `omni-1.2-flash`; 11–15s needs `omni-1.2-flash` (above 10 needs a
+> 10s and longer needs `omni-1.2-flash` (above 10 needs a
 > Google AI plan, else exit 11 before submit) and no `--end-frame` (with one, Omni 1.2 stops
 > at 10s: Flow drops the end frame above that and bills a start-only clip). Passing `--duration 10` with a Veo model
 > fails fast with exit 2 before any browser work. On a cohort where Flow renders no
@@ -1447,12 +1434,11 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > `video chain` writes link i's clip to `<stem>_<i><suffix>` next to PATH (`--out-file out/clip.mp4` gives `out/clip_1.mp4`, `out/clip_2.mp4`, …), numbered over the whole manifest even for one link, so `--resume-from` writes the remaining links under the names a full run would; seed frames stay under `--out-dir`, and `--json` and the catalog report the numbered paths. An existing file or folder at a numbered path is never replaced: that clip, like one whose move fails, stays at its `--out-dir` path, is recorded there, and a warning names it ([#1293](https://github.com/ffroliva/gflow-cli/issues/1293)).
 > For `t2v`, `i2v` and `r2v` the mp4 lands at `<output_file>` or `<out-dir>/<media_id>.mp4`.
 >
-> **`i2v` model rules (issues #125 / #626):** every model — `omni-flash`
-> included — supports i2v with a **start frame** and with an **end frame**
+> **`i2v` model rules (issues #125 / #626):** every model supports i2v with a **start frame** and with an **end frame**
 > (`--end-frame`, first+last interpolation). The **default is `veo-lite`** (not
 > Flow's UI default) because it is the cheapest, not because of any capability
-> edge. `--model omni-flash` additionally unlocks `--duration 10` for i2v.
-> History: omni-flash was excluded from i2v entirely after a 2026-05-30 wire
+> edge.
+> History: Omni 1.1 Flash was excluded from i2v entirely after a 2026-05-30 wire
 > capture showed Flow silently dropping the frames and billing the run as
 > text-to-video. A 2026-08-03 route-aborted re-capture
 > (`scripts/dev/capture_i2v_intercept_submit.py --model omni-flash
@@ -1488,7 +1474,7 @@ gflow video t2v PROMPT [--model] [--duration] [--resolution] [--count] [--aspect
 
 Options:
   --resolution [360p|720p]
-                        Video resolution ('360p' or '720p', supported on omni-flash and omni-1.2-flash; on any other
+                        Video resolution ('360p' or '720p', supported on omni-1.2-flash; on any other
                         model, or on the labs editor, the run stops before submit with exit 11
                         and no credits spent).
                         Omit for Flow's default.
@@ -1528,14 +1514,14 @@ Options:
 > ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is refused
 > on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
 > as the only reference: with `nano2` at one of the five classic measured aspects, or with
-> `nano2-lite`, `nano-pro` or `nano3` at 9:16, count 1 and no `--resolution`
+> `nano2-lite` or `nano3` at 9:16, count 1 and no `--resolution`
 > ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111); `nano-pro` is unmeasured), and only
 > when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
 > [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)). A dropdown ratio cannot go direct, so it is refused too (exit 36). Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
 > ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
 > `nano2` model at one of the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
-> to 4 captioned references at `9:16` and count 1; one with `nano2-lite`, `nano-pro`, or `nano3`
+> to 4 captioned references at `9:16` and count 1; one with `nano2-lite` or `nano3`
 > only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
 > `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
@@ -1604,7 +1590,7 @@ Options:
   --initial-frame PATH|UUID  Initial frame to animate: local image path or in-project
                              asset media UUID. Canonical form; replaces the positional IMAGE.
   --end-frame PATH|UUID      Optional end frame — Flow interpolates initial frame -> end frame.
-  --resolution [360p|720p]   Video resolution ('360p' or '720p', supported on omni-flash and omni-1.2-flash; on any other
+  --resolution [360p|720p]   Video resolution ('360p' or '720p', supported on omni-1.2-flash; on any other
                         model, or on the labs editor, the run stops before submit with exit 11
                         and no credits spent).
                              Omit for Flow's default.
@@ -1672,8 +1658,8 @@ Reference-to-video (Flow "ingredients"): condition a generation on reference
 images, saved characters, or both. At least one `--ref` or `--reference-entity` is
 required; with neither the command is a usage error (exit 2), the same rule as the MCP
 tool's `mode="r2v"`. A video clip is not a reference: a clip in `--ref` exits 2 before any
-browser starts and names `gflow video edit <clip> "<prompt>" --ref <image>` (#1540). Per-model cap, counting images and characters together: `omni-flash`
-and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. On flow.google.com a `--reference-entity`
+browser starts and names `gflow video edit <clip> "<prompt>" --ref <image>` (#1540). Per-model cap, counting images and characters together:
+`omni-1.2-flash` ≤7, the `veo-*` models ≤3. On flow.google.com a `--reference-entity`
 without its `--reference-entity-name` is refused before submit (exit 36). Fires
 `batchAsyncGenerateVideoReferenceImages`.
 
@@ -1681,8 +1667,8 @@ without its `--reference-entity-name` is refused before submit (exit 36). Fires
 gflow video r2v PROMPT [--ref IMG ...] [--reference-entity ID [--reference-entity-name NAME] ...] [--model] [--duration] [--resolution] [--count] [--aspect] [...]
 
 Options:
-  --ref PATH                Reference image; up to 7 (omni-flash, omni-1.2-flash) / 3 (veo), images + characters.
-  --resolution [360p|720p]  Video resolution ('360p' or '720p', supported on omni-flash and omni-1.2-flash; on any other
+  --ref PATH                Reference image; up to 7 (omni-1.2-flash) / 3 (veo), images + characters.
+  --resolution [360p|720p]  Video resolution ('360p' or '720p', supported on omni-1.2-flash; on any other
                         model, or on the labs editor, the run stops before submit with exit 11
                         and no credits spent).
                             Omit for Flow's default.
@@ -1715,9 +1701,7 @@ gflow video r2v "she waves at the camera" --reference-entity <entityId> --refere
 > the active character catalog and attaches the same way; if that catalog cannot be read,
 > it exits 29.
 >
-> **Explicit `--model omni-flash` accepts `--duration 4/6/8/10`.** Route-blocked
-> requests measured on 2026-11-07 retained the character entity with an
-> `abra_r2v_<duration>s_360p` model key. Veo and unspecified models retain the 8s
+> **`--duration` on `r2v`:** Veo and unspecified models retain the 8s
 > safety policy (exit 11 for other values): shorter Veo requests measured on
 > 2026-09-06 dropped references and submitted text-to-video instead. Because the
 > editor remembers its last duration, omitted r2v duration still pins 8s.
@@ -1728,7 +1712,7 @@ Use explicit `--model omni-1.2-flash` (alias `omni-1.2`) with `video t2v`, `i2v`
 or `r2v`. It accepts every integer `--duration` from 3 through 15, and optional
 `--resolution 360p` or `720p`. Start+end `i2v` (`--end-frame`) works since v0.96.1 and stops
 at 10: above that Flow
-drops the end frame and bills a start-only clip, so gflow exits 2 before any upload. The short MCP and manifest aliases `omni` and `flash` select Omni 1.2 Flash (#1379); `omni-flash` is the explicit Omni 1.1 name; model defaults are unchanged.
+drops the end frame and bills a start-only clip, so gflow exits 2 before any upload. The short MCP and manifest aliases `omni` and `flash` select Omni 1.2 Flash (#1379); model defaults are unchanged.
 On flow.google.com the driver binds the `flow-duration-slider` index and reads
 back the displayed seconds. Missing/changed controls and unavailable durations
 fail before Send; free accounts offer 3–10, Google AI plans offer 3–15.
@@ -1748,7 +1732,7 @@ up to 1 GB) or an existing Flow clip media UUID, plus 0–5 `--ref` local refere
 and optional `--count 1..4` with a local file.
 
 ```text
-gflow video edit SOURCE PROMPT [--ref IMG ...] [--model {omni-1.2|omni-1.2-flash|omni-flash}] \
+gflow video edit SOURCE PROMPT [--ref IMG ...] [--model {omni-1.2|omni-1.2-flash}] \
   [--aspect {9:16|16:9}] [--resolution {360p|720p}] [--count 1..4] [--max-credits N] \
   [--project ID] [--out-dir DIR] [--out-file FILE] [--json]
 ```
@@ -1787,7 +1771,7 @@ exits 23 before the submit.
 |---|---|
 | `SOURCE` | A Flow media UUID (a clip in the project) or a local `.mp4`/`.m4v`/`.mov`/`.3gp`/`.avi` file of up to 1 GB |
 | `--ref PATH` | Local file SOURCE only: local reference image, repeatable, up to 5, attached in order (Flow drops references past 5 on `jIps6`). With a media UUID, `--ref` exits 11 (not ported yet); run `gflow data download MEDIA_ID --out DIR` and pass the downloaded file as SOURCE |
-| `--model` | `omni-1.2` (default), `omni-1.2-flash` or `omni-flash`; Flow edits with Omni models only. On an existing clip the editor may offer no model choice and show one model; another model is then refused (exit 11, nothing submitted) |
+| `--model` | `omni-1.2` (default) or `omni-1.2-flash`; Flow edits with Omni models only. On an existing clip the editor may offer no model choice and show one model; another model is then refused (exit 11, nothing submitted) |
 | `--aspect 9:16`\|`16:9` | Local file only: output aspect; omitted, Flow's current setting is kept. A clip is edited in its own aspect; a different `--aspect` exits 36 before the submit |
 | `--resolution 360p`\|`720p` | Omitted, Flow's current setting is kept. `360p` needs a local file (the clip editor has no 360p toggle, exit 36 before any click) |
 | `--count N` / `-n` | Local file only (`1–4`, default `1`): number of edited clip variants to generate in one submit ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)). When some requested clips fail, time out before terminal status (`outcome: "unknown"`), or fail relocation while at least one succeeds, the command still downloads succeeded clips, prints `Saved X/N clip(s):` (`--out-file` numbers files `_1`..`_N`), adds `partial: true`, `requested`, `returned`, `failed_count`, optional `pending_count`, `missing_media_ids`, `charged: "yes"`, `next_action: "reconcile"`, `results[]`, `local_paths`, and `media_ids` in `--json` (`request.count` is emitted for multi-variant edits and omitted for default `count=1`), and exits **80**; fails (exit 1) when 0 variants are delivered. `count > 1` with a media UUID exits 36 before any upload |
@@ -2149,7 +2133,7 @@ Arguments:
   MANIFEST                  JSONL manifest, one link per line. [required]
 
 Options:
-  --model [veo-lite|veo-fast|veo-quality|veo-lite-lp]
+  --model [veo-lite|veo-lite-lp]
                             Veo 3.1 model for every link.    [default: veo-lite]
   --max-links INTEGER       Cap link count; error (exit 11) if the manifest
                             has more links than this.
@@ -2181,7 +2165,7 @@ Options:
   --json                    Emit a machine-readable JSON result.
 ```
 
-> **`omni-flash` and `omni-1.2-flash` are rejected for chains.** Omni's single-clip start-frame i2v is
+> **`omni-1.2-flash` is rejected for chains.** Omni's single-clip start-frame i2v is
 > wire-verified (2026-08-03, issue #125), but a chain renders N seeded links
 > back-to-back and that has not been verified at chain scale — so `chain` stays
 > on the Veo 3.1 family pending a chain-scale verification. The chain also
@@ -2199,8 +2183,8 @@ Blank lines and `#`-prefixed comment lines are skipped.
 > seconds for Veo models, while `10` and non-standard durations are rejected
 > during pre-flight before the first link is submitted (issue #634).
 > Successful application of explicit duration depends on whether the active Flow
-> account/cohort renders the duration control. A per-link `"model": "omni-flash"`
-> override is rejected up front because omni-flash is not supported at chain
+> account/cohort renders the duration control. A per-link `"model": "omni-1.2-flash"`
+> override is rejected up front because Omni is not supported at chain
 > scale (refs #125).
 
 ```jsonl
@@ -2451,8 +2435,7 @@ Options:
   --voice NAME              Preset voice (e.g. Charon); case-insensitive,
                             validated against `gflow character voices`.
   --personality TEXT        Personality notes for the character.
-  --model [nano2|nanopro]   nano2 = Nano Banana 2 (default);
-                            nanopro = Nano Banana Pro.            [default: nano2]
+  --model [nano2]           nano2 = Nano Banana 2.                [default: nano2]
   --format-prompt           Click Flow's in-editor Format button so Flow rewrites
                             the prompt before submit (generated images only;
                             slower, best-effort).
@@ -2495,8 +2478,8 @@ the editor language through its `hl` URL parameter, using the primary BCP-47 sub
 underscores are normalised to hyphens. When omitted, flow.google.com receives no `hl`
 parameter and uses the account's locale. Invalid locale syntax is refused with exit 2.
 These generations spend image quota, no credits. The measured editor on 2026-12-08 offered
-Nano Banana 2 Lite, 2.1 and 3, but no Nano Banana Pro; an explicit `--model nanopro` is
-therefore refused before anything is created (exit 36, `charged: no`, #1908). There is no
+Nano Banana 2 Lite, 2.1 and 3, but no Nano Banana Pro, which Flow has retired; `--model nanopro` is
+refused before anything is created (exit 36, `charged: no`, #1908). There is no
 resume saga on this path: a failure after the character is created names its entity id
 when it is known, is marked not retryable, and gflow deletes nothing. The MCP twin is
 `gflow_character_create` with `face_prompt`, `body_prompt`, `format_prompt` and `locale`.
@@ -3531,7 +3514,7 @@ gflow models show NARWHAL --json
 ```
 
 `show` takes a model's `name` or any spelling the generation commands' `--model`
-resolves (`omni-flash`, `Omni Flash`, `veo_lite`, `NARWHAL`, ...). Its `--json`
+resolves (`omni-1.2`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
 the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
@@ -3719,7 +3702,7 @@ catalog has not seen yet is recorded without one, as with `t2i --project`).
 | `prompts` | **yes** | — | 1–50 entries. |
 | `prompts[].text` | **yes** | — | 1–2000 chars. |
 | `prompts[].aspect_ratio` | no | `9:16` | `9:16` / `16:9` / `1:1` / `4:3` / `3:4`, or Flow's 9 aspect-dropdown ratios (`8:1` / `4:1` / `21:9` / `3:2` / `5:4` / `1:8` / `1:4` / `2:3` / `4:5`, UI-routed on `flow.google.com`; exit 11 on accounts without the dropdown). |
-| `prompts[].model` | no | `nano2` | Any image `--model` value: `nano2`, `nano21`, `nano2.1`, `nano-2.1`, `nano-pro`, `nano2-lite`, `nano3`, `nano-3`, `image4`, `imagen4`. |
+| `prompts[].model` | no | `nano2` | Any image `--model` value: `nano2`, `nano21`, `nano2.1`, `nano-2.1`, `nano2-lite`, `nano3`, `nano-3`. |
 | `prompts[].count` | no | `1` | 1–4. |
 | `prompts[].output_filename` | no | `prompt_<index>` | Filename stem; saved as `<stem>_<image-index>.png`. |
 | `prompts[].ref` | no | — | `"batch:N"` (generate from row N's image) or a local image file. See [Referencing an earlier row](#referencing-an-earlier-row) and [Referencing a local file](#referencing-a-local-file). |
@@ -3777,7 +3760,7 @@ that row's position in `prompts` (0-based).
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
   picker. Its child references it over direct HTTP with the stand-in caption
   `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)): with `nano2` at one of the
-  five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), and with `nano2-lite`, `nano-pro`
+  five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), and with `nano2-lite`
   or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
   Any other shape, including a dropdown ratio such as `4:5`, is refused (exit 36). Direct is its only route, so when direct
   HTTP cannot start (for example a configured proxy) the row stops with
@@ -3977,7 +3960,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `14` | `AuthBrowserRejectedError` | Sign-in rejected the browser for `navigator.webdriver` | Raised only from the internal browser, which `auth login` uses when Google Chrome is not installed or with `--browser internal`, so a plain re-run repeats it: install Chrome, then `gflow auth login --browser chrome` with the same `--profile` |
 | `15` | `BrowserSessionClosedError`, `RelaunchFailed` | The automation browser window was closed mid-operation; or (`RelaunchFailed`, `charged: "no"`) the browser could not be restarted for the refusal retry or a UI fallback | Re-run; keep the browser window open until the command finishes. Exit 15 is shared: read `type` / `charged` to tell the two apart |
 | `16` | `DataStoreError`      | Local database cannot be opened, a migration failed, or the DB schema is newer than the installed gflow-cli | See below                                  |
-| `17` | `ModelModeIncompatibilityError` | The chosen video model can't do the requested mode — today that is `omni-flash` or `omni-1.2-flash` for `chain` (issues #125, #626) | Use a Veo 3.1 model (`veo-lite` / `veo-fast` / `veo-quality` / `veo-lite-lp`) for `chain`. Single-clip `i2v` with omni-flash, `--end-frame` included, is accepted |
+| `17` | `ModelModeIncompatibilityError` | The chosen video model can't do the requested mode — today that is an Omni model for `chain` (issues #125, #626) | Use a Veo 3.1 model (`veo-lite` / `veo-lite-lp`) for `chain`. Single-clip `i2v` with `omni-1.2-flash`, `--end-frame` included, is accepted |
 | `18` | `VideoModelSelectionError` | gflow could not select the requested video model in Flow's editor (model-picker option not found) | Nothing was submitted. Pass the `--model` value of a model in the detail's "Flow offered" list (`gflow models list`); an empty list means the menu did not open, so run the command again; if the picker itself was missing or the model is listed, Flow's model-picker UI changed (report referencing #125) |
 | `19` | `SceneConcatError`    | Server-side scene render/concat failed (`gflow scene --out-file`) | Retry; the recorded compose survives, so re-render is safe |
 | `20` | `FrameExtractionError` | Could not extract the last frame for a video chain link, or a `video chain --resume-from` whose last completed clip is no longer at its recorded path (refused before anything is billed, [#1300](https://github.com/ffroliva/gflow-cli/issues/1300)) | Check the source video downloaded intact; retry the link. For a resume, put the clip back at the path named, or start a new chain |

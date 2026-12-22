@@ -30,6 +30,9 @@ from gflow_cli.errors import ConfigurationError, RateLimitError, SecurityError
 from gflow_cli.services import model_catalog as svc
 from tests._catalog_costs import LIVE_KEYS
 
+#: These dated models stand for one that is still leaving (#2068).
+pytestmark = pytest.mark.usefixtures("no_retired_models")
+
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
 _T0 = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
 

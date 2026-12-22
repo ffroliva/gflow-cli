@@ -972,6 +972,7 @@ class TestRunManifestImageBatchContinueOnErrorMultiRow:
             )
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
     items = tuple(BatchPromptItem(text=t, model="nano-pro") for t in ("one", "two"))
     with capture_logs() as logs:

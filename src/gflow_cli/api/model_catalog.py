@@ -15,7 +15,8 @@ live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
 provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
 read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
-network. A retiring model is warned about; it is refused only from its retirement date, once the
+network. A model Flow has dropped (:data:`RETIRED`) is always refused. One that is still leaving
+is warned about, and refused only from its retirement date, once the
 profile's fresh catalog snapshot no longer lists it (:func:`check_retirement`, #2068).
 Otherwise Flow's live menu decides whether it is still offered (the pre-submit "not offered"
 refusal, exit 11).
@@ -66,6 +67,19 @@ IMAGE_RETIRES_ON: Mapping[ImageModel, date] = MappingProxyType(
     {ImageModel.GEM_PIX_2: date(2026, 12, 22)}
 )
 
+#: Models Flow's catalog no longer holds (a complete reply read 2026-12-22, #2068). gflow stops
+#: offering them and refuses a Flow request for one, but still parses the name: old commands get
+#: the replacement, and catalogued clips keep their model.
+RETIRED: frozenset[VideoModel | ImageModel] = frozenset(
+    {
+        VideoModel.OMNI_FLASH,
+        VideoModel.VEO_3_1_FAST,
+        VideoModel.VEO_3_1_QUALITY,
+        ImageModel.GEM_PIX_2,
+        ImageModel.IMAGEN_3_5,
+    }
+)
+
 #: What to use instead once Flow has retired a model (README § models, KNOWN_ISSUES). gflow
 #: never switches to it itself: price and output differ.
 REPLACEMENT: Mapping[VideoModel | ImageModel, str] = MappingProxyType(
@@ -74,6 +88,7 @@ REPLACEMENT: Mapping[VideoModel | ImageModel, str] = MappingProxyType(
         VideoModel.VEO_3_1_FAST: "veo-lite or omni-1.2-flash",
         VideoModel.VEO_3_1_QUALITY: "veo-lite or omni-1.2-flash",
         ImageModel.GEM_PIX_2: "nano3",
+        ImageModel.IMAGEN_3_5: "nano2",
     }
 )
 
@@ -435,23 +450,31 @@ def check_retirement(
 ) -> None:
     """Warn as :func:`warn_if_retiring` does, and refuse a model Flow has retired (#2068).
 
-    Refused (exit 11, ``charged: no``) only from Flow's date on AND when the profile's fresh
-    catalog snapshot no longer lists the family: the date alone may move, absence alone may be
+    A :data:`RETIRED` model is always refused (exit 11, ``charged: no``). Any other is refused
+    only from Flow's date on AND when the profile's fresh catalog snapshot no longer lists the
+    family: the date alone may move, absence alone may be
     a catalog that changed shape. With no such snapshot the date only warns, as before. Flow's
     date only: another provider never comes through here. ``warn=False`` only refuses, for a
     check ahead of one that warns.
     """
+    due = retires_on(model)  # the static date: an absent family has no live one
+    if model in RETIRED:
+        raise _retired(model, f"on {due.isoformat()}" if due else "")
     if warn:
         warn_if_retiring(model, today=today, resolution=resolution)
-    due = retires_on(model)  # the static date: an absent family has no live one
     snapshot = resolution.snapshot
     if due is None or today < due or snapshot is None or not resolution.no_longer_lists(model):
         return
-    raise ConfigurationError(
-        detail=(
-            f"model '{model.value}' was retired by Flow on {due.isoformat()}: this profile's "
-            f"model catalog, read {format_utc(snapshot.observed_at)}, no longer lists it"
-        ),
+    raise _retired(
+        model,
+        f"on {due.isoformat()}: this profile's model catalog, read "
+        f"{format_utc(snapshot.observed_at)}, no longer lists it",
+    )
+
+
+def _retired(model: VideoModel | ImageModel, when: str) -> ConfigurationError:
+    return ConfigurationError(
+        detail=f"model '{model.value}' was retired by Flow {when}".rstrip(),
         remediation=(
             f"Use {REPLACEMENT.get(model, 'a model `gflow models` lists')} instead (`--model` "
             "on the CLI, `model` over MCP). gflow does not switch models for you: price and "

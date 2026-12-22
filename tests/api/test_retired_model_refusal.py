@@ -16,6 +16,7 @@ from structlog.testing import capture_logs
 
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.model_catalog import (
+    RETIRED,
     CatalogResolution,
     CatalogSnapshot,
     CatalogSource,
@@ -30,6 +31,9 @@ from gflow_cli.config import get_settings
 from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError
 from gflow_cli.services import model_catalog as svc
 from tests._catalog_costs import LIVE_IMAGE, LIVE_KEYS, LIVE_VIDEO
+
+#: These dated models stand for one that is still leaving (#2068).
+pytestmark = pytest.mark.usefixtures("no_retired_models")
 
 _OBSERVED = datetime(2026, 12, 22, 15, 50, tzinfo=UTC)
 _AFTER = date(2026, 12, 23)
@@ -201,3 +205,25 @@ def test_doctors_catalog_read_keeps_what_the_parser_could_not_read(
     resolution = svc.resolve_local_catalog(pdir)
     assert resolution.snapshot is not None
     check_retirement(ImageModel.GEM_PIX_2, today=_AFTER, resolution=resolution)
+
+
+@pytest.mark.parametrize(
+    ("model", "replacement"),
+    [
+        (VideoModel.OMNI_FLASH, "omni-1.2-flash"),
+        (VideoModel.VEO_3_1_FAST, "veo-lite"),
+        (VideoModel.VEO_3_1_QUALITY, "veo-lite"),
+        (ImageModel.GEM_PIX_2, "nano3"),
+        (ImageModel.IMAGEN_3_5, "nano2"),
+    ],
+)
+def test_a_retired_model_is_refused_with_no_snapshot_and_on_any_day(
+    monkeypatch: pytest.MonkeyPatch, model: VideoModel | ImageModel, replacement: str
+) -> None:
+    """#2068: the five models Flow has dropped are refused whatever the profile's catalog says."""
+    monkeypatch.setattr("gflow_cli.api.model_catalog.RETIRED", RETIRED)
+    no_snapshot = CatalogResolution.static()
+    with pytest.raises(ConfigurationError) as caught:
+        check_retirement(model, today=date(2026, 12, 1), resolution=no_snapshot)
+    assert _exit_code(caught.value) == 11
+    assert replacement in str(caught.value.remediation)

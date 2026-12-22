@@ -93,6 +93,7 @@ from gflow_cli.cli_image_params import (
     validate_t2i_input,
 )
 from gflow_cli.cli_image_upload import upload
+from gflow_cli.cli_models import IMAGE_MODEL_CHOICE
 from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
 from gflow_cli.data.recorder import (
@@ -112,9 +113,6 @@ from gflow_cli.errors import (
 )
 from gflow_cli.image_batch import (
     ALLOWED_ASPECT_RATIOS as _ALLOWED_ASPECT_RATIOS,
-)
-from gflow_cli.image_batch import (
-    ALLOWED_MODELS as _ALLOWED_MODELS,
 )
 from gflow_cli.image_batch import (
     DEFAULT_ASPECT_RATIO as _DEFAULT_ASPECT_RATIO,
@@ -692,7 +690,7 @@ _ui_mode_option = click.option(
         '  gflow image t2i "prompt one" "prompt two" "prompt three"\n'
         "  gflow image t2i --prompts-file prompts.txt\n"
         "  cat prompts.txt | gflow image t2i --stdin\n"
-        '  gflow image t2i "neon cyberpunk alley" --model nano-pro --aspect 16:9\n'
+        '  gflow image t2i "neon cyberpunk alley" --model nano3 --aspect 16:9\n'
         '  gflow image t2i "variations of a logo" -n 4 --aspect 1:1\n\n'
         "Tag a saved character/asset by name inline with @Name (same wire as "
         "--reference-entity; use --ref for a one-off image). See docs/REFERENCE_STRATEGIES.md."
@@ -728,8 +726,8 @@ _ui_mode_option = click.option(
     "--model",
     default=_DEFAULT_MODEL,
     show_default=True,
-    type=click.Choice(_ALLOWED_MODELS),
-    help="Image model alias.",
+    type=IMAGE_MODEL_CHOICE,
+    help="Image model alias. `--provider gemini` also takes nano-pro.",
 )
 @click.option(
     "--aspect",
@@ -1457,7 +1455,7 @@ _BATCH_TITLE = "gflow-cli image batch"
     "--model",
     default=_DEFAULT_MODEL,
     show_default=True,
-    type=click.Choice(_ALLOWED_MODELS),
+    type=IMAGE_MODEL_CHOICE,
     help="Default model for rows that do not specify one.",
 )
 @click.option(
@@ -1617,8 +1615,8 @@ def batch(
     "--model",
     default=_DEFAULT_MODEL,
     show_default=True,
-    type=click.Choice(_ALLOWED_MODELS),
-    help="Image model alias.",
+    type=IMAGE_MODEL_CHOICE,
+    help="Image model alias. `--provider gemini` also takes nano-pro.",
 )
 @click.option(
     "--aspect",

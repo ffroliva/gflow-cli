@@ -36,6 +36,7 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
+from gflow_cli.api.model_catalog import RETIRED
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -105,6 +106,10 @@ ALLOWED_MODELS: tuple[str, ...] = (
     "nano-3",
     "image4",
     "imagen4",
+)
+#: ``ALLOWED_MODELS`` without the names of models Flow has retired (#2068).
+OFFERED_MODELS: tuple[str, ...] = tuple(
+    name for name in ALLOWED_MODELS if Model.from_cli(name) not in RETIRED
 )
 MIN_PROMPTS = 1
 MAX_PROMPTS = 50
@@ -405,7 +410,7 @@ def parse_batch_item_dict(p: dict[str, Any], idx: int) -> BatchPromptItem:
         )
     model = p.get("model", DEFAULT_MODEL)
     if model not in ALLOWED_MODELS:
-        msg = f"prompts[{idx}].model {model!r} is invalid. Valid: {list(ALLOWED_MODELS)!r}."
+        msg = f"prompts[{idx}].model {model!r} is invalid. Valid: {list(OFFERED_MODELS)!r}."
         raise ConfigurationError(
             msg,
         )
@@ -475,7 +480,7 @@ def _validate_item_values(
             msg,
         )
     if model not in ALLOWED_MODELS:
-        msg = f"{label}.model {model!r} is invalid. Valid: {list(ALLOWED_MODELS)!r}."
+        msg = f"{label}.model {model!r} is invalid. Valid: {list(OFFERED_MODELS)!r}."
         raise ConfigurationError(
             msg,
         )
@@ -1063,7 +1068,7 @@ def _tsv_parse_model(
     if model not in ALLOWED_MODELS:
         msg = (
             f"{source_label} line {line_number}: model {model!r} invalid. "
-            f"Valid: {list(ALLOWED_MODELS)!r}."
+            f"Valid: {list(OFFERED_MODELS)!r}."
         )
         raise ConfigurationError(
             msg,

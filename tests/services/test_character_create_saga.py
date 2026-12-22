@@ -714,6 +714,7 @@ async def test_a_resumed_slot_without_a_media_id_warns_again() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retired_models")
 async def test_a_retiring_character_model_warns_once_for_face_and_body() -> None:
     """#2048: the saga is what `character create` (labs) and movie characters both call."""
     face = CharacterImageRequest(prompt="a face", model="nanopro")
@@ -746,6 +747,7 @@ _PRO_BODY = CharacterImageRequest(prompt="a body", model="nano-pro")
 
 
 @pytest.mark.parametrize("face", [_PRO_FACE, FACE_REQ], ids=["face", "body-only"])
+@pytest.mark.usefixtures("no_retired_models")
 async def test_a_retired_character_model_is_refused_before_the_entity(
     face: CharacterImageRequest,
 ) -> None:
@@ -765,6 +767,7 @@ async def test_a_retired_character_model_is_refused_before_the_entity(
     [(1, None, False), (2, _PRO_BODY, False), (1, BODY_REQ, False), (1, _PRO_BODY, True)],
     ids=["face-done", "both-done", "body-on-a-live-model", "body-still-to-generate"],
 )
+@pytest.mark.usefixtures("no_retired_models")
 async def test_resuming_a_character_checks_only_the_images_still_to_generate(
     done: int, body: CharacterImageRequest | None, refused: bool
 ) -> None:
@@ -787,6 +790,7 @@ async def test_resuming_a_character_checks_only_the_images_still_to_generate(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retired_models")
 async def test_resume_preserves_face_model_and_timestamp_across_model_change(
     tmp_path: Path,
 ) -> None:

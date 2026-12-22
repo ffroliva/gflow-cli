@@ -28,6 +28,7 @@ from gflow_cli.api.character import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import describe_result_warning
 from gflow_cli.api.transports.migrated_character import validate_character_locale
+from gflow_cli.cli_models import ModelChoice
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
@@ -138,14 +139,10 @@ def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...
 @click.option("--personality", default=None, help="Personality notes for the character.")
 @click.option(
     "--model",
-    type=click.Choice(["nano2", "nanopro"], case_sensitive=False),
+    type=ModelChoice(("nano2",), ("nanopro",), case_sensitive=False),
     default="nano2",
     show_default=True,
-    help=(
-        "Character model: nano2 (default) or nanopro (Nano Banana Pro). On "
-        "flow.google.com the editor's selected model is used; nanopro is refused "
-        "when Pro is not offered."
-    ),
+    help=("Character model. On flow.google.com the editor's selected model is used."),
 )
 @click.option(
     "--format-prompt",
@@ -193,8 +190,7 @@ def create(
     flow.google.com generates the face and body images (image quota, no credits), then
     gflow sets the name, personality and voice. --format-prompt asks Flow to rewrite
     each prompt before generation, and --locale selects the editor's language.
-    --model nanopro is refused (exit 36) when the editor does not offer Pro. With
-    GFLOW_CLI_FLOW_HOST=labs.google the labs persist-before-spend saga runs instead.
+    With GFLOW_CLI_FLOW_HOST=labs.google the labs persist-before-spend saga runs instead.
 
     With --image (and optionally --body-image) the character is built from local
     files instead: uploaded through Flow's character editor on flow.google.com, then

@@ -51,8 +51,8 @@ EDITS_PATH = "/v1/images/edits"
 MAX_EDIT_BODY = 50 * 1024 * 1024
 #: ``image`` for one file; the OpenAI SDK names each file of a list ``image[]``.
 _IMAGE_FIELDS = ("image", "image[]")
-#: One documented ``model`` name per Flow image model, in the order the docs list them.
-MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
+#: One documented ``model`` name per image model Flow offers, in the order the docs list them.
+MODEL_IDS = ("nano2", "nano2-lite", "nano3")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {

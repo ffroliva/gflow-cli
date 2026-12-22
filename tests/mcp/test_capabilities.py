@@ -214,7 +214,7 @@ def test_partial_generation_notes_name_what_is_missing(host: str) -> None:
     """A `partial` says what is missing, not only what works (migrated_composer)."""
     notes = caps.build_capabilities(host)["notes"]
     image = notes[_IMAGE]
-    for missing in ("Agent instructions", "image4", "`image batch`", "#995"):
+    for missing in ("Agent instructions", "`image batch`", "#995"):
         assert missing in image, f"{_IMAGE} note does not name {missing!r}"
     assert "exit 36" in image
     video = notes[_VIDEO]

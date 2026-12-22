@@ -598,7 +598,7 @@ def test_create_aspect_option_removed() -> None:
 
 
 def test_create_model_choice_rejects_invalid() -> None:
-    """--model only accepts nano2 / nanopro; anything else is exit 2."""
+    """An unknown --model is exit 2."""
     runner = CliRunner()
     r = runner.invoke(
         character,

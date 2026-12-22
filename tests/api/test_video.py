@@ -70,11 +70,11 @@ class TestVideoRequestNewFields:
         with pytest.raises(ValueError, match="duration must be"):
             GenerateVideoRequest(prompt="x", duration=5)
 
-    def test_10s_requires_omni_flash(self) -> None:
-        with pytest.raises(ValueError, match="only available for omni_flash"):
-            GenerateVideoRequest(prompt="x", duration=10, model=VideoModel.VEO_3_1_FAST)
-        # omni_flash + 10s, and model-less 10s (default unknown), are both OK
-        GenerateVideoRequest(prompt="x", duration=10, model=VideoModel.OMNI_FLASH)
+    def test_10s_requires_omni(self) -> None:
+        with pytest.raises(ValueError, match="only available for omni_1_2_flash"):
+            GenerateVideoRequest(prompt="x", duration=10, model=VideoModel.VEO_3_1_LITE)
+        # Omni 1.2 + 10s, and model-less 10s (default unknown), are both OK
+        GenerateVideoRequest(prompt="x", duration=10, model=VideoModel.OMNI_1_2_FLASH)
         GenerateVideoRequest(prompt="x", duration=10)
 
     def test_count_out_of_range_rejected(self) -> None:

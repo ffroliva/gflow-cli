@@ -356,7 +356,7 @@ def test_t2i_multi_positional_delegates_to_batch_runner(tmp_path: Path) -> None:
                 "--aspect",
                 "16:9",
                 "--model",
-                "image4",
+                "nano2-lite",
                 "--out",
                 str(out),
             ],
@@ -368,7 +368,7 @@ def test_t2i_multi_positional_delegates_to_batch_runner(tmp_path: Path) -> None:
     assert [p.text for p in kwargs["prompts"]] == ["p1", "p2", "p3"]
     assert [p.output_filename for p in kwargs["prompts"]] == ["prompt_0", "prompt_1", "prompt_2"]
     assert all(p.aspect_ratio == "16:9" for p in kwargs["prompts"])
-    assert all(p.model == "image4" for p in kwargs["prompts"])
+    assert all(p.model == "nano2-lite" for p in kwargs["prompts"])
     assert kwargs["output_dir"] == out
     assert kwargs["project_title"] == "gflow-cli t2i"
 
