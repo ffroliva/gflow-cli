@@ -78,7 +78,7 @@ def _get_clean_name(prompt: str) -> str:
         raw = path_parts[-1] if path_parts else "url_video"
     else:
         raw = Path(prompt).stem
-    readable = re.sub(r"[^\w.-]+", "_", raw)[:60].strip("._-") or "video"
+    readable = re.sub(r"[^\w.-]+", "_", raw)[:40].strip("._-") or "video"
     digest = hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest()[:16]
     return f"{digest}-{readable}"
 

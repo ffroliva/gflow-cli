@@ -409,6 +409,10 @@ def test_two_videos_never_share_a_directory(first: str, second: str) -> None:
     assert _get_clean_name(first) != _get_clean_name(second)
 
 
+def test_the_directory_name_fits_a_255_byte_limit() -> None:
+    assert len(_get_clean_name("\U00020000" * 60 + ".mp4").encode()) <= 255
+
+
 @pytest.mark.parametrize("prompt", ["nul", ".NUL.part.mp4", "x" * 300 + ".mp4", "clip\udcff.mp4"])
 def test_the_directory_can_be_created(prompt: str, tmp_path: Path) -> None:
     (tmp_path / _get_clean_name(prompt) / "frames").mkdir(parents=True)
