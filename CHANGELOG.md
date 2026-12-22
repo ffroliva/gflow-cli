@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fixed release and its advisory are public. A vulnerability without a fixed release is a warning, so the exception for
   Pillow (GHSA-rr9w-vmjp-9cg9) is gone.
 
+### Fixed
+
+- **`gflow mcp run` survives a host application that drops one of its pipes.** With `--profile`, `--no-spend` or
+  `GFLOW_CLI_PROFILE` set, or with an update notice to show, a host that had closed the server's stderr
+  stopped it before it answered the first request. These start-up notes no longer end the process. When the
+  client stops reading, the server now exits 0 without a traceback; it exited 1, which telemetry counted as a
+  crash. Any other error still exits as before.
+
 ## [0.122.0] — 2026-12-23
 
 ### Security

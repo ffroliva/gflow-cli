@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import uuid
+from collections.abc import Callable
 from typing import Any, NoReturn
 
 import click
@@ -90,6 +91,19 @@ def _start_telemetry(subcommand: str | None) -> None:
     # The detached uploader runs this install's python.exe, which `update` refuses on.
     if subcommand != "update":
         telemetry_upload.maybe_upload()
+
+
+def _note_on_stderr(write: Callable[[], None]) -> None:
+    """Run a start-up note that must never stop the command it precedes.
+
+    An MCP host can hand gflow a stderr whose reader is gone. The stream keeps the text it
+    could not write and fails again on every later write and at interpreter exit, so it is
+    replaced, not only ignored.
+    """
+    try:
+        write()
+    except OSError:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - lives until exit
 
 
 def _print_update_notice(notice: UpdateNotice) -> None:
@@ -374,7 +388,7 @@ def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
     if ctx.invoked_subcommand != "update":
         update_notice = maybe_notify_update()
         if update_notice:
-            _print_update_notice(update_notice)
+            _note_on_stderr(lambda: _print_update_notice(update_notice))
     _start_telemetry(ctx.invoked_subcommand)
     ctx.ensure_object(dict)
 
@@ -1080,7 +1094,9 @@ def _activate_no_spend(no_spend: bool) -> None:
 
     # Stated whatever the source (flag, environment or .env), so a .env setting shows (#1700).
     if no_spend_active():
-        sys.stderr.write("[gflow] no-spend mode: generate tools not registered\n")
+        _note_on_stderr(
+            lambda: click.echo("[gflow] no-spend mode: generate tools not registered", err=True)
+        )
 
 
 @spends_credits(False)
@@ -1122,7 +1138,9 @@ def mcp_run(profile: str | None, no_spend: bool) -> None:
     # _resolve_and_validate_profile() in tools.py reads GFLOW_CLI_PROFILE.
     if profile:
         os.environ["GFLOW_CLI_PROFILE"] = profile
-        sys.stderr.write(f"[gflow] MCP server using profile: {profile}\n")
+        _note_on_stderr(
+            lambda: click.echo(f"[gflow] MCP server using profile: {profile}", err=True)
+        )
 
     _activate_no_spend(no_spend)
     main_stdio()
