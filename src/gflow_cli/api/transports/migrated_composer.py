@@ -345,8 +345,13 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
 )
-from gflow_cli.api.transports._mc_direct_command import is_direct_command_surface
+from gflow_cli.api.transports._mc_direct_command import (
+    active_direct_command,
+    is_direct_command_surface,
+    video_direct_command,
+)
 from gflow_cli.api.transports._mc_page_guards import goto_migrated, mark_home_walkthrough_seen
+from gflow_cli.api.transports._mc_settings_pane import invalid_direct_quote, read_direct_video_quote
 from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import (
@@ -437,6 +442,9 @@ async def _prepare_video_composer(
                 "--project <id> (see `gflow project list` / `gflow project create`)"
             ),
         )
+    composer._capped_video = (
+        request.count == 1 and type(request.max_credits) is int and request.max_credits >= 0
+    )
     with nothing_submitted():
         surface = await composer.ensure_editor_for(page, pid, needs_classic=needs_classic)
     if surface != "agent_only" and unported is not None:
@@ -444,7 +452,9 @@ async def _prepare_video_composer(
     return pid, composer, surface
 
 
-async def _refresh_credit_quote(page: Page, cap: int | None, initial: int | None) -> int | None:
+async def _refresh_credit_quote(
+    page: Page, cap: int | None, initial: int | None, *, direct: bool = False
+) -> int | None:
     if cap is None:
         return initial
     import inspect
@@ -455,14 +465,22 @@ async def _refresh_credit_quote(page: Page, cap: int | None, initial: int | None
     opened = False
     locator = getattr(page, "locator", None)
     if callable(locator):
-        pane = locator(SETTINGS_PANE)
+        pane = page.locator(SETTINGS_PANE)
+        if direct:
+            pane = pane.filter(visible=True)
         count = getattr(pane, "count", None)
         if inspect.iscoroutinefunction(count) and await count() == 0:
             await composer._open_pane(page)
             opened = True
     try:
-        fresh = await _read_credit_quote(page, cap)
+        fresh = (
+            await read_direct_video_quote(page, cap)
+            if direct
+            else await _read_credit_quote(page, cap)
+        )
         if fresh != initial:
+            if direct:
+                raise invalid_direct_quote(cap, "price changed before submit")
             from gflow_cli.errors import CreditCapExceededError
 
             raise CreditCapExceededError(
@@ -635,8 +653,16 @@ async def run_video(
                         f"ignore them"
                     ),
                 )
-        quoted_credits = await _refresh_credit_quote(page, request.max_credits, quoted_credits)
+        was_direct = composer._direct_video is True
+        quoted_credits = await _refresh_credit_quote(
+            page, request.max_credits, quoted_credits, direct=was_direct
+        )
         direct_command = await is_direct_command_surface(page)
+        if request.max_credits is not None and (was_direct or direct_command):
+            if not (was_direct and direct_command) or (
+                await active_direct_command(page) != video_direct_command(request.mode)
+            ):
+                raise invalid_direct_quote(request.max_credits, "video command changed")
     # Listening again up to the click: a late stray can leave while the gates are proven.
     with watch, overruled_by_stray_submit(watch.seen):
         record = await _submit_video_with_evidence(

@@ -752,8 +752,9 @@ _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     "classic": ("pass", ""),
     "direct_command": (
         "info",
-        "Flow's agent-centric composer (#2109); generation runs through its / command menu and"
-        " stops with exit 11 unless GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1 accepts its unmeasured cost",
+        "Flow's agent-centric composer (#2109). Leave GFLOW_CLI_AGENT_CENTRIC_COMPOSER"
+        " unset to check a single video's displayed price with --max-credits."
+        " Explicit 0 blocks generation (exit 11).",
     ),
     "agent_mode": (
         "info",

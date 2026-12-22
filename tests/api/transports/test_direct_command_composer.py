@@ -59,6 +59,10 @@ class _FakeState:
     clicks: list[str] = field(default_factory=list)
     typed: list[str] = field(default_factory=list)
     pressed: list[str] = field(default_factory=list)
+    draft: str = ""
+    dropped_slashes: int = 0
+    missing_menu: bool = False
+    slow_trigger: bool = False
 
 
 class _FakeKeyboard:
@@ -68,7 +72,11 @@ class _FakeKeyboard:
     async def type(self, text: str, **_: Any) -> None:
         self._state.typed.append(text)
         if text == "/":
-            self._state.menu_open = True
+            if self._state.dropped_slashes:
+                self._state.dropped_slashes -= 1
+                return
+            self._state.draft += text
+            self._state.menu_open = not self._state.missing_menu
 
     async def press(self, key: str) -> None:
         self._state.pressed.append(key)
@@ -119,6 +127,8 @@ class _FakeLocator:
     def filter(
         self, *, has: Any = None, has_text: Any = None, visible: bool | None = None
     ) -> _FakeLocator:
+        if visible and self._kind in ("menu", "menu_option_for", "trigger", "chip"):
+            return self
         if self._kind == "add_trigger_any" and visible:
             return self
         if self._kind == "icon" and has_text is not None:
@@ -132,6 +142,7 @@ class _FakeLocator:
     async def count(self) -> int:
         s = self._page.state
         mapping = {
+            "menu": int(s.menu_open),
             "chip": int(s.active_chip is not None),
             "chip_icon": int(s.active_chip == self._command),
             "anchor": int(s.agent_centric or s.active_chip is not None),
@@ -148,6 +159,8 @@ class _FakeLocator:
     async def is_visible(self) -> bool:
         s = self._page.state
         if self._kind == "trigger":
+            if s.slow_trigger:
+                return False
             return s.trigger_attached and (s.trigger_visible or s.active_chip is not None)
         if self._kind == "chip":
             return s.active_chip is not None
@@ -171,6 +184,9 @@ class _FakeLocator:
                 raise TimeoutError("chip never mounted")
             return
         if self._kind == "trigger":
+            if state == "visible" and s.slow_trigger and s.active_chip:
+                s.slow_trigger = False
+                s.trigger_visible = True
             if state == "visible" and not await self.is_visible():
                 raise TimeoutError("trigger still hidden")
             return
@@ -187,6 +203,14 @@ class _FakeLocator:
         if self._kind == "popover" and state == "hidden" and s.popover_open:
             raise TimeoutError("popover did not close")
 
+    async def inner_text(self, **_: Any) -> str:
+        assert self._kind == "composer"
+        return self._page.state.draft
+
+    async def press(self, key: str, **_: Any) -> None:
+        assert self._kind == "composer" and key == "/"
+        await self._page.keyboard.type(key)
+
     async def click(self, **_: Any) -> None:
         s = self._page.state
         s.clicks.append(f"{self._kind}:{self._command or ''}")
@@ -195,6 +219,7 @@ class _FakeLocator:
             s.trigger_visible = False
         elif self._kind == "menu_option_for" and self._command in dc.DIRECT_COMMAND_LIGATURES:
             s.active_chip = self._command  # type: ignore[assignment]
+            s.draft = ""
             s.menu_open = False
             s.trigger_visible = True
         elif self._kind in ("prompt_box_add", "empty_chip"):
@@ -217,6 +242,7 @@ class _FakePage:
             READY_ANCHOR: "trigger",
             AGENT_MODE_CHIP_ANY: "toggle",
             COMPOSER: "composer",
+            f"flow-prompt-box {COMPOSER}:visible": "composer",
             TOOLBAR_ADD: "toolbar_add",
             UPLOAD_MENU_ITEM: "upload_item",
             dc.PROMPT_BOX_ADD: "prompt_box_add",
