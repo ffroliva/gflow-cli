@@ -30,8 +30,8 @@ _MAX_BUFFERED = 65536
 
 
 def channel_refusal_reasons(chunk: str) -> tuple[str, ...]:
-    """The reasons a ``__sm__`` status frame states. Only a stated reason counts: a bare
-    status, or an ErrorInfo outside a status frame, is not a refusal."""
+    """The ErrorInfo reasons stated at or after a ``__sm__`` status marker. Only a stated
+    reason counts: a chunk with no marker, or a bare status, is not a refusal."""
     _, marker, status = chunk.partition('"__sm__"')
     return tuple(_ERROR_INFO.findall(status)) if marker else ()
 
@@ -107,6 +107,8 @@ class ChannelRefusalWatch:
 
     async def _stream(self, rid: str) -> None:
         # Chunks that arrived before streaming was enabled come back with the call.
+        if self._session is None:  # the run ended before this task started
+            return
         with contextlib.suppress(Exception):
             reply: dict[str, Any] = await self._session.send(
                 "Network.streamResourceContent", {"requestId": rid}

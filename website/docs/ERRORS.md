@@ -229,7 +229,7 @@ place today:
   the project and names the cooldown in [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md). A chunk that states no reason,
   a page that cannot be read, a run of several results and a refusal that stated another reason still end on
   the composer's error row or the reply budget as a `TransportTimeoutError` (exit 9, `maybe` / `reconcile`)
-  ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)).
+  ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)). A refusal from real Flow on this stream has not been measured; a local browser test covers the read.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,

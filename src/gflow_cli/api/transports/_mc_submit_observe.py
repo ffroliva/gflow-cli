@@ -279,7 +279,8 @@ async def _closed_or_composer_error(
     *,
     watch: bool = True,
 ) -> AsyncGenerator[Ended]:
-    """:func:`_closed_after_click`, whose future the composer's error row also sets (#2168).
+    """:func:`_closed_after_click`, whose future the composer's error row, or a refusal read
+    from the agent channel, also sets (#2168, #2226).
 
     Once ``lost()`` says a reply arrived with an unreadable body, the row is ignored: that
     run may be billed, and a status reply can still deliver it.
@@ -328,8 +329,9 @@ def _closed_after_click(
 ) -> Generator[Ended]:
     """Report a closed page inside as :func:`_page_closed`; any other failure travels
     unchanged. Yields a future set by the page's ``close`` event (or, under
-    :func:`_closed_or_composer_error`, to the composer's error): a click that lands before the
-    page closes raises nothing, and the reply wait would sit out its budget.
+    :func:`_closed_or_composer_error`, to the composer's error or a channel refusal): a click
+    that lands before the page closes raises nothing, and the reply wait would sit out its
+    budget.
 
     ``before_click`` runs on entry, the last step before gflow's own submit click."""
     if before_click is not None:
