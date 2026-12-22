@@ -4184,16 +4184,16 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   - a clip that was changed in place under the same media id, and the last clip of the scene for
     `video extend`.
 - **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
-  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` ask for the same UI and
-  count the same, so compute the key with the settings the generation runs with.
+  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` select the same UI
+  (the text given to `-i` counts too), so compute the key with the settings the generation runs with.
 - **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
   prompt always counts as text; one that is only the name of an existing image is refused, as the
   generation command refuses it.
 - **Different keys do not prove different requests.** A local image and the media id it got when uploaded
   differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
 - **A key may change between gflow versions.** Compare keys made by the same version.
-- **It is not an idempotency token.** Flow never sees the key, and submitting twice is two
-  generations ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
+- **It is not an idempotency token.** Flow never sees the key, and submitting twice generates
+  and charges twice, every segment of a `video extend` included ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
   (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
 
 From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and
