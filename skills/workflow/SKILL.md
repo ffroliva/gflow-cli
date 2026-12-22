@@ -291,8 +291,9 @@ ends at (original or takeover) with the merge gate's outcome, in the run log.
 In order:
 
 1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews. Do not
-   promote a draft whose e2e run is blocked or unrecorded: it stays a draft unless the request
-   records a maintainer's decision to proceed unmeasured (the Iron Law line in step 3).
+   promote a draft that fails the Iron Law line in step 3: its e2e run is blocked, unrecorded, or
+   recorded on a commit after which the measured path changed. It stays a draft unless the
+   request records a maintainer's decision to proceed unmeasured.
 2. **Settle.** Wait until every required check has finished and the bot reviews have
    posted. Triage every bot comment as [pr-council-review](../pr-council-review/SKILL.md)
    does; a fix is a commit, so the council runs again on the new head and the gate

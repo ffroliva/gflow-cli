@@ -289,17 +289,24 @@ git cat-file -p v<NEW_VERSION> | grep -c "BEGIN SSH SIGNATURE"   # expect 1 (or 
 > public GitHub Release**. A pushed release tag must NOT be force-replaced (ship a
 > PATCH instead). Get an explicit go-ahead, then push.
 
+Before the push, preview the notes that CI will publish. This call creates nothing:
+
+```bash
+gh api repos/ffroliva/gflow-cli/releases/generate-notes -f tag_name=v<NEW_VERSION> \
+  -f target_commitish=develop -f previous_tag_name=v<PREVIOUS_VERSION> --jq .body
+```
+
+The notes list PR titles, not their measurement status, so a PR titled "fix: …" whose change is
+`not measured` appears as a fix. Retitle each such PR (`gh pr edit <N> --title`) to say
+`not measured`, and run the preview again until it is accurate.
+
 ```bash
 git push origin v<NEW_VERSION>
 ```
 
 CI will start building the release. Watch <https://github.com/ffroliva/gflow-cli/actions>.
 Wait for the `Release` run to report **completed / success** and confirm the GitHub
-Release published before continuing (`gh release view v<NEW_VERSION>`). Then read the
-generated Release body (`gh release view v<NEW_VERSION> --json body`): it lists PR titles,
-not their measurement status, so a PR titled "fix: …" whose change is `not measured` appears
-as a fix. Edit the body (`gh release edit`) to mark each such item `not measured` before the
-release is announced.
+Release published before continuing (`gh release view v<NEW_VERSION>`).
 
 **14. Push the release branch and open the PR.**
 

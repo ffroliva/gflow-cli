@@ -20,10 +20,18 @@ things, both evidence-based (no claim without a fresh verification artifact — 
 `superpowers:verification-before-completion` skill):
 
 **Not measured means not done.** A claim that a generation path works is made by this gate's
-recorded run and by nothing else: the command, the result and the tree it ran on. A run before
-the commit records `HEAD` plus a hash of `git diff HEAD`, and the commit that later holds that
-tree; a run after the commit records the commit. Reasoning
-about how Flow probably behaves is not a verification
+recorded run and by nothing else: the command, the result and the tree it ran on. A run after
+the commit records the commit. A run before the commit records the tree id of the working copy,
+new files included (`git diff HEAD` omits untracked files, so it cannot identify the tree):
+
+```bash
+export GIT_INDEX_FILE="$(mktemp -u)"   # a throwaway index: the real one is not touched
+git read-tree HEAD && git add -A && git write-tree
+rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE
+```
+
+The later commit holds the tested tree when `git rev-parse "<commit>^{tree}"` prints the same id.
+Reasoning about how Flow probably behaves is not a verification
 ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 
 1. **Part 1 — Pre-flight**, at the *start* of feature/fix work: confirm the checkout reflects
@@ -125,7 +133,7 @@ broke on its own: Flow changed what a status reply carries, every video billed a
    Fold it into the real `LIVE_VERIFICATION` doc when the feature ships in a release.
 
    Each run in the note carries the **command**, the **result**, the **date** and the **tree**
-   it ran on (the commit, or `HEAD` plus a hash of `git diff HEAD` for a run before the commit).
+   it ran on (the commit, or the tree id above for a run before the commit).
    The PR's *Measured* section copies those four fields for every behaviour the PR changes, and
    lists every behaviour without a run as `not measured`.
 
