@@ -1583,6 +1583,8 @@ async def _generate_scene(
     except FlowApiError as exc:
         # Flow took the job, so its quote counts against the run's cap.
         setattr(exc, "quoted_credits", result.quoted_credits)  # noqa: B010 - read by getattr
+        if _billing_unknown_refusal(exc, exc.charged):  # name the clip to check
+            setattr(exc, "completed_media_ids", merged_media_ids(started_media_ids, exc))  # noqa: B010
         raise
     return result
 

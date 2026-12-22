@@ -1082,7 +1082,8 @@ async def test_a_refusal_of_unmeasured_billing_is_not_sent_again_on_resume_2232(
     assert "new id" in refused.value.remediation  # the failed run already says so
     # A new prompt under the same id would not be sent, so `fix_input` would mislead a caller.
     assert refused.value.resolved_next_action() == "reconcile"
-    assert result.scenes[0].media_id == (saved.scenes["s1"].media_id or None)
+    named = "m-refused" if route.startswith(("accepted", "render")) else None
+    assert result.scenes[0].media_id == named
 
 
 @pytest.mark.parametrize("route", _REFUSAL_ROUTES)

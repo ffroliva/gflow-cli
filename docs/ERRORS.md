@@ -484,7 +484,8 @@ never retryable) across HTTP 400 replies, RPC error frames, and status polls.
   matched protected intellectual property. gflow does not retry it; describe a
   different, non-copyrighted subject without recognizable characters, logos, or trademarks. Billing
   for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`, and a `movie run` scene refused for this
-  reason is reported `unconfirmed` with `next_action: reconcile` and is not sent again by a re-run ([MOVIE](MOVIE.md),
+  reason is reported `unconfirmed` and is not sent again by a re-run, unless Flow proved it did not charge. When
+  the run ends in an error, that error reads `next_action: reconcile` ([MOVIE](MOVIE.md),
   [#2232](https://github.com/ffroliva/gflow-cli/issues/2232)). A reply that carries generated images beside this reason is
   still read as the refusal; whether Flow sends one has not been measured.
 
