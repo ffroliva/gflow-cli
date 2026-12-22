@@ -469,7 +469,7 @@ Cloud-backed rows use `cloud_uri_N` instead:
 │ cloud_uri_1    │ s3://gflow/out/image.jpg        │
 ```
 
-After `--tool`, the table adds `submitted_prompt` and one `tool_N` row per step. `--json` prints `media_id`, `profile`, `project_id`, `kind`, `prompt`, `submitted_prompt`, `tools` and `local_files`; the MCP twin is `gflow_show_media`. All three prompt fields come from one operation: the asset's latest output operation with a stored prompt.
+After `--tool`, the table adds `submitted_prompt` and one `tool_N` row per step. `--json` prints `media_id`, `profile`, `project_id`, `kind`, `prompt`, `submitted_prompt`, `tools` and `local_files`; the MCP twin is `gflow_show_media`. All three prompt fields come from one operation: the asset's latest output operation, passing over failed ones and ones that never had a prompt.
 
 Exits with code 16 if the media ID is not in the DB or if multiple profiles claim it without `--profile` disambiguation. Exits 0 with the table if exactly one match is found.
 

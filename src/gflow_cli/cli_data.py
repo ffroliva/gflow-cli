@@ -21,6 +21,7 @@ from rich.text import Text
 from gflow_cli import json_output, paths, profile_store
 from gflow_cli._cli_helpers import (
     OutputFormat,
+    forgive_console_encoding,
     out_file_option,
     output_format_option,
     run_with_handlers,
@@ -425,6 +426,7 @@ async def _run_media(
         get_prompt_history, db_path=_db_path(), profile_name=asset.profile_name, media_id=media_id
     )
 
+    forgive_console_encoding()  # the prompt is free text
     table = Table(title="gflow data media")
     table.add_column("field")
     table.add_column("value", overflow="fold")

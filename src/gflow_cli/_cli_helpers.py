@@ -1231,6 +1231,28 @@ async def video_client_visibility(
     return client_visibility(settings, routes)
 
 
+def forgive_console_encoding() -> None:
+    """Make stdout replace characters it cannot encode instead of raising.
+
+    Pages and prompts hold `—`, `→` and emoji, and a Windows console is frequently cp1252.
+    Printing straight into one raises `UnicodeEncodeError` part-way through a page — the
+    exact shape of #846, shipped one release ago.
+
+    One `reconfigure` covers `click.echo`, Rich's tables **and** Rich's box-drawing
+    glyphs; the per-string helper this replaces covered only the strings it was wrapped
+    around, and a review proved it: replacing every one of its call sites with `str` left
+    the whole suite green. A stdout without `reconfigure` (a captured stream in a test
+    harness) is already text-mode and UTF-8, so there is nothing to forgive there.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is None:
+        return
+    try:
+        reconfigure(errors="replace")
+    except (ValueError, OSError):  # pragma: no cover - a stream that refuses to be retuned
+        pass
+
+
 def safe_path_text(path: Path) -> str:
     """Format a path for terminal display, avoiding absolute path leaks.
 

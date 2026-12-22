@@ -1120,3 +1120,38 @@ def test_records_of_earlier_versions_and_damaged_metadata_still_list(
         metadata=metadata,
     )
     assert _image(seeded).tools == expected
+
+
+def _rerun(db: Path, op_id: str, year: int, prompt: str | None, **columns: object) -> None:
+    _add_output_operation(
+        db,
+        _IMAGE,
+        op_id=op_id,
+        started_at=f"{year}-01-01T00:00:00Z",
+        prompt=prompt,
+        expanded=None,
+        metadata=None,
+    )
+    with sqlite3.connect(db) as conn:
+        for column, value in columns.items():
+            conn.execute(f"UPDATE operations SET {column} = ? WHERE id = ?", (value, op_id))
+
+
+def test_a_failed_edit_does_not_replace_the_prompt_that_made_the_media(seeded: Path) -> None:
+    """A refused in-place edit leaves the clip as it was, and is linked to it all the same."""
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "snow", 2099, "snow", status="failed")
+    assert _image(seeded).submitted_prompt == "rain"
+
+
+def test_a_redacted_run_is_not_answered_with_an_older_prompt(seeded: Path) -> None:
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "secret", 2099, None, prompt_hash="ab" * 32, prompt_redacted=1)
+    row = _image(seeded)
+    assert (row.prompt, row.submitted_prompt) == (None, None)
+
+
+def test_an_operation_that_never_had_a_prompt_is_passed_over(seeded: Path) -> None:
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "upscale", 2099, None)
+    assert _image(seeded).prompt == "rain"

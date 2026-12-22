@@ -120,14 +120,16 @@ def list_projects(
 # ─── ImageRow + list_images ───────────────────────────────────────────────────
 
 
-# The operation that explains an asset: its latest output operation with a stored prompt, else
-# its latest one. Every prompt field comes from this one row, never from two runs (#2237).
+# The operation that explains an asset: its latest output operation, passing over a failed one
+# (a refused in-place edit left the clip as it was) and one that never had a prompt. A redacted
+# prompt still has its hash. Every prompt field comes from this one row, never from two runs.
 _OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
         SELECT o2.id
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.asset_id = a.id AND oa2.role = 'output'
-         ORDER BY o2.prompt IS NULL, o2.started_at DESC, o2.id DESC
+         ORDER BY o2.status = 'failed', (o2.prompt IS NULL AND o2.prompt_hash IS NULL),
+                  o2.started_at DESC, o2.id DESC
          LIMIT 1
     )"""
 

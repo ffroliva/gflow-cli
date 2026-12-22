@@ -742,3 +742,24 @@ def test_cli_data_stats_help_json_option_text() -> None:
     assert list_result.exit_code == 0
     assert "-o, --output" in list_result.output
     assert "--json" in list_result.output
+
+
+def test_data_media_prints_any_prompt_on_a_cp1252_console(seeded_db: Path) -> None:
+    """A piped Windows stdout is often cp1252; the prompt is free text (#846, #2237)."""
+    import os
+    import sqlite3
+    import subprocess
+    import sys
+
+    with sqlite3.connect(seeded_db) as conn:
+        conn.execute("UPDATE operations SET prompt = 'cat \u2192 \u732b'")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "GFLOW_CLI_DB_PATH": str(seeded_db)}
+    env.pop("PYTHONUTF8", None)
+    done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, "-m", "gflow_cli.cli", "data", "media", "vid-media-alice-0"],
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert b"cat ? ?" in done.stdout
