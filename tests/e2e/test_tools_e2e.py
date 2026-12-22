@@ -297,7 +297,7 @@ async def test_mcp_queued_image_tool_chain_history_reads_back(
     result: dict[str, Any] = await image_tools.gflow_generate_image(
         prompt=_IMAGE_PROMPT,
         aspect="1:1",
-        tools=list(_CHAIN),
+        tools=[{"name": _TOOL}, {"name": _TOOL, "options": {"style": "cinema"}}],
         profile=os.environ["GFLOW_CLI_E2E_PROFILE"],
         wait=True,
     )
