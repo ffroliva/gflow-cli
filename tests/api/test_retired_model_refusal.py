@@ -10,16 +10,10 @@ from __future__ import annotations
 
 import contextlib
 from datetime import UTC, date, datetime
-from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from structlog.testing import capture_logs
 
-from gflow_cli.api import _flow_generation
-from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.model_catalog import (
     CatalogResolution,
@@ -29,7 +23,7 @@ from gflow_cli.api.model_catalog import (
     ModelFamily,
     check_retirement,
 )
-from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoModel
+from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings
 from gflow_cli.errors import EXIT_CODE_MAP, ConfigurationError
 from gflow_cli.services import model_catalog as svc
@@ -108,7 +102,9 @@ def test_a_family_listed_with_an_unreadable_date_counts_as_listed() -> None:
         ModelFamily("veo_3_1_lite", "Veo 3.1 - Lite", True, None),
     ]
     snapshot = CatalogSnapshot.from_dict(
-        CatalogSnapshot.from_families(families, observed_at=_OBSERVED).to_dict()
+        CatalogSnapshot.from_families(
+            families, observed_at=_OBSERVED, listed=frozenset({"veo_3_1_fast", "veo_3_1_lite"})
+        ).to_dict()
     )
     assert snapshot is not None
     resolution = CatalogResolution(CatalogSource.LIVE, _OBSERVED, snapshot)
@@ -149,6 +145,10 @@ _LITE = _row("veo_3_1_lite", [["veo_3_1_t2v_lite"]])
         (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_pro_renamed", [["GEM_PIX_2"]])], False),
         (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_pro_renamed", {"GEM_PIX_2": 1})], False),
         (VideoModel.VEO_3_1_FAST, [_LITE, _row("veo_3_1_fast", None)], False),
+        (VideoModel.VEO_3_1_FAST, [_LITE, [None, [], True, "veo_3_1_fast"]], False),
+        (VideoModel.VEO_3_1_FAST, [_LITE, ["Veo", "veo_3_1_fast", [], True, None]], False),
+        (VideoModel.VEO_3_1_FAST, [_LITE, ["Veo", "veo_3_1_fast"]], False),
+        (VideoModel.VEO_3_1_FAST, [_LITE, {"key": "veo_3_1_fast"}], False),
         (VideoModel.VEO_3_1_FAST, [_LITE, _row("abra", [["abra_t2v_4s"]])], True),
         (VideoModel.VEO_3_1_FAST, [_BELUGA, _row("abra", [["abra_t2v_4s"]])], False),
         (ImageModel.GEM_PIX_2, [_BELUGA], True),
@@ -161,6 +161,10 @@ _LITE = _row("veo_3_1_lite", [["veo_3_1_t2v_lite"]])
         "renamed-same-wire-key",
         "renamed-dict-usages",
         "null-usages",
+        "null-name",
+        "key-at-another-index",
+        "short-row",
+        "dict-row",
         "video-gone",
         "only-another-retiring-family-of-the-kind",
         "image-gone",
@@ -197,68 +201,3 @@ def test_doctors_catalog_read_keeps_what_the_parser_could_not_read(
     resolution = svc.resolve_local_catalog(pdir)
     assert resolution.snapshot is not None
     check_retirement(ImageModel.GEM_PIX_2, today=_AFTER, resolution=resolution)
-
-
-# --- the routes: refused before the transport is called ------------------------------------
-
-
-class _Transport:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def uses_page_owned_image_recaptcha(self) -> bool:
-        return True
-
-    async def generate_video(self, **_: Any) -> Any:
-        self.calls += 1
-        return MagicMock()
-
-    async def generate_images(self, **_: Any) -> list[Any]:
-        self.calls += 1
-        return [MagicMock(media_name="m1", workflow_id="w1", transport=None)]
-
-
-def _profile_with_catalog(*listed: str, observed: datetime) -> Path:
-    pdir = get_settings().profile_subdir("retired_prof")
-    pdir.mkdir(parents=True, exist_ok=True)
-    families = [ModelFamily(key, key, True, None) for key in listed]
-    assert svc.record_families(pdir, families, observed_at=observed)
-    return pdir
-
-
-async def _run(pdir: Path, model: VideoModel | ImageModel, transport: _Transport) -> None:
-    client = FlowApiClient(profile_dir=pdir)
-    client.transport = transport  # type: ignore[assignment]
-    if isinstance(model, VideoModel):
-        await client.generate_video(
-            req=GenerateVideoRequest(prompt="x", mode=Mode.T2V, model=model), project_id="p1"
-        )
-    else:
-        await client.generate_images_batch(
-            req=GenerateImageRequest(prompt="x", model=model), project_id="p1"
-        )
-
-
-@pytest.mark.parametrize("model", [VideoModel.VEO_3_1_QUALITY, ImageModel.GEM_PIX_2])
-async def test_the_client_refuses_before_submit(
-    monkeypatch: pytest.MonkeyPatch, model: VideoModel | ImageModel
-) -> None:
-    monkeypatch.setattr(_flow_generation, "_today", lambda: _AFTER)
-    pdir = _profile_with_catalog("veo_3_1_lite", "beluga_display", observed=datetime.now(UTC))
-    transport = _Transport()
-    with pytest.raises(ConfigurationError):
-        await _run(pdir, model, transport)
-    assert transport.calls == 0
-
-
-async def test_the_client_keeps_todays_behaviour_with_a_stale_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_flow_generation, "_today", lambda: _AFTER)
-    pdir = _profile_with_catalog(
-        "veo_3_1_lite", "beluga_display", observed=datetime(2026, 12, 1, tzinfo=UTC)
-    )
-    transport = _Transport()
-    await _run(pdir, VideoModel.VEO_3_1_QUALITY, transport)
-    await _run(pdir, ImageModel.GEM_PIX_2, transport)
-    assert transport.calls == 2

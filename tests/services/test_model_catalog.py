@@ -80,7 +80,9 @@ class _FakeRead:
 
 def test_save_and_load_snapshot_keeps_only_parsed_family_fields() -> None:
     pdir = _make_profile("denon")
-    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=_T0)
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_recorded()), observed_at=_T0, listed=frozenset()
+    )
 
     assert svc.save_snapshot(pdir, snap) is True
 
@@ -125,7 +127,9 @@ def test_save_snapshot_applies_owner_only_permissions(monkeypatch: pytest.Monkey
 
 def test_snapshot_expires_after_24_hours() -> None:
     pdir = _make_profile("denon")
-    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=_T0)
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_recorded()), observed_at=_T0, listed=frozenset()
+    )
     assert svc.save_snapshot(pdir, snap) is True
 
     assert svc.load_snapshot(pdir, now=_T0 + timedelta(hours=23, minutes=59)) == snap
@@ -268,7 +272,7 @@ async def test_refresh_failure_falls_back_to_fresh_snapshot_then_static(
 ) -> None:
     pdir = _make_profile("denon")
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
 
@@ -324,7 +328,7 @@ async def test_empty_htrjv_payload_falls_back_to_static_without_clobbering_snaps
 ) -> None:
     pdir = _make_profile("denon")
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
     fake = _FakeRead([[1, 2, 3]])
@@ -352,7 +356,7 @@ async def test_wire_reads_off_uses_snapshot_or_static_with_no_network(
     assert fake.calls == []
 
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
     cached = await svc.resolve_catalog(
@@ -398,7 +402,7 @@ def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
 
     # With fresh snapshot -> snapshot value.
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
     assert svc.retires_on_local(

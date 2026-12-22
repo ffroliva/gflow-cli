@@ -736,7 +736,9 @@ def _profile_without_nano_pro() -> Path:
     pdir = get_settings().profile_subdir("default")
     pdir.mkdir(parents=True, exist_ok=True)
     listed = [ModelFamily("beluga_display", "Nano Banana 2.1", True, None)]
-    assert record_families(pdir, listed, observed_at=datetime.now(UTC))
+    assert record_families(
+        pdir, listed, observed_at=datetime.now(UTC), listed=frozenset({"beluga_display"})
+    )
     return pdir
 
 

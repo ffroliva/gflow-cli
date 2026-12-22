@@ -370,7 +370,9 @@ def test_catalog_snapshot_round_trips_and_resolves_per_model_dates() -> None:
     )
 
     observed = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
-    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=observed)
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_recorded()), observed_at=observed, listed=frozenset()
+    )
     reloaded = CatalogSnapshot.from_dict(snap.to_dict())
     assert reloaded == snap
 

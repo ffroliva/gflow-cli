@@ -1,8 +1,7 @@
 """#2068: a retired model is refused before a browser, a project, an upload or a submit.
 
-Every route runs for real up to a recording ``FlowApiClient``, whose own check stays as the
-backstop: a route that forgets the up-front check is refused too, but only after ``CALLS``
-shows what it did first.
+Every route runs for real up to a recording ``FlowApiClient``. The client itself only warns, so a
+route that forgets the check submits, and ``CALLS`` shows it.
 """
 
 from __future__ import annotations
@@ -91,7 +90,9 @@ def _profile(*listed: str) -> Path:
     pdir = get_settings().profile_subdir("default")
     pdir.mkdir(parents=True, exist_ok=True)
     families = [ModelFamily(key, key, True, _DATED.get(key)) for key in listed]
-    assert svc.record_families(pdir, families, observed_at=datetime.now(UTC))
+    assert svc.record_families(
+        pdir, families, observed_at=datetime.now(UTC), listed=frozenset(listed)
+    )
     return pdir
 
 
@@ -208,16 +209,6 @@ async def test_a_resumed_row_on_a_retired_model_does_not_refuse_the_batch(tmp_pa
     outcomes = await _run_rows(_profile(*_GONE), tmp_path, None, resumed={1: done})
     assert outcomes[1] is done
     assert CALLS.count("submit") == 1  # row 0 only
-
-
-@pytest.mark.parametrize("single", [True, False])
-async def test_the_client_refuses_before_it_creates_its_own_project(single: bool) -> None:
-    client = _Client(profile_dir=_profile(*_GONE))
-    client.transport = _Transport()  # type: ignore[assignment]
-    generate = client.generate_image if single else client.generate_images_batch
-    with pytest.raises(ConfigurationError, match="no longer lists"):
-        await generate(req=GenerateImageRequest(prompt="x", model=ImageModel.GEM_PIX_2))
-    assert CALLS == []
 
 
 @pytest.mark.parametrize(
@@ -375,3 +366,44 @@ async def test_a_character_whose_images_exist_does_not_refuse_the_movie(
     monkeypatch.setattr(movie_run, "character_create", created)
     with pytest.raises(ConfigurationError, match="reached the character"):
         await _run_movie(_profile(*_GONE), tmp_path, _movie(_LITE, character="nano-pro"))
+
+
+async def test_a_catalog_refreshed_during_the_run_does_not_refuse_a_later_scene(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scene 1 may be billed by then: the run was admitted once, at its start."""
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
+    pdir = _profile(*_STILL_LISTED)
+
+    async def submit(_self: _Transport, **_: Any) -> Any:
+        CALLS.append("submit")
+        _profile(*_GONE)
+        raise ConfigurationError("the double submits nothing")
+
+    monkeypatch.setattr(_Transport, "generate_video", submit)
+    with pytest.raises(ConfigurationError, match="the double submits nothing"):
+        await _run_movie(pdir, tmp_path, _movie(_LITE, _FAST))
+    assert CALLS.count("submit") == 2
+
+
+async def test_a_refused_movie_still_fetches_the_clip_flow_already_billed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _movie(_LITE, _FAST)
+    prompt = compose_prompt(manifest.style, _LITE, {})
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m1",
+        flow_operation_id=None,
+        local_path=None,
+        status="completed",
+        prompt=prompt,
+        consistency_method="text",
+        style_hash=resume_hash(prompt),
+    )
+    fetch = AsyncMock()
+    monkeypatch.setattr(movie_run, "_fetch_billed_clip", fetch)
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        await _run_movie(_profile(*_GONE), tmp_path, manifest, state)
+    assert [call.args[1].id for call in fetch.await_args_list] == ["s1"]
+    assert CALLS == ["browser"]

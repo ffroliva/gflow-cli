@@ -998,7 +998,9 @@ async def test_a_batch_on_a_retired_model_is_refused_before_the_browser(tmp_path
     pdir = get_settings().profile_subdir("default")
     pdir.mkdir(parents=True, exist_ok=True)
     listed = [ModelFamily("beluga_display", "Nano Banana 2.1", True, None)]
-    assert record_families(pdir, listed, observed_at=datetime.now(UTC))
+    assert record_families(
+        pdir, listed, observed_at=datetime.now(UTC), listed=frozenset({"beluga_display"})
+    )
     factory = MagicMock(side_effect=_make_batch_factory())
     items = [
         BatchPromptItem(text="one", model="nano2"),

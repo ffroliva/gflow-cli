@@ -859,7 +859,6 @@ async def _run_movie(
     handoff_path = state_path
 
     try:
-        _refuse_retired_models(manifest, state, recorder, profile_dir)
         # A run with any UI scene launches headed for the whole run (SCENARIO.md row 34),
         # except a plain movie, a measured headless UI surface (#1554).
         routes = _planned_routes(manifest, max_credits)
@@ -867,27 +866,28 @@ async def _run_movie(
         plain = _plain_movie(manifest) and settings.flow_host != "labs.google"
         if plain:
             visibility = ui_surface_visibility(settings, _COMMAND)
+        context = MovieRunContext(
+            manifest=manifest,
+            state=state,
+            state_path=state_path,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            out_dir=out_dir,
+            # One memo for the whole run so scenes sharing a brief sync it once.
+            brief_cache=_BriefSyncCache(),
+            budget=budget,
+            errors=errors,
+            run_media_ids=run_media_ids,
+            regenerated=regenerated,
+            on_checkpoint=on_checkpoint,
+        )
+        await _refuse_retired_models(context, recorder, visibility)
         async with FlowApiClient(
             profile_dir=profile_dir,
             out_dir=out_dir,
             visibility=visibility,
             measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
-            context = MovieRunContext(
-                manifest=manifest,
-                state=state,
-                state_path=state_path,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                out_dir=out_dir,
-                # One memo for the whole run so scenes sharing a brief sync it once.
-                brief_cache=_BriefSyncCache(),
-                budget=budget,
-                errors=errors,
-                run_media_ids=run_media_ids,
-                regenerated=regenerated,
-                on_checkpoint=on_checkpoint,
-            )
             if _manifest_needs_instruction_sync(manifest, state):
                 await _refuse_instructions_and_recover_billed(client, context, settings.flow_host)
             # ------------------------------------------------------------------
@@ -1153,11 +1153,13 @@ def _pending_characters(manifest: MovieManifest, state: MovieState) -> list[Char
     ]
 
 
-def _refuse_retired_models(
-    manifest: MovieManifest, state: MovieState, recorder: OperationRecorder, profile_dir: Path
+async def _refuse_retired_models(
+    context: MovieRunContext, recorder: OperationRecorder, visibility: BrowserVisibility
 ) -> None:
     """#2068: refuse before the run creates or bills anything, so a retired model on a later
-    scene never stops a run that already billed an earlier one."""
+    scene never stops a run that already billed an earlier one. Clips an earlier run billed are
+    still fetched."""
+    manifest, state = context.manifest, context.state
     models: list[VideoModel | ImageModel | None] = []
     for scene in _pending_scenes(manifest, state):
         with contextlib.suppress(ValueError):  # an invalid scene fails on its own when it runs
@@ -1165,7 +1167,15 @@ def _refuse_retired_models(
     for char in _pending_characters(manifest, state):
         prior = recorder.repository.find_incomplete_character(manifest.project, char.name.strip())
         models += pending_image_models(prior, *_character_requests(char))
-    check_request_models(profile_dir, models)
+    try:
+        check_request_models(context.profile_dir, models)
+    except ConfigurationError:
+        if to_fetch := _billed_clips_to_fetch(context):
+            async with FlowApiClient(
+                profile_dir=context.profile_dir, out_dir=context.out_dir, visibility=visibility
+            ) as client:
+                await _fetch_billed_after_stop(client, to_fetch, context)
+        raise
 
 
 def _character_requests(

@@ -28,7 +28,7 @@ from gflow_cli.api.dto import (
     GenerationCheckpointObserver,
 )
 from gflow_cli.api.image import IMAGES_MISSING_HINT, MODEL_LABELS
-from gflow_cli.api.model_catalog import check_retirement
+from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.api.recaptcha import TokenMinter
 from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import EXPERIMENTAL_TRANSPORTS
@@ -58,7 +58,7 @@ from gflow_cli.errors import (
 from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
 from gflow_cli.services.image_usage import quota_reset_estimate
-from gflow_cli.services.model_catalog import check_request_models, resolve_local_catalog
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
 
 if TYPE_CHECKING:
@@ -722,7 +722,7 @@ class GenerationSurface(WorkspaceSurface):
                 msg,
             )
         # Flow's date, so it is read on Flow's path: another provider never comes through here.
-        check_retirement(
+        warn_if_retiring(
             req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
         )
         _refuse_unsent_resolution(self.transport, req)
@@ -903,7 +903,6 @@ class GenerationSurface(WorkspaceSurface):
         try:
             resolved_project_id: str
             if project_id is None:
-                check_request_models(self.profile_dir, [req.model], today=_today())
                 project = await self.create_project()
                 resolved_project_id = project.project_id
             else:
@@ -949,7 +948,6 @@ class GenerationSurface(WorkspaceSurface):
         try:
             resolved_project_id: str
             if project_id is None:
-                check_request_models(self.profile_dir, [req.model], today=_today())
                 project = await self.create_project()
                 resolved_project_id = project.project_id
             else:
@@ -1011,8 +1009,8 @@ class GenerationSurface(WorkspaceSurface):
 
         if req.model is not None:
             # #1375: every video route passes here, so this is the one place a model Flow is
-            # retiring gets its warning; #2068: and its refusal once Flow no longer lists it.
-            check_retirement(
+            # retiring gets its warning. It never refuses: Flow's menu decides (exit 11).
+            warn_if_retiring(
                 req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
             )
 
@@ -1159,7 +1157,7 @@ class GenerationSurface(WorkspaceSurface):
             msg = f"transport {type(self.transport).__name__} does not support video editing"
             raise RuntimeError(msg)
         await validate_edit_inputs(req)
-        check_retirement(
+        warn_if_retiring(
             req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
         )
         try:

@@ -125,8 +125,8 @@ def record_families(
     profile_dir: Path,
     families: Sequence[ModelFamily],
     *,
+    listed: frozenset[str],
     observed_at: datetime | None = None,
-    listed: frozenset[str] = frozenset(),
 ) -> bool:
     """Persist parsed *families* into *profile_dir*'s snapshot when non-empty.
 
@@ -186,9 +186,10 @@ def check_request_models(
 ) -> None:
     """Refuse a request whose model Flow has retired, before the route does anything (#2068).
 
-    A route calls this before it opens a browser, creates a project or uploads. The client
-    checks again at submit and logs the ``model.retiring`` warning there; ``warn=True`` is for
-    a route that never reaches that check.
+    A route calls this once, before it creates a project or a character, uploads or submits;
+    all but ``character create``, whose caller holds the client, call it before the browser
+    opens. The client only warns at submit, so a snapshot refreshed during a run never refuses
+    what is left of it. ``warn=True`` is for a route that never reaches that warning.
     """
     resolution = resolve_local_catalog(profile_dir)
     for model in dict.fromkeys(models):

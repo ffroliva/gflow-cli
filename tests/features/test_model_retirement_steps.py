@@ -87,7 +87,9 @@ def _fresh_catalog(world: dict[str, Any], first: str, second: str) -> None:
     observed = datetime(2026, 12, 22, 15, 50, tzinfo=UTC)
     by_key = {key: retires_on(model) for model, key in FAMILY_KEY.items()}  # Flow's dates
     families = [ModelFamily(key, key, True, by_key.get(key)) for key in (first, second)]
-    snapshot = CatalogSnapshot.from_families(families, observed_at=observed)
+    snapshot = CatalogSnapshot.from_families(
+        families, observed_at=observed, listed=frozenset((first, second))
+    )
     world["resolution"] = CatalogResolution(CatalogSource.LIVE, observed, snapshot)
 
 

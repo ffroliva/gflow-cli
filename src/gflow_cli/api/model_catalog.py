@@ -286,11 +286,11 @@ class CatalogSnapshot:
         families: Sequence[ModelFamily],
         *,
         observed_at: datetime,
-        listed: frozenset[str] = frozenset(),
+        listed: frozenset[str],
     ) -> CatalogSnapshot:
         """Keep the families whose date slot was readable; the rest fall back to static.
 
-        ``listed`` is :func:`listed_keys` of the same reply: the rows the parser skipped.
+        ``listed`` is :func:`listed_keys` of the same reply.
         """
         return cls(
             observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
@@ -299,7 +299,7 @@ class CatalogSnapshot:
                 for f in families
                 if f.date_readable
             ),
-            listed=listed | {f.key for f in families},
+            listed=listed,
         )
 
     @classmethod
@@ -556,25 +556,23 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
 
 
 def listed_keys(payload: object) -> frozenset[str]:
-    """What an ``HTrJv`` payload lists, for :meth:`CatalogResolution.no_longer_lists` (#2068).
+    """Every family or image wire key gflow knows that an ``HTrJv`` payload holds anywhere (#2068).
 
-    Wider than :func:`parse_htrjv_families`, which skips a row whose usages changed shape: the
-    key of every row with a name and a key, and every image wire key found anywhere.
+    Wider than :func:`parse_htrjv_families`, which skips a row that changed shape: such a row
+    still shows Flow lists the model.
     """
-    wire_keys = {wire for _, wire in IMAGE_FAMILY.values()}
+    known = _mapped_keys().keys() | {wire for _, wire in IMAGE_FAMILY.values()}
     found: set[str] = set()
 
     def walk(node: object) -> None:
         if isinstance(node, str):
-            if node in wire_keys:
+            if node in known:
                 found.add(node)
         elif isinstance(node, dict):
             for item in cast("dict[object, object]", node).items():
                 walk(list(item))
-        elif (row := _as_list(node)) is not None:
-            if len(row) >= 4 and isinstance(row[0], str) and isinstance(row[3], str):
-                found.add(row[3])
-            for child in row:
+        else:
+            for child in _as_list(node) or []:
                 walk(child)
 
     walk(payload)
