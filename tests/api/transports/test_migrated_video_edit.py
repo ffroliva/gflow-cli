@@ -420,32 +420,16 @@ async def test_no_quote_is_read_without_a_cap(files: dict[str, Path], composer: 
 async def test_the_clip_editor_quote_is_read_while_submit_is_hovered(
     files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    read: list[str] = []
+
+    async def label(_page: Any, selector: str) -> int | None:
+        read.append(selector)
+        return 7
+
     hovered: list[str] = []
     real_locator = _Page.locator
 
-    class _QuoteItem:
-        async def is_visible(self) -> bool:
-            return True
-
-        async def inner_text(self, **_kw: Any) -> str:
-            return "7 credits"
-
-    class _QuoteLocator:
-        def __init__(self, items: list[_QuoteItem]) -> None:
-            self._items = items
-            self.first = items[0] if items else _QuoteItem()
-
-        async def count(self) -> int:
-            return len(self._items)
-
-        def nth(self, index: int) -> _QuoteItem:
-            return self._items[index]
-
     def locator(self: _Page, selector: str) -> Any:
-        if selector == edit_mod.CLIP_EDITOR_OWN_CREDIT_LABEL:
-            return _QuoteLocator([])
-        if selector == edit_mod.CLIP_EDITOR_TOOLTIP_CREDIT_LABEL:
-            return _QuoteLocator([_QuoteItem()] if edit_mod.CLIP_EDITOR_SUBMIT in hovered else [])
         found = real_locator(self, selector)
 
         async def hover(**_kw: Any) -> None:
@@ -455,10 +439,12 @@ async def test_the_clip_editor_quote_is_read_while_submit_is_hovered(
         return found
 
     monkeypatch.setattr(_Page, "locator", locator)
+    monkeypatch.setattr(edit_mod, "_read_label", label)
     monkeypatch.setattr(edit_mod, "_stable_quote", ORIGINAL_STABLE_QUOTE)
     monkeypatch.setattr(edit_mod, "QUOTE_SETTLE_S", 0.0)
     res = await _run(EditVideoRequest(prompt="g", source_media_id=_MID, max_credits=9))
     assert res.quoted_credits == 7
+    assert set(read) == {edit_mod.CLIP_EDITOR_CREDIT_LABEL}
     assert edit_mod.CLIP_EDITOR_SUBMIT in hovered
 
 

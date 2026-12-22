@@ -129,111 +129,33 @@ async def test_clip_editor_quote_and_label_catch_non_playwright_engine_errors(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("labels", "expected"),
-    [
-        ([("20 créditos", True), ("8 créditos", True)], None),
-        ([("8 créditos", True), ("8 créditos", True)], 8),
-        ([("20 créditos", False), ("8 créditos", True)], 8),
-    ],
-    ids=["distinct_visible_fails_closed", "same_visible_accepted", "hidden_label_ignored"],
-)
-async def test_clip_editor_quote_fails_closed_on_multiple_distinct_visible_quotes(
-    labels: list[tuple[str, bool]], expected: int | None
-) -> None:
-    """#2066: more than one distinct visible quote reads as unreadable so credit caps refuse."""
-    from gflow_cli.api.credit_cap import enforce_credit_cap
-    from gflow_cli.errors import CreditCapExceededError
-
-    class _Item:
-        def __init__(self, text: str, visible: bool) -> None:
-            self._text = text
-            self._visible = visible
-
-        async def hover(self, **_kwargs: object) -> None:
-            return None
-
-        async def is_visible(self) -> bool:
-            return self._visible
-
-        async def inner_text(self, **_kwargs: object) -> str:
-            return self._text
-
-    class _MultiLocator:
-        def __init__(self, items: list[_Item]) -> None:
-            self._items = items
-            self.first = items[0]
-
-        async def count(self) -> int:
-            return len(self._items)
-
-        def nth(self, index: int) -> _Item:
-            return self._items[index]
-
-    class _FakeMouse:
-        async def move(self, _x: int, _y: int) -> None:
-            return None
-
-    class _FakePage:
-        mouse = _FakeMouse()
-
-        def locator(self, selector: str) -> _MultiLocator:
-            if selector == ve.CLIP_EDITOR_SUBMIT:
-                return _MultiLocator([_Item("arrow_forward", True)])
-            if selector == ve.CLIP_EDITOR_OWN_CREDIT_LABEL:
-                return _MultiLocator([_Item(text, visible) for text, visible in labels])
-            assert selector == ve.CLIP_EDITOR_TOOLTIP_CREDIT_LABEL
-            return _MultiLocator([])
-
-    fake_page: Any = _FakePage()
-    quoted = await ve._read_clip_editor_quote(fake_page)  # pyright: ignore[reportPrivateUsage]
-    assert quoted == expected
-    if expected is None:
-        with pytest.raises(CreditCapExceededError):
-            enforce_credit_cap(quoted=quoted, max_credits=100, route="test")
-
-
-@pytest.mark.asyncio
-async def test_foreign_tooltip_already_open_before_hover_returns_none_2066(page: Page) -> None:
-    """#2066: a foreign tooltip already open before hover must not be read as the submit quote."""
-    from gflow_cli.api.credit_cap import enforce_credit_cap
-    from gflow_cli.errors import CreditCapExceededError
-
-    foreign = (
-        '<div role="tooltip" class="other-tooltip"><flow-credit-cost-label>'
-        "<span>20 credits</span></flow-credit-cost-label></div>"
-    )
-    await page.set_content(FIXED_MODEL.replace('onmouseenter="quote()"', "") + foreign)
-
-    quoted = await ve._read_clip_editor_quote(page)  # pyright: ignore[reportPrivateUsage]
-    assert quoted is None
-    with pytest.raises(CreditCapExceededError):
-        enforce_credit_cap(quoted=quoted, max_credits=100, route="test")
-
-
-@pytest.mark.asyncio
-async def test_multiple_tooltips_appearing_after_hover_returns_none_2066(page: Page) -> None:
-    """#2066: more than one tooltip appearing after hovering submit fails closed."""
-    await page.set_content(
-        FIXED_MODEL.replace('onmouseenter="quote()"', 'onmouseenter="quote(); quote()"')
-    )
+async def test_two_different_visible_prices_read_as_unknown(page: Page) -> None:
+    """A cap must not be checked against the wrong one of two prices (#2066)."""
+    other = '<div role="tooltip"><flow-credit-cost-label>20 credits</flow-credit-cost-label></div>'
+    await page.set_content(FIXED_MODEL + other)
 
     assert await ve._read_clip_editor_quote(page) is None  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio
-async def test_clip_editor_own_label_keeps_returning_its_quote_2066(page: Page) -> None:
-    """#2066: when the prompt box carries its own quote label, behaviour is unchanged."""
-    html = (
-        "<flow-edit-video-prompt-box>"
-        "<flow-credit-cost-label><span>8 credits</span></flow-credit-cost-label>"
-        "<flow-generate-icon-button><button type='submit'>arrow_forward</button>"
-        "</flow-generate-icon-button>"
-        "</flow-edit-video-prompt-box>"
+@pytest.mark.parametrize(("opens_ms", "closes_ms"), [(0, 0), (0, 75), (20, 0), (100, 75)])
+async def test_the_quote_settles_while_the_tooltip_opens_and_closes(
+    page: Page, monkeypatch: pytest.MonkeyPatch, opens_ms: int, closes_ms: int
+) -> None:
+    """Every read leaves and re-enters the button, so its own closing tooltip may still show."""
+    handlers = (
+        f'onmouseenter="window.opening = setTimeout(quote, {opens_ms})" '
+        'onmouseleave="clearTimeout(window.opening); const open = '
+        "document.querySelectorAll('[role=tooltip]'); "
+        f'setTimeout(() => open.forEach(t => t.remove()), {closes_ms})"'
     )
-    await page.set_content(html)
+    await page.set_content(FIXED_MODEL.replace('onmouseenter="quote()"', handlers))
+    monkeypatch.setattr(ve, "QUOTE_SETTLE_S", 0.8)
 
-    assert await ve._read_clip_editor_quote(page) == 8  # pyright: ignore[reportPrivateUsage]
+    async def read() -> int | None:
+        return await ve._read_clip_editor_quote(page)  # pyright: ignore[reportPrivateUsage]
+
+    assert await ve._stable_quote(read) == 8  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio

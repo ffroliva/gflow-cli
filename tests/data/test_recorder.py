@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -2214,3 +2215,30 @@ def test_relocate_move_failure_then_failure_handler_writes_one_op_new_media_2066
         assert asset is not None
         assert asset.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
         assert [f.path for f in asset.local_files] == [staged.resolve()]
+
+
+def test_an_unexpected_recording_error_never_replaces_a_delivered_clip(tmp_path: Path) -> None:
+    """#2066: the clip is billed and on disk; only the catalog row is missing."""
+    from gflow_cli.data.recorder import relocate_and_record_completed_video
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    recorder = MagicMock()
+    recorder.record_completed_video.side_effect = PermissionError("locked")
+    errors: list[Exception] = []
+
+    delivered = relocate_and_record_completed_video(
+        recorder,
+        profile_name="default",
+        profile_dir=tmp_path,
+        request=GenerateVideoRequest(prompt="p", mode=Mode.T2V, aspect=VideoAspect.PORTRAIT),
+        result=VideoResult(
+            status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=clip,
+        ),
+        output_file=None,
+        on_error=lambda exc, _item: errors.append(exc),
+    )
+
+    assert delivered.local_path == clip
+    assert [type(exc) for exc in errors] == [PermissionError]

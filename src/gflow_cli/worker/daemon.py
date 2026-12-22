@@ -369,6 +369,8 @@ def _finish_edit_result(  # noqa: PLR0913
         if item.status.media_id:
             record_failed_ids.add(item.status.media_id)
 
+    if not result.variants:  # first: the failure handler writes the one FAILED row
+        raise_if_video_failed(result, result.status.media_id)
     output_file = Path(output_file_val) if output_file_val else None
     relocated = relocate_and_record_completed_video(
         recorder,
@@ -380,7 +382,6 @@ def _finish_edit_result(  # noqa: PLR0913
         on_error=on_record_error,
         cloud_info_fn=cloud_info_from_path,
         output_root=output_root,
-        record_errors=Exception,
     )
     flow_media_id = relocated.status.media_id
     if relocated.variants:
@@ -394,7 +395,6 @@ def _finish_edit_result(  # noqa: PLR0913
             prompt_mode=prompt_mode,
         )
         return flow_media_id, doc
-    raise_if_video_failed(relocated, flow_media_id)
     return flow_media_id, None
 
 
@@ -875,7 +875,6 @@ class FlowWorker:
                         ),
                         cloud_info_fn=cloud_info_from_path,
                         output_root=out_dir,
-                        record_errors=Exception,
                     )
                     raise_if_video_failed(result, flow_media_id)
                 except Exception as exc:

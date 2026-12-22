@@ -145,11 +145,11 @@ CLIP_EDITOR_BOX = "flow-edit-video-prompt-box"
 CLIP_EDITOR_MODEL_TRIGGER = f"{CLIP_EDITOR_BOX} button:has(mat-icon:text-is('arrow_drop_down'))"
 #: Shown instead of the menu trigger when the editor offers no model choice (#1996).
 CLIP_EDITOR_MODEL_CHIP = f"{CLIP_EDITOR_BOX} mat-icon.model-chip-icon + span"
-CLIP_EDITOR_OWN_CREDIT_LABEL = f"{CLIP_EDITOR_BOX} flow-credit-cost-label"
-CLIP_EDITOR_TOOLTIP_CREDIT_LABEL = "[role='tooltip'] flow-credit-cost-label"
 #: The clip editor's own quote: in the prompt box, or in the submit button's tooltip (#1996).
 #: A miss is ``None``, so an active cap refuses.
-CLIP_EDITOR_CREDIT_LABEL = f"{CLIP_EDITOR_OWN_CREDIT_LABEL}, {CLIP_EDITOR_TOOLTIP_CREDIT_LABEL}"
+CLIP_EDITOR_CREDIT_LABEL = (
+    f"{CLIP_EDITOR_BOX} flow-credit-cost-label, [role='tooltip'] flow-credit-cost-label"
+)
 
 _CAP_ROUTE = "flow.google.com video edit"
 
@@ -672,6 +672,7 @@ async def _stable_quote(read: Callable[[], Awaitable[int | None]]) -> int | None
 
 
 async def _read_label(page: Page, selector: str) -> int | None:
+    """The one price the visible labels agree on; two prices, or one unreadable, is ``None``."""
     locator = page.locator(selector)
     try:
         first_text = await locator.first.inner_text(timeout=2000)
@@ -692,35 +693,14 @@ async def _read_label(page: Page, selector: str) -> int | None:
     return next(iter(quotes)) if len(quotes) == 1 else None
 
 
-async def _visible_items(page: Page, selector: str) -> list[Any]:
-    locator = page.locator(selector)
-    count = await locator.count()
-    visible: list[Any] = []
-    for i in range(count):
-        item = locator.nth(i)
-        if await item.is_visible():
-            visible.append(item)
-    return visible
-
-
 async def _read_clip_editor_quote(page: Page) -> int | None:
-    """Flow's price for the typed prompt, shown in the box or while submit is hovered."""
+    """Flow's price for the typed prompt, which the editor shows while submit is hovered."""
     try:
-        if await _visible_items(page, CLIP_EDITOR_OWN_CREDIT_LABEL):
-            return await _read_label(page, CLIP_EDITOR_OWN_CREDIT_LABEL)
         await page.mouse.move(0, 0)  # a pointer left on the button reopens no tooltip
-        tooltips_before = await _visible_items(page, CLIP_EDITOR_TOOLTIP_CREDIT_LABEL)
         await page.locator(CLIP_EDITOR_SUBMIT).first.hover(timeout=2000)
-        if await _visible_items(page, CLIP_EDITOR_OWN_CREDIT_LABEL):
-            return await _read_label(page, CLIP_EDITOR_OWN_CREDIT_LABEL)
-        if tooltips_before:
-            return None
-        tooltips_after = await _visible_items(page, CLIP_EDITOR_TOOLTIP_CREDIT_LABEL)
-        if len(tooltips_after) != 1:
-            return None
-        return parse_credit_quote(await tooltips_after[0].inner_text(timeout=2000))
     except retryable_engine_errors():
         return None
+    return await _read_label(page, CLIP_EDITOR_CREDIT_LABEL)
 
 
 async def _apply_main_edit_settings(

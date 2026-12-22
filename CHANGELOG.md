@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A paid clip that cannot be moved to `--out-file` is kept and recorded
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** When the move fails, the downloaded clip
+  stays where it is, the catalog points at it, and the error says `charged: yes` and names the path. One
+  failed clip is recorded as one operation, and a catalog error no longer replaces the result.
+- **`video edit --max-credits` refuses when the clip editor shows two different prices**
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)), because the cap could be checked against
+  the wrong one.
+- **`gflow data download` settles an interrupted edit only when Flow serves that edit's version**
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)). An older version of the clip no longer marks
+  the edit as succeeded.
 - **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
   runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
   this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
