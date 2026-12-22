@@ -37,7 +37,7 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
-from gflow_cli.api.model_catalog import warn_if_retiring
+from gflow_cli.api.model_catalog import check_retirement
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -1518,7 +1518,7 @@ async def run_manifest_image_batch(
         # This path drives the transport itself, past the client's own warning.
         resolution = resolve_local_catalog(profile_dir)
         for model in dict.fromkeys(request.model for request in requests):
-            warn_if_retiring(model, today=date.today(), resolution=resolution)
+            check_retirement(model, today=date.today(), resolution=resolution)
 
         # Single delegation — transport handles editor/listener/jitter logic.
         batch_start = time.monotonic()

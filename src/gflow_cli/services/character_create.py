@@ -38,7 +38,7 @@ import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.model_catalog import warn_if_retiring
+from gflow_cli.api.model_catalog import check_retirement
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
 from gflow_cli.services.model_catalog import resolve_local_catalog
@@ -337,7 +337,7 @@ def _warn_retiring_models(profile_dir: Path, *requests: CharacterImageRequest | 
     if models:
         resolution = resolve_local_catalog(profile_dir)
         for model in models:
-            warn_if_retiring(model, today=date.today(), resolution=resolution)
+            check_retirement(model, today=date.today(), resolution=resolution)
 
 
 async def character_create(

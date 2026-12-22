@@ -28,7 +28,7 @@ from gflow_cli.api.dto import (
     GenerationCheckpointObserver,
 )
 from gflow_cli.api.image import IMAGES_MISSING_HINT, MODEL_LABELS
-from gflow_cli.api.model_catalog import warn_if_retiring
+from gflow_cli.api.model_catalog import check_retirement
 from gflow_cli.api.recaptcha import TokenMinter
 from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import EXPERIMENTAL_TRANSPORTS
@@ -722,7 +722,7 @@ class GenerationSurface(WorkspaceSurface):
                 msg,
             )
         # Flow's date, so it is read on Flow's path: another provider never comes through here.
-        warn_if_retiring(
+        check_retirement(
             req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
         )
         _refuse_unsent_resolution(self.transport, req)
@@ -1009,8 +1009,8 @@ class GenerationSurface(WorkspaceSurface):
 
         if req.model is not None:
             # #1375: every video route passes here, so this is the one place a model Flow is
-            # retiring gets its warning. It never refuses: Flow's menu decides (exit 11).
-            warn_if_retiring(
+            # retiring gets its warning; #2068: and its refusal once Flow no longer lists it.
+            check_retirement(
                 req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
             )
 
@@ -1157,7 +1157,7 @@ class GenerationSurface(WorkspaceSurface):
             msg = f"transport {type(self.transport).__name__} does not support video editing"
             raise RuntimeError(msg)
         await validate_edit_inputs(req)
-        warn_if_retiring(
+        check_retirement(
             req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
         )
         try:
