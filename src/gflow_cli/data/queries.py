@@ -11,11 +11,12 @@ list_profiles) will be added in Tasks 2.3–2.5.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from gflow_cli.data.image_usage import ImageEvent
 from gflow_cli.data.store import DataStore
@@ -119,6 +120,66 @@ def list_projects(
 # ─── ImageRow + list_images ───────────────────────────────────────────────────
 
 
+# The operation that explains an asset: its latest output operation with a stored prompt, else
+# its latest one. Every prompt field comes from this one row, never from two runs (#2237).
+_OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
+        SELECT o2.id
+          FROM operation_assets oa2
+          JOIN operations o2 ON o2.id = oa2.operation_id
+         WHERE oa2.asset_id = a.id AND oa2.role = 'output'
+         ORDER BY o2.prompt IS NULL, o2.started_at DESC, o2.id DESC
+         LIMIT 1
+    )"""
+
+_PROMPT_HISTORY_SQL = f"""
+    SELECT op.prompt AS prompt,
+           op.expanded_prompt AS expanded_prompt,
+           op.metadata_json AS operation_metadata
+      FROM assets a
+    {_OUTPUT_OPERATION_JOIN}
+     WHERE a.profile_name = :profile AND a.flow_media_id = :media_id
+"""  # noqa: S608 - constant join, values stay bound
+
+
+def _tool_steps(raw: str | None, expanded: str | None) -> list[dict[str, Any]]:
+    """The recorded ``--tool`` steps; a record from before ``tools`` is one applied step."""
+    try:
+        decoded: Any = json.loads(raw) if raw else {}
+    except ValueError:
+        return []
+    if not isinstance(decoded, dict):
+        return []
+    metadata = cast("dict[str, Any]", decoded)
+    steps = metadata.get("tools")
+    if steps is None and isinstance(metadata.get("tool"), dict):
+        steps = [{**metadata["tool"], "outcome": "applied", "text": expanded}]
+    if not isinstance(steps, list):
+        return []
+    return [
+        {**cast("dict[str, Any]", step), "text": cast("dict[str, Any]", step).get("text")}
+        for step in cast("list[Any]", steps)
+        if isinstance(step, dict)
+    ]
+
+
+def _prompt_history(row: sqlite3.Row) -> dict[str, Any]:
+    prompt, expanded = row["prompt"], row["expanded_prompt"]
+    return {
+        "submitted_prompt": expanded if expanded is not None else prompt,
+        "tools": _tool_steps(row["operation_metadata"], expanded),
+    }
+
+
+def get_prompt_history(*, db_path: Path, profile_name: str, media_id: str) -> dict[str, Any]:
+    """``prompt``, ``submitted_prompt`` and ``tools`` of one catalogued asset (#2237)."""
+    params = {"profile": profile_name, "media_id": media_id}
+    with _safe_db(db_path) as conn:
+        row = conn.execute(_PROMPT_HISTORY_SQL, params).fetchone()
+    if row is None:
+        return {"prompt": None, "submitted_prompt": None, "tools": []}
+    return {"prompt": row["prompt"], **_prompt_history(row)}
+
+
 @dataclass(frozen=True)
 class ImageRow:
     media_id: str
@@ -130,28 +191,27 @@ class ImageRow:
     created_at: datetime
     local_path: str | None
     copy_count: int = 1
+    #: What Flow received: the rewritten prompt after ``--tool``, else ``prompt``.
+    submitted_prompt: str | None = None
+    tools: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
 # Aggregated: one row per asset, local_files collapsed into a subquery.
-_LIST_IMAGES_SQL = """
+_LIST_IMAGES_SQL = f"""
     SELECT
         a.flow_media_id   AS media_id,
         a.profile_name    AS profile,
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
+        op.expanded_prompt AS expanded_prompt,
+        op.metadata_json  AS operation_metadata,
         a.aspect_ratio    AS aspect,
         COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
         COALESCE(lfa.copy_count, 0) AS copy_count,
         lfa.latest_path   AS local_path
     FROM assets a
-    LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt, MAX(o2.model) AS model
-          FROM operation_assets oa2
-          JOIN operations o2 ON o2.id = oa2.operation_id
-         WHERE oa2.role = 'output'
-         GROUP BY oa2.asset_id
-    ) op ON op.asset_id = a.id
+    {_OUTPUT_OPERATION_JOIN}
     LEFT JOIN (
         SELECT
             asset_id,
@@ -172,34 +232,30 @@ _LIST_IMAGES_SQL = """
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""
+"""  # noqa: S608 - constant join, values stay bound
 
 # Flat: one row per local_file (current row-per-file behaviour).
-_LIST_IMAGES_ALL_COPIES_SQL = """
+_LIST_IMAGES_ALL_COPIES_SQL = f"""
     SELECT
         a.flow_media_id   AS media_id,
         a.profile_name    AS profile,
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
+        op.expanded_prompt AS expanded_prompt,
+        op.metadata_json  AS operation_metadata,
         a.aspect_ratio    AS aspect,
         COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
         1                 AS copy_count,
         lf.path           AS local_path
     FROM assets a
-    LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt, MAX(o2.model) AS model
-          FROM operation_assets oa2
-          JOIN operations o2 ON o2.id = oa2.operation_id
-         WHERE oa2.role = 'output'
-         GROUP BY oa2.asset_id
-    ) op ON op.asset_id = a.id
+    {_OUTPUT_OPERATION_JOIN}
     LEFT JOIN local_files lf ON lf.asset_id = a.id AND lf.superseded_at IS NULL
     WHERE a.kind = 'image'
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""
+"""  # noqa: S608 - constant join, values stay bound
 
 
 _ASSET_PROMPT_SQL = """
@@ -295,6 +351,7 @@ def list_images(
             created_at=datetime.fromisoformat(str(r["created_at"])),
             local_path=str(r["local_path"]) if r["local_path"] is not None else None,
             copy_count=int(r["copy_count"]),
+            **_prompt_history(r),
         )
         for r in rows
     ]
@@ -316,15 +373,19 @@ class VideoRow:
     local_path: str | None
     copy_count: int = 1
     status: str | None = None
+    submitted_prompt: str | None = None
+    tools: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
 # Aggregated: one row per asset, local_files collapsed into a subquery.
-_LIST_VIDEOS_SQL = """
+_LIST_VIDEOS_SQL = f"""
     SELECT
         a.flow_media_id   AS media_id,
         a.profile_name    AS profile,
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
+        op.expanded_prompt AS expanded_prompt,
+        op.metadata_json  AS operation_metadata,
         a.aspect_ratio    AS aspect,
         a.model           AS model,
         a.duration_seconds AS duration,
@@ -333,13 +394,7 @@ _LIST_VIDEOS_SQL = """
         COALESCE(lfa.copy_count, 0) AS copy_count,
         lfa.latest_path   AS local_path
     FROM assets a
-    LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt
-          FROM operation_assets oa2
-          JOIN operations o2 ON o2.id = oa2.operation_id
-         WHERE oa2.role = 'output'
-         GROUP BY oa2.asset_id
-    ) op ON op.asset_id = a.id
+    {_OUTPUT_OPERATION_JOIN}
     LEFT JOIN (
         SELECT
             asset_id,
@@ -360,15 +415,17 @@ _LIST_VIDEOS_SQL = """
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""
+"""  # noqa: S608 - constant join, values stay bound
 
 # Flat: one row per local_file (current row-per-file behaviour).
-_LIST_VIDEOS_ALL_COPIES_SQL = """
+_LIST_VIDEOS_ALL_COPIES_SQL = f"""
     SELECT
         a.flow_media_id   AS media_id,
         a.profile_name    AS profile,
         a.flow_project_id AS project_id,
         op.prompt         AS prompt,
+        op.expanded_prompt AS expanded_prompt,
+        op.metadata_json  AS operation_metadata,
         a.aspect_ratio    AS aspect,
         a.model           AS model,
         a.duration_seconds AS duration,
@@ -377,19 +434,13 @@ _LIST_VIDEOS_ALL_COPIES_SQL = """
         1                 AS copy_count,
         lf.path           AS local_path
     FROM assets a
-    LEFT JOIN (
-        SELECT oa2.asset_id, MAX(o2.prompt) AS prompt
-          FROM operation_assets oa2
-          JOIN operations o2 ON o2.id = oa2.operation_id
-         WHERE oa2.role = 'output'
-         GROUP BY oa2.asset_id
-    ) op ON op.asset_id = a.id
+    {_OUTPUT_OPERATION_JOIN}
     LEFT JOIN local_files lf ON lf.asset_id = a.id AND lf.superseded_at IS NULL
     WHERE a.kind = 'video'
       AND (:profile IS NULL OR a.profile_name = :profile)
     ORDER BY a.created_at DESC
     LIMIT :limit OFFSET :offset
-"""
+"""  # noqa: S608 - constant join, values stay bound
 
 
 def list_videos(
@@ -431,6 +482,7 @@ def list_videos(
             created_at=datetime.fromisoformat(str(r["created_at"])),
             local_path=str(r["local_path"]) if r["local_path"] is not None else None,
             copy_count=int(r["copy_count"]),
+            **_prompt_history(r),
             status=str(r["status"]) if r["status"] is not None else None,
         )
         for r in rows

@@ -1038,8 +1038,8 @@ on multi-prompt/batch it is applied per prompt.
   generates from your **original** prompt — the run never fails because of a tool
   (each call is bounded by an overall ~60s wall-clock budget).
 - The local catalog records **both** the original prompt and the submitted
-  expansion (withheld under `GFLOW_CLI_HISTORY_PROMPTS=redacted`), plus a
-  `metadata_json.tool` provenance descriptor.
+  expansion (withheld under `GFLOW_CLI_HISTORY_PROMPTS=redacted`), plus every tool step in
+  order with its outcome, a failed tool included. `gflow data media ID` shows them.
 - Discover and preview tools with `gflow tools list` / `show` / `run` (see the
   **`gflow tools`** section below). Full reference: [TOOLS.md](TOOLS.md) and
   [PROMPT_EXPANSION.md](PROMPT_EXPANSION.md).
@@ -2789,7 +2789,7 @@ See [#865](https://github.com/ffroliva/gflow-cli/issues/865) and
 
 ## `gflow data media`
 
-Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), and any local paths or cloud URIs. Use `--check` to load the clip's Flow route and read the same generation record used by `gflow data download`; this opens the profile browser but does not download the clip or spend credits. The result distinguishes `generated`, `still_running`, `failed`, `unknown` (Flow returned a record with no readable status), and `not_found_on_flow` (neither a record nor an error reply arrived). A clip in Flow's Trash still reads as `generated`, since Trash keeps it restorable. A status number other than done or running reads `failed`, with the number or Flow's own message in `failure_message`. If every load loses an unreadable reply, the command raises the same typed wire-format error as download recovery, with a one-time rerun hint; a status reply that carries an error instead of a record raises it too. A profile with no saved session exits `8`. It also reports the catalog status plus existing local files. A media ID must already be in the local catalog so gflow can resolve its profile and project.
+Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), the original prompt, and any local paths or cloud URIs; after `--tool` also the prompt Flow received and each tool step with its outcome. Use `--check` to load the clip's Flow route and read the same generation record used by `gflow data download`; this opens the profile browser but does not download the clip or spend credits. The result distinguishes `generated`, `still_running`, `failed`, `unknown` (Flow returned a record with no readable status), and `not_found_on_flow` (neither a record nor an error reply arrived). A clip in Flow's Trash still reads as `generated`, since Trash keeps it restorable. A status number other than done or running reads `failed`, with the number or Flow's own message in `failure_message`. If every load loses an unreadable reply, the command raises the same typed wire-format error as download recovery, with a one-time rerun hint; a status reply that carries an error instead of a record raises it too. A profile with no saved session exits `8`. It also reports the catalog status plus existing local files. A media ID must already be in the local catalog so gflow can resolve its profile and project.
 
 Without `--profile` the lookup spans **every profile** in the catalog — matching the cross-profile default of `gflow data list`. Pass `--profile NAME` to scope to a specific profile (this is the way to disambiguate the rare case where two profiles share the same Flow `media_id`; the command refuses to guess and lists the candidates annotated with `kind`). See [#87](https://github.com/ffroliva/gflow-cli/issues/87).
 
@@ -2803,11 +2803,13 @@ Options:
   --profile NAME        Scope the lookup to a specific profile.
                         Default: search all profiles.
   --check               Read Flow's generation status without downloading media.
-  -o, --output          Output format (json|table); JSON requires --check.
+  -o, --output          Output format (json|table).
   --json                Alias for -o json.
 ```
 
-The JSON object has `media_id`, `state`, `profile`, `project_id`, `workflow_id`, `flow_status`, `failure_message`, `local_state`, `catalog_status`, and `local_files`. `state` is Flow's answer: `generated`, `still_running`, `failed`, `unknown`, or `not_found_on_flow`. `local_state` is `stored` when a recorded local file exists, `generated_not_stored` when the asset status is successful but no local file exists, `failed` when the operation or asset failed, or `pending` for an unfinished asset. A successful asset status takes precedence over a failed download operation. The check refuses an ID absent from the local catalog because it cannot determine the owning profile and project.
+Without `--check` the JSON object has `media_id`, `profile`, `project_id`, `kind`, `prompt`, `submitted_prompt`, `tools` and `local_files`, read from the catalog with no call to Flow (MCP twin: `gflow_show_media`). `submitted_prompt` equals `prompt` when no tool rewrote it. Each `tools` entry has `name`, `version`, `config_hash`, `outcome` (`applied`, `skipped` or `truncated`) and `text`, plus `model` and `params`, which `GFLOW_CLI_HISTORY_PROMPTS=redacted` replaces with `params_hash`; in that mode `prompt`, `submitted_prompt` and every `text` are `null`. `gflow data list images --json` and `list videos --json` carry the same `prompt`, `submitted_prompt` and `tools`.
+
+With `--check` the JSON object has `media_id`, `state`, `profile`, `project_id`, `workflow_id`, `flow_status`, `failure_message`, `local_state`, `catalog_status`, and `local_files`. `state` is Flow's answer: `generated`, `still_running`, `failed`, `unknown`, or `not_found_on_flow`. `local_state` is `stored` when a recorded local file exists, `generated_not_stored` when the asset status is successful but no local file exists, `failed` when the operation or asset failed, or `pending` for an unfinished asset. A successful asset status takes precedence over a failed download operation. The check refuses an ID absent from the local catalog because it cannot determine the owning profile and project.
 
 **Example output:**
 
@@ -2825,7 +2827,7 @@ When [`GFLOW_CLI_STORAGE_URI`](EXTERNAL_STORAGE.md) was active for the run, the
 same command prints `cloud_uri_1`, `cloud_uri_2`, and so on instead of
 `local_path_N` rows.
 
-Exit codes: `0` success (including `not_found_on_flow` with `--check`), `2` JSON requested without `--check`, `7` unreadable or error status reply, `8` no saved session for the profile, `11` unsupported media kind, `16` database error or media ID missing from the catalog (see exit code table below).
+Exit codes: `0` success (including `not_found_on_flow` with `--check`), `7` unreadable or error status reply, `8` no saved session for the profile, `11` unsupported media kind, `16` database error or media ID missing from the catalog (see exit code table below).
 
 ## `gflow media trash` and `gflow media restore`
 

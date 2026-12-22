@@ -45,6 +45,7 @@ import re
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeVar
@@ -905,8 +906,9 @@ def apply_tool_option(
     original_prompt|None, applied_tool|None)``. Unknown tool / wrong category →
     UsageError (pre-network). ``warning_sink`` collects failures for queued MCP replies.
 
-    ``applied_tool`` is the provenance snapshot of the LAST tool that rewrote the
-    prompt — recorded in ``operations.metadata_json.tool``. It is built from the
+    ``applied_tool`` is the provenance snapshot of the last tool requested, carrying the
+    steps before it — recorded in ``operations.metadata_json.tools``, a tool that failed
+    included (#2237). It is built from the
     resolved spec + options (not the tool's output), so it stays accurate even
     under a monkeypatched ``apply_tool`` in tests. ``apply_tool`` is imported at
     MODULE scope so tests can monkeypatch it.
@@ -924,10 +926,21 @@ def apply_tool_option(
     applied: AppliedTool | None = None
     for spec, options in resolved:
         result = apply_tool(spec, current, options, category=category)
+        applied = replace(
+            applied_tool_from_spec(spec, options),
+            outcome=(
+                "applied"
+                if result.was_expanded
+                else "truncated"
+                if result.was_truncated
+                else "skipped"
+            ),
+            text=result.expanded if result.was_expanded else None,
+            earlier=applied.steps() if applied is not None else (),
+        )
         if result.was_expanded:
             changed = True
             current = result.expanded
-            applied = applied_tool_from_spec(spec, options)
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
