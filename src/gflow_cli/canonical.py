@@ -121,7 +121,7 @@ def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
 
     Runs nothing: no browser, no network, no profile. It reads the local media files the
     command line names, and for an image the UI mode setting (``GFLOW_CLI_UI_MODE``). It does
-    not check that Flow would accept the request.
+    not check that the command or Flow would accept the request.
 
     Raises:
         click.UsageError: *argv* does not parse, names a missing file, uses ``--tool``, or is

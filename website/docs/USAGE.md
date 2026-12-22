@@ -4165,7 +4165,9 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
 ```
 
 - **Covered:** `image t2i` (one prompt), `image i2i`, `video t2v`, `i2v`, `r2v`, `edit`, `extend`, and
-  the `generate` verbs. Any other command, a missing file or a bad option exits 2.
+  the `generate` verbs. Any other command, a missing file or a bad option exits 2. A key does not say
+  that the command would run: `request-key` does not repeat every check the command makes, so
+  `video r2v` without a reference has a key and exits 2 when run.
 - **`--tool` exits 2.** The prompt Flow gets then depends on the tool's definition and on an LLM's
   answer, which the command line does not show. Rewrite the prompt first with `gflow tools run`, and
   use the result, without `--tool`, for both the key and the generation.
