@@ -101,7 +101,14 @@ jobs:
           uv export --frozen --all-extras --format requirements-txt --no-emit-project > requirements-audit.txt
           # pip-audit version pinned for a reproducible gate (uvx has no
           # dependabot ecosystem — bump by hand when it drifts).
-          uvx pip-audit==2.10.1 -r requirements-audit.txt
+          #
+          # Accepted advisories (each names why it cannot be reached and when to drop it):
+          # - GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow <= 13.0.0, `ImageMath` integer
+          #   divide and modulo overflow. gflow never imports `ImageMath` (it uses Image,
+          #   ImageDraw, ImageFont and ImageColor), and no fixed Pillow release exists yet
+          #   (13.0.0 is the latest). Remove this ignore and lock the fixed release as soon
+          #   as Pillow publishes it (python-pillow/Pillow#10641).
+          uvx pip-audit==2.10.1 -r requirements-audit.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   # ── Security gate: static analysis of the workflows themselves ───────────
   # Everything else in this file audits the Python we ship. Nothing audited the
