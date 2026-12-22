@@ -12,6 +12,7 @@ from gflow_cli.cli import main
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import EXIT_CODE_MAP, ServerCancelUnavailableError
+from gflow_cli.mcp.tasks_extension import _status_message
 from gflow_cli.worker.queue import QueueRepository
 from tests.worker.queue_helpers import claim_and_release_task
 
@@ -117,6 +118,15 @@ def test_the_advice_names_reconcile_only_for_a_job_it_can_settle(
     text = " ".join(result.output.split())
     assert advice in text
     assert ("gflow reconcile" in text) == (task_type == "t2v")
+
+    _, doc = _run("r")  # the stored record and the JSON say the same
+    assert ("gflow reconcile" in json.dumps(doc)) == (task_type == "t2v")
+    with DataStore.open(db) as store:
+        task = QueueRepository(store).get_task("r")
+    assert task is not None
+    message = _status_message(task)
+    assert message is not None
+    assert ("gflow_reconcile_task" in message) == (task_type == "t2v")
 
 
 def test_a_second_cancel_of_an_abandoned_job_still_says_it_may_be_charged(db: Path) -> None:

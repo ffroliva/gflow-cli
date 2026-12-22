@@ -24,12 +24,17 @@ from gflow_cli.errors import (
     GFlowError,
     TaskNotFoundError,
     WireFormatError,
-    free_read,
 )
 from gflow_cli.services.catalog_sync import ProjectGone, parse_project_contents
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.services.project_title_sync import read_project_contents_from_flow
-from gflow_cli.worker.queue import QueueRepository, QueueTask, recover_task, settle_reconciled
+from gflow_cli.worker.queue import (
+    SETTLEABLE_TASKS,
+    QueueRepository,
+    QueueTask,
+    recover_task,
+    settle_reconciled,
+)
 
 if TYPE_CHECKING:
     from gflow_cli.errors import Charged, NextAction
@@ -39,7 +44,6 @@ log = structlog.get_logger(__name__)
 Outcome = Literal["completed", "failed", "running", "unknown"]
 
 _IMAGE_TASKS = frozenset({"t2i", "i2i"})
-SETTLEABLE_TASKS = _IMAGE_TASKS | {"t2v", "i2v", "r2v"}
 
 
 @dataclass(frozen=True)
@@ -92,7 +96,9 @@ async def reconcile_task(task_id: str) -> ReconcileResult:
         # second, charged generation.
         exc.charged = "maybe"
         raise
-    return replace(result, previous_state=previous)
+    return replace(
+        result, previous_state=previous, changed=result.changed or task.status != previous
+    )
 
 
 async def _look_up(task: QueueTask) -> ReconcileResult:
@@ -113,7 +119,7 @@ async def _look_up(task: QueueTask) -> ReconcileResult:
         state=task.status,
         previous_state=task.status,
         reason="",
-        charged="maybe",
+        charged="yes" if (task.error or {}).get("charged") == "yes" else "maybe",
         next_action="reconcile",
         project_id=project_id,
         media_ids=media_ids,
@@ -124,13 +130,13 @@ async def _look_up(task: QueueTask) -> ReconcileResult:
 
     settings = get_settings()
     try:
-        with free_read():
-            frame = await read_project_contents_from_flow(
-                settings.profile_subdir(task.profile_name),
-                project_id,
-                wire_reads=settings.wire_reads,
-            )
-            outcome, reason = _judge(frame, task.task_type, media_ids)
+        # Not `free_read()`: it would report a failed read as `charged: no`.
+        frame = await read_project_contents_from_flow(
+            settings.profile_subdir(task.profile_name),
+            project_id,
+            wire_reads=settings.wire_reads,
+        )
+        outcome, reason = _judge(frame, task.task_type, media_ids)
     except ProjectGone:
         return replace(unknown, reason=f"Project {project_id} no longer exists in Flow.")
     if outcome == "running":
@@ -160,7 +166,9 @@ def _is_lost(task: QueueTask) -> bool:
     if "reconciled" in error:
         return False
     return task.status in ("indeterminate", "abandoned") or (
-        task.status == "failed" and error.get("next_action") == "reconcile"
+        task.status == "failed"
+        and error.get("next_action") == "reconcile"
+        and error.get("charged") != "no"
     )
 
 

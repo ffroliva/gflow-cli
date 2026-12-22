@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from gflow_cli._errors.base import is_marked_uncharged
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoStarted
 from gflow_cli.config import reset_settings
 from gflow_cli.data.recorder import OperationRecorder
@@ -32,6 +33,9 @@ from gflow_cli.services.reconcile import ReconcileResult, reconcile_task
 from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task, mark_interrupted
 from tests.api.transports.test_batchexecute import _record
 from tests.worker.queue_helpers import claim_and_release_task
+
+# Each test seeds, settles and re-reads one row: a fixed number of lookups by id.
+pytestmark = pytest.mark.sharpit(allow_n_plus_one=True)
 
 PROJECT = "11111111-1111-4111-8111-111111111111"
 M1 = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -426,6 +430,54 @@ def test_a_failed_job_that_says_reconcile_is_settled(
     assert (row(db).status, row(db).error) == ("completed", None)
 
 
+def test_a_failed_job_known_to_be_uncharged_is_left_alone(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(db, end="failed")
+    with DataStore.open(db) as store:
+        QueueRepository(store).update_task_status(
+            "job", "failed", error={"charged": "no", "next_action": "reconcile"}
+        )
+    flow = Flow(monkeypatch, frame())
+
+    result = run()
+
+    assert (result.outcome, result.charged, result.changed) == (None, "no", False)
+    assert flow.calls == []
+
+
+def test_an_unproven_job_known_to_be_charged_stays_charged(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clip was made and its download failed; a listing without it proves nothing."""
+    seed(db, end="failed")
+    with DataStore.open(db) as store:
+        QueueRepository(store).update_task_status(
+            "job", "failed", error={"charged": "yes", "next_action": "reconcile"}
+        )
+    Flow(monkeypatch, frame())
+
+    result = run()
+
+    assert (result.outcome, result.charged) == ("unknown", "yes")
+
+
+def test_classifying_a_dead_job_is_reported_as_a_change(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(db, end="processing")
+    Flow(monkeypatch, frame())
+
+    result = run()
+
+    assert (result.outcome, result.state, result.previous_state, result.changed) == (
+        "unknown",
+        "indeterminate",
+        "processing",
+        True,
+    )
+
+
 def test_a_job_whose_process_died_is_settled(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seed(db, end="processing")
     Flow(monkeypatch, frame(media=[video_record(M1, 3)]))
@@ -525,16 +577,19 @@ def test_the_direct_read_switched_off_is_a_typed_error_that_names_the_setting(
     assert row(db).status == "indeterminate"
 
 
-@pytest.mark.parametrize("reply", [{"not": "a listing"}, NetworkError("offline")])
+@pytest.mark.parametrize(
+    "reply", [{"not": "a listing"}, NetworkError("offline"), RuntimeError("not a gflow error")]
+)
 def test_a_failed_read_settles_nothing_and_never_says_uncharged(
     db: Path, monkeypatch: pytest.MonkeyPatch, reply: Any
 ) -> None:
     seed(db)
     Flow(monkeypatch, reply)
 
-    with pytest.raises((WireFormatError, NetworkError)) as caught:
+    with pytest.raises((WireFormatError, NetworkError, RuntimeError)) as caught:
         run()
 
     # The read is free, but this field is read as the job's: "no" would invite a second charge.
-    assert caught.value.charged == "maybe"
+    assert getattr(caught.value, "charged", "maybe") == "maybe"
+    assert not is_marked_uncharged(caught.value)
     assert row(db).status == "indeterminate"

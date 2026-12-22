@@ -27,8 +27,8 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import TaskNotFoundError
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
-from gflow_cli.services.reconcile import SETTLEABLE_TASKS
 from gflow_cli.worker.queue import (
+    SETTLEABLE_TASKS,
     AbortOutcome,
     QueueRepository,
     QueueTask,
@@ -100,7 +100,7 @@ def _abandoned(
     task: QueueTask,
 ) -> None:
     gemini = task.profile_name == GEMINI_PROFILE
-    exc = abandon_error(f"job {task_id}", task_id, gemini=gemini)
+    exc = abandon_error(f"job {task_id}", task_id, gemini=gemini, task_type=task.task_type)
     if as_json:
         json_output.emit(
             {

@@ -3484,8 +3484,11 @@ gflow reconcile TASK_ID [--json]
 |---|---|---|---|---|
 | every clip or image of the job, finished | `completed` | `completed` | 0 | `yes` for a video, `no` for an image / `none` |
 | every clip of the job, failed | `failed` | `failed`, with Flow's reason | 0 | `maybe` / `none` |
-| a clip still being generated | `running` | unchanged | 26 | `maybe` / `wait` |
-| anything else | `unknown` | unchanged | 26 | `maybe` / `reconcile` |
+| a clip still being generated | `running` | unchanged (¹) | 26 | `maybe` / `wait` |
+| anything else | `unknown` | unchanged (¹) | 26 | `maybe` / `reconcile` |
+
+(¹) A `processing` job whose process died becomes `indeterminate`. `charged` stays `yes` when the job
+already recorded a charge.
 
 A job in any other state is echoed with `outcome: null` and exit 0; one whose process died before the
 submit is recorded as `failed` with `charged: no`. An unknown id is `TaskNotFoundError`
@@ -3509,7 +3512,7 @@ A job that MCP clients already read as cancelled keeps its state, because a canc
 under SEP-2663. The outcome is recorded next to that state, and `outcome` and `charged` report it.
 
 The read uses the profile's saved session and needs `GFLOW_CLI_WIRE_READS` (off by default on macOS; not
-used with a proxy). When it is not available the command exits 11, names the setting and changes nothing.
+used with a proxy). When it is not available the command exits 11, names the setting and records no outcome.
 `charged` in an error of this command is the job's, so it reads `maybe` although the read is free.
 
 ```bash
