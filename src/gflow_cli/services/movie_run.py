@@ -720,8 +720,10 @@ def _failed_scene_state(
     stays ``submitting``, so a resume never sends it twice (#2232)."""
     fetchable = bool(scene_media_ids) and not isinstance(exc, ContentPolicyError)
     status = "completed" if fetchable else "failed"
+    # A render Flow returned as refused names its clip only here; it proves no charge.
+    refused_id = getattr(exc, "operation_id", "") if billing_unknown else ""
     return SceneState(
-        media_id=scene_media_ids[0] if scene_media_ids else "",
+        media_id=scene_media_ids[0] if scene_media_ids else refused_id,
         flow_operation_id=None,
         local_path=None,
         status="submitting" if billing_unknown else status,
@@ -1583,8 +1585,6 @@ async def _generate_scene(
     except FlowApiError as exc:
         # Flow took the job, so its quote counts against the run's cap.
         setattr(exc, "quoted_credits", result.quoted_credits)  # noqa: B010 - read by getattr
-        if _billing_unknown_refusal(exc, exc.charged):  # name the clip to check
-            setattr(exc, "completed_media_ids", merged_media_ids(started_media_ids, exc))  # noqa: B010
         raise
     return result
 

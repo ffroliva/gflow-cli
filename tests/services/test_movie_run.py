@@ -1084,6 +1084,8 @@ async def test_a_refusal_of_unmeasured_billing_is_not_sent_again_on_resume_2232(
     assert refused.value.resolved_next_action() == "reconcile"
     named = "m-refused" if route.startswith(("accepted", "render")) else None
     assert result.scenes[0].media_id == named
+    if route.startswith("render"):  # a clip Flow refused is not a proven charge
+        assert refused.value.charged == "maybe"
 
 
 @pytest.mark.parametrize("route", _REFUSAL_ROUTES)
