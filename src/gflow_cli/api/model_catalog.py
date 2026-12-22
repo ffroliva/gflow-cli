@@ -87,7 +87,7 @@ REPLACEMENT: Mapping[VideoModel | ImageModel, str] = MappingProxyType(
         VideoModel.OMNI_FLASH: "omni-1.2-flash",
         VideoModel.VEO_3_1_FAST: "veo-lite or omni-1.2-flash",
         VideoModel.VEO_3_1_QUALITY: "veo-lite or omni-1.2-flash",
-        ImageModel.GEM_PIX_2: "nano3",
+        ImageModel.GEM_PIX_2: "nano3 (nano2 for a character)",
         ImageModel.IMAGEN_3_5: "nano2",
     }
 )

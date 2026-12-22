@@ -110,7 +110,7 @@ def test_a_retired_model_is_the_callers_400_and_names_a_replacement(
     error = _openai_error(client.post(PATH, json={"prompt": "x", "model": model}), 400)
 
     assert error["param"] == "model"
-    assert "retired" in error["message"] and f"Use {use} instead" in error["message"]
+    assert "retired" in error["message"] and f"Use {use}" in error["message"]
     assert fake_tool.calls == []
 
 

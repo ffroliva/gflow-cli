@@ -943,7 +943,7 @@ def test_a_retired_model_exits_11_before_anything_is_created(tmp_path: Path) -> 
     text: str = out.stdout  # type: ignore[attr-defined]
     error = json.loads(text[text.index("{\n") :])["error"]  # a structlog line comes first
     assert "retired" in error["detail"]
-    assert "Use nano3 instead" in error["remediation_hint"]
+    assert "nano2 for a character" in error["remediation_hint"]
     assert error["charged"] == "no"
 
 

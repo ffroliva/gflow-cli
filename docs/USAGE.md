@@ -2477,7 +2477,7 @@ underscores are normalised to hyphens. When omitted, flow.google.com receives no
 parameter and uses the account's locale. Invalid locale syntax is refused with exit 2.
 These generations spend image quota, no credits. The measured editor on 2026-12-08 offered
 Nano Banana 2 Lite, 2.1 and 3, but no Nano Banana Pro, which Flow has retired; `--model nanopro` is
-refused before anything is created (exit 36, `charged: no`, #1908). There is no
+refused before anything is created (exit 11, `charged: no`, #2068); use `nano2`, the default. There is no
 resume saga on this path: a failure after the character is created names its entity id
 when it is known, is marked not retryable, and gflow deletes nothing. The MCP twin is
 `gflow_character_create` with `face_prompt`, `body_prompt`, `format_prompt` and `locale`.
