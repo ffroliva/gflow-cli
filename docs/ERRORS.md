@@ -216,6 +216,16 @@ place today:
   scale ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
   refused the same way on the UI path reads `no` / `wait` too.
+- A refusal on the agent-centric composer (`GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`) arrives as one frame
+  on the `flowCreationAgent/streamCreationAgentChat` stream, which the page aborts on, so the recorded
+  body is empty. For a single-result run gflow reads that chunk from the browser while it waits. A stated
+  `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10, `retryable: false`), as on the classic
+  layout. It reads `charged: maybe` / `next_action: reconcile`, like the direct command's other refusals:
+  the command was sent and whether a refused channel send bills is not measured, so the hint asks to check
+  the project and names the cooldown in [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md). A chunk that states no reason,
+  a page that cannot be read, a run of several results and a refusal that stated another reason still end on
+  the composer's error row or the reply budget as a `TransportTimeoutError` (exit 9, `maybe` / `reconcile`)
+  ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)).
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,
