@@ -28,12 +28,27 @@ SOURCES = {
 }
 
 
-def undecided(source: str, items: list[dict[str, Any]], *, now: datetime, days: int) -> list[str]:
-    """The numbers (or advisory ids) of *items* that waited more than *days* for a decision."""
+def undecided(
+    source: str,
+    items: list[dict[str, Any]],
+    *,
+    now: datetime,
+    days: int,
+    releasing: str | None = None,
+) -> list[str]:
+    """The numbers (or advisory ids) of *items* that waited more than *days* for a decision.
+
+    A draft advisory whose patched version is *releasing* may wait: it is published once that
+    release is out, and the check runs again then, without this exception.
+    """
     late = []
     for item in items:
         if source == "advisories" and item["state"] not in ("draft", "triage"):
             continue
+        if releasing and source == "advisories":
+            vulnerabilities = item.get("vulnerabilities") or []
+            if vulnerabilities and all(v["patched_versions"] == releasing for v in vulnerabilities):
+                continue
         # No release fixes it yet, so there is nothing to upgrade to: pip-audit keeps watching.
         if source == "dependabot" and not item["security_vulnerability"]["first_patched_version"]:
             continue
@@ -59,11 +74,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", choices=SOURCES, action="append")
     parser.add_argument("--days", type=int, default=14, help="grace period (default: 14)")
+    parser.add_argument("--releasing", metavar="VERSION", help="the release being cut")
     args = parser.parse_args(argv)
     failed = False
     for source in args.source or SOURCES:
         try:
-            late = undecided(source, fetch(source), now=datetime.now(UTC), days=args.days)
+            late = undecided(
+                source,
+                fetch(source),
+                now=datetime.now(UTC),
+                days=args.days,
+                releasing=args.releasing,
+            )
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             print(f"{source}: could not be read ({type(exc).__name__})")
             failed = True

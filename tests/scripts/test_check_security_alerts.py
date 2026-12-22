@@ -45,6 +45,22 @@ def test_only_an_open_advisory_needs_a_decision(state: str, late: list[str]) -> 
     )
 
 
+@pytest.mark.parametrize(
+    ("patched", "late"), [("1.2.0", []), ("1.1.0", ["GHSA-x"]), (None, ["GHSA-x"])]
+)
+def test_only_a_draft_the_release_being_cut_fixes_may_wait(
+    patched: str | None, late: list[str]
+) -> None:
+    draft = {
+        "ghsa_id": "GHSA-x",
+        "state": "draft",
+        "created_at": OLD,
+        "vulnerabilities": [{"patched_versions": patched}],
+    }
+    found = gate.undecided("advisories", [draft], now=NOW, days=14, releasing="1.2.0")
+    assert found == late
+
+
 def test_a_source_that_cannot_be_read_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
