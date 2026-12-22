@@ -571,16 +571,39 @@ def test_data_media_check_prints_a_table_897(monkeypatch: pytest.MonkeyPatch) ->
 
 
 @pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"]])
-def test_data_media_json_without_check_is_a_usage_error_897(
+def test_data_media_json_without_check_prints_the_catalog_record(
     seeded_db: Path, fmt: list[str]
 ) -> None:
-    """Finding 4: a usage error (exit 2) as one JSON document, not UnexpectedError/1."""
+    """One JSON document from the catalog, prompt history included (#2237)."""
     result = CliRunner().invoke(main, ["data", "media", "vid-media-alice-0", *fmt])
 
-    assert result.exit_code == 2, result.output
+    assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    assert "--check" in json.dumps(payload)
-    assert "Unexpected" not in json.dumps(payload)
+    assert (payload["media_id"], payload["kind"]) == ("vid-media-alice-0", "video")
+    assert payload["submitted_prompt"] == payload["prompt"]
+    assert payload["tools"] == []
+
+
+def test_data_media_table_shows_both_prompts_and_every_tool_step(seeded_db: Path) -> None:
+    import sqlite3
+
+    steps = [
+        {"name": "one", "outcome": "applied", "text": "a [bold] cat"},
+        {"name": "two", "outcome": "skipped"},
+    ]
+    with sqlite3.connect(seeded_db) as conn:
+        conn.execute(
+            "UPDATE operations SET prompt = 'cat', expanded_prompt = 'a [bold] cat',"
+            " metadata_json = ? WHERE id IN (SELECT oa.operation_id FROM operation_assets oa"
+            " JOIN assets a ON a.id = oa.asset_id WHERE a.flow_media_id = 'vid-media-alice-0')",
+            (json.dumps({"tools": steps}),),
+        )
+    result = CliRunner().invoke(main, ["data", "media", "vid-media-alice-0"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.count("a [bold] cat") == 2  # the markup is printed, not interpreted
+    assert "one (applied)" in result.output
+    assert "two (skipped)" in result.output
 
 
 def test_data_media_check_refuses_an_id_under_two_profiles_897(seeded_db: Path) -> None:
@@ -719,3 +742,24 @@ def test_cli_data_stats_help_json_option_text() -> None:
     assert list_result.exit_code == 0
     assert "-o, --output" in list_result.output
     assert "--json" in list_result.output
+
+
+def test_data_media_prints_any_prompt_on_a_cp1252_console(seeded_db: Path) -> None:
+    """A piped Windows stdout is often cp1252; the prompt is free text (#846, #2237)."""
+    import os
+    import sqlite3
+    import subprocess
+    import sys
+
+    with sqlite3.connect(seeded_db) as conn:
+        conn.execute("UPDATE operations SET prompt = 'cat \u2192 \u732b'")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "GFLOW_CLI_DB_PATH": str(seeded_db)}
+    env.pop("PYTHONUTF8", None)
+    done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, "-m", "gflow_cli.cli", "data", "media", "vid-media-alice-0"],
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert b"cat ? ?" in done.stdout

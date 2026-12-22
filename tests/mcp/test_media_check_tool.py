@@ -118,3 +118,36 @@ async def test_an_unknown_id_is_an_error_envelope_not_a_state_897(catalog: Path)
 
     assert result["status"] == "error", result
     assert "No local media record found" in str(result)
+
+
+@pytest.mark.parametrize("media_id", ["img-media-alice-1-1", "vid-media-alice-0"])
+def test_show_media_matches_the_cli_and_opens_no_session(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, media_id: str
+) -> None:
+    """The twin of plain `gflow data media ID --json`: the catalog only, images included (#2237)."""
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+    from gflow_cli.mcp.media_check_tools import gflow_show_media
+
+    def _no_session(*_a: object, **_k: object) -> object:
+        raise AssertionError("a catalog read must not take the profile lock")
+
+    monkeypatch.setattr(tools, "_profile_lock", _no_session)
+    shown = asyncio.run(gflow_show_media(media_id=media_id))
+    cli = CliRunner().invoke(main, ["data", "media", media_id, "--json"])
+
+    assert cli.exit_code == 0, cli.output
+    assert shown == {"status": "ok", **json.loads(cli.output)}
+    assert shown["prompt"] and shown["submitted_prompt"] == shown["prompt"]
+    assert shown["tools"] == []
+
+
+@pytest.mark.asyncio
+async def test_show_media_reports_an_unknown_id(catalog: Path) -> None:
+    from gflow_cli.mcp.media_check_tools import gflow_show_media
+
+    result = await gflow_show_media(media_id="nope")
+    assert result["status"] == "error"
