@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args
 
 from gflow_cli.error_docs import cli_docs_pointer
@@ -42,7 +43,8 @@ class ProblemDetails(TypedDict, total=False):
     status: int  # optional — only the literal HTTP status of the failed call
     detail: str  # optional
     instance: str  # optional — `gflow:error:<correlation_id>`
-    remediation_hint: str  # gflow extension
+    remediation: str  # gflow extension
+    remediation_hint: str  # deprecated alias
     route: str  # gflow extension — sanitized route name, NOT full URL
     incident: dict[str, str]  # gflow extension — remote-safe {id, capture_status} ONLY
     charged: Charged  # gflow extension (#1201) — always present
@@ -121,6 +123,7 @@ class GFlowError(Exception):
         instance: str | None = None,
         route: str = "",
         remediation_hint: str | None = None,
+        remediation: str | None = None,
         retryable: bool | None = None,
         charged: Charged | None = None,
         next_action: NextAction | None = None,
@@ -133,9 +136,8 @@ class GFlowError(Exception):
         self.instance = instance or ""
         self.route = route
         self.retryable = retryable
-        self.remediation_hint = (
-            remediation_hint if remediation_hint is not None else self._default_remediation
-        )
+        given = remediation if remediation is not None else remediation_hint
+        self.remediation = given if given is not None else self._default_remediation
         if charged is not None:
             self.charged = charged
         if operation_id is not None:
@@ -145,6 +147,17 @@ class GFlowError(Exception):
             # The explicit action decides retryability unless the site also set it.
             if retryable is None:
                 self.retryable = next_action in RETRY_ACTIONS
+
+    @property
+    def remediation_hint(self) -> str:
+        warnings.warn(
+            "remediation_hint is deprecated; use remediation", DeprecationWarning, stacklevel=2
+        )
+        return self.remediation
+
+    @remediation_hint.setter
+    def remediation_hint(self, value: str) -> None:
+        self.remediation = value
 
     def resolved_next_action(self) -> NextAction:
         """``next_action``, reconciled with ``is_retryable`` at emit time.
@@ -171,8 +184,9 @@ class GFlowError(Exception):
             out["detail"] = self.detail
         if self.instance:
             out["instance"] = self.instance
-        if self.remediation_hint:
-            out["remediation_hint"] = self.remediation_hint
+        if self.remediation:
+            out["remediation"] = self.remediation
+            out["remediation_hint"] = self.remediation
         if self.route:
             out["route"] = self.route
         if (ref := self.incident_ref) is not None:
@@ -285,8 +299,8 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
             exc.next_action = "retry"
             exc.retryable = True
             default = exc._default_remediation  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            if exc.remediation_hint == default:
-                exc.remediation_hint = _FREE_READ_RETRY_HINT
+            if exc.remediation == default:
+                exc.remediation = _FREE_READ_RETRY_HINT
 
 
 #: The class defaults speak of payloads, prompts and reconciling a charge; a failed free

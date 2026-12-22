@@ -44,6 +44,17 @@ _TASK_COLUMNS = (
 )
 
 
+def _read_error(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    error = json.loads(raw)
+    hint = error.get("remediation") or error.get("remediation_hint")
+    if hint:
+        error["remediation"] = hint
+        error["remediation_hint"] = hint
+    return error
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -118,7 +129,7 @@ def _row_to_task(row: sqlite3.Row, decoded: codec.DecodedPayload | None = None) 
         payload=json.loads(row["payload_json"]),
         status=row["status"],
         flow_media_id=row["flow_media_id"],
-        error=json.loads(row["error_json"]) if row["error_json"] else None,
+        error=_read_error(row["error_json"]),  # NOSONAR(S6663) - sqlite3.Row takes column names
         claimant=row["claimant"],
         claimed_at=row["claimed_at"],
         checkpoint=json.loads(row["checkpoint_json"]) if row["checkpoint_json"] else None,

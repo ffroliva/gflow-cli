@@ -570,7 +570,7 @@ class MediaEditSurface(GenerationSurface):
             return await menu()
         except WafRejectionError as exc:
             if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
-                exc.remediation_hint = _image_refusal_hint(setting)
+                exc.remediation = _image_refusal_hint(setting)
             raise
 
     async def _relaunch_for_ui(self, setting: VisibilitySetting) -> None:
@@ -771,7 +771,7 @@ class MediaEditSurface(GenerationSurface):
         except WafRejectionError as exc:
             # A post-accept refusal reads reconcile; a refused menu keeps its own hint.
             if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
-                exc.remediation_hint = _video_refusal_hint(setting, source.scale)
+                exc.remediation = _video_refusal_hint(setting, source.scale)
             raise
 
     def _menu_setting(self, scale: str | None) -> VisibilitySetting:
@@ -884,7 +884,7 @@ class MediaEditSurface(GenerationSurface):
             if isinstance(exc, WafRejectionError) and self.headless:
                 # #1554: never retried here (the page may have sent a billed submit), but a
                 # headless page may score lower than a headed one, so say how to try that.
-                exc.remediation_hint += (
+                exc.remediation += (
                     " This run used a headless browser; a headed one may score higher: "
                     "retry with --browser-visibility headed (MCP browser_visibility='headed')."
                 )

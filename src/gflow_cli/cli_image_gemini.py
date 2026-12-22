@@ -202,8 +202,8 @@ def _render_partial(
             f"charged: {error.charged}; next action: {error.next_action}",
             err=True,
         )
-        if error.remediation_hint:
-            click.echo(error.remediation_hint, err=True)
+        if error.remediation:
+            click.echo(error.remediation, err=True)
     sys.exit(PARTIAL_RESULT_EXIT_CODE)
 
 

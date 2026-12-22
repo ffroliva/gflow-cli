@@ -82,7 +82,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 
 Every failure follows [RFC 9457](ERRORS.md): CLI `--json` returns `{"status": "fail", "error": {...}}` (except non-interactive `gflow media trash --json` without `--yes`, which emits the `ProblemDetails` object bare at top level) and MCP tools return `{"status": ..., "error": {...}}` with `isError: true`. Branch on `isError`, not on the status string: `error`, `failed`, `rate_limited` and `invalid_tools` are all failures. A call that fails the tool's input schema returns `isError: true` with a plain validation message and no envelope. When parsing CLI JSON failures, fall back to reading top-level fields (`type`, `docs`, etc.) if `"error"` is absent.
 
-Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe|yes`), `next_action`, `retryable`, `operation_id` (when known), `completed_media_ids` (clips Flow accepted before a failure, when any), and `docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
+Key members: `type`, `title`, `detail`, `remediation` (`remediation_hint` is its deprecated alias), `charged` (`no|maybe|yes`), `next_action`, `retryable`, `operation_id` (when known), `completed_media_ids` (clips Flow accepted before a failure, when any), and `docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
 
 ### `next_action` Decision Table
 

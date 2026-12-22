@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Problem details name the next action `remediation`** ([#2140](https://github.com/ffroliva/gflow-cli/issues/2140)).
+  The CLI `--json` output and the MCP tools return `remediation` next to `remediation_hint`, with the
+  same value. `remediation_hint` is deprecated and is removed in the next major release; in Python,
+  reading it on an error emits a `DeprecationWarning`.
 - **Prompt history can be read back.** `gflow data media ID` (now also with plain `--json`) and
   `gflow data list images|videos --json` show the original prompt, the prompt Flow received
   (`submitted_prompt`) and every `--tool` step in order (`tools`), with its outcome and text. A tool that
