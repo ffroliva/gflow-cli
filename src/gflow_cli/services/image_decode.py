@@ -8,6 +8,8 @@ import zlib
 
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
+_JPEG_APP_MARKERS = frozenset(bytes([marker]) for marker in range(0xE0, 0xF0))
+
 
 def _png_container_error(data: bytes) -> str | None:
     """Verify PNG chunk framing, critical-chunk checksums, IDAT and IEND."""
@@ -37,7 +39,10 @@ def _container_error(data: bytes, ext: str) -> str | None:
     if ext == ".png":
         return _png_container_error(data)
     if ext == ".jpg":
-        sos = data.find(b"\xff\xda")
+        pos = 2  # past the APPn segments: a thumbnail in EXIF is a whole JPEG itself
+        while data[pos : pos + 1] == b"\xff" and data[pos + 1 : pos + 2] in _JPEG_APP_MARKERS:
+            pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+        sos = data.find(b"\xff\xda", pos)
         ok = sos >= 0 and data.find(b"\xff\xd9", sos) >= 0
         return None if ok else "truncated JPEG image"
     if ext == ".webp":

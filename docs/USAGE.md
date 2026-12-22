@@ -1291,7 +1291,7 @@ requested name, nothing is renamed and no name check runs.
 
 Every saved PNG, JPEG, WebP and GIF is then checked. With Pillow installed (for example through the
 `[chain]` extra) its pixels are decoded; without it, or when Pillow's error does not prove bad pixels,
-only its container is. A file that fails stays on disk and in the catalog, no second request is sent, and
+only its container is (for a GIF, only the header). A file that fails stays on disk and in the catalog, no second request is sent, and
 the run ends with `WireFormatError` (exit 7, `charged: yes`; exit 80 when `-n` saved an earlier image).
 
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB

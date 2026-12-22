@@ -54,6 +54,13 @@ def _stray_byte_jpeg() -> bytes:
 
 _BIG_TEXT = b"comment\x00\x00" + zlib.compress(bytes(range(256)) * 8192, level=0)
 _BAD_CRC_TEXT = _png_chunk(b"tEXt", b"k\x00v")[:-4] + b"\x00\x00\x00\x00"
+
+
+def _jpeg_with_thumbnail() -> bytes:
+    jpg, thumbnail = _encoded("JPEG", (64, 64)), b"Exif\x00\x00" + _encoded("JPEG")
+    return jpg[:2] + b"\xff\xe1" + struct.pack(">H", len(thumbnail) + 2) + thumbnail + jpg[2:]
+
+
 _GOOD: dict[str, Callable[[], bytes]] = {
     "png": lambda: _encoded("PNG"),
     "webp": lambda: _encoded("WEBP"),
@@ -63,6 +70,7 @@ _GOOD: dict[str, Callable[[], bytes]] = {
     "jpeg-short-app14": lambda: (
         _encoded("JPEG")[:2] + b"\xff\xee\x00\x07Adobe" + _encoded("JPEG")[2:]
     ),
+    "jpeg-with-thumbnail": _jpeg_with_thumbnail,
     "gif-trailer": lambda: _encoded("GIF") + b"trailer",
     "png-2mb-ztxt": lambda: _png_with(_png_chunk(b"zTXt", _BIG_TEXT), b"IEND"),
     "png-empty-iccp-before-idat": lambda: _png_with(_png_chunk(b"iCCP", b""), b"IDAT"),
@@ -86,9 +94,9 @@ def test_a_good_image_is_never_rejected(
 
 
 @pytest.mark.parametrize("pillow", [True, False], ids=["pillow", "no-pillow"])
-@pytest.mark.parametrize("fmt", ["PNG", "JPEG", "WEBP"])
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG", "WEBP", "jpeg-with-thumbnail"])
 def test_half_an_image_is_rejected(monkeypatch: pytest.MonkeyPatch, fmt: str, pillow: bool) -> None:
-    data = _encoded(fmt)
+    data = _GOOD[fmt]() if fmt in _GOOD else _encoded(fmt)
     if not pillow:
         _block_pillow(monkeypatch)
 
