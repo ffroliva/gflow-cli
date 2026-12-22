@@ -162,7 +162,8 @@ _FIXED: dict[str, Entry] = {
         "`gflow data sync --names` refreshes catalog names and presence from Flow on "
         "labs.google (#543), and project titles, names and presence on flow.google.com "
         "(#1799, #1815); CLI only. "
-        "No `reconcile <id>` yet (#1199).",
+        "`gflow reconcile <id>` and MCP gflow_reconcile_task settle a single image or video "
+        "wait=false job whose outcome gflow lost, when Flow's project listing proves it (#1199).",
     ),
     "credits.balance": (
         "partial",

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
 
     from gflow_cli.data.store import DataStore
+    from gflow_cli.errors import Charged
     from gflow_cli.profile_lease import ProfileLease
 
 logger = structlog.get_logger()
@@ -722,3 +723,53 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
             ),
         )
     return status
+
+
+def settle_reconciled(
+    repo: QueueRepository,
+    task: QueueTask,
+    *,
+    charged: Charged,
+    media_id: str,
+    failure: GFlowError | None,
+) -> bool:
+    """Record the outcome Flow shows for ``task`` (#1199); ``False`` if its status moved on.
+
+    ``failure`` is None for a generation Flow finished. A job MCP clients already read as
+    cancelled (``abandoned``, or ``indeterminate`` with that reason) keeps its status, because
+    SEP-2663 keeps a cancelled task cancelled; its error record gains ``reconciled`` instead.
+    """
+    outcome = "completed" if failure is None else "failed"
+    error = task.error or {}
+    record: dict[str, Any] | None
+    if task.status == "abandoned" or error.get("reason") == "cancelled":
+        status, checkpoint = task.status, task.checkpoint
+        record = {**error, "reconciled": outcome, **outcome_members(charged, "none")}
+    else:
+        status, checkpoint = outcome, dict(task.checkpoint or {})
+        record = _abort_record(failure) if failure is not None else None
+        if failure is None:
+            checkpoint["result_warnings"] = [
+                *(checkpoint.get("result_warnings") or []),
+                {
+                    "type": "reconciled_without_download",
+                    "message": "Flow finished this job after gflow lost track of it. "
+                    "`gflow reconcile` settled it and downloaded nothing.",
+                },
+            ]
+    with repo.store.transaction(immediate=True):
+        written = repo.store.conn.execute(
+            "UPDATE generation_queue SET status = ?, error_json = ?, checkpoint_json = ?, "
+            "flow_media_id = COALESCE(flow_media_id, ?), updated_at = ? "
+            "WHERE task_id = ? AND status = ?",
+            (
+                status,
+                json.dumps(record) if record is not None else None,
+                json.dumps(checkpoint) if checkpoint is not None else None,
+                media_id,
+                _utc_now(),
+                task.task_id,
+                task.status,
+            ),
+        )
+    return written.rowcount == 1

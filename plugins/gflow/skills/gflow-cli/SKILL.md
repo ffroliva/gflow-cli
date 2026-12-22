@@ -217,6 +217,11 @@ gflow config path [--local]
 gflow cancel TASK_ID [--json]   # not yet submitted -> cancelled, exit 0, nothing charged;
                                 # already submitted -> abandoned, exit 22: Flow cannot cancel it,
                                 # it may still be charged (cancel.server: no)
+
+# Settle a job whose outcome gflow lost (indeterminate / abandoned): one Flow read, 0 credits,
+# no submit, no download (MCP twin: gflow_reconcile_task). Run it before generating again
+gflow reconcile TASK_ID [--json]  # completed or failed -> recorded, exit 0; running or
+                                # unknown -> unchanged, exit 26, may still be charged
 ```
 
 Every subcommand accepts `--profile <name>` (per-subcommand, not global) to drive multiple Google accounts side-by-side.

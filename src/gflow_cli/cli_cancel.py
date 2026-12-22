@@ -115,7 +115,7 @@ def _abandoned(
         c = Console(stderr=True) if output_format == OutputFormat.ID.value else _console
         c.print(f"[yellow]Marked {escape(task_id)} abandoned.[/yellow]")
         stop = "the request cannot be recalled" if gemini else "Flow cannot be told to stop it"
-        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
+        check = GEMINI_RECONCILE if gemini else f"Settle it later with `gflow reconcile {task_id}`."
         c.print(
             f"A gflow worker had already submitted it, and {stop}: it may keep running and "
             f"may still be charged. A worker still running it records the result. {check}",

@@ -3461,7 +3461,7 @@ The check and the write happen in one transaction, and a worker re-reads its row
 moment before it submits, so `cancelled` means nothing was submitted. A cancelled or
 abandoned row keeps that state: if the worker finishes later, the queue row still reads
 `abandoned`, and what Flow produced is recorded in the local catalog (and the row's
-`flow_media_id`), which is where reconcile (#1199) looks. Exit 22 is shared with
+`flow_media_id`), which is where [`gflow reconcile`](#gflow-reconcile) looks. Exit 22 is shared with
 `UpscaleUnavailableError` (a capability that is not available; do not retry) until the
 exit-code redesign in #1202; branch on the `type` URI
 (`https://gflow-cli.dev/errors/server-cancel-unavailable`, [ERRORS.md](ERRORS.md)).
@@ -3470,6 +3470,50 @@ The `cancel.server` key has a dot in it, so `jq` needs it quoted:
 
 ```bash
 gflow cancel 3f2c… --json | jq '{state, charged, next_action, server: ."cancel.server"}'
+```
+
+## `gflow reconcile`
+
+Settle a queued job whose outcome gflow lost (#1199): a `wait=false` job that a restart, a crash or
+`gflow cancel` stopped after its submit, so the queue reads `indeterminate` or `abandoned`. The command
+reads the job's Flow project once, with no browser and for 0 credits, and records what Flow shows. It
+submits nothing and downloads nothing. The MCP twin is `gflow_reconcile_task`.
+
+```text
+gflow reconcile TASK_ID [--json]
+```
+
+| Flow's listing | `outcome` | Queue row | Exit | `charged` / `next_action` |
+|---|---|---|---|---|
+| every clip or image of the job, finished | `completed` | `completed` | 0 | `yes` for a video, `no` for an image / `none` |
+| every clip of the job, failed | `failed` | `failed`, with Flow's reason | 0 | `maybe` / `none` |
+| a clip still being generated | `running` | unchanged | 26 | `maybe` / `wait` |
+| anything else | `unknown` | unchanged | 26 | `maybe` / `reconcile` |
+
+A job in any other state is echoed with `outcome: null` and exit 0. An unknown id is `TaskNotFoundError`
+(exit 1), and a Gemini API job is refused (exit 11).
+
+The job is matched only by the media ids Flow returned for it, never by its prompt. `reason` says why a job
+stays `unknown`:
+
+- the job stopped before Flow answered its submit, or recorded no media id or project;
+- it recorded fewer results than it asked for;
+- Flow's listing does not name one of its results, names results with different outcomes, or may be
+  incomplete (377 or more items);
+- the project no longer exists;
+- it is a movie, edit or extend job, which can hold several generations.
+
+An `unknown` job may still have been charged: a result missing from the listing is not proof that nothing
+was generated.
+
+A job that MCP clients already read as cancelled keeps its state, because a cancelled task stays cancelled
+under SEP-2663. The outcome is recorded next to that state, and `outcome` and `charged` report it.
+
+The read uses the profile's saved session and needs `GFLOW_CLI_WIRE_READS` (off by default on macOS; not
+used with a proxy). When it is not available the command exits 11, names the setting and changes nothing.
+
+```bash
+gflow reconcile 3f2c… --json | jq '{outcome, state, charged, next_action, reason, media_ids}'
 ```
 
 ## `gflow models`
@@ -3971,7 +4015,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `23` | `UiSelectorDriftError` | A Flow editor control could not be located — Google changed the frontend (issues #183, #493) — **or** a blocking announcement overlay survived dismissal, so no control below it can be clicked (probe `overlay_close_button`, #593). On the migrated host a missing submit control is checked against the wallet first and reported as **37** when Flow swapped in its insufficient-credits warning, so a short balance no longer arrives here | If the detail says the model picker is **hidden**, nothing was submitted: close the agent panel and switch **Agent** off in a browser, then re-run ([#788](https://github.com/ffroliva/gflow-cli/issues/788)). Otherwise update gflow-cli; file a bug with the probe name + the diagnostics JSON / debug screenshot referenced in the error message, plus the incident bundle's `report.md` when one was written. For `overlay_close_button`: open the project once in Chrome and dismiss the announcement — the dismissal persists on your account |
 | `24` | `BrowserEngineUnavailableError` | `GFLOW_CLI_BROWSER_ENGINE=patchright` but the engine is not installed | `pip install 'gflow-cli[patchright]'`, or unset `GFLOW_CLI_BROWSER_ENGINE` |
 | `25` | `FlowAgentUiError`    | The profile is on Flow's Agentic UI cohort and the classic media panel is unrecoverable for this operation — **or**, on `flow.google.com`'s agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), the agent did something other than what was asked: a second credit confirmation, more results than requested, or an image turn that made nothing (a video turn that makes nothing ends in exit 9, `TransportTimeoutError`, instead) | On labs this is rare since v0.38.0 (#332): the mode controller reliably recovers agentic→classic, so first retry with `--ui-mode classic`. On the agent-only composer it is `retryable: false` — read `detail` (it may include the agent's last reply), rephrase the prompt, and check the project before re-running a video. See KNOWN_ISSUES |
-| `26` | `MediaAttributionError` | Generated media could not be reliably attributed to this request (issue #281) | Re-run; a dedicated project with fewer pre-existing assets avoids the ambiguity |
+| `26` | `MediaAttributionError` | Generated media could not be reliably attributed to this request (issue #281), or `gflow reconcile` could not settle the job (#1199) | Re-run; a dedicated project with fewer pre-existing assets avoids the ambiguity. For `gflow reconcile`, follow `next_action`: do not generate again before checking the project |
 | `27` | `MediaUploadRejectedError` | An upload of a local file failed: Flow refused the file (`uploadImage` 4xx, issue #287), or on flow.google.com the reply was lost, carried no id gflow can bind, or nothing left the page (#1914) | Follow `next_action`: `fix_input` — re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`) or reference the asset by its media UUID; `reconcile` — look in the project for the `upload="<name>"` the message gives (a copy there is not in the local catalog, so re-running is the simple path); `fix_input` with a dialog named as already open — close it by hand; `retry` — re-run; `retry_after` — wait out Flow's upload quota or rate limit; `none` — a dialog other than Flow's consent element held the upload: read it in Flow and act on it |
 | `46` | `UploadConsentRequiredError` | The upload met Flow's one-time upload-rights confirmation (#1496) | Ask the account owner: for video, `gflow auth accept-upload-terms --profile NAME` in a terminal; for an image, accept it once in Flow |
 | `47` | `ModelQuotaReachedError` | Flow refused a generation because its model quota pool is used up (#1999) | Follow the error's `charged` and `next_action`: after a later chain link or an accepted submit, check the completed work first. Otherwise wait for the relevant reset. Nano Banana 2.1 and 2 Lite share one pool; Nano Banana 3 has separate 1K and 2K pools. This can also affect video submits, `image layers`, `image svg`, and character creation |

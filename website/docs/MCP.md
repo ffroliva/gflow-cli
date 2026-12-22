@@ -1046,7 +1046,18 @@ For a run you can reproduce, raise the log level on the server process
 (`GFLOW_CLI_LOG_LEVEL=DEBUG`) and capture stderr — MCP writes every structured log line
 there, never to the stdio pipe.
 
-### 6.4 Before filing
+### 6.4 A job whose outcome is unknown
+
+A `wait=false` job stopped after its submit may have finished in Flow and been charged. Call
+`gflow_reconcile_task(task_id)` before generating again: it reads the job's Flow project once, for 0
+credits and with no browser, and submits and downloads nothing. `outcome` is `completed`, `failed`,
+`running` (call it again later), `unknown` (the listing proves nothing, and the job may still have been
+charged) or `null` (nothing to settle); `charged`, `next_action` and `reason` explain it. A task that
+`tasks/get` reports as `cancelled` stays `cancelled`, and its `statusMessage` then names the outcome.
+The tool covers single image and video jobs, not movie, edit or extend jobs, and it is the twin of
+[`gflow reconcile`](USAGE.md#gflow-reconcile).
+
+### 6.5 Before filing
 
 Include the verbatim `detail` string, the `retryable`/`status` pair, the two cohort
 commands from §6.1, and `gflow --version`. **Redact** account identifiers, cookie and token

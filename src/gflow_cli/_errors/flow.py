@@ -400,7 +400,8 @@ class ServerCancelUnavailableError(GFlowError):
     _default_remediation = (
         "A gflow worker had already submitted this job to Flow, and Flow cannot be told to "
         "cancel it: it may still run and be charged. The row is marked abandoned; a worker "
-        "still running it keeps polling to record the result. Check the Flow project."
+        "still running it keeps polling to record the result. Settle it later "
+        "with `gflow reconcile <id>`, or check the Flow project."
     )
 
 

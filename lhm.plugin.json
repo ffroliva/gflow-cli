@@ -1024,6 +1024,21 @@
       }
     },
     {
+      "name": "gflow_reconcile_task",
+      "description": "Settle a wait=false job whose outcome gflow lost (a task cancelled or interrupted after its submit) by reading its Flow project. 0 credits: submits and downloads nothing. outcome is completed, failed, running (try again later), unknown (Flow's listing proves nothing; the job may still have been charged) or null (nothing to settle). Single image and video jobs only. A cancelled task still reads cancelled in tasks/get; outcome and charged say what Flow did.",
+      "inputSchema": {
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
       "name": "gflow_feedback",
       "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {status, title, body, url}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. Reads local files only; sends no incident data and cannot file the issue. The url opens the repository's Bug report form prefilled; give it to the user, who reviews it before submitting.",
       "inputSchema": {

@@ -708,6 +708,18 @@ and skips without it:
 GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_PROJECT=<project-uuid>     uv run pytest -m e2e_auth tests/e2e/test_data_sync_captions_e2e.py -v
 ```
 
+## Settling lost jobs — `tests/e2e/test_reconcile_e2e.py`
+
+`gflow reconcile` and `gflow_reconcile_task` settle a queued job from its project's `Zzl0ze` listing
+(#1199). The test takes the newest finished clip and the newest image of the profile from its local
+catalog, seeds an isolated queue with jobs that name them, and checks that they settle, that an
+abandoned job keeps its state, and that a job naming an id Flow never issued stays unknown. Zero
+credits, no browser. It skips when the catalog has no finished clip or no image:
+
+```bash
+GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth tests/e2e/test_reconcile_e2e.py -v
+```
+
 ## Migrated host (`flow.google.com`) — `tests/e2e/test_migrated_host_e2e.py`
 
 Google is moving accounts onto `flow.google.com` (#639). Under the default

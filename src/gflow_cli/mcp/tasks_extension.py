@@ -70,6 +70,9 @@ async def drain_detached() -> None:
         await asyncio.wait(tasks, timeout=_CANCEL_WAIT_S)
 
 
+_RECONCILE = "Check the Flow project, or call gflow_reconcile_task with this task id."
+
+
 def _mcp_status(task: QueueTask) -> TaskStatus:
     # SEP-2663 keeps ``failed`` for JSON-RPC errors. A generation that failed is a tool
     # result with ``isError``, which the spec files under ``completed``.
@@ -88,13 +91,19 @@ def _status_message(task: QueueTask) -> str | None:
         from gflow_cli.services.movie_run import movie_progress_message  # noqa: PLC0415
 
         return movie_progress_message(task.payload)
+    error = task.error or {}
+    if (outcome := error.get("reconciled")) is not None:
+        return (
+            f"Cancelled after a gflow worker had submitted it. Flow then {outcome} the "
+            f"generation (charged: {error.get('charged')})."
+        )
     gemini = task.profile_name == GEMINI_PROFILE
     if task.status == "indeterminate":
-        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
+        check = GEMINI_RECONCILE if gemini else _RECONCILE
         return f"Stopped or failed after submit; a credit may have been spent. {check}"
     if task.status == "abandoned":
         service = "the request cannot be recalled" if gemini else "Flow cannot cancel it"
-        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
+        check = GEMINI_RECONCILE if gemini else _RECONCILE
         return (
             f"Cancelled after a gflow worker had submitted it: {service}, so it "
             f"may still run and be charged (a credit may have been spent). {check}"
