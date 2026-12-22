@@ -4175,6 +4175,8 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id, an entity id,
   a `--reference-entity-name` or an `@Name` mention belongs to one project: if you retry those
   elsewhere, add the project to your own key.
+- **A setting the command leaves to Flow is not in the key.** `--model nano3` without `--resolution`
+  can use the resolution Flow is set to at that moment. Give `--resolution` to compare such requests.
 - **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
   reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` ask for the same UI and
   count the same, so compute the key with the settings the generation runs with.
