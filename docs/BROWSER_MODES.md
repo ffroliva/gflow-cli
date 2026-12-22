@@ -99,6 +99,7 @@ These conditions also send a request that would otherwise go direct to the heade
 | `update` | none | Runs the installer |
 | `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |
 | `capabilities` | none | Static capability report |
+| `request-key` | none | Reads a command line and the local files it names |
 | `cancel` | none | Local job queue |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
 | `credits user` | none or headless | Read directly when the saved session is accepted; otherwise in the profile's browser (also `credits list`) |

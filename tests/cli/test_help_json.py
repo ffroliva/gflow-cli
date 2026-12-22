@@ -109,6 +109,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "instructions rm": False,
     "instructions apply": False,
     "instructions toggle-mode": False,
+    "request-key": False,  # reads a command line, submits nothing
     "run": True,
     "models": False,
     "models list": False,

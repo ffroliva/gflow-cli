@@ -110,6 +110,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `update` | none | Kurucuyu çalıştırır |
 | `models list` | none | Canlı kaldırılma tarihleri, varsayılan profil üzerinden (çerezleri) günde en fazla bir kez okunur; yedek statik tablodur; `--refresh` okumayı zorlar (`models show` da öyle) |
 | `capabilities` | none | Statik yetenek raporu |
+| `request-key` | none | Bir komut satırını ve adını verdiği yerel dosyaları okur |
 | `cancel` | none | Yerel iş kuyruğu |
 | `auth renew` | none veya headless | Kayıtlı oturumları oturum açmadan, başsız yeniler |
 | `credits user` | none veya headless | Kayıtlı oturum kabul edildiğinde doğrudan okunur; aksi halde profilin tarayıcısında (`credits list` de öyle) |

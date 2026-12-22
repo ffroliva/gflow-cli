@@ -4125,6 +4125,80 @@ async with FlowApiClient(profile_dir=profile_dir) as client:
 
 `health_check()` returns `True` if the underlying Playwright page is alive and the current URL is on a Google domain. It returns `False` (never raises) on `TargetClosedError` or any other exception.
 
+### `gflow request-key`
+
+Print the canonical form of a generation command, and a SHA-256 key over it, without running
+it. Two command lines that ask for the same generation in different spellings get the same
+key, so a script that retries on another profile can tell whether it is about to ask for the
+same thing twice. It opens no browser, uses no profile and does not contact Flow; it reads the
+local media files the command names. (gflow's own update check and usage report still run, as they do
+for most commands.)
+
+```bash
+gflow request-key -- video i2v hero.png "slow pan left"          # table, then the key
+gflow request-key --json -- image generate "a lake" --ref hero.png
+gflow request-key -o id -- video t2v "a lake at dawn"            # only the key
+```
+
+Put the command after `--`, without the leading `gflow`. These three print one key:
+
+```bash
+gflow request-key -o id -- video i2v a.png "pan" --end-image b.png
+gflow request-key -o id -- video i2v --initial-frame a.png --end-frame b.png --model veo-lite "pan"
+gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.png "pan"
+```
+
+```json
+{
+  "schema": 1,
+  "path": "video i2v",
+  "params": {
+    "aspect": "9:16",
+    "count": 1,
+    "end_frame": {"sha256": "..."},
+    "initial_frame": {"sha256": "..."},
+    "model": "veo_3_1_lite",
+    "prompt": "pan"
+  },
+  "sha256": "..."
+}
+```
+
+- **Covered:** `image t2i` (one prompt), `image i2i`, `video t2v`, `i2v`, `r2v`, `edit`, `extend`, and
+  the `generate` verbs. Any other command, a missing file or a bad option exits 2. A key does not say
+  that the command would run: `request-key` does not repeat every check the command makes, so
+  `video r2v` without a reference has a key and exits 2 when run.
+- **`--tool` exits 2.** The prompt Flow gets then depends on the tool's definition and on an LLM's
+  answer, which the command line does not show. Rewrite the prompt first with `gflow tools run`, and
+  use the result, without `--tool`, for both the key and the generation.
+- **Not in the key:** the profile, the project, output and format options, `--transport`,
+  `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id, an entity id,
+  a `--reference-entity-name` or an `@Name` mention belongs to one project: if you retry those
+  elsewhere, add the project to your own key.
+- **Equal keys mean equal commands. The key does not cover the state of Flow or the project** when the
+  command runs, and that state can change what is generated:
+  - an option not given, where Flow uses its own choice: the model of a `video t2v` or `r2v` without
+    `--model`, the resolution of `--model nano3` without `--resolution`. Give the option to compare;
+  - a project asset with the same file name as a local `--ref`, which gflow can attach instead of uploading;
+  - the project's enabled instruction cards, for agentic image generation;
+  - a clip that was changed in place under the same media id, and the last clip of the scene for
+    `video extend`.
+- **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
+  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` select the same UI
+  (the text given to `-i` counts too), so compute the key with the settings the generation runs with.
+- **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
+  prompt always counts as text; one that is only the name of an existing image is refused, as the
+  generation command refuses it.
+- **Different keys do not prove different requests.** A local image and the media id it got when uploaded
+  differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
+- **A key may change between gflow versions.** Compare keys made by the same version.
+- **It is not an idempotency token.** Flow never sees the key, and submitting twice generates
+  and charges twice, every segment of a `video extend` included ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
+  (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
+
+From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and
+`sha256`.
+
 ## See also
 
 - [CONFIGURATION](CONFIGURATION.md) — env vars, output paths, defaults

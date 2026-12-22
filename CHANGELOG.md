@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow request-key` names a generation request however it is spelled.** The start frame can be
+  positional or `--initial-frame`, `video generate` can be `video i2v`, `omni-1.2` is `omni-1.2-flash`,
+  and i2v without `--model` is veo-lite, so a script that retries on another profile cannot tell from
+  argv whether it is asking for the same thing. `gflow request-key -- video i2v a.png "pan"` prints the
+  canonical form and a SHA-256 key over it, without running it or contacting Flow.
+  Equal keys mean equal commands. The key does not cover the state of Flow or the project when the command
+  runs, such as the model Flow picks for a `video t2v` without `--model`; different keys do not prove
+  different requests.
+  `gflow_cli.canonical.canonicalize_argv()` returns the same from Python. It covers `image t2i`/`i2i`,
+  `video t2v`/`i2v`/`r2v`/`edit`/`extend` and the `generate` verbs, and refuses
+  `--tool`, whose prompt an LLM rewrites at run time. It is not an idempotency token: a second submit is
+  still a second generation. See
+  [USAGE § `gflow request-key`](docs/USAGE.md#gflow-request-key).
 - **Problem details name the next action `remediation`** ([#2140](https://github.com/ffroliva/gflow-cli/issues/2140)).
   The CLI `--json` output and the MCP tools return `remediation` next to `remediation_hint`, with the
   same value. `remediation_hint` is deprecated and is removed in the next major release; in Python,

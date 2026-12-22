@@ -108,6 +108,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `update` | nenhum | Executa o instalador |
 | `models list` | nenhum | Datas de descontinuação ao vivo, lidas no máximo uma vez por dia pelo perfil padrão (os cookies dele); a tabela estática é o fallback; `--refresh` força uma leitura (também `models show`) |
 | `capabilities` | nenhum | Relatório estático de capacidades |
+| `request-key` | nenhum | Lê uma linha de comando e os arquivos locais que ela cita |
 | `cancel` | nenhum | Fila local de jobs |
 | `auth renew` | nenhum ou headless | Renova as sessões salvas em modo headless, sem login |
 | `credits user` | nenhum ou headless | Lido direto quando a sessão salva é aceita; caso contrário, no navegador do perfil (também `credits list`) |
