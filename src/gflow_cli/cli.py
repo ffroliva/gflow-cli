@@ -51,6 +51,7 @@ from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
 from gflow_cli.cli_movie import movie as _movie_group
 from gflow_cli.cli_project import project as _project_group
+from gflow_cli.cli_reconcile import reconcile as _reconcile_command
 from gflow_cli.cli_request_key import request_key as _request_key_command
 from gflow_cli.cli_run import run as _run_command
 from gflow_cli.cli_scene import scene as _scene_group
@@ -1016,6 +1017,7 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
 
 auth.add_command(_accept_upload_terms)
 main.add_command(_cancel_command)
+main.add_command(_reconcile_command)
 main.add_command(_audio_group)
 main.add_command(_voice_group)
 main.add_command(_capabilities_command)

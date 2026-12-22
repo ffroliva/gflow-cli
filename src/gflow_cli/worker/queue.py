@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
 
     from gflow_cli.data.store import DataStore
+    from gflow_cli.errors import Charged
     from gflow_cli.profile_lease import ProfileLease
 
 logger = structlog.get_logger()
@@ -508,7 +509,13 @@ class AbortOutcome:
     state: str  # status after it
 
 
-def abandon_error(subject: str, task_id: str, *, gemini: bool) -> ServerCancelUnavailableError:
+#: The jobs ``gflow reconcile`` can settle; the others can hold several generations (#1199).
+SETTLEABLE_TASKS = frozenset({"t2i", "i2i", "t2v", "i2v", "r2v"})
+
+
+def abandon_error(
+    subject: str, task_id: str, *, gemini: bool, task_type: str
+) -> ServerCancelUnavailableError:
     """The record of a job aborted after its submit, worded for the service that has it."""
     service = "the Gemini API" if gemini else "Flow"
     exc = ServerCancelUnavailableError(
@@ -523,6 +530,8 @@ def abandon_error(subject: str, task_id: str, *, gemini: bool) -> ServerCancelUn
     )
     if gemini:
         exc.title = "A submitted generation cannot be cancelled"
+    elif task_type in SETTLEABLE_TASKS:
+        exc.remediation = f"{exc.remediation} `gflow reconcile {task_id}` settles it later."
     return exc
 
 
@@ -543,7 +552,8 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
     store = repo.store
     with store.transaction(immediate=True):
         row = store.conn.execute(
-            "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
+            "SELECT status, checkpoint_json, profile_name, task_type FROM generation_queue "
+            "WHERE task_id = ?",
             (task_id,),
         ).fetchone()
         if row is None:
@@ -555,7 +565,12 @@ def abort_task(repo: QueueRepository, task_id: str) -> AbortOutcome | None:
         if previous == "processing" and classify_interrupted(checkpoint) != "failed":
             state = "abandoned"
             error = _abort_record(
-                abandon_error("it", task_id, gemini=row["profile_name"] == GEMINI_PROFILE)
+                abandon_error(
+                    "it",
+                    task_id,
+                    gemini=row["profile_name"] == GEMINI_PROFILE,
+                    task_type=row["task_type"],
+                )
             )
         else:
             state = "cancelled"
@@ -676,28 +691,36 @@ def recover_processing(
     """
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
-    lease_for_task = lease or partial(make_task_lease, repo.store.path)
     for task in repo.get_processing_tasks(profile_name):
-        held = None
-        acquired = False
-        try:
-            held = lease_for_task(task.task_id)
-            acquired = held.try_acquire()
-            if not acquired:
-                continue
-            status = _settle_if_processing(repo.store, task.task_id)
-        except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
-            logger.warning("task_recovery_failed", task_id=task.task_id, exc_info=exc)
-            continue
-        finally:
-            if held is not None and acquired:
-                try:
-                    held.release_and_remove()
-                except (GFlowError, OSError) as exc:
-                    logger.warning("task_lease_release_failed", task_id=task.task_id, exc_info=exc)
+        status = recover_task(repo, task.task_id, lease)
         if status is not None:
             counts[status] += 1
     return counts
+
+
+def recover_task(
+    repo: QueueRepository,
+    task_id: str,
+    lease: Callable[[str], ProfileLease] | None = None,
+) -> str | None:
+    """Settle one ``processing`` row whose job is gone; ``None`` if left (its lease is taken,
+    the row moved on, or a lock or store error, which is logged)."""
+    lease_for_task = lease or partial(make_task_lease, repo.store.path)
+    held = None
+    acquired = False
+    try:
+        held = lease_for_task(task_id)
+        acquired = held.try_acquire()
+        return _settle_if_processing(repo.store, task_id) if acquired else None
+    except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
+        logger.warning("task_recovery_failed", task_id=task_id, exc_info=exc)
+        return None
+    finally:
+        if held is not None and acquired:
+            try:
+                held.release_and_remove()
+            except (GFlowError, OSError) as exc:
+                logger.warning("task_lease_release_failed", task_id=task_id, exc_info=exc)
 
 
 def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
@@ -722,3 +745,57 @@ def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
             ),
         )
     return status
+
+
+def settle_reconciled(
+    repo: QueueRepository,
+    task: QueueTask,
+    *,
+    charged: Charged,
+    media_id: str,
+    failure: GFlowError | None,
+) -> bool:
+    """Record the outcome Flow shows for ``task`` (#1199); ``False`` if the row changed since.
+
+    The whole row is compared, not only its status: a worker that outlived a cancel writes its
+    checkpoint while the status stays ``abandoned``.
+
+    ``failure`` is None for a generation Flow finished. A job MCP clients already read as
+    cancelled (``abandoned``, or ``indeterminate`` with that reason) keeps its status, because
+    SEP-2663 keeps a cancelled task cancelled; its error record gains ``reconciled`` instead.
+    """
+    outcome = "completed" if failure is None else "failed"
+    error = task.error or {}
+    record: dict[str, Any] | None
+    if task.status == "abandoned" or error.get("reason") == "cancelled":
+        status, checkpoint = task.status, task.checkpoint
+        record = {**error, "reconciled": outcome, **outcome_members(charged, "none")}
+    else:
+        status, checkpoint = outcome, dict(task.checkpoint or {})
+        record = _abort_record(failure) if failure is not None else None
+        if failure is None:
+            checkpoint["result_warnings"] = [
+                *(checkpoint.get("result_warnings") or []),
+                {
+                    "type": "reconciled_without_download",
+                    "message": "Flow finished this job after gflow lost track of it. "
+                    "`gflow reconcile` settled it and downloaded nothing.",
+                },
+            ]
+    with repo.store.transaction(immediate=True):
+        if repo.get_task(task.task_id) != task:
+            return False
+        repo.store.conn.execute(
+            "UPDATE generation_queue SET status = ?, error_json = ?, checkpoint_json = ?, "
+            "flow_media_id = COALESCE(flow_media_id, ?), updated_at = ? "
+            "WHERE task_id = ?",
+            (
+                status,
+                json.dumps(record) if record is not None else None,
+                json.dumps(checkpoint) if checkpoint is not None else None,
+                media_id,
+                _utc_now(),
+                task.task_id,
+            ),
+        )
+    return True

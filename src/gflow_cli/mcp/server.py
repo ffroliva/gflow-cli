@@ -309,6 +309,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import media_trash_tools as _media_trash_tools
     from gflow_cli.mcp import movie_tools as _movie_tools
     from gflow_cli.mcp import prompts as _prompts
+    from gflow_cli.mcp import reconcile_tools as _reconcile_tools
     from gflow_cli.mcp import resources as _resources
     from gflow_cli.mcp import svg_pptx_tool as _svg_pptx_tool
     from gflow_cli.mcp import tools as _tools
@@ -329,6 +330,7 @@ def _register_surfaces() -> None:
         _media_check_tools,
         _movie_tools,
         _prompts,
+        _reconcile_tools,
         _resources,
         _svg_pptx_tool,
         _tools,

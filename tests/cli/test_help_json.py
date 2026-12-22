@@ -116,6 +116,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "models show": False,
     "capabilities": False,
     "cancel": False,
+    "reconcile": False,
     "config list": False,
     "config get": False,
     "config set": False,

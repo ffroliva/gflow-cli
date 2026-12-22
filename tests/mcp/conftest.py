@@ -28,6 +28,7 @@ import gflow_cli.mcp.media_check_tools  # noqa: F401
 import gflow_cli.mcp.media_trash_tools  # noqa: F401
 import gflow_cli.mcp.movie_tools  # noqa: F401
 import gflow_cli.mcp.prompts
+import gflow_cli.mcp.reconcile_tools  # noqa: F401
 import gflow_cli.mcp.resources
 import gflow_cli.mcp.svg_pptx_tool  # noqa: F401
 import gflow_cli.mcp.tools  # noqa: F401

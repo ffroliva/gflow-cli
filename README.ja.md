@@ -110,6 +110,7 @@
 | `capabilities` | none | 静的な機能レポート |
 | `request-key` | none | コマンドラインと、そこで指定されたローカルファイルを読むだけ |
 | `cancel` | none | ローカルのジョブキュー |
+| `reconcile` | none | ジョブの Flow プロジェクトを直接読み取り、結果が不明なキュー内ジョブを確定します（[#1199](https://github.com/ffroliva/gflow-cli/issues/1199)） |
 | `auth renew` | none または headless | サインインなしで、保存済みセッションをヘッドレスで更新します |
 | `credits user` | none または headless | 保存済みセッションが受け付けられる場合は直接読み取り、それ以外はプロファイルのブラウザーで読み取ります（`credits list` も同様） |
 | `video upscale` | none、それ以外は上記のとおり | 270p GIF、720p のオリジナル、Flow が既に保持している書き出しは、保存済みセッションで直接読み取ります。トークンが必要な処理はヘッドレスで実行し、読み取りに失敗した場合も同様です（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
@@ -125,7 +126,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | | |
 |---|---|
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
-| **エージェント向けの機能** | **40 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
+| **エージェント向けの機能** | **41 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
 | **動画モデル** | Veo 3.1 Lite、Fast、Quality。Omni Flash と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
 | **画像モデル** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
@@ -269,7 +270,7 @@ Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わ
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 提供形態 | CLI と MCP サーバー（40 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
+| 提供形態 | CLI と MCP サーバー（41 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
 | インストール | `uv tool install gflow-cli`（PyPI） | git clone、npm ビルド | npm、バイナリ | クローン、`pip install -e`、パッケージ化されていない Chrome 拡張機能、ブリッジプロセス | npm | git clone、パッケージ化されていない拡張機能を読み込み |
 | 公式 MCP Registry | あり | — | — | — | MCP なし | MCP なし |
 | HTTP 経由の MCP | あり（`gflow serve`） | — | — | SSE（同プロジェクトの `docs/MCP_GUIDE.md` による） | MCP なし | MCP なし |

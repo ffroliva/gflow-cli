@@ -502,7 +502,10 @@ caller's branch is the same, and `ProviderCreditsError` is a subclass of
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before
-submitting again, since the generation may already have been billed.
+submitting again, since the generation may already have been billed. `gflow reconcile`
+exits 26 with the same type when a job stays unsettled: `next_action` is `wait` while
+Flow is still generating it, and `reconcile` when Flow's listing does not prove the outcome
+([USAGE § `gflow reconcile`](USAGE.md#gflow-reconcile)).
 
 ### Envelopes built without an error class
 
@@ -531,7 +534,9 @@ A task `gflow cancel` / `tasks/cancel` aborts after its submit is stored `abando
 `server-cancel-unavailable` (`maybe` / `reconcile`); one a server shutdown stopped after
 its submit is `indeterminate-outcome`, still `reconcile`, because Flow may have made it.
 `TaskCancelledError` is what a worker raises when it finds its row aborted at the submit
-gate; it never reaches the queue row, which stays `cancelled`. None of the worker's documents carries an
+gate; it never reaches the queue row, which stays `cancelled`. `gflow reconcile <id>` settles an
+`abandoned` or `indeterminate` task, or a `failed` one that says `reconcile`, when Flow's listing
+proves its outcome. None of the worker's documents carries an
 HTTP `status`: no HTTP call failed.
 
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row

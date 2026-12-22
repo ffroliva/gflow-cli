@@ -104,6 +104,7 @@ CLI_TO_MCP: dict[str, str] = {
     "instructions rm": "gflow_instructions_rm",
     "instructions apply": "gflow_instructions_apply",
     "instructions toggle-mode": "gflow_instructions_toggle_mode",
+    "reconcile": "gflow_reconcile_task",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
     "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
