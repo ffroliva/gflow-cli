@@ -12,7 +12,6 @@ only for the statuses listed below; any reply not listed is ``maybe``.
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import re
 from typing import TYPE_CHECKING, Any, cast
@@ -36,7 +35,7 @@ from gflow_cli.errors import (
 )
 from gflow_cli.paths import extension_from_magic
 from gflow_cli.redaction import redact_prompt, redact_sensitive_text
-from gflow_cli.services.image_ports import ImageCall, ImageProvider, ImageResult, image_decode_error
+from gflow_cli.services.image_ports import ImageCall, ImageProvider, ImageResult
 
 if TYPE_CHECKING:
     from pydantic import SecretStr
@@ -117,7 +116,7 @@ class GeminiImageProvider:
         if response is None:
             raise _transport_error(dropped)
         body = _body(response)
-        image = await asyncio.to_thread(_image, body) if response.is_success else None
+        image = _image(body) if response.is_success else None
         if image is None:
             raise self._reply_error(response, body, call)
         data, mime_type = image
@@ -340,9 +339,8 @@ def _body(response: httpx.Response) -> dict[str, Any]:
 def _image(body: dict[str, Any]) -> tuple[bytes, str] | None:
     """The first image of the model's output; a ``user_input`` step holds the references.
 
-    A block whose bytes decode as a known image format wins. Otherwise the first non-empty
-    one is returned: the call is billed, so an unrecognised or undecodable payload is saved
-    rather than dropped.
+    A block whose bytes are a known image format wins. Otherwise the first non-empty one is
+    returned: the call is billed, so an unrecognised format is saved rather than dropped.
     """
     unrecognised: tuple[bytes, str] | None = None
     for step in map(_dict, _list(body.get("steps"))):
@@ -358,7 +356,7 @@ def _image(body: dict[str, Any]) -> tuple[bytes, str] | None:
             if not data:
                 continue
             found = data, _text(block.get("mime_type")) or "image/jpeg"
-            if extension_from_magic(data[:12]) and image_decode_error(data) is None:
+            if extension_from_magic(data[:12]):
                 return found
             unrecognised = unrecognised or found
     return unrecognised

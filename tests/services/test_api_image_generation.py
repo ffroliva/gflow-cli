@@ -1665,17 +1665,17 @@ def test_decode_check_runs_off_the_event_loop_thread(
 ) -> None:
     import threading
 
-    from gflow_cli.services import image_ports
+    from gflow_cli.services import image_decode
 
     raw = _real_image("PNG")
     threads: list[int] = []
-    real_check = image_ports.image_decode_error
+    real_check = image_decode.image_decode_error
 
     def record_thread(data: bytes) -> str | None:
         threads.append(threading.get_ident())
         return real_check(data)
 
-    monkeypatch.setattr(image_ports, "image_decode_error", record_thread)
+    monkeypatch.setattr(image_decode, "image_decode_error", record_thread)
 
     async def run_and_measure() -> int:
         loop_thread = threading.get_ident()
@@ -1692,3 +1692,47 @@ def test_decode_check_runs_off_the_event_loop_thread(
 
     loop_thread = asyncio.run(run_and_measure())
     assert threads and all(tid != loop_thread for tid in threads)
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt(), asyncio.CancelledError()])
+def test_cancel_during_decode_check_records_saved_path_and_charged_yes(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interrupt: BaseException,
+) -> None:
+    """#2074 F8: cancel during decode await notes the image was saved and names its path."""
+    import gflow_cli.services.api_image_generation as use_case
+
+    async def cancelled_decode(_data: bytes) -> str | None:
+        raise interrupt
+
+    recorded_errors: list[BaseException | None] = []
+    real_finish = OperationRecorder.finish_api_image
+
+    def spy_finish(self: OperationRecorder, *, op_id: str, error: BaseException | None) -> None:
+        recorded_errors.append(error)
+        real_finish(self, op_id=op_id, error=error)
+
+    monkeypatch.setattr(use_case, "check_image_decodes", cancelled_decode)
+    monkeypatch.setattr(OperationRecorder, "finish_api_image", spy_finish)
+    target = tmp_path / "hero.png"
+    with pytest.raises(type(interrupt)):
+        _run(
+            FakeProvider(script=[_result(interaction="int-decode-cancel")]),
+            _request(),
+            settings,
+            output_file=target,
+        )
+
+    assert target.exists()
+    [op] = _operations(settings)
+    assert op["status"] == "failed"
+    detail = str(op["error_detail"])
+    assert "int-decode-cancel" in detail
+    assert "saving was interrupted" not in detail
+    assert "saved" in detail.lower()
+    assert str(target) in detail
+    assert len(recorded_errors) == 1
+    assert isinstance(recorded_errors[0], GFlowError)
+    assert recorded_errors[0].charged == "yes"

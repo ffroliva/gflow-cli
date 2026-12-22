@@ -38,12 +38,8 @@ from gflow_cli.paths import (
     numbered_path,
 )
 from gflow_cli.redaction import redact_prompt, redact_sensitive_text
-from gflow_cli.services.image_ports import (
-    GEMINI_PROFILE,
-    ImageCall,
-    ReferenceImage,
-    check_image_decodes,
-)
+from gflow_cli.services.image_decode import check_image_decodes
+from gflow_cli.services.image_ports import GEMINI_PROFILE, ImageCall, ReferenceImage
 from gflow_cli.services.mentions import parse_mentions
 from gflow_cli.storage import cloud_info_from_path, is_cloud_path, write_asset_async
 
@@ -260,7 +256,7 @@ async def _run(
             stored=settings.gemini_store,
             prompt=request.prompt,
         )
-        _finish_quietly(recorder, op_id, _interrupted(pending.result if pending else None))
+        _finish_quietly(recorder, op_id, _interrupted(pending))
         raise
     _record(
         warnings,
@@ -537,14 +533,21 @@ def _untyped_after_save(exc: Exception) -> GFlowError:
     return error
 
 
-def _interrupted(result: ImageResult | None = None) -> GFlowError:
+def _interrupted(pending: _PendingImage | None = None) -> GFlowError:
     detail = _INTERRUPTED
     charged = "maybe"
-    if result is not None:
-        detail = (
-            f"Image generation completed (interaction {result.interaction_id}), "
-            "but saving was interrupted."
-        )
+    if pending is not None:
+        interaction = pending.result.interaction_id
+        if pending.saved_path is not None:
+            detail = (
+                f"Image generation completed (interaction {interaction}) and was saved at "
+                f"{pending.saved_path}, but verification was interrupted."
+            )
+        else:
+            detail = (
+                f"Image generation completed (interaction {interaction}), "
+                "but saving was interrupted."
+            )
         charged = "yes"
     return GFlowError(
         detail,

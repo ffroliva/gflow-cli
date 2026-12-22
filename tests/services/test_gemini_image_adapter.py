@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
-import io
 import json
 import logging
 import subprocess
@@ -19,7 +18,6 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from PIL import Image
 from pydantic import SecretStr
 
 from gflow_cli.config import Settings
@@ -40,15 +38,7 @@ from gflow_cli.services.image_ports import ImageCall, ReferenceImage
 
 _KEY = "AIza-test-media-key-000000000000000"
 _CALL = ImageCall(prompt="a red square", model="nano2", aspect="16:9")
-
-
-def _encoded_image(fmt: str, size: tuple[int, int] = (8, 8)) -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", size, (10, 20, 30)).save(buf, format=fmt)
-    return buf.getvalue()
-
-
-_IMAGE = _encoded_image("JPEG")
+_IMAGE = b"\xff\xd8\xff\xe0 a jpeg"
 
 _OK: dict[str, Any] = {
     "id": "v1_interaction",
@@ -664,25 +654,23 @@ async def test_an_image_in_an_unrecognised_format_is_still_returned() -> None:
     assert result.data == other
 
 
-async def test_a_truncated_image_block_does_not_beat_a_later_valid_image_block() -> None:
-    valid = _encoded_image("PNG")
-    truncated = valid[: len(valid) // 2]
-    body = _image_block(data=base64.b64encode(truncated).decode(), mime_type="image/png")
-    body["steps"][1]["content"].append(
-        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(valid).decode()}
+async def test_adapter_does_not_decode_image_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#2074: the adapter picks by magic bytes only and never decodes or raises from decoding."""
+    from PIL import Image as PilImage
+
+    from tests.mcp.openai_fakes import PNG
+
+    def forbid_decode(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("adapter must not decode")
+
+    monkeypatch.setattr(PilImage, "open", forbid_decode)
+    body = _image_block(data=base64.b64encode(PNG).decode(), mime_type="image/png")
+    result = await _provider(_reply(200, body)).generate(_CALL)
+    assert result.data == PNG
+
+    body2 = _image_block(data=base64.b64encode(_IMAGE).decode(), mime_type="image/jpeg")
+    body2["steps"][1]["content"].append(
+        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(PNG).decode()}
     )
-    requests: list[httpx.Request] = []
-    result = await _provider(_reply(200, body), requests).generate(_CALL)
-    assert result.data == valid
-    assert len(requests) == 1
-
-
-async def test_a_sole_truncated_image_block_is_still_returned_not_dropped() -> None:
-    """The call is billed: raw truncated bytes are returned so the caller can preserve them."""
-    valid = _encoded_image("PNG")
-    truncated = valid[: len(valid) // 2]
-    body = _image_block(data=base64.b64encode(truncated).decode(), mime_type="image/png")
-    requests: list[httpx.Request] = []
-    result = await _provider(_reply(200, body), requests).generate(_CALL)
-    assert result.data == truncated
-    assert len(requests) == 1
+    result2 = await _provider(_reply(200, body2)).generate(_CALL)
+    assert result2.data == _IMAGE
