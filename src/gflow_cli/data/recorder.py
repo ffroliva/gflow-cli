@@ -235,7 +235,7 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
     output_root: Path | None = None,
 ) -> VideoResult:
     """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
-    from gflow_cli.paths import relocate_video_variants
+    from gflow_cli.paths import is_on_disk, relocate_video_variants
     from gflow_cli.storage import cloud_info_from_path
 
     resolve_cloud = cloud_info_fn or cloud_info_from_path
@@ -245,11 +245,7 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
         )
     except Exception:
         if not result.variants and result.status.succeeded:
-            kept = (
-                result.local_path
-                if result.local_path is not None and result.local_path.is_file()
-                else None
-            )
+            kept = result.local_path if is_on_disk(result.local_path) else None
             # Record only the completed asset and kept staged file; the caller's
             # failure handler writes the single FAILED operation row (#2066).
             _record_one_completed_video(

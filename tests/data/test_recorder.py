@@ -2012,6 +2012,48 @@ def test_relocate_and_record_persists_completed_clip_when_single_move_fails_2066
     assert staged.read_bytes() == b"mp4-bytes"
 
 
+def test_an_unreadable_staging_folder_does_not_replace_the_delivery_error_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The probe for the kept file fails too: the billed clip's error still reaches the caller."""
+    from gflow_cli import paths
+    from gflow_cli.data.recorder import relocate_and_record_completed_video
+    from gflow_cli.errors import ConfigurationError
+
+    staged = tmp_path / "staged.mp4"
+    staged.write_bytes(b"new-bytes")
+
+    def denied(*_args: object) -> bool:
+        raise PermissionError("denied")
+
+    def lose_access(_src: object, _dst: object) -> None:
+        monkeypatch.setattr(Path, "is_file", denied)
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(paths, "_WINDOWS", False)
+    monkeypatch.setattr(paths.os, "replace", lose_access)
+    result = VideoResult(
+        status=VideoStatus(media_id="m1", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=staged,
+        project_id="proj-1",
+        workflow_id="wf-1",
+    )
+    with pytest.raises(ConfigurationError) as raised:
+        relocate_and_record_completed_video(
+            MagicMock(),
+            profile_name="default",
+            profile_dir=tmp_path / "profile_default",
+            request=None,
+            result=result,
+            output_file=tmp_path / "out" / "clip.mp4",
+            on_error=lambda _exc, _item: None,
+        )
+
+    assert raised.value.completed_media_ids == ["m1"]
+    assert (raised.value.charged, raised.value.clip_on_disk) == ("yes", False)
+
+
+@pytest.mark.sharpit(allow_n_plus_one=True)  # two recorded runs of one clip, on purpose
 def test_relocate_move_failure_then_failure_handler_writes_one_op_in_place_edit_2066(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
