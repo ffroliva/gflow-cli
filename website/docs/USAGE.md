@@ -3093,7 +3093,7 @@ Spends no credits and makes no network requests of its own. Both `--json` and it
 
 ## `gflow config list | get | set | unset | path`
 
-Reads and changes gflow's settings in the two `.env` files it loads: `<home>/.env` (machine-wide) and `./.env` in the current directory, which wins over it for the same spelling of a key; where a key has an alias, the canonical spelling wins over the alias in either file. The environment wins over both.
+Reads and changes gflow's settings in the two `.env` files it loads: `<home>/.env` (machine-wide) and either the file given by `--env-file PATH` / `GFLOW_CLI_ENV_FILE` or `./.env` in the current directory, which wins over it for the same spelling of a key; where a key has an alias, the canonical spelling wins over the alias in either file. The environment wins over both. Global options (`--env-file`, `--verbose` / `-v`) work before or after subcommands (except `gflow update`, which defines its own `-v`/`--verbose`).
 
 ```text
 gflow config list [--show-origin] [--all] [--json]
@@ -3103,21 +3103,21 @@ gflow config unset KEY [--local]
 gflow config path [--local]
 ```
 
-- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` or `FLOW_CLI_*` key by name and file (never its value), then a count line: `N keys set, M unknown; K keys use their defaults (gflow config list --all)`. A key that only a deprecated key sets is listed with what applies and the key that sets it, `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. `--all` adds the keys left at their default; `GFLOW_CLI_HOME` is also listed without it when a `<home>/.env` line sets it to no effect, and the note goes to stderr. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json`, every row carries `state` (`set` or `unset`), `value` (as stored, `null` when no source holds it) and `effective` (what gflow applies); adding `--show-origin` gives each row `origin` (`env`, `./.env`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix. In the URL keys `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before the URL's last `@` is hidden (`https://••••@host`), so a `user:password@` never prints, even when the password holds `@`, `/` or `#`; an `@` in the path hides the host too.
+- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` or `FLOW_CLI_*` key by name and file (never its value), then a count line: `N keys set, M unknown; K keys use their defaults (gflow config list --all)`. A key that only a deprecated key sets is listed with what applies and the key that sets it, `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. `--all` adds the keys left at their default; `GFLOW_CLI_HOME` is also listed without it when a `<home>/.env` line sets it to no effect, and the note goes to stderr. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json`, every row carries `state` (`set` or `unset`), `value` (as stored, `null` when no source holds it) and `effective` (what gflow applies); adding `--show-origin` gives each row `origin` (`env`, `./.env`, `env-file`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix. In the URL keys `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before the URL's last `@` is hidden (`https://••••@host`), so a `user:password@` never prints, even when the password holds `@`, `/` or `#`; an `@` in the path hides the host too.
 - **`gflow config get KEY`** — Prints the value gflow applies for `KEY`, alone on stdout, and exits 0; when no value applies (unset with no default, or a stored value the key refuses, which stops every other command) it prints nothing and exits 1, as `git config --get` does. Notes and errors go to stderr: a deprecated key prints its stored value and the note `deprecated; applies as GFLOW_CLI_BROWSER_VISIBILITY=headless`. `--json` exits 0 for any known key whose files can be read (an unknown key exits 2, an unreadable file 11) and prints `key`, `state`, `value`, `effective`, `sensitive`, `via`, `origin`, `path` and `note`; `via` names the deprecated key that sets the value, if any.
-- **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or `./.env` with `--local`, after validating the value with the rules startup applies. It prints nothing on success; when another source still takes precedence over the written value (the environment, `./.env` over `<home>/.env`, or the canonical spelling over an alias), a warning on stderr names it. The written value is the string typed. Two `set` commands run at the same time on the same file can lose one change; run them one after another. Refusals exit 2:
+- **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or the active named/CWD `.env` file with `--local`, after validating the value with the rules startup applies. It prints nothing on success; when another source still takes precedence over the written value (the environment, the named/CWD `.env` over `<home>/.env`, or the canonical spelling over an alias), a warning on stderr names it. The written value is the string typed. Two `set` commands run at the same time on the same file can lose one change; run them one after another. Refusals exit 2:
   - A secret (`GFLOW_CLI_LLM_API_KEY`, ...) given on the command line is refused with advice to rotate it, since it is now in shell history. Omit `VALUE` for a hidden prompt, or pipe it in with `--stdin`. An empty `--stdin` is refused: use `unset` to remove a key.
   - A value that starts with `-` needs `--` before it (`gflow config set KEY -- -value`).
   - A `${NAME}` reference is refused, because the dotenv reader would expand it.
   - A value containing CR, LF or NUL is refused.
   - An unknown key is refused with a "did you mean" hint.
-  - *Environment-only* keys (`GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`) are refused; `list` and `get` show them from the environment only.
+  - *Environment-only* keys (`GFLOW_CLI_ENV_FILE`, `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`) are refused; `list` and `get` show them from the environment only.
   - Deprecated keys (`GFLOW_CLI_HEADLESS`, `GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`) are refused, naming the successor.
   - `GFLOW_CLI_HOME` is writable only with `--local`.
   - The last three refusals come before any value is asked for: no prompt is shown and `--stdin` is not read.
   - `GFLOW_CLI_PROFILE` is stored by `gflow auth use` and `GFLOW_CLI_TELEMETRY` (`on` or `off`) by `gflow telemetry on|off`, with the same output; neither accepts `--local`.
 - **`gflow config unset KEY`** — Removes every spelling of `KEY` from the file, whether or not the key is deprecated, so it is also the repair path for a stale line. An unknown `GFLOW_*` or `FLOW_CLI_*` key that `list` reports is removed from that file too, printing `removed KEY from PATH`; a key in no file is refused with exit 2 and the closest known or present key. Unsetting a delegated key is refused with exit 2, because neither dedicated command has an unset: `GFLOW_CLI_PROFILE` is managed by `gflow auth use NAME` and stored in `config.toml`, and `GFLOW_CLI_TELEMETRY` is managed by `gflow telemetry on|off`, where consent is an explicit act. `config.toml` and the telemetry state are left untouched.
-- **`gflow config path`** — Prints the file `set` writes (`./.env` with `--local`).
+- **`gflow config path`** — Prints the file `set` writes (`./.env`, or the active `--env-file` / `GFLOW_CLI_ENV_FILE`, with `--local`).
 
 Every `.env` file `gflow config` writes is owner-only (mode `0600` on POSIX, a user-only ACL on Windows) and is replaced atomically. The `config.toml` and `telemetry.off` writes of the two delegated keys are not.
 
@@ -4124,6 +4124,80 @@ async with FlowApiClient(profile_dir=profile_dir) as client:
 ```
 
 `health_check()` returns `True` if the underlying Playwright page is alive and the current URL is on a Google domain. It returns `False` (never raises) on `TargetClosedError` or any other exception.
+
+### `gflow request-key`
+
+Print the canonical form of a generation command, and a SHA-256 key over it, without running
+it. Two command lines that ask for the same generation in different spellings get the same
+key, so a script that retries on another profile can tell whether it is about to ask for the
+same thing twice. It opens no browser, uses no profile and does not contact Flow; it reads the
+local media files the command names. (gflow's own update check and usage report still run, as they do
+for most commands.)
+
+```bash
+gflow request-key -- video i2v hero.png "slow pan left"          # table, then the key
+gflow request-key --json -- image generate "a lake" --ref hero.png
+gflow request-key -o id -- video t2v "a lake at dawn"            # only the key
+```
+
+Put the command after `--`, without the leading `gflow`. These three print one key:
+
+```bash
+gflow request-key -o id -- video i2v a.png "pan" --end-image b.png
+gflow request-key -o id -- video i2v --initial-frame a.png --end-frame b.png --model veo-lite "pan"
+gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.png "pan"
+```
+
+```json
+{
+  "schema": 1,
+  "path": "video i2v",
+  "params": {
+    "aspect": "9:16",
+    "count": 1,
+    "end_frame": {"sha256": "..."},
+    "initial_frame": {"sha256": "..."},
+    "model": "veo_3_1_lite",
+    "prompt": "pan"
+  },
+  "sha256": "..."
+}
+```
+
+- **Covered:** `image t2i` (one prompt), `image i2i`, `video t2v`, `i2v`, `r2v`, `edit`, `extend`, and
+  the `generate` verbs. Any other command, a missing file or a bad option exits 2. A key does not say
+  that the command would run: `request-key` does not repeat every check the command makes, so
+  `video r2v` without a reference has a key and exits 2 when run.
+- **`--tool` exits 2.** The prompt Flow gets then depends on the tool's definition and on an LLM's
+  answer, which the command line does not show. Rewrite the prompt first with `gflow tools run`, and
+  use the result, without `--tool`, for both the key and the generation.
+- **Not in the key:** the profile, the project, output and format options, `--transport`,
+  `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id, an entity id,
+  a `--reference-entity-name` or an `@Name` mention belongs to one project: if you retry those
+  elsewhere, add the project to your own key.
+- **Equal keys mean equal commands. The key does not cover the state of Flow or the project** when the
+  command runs, and that state can change what is generated:
+  - an option not given, where Flow uses its own choice: the model of a `video t2v` or `r2v` without
+    `--model`, the resolution of `--model nano3` without `--resolution`. Give the option to compare;
+  - a project asset with the same file name as a local `--ref`, which gflow can attach instead of uploading;
+  - the project's enabled instruction cards, for agentic image generation;
+  - a clip that was changed in place under the same media id, and the last clip of the scene for
+    `video extend`.
+- **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
+  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` select the same UI
+  (the text given to `-i` counts too), so compute the key with the settings the generation runs with.
+- **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
+  prompt always counts as text; one that is only the name of an existing image is refused, as the
+  generation command refuses it.
+- **Different keys do not prove different requests.** A local image and the media id it got when uploaded
+  differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
+- **A key may change between gflow versions.** Compare keys made by the same version.
+- **It is not an idempotency token.** Flow never sees the key, and submitting twice generates
+  and charges twice, every segment of a `video extend` included ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
+  (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
+
+From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and
+`sha256`.
 
 ## See also
 

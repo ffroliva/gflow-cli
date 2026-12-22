@@ -800,3 +800,215 @@ def test_list_without_all_shows_the_ineffective_home_line(
     assert result.exit_code == 0, result.output
     assert f"GFLOW_CLI_HOME={files[0].parent}\n" in result.stdout
     assert "GFLOW_CLI_HOME: no effect from <home>/.env" in result.stderr
+
+
+# --- #2084: --env-file, GFLOW_CLI_ENV_FILE, and trailing global options ----------------------
+
+
+@pytest.mark.parametrize("position", ["before", "after", "equals"])
+def test_env_file_option_before_and_after_subcommand(
+    files: tuple[Path, Path], tmp_path: Path, position: str
+) -> None:
+    named = tmp_path / "custom.env"
+    named.write_text("GFLOW_CLI_MAX_CREDITS=42\n", encoding="utf-8")
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=99\n", encoding="utf-8")
+
+    cmd = ["config", "get", "GFLOW_CLI_MAX_CREDITS", "--show-origin", "--json"]
+    if position == "before":
+        args = ["--env-file", str(named), *cmd]
+    elif position == "after":
+        args = [*cmd, "--env-file", str(named)]
+    else:
+        args = [*cmd, f"--env-file={named}"]
+    res = CliRunner().invoke(main, args)
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.stdout)
+    assert payload["effective"] == "42"
+    assert payload["origin"] == "env-file"
+    assert payload["path"] == str(named.absolute())
+
+
+def test_env_file_local_commands_target_named_file(
+    files: tuple[Path, Path], tmp_path: Path
+) -> None:
+    named = tmp_path / "custom.env"
+    named.write_text("GFLOW_CLI_MAX_CREDITS=42\n", encoding="utf-8")
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=99\n", encoding="utf-8")
+
+    path_res = CliRunner().invoke(main, ["config", "path", "--local", "--env-file", str(named)])
+    assert path_res.exit_code == 0, path_res.output
+    assert path_res.stdout.strip() == str(named.absolute())
+
+    set_res = CliRunner().invoke(
+        main, ["config", "set", "GFLOW_CLI_CONCURRENCY", "2", "--local", "--env-file", str(named)]
+    )
+    assert set_res.exit_code == 0, set_res.output
+    assert "GFLOW_CLI_CONCURRENCY=2" in named.read_text(encoding="utf-8")
+    assert "GFLOW_CLI_CONCURRENCY" not in files[1].read_text(encoding="utf-8")
+
+    unset_res = CliRunner().invoke(
+        main, ["config", "unset", "GFLOW_CLI_CONCURRENCY", "--local", "--env-file", str(named)]
+    )
+    assert unset_res.exit_code == 0, unset_res.output
+    assert "GFLOW_CLI_CONCURRENCY" not in named.read_text(encoding="utf-8")
+
+
+def test_env_file_missing_or_empty_exits_11_even_for_config(
+    files: tuple[Path, Path], tmp_path: Path
+) -> None:
+    missing = tmp_path / "missing.env"
+    res = CliRunner().invoke(main, ["config", "list", "--env-file", str(missing)])
+    assert res.exit_code == 11
+    assert missing.name in res.stderr  # Rich wraps the full path
+
+    res_json = CliRunner().invoke(main, ["--env-file", str(missing), "config", "list", "--json"])
+    assert res_json.exit_code == 11
+    assert str(missing) in json.loads(res_json.stdout)["error"]["detail"]
+
+    empty = CliRunner().invoke(main, ["--env-file", "", "config", "list"])
+    assert empty.exit_code == 11
+    assert "empty" in empty.stderr.lower()
+
+
+def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
+    files: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from gflow_cli.services.config_store import quote_arg
+
+    named = tmp_path / "bad val.env"
+    named.write_text("GFLOW_CLI_MAX_CREDITS=-5\n", encoding="utf-8")
+
+    other = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
+    assert other.exit_code == 11
+    assert "GFLOW_CLI_MAX_CREDITS" in other.stderr
+    assert f"--local --env-file {quote_arg(str(named.absolute()))}" in other.stderr
+
+    listed = CliRunner().invoke(main, ["config", "list", "--env-file", str(named)])
+    assert listed.exit_code == 0, listed.output
+    assert "GFLOW_CLI_MAX_CREDITS=-5" in listed.stdout
+
+    repaired = CliRunner().invoke(
+        main, ["config", "set", "GFLOW_CLI_MAX_CREDITS", "10", "--local", "--env-file", str(named)]
+    )
+    assert repaired.exit_code == 0, repaired.output
+    assert "GFLOW_CLI_MAX_CREDITS=10" in named.read_text(encoding="utf-8")
+
+
+def test_home_repair_via_named_env_file_keeps_env_file_without_local(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.config_store import quote_arg
+
+    moved_home = tmp_path / "moved-home"
+    moved_home.mkdir()
+    (moved_home / ".env").write_text("GFLOW_CLI_MAX_CREDITS=-5\n", encoding="utf-8")
+    named = tmp_path / "custom home.env"
+    named.write_text(f"GFLOW_CLI_HOME={moved_home}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+
+    res = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
+    assert res.exit_code == 11
+    assert f"--env-file {quote_arg(str(named.absolute()))}" in res.stderr
+    assert "--local" not in res.stderr
+
+
+def test_config_path_reports_non_utf8_cwd_env_as_exit_11(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    files[1].write_bytes(b"GFLOW_CLI_HOME=\xff\n")
+
+    res = _run("path")
+
+    assert res.exit_code == 11
+    assert "not valid UTF-8" in res.stderr
+
+
+def test_quote_arg_uses_shell_safe_quoting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.services import config_store
+
+    monkeypatch.setattr(config_store.sys, "platform", "linux")
+    assert config_store.quote_arg("/tmp/a b.env") == "'/tmp/a b.env'"
+    monkeypatch.setattr(config_store.sys, "platform", "win32")
+    assert config_store.quote_arg(r"C:\tmp\plain.env") == r"C:\tmp\plain.env"
+    assert config_store.quote_arg(r"C:\tmp\a b.env") == r'"C:\tmp\a b.env"'
+
+
+def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
+    from gflow_cli.cli import _hoist_global_options
+
+    assert _hoist_global_options(main, ["config", "list", "-v"]) == ["-v", "config", "list"]
+    assert _hoist_global_options(main, ["config", "list", "--verbose"]) == [
+        "--verbose",
+        "config",
+        "list",
+    ]
+    assert _hoist_global_options(main, ["update", "-v"]) == ["update", "-v"]
+    assert _hoist_global_options(main, ["update", "--verbose"]) == ["update", "--verbose"]
+    assert _hoist_global_options(
+        main, ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
+    ) == ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
+    # Short cluster ending in a value-taking option consumes the next token (-v).
+    assert _hoist_global_options(main, ["media", "trash", "id1", "-yo", "-v"]) == [
+        "media",
+        "trash",
+        "id1",
+        "-yo",
+        "-v",
+    ]
+    # Short cluster where the value is already attached (-nv) leaves a trailing -v global.
+    assert _hoist_global_options(main, ["image", "t2i", "cat", "-nv", "-v"]) == [
+        "-v",
+        "image",
+        "t2i",
+        "cat",
+        "-nv",
+    ]
+    # Short cluster with inline '=' consumes no next token, so trailing -v is hoisted.
+    assert _hoist_global_options(main, ["media", "trash", "id1", "-yo=json", "-v"]) == [
+        "-v",
+        "media",
+        "trash",
+        "id1",
+        "-yo=json",
+    ]
+
+
+def test_env_file_without_a_path_is_a_usage_error(files: tuple[Path, Path]) -> None:
+    """Moved to the front, the bare option would take the command's own name as its path."""
+    for argv in (["models", "--env-file"], ["config", "list", "--env-file", "--", "x"]):
+        res = CliRunner().invoke(main, argv)
+        assert res.exit_code == 2, argv
+        assert "'--env-file' requires an argument" in res.output
+
+
+def test_doctor_repairs_name_the_env_file_in_use(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import set_env_file
+    from gflow_cli.services import config_store, doctor
+
+    home = tmp_path / "named-home"
+    home.mkdir()
+    (home / ".env").write_text("GFLOW_CLI_HOME=x\nFLOW_CLI_TYPO=1\n", encoding="utf-8")
+    named = tmp_path / "custom.env"
+    named.write_text(f"GFLOW_CLI_HOME={home}\nGFLOW_CLI_MAX_CREDIT=1\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    set_env_file(named)
+    try:
+        hints = [f.remediation for f in doctor._check_unknown_keys()]
+    finally:
+        set_env_file(None)
+    flag = f" --env-file {config_store.quote_arg(str(named))}"
+    assert len(hints) == 3
+    assert hints[0].endswith(f"unset GFLOW_CLI_MAX_CREDIT --local{flag}")
+    assert hints[1].endswith(f"unset FLOW_CLI_TYPO{flag}")
+    assert f"`gflow config unset GFLOW_CLI_HOME{flag}`" in hints[2]
+    assert "./.env" not in hints[2]
+
+
+def test_shell_completion_survives_an_unfinished_env_file() -> None:
+    env = {"_GFLOW_COMPLETE": "bash_complete", "COMP_WORDS": "gflow --env-file ", "COMP_CWORD": "2"}
+    res = CliRunner().invoke(main, prog_name="gflow", env=env)
+    assert res.exit_code == 0, res.output
+    assert "requires an argument" not in res.output
