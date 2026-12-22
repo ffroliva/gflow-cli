@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
+  `gflow_upscale_image` looked for the image in the project grid, which may never list an older one. On the
+  download-menu route they now open the image's own editor first and use the grid only if the editor does not
+  open. The fallback applies before the export is requested, never after it.
 - **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
   runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
   this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
