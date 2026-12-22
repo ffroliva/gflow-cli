@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
+import io
 import json
 import os
-import struct
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image
 
 from gflow_cli import telemetry
 from gflow_cli.api.dto import GenerationCheckpoint
@@ -36,6 +38,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TaskCancelledError,
     TransportTimeoutError,
+    WireFormatError,
     exit_code_for,
 )
 from gflow_cli.services import media_recovery
@@ -43,13 +46,19 @@ from gflow_cli.services.api_image_generation import generate_api_images
 from gflow_cli.services.image_ports import GEMINI_PROFILE, ImageCall, ImageResult
 
 
+@functools.lru_cache(maxsize=16)
+def _encoded_image(fmt: str, width: int, height: int) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), (10, 20, 30)).save(buf, format=fmt)
+    return buf.getvalue()
+
+
 def _png(width: int = 768, height: int = 1376) -> bytes:
-    ihdr = struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00"
-    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00" * 64
+    return _encoded_image("PNG", width, height)
 
 
-_JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
-_WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 64
+_JPEG = _encoded_image("JPEG", 16, 16)
+_WEBP = _encoded_image("WEBP", 16, 16)
 
 
 def _error(cls: type[GFlowError], charged: str, *, status: int | None = None) -> GFlowError:
@@ -1510,3 +1519,204 @@ def test_the_post_save_check_uses_a_reference_digest_without_reading_the_file(
     saved_images_warnings(_request(refs=(ref,)), [], [])
 
     assert local not in read
+
+
+def _real_image(fmt: str, size: tuple[int, int] = (16, 16)) -> bytes:
+    return _encoded_image(fmt, size[0], size[1])
+
+
+@pytest.mark.parametrize(
+    ("fmt", "mime", "suffix"),
+    [("PNG", "image/png", ".png"), ("JPEG", "image/jpeg", ".jpg"), ("WEBP", "image/webp", ".webp")],
+)
+def test_valid_png_jpeg_and_webp_responses_are_accepted(
+    settings: Settings, tmp_path: Path, fmt: str, mime: str, suffix: str
+) -> None:
+    raw = _real_image(fmt)
+    provider = FakeProvider(script=[ImageResult(raw, mime, "int-ok", {"total_tokens": 5})])
+    outcome = _run(provider, _request(), settings, output_file=tmp_path / "hero.png")
+    assert outcome.error is None
+    assert len(provider.calls) == 1
+    [saved] = outcome.saved_paths
+    assert saved.suffix == suffix
+    assert saved.read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    ("fmt", "mime", "suffix"),
+    [("PNG", "image/png", ".png"), ("JPEG", "image/jpeg", ".jpg"), ("WEBP", "image/webp", ".webp")],
+)
+def test_truncated_payload_with_valid_signature_fails_and_preserves_bytes(
+    settings: Settings, tmp_path: Path, fmt: str, mime: str, suffix: str
+) -> None:
+    raw = _real_image(fmt)
+    truncated = raw[: len(raw) // 2]
+    provider = FakeProvider(script=[ImageResult(truncated, mime, "int-trunc", {"total_tokens": 5})])
+    target = tmp_path / "hero.png"
+    with pytest.raises(WireFormatError) as caught:
+        _run(provider, _request(), settings, count=2, output_file=target)
+    error = caught.value
+    assert exit_code_for(error) == 7
+    assert (error.charged, error.next_action, error.retryable) == ("yes", "reconcile", False)
+    assert len(provider.calls) == 1  # paid failure stops immediately; no second request
+    expected_path = tmp_path / f"hero_1{suffix}"
+    assert expected_path.read_bytes() == truncated
+    assert str(expected_path) in error.detail
+    assert "int-trunc" in error.detail
+    [op] = _operations(settings)
+    assert op["status"] == "failed"
+    recorder = OperationRecorder.open(settings)
+    try:
+        assets = recorder.repository.store.conn.execute(
+            "SELECT metadata_json FROM assets"
+        ).fetchall()
+        files = recorder.repository.store.conn.execute("SELECT path FROM local_files").fetchall()
+    finally:
+        recorder.close()
+    assert len(assets) == 1
+    assert json.loads(assets[0]["metadata_json"])["interaction_id"] == "int-trunc"
+    assert [Path(r["path"]) for r in files] == [expected_path.resolve()]
+
+
+def test_several_images_with_one_corrupt_delivers_good_ones_as_partial_result(
+    settings: Settings, tmp_path: Path
+) -> None:
+    good = _real_image("PNG")
+    truncated = good[: len(good) // 2]
+    provider = FakeProvider(
+        script=[
+            ImageResult(good, "image/png", "int-1", {"total_tokens": 5}),
+            ImageResult(truncated, "image/png", "int-2", {"total_tokens": 5}),
+            ImageResult(good, "image/png", "int-3", {"total_tokens": 5}),
+        ]
+    )
+    outcome = _run(provider, _request(), settings, count=3, output_file=tmp_path / "hero.png")
+    assert len(provider.calls) == 2  # stops on the corrupt payload; no third request or retry
+    assert outcome.requested == 3
+    assert len(outcome.images) == 1
+    assert outcome.saved_paths == [tmp_path / "hero_1.png"]
+    assert (tmp_path / "hero_1.png").read_bytes() == good
+    assert (tmp_path / "hero_2.png").read_bytes() == truncated
+    assert not (tmp_path / "hero_3.png").exists()
+    assert isinstance(outcome.error, WireFormatError)
+    assert (outcome.error.charged, outcome.error.next_action, outcome.error.retryable) == (
+        "yes",
+        "reconcile",
+        False,
+    )
+    assert str(tmp_path / "hero_2.png") in outcome.error.detail
+    assert "int-2" in outcome.error.detail
+
+
+@pytest.mark.parametrize(
+    ("fmt", "mime"), [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")]
+)
+def test_decode_check_without_pillow_uses_stdlib_fallback(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str, mime: str
+) -> None:
+    import builtins
+
+    raw = _real_image(fmt)
+    truncated = raw[: len(raw) // 2]
+    real_import = builtins.__import__
+
+    def no_pil(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError("Pillow not installed")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_pil)
+
+    ok_outcome = _run(
+        FakeProvider(script=[ImageResult(raw, mime, "int-ok", {})]),
+        _request(),
+        settings,
+        output_file=tmp_path / "ok.png",
+    )
+    assert ok_outcome.error is None
+    assert ok_outcome.saved_paths[0].read_bytes() == raw
+
+    bad_provider = FakeProvider(script=[ImageResult(truncated, mime, "int-bad", {})])
+    with pytest.raises(WireFormatError) as caught:
+        _run(bad_provider, _request(), settings, output_file=tmp_path / "bad.png")
+    assert len(bad_provider.calls) == 1
+    assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
+    assert any(p.read_bytes() == truncated for p in tmp_path.glob("bad.*"))
+
+
+def test_decode_check_runs_off_the_event_loop_thread(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from gflow_cli.services import image_decode
+
+    raw = _real_image("PNG")
+    threads: list[int] = []
+    real_check = image_decode.image_decode_error
+
+    def record_thread(data: bytes) -> str | None:
+        threads.append(threading.get_ident())
+        return real_check(data)
+
+    monkeypatch.setattr(image_decode, "image_decode_error", record_thread)
+
+    async def run_and_measure() -> int:
+        loop_thread = threading.get_ident()
+        await generate_api_images(
+            FakeProvider(script=[ImageResult(raw, "image/png", "int-t", {})]),
+            _request(),
+            count=1,
+            out=None,
+            output_file=tmp_path / "threaded.png",
+            settings=settings,
+            command="image t2i",
+        )
+        return loop_thread
+
+    loop_thread = asyncio.run(run_and_measure())
+    assert threads and all(tid != loop_thread for tid in threads)
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt(), asyncio.CancelledError()])
+def test_cancel_during_decode_check_records_saved_path_and_charged_yes(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interrupt: BaseException,
+) -> None:
+    """#2074 F8: cancel during decode await notes the image was saved and names its path."""
+    import gflow_cli.services.api_image_generation as use_case
+
+    async def cancelled_decode(_data: bytes) -> str | None:
+        raise interrupt
+
+    recorded_errors: list[BaseException | None] = []
+    real_finish = OperationRecorder.finish_api_image
+
+    def spy_finish(self: OperationRecorder, *, op_id: str, error: BaseException | None) -> None:
+        recorded_errors.append(error)
+        real_finish(self, op_id=op_id, error=error)
+
+    monkeypatch.setattr(use_case, "check_image_decodes", cancelled_decode)
+    monkeypatch.setattr(OperationRecorder, "finish_api_image", spy_finish)
+    target = tmp_path / "hero.png"
+    with pytest.raises(type(interrupt)):
+        _run(
+            FakeProvider(script=[_result(interaction="int-decode-cancel")]),
+            _request(),
+            settings,
+            output_file=target,
+        )
+
+    assert target.exists()
+    [op] = _operations(settings)
+    assert op["status"] == "failed"
+    detail = str(op["error_detail"])
+    assert "int-decode-cancel" in detail
+    assert "saving was interrupted" not in detail
+    assert "saved" in detail.lower()
+    assert str(target) in detail
+    assert len(recorded_errors) == 1
+    assert isinstance(recorded_errors[0], GFlowError)
+    assert recorded_errors[0].charged == "yes"

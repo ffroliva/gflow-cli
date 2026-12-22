@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`movie run` no longer sends a scene again after Flow refused it with
-  `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` ([#2232](https://github.com/ffroliva/gflow-cli/issues/2232)).**
-  Whether Flow bills that refusal is not measured, so a resume could pay twice. The scene is reported
-  `unconfirmed` (CLI and `gflow_movie_run`) with its media id when Flow gave one, the error says
-  `next_action: reconcile`, and `--dry-run` no longer calls it done. Check the Flow project, then give the
-  scene a new id to generate it again. Every other refusal can still be sent again as before.
+- **An image the Gemini API returns is checked before the run reports success
+  ([#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** `--provider gemini` reported success for a
+  truncated or corrupt image. The saved PNG, JPEG, WebP or GIF is now decoded when Pillow is installed, and
+  its container is checked when it is not. A file that fails stays on disk and in the catalog, nothing is
+  requested again, and the run ends with `WireFormatError` (exit 7, `charged: yes`), or as a partial result
+  (exit 80) when an earlier image was saved.
 - **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
   `gflow_upscale_image` looked for the image in the project grid, which may never list an older one. On the
   download-menu route they now open the image's own editor first and use the grid only if the editor does not

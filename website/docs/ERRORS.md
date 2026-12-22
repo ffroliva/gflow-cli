@@ -562,6 +562,7 @@ which is sent once more with the image itself. Exit codes below are the default 
 | Timeout or drop after the request was sent | `TransportTimeoutError` (9) | `maybe` | `reconcile` |
 | Blocked, or no image produced | `ContentPolicyError` (5) | `maybe` | `fix_input` |
 | Any other reply without a readable image | `WireFormatError` (7) | `maybe` | `reconcile` |
+| Returned image fails decode (raw bytes kept at the output path) | `WireFormatError` (7), names the path and interaction id | `yes` | `reconcile` |
 | Image returned but not saved | `ConfigurationError` (11), names the interaction id | `yes` | `reconcile` |
 
 With `reconcile`, check the usage of the key in Google AI Studio before running the command
