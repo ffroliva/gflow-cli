@@ -29,6 +29,7 @@ from gflow_cli.errors import (
     ModelQuotaReachedError,
     WireFormatError,
     clear_uncharged,
+    content_safety_remediation,
     model_quota_reason,
 )
 
@@ -289,6 +290,7 @@ def _raise_content_refusal(rpcid: str, errors: list[RpcError]) -> None:
             raise ContentPolicyError(
                 detail=f"Flow refused the submit: {safety} (gRPC {err.code})",
                 route=f"batchexecute:{rpcid}",
+                remediation_hint=content_safety_remediation(safety),
             )
 
 

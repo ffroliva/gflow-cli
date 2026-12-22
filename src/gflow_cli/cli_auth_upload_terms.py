@@ -45,6 +45,11 @@ def _stdout_is_a_terminal() -> bool:
     return sys.stdout.isatty()
 
 
+def is_interactive_terminal() -> bool:
+    """True when both stdin and stdout are a terminal, so a person can be at this command."""
+    return _stdin_is_a_terminal() and _stdout_is_a_terminal()
+
+
 @spends_credits(False)
 @click.command("accept-upload-terms")
 @click.option("--profile", default=None, help="The gflow profile to record the acceptance in.")
@@ -54,7 +59,7 @@ def accept_upload_terms(profile: str | None) -> None:
     Run it yourself in a terminal; an agent must never run it for you. It opens Chrome
     on flow.google.com (headed) once.
     """
-    if not (_stdin_is_a_terminal() and _stdout_is_a_terminal()):
+    if not is_interactive_terminal():
         raise click.UsageError(
             "the account owner must run this in a terminal: it affirms that they hold "
             "the rights to the videos gflow uploads"

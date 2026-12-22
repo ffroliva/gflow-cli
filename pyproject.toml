@@ -1,10 +1,11 @@
 [project]
 name = "gflow-cli"
-version = "0.120.0"
+version = "0.121.0"
 description = "gflow (gflow-cli) — Google Flow MCP server and CLI: generate Veo 3.1 and Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.11"
+# Upper bound: lz4 (via browser-cookie3) has no cp315 wheel yet (python-lz4/python-lz4#357); raise it when it does.
+requires-python = ">=3.11,<3.15"
 authors = [{ name = "Flavio Oliva", email = "ffroliva@gmail.com" }]
 # PyPI search matches on these, and every downstream catalog copies the summary
 # above verbatim. Both previously described only image-to-video and never
@@ -62,6 +63,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics",
     "Topic :: Multimedia :: Video",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -132,7 +134,7 @@ dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
     "pytest-xdist>=3.6",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "pyright>=1.1.0",
     # video-chain: the last-frame extractor (media.py) decodes with PyAV, and its
     # tests build synthetic mp4 fixtures with numpy. Declared here so the dev/CI
@@ -322,7 +324,7 @@ dev = [
     "pytest-bdd>=8.1.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.6",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
 ]
 # Container-based integration tests — requires Docker daemon.
 # Install: uv sync --group containers

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,11 @@ _CODEX_TOOL_TIMEOUT_SEC = 900
 #: Keys treated as "already ours" — docs/MCP.md's manual blocks use
 #: ``gflow-cli``; an existing entry under either key is preserved as-is.
 _OUR_KEYS = ("gflow", "gflow-cli")
+
+_CLAUDE_DESKTOP_CONFIG = "claude_desktop_config.json"
+
+#: A Microsoft Store package family name: the app name, ``_``, the 13-character publisher id.
+_STORE_PACKAGE = re.compile(r"claude_[a-z0-9]{13}", re.IGNORECASE | re.ASCII)
 
 #: target -> (root key, needs stdio type marker)
 _TARGET_SHAPE: dict[str, tuple[str, bool]] = {
@@ -88,10 +94,40 @@ def _app_config_root() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 
 
+def _claude_desktop_windows_config() -> Path:
+    """Locate Claude Desktop's config on Windows: the Store build's folder, else the classic one.
+
+    A Store package folder (named like a package family) wins over ``%APPDATA%\\Claude`` even
+    before it holds a config file: an earlier ``gflow mcp setup`` wrote the classic file, which the
+    Store build is reported not to read.
+    """
+    data_dirs: list[Path] = []
+    if local := os.environ.get("LOCALAPPDATA"):
+        try:
+            data_dirs = sorted(
+                (
+                    p
+                    for p in (Path(local) / "Claude-Data").iterdir()
+                    if _STORE_PACKAGE.fullmatch(p.name) and p.is_dir()
+                ),
+                key=lambda p: p.name.casefold(),
+            )
+            for folder in data_dirs:
+                if (folder / _CLAUDE_DESKTOP_CONFIG).is_file():
+                    return folder / _CLAUDE_DESKTOP_CONFIG
+        except OSError:
+            data_dirs = []
+    if len(data_dirs) == 1:  # several packages and no config: do not guess which is Claude's
+        return data_dirs[0] / _CLAUDE_DESKTOP_CONFIG
+    return _app_config_root() / "Claude" / _CLAUDE_DESKTOP_CONFIG
+
+
 def config_path_for(target: str) -> Path:
     """The target client's MCP config file location on this OS."""
     if target == "claude-desktop":
-        return _app_config_root() / "Claude" / "claude_desktop_config.json"
+        if sys.platform == "win32":
+            return _claude_desktop_windows_config()
+        return _app_config_root() / "Claude" / _CLAUDE_DESKTOP_CONFIG
     if target == "cursor":
         # Cursor uses a home dotfile on every OS.
         return Path.home() / ".cursor" / "mcp.json"
