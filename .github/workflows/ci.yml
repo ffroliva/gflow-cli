@@ -438,6 +438,8 @@ jobs:
       # test_agent_composer_error_row_bdd.py shows the agent composer's error row in a page
       # fulfilled by route and requires the reply wait to end on it (#2168): no account, no
       # spend.
+      # test_agent_channel_refusal_bdd.py streams a refusal frame from a loopback server to a page
+      # that aborts on it and requires the reply wait to type it as the WAF refusal (#2226).
       # test_auth_open_e2e.py opens a real headed browser on a throwaway signed-out profile, with
       # flow.google.com served by route interception (#1788): no account; xvfb provides the display.
       - name: E2E (auth open, headed, $0, no profile)
@@ -472,6 +474,7 @@ jobs:
           tests/e2e/test_image_pptx_e2e.py
           tests/e2e/test_collapsed_sidenav_rename_bdd.py
           tests/e2e/test_agent_composer_error_row_bdd.py
+          tests/e2e/test_agent_channel_refusal_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

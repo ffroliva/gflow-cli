@@ -132,6 +132,12 @@ You will see `WafRejectionError` (exit 10) and `PUBLIC_ERROR_UNUSUAL_ACTIVITY`.
 It is **per profile, not per account** — the same code path on a different
 profile of the same account has succeeded the same day.
 
+With `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` a single-result run reports the same refusal as exit 10,
+read from the agent channel's stream when that read succeeds (if the browser session for it cannot open, the
+run can still end as exit 9), and asks to check the project and credit balance before running
+again (`next_action: reconcile`): whether a refused channel send bills is not measured. Do not retry it
+before the cooldown ends. This read has not yet been measured against a real Flow refusal.
+
 gflow retries a refused submit **once**, from a new headless browser process: a page
 Flow has refused stayed refused for about 20 minutes in measurement, while a fresh
 browser process was accepted. A second refusal is final and not charged; its message

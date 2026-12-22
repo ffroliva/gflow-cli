@@ -88,7 +88,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the first. The folder name now starts with a hash of the whole path or URL. A file name that starts with `-`
   is no longer read as an option.
 - **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`.
-
+- **A reCAPTCHA refusal on the agent-centric composer is typed as `WafRejectionError` (exit 10).** Flow
+  states it as one frame on the `flowCreationAgent/streamCreationAgentChat` stream, which the page aborts
+  on, so the run ended as a `TransportTimeoutError` (exit 9) and callers kept retrying. For a single-result
+  run gflow now reads that chunk while it waits (when the read cannot start, the run still ends as exit 9) and reports `PUBLIC_ERROR_UNUSUAL_ACTIVITY` as the classic
+  layout does: not retryable, with a hint to check the project and wait out the cooldown (`charged: maybe`,
+  `next_action: reconcile`; billing of a refused channel send is unmeasured). A local browser test covers the
+  read; a refusal from real Flow is not yet measured ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)).
 - **`gflow update` and the update notice name the Python a release needs.** When the newest release
   declares a `Requires-Python` that excludes the running interpreter (Python 3.15 once a release carries
   `<3.15`, [#2223](https://github.com/ffroliva/gflow-cli/pull/2223)), a `pip` or `pipx` install was told
