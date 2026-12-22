@@ -4171,21 +4171,22 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   `--browser-visibility`, the credit cap, pacing, `--yes` and `--dry-run`. A media id, an entity id,
   a `--reference-entity-name` or an `@Name` mention belongs to one project: if you retry those
   elsewhere, add the project to your own key.
-- **A setting the command leaves to Flow is not in the key.** Flow then uses its own current choice, which
-  can differ between two runs or two profiles: the model of a `video t2v` or `r2v` without `--model`, or the
-  resolution of `--model nano3` without `--resolution`. Give the option to compare such requests.
+- **Equal keys mean equal commands. The key does not cover the state of Flow or the project** when the
+  command runs, and that state can change what is generated:
+  - an option not given, where Flow uses its own choice: the model of a `video t2v` or `r2v` without
+    `--model`, the resolution of `--model nano3` without `--resolution`. Give the option to compare;
+  - a project asset with the same file name as a local `--ref`, which gflow can attach instead of uploading;
+  - the project's enabled instruction cards, for agentic image generation;
+  - a clip that was changed in place under the same media id, and the last clip of the scene for
+    `video extend`.
 - **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
   reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` ask for the same UI and
   count the same, so compute the key with the settings the generation runs with.
 - **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
   prompt always counts as text; one that is only the name of an existing image is refused, as the
   generation command refuses it.
-- **Equal keys ask for the same generation, apart from what the command leaves to Flow; different keys do
-  not prove different ones.** A local
-  image and the media id it got when uploaded differ, and so do a bare `video t2v`, where Flow picks
-  the model, and one that names that model.
-- **`video extend` continues from the last clip the scene has when it runs.** Repeating the same line
-  can extend a different clip under the same key.
+- **Different keys do not prove different requests.** A local image and the media id it got when uploaded
+  differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
 - **A key may change between gflow versions.** Compare keys made by the same version.
 - **It is not an idempotency token.** Flow never sees the key, and submitting twice is two
   generations ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome

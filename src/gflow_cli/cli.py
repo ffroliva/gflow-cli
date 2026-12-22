@@ -415,8 +415,8 @@ def auth_login(
         # Escape: Rich silently drops an unrecognised `[...]` tag, which would
         # eat the extra out of any "install gflow-cli[extra]" hint (#813).
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
         console.print(f"[red]Unexpected error during login: {escape(str(e))}[/red]")
@@ -463,8 +463,8 @@ def _run_music_login(name: str, selected_browser: str) -> None:
         pdir = asyncio.run(auth_mod.login_flow_music(name, browser=selected_browser))
     except GFlowError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
         console.print(f"[red]Unexpected error during Flow Music login: {escape(str(e))}[/red]")
@@ -516,8 +516,8 @@ def auth_open(profile: str | None, browser: str, url: str | None) -> None:
         sys.exit(130)
     except GFlowError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
         from gflow_cli.data.redaction import scrub_secrets
@@ -768,7 +768,7 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         pdir = auth_mod.profile_dir(name)
         if (required := profile_store.read_account_mismatch(pdir)) is not None:  # #773
             row["result"] = "account_mismatch"
-            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation_hint
+            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation
             continue
         if not (as_json or output_format == OutputFormat.ID.value):
             console.print(f"[dim]Renewing {escape(name)}...[/dim]")
@@ -779,12 +779,12 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
             continue
         except ProfileEngineDowngradeError as exc:
             row["result"] = "engine_downgrade"
-            row["hint"] = exc.remediation_hint
+            row["hint"] = exc.remediation
             continue
         except ConfigurationError as exc:
             # Like a launch error: this profile's row, and the other profiles still renew.
             row["result"] = "configuration_error"
-            row["hint"] = " ".join(p for p in (exc.detail, exc.remediation_hint) if p)
+            row["hint"] = " ".join(p for p in (exc.detail, exc.remediation) if p)
             continue
         except PlaywrightError as exc:
             # The browser never started: the user's own Chrome holds the profile, or

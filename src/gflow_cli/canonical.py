@@ -8,8 +8,8 @@ same thing. Comparing argv does not say: a start frame can be positional or
 :func:`canonicalize_argv` reads a command line with the real Click tree and applies the same
 rules the command body applies, so those rules live in this package only.
 
-What the key promises: **equal keys ask for the same generation. Different keys do not prove
-different ones.** In particular:
+What the key promises: **equal keys mean equal commands. Different keys do not prove different
+requests.** The state of Flow and the project at run time is not in the key. In particular:
 
 * A local file counts by its bytes and a media id by its value, so an image and the media id
   it got when uploaded differ.
