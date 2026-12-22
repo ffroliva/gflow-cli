@@ -311,7 +311,7 @@ class CatalogSnapshot:
             return None
         observed = _parse_utc(doc.get("observed_at"))
         raw_families = doc.get("families")
-        if observed is None or not isinstance(raw_families, list) or not raw_families:
+        if observed is None or not isinstance(raw_families, list):
             return None
         parsed: list[FamilySnapshot] = []
         for item in cast("list[object]", raw_families):
@@ -326,6 +326,8 @@ class CatalogSnapshot:
             if not all(isinstance(key, str) for key in keys):
                 return None
             listed = frozenset(cast("list[str]", keys))
+        if not parsed and not listed:
+            return None
         return cls(observed_at=observed, families=tuple(parsed), listed=listed)
 
 

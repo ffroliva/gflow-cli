@@ -15,15 +15,18 @@ import pytest
 from gflow_cli import profile_store, winsec
 from gflow_cli.api import flow_wire
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.model_catalog import (
     CatalogSnapshot,
     CatalogSource,
     FamilySnapshot,
+    listed_keys,
     parse_htrjv_families,
+    retires_on,
 )
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import Settings, get_settings
-from gflow_cli.errors import RateLimitError, SecurityError
+from gflow_cli.errors import ConfigurationError, RateLimitError, SecurityError
 from gflow_cli.services import model_catalog as svc
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
@@ -231,7 +234,7 @@ async def test_only_a_null_date_slot_withdraws_a_date_unreadable_ones_keep_the_s
 
 
 @pytest.mark.asyncio
-async def test_a_payload_with_no_readable_date_slot_is_not_recorded(
+async def test_a_payload_with_no_readable_date_slot_keeps_the_static_dates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pdir = _make_profile("denon")
@@ -242,7 +245,9 @@ async def test_a_payload_with_no_readable_date_slot_is_not_recorded(
 
     assert res.source is CatalogSource.STATIC
     assert res.retires_on(VideoModel.VEO_3_1_QUALITY) == date(2026, 12, 7)
-    assert not (pdir / svc.SNAPSHOT_FILENAME).exists()
+    assert (pdir / svc.SNAPSHOT_FILENAME).exists()  # #2068: it shows what Flow lists
+    again = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+    assert again.provenance_dict() == {"source": "static", "observed_at": None}
 
 
 @pytest.mark.asyncio
@@ -423,3 +428,50 @@ def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
         VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0 + timedelta(hours=25)
     ) == date(2026, 12, 7)
     assert os.environ.get("GFLOW_CLI_WIRE_READS") == "0"
+
+
+# --- a reply in which no listed family carries a date (#2068) --------------------------------
+
+_AFTER_PRO = date(2026, 12, 23)
+
+
+def _undated(*keys: str) -> list[Any]:
+    """Rows as Flow sends undated families: four slots, no date slot."""
+    return [[key, [[f"{key}_usage"]], True, key] for key in keys]
+
+
+def _doctor_records(pdir: Path, reply: list[Any]) -> None:
+    svc.record_families(pdir, parse_htrjv_families(reply), listed=listed_keys(reply))
+
+
+def _models_records(pdir: Path, reply: list[Any]) -> None:
+    svc._commit_live_payload(pdir, reply, datetime.now(UTC))
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+def test_a_reply_without_any_date_still_proves_a_model_gone(record: Any) -> None:
+    pdir = get_settings().profile_subdir("undated")
+    pdir.mkdir(parents=True, exist_ok=True)
+    record(pdir, _undated("beluga_display", "veo_3_1_lite"))
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+    resolution = svc.resolve_local_catalog(pdir)
+    for model in (*VideoModel, *ImageModel):  # what models, doctor and MCP show
+        assert resolution.retires_on(model) == retires_on(model)
+        assert resolution.model_provenance(model) == (CatalogSource.STATIC, None)
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+@pytest.mark.parametrize("reply", [[], _undated("veo_9")], ids=["empty", "no-known-key"])
+def test_an_unrecognised_reply_saves_nothing_and_never_refuses(
+    record: Any, reply: list[Any]
+) -> None:
+    pdir = get_settings().profile_subdir("undated")
+    pdir.mkdir(parents=True, exist_ok=True)
+    record(pdir, reply)
+    assert svc.load_snapshot(pdir) is None
+    svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+    _models_records(pdir, [["Pro", [["GEM_PIX_2"]], True, "nano_banana_pro", None, None, None]])
+    before = (pdir / svc.SNAPSHOT_FILENAME).read_bytes()
+    record(pdir, reply)
+    assert (pdir / svc.SNAPSHOT_FILENAME).read_bytes() == before

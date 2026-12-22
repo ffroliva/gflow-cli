@@ -128,14 +128,14 @@ def record_families(
     listed: frozenset[str],
     observed_at: datetime | None = None,
 ) -> bool:
-    """Persist parsed *families* into *profile_dir*'s snapshot when non-empty.
+    """Persist parsed *families* into *profile_dir*'s snapshot when the reply listed a known key.
 
     ``listed``: :func:`~gflow_cli.api.model_catalog.listed_keys` of the reply they came from.
     """
     snapshot = CatalogSnapshot.from_families(
         families, observed_at=observed_at or _utc_now(), listed=listed
     )
-    return bool(snapshot.families) and save_snapshot(profile_dir, snapshot)
+    return bool(snapshot.listed) and save_snapshot(profile_dir, snapshot)
 
 
 def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
@@ -152,15 +152,9 @@ def resolve_local_catalog(
     now: datetime | None = None,
 ) -> CatalogResolution:
     """Resolve retirement dates from local snapshot + static fallback (no network/browser)."""
-    if profile_dir is not None:
-        cached = load_snapshot(profile_dir, now=now)
-        if cached is not None:
-            return CatalogResolution(
-                source=CatalogSource.LIVE,
-                observed_at=cached.observed_at,
-                snapshot=cached,
-            )
-    return CatalogResolution.static()
+    return _snapshot_resolution(
+        load_snapshot(profile_dir, now=now) if profile_dir is not None else None
+    )
 
 
 def retires_on_local(
@@ -200,6 +194,8 @@ def check_request_models(
 def _snapshot_resolution(snapshot: CatalogSnapshot | None) -> CatalogResolution:
     if snapshot is None:
         return CatalogResolution.static()
+    if not snapshot.families:  # no date in it: every date shown is the static table's
+        return CatalogResolution(CatalogSource.STATIC, observed_at=None, snapshot=snapshot)
     return CatalogResolution(
         source=CatalogSource.LIVE,
         observed_at=snapshot.observed_at,
@@ -213,15 +209,11 @@ def _commit_live_payload(
     snapshot = CatalogSnapshot.from_families(
         parse_htrjv_families(payload), observed_at=observed, listed=listed_keys(payload)
     )
-    if not snapshot.families:
+    if not snapshot.listed:
         log.debug("model_catalog.wire_empty")
         return None
     save_snapshot(profile_dir, snapshot)
-    return CatalogResolution(
-        source=CatalogSource.LIVE,
-        observed_at=snapshot.observed_at,
-        snapshot=snapshot,
-    )
+    return _snapshot_resolution(snapshot)
 
 
 async def _read_live(
