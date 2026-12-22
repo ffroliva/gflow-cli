@@ -142,9 +142,9 @@ def emit_error_event(
 
     * :class:`ContentPolicyError` → ``upstream_status``. Flow returns
       HTTP 200 with empty ``media[]`` for content rejections, or HTTP 400
-      with a content-safety reason (``PUBLIC_ERROR_UNSAFE_GENERATION`` et
-      al.). RFC 9457 forbids a 2xx ``status`` on a Problem Details payload,
-      so we surface the literal upstream status only as an event extension.
+      with a content-safety reason (``PUBLIC_ERROR_UNSAFE_GENERATION``,
+      ``PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER`` et al.). RFC 9457 forbids a 2xx ``status`` on a
+      Problem Details payload, so we surface the literal upstream status only as an event extension.
     * :class:`WireFormatError` → ``discovery`` payload (``route_name``,
       ``http_status``, ``content_type``, ``top_level_keys``, ...). Lets
       ``grep error_class=WireFormatError`` reveal what was unexpected.

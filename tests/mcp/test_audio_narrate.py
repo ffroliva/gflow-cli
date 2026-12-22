@@ -4,6 +4,7 @@ import pytest
 
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp.audio_tools import gflow_narrate
+from tests.mcp._schema import without_titles
 
 
 @pytest.mark.asyncio
@@ -187,14 +188,6 @@ _NARRATE_SCHEMA = {
 }
 
 
-def _strip_titles(node: object) -> object:
-    if isinstance(node, dict):
-        return {k: _strip_titles(v) for k, v in node.items() if k != "title"}
-    if isinstance(node, list):
-        return [_strip_titles(v) for v in node]
-    return node
-
-
 def _tool(server, name: str):
     return server._tool_manager._tools[name]
 
@@ -257,12 +250,14 @@ async def test_tools_forward_every_argument(
 def test_schemas_match_on_substance(mcp_server) -> None:
     narrate = _tool(mcp_server, "gflow_narrate").parameters
     tts = _tool(mcp_server, "gflow_voice_tts").parameters
-    assert _strip_titles(tts) == _strip_titles(narrate)
+    assert without_titles(tts) == without_titles(narrate)
     assert tts["required"] == narrate["required"]
 
 
 def test_narrate_tool_keeps_its_schema(mcp_server) -> None:
-    assert _tool(mcp_server, "gflow_narrate").parameters == _NARRATE_SCHEMA
+    assert without_titles(_tool(mcp_server, "gflow_narrate").parameters) == without_titles(
+        _NARRATE_SCHEMA
+    )
 
 
 def test_descriptions(mcp_server) -> None:

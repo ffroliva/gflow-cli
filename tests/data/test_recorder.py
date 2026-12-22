@@ -1881,3 +1881,72 @@ def test_an_active_cloud_copy_does_not_hide_the_local_path_2060(tmp_path: Path) 
         latest = repo._latest_local_path("src")
 
     assert latest == tmp_path / "a.mp4"
+
+
+def _record_with_steps(store: DataStore, tmp_path: Path, prompt_mode: str) -> None:
+    from gflow_cli.tools.invocation import AppliedTool
+
+    first = AppliedTool("first", "1", "m-secret", "a" * 64, (("style", "opt-secret"),), text="mid")
+    last = AppliedTool("second", "2", None, "b" * 64, outcome="skipped", earlier=(first,))
+    saved = tmp_path / "image.png"
+    saved.write_bytes(b"image-bytes")
+    OperationRecorder(DataRepository(store), prompt_mode=prompt_mode).record_generated_images(  # type: ignore[arg-type]
+        profile_name="default",
+        profile_dir=tmp_path / "profile_default",
+        project=ProjectInfo(project_id="p1", title="t"),
+        request=GenerateImageRequest(
+            prompt="mid",
+            aspect=Aspect.PORTRAIT,
+            model=Model.NARWHAL,
+            original_prompt="cat",
+            tool=last,
+        ),
+        images=[_generated_image()],
+        saved_paths=[saved],
+        input_media_ids=[],
+        operation_kind="t2i",
+    )
+
+
+def test_every_tool_step_is_recorded_and_tool_stays_the_last_applied(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        _record_with_steps(store, tmp_path, "store")
+        row = store.conn.execute("SELECT metadata_json FROM operations").fetchone()
+        metadata = json.loads(row["metadata_json"])
+        assert [(t["name"], t["outcome"], t.get("text")) for t in metadata["tools"]] == [
+            ("first", "applied", "mid"),
+            ("second", "skipped", None),
+        ]
+        assert metadata["tool"]["name"] == "first"  # what readers of the old field expect
+
+
+def test_redacted_mode_stores_no_text_of_any_tool_step(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        _record_with_steps(store, tmp_path, "redacted")
+        row = store.conn.execute("SELECT * FROM operations").fetchone()
+        stored = json.dumps([row[key] for key in row.keys()])  # noqa: SIM118 - sqlite3.Row
+        for secret in ("mid", "cat", "m-secret", "opt-secret"):
+            assert f'"{secret}' not in stored and f'\\"{secret}' not in stored
+        tools = json.loads(row["metadata_json"])["tools"]
+        assert [(t["name"], t["outcome"]) for t in tools] == [
+            ("first", "applied"),
+            ("second", "skipped"),
+        ]
+
+
+def test_a_skipped_only_chain_writes_no_tool_field(tmp_path: Path) -> None:
+    """`tool` has always meant "a tool rewrote this prompt"."""
+    from gflow_cli.tools.invocation import AppliedTool
+
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        metadata = recorder._generation_metadata(  # pyright: ignore[reportPrivateUsage]
+            GenerateImageRequest(
+                prompt="cat",
+                aspect=Aspect.PORTRAIT,
+                model=Model.NARWHAL,
+                tool=AppliedTool("t", "1", None, "a" * 64, outcome="skipped"),
+            )
+        )
+    assert "tool" not in metadata
+    assert [t["outcome"] for t in metadata["tools"]] == ["skipped"]  # type: ignore[index]

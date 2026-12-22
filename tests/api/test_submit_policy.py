@@ -287,6 +287,23 @@ def test_content_policy_refusal_raises_content_policy_error() -> None:
         classify_reply("ogiZ0b", 200, safety_body)
 
 
+def test_ip_filter_refusal_raises_content_policy_with_ip_hint() -> None:
+    from gflow_cli.errors import is_retryable
+
+    ip_filter_body = (
+        ')]}\'\n[["wrb.fr","ogiZ0b",null,null,null,'
+        '[7,null,[["type.googleapis.com/google.rpc.ErrorInfo",["PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"]]]],"generic"]]\n'
+    )
+    with pytest.raises(ContentPolicyError, match="PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER") as exc_info:
+        classify_reply("ogiZ0b", 200, ip_filter_body)
+    err = exc_info.value
+    assert not is_retryable(err)
+    assert err.resolved_next_action() == "fix_input"
+    assert err.charged == "maybe"
+    assert "intellectual property" in err.remediation_hint.lower()
+    assert "different" in err.remediation_hint.lower()
+
+
 def test_quota_frame_with_generation_record_is_indeterminate() -> None:
     body = _envelope_with_error_and_record(
         "ogiZ0b", "PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE"
