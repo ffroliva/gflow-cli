@@ -295,6 +295,21 @@ def _validate_fife_final_url(url: str) -> None:
         raise ValueError(msg) from None
 
 
+def _refused_image_download(exc: ValueError, route: str) -> WireFormatError:
+    """The host guard's refusal as a typed error: Flow made the image, only the copy failed."""
+    return WireFormatError(
+        detail=f"Flow made the image, but gflow did not download it. {exc}",
+        route=route,
+        remediation_hint=(
+            "The image is in your Flow project; save it from there. Generating again makes a new "
+            "one. Report the host named above at https://github.com/ffroliva/gflow-cli/issues so "
+            "it can be checked and allowed."
+        ),
+        charged="yes",
+        next_action="reconcile",
+    )
+
+
 def _keep_headless_fallback(
     setting: VisibilitySetting | str, launched: BrowserVisibility, measured: bool
 ) -> VisibilitySetting:
@@ -422,14 +437,17 @@ class GenerationSurface(WorkspaceSurface):
 
         Raises:
             FlowApiError: when the CDN responds with a 4xx/5xx status.
-            ValueError: when ``image.fife_url`` is not an HTTPS URL on a
-                trusted Google host (SSRF guard).
+            WireFormatError: when ``image.fife_url``, or the URL it redirects to,
+                is not an HTTPS URL on a trusted Google host (SSRF guard).
         """
-        _validate_fife_url(image.fife_url)
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
         route = _strip_query(image.fife_url)
+        try:
+            _validate_fife_url(image.fife_url)
+        except ValueError as exc:
+            raise _refused_image_download(exc, route) from exc
 
         async def attempt() -> Any:
             page = await self._checkout_page()
@@ -444,7 +462,10 @@ class GenerationSurface(WorkspaceSurface):
             # The image exists and spent quota: a re-run spends it again (#941).
             exc.retryable = False
             raise
-        _validate_fife_final_url(str(resp.url))
+        try:
+            _validate_fife_final_url(str(resp.url))
+        except ValueError as exc:
+            raise _refused_image_download(exc, route) from exc
         if resp.status >= 400:
             _raise_for_non_retryable(resp, await resp.text(), route=route)
         body = await resp.body()
