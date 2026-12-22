@@ -573,7 +573,7 @@ All other sections (§ 3 Detect adaptive dimensions, § 4 Dispatch, § 5 Synthes
 | Changed files | `git diff --name-only <BASE_SHA>...<REVIEWED_SHA>` | `git diff --name-only <BASE_SHA>...<REVIEWED_SHA>` |
 | Recent commits | `gh pr view <N> --json commits …` | `git log --oneline <BASE_SHA>..<REVIEWED_SHA>` |
 | PR metadata (title, body, labels, CI checks) | `gh pr view <N> --json …` | N/A — skip; use `git log <BASE_SHA>..<REVIEWED_SHA>` for narrative |
-| Record of the e2e run (D4) | the PR's *Measured* section | the [live-verify](../live-verify/SKILL.md) evidence note. The e2e run follows this review in the [workflow](../workflow/SKILL.md) feature lane, so a test that exists at `REVIEWED_SHA` and covers the changed surface but has no recorded run yet is listed as `not measured: run pending` and does not lower D4. An absent test is scored as in PR mode. The workflow's merge gate requires the recorded run |
+| Record of the e2e run (D4) | the PR's *Measured* section | the [live-verify](../live-verify/SKILL.md) evidence note. It is untracked, so `git show` cannot read it: the orchestrator reads it from disk and quotes its record in the D4 prompt. The e2e run follows this review in the [workflow](../workflow/SKILL.md) feature lane, so a test that exists at `REVIEWED_SHA` and covers the changed surface but has no recorded run yet is listed as `not measured: run pending` and does not lower D4. An absent test is scored as in PR mode. The workflow's merge gate requires the recorded run |
 | Output channel | terminal | terminal + optional `.planning/branch-review-<branch>-<ts>.md` (gitignored). **Never** posts to a PR. |
 
 ### Pre-flight (replaces § 0 steps 1, 3, 4)

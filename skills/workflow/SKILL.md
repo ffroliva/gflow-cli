@@ -293,7 +293,7 @@ In order:
 1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews. Do not
    promote a draft that fails the Iron Law line in step 3: its e2e run is blocked, unrecorded, or
    recorded on a commit after which the measured path changed. Unless the
-   request records a maintainer's decision to proceed unmeasured, it stays a draft and the gate
+   request or a maintainer's PR comment records the decision to proceed unmeasured, it stays a draft and the gate
    ends here as **blocked**: bots skip drafts, so step 2 would wait for reviews that never come.
 2. **Settle.** Wait until every required check has finished and the bot reviews have
    posted. Triage every bot comment as [pr-council-review](../pr-council-review/SKILL.md)
@@ -309,7 +309,7 @@ In order:
      measured path unchanged, said so in the PR) and its command and result are in the PR, or
      feature-lane step 8 was skipped by its Runs-when column (the reason in the PR). A named
      external blocker fails this line, because the change is not measured: the run ends
-     **blocked** unless the request records a maintainer's decision to merge it unmeasured, and
+     **blocked** unless the request or a maintainer's PR comment records the decision to merge it unmeasured, and
      the PR then lists it as `not measured` with what would settle it.
    - The PR targets `develop` and is not a release PR (release PRs follow
      [release](../release/SKILL.md) and are never squashed).
