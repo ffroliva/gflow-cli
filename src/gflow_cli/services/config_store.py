@@ -108,7 +108,7 @@ class _Sources:
     home: Source
     local_path: Path
     home_path: Path
-    local_origin: Origin = "./.env"
+    local_origin: Origin
 
     def files(self) -> tuple[tuple[Origin, Path, Source], ...]:
         """The dotenv files in precedence order."""
@@ -348,7 +348,7 @@ def unset_unknown(name: str, *, local: bool) -> tuple[str, Path]:
         return hit, target
     if any(key.upper() == name.upper() for key in _unknown_in(other)):
         fix = "drop --local" if local else "add --local"
-        where = "<home>/.env" if local else src.local_origin
+        where = src.files()[1 if local else 0][0]
         raise ConfigUsageError(f"{name.upper()} is in {where}, not in {target}: {fix}")
     hint = suggest(name, tuple(present))
     tail = f"; did you mean {hint}?" if hint else ""

@@ -179,70 +179,62 @@ def _render_profiles_table(profiles: list[profile_store.ProfileMeta]) -> None:
     )
 
 
+def _takes_value(option: click.Option) -> bool:
+    return not option.is_flag and not option.count and bool(option.nargs)
+
+
 def _option_width(cmd: click.Command, arg: str) -> int:
+    """How many tokens the option *arg* takes on *cmd*, itself included."""
+    options = [p for p in cmd.params if isinstance(p, click.Option)]
     name = arg.split("=", 1)[0]
-    for param in cmd.params:
-        if isinstance(param, click.Option) and name in (*param.opts, *param.secondary_opts):
-            if not param.is_flag and not param.count and param.nargs and "=" not in arg:
-                return param.nargs + 1
-            return 1
-    if len(name) > 2 and name[0] == "-" and name[1] != "-":
-        for pos in range(1, len(name)):
-            short = "-" + name[pos]
-            param = next(
-                (p for p in cmd.params if isinstance(p, click.Option) and short in p.opts),
-                None,
-            )
-            if param is None or param.is_flag or param.count or not param.nargs:
-                continue
-            return 1 if pos < len(name) - 1 or "=" in arg else param.nargs + 1
+    exact = next((o for o in options if name in (*o.opts, *o.secondary_opts)), None)
+    if exact is not None:
+        return exact.nargs + 1 if _takes_value(exact) and "=" not in arg else 1
+    return 1 if name.startswith("--") else _cluster_width(options, arg)
+
+
+def _cluster_width(options: list[click.Option], arg: str) -> int:
+    """The width of joined short options: only a last letter that takes a value reads on."""
+    for pos, letter in enumerate(arg[1:], start=2):
+        option = next((o for o in options if f"-{letter}" in o.opts), None)
+        if option is not None and _takes_value(option):
+            return 1 if arg[pos:] else option.nargs + 1
     return 1
 
 
-def _command_defines_verbose(cmd: click.Command) -> bool:
-    return any(
-        isinstance(param, click.Option)
-        and bool({"-v", "--verbose"} & {*param.opts, *param.secondary_opts})
-        for param in cmd.params
-    )
+def _global_width(root: click.Group, current: click.Command, args: list[str], i: int) -> int:
+    """How many tokens the global option at *i* takes, or 0 when it is not one."""
+    arg = args[i]
+    if arg == "--env-file":
+        if i + 1 >= len(args):  # in front, it would take the command's name as its path
+            raise click.BadOptionUsage(arg, "Option '--env-file' requires an argument.")
+        return 2
+    if arg.startswith("--env-file="):
+        return 1
+    if arg not in ("-v", "--verbose"):
+        return 0
+    own = any({"-v", "--verbose"} & {*p.opts} for p in current.params)
+    return 1 if current is root or not own else 0
 
 
 def _hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
     """Accept global options before or after subcommands, respecting option widths (#2084)."""
     end = args.index("--") if "--" in args else len(args)
-    tail = args[end:]
+    head, tail = args[:end], args[end:]
     hoisted: list[str] = []
     rest: list[str] = []
     current: click.Command = root
     i = 0
     while i < end:
-        arg = args[i]
-        if arg == "--env-file":
-            if i + 1 >= end:  # in front, it would take the command's name as its path
-                msg = "Option '--env-file' requires an argument."
-                raise click.BadOptionUsage(arg, msg)
-            hoisted.extend(args[i : min(i + 2, end)])
-            i += 2
-            continue
-        if arg.startswith("--env-file="):
-            hoisted.append(arg)
-            i += 1
-            continue
-        if arg in ("-v", "--verbose") and (
-            current is root or not _command_defines_verbose(current)
-        ):
-            hoisted.append(arg)
-            i += 1
-            continue
-        if arg.startswith("-"):
-            width = _option_width(current, arg)
-            rest.extend(args[i : min(i + width, end)])
-            i += width
-            continue
-        rest.append(arg)
-        if isinstance(current, click.Group) and arg in current.commands:
-            current = current.commands[arg]
-        i += 1
+        arg = head[i]
+        width = _global_width(root, current, head, i)
+        target = hoisted if width else rest
+        if not width:
+            width = _option_width(current, arg) if arg.startswith("-") else 1
+            if isinstance(current, click.Group):
+                current = current.commands.get(arg, current)
+        target.extend(head[i : i + width])
+        i += width
     return [*hoisted, *rest, *tail]
 
 
@@ -250,9 +242,11 @@ class _RootGroup(telemetry.CountingGroup):
     """Answers ``--help --json`` anywhere in the tree before Click's eager --help prints."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        hoisted = _hoist_global_options(self, list(args))
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
-        path = None if ctx.resilient_parsing else help_json_path(self, hoisted)
+        if ctx.resilient_parsing:
+            return super().parse_args(ctx, args)
+        hoisted = _hoist_global_options(self, list(args))
+        path = help_json_path(self, hoisted)
         if path is not None:
             tree = command_tree(self, path)
             if tree["commands"]:  # a hidden-only prefix falls through to Click's usage error

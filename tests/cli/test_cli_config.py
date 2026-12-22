@@ -1005,3 +1005,10 @@ def test_doctor_repairs_name_the_env_file_in_use(
     assert hints[1].endswith(f"unset FLOW_CLI_TYPO{flag}")
     assert f"`gflow config unset GFLOW_CLI_HOME{flag}`" in hints[2]
     assert "./.env" not in hints[2]
+
+
+def test_shell_completion_survives_an_unfinished_env_file() -> None:
+    env = {"_GFLOW_COMPLETE": "bash_complete", "COMP_WORDS": "gflow --env-file ", "COMP_CWORD": "2"}
+    res = CliRunner().invoke(main, prog_name="gflow", env=env)
+    assert res.exit_code == 0, res.output
+    assert "requires an argument" not in res.output

@@ -214,6 +214,7 @@ def _isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     # lease-contention test into a 180 s wait.
     monkeypatch.setenv("GFLOW_CLI_LEASE_WAIT_SECONDS", "0")
     monkeypatch.delenv("GFLOW_CLI_LEASE_WAIT_SECONDS")
+    monkeypatch.delenv("GFLOW_CLI_ENV_FILE", raising=False)
     set_env_file(None)
     reset_settings()
     # `killed()` is process-cached: a test that ran with telemetry on would leave every
