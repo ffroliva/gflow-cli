@@ -1,5 +1,5 @@
 ---
-description: "Connect Claude, Codex, Cursor or VS Code to Google Flow: a free, open-source MCP server for Veo video and Nano Banana images, set up in three commands."
+description: "Connect Claude, Codex, Cursor or Antigravity to Google Flow: a free, open-source MCP server for Veo video and Nano Banana images, set up in three commands."
 ---
 
 # Google Flow MCP server for Claude, Codex, Cursor and VS Code
@@ -34,8 +34,11 @@ supported client it finds. Restart the client afterwards, then ask it:
 | Cursor | `gflow mcp setup --target cursor` |
 | VS Code | `gflow mcp setup --target vscode` |
 
-Any other client that starts local (stdio) MCP servers and reads the common `mcpServers` format
-takes this entry:
+### Antigravity and other clients
+
+Antigravity keeps its servers in a file named `mcp_config.json`, which its MCP settings open. It and
+any other client that starts local (stdio) servers and reads the common `mcpServers` format take
+this entry:
 
 ```json
 {
@@ -69,7 +72,10 @@ Video generation spends Flow credits. Two controls limit that:
 
 ### Is there an official Google Flow MCP server?
 
-No. Every Google Flow MCP server, this one included, is a third-party project.
+No. Every Google Flow MCP server, this one included, is a third-party project. Google does offer a
+Flow connection inside its own Gemini app, listed in the
+[Gemini connected apps table](https://support.google.com/gemini/table/17434654?hl=en-GB); it is not
+an MCP server for other clients.
 
 ### Does it need a Gemini API key?
 

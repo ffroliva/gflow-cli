@@ -15,6 +15,10 @@ is a tool of the second kind.
 | Flow projects, characters and scenes | No | Yes, as far as the tool supports them |
 | Account risk | Normal API terms | Read [account safety](ACCOUNT_SAFETY.md) first |
 
+Google also offers a Flow connection inside the Gemini app, listed in its
+[connected apps table](https://support.google.com/gemini/table/17434654?hl=en-GB). It is a chat
+feature, not an API.
+
 For a commercial product that needs a contract and stable behaviour, use the
 [official Google Gen AI SDK](https://github.com/googleapis/python-genai). To script work you already
 do by hand in Flow, automate Flow.

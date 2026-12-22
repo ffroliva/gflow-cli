@@ -205,8 +205,8 @@ DESCRIPTIONS: dict[str, str] = {
         "driving Google Flow, each with its workaround and tracking issue."
     ),
     "GOOGLE_FLOW_MCP.md": (
-        "Connect Claude, Codex, Cursor or VS Code to Google Flow: a free, open-source MCP server "
-        "for Veo video and Nano Banana images, set up in three commands."
+        "Connect Claude, Codex, Cursor or Antigravity to Google Flow: a free, open-source MCP "
+        "server for Veo video and Nano Banana images, set up in three commands."
     ),
     "GOOGLE_FLOW_API.md": (
         "Google Flow has no public API. Compare the official Gemini API with automating Flow on "
