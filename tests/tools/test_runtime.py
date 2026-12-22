@@ -364,11 +364,11 @@ def test_apply_tool_does_not_return_truncated_reply() -> None:
 
 
 def test_get_clean_name_rejects_traversal() -> None:
-    assert _get_clean_name("https://example.com/reel/..").startswith("video-")
-    assert _get_clean_name("https://example.com/..").startswith("video-")
-    assert _get_clean_name("..").startswith("video-")
+    assert _get_clean_name("https://example.com/reel/..").endswith("-video")
+    assert _get_clean_name("https://example.com/..").endswith("-video")
+    assert _get_clean_name("..").endswith("-video")
     reel = "https://example.com/reel/Dag0kcwMrX0/"
-    assert _get_clean_name(reel).startswith("Dag0kcwMrX0-")
+    assert _get_clean_name(reel).endswith("-Dag0kcwMrX0")
     assert _get_clean_name(reel) == _get_clean_name(reel)
 
 
@@ -408,6 +408,6 @@ def test_two_videos_never_share_a_directory(first: str, second: str) -> None:
     assert _get_clean_name(first) != _get_clean_name(second)
 
 
-@pytest.mark.parametrize("prompt", ["nul", "x" * 300 + ".mp4"])
+@pytest.mark.parametrize("prompt", ["nul", ".NUL.part.mp4", "x" * 300 + ".mp4", "clip\udcff.mp4"])
 def test_the_directory_can_be_created(prompt: str, tmp_path: Path) -> None:
     (tmp_path / _get_clean_name(prompt) / "frames").mkdir(parents=True)
