@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import subprocess
 import sys
@@ -80,7 +79,8 @@ def _get_clean_name(prompt: str) -> str:
     else:
         raw = Path(prompt).stem
     readable = re.sub(r"[^\w.-]+", "_", raw)[:60].strip("._-") or "video"
-    return f"{hashlib.sha256(os.fsencode(prompt)).hexdigest()[:8]}-{readable}"
+    digest = hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return f"{digest}-{readable}"
 
 
 # Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides

@@ -401,6 +401,7 @@ def test_collect_frames_uses_end_of_options_separator(tmp_path: Path) -> None:
         ("クリップ.mp4", "映画.mp4"),
         ("one/clip.mp4", "two/clip.mp4"),
         ("a b.mp4", "a!b.mp4"),
+        ("dir158708/clip!.mp4", "dir171093/clip .mp4"),  # share the first 8 hash digits
     ],
 )
 def test_two_videos_never_share_a_directory(first: str, second: str) -> None:
