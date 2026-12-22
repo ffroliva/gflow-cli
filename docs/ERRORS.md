@@ -483,7 +483,9 @@ never retryable) across HTTP 400 replies, RPC error frames, and status polls.
 - `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` means Flow filtered the generated image because its output
   matched protected intellectual property. gflow does not retry it; describe a
   different, non-copyrighted subject without recognizable characters, logos, or trademarks. Billing
-  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`. A reply that carries generated images beside this reason is
+  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`, and a `movie run` scene refused for this
+  reason is reported `unconfirmed` and is not sent again by a re-run ([MOVIE](MOVIE.md),
+  [#2232](https://github.com/ffroliva/gflow-cli/issues/2232)). A reply that carries generated images beside this reason is
   still read as the refusal; whether Flow sends one has not been measured.
 
 ### Provider credits

@@ -65,6 +65,7 @@ from gflow_cli.config import Settings, get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import (
+    IMAGE_OUTPUT_IP_FILTER_REASON,
     RETRY_ACTIONS,
     ConfigurationError,
     ContentPolicyError,
@@ -262,9 +263,9 @@ class MovieRunContext:
 @dataclass(frozen=True)
 class SceneOutcome:
     """One scene at the end of a run: ``ok`` (clip on disk), ``billed_not_downloaded``
-    (Flow billed it, the clip is only in Flow), ``unconfirmed`` (sent to Flow by a run that
-    stopped before Flow answered; never sent again automatically), ``failed``, or
-    ``not_started``."""
+    (Flow billed it, the clip is only in Flow), ``unconfirmed`` (sent to Flow, which did not
+    answer or refused it with the image IP-filter reason; never sent again automatically),
+    ``failed``, or ``not_started``."""
 
     id: str
     status: str
@@ -660,17 +661,39 @@ def _handle_scene_failure(
         context.state.scenes.get(scene.id), exc, scene_charged
     ):
         return
+    billing_unknown = _billing_unknown_refusal(exc, scene_charged)
+    if billing_unknown and isinstance(exc, GFlowError):
+        exc.remediation = (
+            f"{exc.remediation} Flow may have charged for scene {scene.id!r}, so a re-run does "
+            "not send it again: check the Flow project, then give the scene a new id to "
+            "generate it again."
+        )
     context.state.scenes[scene.id] = _failed_scene_state(
-        exc, prompt, scene_media_ids, degraded=bool(reference_entities)
+        exc,
+        prompt,
+        scene_media_ids,
+        degraded=bool(reference_entities),
+        billing_unknown=billing_unknown,
     )
     context.state.save(context.state_path)
+
+
+def _billing_unknown_refusal(exc: Exception, charged: str) -> bool:
+    """#2232: Flow filtered the output (#2215) and may have billed the attempt.
+
+    ``charged`` alone cannot decide: every content refusal reads ``maybe`` by class default,
+    and an ordinary safety refusal must stay retryable with a corrected prompt. The reason is
+    read from the text because a render Flow reports as failed is a plain ``FlowApiError``.
+    """
+    return charged != "no" and IMAGE_OUTPUT_IP_FILTER_REASON in str(exc)
 
 
 def _keeps_record(current: SceneState | None, exc: Exception, charged: str) -> bool:
     """A failure that carries no media id keeps the record the submit observer left: a
     delivered clip stays on record (a refused regeneration must not erase it), and a scene
     sent without an answer stays ``submitting``, so a resume never sends it twice, unless
-    the error proves Flow took nothing."""
+    the error proves Flow took nothing or is a content refusal (``_failed_scene_state``
+    decides that record)."""
     if current is None:
         return False
     if current.status == "completed":
@@ -683,17 +706,24 @@ def _keeps_record(current: SceneState | None, exc: Exception, charged: str) -> b
 
 
 def _failed_scene_state(
-    exc: Exception, prompt: str, scene_media_ids: list[str], *, degraded: bool
+    exc: Exception,
+    prompt: str,
+    scene_media_ids: list[str],
+    *,
+    degraded: bool,
+    billing_unknown: bool,
 ) -> SceneState:
     """The record a failed scene leaves. A content-safety refusal rendered nothing; other
     billed failures (a failed download, a timeout) may have a clip in Flow, so the scene
-    stays fetchable (#1717)."""
+    stays fetchable (#1717). A refusal whose billing is unknown has no clip to fetch and
+    stays ``submitting``, so a resume never sends it twice (#2232)."""
     fetchable = bool(scene_media_ids) and not isinstance(exc, ContentPolicyError)
+    status = "completed" if fetchable else "failed"
     return SceneState(
         media_id=scene_media_ids[0] if scene_media_ids else "",
         flow_operation_id=None,
         local_path=None,
-        status="completed" if fetchable else "failed",
+        status="submitting" if billing_unknown else status,
         prompt=prompt,
         consistency_method="degraded" if degraded and isinstance(exc, WireFormatError) else "text",
         style_hash=resume_hash(prompt),
@@ -1059,8 +1089,8 @@ def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunCont
         return False
     if scene_state.status == "submitting":
         _say(
-            f"  [yellow]Scene {scene.id!r} — sent to Flow in a run that stopped before Flow "
-            "answered; not sent again.[/yellow] Check the Flow project; give the scene a "
+            f"  [yellow]Scene {scene.id!r} — sent to Flow by an earlier run, and Flow may have "
+            "charged for it; not sent again.[/yellow] Check the Flow project; give the scene a "
             "new id to generate it again."
         )
     elif scene_state.status == "completed" and not needs_fetch(scene_state):
@@ -1070,8 +1100,8 @@ def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunCont
 
 def _scene_settled(manifest: MovieManifest, scene: Scene, scene_state: SceneState | None) -> bool:
     """True when an earlier run settled the scene, so this run never generates it: Flow
-    accepted it (``submitted``), it was sent without an answer (``submitting``, never sent
-    again), or it completed with an unchanged prompt."""
+    accepted it (``submitted``), it was sent and may have been billed (``submitting``, never
+    sent again), or it completed with an unchanged prompt."""
     if scene_state is None:
         return False
     if scene_state.status in ("submitted", "submitting"):
