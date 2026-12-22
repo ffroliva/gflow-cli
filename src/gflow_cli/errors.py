@@ -92,6 +92,7 @@ from gflow_cli._errors.flow_api import (
     WafRejectionError,
     WireFormatError,
     classify_content_safety,
+    content_safety_remediation,
 )
 from gflow_cli._errors.local import (
     BatchIntegrityError,
@@ -195,6 +196,7 @@ __all__ = [
     "active_exit_code",
     "active_exit_code_mode",
     "classify_content_safety",
+    "content_safety_remediation",
     "clear_uncharged",
     "exit_code_for",
     "is_marked_uncharged",
