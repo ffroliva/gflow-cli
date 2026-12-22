@@ -9,16 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A paid clip that cannot be moved to `--out-file` is kept and recorded
-  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** When the move fails, the downloaded clip
-  stays where it is, the catalog points at it, and the error says `charged: yes` and names the path. One
-  failed clip is recorded as one operation, and a catalog error no longer replaces the result.
-- **`video edit --max-credits` refuses when the clip editor shows two different prices**
-  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)), because the cap could be checked against
-  the wrong one.
-- **`gflow data download` settles an interrupted edit only when Flow serves that edit's version**
-  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)). An older version of the clip no longer marks
-  the edit as succeeded.
+- **An image the Gemini API returns is checked before the run reports success
+  ([#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** `--provider gemini` reported success for a
+  truncated or corrupt image. The saved PNG, JPEG, WebP or GIF is now decoded when Pillow is installed, and
+  its container is checked when it is not. A file that fails stays on disk and in the catalog, nothing is
+  requested again, and the run ends with `WireFormatError` (exit 7, `charged: yes`), or as a partial result
+  (exit 80) when an earlier image was saved.
 - **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
   `gflow_upscale_image` looked for the image in the project grid, which may never list an older one. On the
   download-menu route they now open the image's own editor first and use the grid only if the editor does not

@@ -1287,7 +1287,13 @@ declared, if that gives a different name from the requested one. If that name al
 existing file is kept, the image is saved under the requested name and the result carries a
 `declared_suffix_kept_existing` warning (`declared_suffix_unverified` when the cloud check for that
 name fails; the same warnings appear in the MCP `warnings`). When the declared type matches the
-requested name, nothing is renamed and no check runs.
+requested name, nothing is renamed and no name check runs.
+
+Every saved PNG, JPEG, WebP and GIF is then checked. With Pillow installed (for example through the
+`[chain]` extra) its pixels are decoded, for an animation those of the first frame; without it, or when
+Pillow's error does not prove bad pixels, only its container is (for a GIF, only the header). A file that
+fails stays at its output location and is catalogued when the catalog can be written, no second request is sent, and the
+run ends with `WireFormatError` (by default exit 7, `charged: yes`; exit 80 when `-n` saved an earlier image).
 
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
 in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local
