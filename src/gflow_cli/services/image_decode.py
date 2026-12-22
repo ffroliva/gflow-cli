@@ -10,7 +10,7 @@ from gflow_cli.paths import extension_from_magic, image_dimensions
 
 
 def _png_container_error(data: bytes) -> str | None:
-    """Verify PNG chunk framing, CRC32 checksums, IDAT presence and IEND terminator."""
+    """Verify PNG chunk framing, critical-chunk checksums, IDAT and IEND."""
     view = memoryview(data)
     idx, total = 8, len(data)
     saw_idat = False
@@ -21,7 +21,8 @@ def _png_container_error(data: bytes) -> str | None:
         if end > total:
             return "truncated PNG chunk"
         expected_crc = int.from_bytes(view[end - 4 : end], "big")
-        if (zlib.crc32(view[idx + 4 : end - 4]) & 0xFFFFFFFF) != expected_crc:
+        critical = chunk_type[:1].isupper()  # a bad checksum in metadata leaves the pixels good
+        if critical and zlib.crc32(view[idx + 4 : end - 4]) != expected_crc:
             return "corrupt PNG chunk checksum"
         if chunk_type == b"IDAT":
             saw_idat = True
@@ -32,7 +33,7 @@ def _png_container_error(data: bytes) -> str | None:
 
 
 def _container_error(data: bytes, ext: str) -> str | None:
-    """Stdlib container check used when Pillow is missing or raises a non-decode error."""
+    """Stdlib check for when Pillow is missing or its error does not prove bad pixels."""
     if ext == ".png":
         return _png_container_error(data)
     if ext == ".jpg":
@@ -42,7 +43,7 @@ def _container_error(data: bytes, ext: str) -> str | None:
     if ext == ".webp":
         riff_size = int.from_bytes(data[4:8], "little")
         return None if riff_size >= 4 and len(data) >= 8 + riff_size else "truncated WebP image"
-    return None
+    return None if image_dimensions(data) else "invalid GIF header"
 
 
 def image_decode_error(data: bytes) -> str | None:
@@ -50,9 +51,9 @@ def image_decode_error(data: bytes) -> str | None:
 
     Unrecognised formats (where ``extension_from_magic`` is ``None``) return ``None`` so
     paid payloads in future formats stay on the declared-suffix path. With optional Pillow
-    installed, Pillow decides: pixels are decoded in full within ``Image.MAX_IMAGE_PIXELS``,
-    and non-decode Pillow errors fall back to the stdlib container check. Without Pillow,
-    ``paths.image_dimensions`` and stdlib container checks run with no pixel limit.
+    installed the pixels are decoded in full. Without it, above ``Image.MAX_IMAGE_PIXELS``, or
+    when Pillow's error does not prove bad pixels, only the container is checked: rejecting a
+    good paid image is the worst outcome.
     """
     ext = extension_from_magic(data[:12])
     if ext is None:
@@ -60,21 +61,19 @@ def image_decode_error(data: bytes) -> str | None:
     try:
         from PIL import Image, UnidentifiedImageError  # noqa: PLC0415 - optional dependency
     except ImportError:
-        if image_dimensions(data) is None:
-            return "truncated or invalid image header"
         return _container_error(data, ext)
     try:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
             max_pixels = Image.MAX_IMAGE_PIXELS
             if isinstance(max_pixels, int) and width * height > max_pixels:
-                return f"image exceeds pixel limit ({width}x{height})"
+                return _container_error(data, ext)
             img.load()
-    except Image.DecompressionBombError:
-        return "image exceeds pixel limit"
-    except (UnidentifiedImageError, OSError, SyntaxError, EOFError) as exc:
+    except UnidentifiedImageError:  # `Image.open` also raises it for odd metadata
+        return _container_error(data, ext)
+    except (OSError, SyntaxError, EOFError) as exc:
         return f"image decode failed ({type(exc).__name__})"
-    except Exception:  # noqa: BLE001 - non-decode Pillow errors are not proof of bad pixels
+    except Exception:  # noqa: BLE001 - any other Pillow error is no proof of bad pixels
         return _container_error(data, ext)
     return None
 

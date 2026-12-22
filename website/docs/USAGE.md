@@ -1291,14 +1291,12 @@ declared, if that gives a different name from the requested one. If that name al
 existing file is kept, the image is saved under the requested name and the result carries a
 `declared_suffix_kept_existing` warning (`declared_suffix_unverified` when the cloud check for that
 name fails; the same warnings appear in the MCP `warnings`). When the declared type matches the
-requested name, nothing is renamed and no check runs.
+requested name, nothing is renamed and no name check runs.
 
-Returned PNG, JPEG, WebP and GIF payloads are verified after saving, off the event loop. With
-optional Pillow (e.g. `[chain]`), Pillow decodes pixels in full within `Image.MAX_IMAGE_PIXELS`;
-non-decode Pillow errors fall back to the container check. Without Pillow, gflow checks header
-dimensions plus container framing for PNG (chunks, CRC32, `IDAT`/`IEND`), JPEG (`SOS` then `EOI`)
-and WebP (RIFF size), and headers only for GIF. On failure, raw bytes stay on disk and in the
-catalog, nothing retries, and the run fails with `WireFormatError` (exit 7, or 80 on partial `-n`).
+Every saved PNG, JPEG, WebP and GIF is then checked. With Pillow installed (for example through the
+`[chain]` extra) its pixels are decoded; without it, or when Pillow's error does not prove bad pixels,
+only its container is. A file that fails stays on disk and in the catalog, no second request is sent, and
+the run ends with `WireFormatError` (exit 7, `charged: yes`; exit 80 when `-n` saved an earlier image).
 
 **References.** A local `--ref` file is sent with the request: PNG, JPEG or WEBP, at most 14 MB
 in total. References are sent in the order the `--ref` options are given. A media id names an image in the local catalog, made by either provider, and its local

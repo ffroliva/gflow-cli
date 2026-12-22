@@ -506,7 +506,7 @@ def _decode_error(reason: str, path: Path, result: ImageResult) -> WireFormatErr
     )
     error.title = "Gemini API returned an unreadable image"
     error.args = (f"{error.title}: {error.detail}",)
-    error.charged = "maybe"
+    error.charged = "yes"  # the API returned an image, as when saving it fails
     error.next_action = "reconcile"
     error.retryable = False
     return error

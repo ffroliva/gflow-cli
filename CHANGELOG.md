@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** `--provider gemini` reported success for a
   truncated or corrupt image. The saved PNG, JPEG, WebP or GIF is now decoded when Pillow is installed, and
   its container is checked when it is not. A file that fails stays on disk and in the catalog, nothing is
-  requested again, and the run ends with `WireFormatError` (exit 7, `charged: maybe`), or as a partial result
+  requested again, and the run ends with `WireFormatError` (exit 7, `charged: yes`), or as a partial result
   (exit 80) when an earlier image was saved.
 - **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
   runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running

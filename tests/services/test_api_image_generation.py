@@ -1557,7 +1557,7 @@ def test_truncated_payload_with_valid_signature_fails_and_preserves_bytes(
         _run(provider, _request(), settings, count=2, output_file=target)
     error = caught.value
     assert exit_code_for(error) == 7
-    assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
+    assert (error.charged, error.next_action, error.retryable) == ("yes", "reconcile", False)
     assert len(provider.calls) == 1  # paid failure stops immediately; no second request
     expected_path = tmp_path / f"hero_1{suffix}"
     assert expected_path.read_bytes() == truncated
@@ -1608,22 +1608,6 @@ def test_several_images_with_one_corrupt_delivers_good_ones_as_partial_result(
     assert "int-2" in outcome.error.detail
 
 
-def test_decompression_bomb_header_is_rejected_and_preserves_bytes(
-    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from PIL import Image
-
-    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 64)
-    oversized = _real_image("PNG", (16, 16))  # 256 pixels > 64 limit
-    provider = FakeProvider(script=[ImageResult(oversized, "image/png", "int-bomb", {})])
-    target = tmp_path / "bomb.png"
-    with pytest.raises(WireFormatError) as caught:
-        _run(provider, _request(), settings, output_file=target)
-    assert len(provider.calls) == 1
-    assert target.read_bytes() == oversized
-    assert (caught.value.charged, caught.value.next_action) == ("maybe", "reconcile")
-
-
 @pytest.mark.parametrize(
     ("fmt", "mime"), [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")]
 )
@@ -1656,7 +1640,7 @@ def test_decode_check_without_pillow_uses_stdlib_fallback(
     with pytest.raises(WireFormatError) as caught:
         _run(bad_provider, _request(), settings, output_file=tmp_path / "bad.png")
     assert len(bad_provider.calls) == 1
-    assert (caught.value.charged, caught.value.next_action) == ("maybe", "reconcile")
+    assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
     assert any(p.read_bytes() == truncated for p in tmp_path.glob("bad.*"))
 
 
