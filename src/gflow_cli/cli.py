@@ -194,7 +194,7 @@ def _option_width(cmd: click.Command, arg: str) -> int:
             )
             if param is None or param.is_flag or param.count or not param.nargs:
                 continue
-            return 1 if pos < len(name) - 1 else param.nargs + 1
+            return 1 if pos < len(name) - 1 or "=" in arg else param.nargs + 1
     return 1
 
 

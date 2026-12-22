@@ -23,6 +23,7 @@ from gflow_cli._cli_helpers import (
     output_format_option,
     spends_credits,
 )
+from gflow_cli.config import explicit_env_file
 from gflow_cli.errors import ConfigurationError, GFlowError, exit_code_for
 from gflow_cli.services import config_store
 from gflow_cli.services.config_keys import lookup, suggest
@@ -358,12 +359,12 @@ def _repairs(bad: config_store.InvalidValue) -> tuple[tuple[str, ...], str]:
     if bad.path is None:
         restore = f"unset {bad.key} in your shell environment"
         return (f"-> Fix it: {restore}",), restore
-    if bad.origin == "env-file":
-        flag = f" --local --env-file {shlex.quote(str(bad.path))}"
-    elif bad.origin == "./.env":
-        flag = " --local"
-    else:
-        flag = ""
+    local_flag = " --local" if bad.origin in ("./.env", "env-file") else ""
+    explicit = explicit_env_file()
+    env_flag = (
+        f" --env-file {shlex.quote(str(explicit.absolute()))}" if explicit is not None else ""
+    )
+    flag = f"{local_flag}{env_flag}"
     restore = f"gflow config unset {bad.spec.name}{flag}"
     if bad.spec.deprecated_by is not None:  # `set` refuses a deprecated key
         return (f"-> Fix it: {restore}",), restore

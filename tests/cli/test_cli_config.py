@@ -894,6 +894,24 @@ def test_invalid_value_in_named_env_file_can_still_be_repaired_by_config(
     assert "GFLOW_CLI_MAX_CREDITS=10" in named.read_text(encoding="utf-8")
 
 
+def test_home_repair_via_named_env_file_keeps_env_file_without_local(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shlex
+
+    moved_home = tmp_path / "moved-home"
+    moved_home.mkdir()
+    (moved_home / ".env").write_text("GFLOW_CLI_MAX_CREDITS=-5\n", encoding="utf-8")
+    named = tmp_path / "custom home.env"
+    named.write_text(f"GFLOW_CLI_HOME={moved_home}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+
+    res = CliRunner().invoke(main, ["--env-file", str(named), "models", "list"])
+    assert res.exit_code == 11
+    assert f"--env-file {shlex.quote(str(named.absolute()))}" in res.stderr
+    assert "--local" not in res.stderr
+
+
 def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
     from gflow_cli.cli import _hoist_global_options
 
@@ -923,4 +941,12 @@ def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
         "t2i",
         "cat",
         "-nv",
+    ]
+    # Short cluster with inline '=' consumes no next token, so trailing -v is hoisted.
+    assert _hoist_global_options(main, ["media", "trash", "id1", "-yo=json", "-v"]) == [
+        "-v",
+        "media",
+        "trash",
+        "id1",
+        "-yo=json",
     ]
