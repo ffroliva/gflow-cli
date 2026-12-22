@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -363,16 +364,16 @@ def test_apply_tool_does_not_return_truncated_reply() -> None:
 
 
 def test_get_clean_name_rejects_traversal() -> None:
-    assert _get_clean_name("https://example.com/reel/..") == "video"
-    assert _get_clean_name("https://example.com/..") == "video"
-    assert _get_clean_name("..") == "video"
-    assert _get_clean_name("https://example.com/reel/Dag0kcwMrX0/") == "Dag0kcwMrX0"
+    assert _get_clean_name("https://example.com/reel/..").startswith("video-")
+    assert _get_clean_name("https://example.com/..").startswith("video-")
+    assert _get_clean_name("..").startswith("video-")
+    reel = "https://example.com/reel/Dag0kcwMrX0/"
+    assert _get_clean_name(reel).startswith("Dag0kcwMrX0-")
+    assert _get_clean_name(reel) == _get_clean_name(reel)
 
 
-def test_collect_frames_uses_end_of_options_separator(tmp_path: object) -> None:
-    from pathlib import Path
-
-    fake_dir = Path(str(tmp_path)) / "claude-video"
+def test_collect_frames_uses_end_of_options_separator(tmp_path: Path) -> None:
+    fake_dir = tmp_path / "claude-video"
     scripts = fake_dir / "scripts"
     scripts.mkdir(parents=True)
     watch_py = scripts / "watch.py"
@@ -393,8 +394,20 @@ def test_collect_frames_uses_end_of_options_separator(tmp_path: object) -> None:
     assert captured[-2:] == ["--", "-flag.mp4"]
 
 
-def test_get_clean_name_keeps_non_latin_names_apart() -> None:
-    """Frames are globbed from this directory, so two videos must not share one."""
-    assert _get_clean_name("クリップ.mp4") == "クリップ"
-    assert _get_clean_name("映画.mp4") == "映画"
-    assert _get_clean_name("a/b c.mp4") == "b_c"
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("https://www.youtube.com/watch?v=aaa", "https://www.youtube.com/watch?v=bbb"),
+        ("クリップ.mp4", "映画.mp4"),
+        ("one/clip.mp4", "two/clip.mp4"),
+        ("a b.mp4", "a!b.mp4"),
+    ],
+)
+def test_two_videos_never_share_a_directory(first: str, second: str) -> None:
+    """The watcher keeps a download it finds there, so the second would be read as the first."""
+    assert _get_clean_name(first) != _get_clean_name(second)
+
+
+@pytest.mark.parametrize("prompt", ["nul", "x" * 300 + ".mp4"])
+def test_the_directory_can_be_created(prompt: str, tmp_path: Path) -> None:
+    (tmp_path / _get_clean_name(prompt) / "frames").mkdir(parents=True)

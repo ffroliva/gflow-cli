@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -69,16 +70,15 @@ def _is_image_file(s: str) -> bool:
 
 
 def _get_clean_name(prompt: str) -> str:
+    """Name a video's directory; the hash keeps two videos from sharing one."""
     if _is_url(prompt):
         parsed = urlparse(prompt)
         path_parts = [p for p in parsed.path.split("/") if p]
         raw = path_parts[-1] if path_parts else "url_video"
     else:
         raw = Path(prompt).stem
-    sanitized = re.sub(r"[^\w.-]+", "_", raw).strip("._-")
-    if not sanitized or sanitized in {".", ".."}:
-        return "video"
-    return sanitized
+    readable = re.sub(r"[^\w.-]+", "_", raw)[:60].strip("._-") or "video"
+    return f"{readable}-{hashlib.sha256(prompt.encode()).hexdigest()[:8]}"
 
 
 # Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides
