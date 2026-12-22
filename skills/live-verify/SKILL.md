@@ -124,6 +124,11 @@ broke on its own: Flow changed what a status reply carries, every video billed a
    (gitignored — this is not the full `docs/LIVE_VERIFICATION_vX.Y.Z.md` release ceremony).
    Fold it into the real `LIVE_VERIFICATION` doc when the feature ships in a release.
 
+   Each run in the note carries the **command**, the **result**, the **date** and the **tree**
+   it ran on (the commit, or `HEAD` plus a hash of `git diff HEAD` for a run before the commit).
+   The PR's *Measured* section copies those four fields for every behaviour the PR changes, and
+   lists every behaviour without a run as `not measured`.
+
 **4. On pass:** all matrix variations green — proceed to commit.
 
 **5. On fail:** go to Failure-routing below.
