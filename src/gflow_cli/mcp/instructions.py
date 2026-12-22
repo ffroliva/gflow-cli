@@ -44,7 +44,8 @@ operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is
   `capabilities://self`.
 - **Characters, media & recovery (0 credits):** `gflow_character_list`,
   `gflow_character_show`, `gflow_character_voices`, `gflow_character_create` (from local image),
-  `gflow_media_trash`, `gflow_media_restore`, `gflow_download_media`, `gflow_check_media`.
+  `gflow_media_trash`, `gflow_media_restore`, `gflow_download_media`, `gflow_check_media`,
+  `gflow_show_media` (the recorded prompts and tool steps).
 - **Agent instructions (0 credits):** `gflow_instructions_add`, `gflow_instructions_apply`,
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.

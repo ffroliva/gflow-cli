@@ -998,6 +998,32 @@
       }
     },
     {
+      "name": "gflow_show_media",
+      "description": "Show what the local catalog recorded for one image or video media ID: the original prompt, the submitted_prompt Flow received, and every prompt-tool step in order with its outcome (applied, skipped or truncated) and text. Does not contact Flow. Prompt text is null when GFLOW_CLI_HISTORY_PROMPTS=redacted. For Flow's own generation state use gflow_check_media.",
+      "inputSchema": {
+        "properties": {
+          "media_id": {
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
       "name": "gflow_feedback",
       "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {status, title, body, url}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. Reads local files only; sends no incident data and cannot file the issue. The url opens the repository's Bug report form prefilled; give it to the user, who reviews it before submitting.",
       "inputSchema": {

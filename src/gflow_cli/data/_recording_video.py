@@ -88,6 +88,15 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
     return isinstance(request, EditVideoRequest) and request.source_media_id == flow_media_id
 
 
+def _link_finished_edit(
+    repo: DataRepository, op_id: str, profile_name: str, request: object, media_id: str
+) -> None:
+    """Flow finished this in-place edit, so the clip is its output though the download failed."""
+    asset = repo.get_asset_by_flow_media_id(profile_name, media_id)
+    if asset is not None and _is_in_place_edit(request, media_id):
+        repo.link_operation_asset(op_id, asset.id, OperationAssetRole.OUTPUT, 0)
+
+
 def _mark_completed_download_assets(
     repo: DataRepository, profile_name: str, exc: BaseException
 ) -> None:
@@ -843,3 +852,5 @@ class VideoRecordingMixin(RecorderCore):
         metadata = self._generation_metadata(request) if request is not None else {}
         if metadata:
             repo.set_operation_metadata(op_id, metadata)
+        if isinstance(exc, MediaDownloadError):
+            _link_finished_edit(repo, op_id, profile_name, request, exc.media_id)

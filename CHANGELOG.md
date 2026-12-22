@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
+  runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
+  this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
+  upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
+  names each such process by pid and executable name, and leaves the environment untouched. The process
+  running the update and its parents are not counted, a process whose image Windows does not let the
+  command open (elevated, or another user's) is not counted either, and `--check` is unchanged.
+
 ### Added
+
+- **Prompt history can be read back.** `gflow data media ID` (now also with plain `--json`) and
+  `gflow data list images|videos --json` show the original prompt, the prompt Flow received
+  (`submitted_prompt`) and every `--tool` step in order (`tools`), with its outcome and text. A tool that
+  failed is recorded too. The new MCP tool `gflow_show_media` returns the same record. With
+  `GFLOW_CLI_HISTORY_PROMPTS=redacted` no step text is stored. Generations made before this version show
+  the one tool they recorded
+  ([#2237](https://github.com/ffroliva/gflow-cli/issues/2237)).
 
 - **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
   talking-presenter video starting from a computer with nothing set up: it installs the tools, creates an
@@ -38,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The `reverse-engineer` tool no longer analyses the wrong video.** Each video's frames went to a folder named
+  after the last part of its path, so two YouTube links (`watch?v=...`) shared one and the second was analysed
+  as the first. The folder name now starts with a hash of the whole path or URL. A file name that starts with `-`
+  is no longer read as an option.
 - **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`.
 
 - **`gflow update` and the update notice name the Python a release needs.** When the newest release

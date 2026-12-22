@@ -13,7 +13,6 @@ lives in ``gflow_cli.mcp.resources``. This file renders.
 
 from __future__ import annotations
 
-import sys
 from typing import Any
 
 import click
@@ -23,6 +22,7 @@ from rich.table import Table
 from gflow_cli import docs_catalog, json_output
 from gflow_cli._cli_helpers import (
     OutputFormat,
+    forgive_console_encoding,
     output_format_option,
     run_with_handlers,
     spends_credits,
@@ -38,28 +38,6 @@ console = Console()
 #: screenful per 40 topics and stays scannable; `--json` still carries the full text.
 _TOPIC_COL = 34
 _SUMMARY_COL = 72
-
-
-def _forgive_console_encoding() -> None:
-    """Make stdout replace characters it cannot encode instead of raising.
-
-    The pages are full of `—`, `→` and `✅`, and a Windows console is frequently cp1252.
-    Printing straight into one raises `UnicodeEncodeError` part-way through a page — the
-    exact shape of #846, shipped one release ago.
-
-    One `reconfigure` covers `click.echo`, Rich's tables **and** Rich's box-drawing
-    glyphs; the per-string helper this replaces covered only the strings it was wrapped
-    around, and a review proved it: replacing every one of its call sites with `str` left
-    the whole suite green. A stdout without `reconfigure` (a captured stream in a test
-    harness) is already text-mode and UTF-8, so there is nothing to forgive there.
-    """
-    reconfigure = getattr(sys.stdout, "reconfigure", None)
-    if reconfigure is None:
-        return
-    try:
-        reconfigure(errors="replace")
-    except (ValueError, OSError):  # pragma: no cover - a stream that refuses to be retuned
-        pass
 
 
 @spends_credits(False)
@@ -102,7 +80,7 @@ async def _run(
     as_json: bool,
     output_format: str = "table",
 ) -> None:
-    _forgive_console_encoding()
+    forgive_console_encoding()
     # `is not None`, not truthiness, on BOTH sides: `--search ""` is a passed flag, and
     # testing it for truth let `gflow docs usage --search ""` through the guard and then
     # silently discard the topic.
