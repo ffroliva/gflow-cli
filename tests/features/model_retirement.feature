@@ -2,7 +2,7 @@ Feature: models Flow lists as leaving are flagged before they go (#1375)
   Flow labels Omni 1.1 Flash, Veo 3.1 - Fast and Veo 3.1 - Quality as leaving and
   carries the date in its model catalog (HTrJv). gflow shows the date, warns when one of
   these models is selected, and never refuses a request on the date alone: Flow's own menu
-  decides whether a model is still offered. Once the date has passed AND the profile's fresh
+  decides whether a model is still offered. From that date, once the profile's fresh
   catalog snapshot no longer lists the model, the request is refused before submit, naming
   what to use instead; gflow never switches models itself (#2068).
 

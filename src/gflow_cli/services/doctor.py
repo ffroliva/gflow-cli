@@ -731,7 +731,9 @@ def check_model_catalog(
         log.warning("doctor.catalog_read_unexpected", error_type=type(exc).__name__)
         return [_finding(_MODEL_CATALOG, "info", "skipped: catalog read unexpected")]
     families = model_catalog.parse_htrjv_families(payload)
-    model_catalog_svc.record_families(profile_dir, families)
+    model_catalog_svc.record_families(
+        profile_dir, families, listed=model_catalog.listed_keys(payload)
+    )
     diffs = model_catalog.classify_catalog(families, today=today or date.today())
     if not diffs:
         return [_finding(_MODEL_CATALOG, "pass", f"{len(families)} families, all mapped")]

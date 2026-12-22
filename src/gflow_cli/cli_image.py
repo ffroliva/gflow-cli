@@ -154,6 +154,7 @@ from gflow_cli.refresh_resolver import (
     _build_name_resolver as _build_name_resolver,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.refresh_resolver import wire_refresh_resolver as wire_refresh_resolver
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import cloud_info_from_path
@@ -1272,6 +1273,7 @@ async def _run_t2i(
     is_json = as_json or output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
+        check_request_models(profile_dir, [req.model])
         async with FlowApiClient(
             profile_dir=profile_dir,
             visibility=client_visibility(settings, (image_route(req, transport=transport),)),
@@ -1829,6 +1831,7 @@ async def _run_i2i(
     is_json = as_json or output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
+        check_request_models(profile_dir, [params.model])
         async with FlowApiClient(
             profile_dir=profile_dir,
             visibility=_planned_i2i_visibility(

@@ -53,6 +53,7 @@ from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import ConfigurationError, DataStoreError, FlowHostMigratedError
 from gflow_cli.paths import validate_output_target
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
@@ -104,6 +105,7 @@ async def _edit_and_report(
     started_media_ids: list[str] = []
     title_warnings: list[dict[str, str]] = []  # #1804
     try:
+        check_request_models(profile_dir, [request.model])
         async with FlowApiClient(profile_dir=profile_dir, out_dir=out_dir) as client:
             project_id, title_warnings = await ensure_project(
                 client, project_id, project_name or slugify_project_name(request.prompt)

@@ -29,6 +29,8 @@ from gflow_cli.api.model_catalog import (
     CatalogResolution,
     CatalogSnapshot,
     CatalogSource,
+    check_retirement,
+    listed_keys,
     parse_htrjv_families,
 )
 from gflow_cli.auth.cookies import require_in_home
@@ -36,7 +38,7 @@ from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import NetworkError, RateLimitError, SecurityError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from gflow_cli.api.image import Model as ImageModel
@@ -124,9 +126,15 @@ def record_families(
     families: Sequence[ModelFamily],
     *,
     observed_at: datetime | None = None,
+    listed: frozenset[str] = frozenset(),
 ) -> bool:
-    """Persist parsed *families* into *profile_dir*'s snapshot when non-empty."""
-    snapshot = CatalogSnapshot.from_families(families, observed_at=observed_at or _utc_now())
+    """Persist parsed *families* into *profile_dir*'s snapshot when non-empty.
+
+    ``listed``: :func:`~gflow_cli.api.model_catalog.listed_keys` of the reply they came from.
+    """
+    snapshot = CatalogSnapshot.from_families(
+        families, observed_at=observed_at or _utc_now(), listed=listed
+    )
     return bool(snapshot.families) and save_snapshot(profile_dir, snapshot)
 
 
@@ -169,6 +177,25 @@ def retires_on_local(
     return resolve_local_catalog(resolved_dir, now=now).retires_on(model)
 
 
+def check_request_models(
+    profile_dir: Path,
+    models: Iterable[VideoModel | ImageModel | None],
+    *,
+    today: date | None = None,
+    warn: bool = False,
+) -> None:
+    """Refuse a request whose model Flow has retired, before the route does anything (#2068).
+
+    A route calls this before it opens a browser, creates a project or uploads. The client
+    checks again at submit and logs the ``model.retiring`` warning there; ``warn=True`` is for
+    a route that never reaches that check.
+    """
+    resolution = resolve_local_catalog(profile_dir)
+    for model in dict.fromkeys(models):
+        if model is not None:
+            check_retirement(model, today=today or date.today(), resolution=resolution, warn=warn)
+
+
 def _snapshot_resolution(snapshot: CatalogSnapshot | None) -> CatalogResolution:
     if snapshot is None:
         return CatalogResolution.static()
@@ -182,7 +209,9 @@ def _snapshot_resolution(snapshot: CatalogSnapshot | None) -> CatalogResolution:
 def _commit_live_payload(
     profile_dir: Path, payload: object, observed: datetime
 ) -> CatalogResolution | None:
-    snapshot = CatalogSnapshot.from_families(parse_htrjv_families(payload), observed_at=observed)
+    snapshot = CatalogSnapshot.from_families(
+        parse_htrjv_families(payload), observed_at=observed, listed=listed_keys(payload)
+    )
     if not snapshot.families:
         log.debug("model_catalog.wire_empty")
         return None

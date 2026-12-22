@@ -10,7 +10,6 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +36,6 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
-from gflow_cli.api.model_catalog import check_retirement
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -61,7 +59,7 @@ from gflow_cli.errors import (
     exit_code_for,
     legacy_exit_code_for,
 )
-from gflow_cli.services.model_catalog import resolve_local_catalog
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.storage import cloud_info_from_path
 
 if TYPE_CHECKING:
@@ -780,6 +778,14 @@ def saved_title(warnings: list[dict[str, str]], project_id: str, requested: str)
     )
 
 
+def _refuse_retired_rows(
+    profile_dir: Path, prompts: tuple[BatchPromptItem, ...], resumed: dict[int, BatchOutcome] | None
+) -> None:
+    """#2068: refuse the run before its project if a row still to submit has a retired model."""
+    rows = [item for item in prompts if item.index not in (resumed or {})]
+    check_request_models(profile_dir, [Model.from_cli(item.model) for item in rows])
+
+
 async def run_image_batch(
     *,
     profile_dir: Path,
@@ -813,6 +819,7 @@ async def run_image_batch(
 
     ``warning_sink`` collects the result warnings of creating the project (#1804).
     """
+    _refuse_retired_rows(profile_dir, prompts, resumed)
     results: dict[int, BatchOutcome] = {}
     # One upload per distinct local file per run (one run, one project).
     uploads: dict[str, ImageRef] = {}
@@ -1495,6 +1502,9 @@ async def run_manifest_image_batch(
     """
     if jitter_range is None:
         jitter_range = resolve_jitter_range(None)
+    requests = [_to_request(item) for item in prompts]
+    # This path drives the transport itself, past the client's own check, so it warns here.
+    check_request_models(profile_dir, [request.model for request in requests], warn=True)
     output_dir.mkdir(parents=True, exist_ok=True)
     factory = client_factory or FlowApiClient
     # The stay-mounted batch drives the Flow UI for every row: the UI-path visibility.
@@ -1512,13 +1522,6 @@ async def run_manifest_image_batch(
             raise RuntimeError(
                 msg,
             )
-
-        # Build per-prompt requests.
-        requests = [_to_request(item) for item in prompts]
-        # This path drives the transport itself, past the client's own warning.
-        resolution = resolve_local_catalog(profile_dir)
-        for model in dict.fromkeys(request.model for request in requests):
-            check_retirement(model, today=date.today(), resolution=resolution)
 
         # Single delegation — transport handles editor/listener/jitter logic.
         batch_start = time.monotonic()

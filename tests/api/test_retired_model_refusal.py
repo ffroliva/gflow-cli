@@ -8,6 +8,7 @@ date only warns, as before.
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -66,7 +67,9 @@ def test_past_its_day_and_absent_from_a_fresh_catalog_is_refused(
     model: VideoModel | ImageModel, replacement: str
 ) -> None:
     with pytest.raises(ConfigurationError) as caught:
-        check_retirement(model, today=_AFTER, resolution=_resolution("veo_3_1_lite"))
+        check_retirement(
+            model, today=_AFTER, resolution=_resolution("veo_3_1_lite", "beluga_display")
+        )
     err = caught.value
     assert (_exit_code(err), err.charged) == (11, "no")
     assert model.value in err.detail
@@ -83,7 +86,7 @@ def test_past_its_day_but_still_listed_warns_and_proceeds() -> None:
 
 def test_absent_but_before_its_day_is_unchanged() -> None:
     check_retirement(
-        ImageModel.GEM_PIX_2, today=date(2026, 12, 21), resolution=_resolution("veo_3_1_lite")
+        ImageModel.GEM_PIX_2, today=date(2026, 12, 21), resolution=_resolution("beluga_display")
     )
 
 
@@ -123,6 +126,77 @@ def test_a_snapshot_written_before_the_listing_was_kept_still_loads() -> None:
     }
     snapshot = CatalogSnapshot.from_dict(doc)
     assert snapshot is not None and snapshot.listed is None
+
+
+# --- what counts as proof that Flow dropped the family ---------------------------------------
+
+
+def _row(key: str, usages: object, *, name: str = "Name") -> list[object]:
+    return [name, usages, True, key, None, None, None]
+
+
+_BELUGA = _row("beluga_display", [["BELUGA"]])
+_LITE = _row("veo_3_1_lite", [["veo_3_1_t2v_lite"]])
+
+
+@pytest.mark.parametrize(
+    ("model", "reply", "refused"),
+    [
+        (VideoModel.VEO_3_1_FAST, [_BELUGA], False),
+        (ImageModel.GEM_PIX_2, [_LITE], False),
+        (ImageModel.GEM_PIX_2, [_LITE, _BELUGA, _row("nano_banana_pro", [])], False),
+        (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_banana_pro", {"GEM_PIX_2": 1})], False),
+        (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_pro_renamed", [["GEM_PIX_2"]])], False),
+        (ImageModel.GEM_PIX_2, [_BELUGA, _row("nano_pro_renamed", {"GEM_PIX_2": 1})], False),
+        (VideoModel.VEO_3_1_FAST, [_LITE, _row("veo_3_1_fast", None)], False),
+        (VideoModel.VEO_3_1_FAST, [_LITE, _row("abra", [["abra_t2v_4s"]])], True),
+        (VideoModel.VEO_3_1_FAST, [_BELUGA, _row("abra", [["abra_t2v_4s"]])], False),
+        (ImageModel.GEM_PIX_2, [_BELUGA], True),
+    ],
+    ids=[
+        "image-only-reply",
+        "video-only-reply",
+        "empty-usages",
+        "dict-usages",
+        "renamed-same-wire-key",
+        "renamed-dict-usages",
+        "null-usages",
+        "video-gone",
+        "only-another-retiring-family-of-the-kind",
+        "image-gone",
+    ],
+)
+def test_only_a_clear_absence_refuses(
+    model: VideoModel | ImageModel, reply: list[object], refused: bool
+) -> None:
+    """The reply goes through the parser and the snapshot file, as a live read does."""
+    pdir = get_settings().profile_subdir("retired_prof")
+    pdir.mkdir(parents=True, exist_ok=True)
+    svc._commit_live_payload(pdir, [reply], datetime.now(UTC))
+    resolution = svc.resolve_local_catalog(pdir)
+    assert resolution.snapshot is not None
+    with pytest.raises(ConfigurationError) if refused else contextlib.nullcontext():
+        check_retirement(model, today=_AFTER, resolution=resolution)
+
+
+def test_doctors_catalog_read_keeps_what_the_parser_could_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``gflow doctor`` writes the snapshot too, from its own read of the reply."""
+    from unittest.mock import AsyncMock
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.services import doctor
+
+    pdir = get_settings().profile_subdir("retired_prof")
+    pdir.mkdir(parents=True, exist_ok=True)
+    reply = [_BELUGA, _row("nano_banana_pro", [])]
+    monkeypatch.setattr(flow_wire, "read_model_catalog", AsyncMock(return_value=reply))
+    monkeypatch.setattr(doctor, "_default_profile", lambda _p: ("retired_prof", ""))
+    doctor.check_model_catalog(get_settings().model_copy(update={"wire_reads": True}))
+    resolution = svc.resolve_local_catalog(pdir)
+    assert resolution.snapshot is not None
+    check_retirement(ImageModel.GEM_PIX_2, today=_AFTER, resolution=resolution)
 
 
 # --- the routes: refused before the transport is called ------------------------------------
@@ -170,7 +244,7 @@ async def test_the_client_refuses_before_submit(
     monkeypatch: pytest.MonkeyPatch, model: VideoModel | ImageModel
 ) -> None:
     monkeypatch.setattr(_flow_generation, "_today", lambda: _AFTER)
-    pdir = _profile_with_catalog("veo_3_1_lite", observed=datetime.now(UTC))
+    pdir = _profile_with_catalog("veo_3_1_lite", "beluga_display", observed=datetime.now(UTC))
     transport = _Transport()
     with pytest.raises(ConfigurationError):
         await _run(pdir, model, transport)
@@ -181,7 +255,9 @@ async def test_the_client_keeps_todays_behaviour_with_a_stale_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(_flow_generation, "_today", lambda: _AFTER)
-    pdir = _profile_with_catalog("veo_3_1_lite", observed=datetime(2026, 12, 1, tzinfo=UTC))
+    pdir = _profile_with_catalog(
+        "veo_3_1_lite", "beluga_display", observed=datetime(2026, 12, 1, tzinfo=UTC)
+    )
     transport = _Transport()
     await _run(pdir, VideoModel.VEO_3_1_QUALITY, transport)
     await _run(pdir, ImageModel.GEM_PIX_2, transport)

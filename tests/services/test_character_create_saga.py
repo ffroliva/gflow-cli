@@ -28,7 +28,7 @@ import pytest
 import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
-from gflow_cli.errors import UiSelectorDriftError, WireFormatError
+from gflow_cli.errors import ConfigurationError, UiSelectorDriftError, WireFormatError
 from gflow_cli.services.character_create import character_create
 
 # ---------------------------------------------------------------------------
@@ -723,6 +723,66 @@ async def test_a_retiring_character_model_warns_once_for_face_and_body() -> None
             _make_client(), _make_recorder(), **_saga_kwargs(face=face, body=body)
         )
     assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]
+
+
+def _profile_without_nano_pro() -> Path:
+    """A profile whose fresh catalog no longer lists Nano Banana Pro (#2068)."""
+    from datetime import UTC, datetime
+
+    from gflow_cli.api.model_catalog import ModelFamily
+    from gflow_cli.config import get_settings
+    from gflow_cli.services.model_catalog import record_families
+
+    pdir = get_settings().profile_subdir("default")
+    pdir.mkdir(parents=True, exist_ok=True)
+    listed = [ModelFamily("beluga_display", "Nano Banana 2.1", True, None)]
+    assert record_families(pdir, listed, observed_at=datetime.now(UTC))
+    return pdir
+
+
+_PRO_FACE = CharacterImageRequest(prompt="a face", model="nano-pro")
+_PRO_BODY = CharacterImageRequest(prompt="a body", model="nano-pro")
+
+
+@pytest.mark.parametrize("face", [_PRO_FACE, FACE_REQ], ids=["face", "body-only"])
+async def test_a_retired_character_model_is_refused_before_the_entity(
+    face: CharacterImageRequest,
+) -> None:
+    client = _make_client()
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        await character_create(
+            client,
+            _make_recorder(),
+            **_saga_kwargs(face=face, body=_PRO_BODY, profile_dir=_profile_without_nano_pro()),
+        )
+    client.create_entity.assert_not_called()
+    client.generate_character_image.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("done", "body", "refused"),
+    [(1, None, False), (2, _PRO_BODY, False), (1, BODY_REQ, False), (1, _PRO_BODY, True)],
+    ids=["face-done", "both-done", "body-on-a-live-model", "body-still-to-generate"],
+)
+async def test_resuming_a_character_checks_only_the_images_still_to_generate(
+    done: int, body: CharacterImageRequest | None, refused: bool
+) -> None:
+    client = _make_client(face_result=(WF1, M1, None))
+    recorder = _make_recorder()
+    recorder.repository.find_incomplete_character.return_value = {
+        "entity_id": ENTITY_ID,
+        "row_id": ROW_ID,
+        "workflow_ids": [WF0, WF1][:done],
+        "primary_media_ids": [M0, M1][:done],
+    }
+    kwargs = _saga_kwargs(face=_PRO_FACE, body=body, profile_dir=_profile_without_nano_pro())
+    if refused:
+        with pytest.raises(ConfigurationError, match="no longer lists"):
+            await character_create(client, recorder, **kwargs)
+        client.generate_character_image.assert_not_called()
+    else:
+        result = await character_create(client, recorder, **kwargs)
+        assert result.entity_id == ENTITY_ID
 
 
 @pytest.mark.asyncio

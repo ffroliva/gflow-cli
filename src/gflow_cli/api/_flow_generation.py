@@ -58,7 +58,7 @@ from gflow_cli.errors import (
 from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
 from gflow_cli.services.image_usage import quota_reset_estimate
-from gflow_cli.services.model_catalog import resolve_local_catalog
+from gflow_cli.services.model_catalog import check_request_models, resolve_local_catalog
 from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
 
 if TYPE_CHECKING:
@@ -903,6 +903,7 @@ class GenerationSurface(WorkspaceSurface):
         try:
             resolved_project_id: str
             if project_id is None:
+                check_request_models(self.profile_dir, [req.model], today=_today())
                 project = await self.create_project()
                 resolved_project_id = project.project_id
             else:
@@ -948,6 +949,7 @@ class GenerationSurface(WorkspaceSurface):
         try:
             resolved_project_id: str
             if project_id is None:
+                check_request_models(self.profile_dir, [req.model], today=_today())
                 project = await self.create_project()
                 resolved_project_id = project.project_id
             else:

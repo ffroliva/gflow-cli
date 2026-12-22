@@ -100,6 +100,7 @@ from gflow_cli.paths import (
     chain_clip_relocator,
     extend_output_path,
 )
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.video_assembly import (
     assemble_videos,
@@ -334,6 +335,7 @@ async def _generate_and_report(
     started_media_ids: list[str] = []
     title_warnings: list[dict[str, str]] = []  # #1804
     try:
+        check_request_models(profile_dir, [request.model])
         visibility = await video_client_visibility(settings, profile_dir, request=request)
         async with FlowApiClient(
             profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
@@ -1036,7 +1038,7 @@ async def _run_chain(
         return
 
     remaining_links = links[skipped:]
-    pending_operations = len(remaining_links)
+    check_request_models(profile_dir, [s.model or resolved_model for s in remaining_links])
 
     if dry_run:
         _print_chain_plan(
@@ -1064,9 +1066,9 @@ async def _run_chain(
             max_credits=effective_max_credits,
         )
 
-    noun = "operation" if pending_operations == 1 else "operations"
+    noun = "operation" if len(remaining_links) == 1 else "operations"
     is_json = as_json or output_format == OutputFormat.JSON.value
-    prompt = f"Submit {pending_operations} pending video {noun}?"
+    prompt = f"Submit {len(remaining_links)} pending video {noun}?"
     confirm_or_require_yes(prompt, action="submit a video chain", yes=yes, is_json=is_json)
 
     # Apply --tool per link AFTER the dry-run/confirm gate so a rejected or

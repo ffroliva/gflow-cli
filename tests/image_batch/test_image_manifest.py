@@ -984,3 +984,34 @@ async def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
             client_factory=_make_batch_factory(),
         )
     assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]
+
+
+async def test_a_batch_on_a_retired_model_is_refused_before_the_browser(tmp_path: Path) -> None:
+    """#2068: this path drives the transport itself, past the client's own check."""
+    from datetime import UTC, datetime
+    from unittest.mock import MagicMock
+
+    from gflow_cli.api.model_catalog import ModelFamily
+    from gflow_cli.config import get_settings
+    from gflow_cli.services.model_catalog import record_families
+
+    pdir = get_settings().profile_subdir("default")
+    pdir.mkdir(parents=True, exist_ok=True)
+    listed = [ModelFamily("beluga_display", "Nano Banana 2.1", True, None)]
+    assert record_families(pdir, listed, observed_at=datetime.now(UTC))
+    factory = MagicMock(side_effect=_make_batch_factory())
+    items = [
+        BatchPromptItem(text="one", model="nano2"),
+        BatchPromptItem(text="b", model="nano-pro"),
+    ]
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        await run_manifest_image_batch(
+            profile_dir=pdir,
+            transport=None,
+            prompts=items,
+            output_dir=tmp_path / "out",
+            continue_on_error=True,
+            jitter_range=(0.0, 0.0),
+            client_factory=factory,
+        )
+    factory.assert_not_called()

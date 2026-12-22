@@ -1401,9 +1401,10 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > run on one of them logs a `model.retiring` warning on stderr (MCP: a `warnings` entry). gflow
 > keeps accepting the names, so scripts and history still parse. Flow's catalog no longer listed
 > them on 2026-12-22: when the profile's catalog snapshot (written by `gflow models`,
-> `gflow_list_models` or `gflow doctor`, used for 24 hours) no longer lists a model whose date
-> has passed, the run is refused before submit (exit 11, `charged: no`), naming what to use
-> instead; gflow never switches models itself, since price and output differ
+> `gflow_list_models` or `gflow doctor`, used for 24 hours) no longer lists a model from its
+> date on, the run is refused before submit (exit 11, `charged: no`), naming what to use
+> instead. `movie run`, `video chain` and image batches check every model still to be generated
+> first, so nothing is created or billed; gflow never switches models itself, since price and output differ
 > ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)). Without such a snapshot, once
 > Flow's menu stops offering one, the run stops before submit, charged nothing (on
 > flow.google.com's composer, exit 11 with a message naming the date). Use `veo-lite` or
@@ -1412,8 +1413,8 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 >
 > **Image models ([#2048](https://github.com/ffroliva/gflow-cli/issues/2048)).** Flow retires
 > `nano-pro` (Nano Banana Pro) on 2026-12-22. An `image` command, `gflow run` or `image batch`
-> that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry). Once the
-> date has passed and the profile's catalog snapshot no longer lists it, the run is refused the
+> that uses it logs the same `model.retiring` warning (MCP: the same `warnings` entry). From
+> that date, once the profile's catalog snapshot no longer lists it, the run is refused the
 > same way, naming `nano3`; while Flow still lists it, the run proceeds and Flow may refuse it.
 > `--provider gemini` is never refused on Flow's date. The date is Flow's own, and
 > `gflow models` shows it in the `retires on` column for image models too.
