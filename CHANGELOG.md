@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`movie run` no longer sends a scene again after Flow refused it with
+  `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` ([#2232](https://github.com/ffroliva/gflow-cli/issues/2232)).**
+  Whether Flow bills that refusal is not measured, so a resume could pay twice. The scene is reported
+  `unconfirmed` (CLI and `gflow_movie_run`) with its media id when Flow gave one, the error says
+  `next_action: reconcile`, and `--dry-run` no longer calls it done. Check the Flow project, then give the
+  scene a new id to generate it again. Every other refusal can still be sent again as before.
 - **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
   runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
   this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool

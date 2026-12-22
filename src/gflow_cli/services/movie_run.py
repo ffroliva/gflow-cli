@@ -304,7 +304,7 @@ def scene_outcomes(manifest: MovieManifest, state: MovieState) -> tuple[SceneOut
         elif st.status in ("completed", "submitted") and st.media_id:
             outcomes.append(SceneOutcome(scene.id, "billed_not_downloaded", st.media_id, None))
         elif st.status == "submitting":
-            outcomes.append(SceneOutcome(scene.id, "unconfirmed", None, None))
+            outcomes.append(SceneOutcome(scene.id, "unconfirmed", st.media_id or None, None))
         else:
             outcomes.append(SceneOutcome(scene.id, "failed", st.media_id or None, None))
     return tuple(outcomes)
@@ -668,6 +668,7 @@ def _handle_scene_failure(
             "not send it again: check the Flow project, then give the scene a new id to "
             "generate it again."
         )
+        exc.next_action = "reconcile"
     context.state.scenes[scene.id] = _failed_scene_state(
         exc,
         prompt,
@@ -1081,7 +1082,7 @@ async def _fetch_billed_clips(
 
 def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunContext) -> bool:
     """True when an earlier run already settled this scene (delivered, to be fetched, or sent
-    without an answer); False when it must be generated, including a changed prompt."""
+    and possibly billed); False when it must be generated, including a changed prompt."""
     if not _scene_settled(context.manifest, scene, scene_state):
         if scene_state.status == "completed":
             _say(f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating.")
