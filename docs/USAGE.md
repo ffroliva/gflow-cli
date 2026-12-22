@@ -3394,8 +3394,8 @@ names each such process by pid and executable name, and changes nothing. The pro
 the update and its own launcher are not counted; a `gflow` server whose terminal runs the update is. Close the processes it names, then
 run `gflow update` again. A process whose image Windows does not let `gflow update` open (an
 elevated process, or one of another user) is not counted. `gflow update --check` does not run
-this check, and an update goes ahead when Windows does not give the process list or the
-install's launcher list cannot be read.
+this check. An update goes ahead when Windows does not give the process list or the install's
+launcher list is damaged; when that list is missing, only `python.exe` is looked for.
 
 **Stop every other `gflow` process BEFORE you upgrade — not after.** On a Windows pip
 install, another gflow process holding a launcher causes `gflow update` to refuse before
