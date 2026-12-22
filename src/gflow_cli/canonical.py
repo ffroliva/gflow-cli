@@ -247,7 +247,11 @@ def _agentic(given: dict[str, Any]) -> bool:
     """
     if given["provider"].lower() == "gemini":
         return False
-    return bool(given["instructions"]) or resolve_ui_mode(given["ui_mode"]) is UiMode.AGENTIC
+    mode = resolve_ui_mode(given["ui_mode"])
+    if given["instructions"] and mode is UiMode.CLASSIC:
+        msg = "The classic UI is incompatible with -i (instructions need the agentic UI)."
+        raise click.UsageError(msg)
+    return bool(given["instructions"]) or mode is UiMode.AGENTIC
 
 
 def _image(params: dict[str, Any]) -> None:

@@ -27,6 +27,14 @@ from gflow_cli.canonical import (
 from gflow_cli.cli import main
 from gflow_cli.config import reset_settings
 
+
+@pytest.fixture(autouse=True)
+def _no_ui_mode_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("GFLOW_CLI_UI_MODE", "GFLOW_CLI_PREFER_CLASSIC", "GFLOW_CLI_FORCE_AGENT_UI"):
+        monkeypatch.delenv(name, raising=False)
+    reset_settings()
+
+
 UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 #: What each verb's key is made of. A new option on one of these verbs fails
@@ -368,6 +376,21 @@ def test_the_agentic_ui_counts_when_a_setting_asks_for_it(
 def test_instructions_ask_for_the_agentic_ui_by_themselves() -> None:
     argv = ["image", "t2i", "x", "-i", "crayon"]
     assert canonicalize_argv(argv) == canonicalize_argv([*argv, "--ui-mode", "agentic"])
+
+
+@pytest.mark.parametrize("by_setting", [False, True])
+def test_instructions_with_the_classic_ui_have_no_key(
+    monkeypatch: pytest.MonkeyPatch, by_setting: bool
+) -> None:
+    """The command itself refuses this pair, so it is no request."""
+    argv = ["image", "t2i", "x", "-i", "crayon"]
+    if by_setting:
+        monkeypatch.setenv("GFLOW_CLI_UI_MODE", "classic")
+        reset_settings()
+    else:
+        argv += ["--ui-mode", "classic"]
+    with pytest.raises(click.UsageError, match="agentic UI"):
+        canonicalize_argv(argv)
 
 
 def test_reading_a_command_line_has_no_side_effects(
