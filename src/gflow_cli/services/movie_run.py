@@ -1171,10 +1171,13 @@ async def _refuse_retired_models(
         check_request_models(context.profile_dir, models)
     except ConfigurationError:
         if to_fetch := _billed_clips_to_fetch(context):
-            async with FlowApiClient(
-                profile_dir=context.profile_dir, out_dir=context.out_dir, visibility=visibility
-            ) as client:
-                await _fetch_billed_after_stop(client, to_fetch, context)
+            try:
+                async with FlowApiClient(
+                    profile_dir=context.profile_dir, out_dir=context.out_dir, visibility=visibility
+                ) as client:
+                    await _fetch_billed_after_stop(client, to_fetch, context)
+            except Exception as start_exc:  # noqa: BLE001 - the refusal is the one to report
+                log.warning("movie.refetch_after_stop_failed", error_class=type(start_exc).__name__)
         raise
 
 

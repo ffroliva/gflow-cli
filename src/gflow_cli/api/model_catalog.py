@@ -169,12 +169,12 @@ def _catalog_keys(model: VideoModel | ImageModel) -> tuple[str, ...]:
     return IMAGE_FAMILY.get(model, ())
 
 
-def lists_every_live_family(
-    listed: frozenset[str], kind: type[VideoModel] | type[ImageModel]
-) -> bool:
-    """Whether ``listed`` holds every mapped family of ``kind`` that Flow is not retiring."""
-    keys = (_family_key(model) for model in kind if retires_on(model) is None)
-    return all(key in listed for key in keys if key is not None)
+def _is_complete(families: Sequence[ModelFamily]) -> bool:
+    """Whether the parsed rows hold every mapped family that Flow is not retiring."""
+    rows = {family.key for family in families}
+    models: tuple[VideoModel | ImageModel, ...] = (*VideoModel, *ImageModel)
+    keys = (_family_key(model) for model in models if retires_on(model) is None)
+    return all(key in rows for key in keys if key is not None)
 
 
 def retires_on(model: VideoModel | ImageModel) -> date | None:
@@ -270,8 +270,8 @@ class CatalogSnapshot:
 
     observed_at: datetime
     families: tuple[FamilySnapshot, ...]
-    #: What Flow listed, readable or not (#2068, :func:`listed_keys`). ``None``: a snapshot
-    #: written before gflow kept it, which cannot show a family is gone.
+    #: What Flow listed, readable or not (#2068, :func:`listed_keys`). ``None``: an incomplete
+    #: reply, or a snapshot written before gflow kept it; neither can show a family is gone.
     listed: frozenset[str] | None = None
 
     def is_fresh(self, *, now: datetime, ttl: timedelta = SNAPSHOT_TTL) -> bool:
@@ -298,7 +298,7 @@ class CatalogSnapshot:
     ) -> CatalogSnapshot:
         """Keep the families whose date slot was readable; the rest fall back to static.
 
-        ``listed`` is :func:`listed_keys` of the same reply.
+        ``listed`` is :func:`listed_keys` of the same reply, kept when its rows are complete.
         """
         return cls(
             observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
@@ -307,7 +307,7 @@ class CatalogSnapshot:
                 for f in families
                 if f.date_readable
             ),
-            listed=listed,
+            listed=listed if _is_complete(families) else None,
         )
 
     @classmethod
@@ -371,14 +371,12 @@ class CatalogResolution:
     def no_longer_lists(self, model: VideoModel | ImageModel) -> bool:
         """Whether this profile's fresh snapshot proves Flow's catalog dropped ``model``.
 
-        Neither its family key nor its image wire key is there, and the listing of its kind is
-        otherwise complete (:func:`lists_every_live_family`): a partial reply proves nothing.
+        Neither its family key nor its image wire key is there. A partial reply proves nothing,
+        and its snapshot has no ``listed``.
         """
         listed = self.snapshot.listed if self.snapshot is not None else None
         keys = _catalog_keys(model)
-        if listed is None or not keys or listed.intersection(keys):
-            return False
-        return lists_every_live_family(listed, type(model))
+        return listed is not None and bool(keys) and not listed.intersection(keys)
 
     def model_provenance(self, model: VideoModel | ImageModel) -> tuple[CatalogSource, str | None]:
         if self._family_for(model) is not None and self.observed_at is not None:

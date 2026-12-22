@@ -7,6 +7,7 @@ route that forgets the check submits, and ``CALLS`` shows it.
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -14,8 +15,9 @@ from typing import Any, Self
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from click.testing import CliRunner
 
-from gflow_cli import cli_image, cli_video, cli_video_edit, image_batch
+from gflow_cli import _cli_helpers, cli_image, cli_video, cli_video_edit, image_batch
 from gflow_cli.api import model_catalog as catalog
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import ProjectInfo
@@ -23,13 +25,14 @@ from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import GenerateImageRequest, ImageRef
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.model_catalog import ModelFamily
-from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, Mode, VideoModel
+from gflow_cli.api.video import EditVideoRequest, VideoModel
+from gflow_cli.cli import main
 from gflow_cli.cli_image_params import I2IParams
 from gflow_cli.composition import Character, Scene, StyleSpec, compose_prompt, resume_hash
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError
-from gflow_cli.image_batch import BatchOutcome, BatchPromptItem, run_image_batch
+from gflow_cli.errors import BrowserSandboxUnavailableError, ConfigurationError
+from gflow_cli.image_batch import BatchPromptItem, refuse_retired_rows
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.services import model_catalog as svc
 from gflow_cli.services import movie_run
@@ -127,10 +130,12 @@ def _i2i(pdir: Path, tmp_path: Path, ref: Path) -> Awaitable[Any]:
 
 
 def _video(pdir: Path, tmp_path: Path, _ref: Path) -> Awaitable[Any]:
-    return cli_video._generate_and_report(
-        GenerateVideoRequest(prompt="x", mode=Mode.T2V, model=VideoModel.VEO_3_1_FAST),
+    return cli_video._run_t2v(
         profile_name="default",
         profile_dir=pdir,
+        prompt="x",
+        aspect="16:9",
+        model="veo-fast",
         out_dir=tmp_path,
         project_name="A new project",
     )
@@ -152,34 +157,7 @@ def _edit(pdir: Path, tmp_path: Path, _ref: Path) -> Awaitable[Any]:
     )
 
 
-def _batch(pdir: Path, tmp_path: Path, ref: Path) -> Awaitable[Any]:
-    return _run_rows(pdir, tmp_path, ref=ref)
-
-
-def _run_rows(
-    pdir: Path, out: Path, ref: Path | None, resumed: dict[int, BatchOutcome] | None = None
-) -> Awaitable[Any]:
-    rows = (
-        BatchPromptItem(index=0, text="a", model="nano2", ref=str(ref) if ref else None),
-        BatchPromptItem(index=1, text="b", model="nano-pro"),
-    )
-    return run_image_batch(
-        profile_dir=pdir,
-        transport=None,
-        prompts=rows,
-        output_dir=out,
-        continue_on_error=True,
-        project_title="T",
-        jitter_range=(0, 0),
-        _command="run",
-        resumed=resumed,
-    )
-
-
-_ROUTES: list[Callable[[Path, Path, Path], Awaitable[Any]]] = [_t2i, _i2i, _video, _edit, _batch]
-
-
-@pytest.mark.parametrize("route", _ROUTES)
+@pytest.mark.parametrize("route", [_t2i, _i2i, _video])
 async def test_a_retired_model_is_refused_before_any_side_effect(
     tmp_path: Path, ref: Path, route: Callable[[Path, Path, Path], Awaitable[Any]]
 ) -> None:
@@ -203,13 +181,14 @@ async def test_a_model_flow_still_lists_is_warned_about_once_and_submitted(
     assert [call.args for call in log.warning.call_args_list] == [("model.retiring",)]
 
 
-async def test_a_resumed_row_on_a_retired_model_does_not_refuse_the_batch(tmp_path: Path) -> None:
-    done = BatchOutcome(
-        index=1, prompt=BatchPromptItem(index=1, text="b", model="nano-pro"), status="resumed"
+def test_a_resumed_row_on_a_retired_model_does_not_refuse_the_batch() -> None:
+    pdir = _profile(*_GONE)
+    rows = tuple(
+        BatchPromptItem(index=i, text="a", model=m) for i, m in enumerate(("nano2", "nano-pro"))
     )
-    outcomes = await _run_rows(_profile(*_GONE), tmp_path, None, resumed={1: done})
-    assert outcomes[1] is done
-    assert CALLS.count("submit") == 1  # row 0 only
+    refuse_retired_rows(pdir, rows, {1})
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        refuse_retired_rows(pdir, rows, {0})
 
 
 @pytest.mark.parametrize(
@@ -248,6 +227,49 @@ async def test_the_worker_refuses_before_any_side_effect(
     assert (row.status, row.error["exit_code"], row.error["charged"]) == ("failed", 11, "no")
     assert "no longer lists" in row.error["detail"]
     assert CALLS == []
+
+
+# --- through the command line -------------------------------------------------------------
+
+
+_TOOL = ["--tool", "creative-director"]
+_CLI: dict[str, list[str]] = {
+    "run": ["run", "--config", "ROWS"],
+    "t2i": ["image", "t2i", "a", "b", "--model", "nano-pro", *_TOOL],
+    "batch": ["image", "batch", "MANIFEST", *_TOOL],
+    "i2v": ["video", "i2v", "REF", "x", "--model", "veo-fast", *_TOOL],
+    "i2v-json": ["video", "i2v", "REF", "x", "--model", "veo-fast", "--json", *_TOOL],
+    "r2v": ["video", "r2v", "x", "--ref", "REF", "--model", "veo-fast", *_TOOL],
+    "edit": ["video", "edit", "CLIP", "x", "--model", "omni-flash", *_TOOL],
+    "edit-json": ["video", "edit", "CLIP", "x", "--model", "omni-flash", "--json"] + _TOOL,
+}
+
+
+@pytest.mark.parametrize("name", _CLI)
+def test_the_command_refuses_with_exit_11_before_a_prompt_tool_runs(
+    tmp_path: Path, ref: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _profile(*_GONE)
+    rows, clip = tmp_path / "rows.json", tmp_path / "clip.mp4"
+    prompts = [{"text": "a", "model": "nano-pro"}]
+    rows.write_text(json.dumps({"prompts": prompts}), "utf-8")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(prompts), "utf-8")
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32)
+
+    def tool(_spec: Any, prompt: str, *_: Any, **__: Any) -> Any:
+        CALLS.append("llm")
+        return MagicMock(was_expanded=True, expanded=prompt)
+
+    monkeypatch.setattr(_cli_helpers, "apply_tool", tool)
+    paths = {"ROWS": str(rows), "MANIFEST": str(manifest), "REF": str(ref), "CLIP": str(clip)}
+    argv = [paths.get(arg, arg) for arg in _CLI[name]]
+    result = CliRunner().invoke(main, [*argv, "--profile", "default"])
+    assert (result.exit_code, CALLS) == (11, []), result.output
+    if name.endswith("json"):
+        error = json.loads(result.stdout)["error"]
+        assert error["charged"] == "no", error
+    assert "no longer lists" in " ".join(result.output.split())
 
 
 # --- video chain --------------------------------------------------------------------------
@@ -408,3 +430,15 @@ async def test_a_refused_movie_still_fetches_the_clip_flow_already_billed(
         await _run_movie(_profile(*_GONE), tmp_path, manifest, state)
     assert [call.args[1].id for call in fetch.await_args_list] == ["s1"]
     assert CALLS == ["browser"]
+
+
+async def test_a_recovery_that_cannot_start_does_not_hide_the_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_browser(_self: _Client) -> Any:
+        raise BrowserSandboxUnavailableError(detail="no display")
+
+    monkeypatch.setattr(_Client, "__aenter__", no_browser)
+    monkeypatch.setattr(movie_run, "_billed_clips_to_fetch", lambda _c: [_LITE])
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        await _run_movie(_profile(*_GONE), tmp_path, _movie(_FAST))

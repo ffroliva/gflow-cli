@@ -478,8 +478,19 @@ def test_a_reply_without_any_date_still_proves_a_model_gone(record: Any) -> None
         [["Nano Banana 2.1", [["BELUGA"]], True, "beluga_display", None, None, None]],
         ["error", ["veo_3_1_lite", "beluga_display"]],
         ["error", list(LIVE_KEYS)],
+        [*_undated("beluga_display"), *([None, [], True, key] for key in LIVE_KEYS)],
+        [["Pro", [["GEM_PIX_2"]], True, "nano_banana_pro", None, None, [2027, 1, 16]]],
     ],
-    ids=["empty", "no-known-key", "one-row", "one-row-null-date", "error", "error-naming-all"],
+    ids=[
+        "empty",
+        "no-known-key",
+        "one-row",
+        "one-row-null-date",
+        "error",
+        "error-naming-all",
+        "malformed-rows",
+        "one-dated-row",
+    ],
 )
 def test_a_partial_or_error_reply_saves_nothing_and_never_refuses(
     record: Any, reply: list[Any]

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -335,7 +336,6 @@ async def _generate_and_report(
     started_media_ids: list[str] = []
     title_warnings: list[dict[str, str]] = []  # #1804
     try:
-        check_request_models(profile_dir, [request.model])
         visibility = await video_client_visibility(settings, profile_dir, request=request)
         async with FlowApiClient(
             profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
@@ -474,6 +474,7 @@ async def _run_t2v(
         max_credits=resolve_max_credits(max_credits, get_settings().max_credits),
     )
 
+    check_request_models(profile_dir, [request.model])
     await _generate_and_report(
         request,
         profile_name=profile_name,
@@ -670,6 +671,7 @@ async def _run_r2v(
         max_credits=resolve_max_credits(max_credits, get_settings().max_credits),
     )
 
+    check_request_models(profile_dir, [request.model])
     await _generate_and_report(
         request,
         profile_name=profile_name,
@@ -1550,12 +1552,10 @@ def i2v(  # NOSONAR
     is_json = as_json or output_format == OutputFormat.JSON.value
 
     frame_ids = tuple(filter(None, (start_ref_id, end_ref_id)))
-    run_with_handlers(
-        lambda: asyncio.to_thread(refuse_provider_media, frame_ids, route="video.i2v"),
-        cli_command="video i2v",
-        as_json=is_json,
-        output_format=output_format,
+    run = functools.partial(
+        run_with_handlers, cli_command="video i2v", as_json=is_json, output_format=output_format
     )
+    run(lambda: asyncio.to_thread(refuse_provider_media, frame_ids, route="video.i2v"))
 
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
@@ -1566,6 +1566,8 @@ def i2v(  # NOSONAR
     end_local = local_files.get(end_ref_id or "")
     provider_dir = _make_provider_dir(profile_name)
     quiet_output = is_json or output_format == OutputFormat.ID.value
+    models = [VideoModel.from_cli(model) or I2V_DEFAULT_MODEL]
+    run(lambda: asyncio.to_thread(check_request_models, provider_dir, models))
     prompt_to_send, original_prompt, applied_tool = apply_tool_option(
         resolved_prompt, tool_specs, category="video", quiet=quiet_output
     )
@@ -1597,7 +1599,7 @@ def i2v(  # NOSONAR
         ui_mode=UiMode(ui_mode) if ui_mode else None,
         max_credits=max_credits,
     )
-    run_with_handlers(
+    run(
         lambda: _run_i2v(
             profile_name=profile_name,
             profile_dir=provider_dir,
@@ -1608,10 +1610,7 @@ def i2v(  # NOSONAR
             as_json=as_json,
             output_format=output_format,
             project_id=project_id,
-        ),
-        cli_command="video i2v",
-        as_json=is_json,
-        output_format=output_format,
+        )
     )
 
 

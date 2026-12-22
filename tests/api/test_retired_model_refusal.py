@@ -100,11 +100,11 @@ def test_a_family_listed_with_an_unreadable_date_counts_as_listed() -> None:
     """Its date falls back to the static table, but Flow still lists it: not refused."""
     families = [
         ModelFamily("veo_3_1_fast", "Veo 3.1 - Fast", True, None, date_readable=False),
-        *(ModelFamily(key, key, True, None) for key in LIVE_VIDEO),
+        *(ModelFamily(key, key, True, None) for key in LIVE_KEYS),
     ]
     snapshot = CatalogSnapshot.from_dict(
         CatalogSnapshot.from_families(
-            families, observed_at=_OBSERVED, listed=frozenset({"veo_3_1_fast", *LIVE_VIDEO})
+            families, observed_at=_OBSERVED, listed=frozenset({"veo_3_1_fast", *LIVE_KEYS})
         ).to_dict()
     )
     assert snapshot is not None
@@ -134,6 +134,7 @@ def _row(key: str, usages: object, *, name: str = "Name") -> list[object]:
 
 _IMAGE = [_row(key, [[f"{key}_usage"]]) for key in LIVE_IMAGE]
 _VIDEO = [_row(key, [[f"{key}_usage"]]) for key in LIVE_VIDEO]
+_FULL = [*_VIDEO, *_IMAGE]
 _PRO, _FAST = ImageModel.GEM_PIX_2, VideoModel.VEO_3_1_FAST
 #: Flow's reply also labels every model it ever had, retired ones too (live reply, 2026-12-22).
 _LABELS = [
@@ -146,29 +147,29 @@ _LABELS = [
 @pytest.mark.parametrize(
     ("model", "reply", "refused"),
     [
-        pytest.param(_FAST, _VIDEO, True, id="video-gone"),
-        pytest.param(_PRO, _IMAGE, True, id="image-gone"),
-        pytest.param(_FAST, [_LABELS, _VIDEO], True, id="video-gone-but-still-labelled"),
-        pytest.param(_PRO, [_LABELS, _IMAGE], True, id="image-gone-but-still-labelled"),
+        pytest.param(_FAST, _FULL, True, id="video-gone"),
+        pytest.param(_PRO, _FULL, True, id="image-gone"),
+        pytest.param(_FAST, [_LABELS, _FULL], True, id="video-gone-but-still-labelled"),
+        pytest.param(_PRO, [_LABELS, _FULL], True, id="image-gone-but-still-labelled"),
         pytest.param(_FAST, _IMAGE, False, id="image-only-reply"),
         pytest.param(_PRO, _VIDEO, False, id="video-only-reply"),
         pytest.param(_PRO, _IMAGE[:1], False, id="one-image-row"),
-        pytest.param(_FAST, _VIDEO[1:], False, id="a-live-video-family-missing"),
-        pytest.param(_PRO, [*_IMAGE, _row("nano_banana_pro", [])], False, id="empty-usages"),
+        pytest.param(_FAST, [*_VIDEO[1:], *_IMAGE], False, id="a-live-video-family-missing"),
+        pytest.param(_PRO, [*_FULL, _row("nano_banana_pro", [])], False, id="empty-usages"),
         pytest.param(
-            _PRO, [*_IMAGE, _row("nano_banana_pro", {"GEM_PIX_2": 1})], False, id="dict-usages"
+            _PRO, [*_FULL, _row("nano_banana_pro", {"GEM_PIX_2": 1})], False, id="dict-usages"
         ),
-        pytest.param(_PRO, [*_IMAGE, _row("renamed", [["GEM_PIX_2"]])], False, id="renamed"),
+        pytest.param(_PRO, [*_FULL, _row("renamed", [["GEM_PIX_2"]])], False, id="renamed"),
         pytest.param(
-            _PRO, [*_IMAGE, _row("renamed", {"GEM_PIX_2": 1})], False, id="renamed-dict-usages"
+            _PRO, [*_FULL, _row("renamed", {"GEM_PIX_2": 1})], False, id="renamed-dict-usages"
         ),
-        pytest.param(_FAST, [*_VIDEO, _row("veo_3_1_fast", None)], False, id="null-usages"),
-        pytest.param(_FAST, [*_VIDEO, [None, [], True, "veo_3_1_fast"]], False, id="null-name"),
+        pytest.param(_FAST, [*_FULL, _row("veo_3_1_fast", None)], False, id="null-usages"),
+        pytest.param(_FAST, [*_FULL, [None, [], True, "veo_3_1_fast"]], False, id="null-name"),
         pytest.param(
-            _FAST, [*_VIDEO, ["Veo", "veo_3_1_fast", [], 1]], False, id="key-at-another-index"
+            _FAST, [*_FULL, ["Veo", "veo_3_1_fast", [], 1]], False, id="key-at-another-index"
         ),
-        pytest.param(_FAST, [*_VIDEO, ["Veo", "veo_3_1_fast"]], False, id="short-row"),
-        pytest.param(_FAST, [*_VIDEO, {"key": "veo_3_1_fast"}], False, id="dict-row"),
+        pytest.param(_FAST, [*_FULL, ["Veo", "veo_3_1_fast"]], False, id="short-row"),
+        pytest.param(_FAST, [*_FULL, {"key": "veo_3_1_fast"}], False, id="dict-row"),
     ],
 )
 def test_only_a_clear_absence_refuses(
@@ -193,7 +194,7 @@ def test_doctors_catalog_read_keeps_what_the_parser_could_not_read(
 
     pdir = get_settings().profile_subdir("retired_prof")
     pdir.mkdir(parents=True, exist_ok=True)
-    reply = [*_IMAGE, *_VIDEO, _row("nano_banana_pro", [])]
+    reply = [*_FULL, _row("nano_banana_pro", [])]
     monkeypatch.setattr(flow_wire, "read_model_catalog", AsyncMock(return_value=reply))
     monkeypatch.setattr(doctor, "_default_profile", lambda _p: ("retired_prof", ""))
     doctor.check_model_catalog(get_settings().model_copy(update={"wire_reads": True}))

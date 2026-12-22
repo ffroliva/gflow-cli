@@ -139,6 +139,7 @@ from gflow_cli.image_batch import (
     prompt_items_from_parsed,
     prompt_items_from_texts,
     read_prompt_file,
+    refuse_retired_rows,
     render_image_batch_summary,
     resolve_exit_code,
     resolve_jitter_range,
@@ -1011,11 +1012,15 @@ def _execute_t2i_batch(
     jitter_range = resolve_jitter_range(jitter_spec)
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
+    provider_dir = _make_provider_dir(profile_name)
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_retired_rows, provider_dir, batch_prompts),
+        cli_command="image t2i",
+    )
     # --tool rewrites each prompt (sequential LLM calls, never fatal) after the project
     # title passed the name rule (#1808); an unknown tool/style is a UsageError here.
     if tool_specs:
         batch_prompts = _apply_tools_to_batch_prompts(batch_prompts, tool_specs)
-    provider_dir = _make_provider_dir(profile_name)
     settings = get_settings()
     output_dir = resolve_batch_output_dir(
         cli_override=out,
@@ -1513,13 +1518,18 @@ def batch(
         console.print(f"[red]Manifest error:[/red] {escape(str(exc))}")
         sys.exit(resolve_exit_code(exc))
 
+    profile_name = _resolve_profile(profile)
+    provider_dir = _make_provider_dir(profile_name)
+    # The manifest path never reaches the client's own warning, so it warns here.
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_retired_rows, provider_dir, prompts, warn=True),
+        cli_command="image batch",
+    )
     # Apply --tool to each manifest row before submission (≤5 prompts, sequential,
     # never-fatal per row; unknown tool/style fails fast pre-network).
     if tool_specs:
         prompts = _apply_tools_to_batch_prompts(prompts, tool_specs)
 
-    profile_name = _resolve_profile(profile)
-    provider_dir = _make_provider_dir(profile_name)
     settings = get_settings()
     output_dir = resolve_batch_output_dir(
         cli_override=out,

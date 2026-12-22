@@ -16,7 +16,7 @@ from structlog.testing import capture_logs
 
 from gflow_cli.api.video import VideoModel
 from gflow_cli.cli_models import build_catalog
-from tests._catalog_costs import recorded_families
+from tests._catalog_costs import LIVE_KEYS, recorded_families
 
 scenarios("model_retirement.feature")
 
@@ -71,8 +71,15 @@ def _select(world: dict[str, Any], label: str) -> None:
     world["logs"] = logs
 
 
-@given(parsers.parse("this profile's fresh catalog lists only {names}"))
-def _fresh_catalog(world: dict[str, Any], names: str) -> None:
+@given("this profile's fresh catalog lists the live families")
+def _live_catalog(world: dict[str, Any]) -> None:
+    _fresh_catalog(world)
+
+
+@given(
+    parsers.parse("this profile's fresh catalog lists the live families and {extra}"),
+)
+def _fresh_catalog(world: dict[str, Any], extra: str | None = None) -> None:
     from datetime import UTC, datetime
 
     from gflow_cli.api.model_catalog import (
@@ -84,7 +91,7 @@ def _fresh_catalog(world: dict[str, Any], names: str) -> None:
         retires_on,
     )
 
-    keys = names.split(", ")
+    keys = [*LIVE_KEYS, extra] if extra else [*LIVE_KEYS]
     observed = datetime(2026, 12, 22, 15, 50, tzinfo=UTC)
     by_key = {key: retires_on(model) for model, key in FAMILY_KEY.items()}  # Flow's dates
     families = [ModelFamily(key, key, True, by_key.get(key)) for key in keys]

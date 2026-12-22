@@ -24,7 +24,6 @@ import structlog
 
 from gflow_cli import profile_store, winsec
 from gflow_cli.api import flow_wire
-from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.model_catalog import (
     SNAPSHOT_TTL,
     CatalogResolution,
@@ -32,10 +31,8 @@ from gflow_cli.api.model_catalog import (
     CatalogSource,
     check_retirement,
     listed_keys,
-    lists_every_live_family,
     parse_htrjv_families,
 )
-from gflow_cli.api.video import VideoModel
 from gflow_cli.auth.cookies import require_in_home
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import NetworkError, RateLimitError, SecurityError
@@ -44,7 +41,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
+    from gflow_cli.api.image import Model as ImageModel
     from gflow_cli.api.model_catalog import ModelFamily
+    from gflow_cli.api.video import VideoModel
 
 log = structlog.get_logger(__name__)
 
@@ -122,16 +121,6 @@ def save_snapshot(profile_dir: Path, snapshot: CatalogSnapshot) -> bool:
     return True
 
 
-def _is_catalog(families: Sequence[ModelFamily], listed: frozenset[str] | None) -> bool:
-    """Whether a reply may replace the snapshot: it lists known families, with a retirement
-    date or, once none has one, completely. A partial or error reply does neither."""
-    if not families or not listed:
-        return False
-    return any(family.retires_on for family in families) or all(
-        lists_every_live_family(listed, kind) for kind in (VideoModel, ImageModel)
-    )
-
-
 def record_families(
     profile_dir: Path,
     families: Sequence[ModelFamily],
@@ -139,14 +128,14 @@ def record_families(
     listed: frozenset[str],
     observed_at: datetime | None = None,
 ) -> bool:
-    """Persist parsed *families* into *profile_dir*'s snapshot when the reply is a catalog.
+    """Persist parsed *families* into *profile_dir*'s snapshot when the reply is complete.
 
     ``listed``: :func:`~gflow_cli.api.model_catalog.listed_keys` of the reply they came from.
     """
     snapshot = CatalogSnapshot.from_families(
         families, observed_at=observed_at or _utc_now(), listed=listed
     )
-    return _is_catalog(families, listed) and save_snapshot(profile_dir, snapshot)
+    return snapshot.listed is not None and save_snapshot(profile_dir, snapshot)
 
 
 def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
@@ -221,7 +210,7 @@ def _commit_live_payload(
     snapshot = CatalogSnapshot.from_families(
         families, observed_at=observed, listed=listed_keys(payload)
     )
-    if not _is_catalog(families, snapshot.listed):
+    if snapshot.listed is None:
         log.debug("model_catalog.wire_empty")
         return None
     save_snapshot(profile_dir, snapshot)

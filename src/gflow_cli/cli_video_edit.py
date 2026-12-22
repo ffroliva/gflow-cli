@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import click
@@ -105,7 +106,6 @@ async def _edit_and_report(
     started_media_ids: list[str] = []
     title_warnings: list[dict[str, str]] = []  # #1804
     try:
-        check_request_models(profile_dir, [request.model])
         async with FlowApiClient(profile_dir=profile_dir, out_dir=out_dir) as client:
             project_id, title_warnings = await ensure_project(
                 client, project_id, project_name or slugify_project_name(request.prompt)
@@ -295,6 +295,14 @@ def edit(  # noqa: PLR0913
         refuse_unported_extend(exc, is_json, output_format, cli_command="video edit")
         return
     quiet_output = is_json or output_format == OutputFormat.ID.value
+    provider_dir = _make_provider_dir(profile_name)
+    edit_model = VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL
+    run_with_handlers(
+        lambda: asyncio.to_thread(check_request_models, provider_dir, [edit_model]),
+        cli_command="video edit",
+        as_json=is_json,
+        output_format=output_format,
+    )
     prompt_to_send, original_prompt, applied_tool = apply_tool_option(
         prompt, tool_specs, category="video", quiet=quiet_output
     )
@@ -305,7 +313,7 @@ def edit(  # noqa: PLR0913
         source_video=source_video,
         source_media_id=source_media_id,
         reference_images=tuple(p.resolve() for p in refs),
-        model=VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL,
+        model=edit_model,
         aspect=Aspect.from_cli(aspect) if aspect is not None else None,
         resolution=resolution.lower() if resolution is not None else None,
         count=count,
@@ -313,7 +321,6 @@ def edit(  # noqa: PLR0913
         original_prompt=original_prompt,
         tool=applied_tool,
     )
-    provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _edit_and_report(
             request,

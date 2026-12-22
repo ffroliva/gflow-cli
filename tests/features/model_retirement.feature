@@ -25,13 +25,13 @@ Feature: models Flow lists as leaving are flagged before they go (#1375)
 
   Scenario: a model past its date that Flow's catalog no longer lists is refused
     Given today is 2026-12-23
-    And this profile's fresh catalog lists only veo_3_1_lite, veo_3_1_lite_low_priority, macaron_cookie
+    And this profile's fresh catalog lists the live families
     When a generation request selects Veo 3.1 Fast on that profile
     Then the request is refused before submit, charged nothing, naming veo-lite
 
   Scenario: a model past its date that Flow's catalog still lists only warns
     Given today is 2026-12-23
-    And this profile's fresh catalog lists only veo_3_1_fast, veo_3_1_lite
+    And this profile's fresh catalog lists the live families and veo_3_1_fast
     When a generation request selects Veo 3.1 Fast on that profile
     Then a "model.retiring" warning names veo_3_1_fast and 2026-12-07
     And the request is not refused

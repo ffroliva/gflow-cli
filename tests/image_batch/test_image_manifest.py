@@ -18,6 +18,7 @@ from gflow_cli.image_batch import (
     parse_json_manifest,
     parse_manifest_file,
     parse_tsv_manifest,
+    refuse_retired_rows,
     render_image_batch_summary,
     run_manifest_image_batch,
 )
@@ -971,48 +972,8 @@ class TestRunManifestImageBatchContinueOnErrorMultiRow:
             )
 
 
-async def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
-    items = [BatchPromptItem(text=t, model="nano-pro") for t in ("one", "two")]
+def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
+    items = tuple(BatchPromptItem(text=t, model="nano-pro") for t in ("one", "two"))
     with capture_logs() as logs:
-        await run_manifest_image_batch(
-            profile_dir=tmp_path,
-            transport=None,
-            prompts=items,
-            output_dir=tmp_path / "out",
-            continue_on_error=False,
-            jitter_range=(0.0, 0.0),
-            client_factory=_make_batch_factory(),
-        )
+        refuse_retired_rows(tmp_path, items, warn=True)
     assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]
-
-
-async def test_a_batch_on_a_retired_model_is_refused_before_the_browser(tmp_path: Path) -> None:
-    """#2068: this path drives the transport itself, past the client's own check."""
-    from datetime import UTC, datetime
-    from unittest.mock import MagicMock
-
-    from gflow_cli.api.model_catalog import ModelFamily
-    from gflow_cli.config import get_settings
-    from gflow_cli.services.model_catalog import record_families
-    from tests._catalog_costs import LIVE_KEYS
-
-    pdir = get_settings().profile_subdir("default")
-    pdir.mkdir(parents=True, exist_ok=True)
-    listed = [ModelFamily(key, key, True, None) for key in LIVE_KEYS]
-    assert record_families(pdir, listed, observed_at=datetime.now(UTC), listed=frozenset(LIVE_KEYS))
-    factory = MagicMock(side_effect=_make_batch_factory())
-    items = [
-        BatchPromptItem(text="one", model="nano2"),
-        BatchPromptItem(text="b", model="nano-pro"),
-    ]
-    with pytest.raises(ConfigurationError, match="no longer lists"):
-        await run_manifest_image_batch(
-            profile_dir=pdir,
-            transport=None,
-            prompts=items,
-            output_dir=tmp_path / "out",
-            continue_on_error=True,
-            jitter_range=(0.0, 0.0),
-            client_factory=factory,
-        )
-    factory.assert_not_called()

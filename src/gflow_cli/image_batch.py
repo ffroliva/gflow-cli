@@ -63,7 +63,7 @@ from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.storage import cloud_info_from_path
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Container, Coroutine
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -778,12 +778,17 @@ def saved_title(warnings: list[dict[str, str]], project_id: str, requested: str)
     )
 
 
-def _refuse_retired_rows(
-    profile_dir: Path, prompts: tuple[BatchPromptItem, ...], resumed: dict[int, BatchOutcome] | None
+def refuse_retired_rows(
+    profile_dir: Path,
+    prompts: tuple[BatchPromptItem, ...],
+    resumed: Container[int] = (),
+    *,
+    warn: bool = False,
 ) -> None:
-    """#2068: refuse the run before its project if a row still to submit has a retired model."""
-    rows = [item for item in prompts if item.index not in (resumed or {})]
-    check_request_models(profile_dir, [Model.from_cli(item.model) for item in rows])
+    """#2068: refuse the run if a row still to submit has a retired model. The commands call it
+    before a prompt tool or the project. ``warn``: see :func:`check_request_models`."""
+    models = [Model.from_cli(item.model) for item in prompts if item.index not in resumed]
+    check_request_models(profile_dir, models, warn=warn)
 
 
 async def run_image_batch(
@@ -819,7 +824,6 @@ async def run_image_batch(
 
     ``warning_sink`` collects the result warnings of creating the project (#1804).
     """
-    _refuse_retired_rows(profile_dir, prompts, resumed)
     results: dict[int, BatchOutcome] = {}
     # One upload per distinct local file per run (one run, one project).
     uploads: dict[str, ImageRef] = {}
@@ -1503,8 +1507,6 @@ async def run_manifest_image_batch(
     if jitter_range is None:
         jitter_range = resolve_jitter_range(None)
     requests = [_to_request(item) for item in prompts]
-    # This path drives the transport itself, past the client's own check, so it warns here.
-    check_request_models(profile_dir, [request.model for request in requests], warn=True)
     output_dir.mkdir(parents=True, exist_ok=True)
     factory = client_factory or FlowApiClient
     # The stay-mounted batch drives the Flow UI for every row: the UI-path visibility.
