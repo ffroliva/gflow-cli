@@ -41,6 +41,8 @@ def _entry_type() -> Any:
 @functools.cache
 def _kernel32() -> Any:
     """``kernel32`` with the argument types of the calls below set once."""
+    if sys.platform != "win32":  # narrows the Windows-only ctypes API; callers checked already
+        raise OSError("kernel32 is only on Windows")
     import ctypes
     from ctypes import wintypes
 
