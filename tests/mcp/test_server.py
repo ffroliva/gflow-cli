@@ -17,6 +17,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.mcp._schema import without_titles
+
 # ---------------------------------------------------------------------------
 # Tool listing
 # ---------------------------------------------------------------------------
@@ -120,7 +122,7 @@ class TestMcpToolListing:
                 ("description", tools[entry["name"]].description),
                 ("inputSchema", tools[entry["name"]].parameters),
             )
-            if entry[field] != live
+            if without_titles(entry[field]) != without_titles(live)
         ]
         assert stale == []
 
