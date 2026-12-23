@@ -451,6 +451,7 @@ class GenerationSurface(WorkspaceSurface):
 
         Raises:
             FlowApiError: when the CDN responds with a 4xx/5xx status.
+            NetworkError: when the connection fails on every attempt.
             WireFormatError: when ``image.fife_url``, or the URL it redirects to,
                 is not an HTTPS URL on a trusted Google host (SSRF guard).
         """
@@ -473,6 +474,19 @@ class GenerationSurface(WorkspaceSurface):
             # The image exists and spent quota: a re-run spends it again (#941).
             exc.retryable = False
             raise
+        except retryable_engine_errors() as exc:
+            raise NetworkError(
+                detail=(
+                    "Flow made the image, but the connection failed on every download attempt "
+                    f"({type(exc).__name__})"
+                ),
+                route=route,
+                retryable=False,
+                remediation_hint=(
+                    "The image is in your Flow project; save it from there. "
+                    "Generating again makes a new one."
+                ),
+            ) from None  # the engine's message quotes the signed link, and the worker logs it
         _guard_image_download(_validate_fife_final_url, str(resp.url))
         if resp.status >= 400:
             _raise_for_non_retryable(resp, await resp.text(), route=route)
