@@ -105,6 +105,14 @@ def _link_finished_edit(
         asset = repo.get_asset_by_flow_media_id(profile_name, media_id)
         if asset is not None and _is_in_place_edit(request, media_id):
             repo.link_operation_asset(op_id, asset.id, OperationAssetRole.OUTPUT, 0)
+            _mark_clip_on_disk(repo, op_id, exc)
+
+
+def _mark_clip_on_disk(repo: DataRepository, op_id: str, exc: BaseException) -> None:
+    """Say on a failed edit's row that its clip is the edited one: the prompt history reads it."""
+    if getattr(exc, "clip_on_disk", False):
+        metadata = repo.get_operation_metadata(op_id)
+        repo.set_operation_metadata(op_id, {**metadata, "clip_on_disk": True})
 
 
 def _mark_completed_download_assets(
@@ -819,6 +827,8 @@ class VideoRecordingMixin(RecorderCore):
                 repo.update_operation_status(
                     op.id, OperationStatus.FAILED, completed_at, error_type, error_detail
                 )
+                if _is_in_place_edit(request, media_id):
+                    _mark_clip_on_disk(repo, op.id, exc)
                 recorded = True
             elif op.status == OperationStatus.FAILED and not _is_in_place_edit(request, media_id):
                 # Already terminal — do not duplicate. An in-place edit's FAILED row may be

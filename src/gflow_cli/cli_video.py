@@ -708,10 +708,9 @@ def _resolve_chain_model(model: str | None) -> VideoModel:
     if resolved in (VideoModel.OMNI_FLASH, VideoModel.OMNI_1_2_FLASH):
         msg = (
             f"{resolved.value!r} is not accepted for chains. Chains render N "
-            f"seeded i2v links back-to-back; omni-flash start-frame i2v was "
-            f"wire-verified for a single generation on 2026-08-03 (refs #125) "
-            f"but has not been proven at chain scale, so chains stay on the "
-            f"long-verified Veo 3.1 models (e.g. --model veo-lite). Single "
+            f"seeded i2v links back-to-back; Omni start-frame i2v is verified "
+            f"for single generations only (refs #125), so chains stay on the "
+            f"Veo 3.1 models (e.g. --model veo-lite). Single "
             f"clips: `gflow video i2v --model omni-1.2` is available."
         )
         raise ModelModeIncompatibilityError(detail=msg)

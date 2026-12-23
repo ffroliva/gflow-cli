@@ -6,6 +6,7 @@ name, so the tool module does not grow.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -21,8 +22,10 @@ from gflow_cli.config import UiMode
 from gflow_cli.data.models import AssetLookup
 from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.errors import NextAction, outcome_members
+from gflow_cli.mcp.out_file import checked_input
 from gflow_cli.tools.invocation import ToolInvocation
 from gflow_cli.tools.registry import tool_names
+from gflow_cli.tools.runtime import names_media_file
 
 log = structlog.get_logger()
 
@@ -244,6 +247,7 @@ def build_video_payload(inputs: VideoPayloadInputs) -> dict[str, Any]:
                 ("output_file", i.output),
                 ("max_credits", i.max_credits),
                 ("tool_specs", list(i.tool_specs) if i.tool_specs else None),
+                ("prompt_files", checked_prompt_files(i.prompt, i.tool_specs)[0] or None),
                 ("reference_entities", refs),
                 ("reference_entity_names", names),
             )
@@ -266,9 +270,11 @@ def upscale_route_for(
 
 
 def adapt_tools(
-    tools: list[dict[str, Any]] | None, *, category: Literal["image", "video"]
+    tools: list[dict[str, Any]] | None, *, category: Literal["image", "video"], prompt: str
 ) -> tuple[str, ...] | dict[str, Any]:
-    """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
+    """Validate + adapt MCP ``tools`` items to CLI specs, and check the file a prompt names.
+
+    Never echoes a ``tools`` item."""
     if not tools:
         return ()
     tool_names()  # a broken user tool file is a configuration error even if an item is misshapen
@@ -296,7 +302,23 @@ def adapt_tools(
             )
             msg = f"Item {index} in 'tools' is invalid: {reason}"
             return _invalid_tools(msg, rule="schema")
-    return tuple(specs)
+    return checked_prompt_files(prompt, specs)[1] or tuple(specs)
+
+
+def checked_prompt_files(
+    prompt: str, tool_specs: Iterable[str]
+) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """``({prompt: path}, None)`` for the file a ``reverse-engineer`` prompt names, or a refusal.
+
+    The worker opens only what this returns (``tools.runtime.prompt_files``).
+    """
+    named = any(spec.partition(":")[0] == "reverse-engineer" for spec in tool_specs)
+    if not named or not names_media_file(prompt):
+        return {}, None
+    path, refusal = checked_input(prompt)
+    if not refusal and not names_media_file(path):  # the worker would take the name for text
+        refusal = f"'{prompt}' links to a file without an image or video extension; use a copy."
+    return ({}, bad_param("Invalid Input", refusal)) if refusal else ({prompt: path}, None)
 
 
 def _checkpoint_media_ids(cp: dict[str, Any]) -> list[str]:

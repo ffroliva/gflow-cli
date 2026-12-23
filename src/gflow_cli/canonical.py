@@ -76,23 +76,6 @@ OMITTED_PARAMS = frozenset(
 #: Options no key can cover: what they make Flow receive is not on the command line.
 REFUSED_PARAMS = frozenset({"tool_specs"})
 
-#: Paid commands with no key: one run makes several generations, or reads them from a
-#: manifest, or the command is not a prompt-to-media generation.
-UNSUPPORTED = frozenset(
-    {
-        "audio generate",
-        "character create",
-        "image batch",
-        "image layers",
-        "image svg",
-        "image upscale",
-        "movie run",
-        "run",
-        "video chain",
-        "video upscale",
-    }
-)
-
 
 @dataclass(frozen=True)
 class CanonicalRequest:
@@ -149,8 +132,9 @@ def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
 
 def _resolve(argv: Sequence[str]) -> tuple[str, click.Command, list[str]]:
     """The mode verb *argv* runs, its path and its own arguments."""
-    from gflow_cli.cli import main
+    from gflow_cli.cli import hoist_global_options, main
 
+    argv = hoist_global_options(main, list(argv))
     _check_groups(main, argv)
     path, command, args = telemetry.resolve_command(main, argv)
     if isinstance(command, BridgeCommand):
@@ -174,6 +158,9 @@ def _check_groups(root: click.Group, argv: Sequence[str]) -> None:
             if not param.expose_value and given.get(param.name or ""):  # --help, --version
                 msg = f"{max(param.opts, key=len)} prints text; it does not generate anything."
                 raise click.UsageError(msg, ctx=ctx)
+        if given.get("env_file") is not None:  # its settings would not reach the key
+            msg = "Put --env-file before request-key, so that its settings are the ones read."
+            raise click.UsageError(msg, ctx=ctx)
         if not rest:
             return
         name, group = f"{name} {rest[0]}", group.commands.get(rest[0])

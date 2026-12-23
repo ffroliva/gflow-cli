@@ -934,22 +934,22 @@ def test_quote_arg_uses_shell_safe_quoting(monkeypatch: pytest.MonkeyPatch) -> N
     assert config_store.quote_arg(r"C:\tmp\a b.env") == r'"C:\tmp\a b.env"'
 
 
-def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
-    from gflow_cli.cli import _hoist_global_options
+def testhoist_global_options_preserves_update_v_and_double_dash() -> None:
+    from gflow_cli.cli import hoist_global_options
 
-    assert _hoist_global_options(main, ["config", "list", "-v"]) == ["-v", "config", "list"]
-    assert _hoist_global_options(main, ["config", "list", "--verbose"]) == [
+    assert hoist_global_options(main, ["config", "list", "-v"]) == ["-v", "config", "list"]
+    assert hoist_global_options(main, ["config", "list", "--verbose"]) == [
         "--verbose",
         "config",
         "list",
     ]
-    assert _hoist_global_options(main, ["update", "-v"]) == ["update", "-v"]
-    assert _hoist_global_options(main, ["update", "--verbose"]) == ["update", "--verbose"]
-    assert _hoist_global_options(
+    assert hoist_global_options(main, ["update", "-v"]) == ["update", "-v"]
+    assert hoist_global_options(main, ["update", "--verbose"]) == ["update", "--verbose"]
+    assert hoist_global_options(
         main, ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
     ) == ["config", "set", "GFLOW_CLI_MAX_CREDITS", "--", "--env-file"]
     # Short cluster ending in a value-taking option consumes the next token (-v).
-    assert _hoist_global_options(main, ["media", "trash", "id1", "-yo", "-v"]) == [
+    assert hoist_global_options(main, ["media", "trash", "id1", "-yo", "-v"]) == [
         "media",
         "trash",
         "id1",
@@ -957,7 +957,7 @@ def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
         "-v",
     ]
     # Short cluster where the value is already attached (-nv) leaves a trailing -v global.
-    assert _hoist_global_options(main, ["image", "t2i", "cat", "-nv", "-v"]) == [
+    assert hoist_global_options(main, ["image", "t2i", "cat", "-nv", "-v"]) == [
         "-v",
         "image",
         "t2i",
@@ -965,7 +965,7 @@ def test_hoist_global_options_preserves_update_v_and_double_dash() -> None:
         "-nv",
     ]
     # Short cluster with inline '=' consumes no next token, so trailing -v is hoisted.
-    assert _hoist_global_options(main, ["media", "trash", "id1", "-yo=json", "-v"]) == [
+    assert hoist_global_options(main, ["media", "trash", "id1", "-yo=json", "-v"]) == [
         "-v",
         "media",
         "trash",

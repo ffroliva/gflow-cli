@@ -20,6 +20,7 @@ from gflow_cli.errors import (
     MediaAttributionError,
     UiSelectorDriftError,
 )
+from gflow_cli.tools.runtime import prompt_files
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository
 from tests.worker.queue_helpers import claim_and_release_task
@@ -477,8 +478,10 @@ async def test_worker_applies_tool_specs_to_prompt(
     def _fake_apply(
         text: str, specs: tuple[str, ...], *, category: str, quiet: bool, warning_sink=None
     ):
+        allowed.append(prompt_files.get())
         return (f"EXPANDED::{text}", text, None)
 
+    allowed: list[object] = []
     monkeypatch.setattr("gflow_cli._cli_helpers.apply_tool_option", _fake_apply)
 
     with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
@@ -486,6 +489,7 @@ async def test_worker_applies_tool_specs_to_prompt(
 
     req = fake_client.generate_image.call_args.kwargs["req"]
     assert req.prompt == "EXPANDED::a cat"
+    assert allowed == [{}]  # a job that names no prompt file may open none
     worker.close()
 
 

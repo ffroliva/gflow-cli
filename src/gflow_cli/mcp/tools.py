@@ -66,7 +66,10 @@ from gflow_cli.errors import (
 )
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
-from gflow_cli.mcp.generation_params import BrowserVisibilityParam, VideoPayloadInputs
+from gflow_cli.mcp.generation_params import (
+    BrowserVisibilityParam,
+    VideoPayloadInputs,
+)
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
@@ -1226,7 +1229,7 @@ async def gflow_generate_video(  # NOSONAR
             return _bad_param("Unsupported duration for model", str(exc))
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
-    adapted = _adapt_tools(tools, category="video")
+    adapted = _adapt_tools(tools, category="video", prompt=prompt)
     if isinstance(adapted, dict):
         return adapted
     tool_specs = adapted

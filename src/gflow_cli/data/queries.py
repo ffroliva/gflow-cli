@@ -121,7 +121,8 @@ def list_projects(
 
 
 # The operation that explains an asset: its latest output operation, passing over a failed one
-# (a refused in-place edit left the clip as it was; after `media-download` Flow had finished it)
+# (a refused in-place edit left the clip as it was; after `media-download`, or with
+# `clip_on_disk` in its metadata, Flow had finished it)
 # and one that never had a prompt. A redacted prompt still has its hash. Every prompt field comes
 # from this one row, never from two runs.
 # The queries below insert this constant only (hence their S608 exemption); values stay bound.
@@ -130,7 +131,8 @@ _OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
           FROM operation_assets oa2
           JOIN operations o2 ON o2.id = oa2.operation_id
          WHERE oa2.asset_id = a.id AND oa2.role = 'output'
-         ORDER BY (o2.status = 'failed' AND COALESCE(o2.error_type, '') <> 'media-download'),
+         ORDER BY (o2.status = 'failed' AND COALESCE(o2.error_type, '') <> 'media-download'
+                   AND COALESCE(o2.metadata_json, '') NOT LIKE '%"clip_on_disk": true%'),
                   (o2.prompt IS NULL AND o2.prompt_hash IS NULL),
                   o2.started_at DESC, o2.id DESC
          LIMIT 1

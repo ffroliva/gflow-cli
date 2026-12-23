@@ -11,6 +11,7 @@ from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
 from gflow_cli.api.video import Aspect as VideoAspect
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoResult, VideoStarted, VideoStatus
 from gflow_cli.config import Settings
+from gflow_cli.data.queries import get_prompt_history
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
@@ -2207,6 +2208,12 @@ def test_relocate_move_failure_then_failure_handler_writes_one_op_in_place_edit_
         by_path = {Path(r["path"]): r["superseded_at"] for r in rows}
         assert by_path[source_file.resolve()] is not None
         assert by_path[staged.resolve()] is None
+
+    # The current file is the edited clip, so its history is the edit's.
+    history = get_prompt_history(
+        db_path=tmp_path / "gflow.db", profile_name="default", media_id=media_id
+    )
+    assert history["prompt"] == "brighten"
 
 
 def test_relocate_move_failure_then_failure_handler_writes_one_op_new_media_2066(
