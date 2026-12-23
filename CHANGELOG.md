@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI — the weekly dependency watch accepts the same advisories as CI.** `deps-watch` failed on
+  GHSA-rr9w-vmjp-9cg9 (Pillow `ImageMath`, no fixed release), which `ci.yml` already accepts because gflow
+  never uses that module. A test now fails when the two lists differ.
+
 ## [0.122.0] — 2026-12-23
 
 ### Security

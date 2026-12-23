@@ -53,7 +53,9 @@ jobs:
           # pip-audit deliberately floats here (unlike the pinned gate in
           # ci.yml): this weekly watch job never gates a merge, and fresh
           # advisory tooling is exactly what it is for.
-          uvx pip-audit -r requirements-audit.txt
+          # Accepted advisories: ci.yml's deps-audit job gives the reason for each one. The two
+          # lists must match (tests/scripts/test_workflow_hardening.py).
+          uvx pip-audit -r requirements-audit.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       # ── The reports: never fail the run, and still run when the audit fails
       #    (a red audit is precisely when you want to know what's upgradable) ─
