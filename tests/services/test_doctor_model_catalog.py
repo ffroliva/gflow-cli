@@ -312,3 +312,33 @@ def test_successful_catalog_check_updates_local_snapshot(read: _Read) -> None:
     # Only the families whose date slot is present and readable are kept.
     dated = {"abra", "veo_3_1_fast", "veo_3_1_quality", "nano_banana_pro"}
     assert {f.key for f in snap.families} == dated
+
+
+def test_incomplete_catalog_check_warns_and_keeps_readable_dates(read: _Read) -> None:
+    """#2260: missing one mapped family warns in doctor while still saving readable dates."""
+    from gflow_cli.api.video import VideoModel
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for raw in _recorded():
+        if raw[3] == "veo_3_1_lite_low_priority":
+            continue
+        entry = list(raw)
+        if entry[3] == "veo_3_1_fast":
+            entry[6] = [2026, 12, 19]
+        rows.append(entry)
+    read.payload = [rows]
+
+    [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+
+    assert finding.severity == "warn"
+    assert "removed family veo_3_1_lite_low_priority" in finding.summary
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is None
+    assert svc.retires_on_local(VideoModel.VEO_3_1_FAST, profile_dir=pdir) == date(2026, 12, 19)
+    assert not svc.resolve_local_catalog(pdir).no_longer_lists(
+        VideoModel.VEO_3_1_LITE_LOWER_PRIORITY
+    )

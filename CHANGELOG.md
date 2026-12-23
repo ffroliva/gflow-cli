@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Incomplete live model-catalog replies no longer discard readable retirement dates (#2260).**
+  When Flow's `HTrJv` reply omits one mapped family (such as `veo_3_1_lite_low_priority`), `gflow models`
+  and `gflow doctor` now keep the readable retirement dates from the remaining families in the profile
+  snapshot instead of throwing away the whole reply and re-reading on every run. The snapshot leaves
+  `listed` unset, so an incomplete reply is never used as proof that a model was retired.
 - **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
   `WireFormatError` (exit 7, `charged: yes`), names the host, and says the image is in the Flow project. The

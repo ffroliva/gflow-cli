@@ -478,21 +478,17 @@ def test_a_reply_without_any_date_still_proves_a_model_gone(record: Any) -> None
         [],
         _undated("veo_9"),
         _undated("beluga_display"),
-        [["Nano Banana 2.1", [["BELUGA"]], True, "beluga_display", None, None, None]],
         ["error", ["veo_3_1_lite", "beluga_display"]],
         ["error", list(LIVE_KEYS)],
         [*_undated("beluga_display"), *([None, [], True, key] for key in LIVE_KEYS)],
-        [["Pro", [["GEM_PIX_2"]], True, "nano_banana_pro", None, None, [2027, 1, 16]]],
     ],
     ids=[
         "empty",
         "no-known-key",
         "one-row",
-        "one-row-null-date",
         "error",
         "error-naming-all",
         "malformed-rows",
-        "one-dated-row",
     ],
 )
 def test_a_partial_or_error_reply_saves_nothing_and_never_refuses(
@@ -511,3 +507,94 @@ def test_a_partial_or_error_reply_saves_nothing_and_never_refuses(
     assert (pdir / svc.SNAPSHOT_FILENAME).read_bytes() == before
     assert svc.retires_on_local(ImageModel.GEM_PIX_2, profile_dir=pdir) == date(2027, 1, 15)
     svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+def test_incomplete_reply_missing_one_family_keeps_dates_without_listed(record: Any) -> None:
+    """#2260: dropping one mapped family must not discard every readable retirement date."""
+    pdir = _make_profile("incomplete")
+    reply = [row for row in _variant_moved_dates() if row[3] != "veo_3_1_lite_low_priority"]
+    record(pdir, reply)
+
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is None
+    assert svc.retires_on_local(VideoModel.VEO_3_1_FAST, profile_dir=pdir) == date(2026, 12, 19)
+    assert svc.retires_on_local(VideoModel.VEO_3_1_QUALITY, profile_dir=pdir) is None
+    assert svc.retires_on_local(VideoModel.VEO_3_1_LITE, profile_dir=pdir) == date(2027, 2, 1)
+    # Omitted family falls back to static; listed=None never proves absence.
+    assert svc.retires_on_local(VideoModel.VEO_3_1_LITE_LOWER_PRIORITY, profile_dir=pdir) is None
+    svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+@pytest.mark.parametrize(
+    ("reply", "model", "expected_date"),
+    [
+        (
+            [["Nano Banana 2.1", [["BELUGA"]], True, "beluga_display", None, None, None]],
+            ImageModel.NARWHAL,
+            None,
+        ),
+        (
+            [["Pro", [["GEM_PIX_2"]], True, "nano_banana_pro", None, None, [2027, 1, 16]]],
+            ImageModel.GEM_PIX_2,
+            date(2027, 1, 16),
+        ),
+    ],
+    ids=["one-row-null-date", "one-dated-row"],
+)
+def test_single_readable_row_saves_date_with_listed_unset(
+    record: Any, reply: list[Any], model: ImageModel, expected_date: date | None
+) -> None:
+    pdir = _make_profile("single-row")
+    record(pdir, reply)
+
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is None
+    assert svc.retires_on_local(model, profile_dir=pdir) == expected_date
+    svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+
+
+@pytest.mark.asyncio
+async def test_resolve_catalog_caches_incomplete_reply_with_readable_dates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    incomplete = [row for row in _variant_moved_dates() if row[3] != "veo_3_1_lite_low_priority"]
+    fake = _FakeRead([incomplete])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+
+    first = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+    assert first.source is CatalogSource.LIVE
+    assert first.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert first.snapshot is not None
+    assert first.snapshot.listed is None
+    assert not first.no_longer_lists(ImageModel.GEM_PIX_2)
+    assert len(fake.calls) == 1
+
+    # Second call reuses the saved snapshot instead of re-reading HTrJv.
+    second = await svc.resolve_catalog(
+        profile="denon", settings=_settings_on(), now=_T0 + timedelta(minutes=5)
+    )
+    assert second.source is CatalogSource.LIVE
+    assert second.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert len(fake.calls) == 1
+    assert svc.load_snapshot(pdir, now=_T0 + timedelta(minutes=5)) == first.snapshot
+
+
+def test_record_families_return_value_for_incomplete_and_empty_replies() -> None:
+    pdir = _make_profile("returns")
+    incomplete = [row for row in _variant_moved_dates() if row[3] != "veo_3_1_lite_low_priority"]
+    assert (
+        svc.record_families(pdir, parse_htrjv_families(incomplete), listed=listed_keys(incomplete))
+        is True
+    )
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is None
+
+    empty_dir = _make_profile("empty-returns")
+    assert svc.record_families(empty_dir, [], listed=frozenset()) is False
+    assert svc.load_snapshot(empty_dir) is None
