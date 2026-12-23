@@ -87,6 +87,18 @@ this cycle, record that and the reason in the doc; never silently omit it. Inclu
 plain `gflow video t2v` on the release tree, whatever changed (`live-verify` step 0, #1153). Stage
 the doc into the release-prep commit (step 11).
 
+**4c. Clear the Security page (REQUIRED gate).**
+
+```bash
+uv run python scripts/ci/check_security_alerts.py --releasing <NEW_VERSION>
+```
+
+It fails while a Dependabot alert, a code-scanning alert or a draft advisory has waited 14
+days without a decision. Fix the item, or have the maintainer dismiss it on GitHub with a
+reason. `--releasing` lets one kind of item wait: a draft advisory whose patched version is
+this release. Write that version into it now, and publish it at step 14b, once PyPI serves the
+release. An advisory left as a draft tells no affected user to upgrade.
+
 **5. Create a release branch off `develop` — in its own worktree, after telling every
 other session.**
 
@@ -289,6 +301,21 @@ git cat-file -p v<NEW_VERSION> | grep -c "BEGIN SSH SIGNATURE"   # expect 1 (or 
 > public GitHub Release**. A pushed release tag must NOT be force-replaced (ship a
 > PATCH instead). Get an explicit go-ahead, then push.
 
+Before the push, preview the notes that CI will publish. Push the release branch first (step 14
+opens its PR), so GitHub can resolve the tagged commit; `develop` can already hold later PRs. The
+preview call itself creates nothing:
+
+```bash
+git push -u origin chore/release-v<NEW_VERSION>
+gh api repos/ffroliva/gflow-cli/releases/generate-notes -f tag_name=v<NEW_VERSION> \
+  -f target_commitish="$(git rev-parse 'v<NEW_VERSION>^{commit}')" \
+  -f previous_tag_name=v<PREVIOUS_VERSION> --jq .body
+```
+
+The notes list PR titles, not their measurement status, so a PR titled "fix: …" whose change is
+`not measured` appears as a fix. Retitle each such PR (`gh pr edit <N> --title`) to say
+`not measured`, and run the preview again until it is accurate.
+
 ```bash
 git push origin v<NEW_VERSION>
 ```
@@ -361,6 +388,9 @@ gh run list --branch main --workflow ci.yml --limit 1 --json conclusion,headSha
   covered everything since 2026-05-16. CI now sends `sonar.projectVersion`, so the window
   restarts at each release. A red gate here is still a STOP before announcing the release.
 
+Publish the advisories this release fixes, then run `check_security_alerts.py` again,
+without `--releasing`: it must exit 0.
+
 **15. Back-merge `main` into `develop`.**
 
 After the release PR is merged, bring the bump commit back to `develop` so branches stay aligned.
@@ -410,6 +440,7 @@ Upon completing a Release:
 - **NEVER** add `Co-Authored-By: Claude` (or any AI co-author) to the release commit.
 - **NEVER** force-push a release tag once it's on GitHub. Ship a PATCH fix instead.
 - **NEVER** `--no-verify` past hooks. Fix the underlying issue.
+- **NEVER** write "fixed", "works" or "supported" in the changelog, the release notes or an announcement for a change whose measurement is not on record. List it as `not measured` instead ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 - **NEVER** push directly to `main` — branch protection will reject it. Always use a PR.
 - A `git tag -v` `allowedSignersFile` error is **benign** (verify-only) — the tag is still signed and CI passes. Don't treat it as a failure.
 - **CONFIRM with the user before the step 13 tag push** — it's the irreversible PyPI + public Release trigger.

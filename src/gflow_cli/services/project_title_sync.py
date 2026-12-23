@@ -179,7 +179,7 @@ def _unavailable(reason: WireFallbackReason, route: str = ROUTE) -> GFlowError:
     if route == CONTENTS_ROUTE:  # mid-sweep: titles and earlier projects are already saved
         detail = (
             f"The direct project contents read is unavailable ({reason.value}); this project "
-            "was not synced, and what earlier steps wrote is kept."
+            "was not read, and what earlier steps wrote is kept."
         )
     else:
         detail = (
@@ -191,7 +191,8 @@ def _unavailable(reason: WireFallbackReason, route: str = ROUTE) -> GFlowError:
             route=route,
             charged="no",
             remediation_hint=(
-                "Run `gflow auth renew` (or `gflow auth login`) for the profile, then sync again."
+                "Run `gflow auth renew` (or `gflow auth login`) for the profile, "
+                "then run this again."
             ),
         )
     if reason in _PROFILE_UNREADABLE:

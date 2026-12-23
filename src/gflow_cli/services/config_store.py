@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
+import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -35,7 +38,7 @@ from gflow_cli.services.config_keys import (
     suggest,
 )
 
-Origin = Literal["env", "./.env", "<home>/.env", "config.toml", "telemetry", "default"]
+Origin = Literal["env", "./.env", "env-file", "<home>/.env", "config.toml", "telemetry", "default"]
 Source = Mapping[str, str | None]
 
 _DOTS = "•" * 4
@@ -105,18 +108,53 @@ class _Sources:
     home: Source
     local_path: Path
     home_path: Path
+    local_origin: Origin
 
     def files(self) -> tuple[tuple[Origin, Path, Source], ...]:
         """The dotenv files in precedence order."""
-        return (("./.env", self.local_path, self.local), ("<home>/.env", self.home_path, self.home))
+        return (
+            (self.local_origin, self.local_path, self.local),
+            ("<home>/.env", self.home_path, self.home),
+        )
 
     def ordered(self) -> tuple[tuple[Origin, Path | None, Source], ...]:
         return (("env", None, self.env), *self.files())
 
 
+def local_env_path() -> Path:
+    """Active ``--env-file`` / ``GFLOW_CLI_ENV_FILE`` path, else ``./.env``."""
+    explicit = _config.explicit_env_file()
+    if explicit is not None:
+        return explicit.absolute()
+    return Path.cwd() / ".env"
+
+
+_WIN_SAFE_ARG = re.compile(r"[A-Za-z0-9_./:\\-]+")
+
+
+def quote_arg(value: str) -> str:
+    """Quote a path for repair commands across POSIX and Windows shells."""
+    if sys.platform != "win32":
+        return shlex.quote(value)
+    if _WIN_SAFE_ARG.fullmatch(value):
+        return value
+    if "$" not in value and "`" not in value and '"' not in value:
+        return f'"{value}"'
+    return subprocess.list2cmdline([value])
+
+
+def env_file_flag() -> str:
+    """`` --env-file PATH`` for a repair command, so it acts on the file this run read."""
+    explicit = _config.explicit_env_file()
+    return "" if explicit is None else f" --env-file {quote_arg(str(explicit.absolute()))}"
+
+
 def env_paths() -> tuple[Path, Path]:
-    """``(<home>/.env, ./.env)`` as absolute paths, the files Settings reads."""
-    return (_resolve_home() / ".env").absolute(), Path.cwd() / ".env"
+    """``(<home>/.env, <named env file or ./.env>)`` as absolute paths."""
+    explicit = _config.explicit_env_file()
+    if explicit is not None:
+        _config.validate_explicit_env_file(explicit)
+    return (_resolve_home() / ".env").absolute(), local_env_path()
 
 
 def mask(spec: KeySpec, value: str) -> str:
@@ -310,7 +348,7 @@ def unset_unknown(name: str, *, local: bool) -> tuple[str, Path]:
         return hit, target
     if any(key.upper() == name.upper() for key in _unknown_in(other)):
         fix = "drop --local" if local else "add --local"
-        where = "<home>/.env" if local else "./.env"
+        where = src.files()[1 if local else 0][0]
         raise ConfigUsageError(f"{name.upper()} is in {where}, not in {target}: {fix}")
     hint = suggest(name, tuple(present))
     tail = f"; did you mean {hint}?" if hint else ""
@@ -354,14 +392,20 @@ def row(e: Entry, *, show_origin: bool) -> dict[str, object]:
 
 
 def _sources() -> _Sources:
-    local_path = Path.cwd() / ".env"
-    # Read ./.env first: it reports an unreadable file as exit 11 before _resolve_home reads it.
+    explicit = _config.explicit_env_file()
+    if explicit is not None:
+        _config.validate_explicit_env_file(explicit)
+        local_origin: Origin = "env-file"
+    else:
+        local_origin = "./.env"
+    local_path = local_env_path()
+    # Read the local/named file first: reports an unreadable file as exit 11 before _resolve_home.
     local = dotenv_file.read(local_path)
     home_path, _ = env_paths()
     # When the working directory is the home, one file is read once.
     same = home_path.resolve() == local_path.resolve()
     home = {} if same else dotenv_file.read(home_path)
-    return _Sources(os.environ, local, home, local_path, home_path)
+    return _Sources(os.environ, local, home, local_path, home_path, local_origin)
 
 
 def _canonical_specs() -> list[KeySpec]:

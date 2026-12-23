@@ -147,15 +147,31 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
     from gflow_cli.api.transports._mc_refusal import _submit_refusal
     from gflow_cli.errors import CONTENT_SAFETY_REASONS, ContentPolicyError
 
-    safety = sorted(CONTENT_SAFETY_REASONS)[0]
-    frames = [
-        ["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [_UNUSUAL]]]]],
-        ["wrb.fr", "ogiZ0b", None, None, None, [3, None, [["t", [safety]]]]],
-    ]
+    for safety in sorted(CONTENT_SAFETY_REASONS):
+        frames = [
+            ["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [_UNUSUAL]]]]],
+            ["wrb.fr", "ogiZ0b", None, None, None, [3, None, [["t", [safety]]]]],
+        ]
 
+        err = _submit_refusal(")]}'\n\n1234\n" + json.dumps(frames), ("ogiZ0b",))
+
+        assert isinstance(err, ContentPolicyError), safety
+
+
+def test_submit_refusal_maps_ip_filter_to_content_policy_with_ip_hint() -> None:
+    import json
+
+    from gflow_cli.api.transports._mc_refusal import _submit_refusal
+    from gflow_cli.errors import ContentPolicyError
+
+    reason = "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"
+    frames = [["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [reason]]]]]]
     err = _submit_refusal(")]}'\n\n1234\n" + json.dumps(frames), ("ogiZ0b",))
-
     assert isinstance(err, ContentPolicyError)
+    assert err.resolved_next_action() == "fix_input"
+    assert err.charged == "maybe"  # billing of an IP-filtered submit is unmeasured
+    assert reason in err.remediation_hint
+    assert "intellectual property" in err.remediation_hint.lower()
 
 
 # --- non-refusal upscale failures (#1571) --------------------------------------------

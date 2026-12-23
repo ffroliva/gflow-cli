@@ -501,6 +501,7 @@ def test_adapt_tools_returns_structured_bad_param_without_echoing_input() -> Non
                 {"name": "BAD!TOKEN", "options": {"secret_option_key": 123}},
             ],
             category="image",
+            prompt="x",
         )
 
     assert isinstance(res, dict)
@@ -534,6 +535,7 @@ def test_adapt_tools_refuses_an_option_value_with_a_comma_and_says_why() -> None
     res = _adapt_tools(
         [{"name": "creative-director", "options": {"style": "cinema", "mood": "dark, rainy"}}],
         category="image",
+        prompt="x",
     )
 
     assert isinstance(res, dict) and res["status"] == "invalid_tools"
@@ -545,10 +547,10 @@ def test_adapt_tools_refuses_an_option_value_with_a_comma_and_says_why() -> None
 def test_adapt_tools_keeps_the_items_in_order_and_maps_none_to_no_specs() -> None:
     from gflow_cli.mcp.tools import _adapt_tools
 
-    assert _adapt_tools(None, category="image") == ()
-    assert _adapt_tools([], category="image") == ()
+    assert _adapt_tools(None, category="image", prompt="x") == ()
+    assert _adapt_tools([], category="image", prompt="x") == ()
     items = [{"name": "creative-director", "options": {"style": "cinema"}}, {"name": "storyboard"}]
-    assert _adapt_tools(items, category="image") == (
+    assert _adapt_tools(items, category="image", prompt="x") == (
         "creative-director:style=cinema",
         "storyboard",
     )

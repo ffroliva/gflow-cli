@@ -11,7 +11,7 @@ optimization_notes: |
   - Profile parallelism anti-pattern: two generations launched on the same profile in parallel (crashes Chromium)
   - Browser setting confusion: agents toggle the deprecated GFLOW_CLI_HEADLESS to fix a refusal; the setting is GFLOW_CLI_BROWSER_VISIBILITY (default auto: headless mint), and a refused submit is already retried once from a fresh headless browser
   - UUID reuse: agents call 'gflow image upload' again for an already-uploaded UUID instead of passing it directly to --ref
-  - Model alias confusion: '--model imagen' / '--model quality' instead of '--model image4' / '--model nano2'
+  - Model alias confusion: '--model imagen' / '--model quality' instead of '--model nano3' / '--model nano2'
   - Auth recovery: agents suggest 'gflow auth refresh' / 'gflow auth reset' which do not exist; an expired session is renewed with 'gflow auth renew' (headless, no sign-in), and a revoked one needs 'gflow auth login'
 ---
 
@@ -42,7 +42,7 @@ The user wants to:
 
 Before any gflow-cli invocation, verify:
 
-1. **Python 3.11+** is available (`python --version`).
+1. **Python 3.11 to 3.14** is available (`python --version`).
 2. **uv** is installed (`uv --version`). If not, install: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or Windows equivalent from <https://docs.astral.sh/uv/>).
 3. **gflow-cli** is installed OR available via uvx:
    - Quick: `uvx --from gflow-cli gflow --help` (no install)
@@ -78,16 +78,25 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 # MCP twin: resources capabilities://self and capabilities://self/{profile} (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
 gflow capabilities [--profile NAME] [--json]
 
+# One key per generation request, however it is spelled; runs nothing. Compare keys before retrying on another profile.
+# Equal keys = equal commands, not equal state: the key cannot see what Flow or the project decides at run time (an option not
+# given, a same-name project asset, enabled instruction cards, a clip changed in place, the last clip for extend). Different keys
+# prove nothing, and a key does not mean the command would run. The project is not in the key: with a media id, entity id or name, or
+# @Name, compare the project too. --tool exits 2 (an LLM rewrites the prompt). Not an idempotency token: a second submit is
+# charged again, so after `charged: maybe` check the project in Flow first, whatever the key says.
+gflow request-key [-o json|id] -- video i2v hero.png "slow pan left"
+
 # Catalog aliases
 gflow generations list images --json                      # gflow data list images (also videos)
 gflow generations show MEDIA_ID                           # gflow data media
 gflow data media MEDIA_ID --check -o json                 # Flow status: generated, running, failed, or not found
+gflow data media MEDIA_ID --json                        # original and submitted prompt, each --tool step (local; MCP gflow_show_media)
 gflow download MEDIA_ID --out DIR                         # gflow data download (video)
 gflow generations purge --dry-run                          # preview gflow data prune
 
 # Image generation (Imagen / Nano Banana)
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
-gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|nano3|image4}] \
+gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano3}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
                             [-n 1..4] [--out DIR] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
@@ -111,9 +120,9 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
 # Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
 # --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
-# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at
+# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano3 at
 # 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
-# a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
+# a name, image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with
 # --reference-entity-name, and a character alone is enough (#723, #1213).
 # `gflow video extend` runs there one segment per call (accepts a Flow media UUID with
@@ -129,12 +138,11 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # project. Set it once when looping, instead of leaving one project per call.
 
 # Video generation (Veo 3.1)
-gflow video t2v "<prompt>" [--project ID] [--model ...] [--duration 3..15] [--resolution 360p|720p] [--out-dir DIR] [--aspect ...]  # --resolution: Omni models only; without --project a project is created first, on either host (#864); durations: 4/6/8 Veo, 4/6/8/10 omni-flash, 3-15 omni-1.2-flash
-# Flow retires omni-flash, veo-fast and veo-quality on 2026-12-07 (`retires_on` in `gflow models --json`): use veo-lite or omni-1.2
-# Flow retires image model nano-pro (Nano Banana Pro) on 2026-12-22: gflow warns (`model.retiring`; MCP `warnings`) and does not refuse it; Flow may
+gflow video t2v "<prompt>" [--project ID] [--model ...] [--duration 3..15] [--resolution 360p|720p] [--out-dir DIR] [--aspect ...]  # --resolution: Omni models only; without --project a project is created first, on either host (#864); durations: 4/6/8 Veo, 3-15 omni-1.2-flash
+# Flow has retired omni-flash, veo-fast, veo-quality, nano-pro and image4: gflow refuses them before submit (exit 11, charged: no) and names the replacement (veo-lite or omni-1.2; nano3; nano2). nano-pro still works with --provider gemini
 gflow video i2v --initial-frame <image|media-UUID> "<prompt>" [--end-frame <image>] [--out-dir DIR] [...same as t2v]  # UUID = in-project asset, no re-upload (#287; pair with --project); --end-frame caps omni-1.2-flash at 10s
 gflow video generate "<prompt>" [--initial-frame F | --ref IMG | --reference-entity ID] [...]  # bridge: none -> t2v, frame -> i2v, --ref or --reference-entity -> r2v; frame AND --ref = exit 2 (#1193); a video clip in --ref = exit 2, use video edit (#1540)
-gflow video edit <file|media-UUID> "<prompt>" [--ref IMG ...] [--model omni-1.2|omni-flash] [--aspect 9:16|16:9] [--resolution 360p|720p] [--count 1..4] [--max-credits N] [--project ID] [--json]  # flow.google.com V2V edit (jIps6), 0-5 --ref & --count 1-4 (local file only); MCP: gflow_edit_video
+gflow video edit <file|media-UUID> "<prompt>" [--ref IMG ...] [--model omni-1.2] [--aspect 9:16|16:9] [--resolution 360p|720p] [--count 1..4] [--max-credits N] [--project ID] [--json]  # flow.google.com V2V edit (jIps6), 0-5 --ref & --count 1-4 (local file only); MCP: gflow_edit_video
 gflow video upscale <mediaId> [--scale {4k|1080p|720p|270p}] [--project ID] [--out DIR] [--json]  # 4k = Ultra 2160p (spends credits), 1080p = Full HD, 720p = original, 270p = GIF; an explicit scale Flow does not list exits 22; no --scale = 1080p, else 720p, else the 270p GIF (never 4k)
 gflow video assemble <clip|catalog-id>... --out-file <path.mp4> [--music FILE] [--voiceover FILE] [--clip-volume 0..1] [--music-volume 0..1] [--voiceover-volume 0..1] [--duck|--no-duck]  # local, credit-free, needs gflow-cli[chain]; normalizes to first clip's size and frame rate
 gflow video transcribe <file|media-UUID> [--out-file FILE.srt] [--language CODE] [--json]  # configured Whisper-compatible endpoint; no Flow credits
@@ -156,7 +164,7 @@ gflow voice tts "A clear voice speaks." --out-file voice.wav --provider gemini [
 # Characters (reusable, project-scoped subjects)
 gflow character create --project <id> --name "<name>" --face-prompt "<prompt>" \
                        [--body-prompt "<prompt>"] [--voice <id>] [--personality "<text>"] \
-                       [--model {nano2|nanopro}]
+                       [--model nano2]
 gflow character create --project <id> --name "<name>" --image <face.png> [--body-image <body.png>] [--voice <name>] [--personality "<text>"]
                        # from your own images, flow.google.com; generates nothing (FREE); MCP: gflow_character_create
                        # a failure after the portrait upload is not retryable: run `character list` before re-running
@@ -204,11 +212,18 @@ gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout w
 gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
 gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
 gflow config path [--local]
+gflow --env-file PATH <command>                        # this file instead of ./.env (or GFLOW_CLI_ENV_FILE); missing -> exit 11
+# gflow serve reads local input files only from the output directory and GFLOW_CLI_MCP_INPUT_DIRS; any other path -> 400
 
 # Abort a queued job (local only; MCP twin: tasks/cancel). No --profile: task ids are global
 gflow cancel TASK_ID [--json]   # not yet submitted -> cancelled, exit 0, nothing charged;
                                 # already submitted -> abandoned, exit 22: Flow cannot cancel it,
                                 # it may still be charged (cancel.server: no)
+
+# Settle a job whose outcome gflow lost (indeterminate / abandoned): one Flow read, 0 credits,
+# no submit, no download (MCP twin: gflow_reconcile_task). Run it before generating again
+gflow reconcile TASK_ID [--json]  # completed or failed -> recorded, exit 0; running or
+                                # unknown -> unchanged, exit 26, may still be charged
 ```
 
 Every subcommand accepts `--profile <name>` (per-subcommand, not global) to drive multiple Google accounts side-by-side.
@@ -392,7 +407,7 @@ Documented errors agents commonly make — negative examples for the SkillOpt tr
 | Running two generations on the same `--profile` in parallel | Use different `--profile` names — Chromium refuses two persistent contexts on the same dir |
 | Toggling `GFLOW_CLI_HEADLESS` to fix reCAPTCHA failures | `GFLOW_CLI_HEADLESS` is a deprecated alias (`gflow doctor` flags it); use `GFLOW_CLI_BROWSER_VISIBILITY=auto\|headless\|headed`. The headless mint is the measured default, not the cause of a refusal |
 | Calling `gflow image upload` again for an already-uploaded UUID | Pass the UUID directly to `--ref UUID` (i2i) or `--initial-frame/--end-frame UUID` (i2v, with `--project`) — no re-upload needed |
-| `--model imagen` / `--model quality` / `--model high` | `--model image4` (Imagen 4, no longer in Flow's menu), `--model nano-pro` (Nano Banana Pro), `--model nano3` (Nano Banana 3), `--model nano2` (Nano Banana 2.1; `nano2.1` also works). `gflow models` lists each model's Flow name; `gflow models show <alias>` prints one model's limits |
+| `--model imagen` / `--model quality` / `--model high` | `--model nano3` (Nano Banana 3), `--model nano2` (Nano Banana 2.1; `nano2.1` also works). `gflow models` lists each model's Flow name; `gflow models show <alias>` prints one model's limits |
 | Python: `client = FlowApiClient(...)` then method calls | Must use `async with FlowApiClient(...) as client:` — it's an async context manager |
 | Python: `from gflow_cli import FlowApiClient` | `from gflow_cli.api.client import FlowApiClient` |
 | `gflow video t2v`/`i2v`/`r2v` with an unported UUID/entity reference or model on an account served `flow.google.com` (exit 36) | Pass local files (or a captioned image UUID catalogued in the same `--project` for `video i2v` Start/End frames, #1542) instead — migrated hosts support video t2v, i2v (local frames or captioned same-`--project` catalogued image UUIDs, #1542), local-file r2v, single-segment video extend, and image t2i/i2i (local refs, a same-`--project` catalogued UUID ref (#995), plus `@Character` mentions on images, #723), and r2v with a named character (`--reference-entity` + `--reference-entity-name`, #723) — and an agent-only composer (#799) image t2i and video t2v only; exit 36 is non-retryable, `GFLOW_CLI_FLOW_HOST=labs.google` is the kill switch (see USAGE § gflow video t2v / i2v / r2v and image sections) |

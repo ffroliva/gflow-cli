@@ -14,7 +14,7 @@ from pydantic import Field
 from gflow_cli._cli_helpers import default_project
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.gemini_image_tools import generate_gemini_image
-from gflow_cli.mcp.generation_params import BrowserVisibilityParam
+from gflow_cli.mcp.generation_params import BrowserVisibilityParam, checked_prompt_files
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import validate_image_options as _validate_image_options
@@ -99,13 +99,13 @@ def _optional_image_fields(
     description=(
         "Generate an image using Google Flow's image models or the configured Gemini API key; "
         f"{_GEMINI_BILLING}. "
-        "With provider='gemini': nano2, nano2-lite, nano-pro or nano3 (not image4); a media id "
+        "With provider='gemini': nano2, nano2-lite, nano-pro or nano3; a media id "
         "of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; "
         "after a partial run status is 'failed' and error.files lists the saved images, so do "
         "not request them again. The account, UUID and browser rules below are Flow's. "
         "Produces 1-4 images from a text prompt. out_file must resolve inside the configured "
         "output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, "
-        "nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). "
+        "nano3 (Nano Banana 3); nano-pro only with provider='gemini'. "
         "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios "
         "(8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). "
         "Prompt @AssetName mentions tag saved project characters/assets by name "
@@ -115,15 +115,15 @@ def _optional_image_fields(
         "On accounts served from flow.google.com, use an existing project and local "
         "reference files. The picker uses @Name or reference_entity_names to find characters. "
         "Same-project catalogued UUIDs attach in place (#995); an uncaptioned one goes alone, "
-        "over direct HTTP (nano2 at a classic aspect, count 1-4; or nano2-lite/nano-pro/nano3 at "
+        "over direct HTTP (nano2 at a classic aspect, count 1-4; or nano2-lite/nano3 at "
         "9:16, count 1, and no thinking_level or resolution); UI refuses them. "
         "Other UUIDs can only go by id over HTTP: "
         "one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, "
         "in-project ones with no local file kept, 9:16, count 1), or one with "
-        "nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
+        "nano2-lite/nano3 at 9:16, count 1, never with a "
         "thinking_level or resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; "
         "an unknown id is exit 32). Any other UUID, an entity "
-        "id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 "
+        "id with no name (not in reference_entity_names nor an @Name in the prompt) "
         "are not ported to it yet and fail before submit; retrying will not clear it. On an "
         "agent-only composer (#799) only text-to-image runs, so reference_images and character "
         "references fail there too. Measured shapes are sent over direct HTTP with a headless "
@@ -169,7 +169,8 @@ async def gflow_generate_image(
             referenceEntities / referenceImages, deduped against reference_images). Use
             ``@Name`` for a saved named asset; use ``reference_images`` for an arbitrary
             one-off image. See ``docs/REFERENCE_STRATEGIES.md``.
-        model: 'nano2' (Nano Banana 2.1; 'nano2.1'), 'nano2-lite', 'nano-pro', 'nano3', 'image4'.
+        model: 'nano2' (Nano Banana 2.1; 'nano2.1'), 'nano2-lite', 'nano3';
+            'nano-pro' only with provider 'gemini'.
         provider: ``flow`` (default) or ``gemini``, which bills the configured Gemini API key
             per call and refuses Flow-only parameters.
         aspect: '1:1', '9:16', '16:9', '4:3', '3:4', or flow.google.com dropdown ratios
@@ -281,7 +282,7 @@ async def gflow_generate_image(
         return ui_err
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
-    adapted = _adapt_tools(tools, category="image")
+    adapted = _adapt_tools(tools, category="image", prompt=prompt)
     if isinstance(adapted, dict):
         return adapted
     tool_specs = adapted
@@ -335,6 +336,7 @@ async def gflow_generate_image(
 
     if tool_specs:
         payload["tool_specs"] = list(tool_specs)
+        payload["prompt_files"] = checked_prompt_files(prompt, tool_specs)[0]
 
     result = await common._run_generation_task(
         profile=resolved_profile,

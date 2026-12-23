@@ -11,7 +11,7 @@ From install to your first AI-generated image in about 5 minutes — or hand the
 
 ## Prerequisites
 
-- Python 3.11+ (`uv` installs a managed Python — no global install needed)
+- Python 3.11 to 3.14 (`uv` installs a managed Python — no global install needed)
 - A Google account with Flow access (a paid AI Pro/Ultra plan only affects credit allowances)
 - Google Chrome installed
 - A display for the one-time browser login

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from gflow_cli.data.models import (
@@ -8,7 +9,7 @@ from gflow_cli.data.models import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, MediaAttributionError
+from gflow_cli.errors import MediaAttributionError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -196,7 +197,7 @@ class OperationRecorder(
         return recorder
 
 
-def _record_one_completed_video(
+def _record_one_completed_video(  # noqa: PLR0913
     recorder: OperationRecorder,
     *,
     profile_name: str,
@@ -204,19 +205,20 @@ def _record_one_completed_video(
     request: Any,
     item: VideoResult,
     resolve_cloud: Callable[[Path], Any],
-    on_error: Callable[[DataStoreError, VideoResult], None],
+    on_error: Callable[[Exception, VideoResult], None],
+    record_operation: bool = True,
 ) -> None:
     try:
+        cloud_info = resolve_cloud(item.local_path) if item.local_path is not None else None
         recorder.record_completed_video(
             profile_name=profile_name,
             _profile_dir=profile_dir,
             request=cast("GenerateVideoRequest | EditVideoRequest", request),
             result=item,
-            cloud_storage_info=(
-                resolve_cloud(item.local_path) if item.local_path is not None else None
-            ),
+            cloud_storage_info=cloud_info,
+            record_operation=record_operation,
         )
-    except DataStoreError as exc:
+    except Exception as exc:  # noqa: BLE001 - the clip is billed; no record may hide that
         on_error(exc, item)
 
 
@@ -228,16 +230,35 @@ def relocate_and_record_completed_video(  # noqa: PLR0913
     request: Any,
     result: VideoResult,
     output_file: Path | None,
-    on_error: Callable[[DataStoreError, VideoResult], None],
+    on_error: Callable[[Exception, VideoResult], None],
     cloud_info_fn: Callable[[Path], Any] | None = None,
     output_root: Path | None = None,
 ) -> VideoResult:
     """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
-    from gflow_cli.paths import relocate_video_variants
+    from gflow_cli.paths import is_on_disk, relocate_video_variants
     from gflow_cli.storage import cloud_info_from_path
 
     resolve_cloud = cloud_info_fn or cloud_info_from_path
-    relocated: VideoResult = relocate_video_variants(result, output_file, output_root=output_root)
+    try:
+        relocated: VideoResult = relocate_video_variants(
+            result, output_file, output_root=output_root
+        )
+    except Exception:
+        if not result.variants and result.status.succeeded:
+            kept = result.local_path if is_on_disk(result.local_path) else None
+            # Record only the completed asset and kept staged file; the caller's
+            # failure handler writes the single FAILED operation row (#2066).
+            _record_one_completed_video(
+                recorder,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                request=request,
+                item=replace(result, local_path=kept),
+                resolve_cloud=resolve_cloud,
+                on_error=on_error,
+                record_operation=False,
+            )
+        raise
     for item in relocated.variants or (relocated,):
         _record_one_completed_video(
             recorder,

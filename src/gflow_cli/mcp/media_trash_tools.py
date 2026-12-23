@@ -45,6 +45,9 @@ async def gflow_media_trash(
                     f"Moving media {media_id!r} to Flow's Trash hides it from project views. "
                     "Call with confirm=True to confirm trashing this item."
                 ),
+                "remediation": (
+                    "Call gflow_media_trash with confirm=True to confirm trashing this item."
+                ),
                 "remediation_hint": (
                     "Call gflow_media_trash with confirm=True to confirm trashing this item."
                 ),

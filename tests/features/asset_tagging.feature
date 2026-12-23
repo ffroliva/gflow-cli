@@ -24,7 +24,7 @@ Feature: Asset tagging (@ mentions) in prompt text
 
   Scenario: mention count over model reference cap fails pre-submit
     Given a project with five characters
-    When I run gflow image t2i "@Zoro0 @Zoro1 @Zoro2 @Zoro3 walking" --project proj-123 --model imagen4
+    When I run gflow image t2i "@Zoro0 @Zoro1 @Zoro2 @Zoro3 walking" --project proj-123 --model nano2-lite
     Then the command should fail with exit code 11
     And the output should contain "reference cap"
 

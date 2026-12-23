@@ -97,6 +97,8 @@ def test_the_workflow_publishes_the_pages_and_their_assets() -> None:
 
 def test_every_video_a_recipe_names_is_downloaded_and_checksummed() -> None:
     for recipe in build_cookbook.load_recipes():
+        if "youtube" in recipe.meta:
+            continue  # played from YouTube, no file of ours to download
         video = recipe.meta["video"]
         assert video in DOWNLOADED, f"{recipe.slug}: the workflow does not download {video}"
         assert re.search(rf"[0-9a-f]{{64}}  _site/{re.escape(video)}\" \| sha256sum -c -", WORKFLOW)

@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.121.0",
+  "version": "0.122.0",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -21,7 +21,7 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3 (not image4); a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4 (no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995); an uncaptioned one goes alone, over direct HTTP (nano2 at a classic aspect, count 1-4; or nano2-lite/nano-pro/nano3 at 9:16, count 1, and no thinking_level or resolution); UI refuses them. Other UUIDs can only go by id over HTTP: one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a thinking_level or resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed.",
+      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3; a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano3 (Nano Banana 3); nano-pro only with provider='gemini'. Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995); an uncaptioned one goes alone, over direct HTTP (nano2 at a classic aspect, count 1-4; or nano2-lite/nano3 at 9:16, count 1, and no thinking_level or resolution); UI refuses them. Other UUIDs can only go by id over HTTP: one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, in-project ones with no local file kept, 9:16, count 1), or one with nano2-lite/nano3 at 9:16, count 1, never with a thinking_level or resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; an unknown id is exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an @Name in the prompt) are not ported to it yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -239,7 +239,7 @@
     },
     {
       "name": "gflow_generate_video",
-      "description": "Generate a video using Google Flow's Veo model. Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). Aspects: 9:16, 16:9. Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), and count select the Veo model, clip length, and batch size (CLI parity). Tag a saved project character by name with @CharacterName (referenceEntities). On flow.google.com, video mentions require r2v. For r2v, supply reference_images or reference_entities alongside the mention. A matching @Name can supply an explicit id's name on flow.google.com. Use reference_images for one-off ingredients. See docs/REFERENCE_STRATEGIES.md. A video clip is not a reference: to edit a clip with reference images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI path and aborts before spending credits if unreachable (the direct path has no editor); 'agentic' is not supported for video. out_file, if given, must resolve inside the configured output directory. Text-to-video and start-frame image-to-video at measured model keys go over direct HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow did not charge is retried once from a new headless browser, and a second one is final (retryable false, next_action wait). A capped text-to-video of an explicit measured key reads the quote in a headless browser, and an r2v from one local reference image runs headless; other shapes and other capped videos open a visible one; browser_visibility overrides. The result names route, visibility and retried. On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the catalog records in project with a caption; it is bound on the UI path with no upload, while a cross-project UUID (or un-captioned UUID with a local fallback) returns the exit-36 envelope and an uncatalogued/unusable UUID returns 400. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
+      "description": "Generate a video using Google Flow's Veo model. Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). Aspects: 9:16, 16:9. Optional model (veo_lite/omni_1_2_flash), duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), and count select the Veo model, clip length, and batch size (CLI parity). Tag a saved project character by name with @CharacterName (referenceEntities). On flow.google.com, video mentions require r2v. For r2v, supply reference_images or reference_entities alongside the mention. A matching @Name can supply an explicit id's name on flow.google.com. Use reference_images for one-off ingredients. See docs/REFERENCE_STRATEGIES.md. A video clip is not a reference: to edit a clip with reference images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI path and aborts before spending credits if unreachable (the direct path has no editor); 'agentic' is not supported for video. out_file, if given, must resolve inside the configured output directory. Text-to-video and start-frame image-to-video at measured model keys go over direct HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow did not charge is retried once from a new headless browser, and a second one is final (retryable false, next_action wait). A capped text-to-video of an explicit measured key reads the quote in a headless browser, and an r2v from one local reference image runs headless; other shapes and other capped videos open a visible one; browser_visibility overrides. The result names route, visibility and retried. On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the catalog records in project with a caption; it is bound on the UI path with no upload, while a cross-project UUID (or un-captioned UUID with a local fallback) returns the exit-36 envelope and an uncatalogued/unusable UUID returns 400. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -994,6 +994,47 @@
           "media_id"
         ],
         "title": "gflow_check_mediaArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_show_media",
+      "description": "Show what the local catalog recorded for one image or video media ID: the original prompt, the submitted_prompt Flow received, and every prompt-tool step in order with its outcome (applied, skipped or truncated) and text. Does not contact Flow. Prompt text is null when GFLOW_CLI_HISTORY_PROMPTS=redacted. For Flow's own generation state use gflow_check_media.",
+      "inputSchema": {
+        "properties": {
+          "media_id": {
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_reconcile_task",
+      "description": "Settle a wait=false job whose outcome gflow lost (a task cancelled or interrupted after its submit) by reading its Flow project. 0 credits: submits and downloads nothing. outcome is completed, failed, running (try again later), unknown (Flow's listing proves nothing; the job may still have been charged) or null (nothing to settle). Single image and video jobs only. A cancelled task still reads cancelled in tasks/get; outcome and charged say what Flow did.",
+      "inputSchema": {
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
         "type": "object"
       }
     },
@@ -1968,7 +2009,7 @@
     },
     {
       "name": "gflow_character_create",
-      "description": "Create a Flow CHARACTER, from local image files or generated from prompts. Give exactly one portrait source: `image` (a path on the machine running this MCP server; `body_image` optional; nothing generated, no credits, no image quota) or `face_prompt` (`body_prompt` optional, a body and outfit description; Flow generates the images with its selected model, spending image quota, never credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait request names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. For prompts, format_prompt asks Flow to rewrite each prompt before generation and locale selects the editor language. The measured picker did not offer Nano Banana Pro, so the CLI has not ported `nanopro` yet. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, the CLI runs its labs path for a face prompt but this tool refuses (exit 11); under the default host setting a project Flow opens on labs.google is refused too.",
+      "description": "Create a Flow CHARACTER, from local image files or generated from prompts. Give exactly one portrait source: `image` (a path on the machine running this MCP server; `body_image` optional; nothing generated, no credits, no image quota) or `face_prompt` (`body_prompt` optional, a body and outfit description; Flow generates the images with its selected model, spending image quota, never credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait request names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. For prompts, format_prompt asks Flow to rewrite each prompt before generation and locale selects the editor language. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, the CLI runs its labs path for a face prompt but this tool refuses (exit 11); under the default host setting a project Flow opens on labs.google is refused too.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -2084,7 +2125,7 @@
     },
     {
       "name": "gflow_movie_run",
-      "description": "Run a multi-scene movie manifest (the `gflow movie run` pipeline): one video generation per scene, so it SPENDS CREDITS for every scene it generates. Pass exactly one of manifest_path (a movie.toml under the output directory) or manifest_toml (the manifest as text, with a run_id). A repeated call with the same manifest or run_id resumes: scenes already delivered are skipped, and a scene Flow billed whose clip is not on disk is downloaded without a new generation. A scene whose prompt changed is generated (and billed) again and listed in `regenerated`. max_credits (or GFLOW_CLI_MAX_CREDITS) is required and caps what this call spends; a resumed call starts a new cap. Instruction cards replace the project's card set. While GFLOW_CLI_FLOW_HOST is not labs.google, manifests with instruction cards or face-prompt characters are refused: gflow cannot drive them on flow.google.com yet. A finished run is `completed`, with `partial` true when some scenes are not on disk, and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or call again), unconfirmed (sent by a run that stopped before Flow answered; never sent again automatically), failed or not_started. One run holds the profile until it ends and takes minutes per scene: prefer wait=false and read it back with tasks/get. manifest_path, out_dir and the manifest's output_dir must be inside the configured output directory.",
+      "description": "Run a multi-scene movie manifest (the `gflow movie run` pipeline): one video generation per scene, so it SPENDS CREDITS for every scene it generates. Pass exactly one of manifest_path (a movie.toml under the output directory) or manifest_toml (the manifest as text, with a run_id). A repeated call with the same manifest or run_id resumes: scenes already delivered are skipped, and a scene Flow billed whose clip is not on disk is downloaded without a new generation. A scene whose prompt changed is generated (and billed) again and listed in `regenerated`. max_credits (or GFLOW_CLI_MAX_CREDITS) is required and caps what this call spends; a resumed call starts a new cap. Instruction cards replace the project's card set. While GFLOW_CLI_FLOW_HOST is not labs.google, manifests with instruction cards or face-prompt characters are refused: gflow cannot drive them on flow.google.com yet. A finished run is `completed`, with `partial` true when some scenes are not on disk, and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or call again), unconfirmed (sent, but Flow did not answer or refused it with PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER; never sent again automatically: check the Flow project and give the scene a new id), failed or not_started. One run holds the profile until it ends and takes minutes per scene: prefer wait=false and read it back with tasks/get. manifest_path, out_dir and the manifest's output_dir must be inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "manifest_path": {

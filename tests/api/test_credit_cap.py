@@ -100,7 +100,7 @@ def test_preserve_credit_cap_partials_and_mcp_docstring_preserved() -> None:
     assert pre_submit.next_action == "reconcile"
 
     doc = gflow_generate_video.__doc__ or ""
-    assert "Optional Veo model — 'veo_lite', 'veo_fast', 'veo_quality'" in doc
+    assert "Optional Veo model — 'veo_lite' or 'omni_1_2_flash'" in doc
     assert "Optional clip length in seconds (mirrors the CLI ``--duration``):" in doc
 
 

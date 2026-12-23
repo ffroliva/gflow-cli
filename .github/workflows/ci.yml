@@ -101,7 +101,14 @@ jobs:
           uv export --frozen --all-extras --format requirements-txt --no-emit-project > requirements-audit.txt
           # pip-audit version pinned for a reproducible gate (uvx has no
           # dependabot ecosystem — bump by hand when it drifts).
-          uvx pip-audit==2.10.1 -r requirements-audit.txt
+          #
+          # Accepted advisories (each names why it cannot be reached and when to drop it):
+          # - GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow <= 13.0.0, `ImageMath` integer
+          #   divide and modulo overflow. gflow never imports `ImageMath` (it uses Image,
+          #   ImageDraw, ImageFont and ImageColor), and no fixed Pillow release exists yet
+          #   (13.0.0 is the latest). Remove this ignore and lock the fixed release as soon
+          #   as Pillow publishes it (python-pillow/Pillow#10641).
+          uvx pip-audit==2.10.1 -r requirements-audit.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   # ── Security gate: static analysis of the workflows themselves ───────────
   # Everything else in this file audits the Python we ship. Nothing audited the
@@ -220,14 +227,17 @@ jobs:
         run: uv pip list
 
   # ── Main test matrix ──────────────────────────────────────────────────────
-  # 3.11 and 3.12 run everything in one job each. 3.13 is the coverage job and was
+  # 3.11, 3.12 and 3.14 run everything in one job each. 3.13 is the coverage job and was
   # the critical path (Chromium, real-DOM tests, the hermetic e2e), so it runs as
   # parallel shards below and `test-313` aggregates them under the required name.
   test:
     runs-on: ubuntu-latest
     strategy:
+      # test (3.14) is not a required check; without this a failing 3.14 leg would
+      # cancel the in-flight 3.11 and 3.12 legs, which are required.
+      fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -332,7 +342,7 @@ jobs:
       - name: Install deps
         run: uv sync --frozen --extra dev
 
-      # The repo gates are version-independent except pyright; 3.11/3.12 run them
+      # The repo gates are version-independent except pyright; 3.11, 3.12 and 3.14 run them
       # too. On 3.13 they ride on the first unit shard, the lightest after the split.
       - name: Repo gates (hygiene, docs, plugin skills, lint, format, types)
         if: matrix.shard == '1/3'
@@ -560,8 +570,9 @@ jobs:
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
   # (see .superpowers/sdd/task-D1-report.md). Runs the lease unit +
-  # subprocess tests, the OS-specific database permission tests and, on macOS, the
-  # #1787 cookie keychain parity test; not the full suite.
+  # subprocess tests, the OS-specific database permission tests, on Windows the #2208
+  # process table tests and, on macOS, the #1787 cookie keychain parity test; not the
+  # full suite.
   profile-lease-matrix:
     name: ProfileLease (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -601,6 +612,16 @@ jobs:
         # Floor well below the ~29 executed per OS leg — catches collapse, not
         # routine test consolidation.
         run: uv run python scripts/ci/check_test_count.py pytest-lease.xml 10
+
+      # #2208: the Windows process listing `gflow update` relies on runs for real here; the
+      # class is skipped on the other legs.
+      - name: Windows process table tests (#2208)
+        if: runner.os == 'Windows'
+        run: uv run python -m pytest tests/test_update_check.py -k TestWindowsProcessTable -q --junitxml=pytest-winproc.xml
+
+      - name: Test-count guard (Windows process table tests ran, not skipped)
+        if: runner.os == 'Windows'
+        run: uv run python scripts/ci/check_test_count.py pytest-winproc.xml 3
 
       # #1787: Playwright seals a profile's cookies with the mock keychain on macOS;
       # gflow's bare Chrome launch must read them back. Hermetic: local server, no account.
@@ -743,7 +764,7 @@ jobs:
         # archived actions, so its pin would rot silently); sonarqube-scan-action
         # is SonarSource's maintained successor and serves SonarCloud when
         # SONAR_HOST_URL points at it.
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # PR decoration
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}    # set in repo → Settings → Secrets

@@ -35,7 +35,9 @@ from gflow_cli.error_docs import with_mcp_docs
 from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp import tasks_extension as tasks_module
 from gflow_cli.mcp.envelope_status import is_failure
+from gflow_cli.mcp.handshake_era import HandshakeEraReadStream
 from gflow_cli.mcp.instructions import build_mcp_instructions
+from gflow_cli.mcp.out_file import confine_inputs_for_http
 from gflow_cli.mcp.tasks_extension import TasksExtension
 
 log = structlog.get_logger()
@@ -307,6 +309,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import media_trash_tools as _media_trash_tools
     from gflow_cli.mcp import movie_tools as _movie_tools
     from gflow_cli.mcp import prompts as _prompts
+    from gflow_cli.mcp import reconcile_tools as _reconcile_tools
     from gflow_cli.mcp import resources as _resources
     from gflow_cli.mcp import svg_pptx_tool as _svg_pptx_tool
     from gflow_cli.mcp import tools as _tools
@@ -327,6 +330,7 @@ def _register_surfaces() -> None:
         _media_check_tools,
         _movie_tools,
         _prompts,
+        _reconcile_tools,
         _resources,
         _svg_pptx_tool,
         _tools,
@@ -414,6 +418,7 @@ def build_app(
         token: Daemon token. ``None`` adds no auth layer at all — the local
             no-token posture stays exactly as open as it was.
     """
+    confine_inputs_for_http()
     app = (
         server.streamable_http_app(streamable_http_path=HTTP_PATH, host=host)
         if transport == "http"
@@ -482,11 +487,12 @@ async def run_stdio() -> None:
 
     This is the entry point for ``gflow mcp run``.
 
-    Protocol era is negotiated by the SDK, not by us: the low-level
-    ``Server.run`` drives ``serve_dual_era_loop``, which serves BOTH the legacy
-    handshake era (2024-11-05 … 2025-11-25) and the stateless 2026-07-28 era.
-    The client's first request decides which — so one binary speaks to both old
-    and new clients with no protocol code on our side.
+    Protocol era is negotiated by the SDK: the low-level ``Server.run`` drives
+    ``serve_dual_era_loop``, which serves BOTH the legacy handshake era
+    (2024-11-05 … 2025-11-25) and the stateless 2026-07-28 era. The client's first
+    request decides which. The one gflow addition is ``HandshakeEraReadStream``, for
+    a client that opens with ``initialize`` and then stamps the 2026-07-28 key on
+    every request (#2218).
     """
     import anyio
     from mcp.server.stdio import stdio_server
@@ -514,7 +520,7 @@ async def run_stdio() -> None:
     try:
         async with stdio_server(stdout=protocol_stdout) as (read_stream, write_stream):
             await mcp_server.run(
-                read_stream,
+                HandshakeEraReadStream(read_stream),
                 write_stream,
                 mcp_server.create_initialization_options(),
             )

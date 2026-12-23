@@ -120,6 +120,7 @@ h3 { font-size: 18px; line-height: 1.25; }
 .frame, .player { border: var(--bw) solid #000; border-radius: var(--r-s); overflow: hidden; line-height: 0; background: #fff; }
 .frame svg { display: block; width: 100%; height: auto; }
 .player { position: relative; }
+.frame iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
 .player video { display: block; width: 100%; aspect-ratio: 16 / 9; }
 .big-play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; padding: 0; border-radius: 50%; }
 .big-play[hidden] { display: none; }

@@ -22,8 +22,7 @@ description: "Reusable Google Flow Characters with gflow-cli: create a face and 
 > and verified end-to-end on my-profile (face + front/side/back triptych body, both reference slots bound,
 > images downloaded, character read back). This document's selectors, editor URL, generation protocol
 > (Option B), `flow/entities` PATCH, and the CLI surface are **VERIFIED against shipped code**, not guesses.
-> The `nanopro` model picker is wired best-effort (non-fatal) and pending an explicit live confirmation — see
-> [Backlog](#14-backlog-not-yet-implemented).
+> `--model nanopro` names a model Flow has retired and is refused before anything is created.
 
 ## 1. What it is
 
@@ -193,7 +192,7 @@ sequenceDiagram
   stamps the new workflow's `parentEntityId` and auto-links it into the entity's `imageReferences[slot]`.
   > **Wire-vs-CLI caveat:** `imageModelName` (`"NARWHAL"`) and `imageAspectRatio` are Flow's internal
   > `batchGenerateImages` endpoint fields (recon), **NOT the gflow CLI surface** — `gflow character create`
-  > exposes only `--model nano2|nanopro` and has **no aspect-ratio control**.
+  > exposes only `--model nano2` and has **no aspect-ratio control**.
 
   `imageReferenceIndex`: **0 = face, 1 = body**, etc. `imageInputs`: empty for a fresh slot; `REFERENCE`
   (= the face mediaId) when generating the body; `BASE_IMAGE`+`REFERENCE` when *refining* an existing slot
@@ -306,7 +305,7 @@ is **shipped** (see the table below).
 
 | Command | Maps to |
 |---|---|
-| `gflow character create --project <id> --name <name> --face-prompt … [--body-prompt …] [--voice <Name>] [--personality …] [--model nano2`\|`nanopro] [--format-prompt] [--profile …] [--locale en-US] [--json]` *(SHIPPED v0.12.0 — shipped option names; characters have NO aspect-ratio control)* | On flow.google.com ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)): the character editor's draft page — the typed prompt and the generate click create the entity (`C4BZMd`) and generate the face (`ogiZ0b`, Flow's default model) → name and personality (`rzMKMb`) → optional body generation into slot 1 (`ogiZ0b`) → voice picker; image quota, no credits, no resume saga; `--format-prompt` and `--locale` are driven ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)), and `--model nanopro` exits 36 before anything is created. MCP: `gflow_character_create` with `face_prompt`, `format_prompt` and `locale`. With `GFLOW_CLI_FLOW_HOST=labs.google`: createEntity → gen face (slot 0) → commit_workflow → optional gen body (slot 1) → commit_workflow → patch_entity, via the persist-before-spend saga (§4). `--body-prompt` is a **body/outfit DESCRIPTION** — gflow wraps it in a self-contained **front/side/back triptych** instruction and seeds it with the generated face (auto-attached as the body-mode reference), so one body generation yields all three angles. Generated images are **downloaded** to storage; the result reports each slot's local path. |
+| `gflow character create --project <id> --name <name> --face-prompt … [--body-prompt …] [--voice <Name>] [--personality …] [--model nano2] [--format-prompt] [--profile …] [--locale en-US] [--json]` *(SHIPPED v0.12.0 — shipped option names; characters have NO aspect-ratio control)* | On flow.google.com ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)): the character editor's draft page — the typed prompt and the generate click create the entity (`C4BZMd`) and generate the face (`ogiZ0b`, Flow's default model) → name and personality (`rzMKMb`) → optional body generation into slot 1 (`ogiZ0b`) → voice picker; image quota, no credits, no resume saga; `--format-prompt` and `--locale` are driven ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)), and `--model nanopro` is refused before anything is created (exit 11, `charged: no`, #2068). MCP: `gflow_character_create` with `face_prompt`, `format_prompt` and `locale`. With `GFLOW_CLI_FLOW_HOST=labs.google`: createEntity → gen face (slot 0) → commit_workflow → optional gen body (slot 1) → commit_workflow → patch_entity, via the persist-before-spend saga (§4). `--body-prompt` is a **body/outfit DESCRIPTION** — gflow wraps it in a self-contained **front/side/back triptych** instruction and seeds it with the generated face (auto-attached as the body-mode reference), so one body generation yields all three angles. Generated images are **downloaded** to storage; the result reports each slot's local path. |
 | `gflow character create --project <id> --name <name> --image FILE [--body-image FILE] [--voice <Name>] [--personality …] [--profile …] [--json]` *(flow.google.com, #639, #987)* | the character editor, no generation: the portrait upload from the draft page creates the entity (`batchexecute` `C4BZMd`, upload `maseQ` bound to slot 0) → name and personality (`rzMKMb`, each confirmed from its echo) → optional body upload into slot 1 → voice picker. A lost reply is settled by a project re-read (`Zzl0ze`), never by a blind retry that could make a second character; a failure after the portrait upload names the entity id when it is known, otherwise says a character may exist, is marked not retryable, and deletes nothing. `--face-prompt` and `--image` are mutually exclusive; generation-only flags are refused with `--image`. MCP: `gflow_character_create`. |
 | `gflow character list --project <id> [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` on `labs.google`, or `batchexecute` `Zzl0ze` on `flow.google.com` (#875, #987) → `entities[CHARACTER]` |
 | `gflow character show --project <id> (--id <entityId>` \| `--name <displayName>) [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` or `Zzl0ze` (single); name collision → exit 11 with disambiguation hint |
@@ -326,7 +325,7 @@ the project has no active character matching the supplied ID or name. Run
 `gflow character list --project <id>` to check the available characters. If
 you removed the character, look in the project's Trash.
 
-Model aliases resolve via the existing picker (`nano-banana-2 → NARWHAL`, `omni-flash/r2v → abra_r2v_10s`);
+Model aliases resolve via the existing picker (`nano-banana-2 → NARWHAL`);
 never hard-code wire names in user-facing help — see [[cli-model-aliases-verify-in-docs]].
 
 ## 9. Design constraints (first-class)
@@ -355,7 +354,7 @@ never hard-code wire names in user-facing help — see [[cli-model-aliases-verif
 See [§14 Backlog — not yet implemented](#14-backlog-not-yet-implemented) for the consolidated list. In
 short: an explicit `--character <id>` flag on `gflow video` reuse (Phase 3; `@Name` prompt mentions
 already ship this on both image and video, see #344), live voice
-listing + `presetVoiceId` wire-case confirmation, custom-voice creation, `nanopro` picker live confirmation,
+listing + `presetVoiceId` wire-case confirmation, custom-voice creation, 
 and extra body angles. The optional creation-agent (`flowCreationAgent/sessions`,
 `flow.generateCharacterPrompt` archetypes) is not required for the scripted path; consider an `--archetype`
 convenience later.
@@ -510,7 +509,7 @@ The `/gflow:plan` exit criteria must list each scenario as a named, covered test
 
 | Area | Scenarios that must be covered |
 |---|---|
-| **create** | face-only; face→body (chained `imageInputs`, sequential); `--voice`; `--personality`; all options; fresh-entity per run; **persist-before-spend recovery** (fail after createEntity / after gen / after workflow PATCH → recoverable, no orphan credit loss); invalid `--project` (404→exit 11); invalid `--voice` (exit 11 with valid set); invalid `--model` (Click Choice nano2/nanopro → exit 2; characters have no `--aspect`); expired session (exit 8 `AuthExpired`) |
+| **create** | face-only; face→body (chained `imageInputs`, sequential); `--voice`; `--personality`; all options; fresh-entity per run; **persist-before-spend recovery** (fail after createEntity / after gen / after workflow PATCH → recoverable, no orphan credit loss); invalid `--project` (404→exit 11); invalid `--voice` (exit 11 with valid set); invalid `--model` (exit 2); `--model nanopro`, retired by Flow (exit 11; characters have no `--aspect`); expired session (exit 8 `AuthExpired`) |
 | **list** | empty project; N characters; `--json`; non-character entities excluded |
 | **show** | by `--id`; by `--name`; **name collision** → exit 11 + disambiguation; not-found → exit 11; `--json` |
 | **voices** | `voices`; `voices --json`; `--voice` validated against this set (language-agnostic, no localized strings) |
@@ -563,9 +562,6 @@ The following are explicitly **out of the shipped scope** and tracked for future
   from.
 - **Voice creation** ("Criar nova voz" in the UI). A future `gflow character voice create`-style command to
   mint a custom voice rather than only selecting a preset.
-- **Model-picker live confirmation.** `--model nanopro` is wired **best-effort / non-fatal** (a picker miss
-  warns and continues rather than failing); an explicit live run is needed to confirm `nanopro` is actually
-  selected in the character editor.
 - **`gflow video --character <id>` (explicit flag, Phase 3).** Reuse a character in a video generation via
   an explicit repeatable `--character <id>` flag, as a `referenceEntities` alternative to `@Name` prompt
   mentions (which already work on the video path, shipped v0.40.0/#344). Wire protocol is captured (§5,

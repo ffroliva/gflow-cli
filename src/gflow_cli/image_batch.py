@@ -10,7 +10,6 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +36,7 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
-from gflow_cli.api.model_catalog import warn_if_retiring
+from gflow_cli.api.model_catalog import RETIRED
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -61,11 +60,11 @@ from gflow_cli.errors import (
     exit_code_for,
     legacy_exit_code_for,
 )
-from gflow_cli.services.model_catalog import resolve_local_catalog
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.storage import cloud_info_from_path
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Container, Coroutine
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -107,6 +106,10 @@ ALLOWED_MODELS: tuple[str, ...] = (
     "nano-3",
     "image4",
     "imagen4",
+)
+#: ``ALLOWED_MODELS`` without the names of models Flow has retired (#2068).
+OFFERED_MODELS: tuple[str, ...] = tuple(
+    name for name in ALLOWED_MODELS if Model.from_cli(name) not in RETIRED
 )
 MIN_PROMPTS = 1
 MAX_PROMPTS = 50
@@ -407,7 +410,7 @@ def parse_batch_item_dict(p: dict[str, Any], idx: int) -> BatchPromptItem:
         )
     model = p.get("model", DEFAULT_MODEL)
     if model not in ALLOWED_MODELS:
-        msg = f"prompts[{idx}].model {model!r} is invalid. Valid: {list(ALLOWED_MODELS)!r}."
+        msg = f"prompts[{idx}].model {model!r} is invalid. Valid: {list(OFFERED_MODELS)!r}."
         raise ConfigurationError(
             msg,
         )
@@ -477,7 +480,7 @@ def _validate_item_values(
             msg,
         )
     if model not in ALLOWED_MODELS:
-        msg = f"{label}.model {model!r} is invalid. Valid: {list(ALLOWED_MODELS)!r}."
+        msg = f"{label}.model {model!r} is invalid. Valid: {list(OFFERED_MODELS)!r}."
         raise ConfigurationError(
             msg,
         )
@@ -780,6 +783,19 @@ def saved_title(warnings: list[dict[str, str]], project_id: str, requested: str)
     )
 
 
+def refuse_retired_rows(
+    profile_dir: Path,
+    prompts: tuple[BatchPromptItem, ...],
+    resumed: Container[int] = (),
+    *,
+    warn: bool = False,
+) -> None:
+    """#2068: refuse the run if a row still to submit has a retired model. The commands call it
+    before a prompt tool or the project. ``warn``: see :func:`check_request_models`."""
+    models = [Model.from_cli(item.model) for item in prompts if item.index not in resumed]
+    check_request_models(profile_dir, models, warn=warn)
+
+
 async def run_image_batch(
     *,
     profile_dir: Path,
@@ -1052,7 +1068,7 @@ def _tsv_parse_model(
     if model not in ALLOWED_MODELS:
         msg = (
             f"{source_label} line {line_number}: model {model!r} invalid. "
-            f"Valid: {list(ALLOWED_MODELS)!r}."
+            f"Valid: {list(OFFERED_MODELS)!r}."
         )
         raise ConfigurationError(
             msg,
@@ -1495,6 +1511,7 @@ async def run_manifest_image_batch(
     """
     if jitter_range is None:
         jitter_range = resolve_jitter_range(None)
+    requests = [_to_request(item) for item in prompts]
     output_dir.mkdir(parents=True, exist_ok=True)
     factory = client_factory or FlowApiClient
     # The stay-mounted batch drives the Flow UI for every row: the UI-path visibility.
@@ -1512,13 +1529,6 @@ async def run_manifest_image_batch(
             raise RuntimeError(
                 msg,
             )
-
-        # Build per-prompt requests.
-        requests = [_to_request(item) for item in prompts]
-        # This path drives the transport itself, past the client's own warning.
-        resolution = resolve_local_catalog(profile_dir)
-        for model in dict.fromkeys(request.model for request in requests):
-            warn_if_retiring(model, today=date.today(), resolution=resolution)
 
         # Single delegation — transport handles editor/listener/jitter logic.
         batch_start = time.monotonic()

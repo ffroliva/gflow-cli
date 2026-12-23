@@ -63,7 +63,7 @@ def test_a_catalog_that_matches_passes(read: _Read) -> None:
     [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
 
     assert (finding.check, finding.severity) == (_CHECK, "pass")
-    assert finding.summary.startswith("16 families, all mapped")
+    assert finding.summary.startswith("17 families, all mapped")
     assert read.seen == [get_settings().profile_subdir("denon")]
 
 
@@ -123,7 +123,7 @@ def test_a_price_change_beside_a_removed_family_keeps_the_warning(read: _Read) -
         ]
     ]
 
-    [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+    [finding] = doctor.check_model_catalog(_on(), today=date(2026, 12, 7))  # type: ignore[arg-type]
 
     assert finding.severity == "warn"
     assert "removed family nano_banana_pro" in finding.summary

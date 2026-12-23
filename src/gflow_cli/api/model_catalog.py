@@ -15,8 +15,11 @@ live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
 provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
 read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
-network, and nothing here refuses a request: a retiring model is warned about, and Flow's live
-menu decides whether it is still offered (the pre-submit "not offered" refusal, exit 11).
+network. A model Flow has dropped (:data:`RETIRED`) is always refused. One that is still leaving
+is warned about, and refused only from its retirement date, once the
+profile's fresh catalog snapshot no longer lists it (:func:`check_retirement`, #2068).
+Otherwise Flow's live menu decides whether it is still offered (the pre-submit "not offered"
+refusal, exit 11).
 
 :func:`classify_catalog` compares a catalog with gflow's mapping (#1550): the recorded fixture in
 the test suite, Flow's live reply in ``gflow doctor`` (check ``models.catalog_drift``). Every
@@ -39,6 +42,7 @@ import structlog
 from gflow_cli.api.image import MODEL_LABELS
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import VideoModel
+from gflow_cli.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -61,6 +65,31 @@ RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
 #: The same for image models (catalog read 2026-12-13, #2048).
 IMAGE_RETIRES_ON: Mapping[ImageModel, date] = MappingProxyType(
     {ImageModel.GEM_PIX_2: date(2026, 12, 22)}
+)
+
+#: Models Flow's catalog no longer holds (a complete reply read 2026-12-22, #2068). gflow stops
+#: offering them and refuses a Flow request for one, but still parses the name: old commands get
+#: the replacement, and catalogued clips keep their model.
+RETIRED: frozenset[VideoModel | ImageModel] = frozenset(
+    {
+        VideoModel.OMNI_FLASH,
+        VideoModel.VEO_3_1_FAST,
+        VideoModel.VEO_3_1_QUALITY,
+        ImageModel.GEM_PIX_2,
+        ImageModel.IMAGEN_3_5,
+    }
+)
+
+#: What to use instead once Flow has retired a model (README § models, KNOWN_ISSUES). gflow
+#: never switches to it itself: price and output differ.
+REPLACEMENT: Mapping[VideoModel | ImageModel, str] = MappingProxyType(
+    {
+        VideoModel.OMNI_FLASH: "omni-1.2-flash",
+        VideoModel.VEO_3_1_FAST: "veo-lite or omni-1.2-flash",
+        VideoModel.VEO_3_1_QUALITY: "veo-lite or omni-1.2-flash",
+        ImageModel.GEM_PIX_2: "nano3 (nano2 for a character)",
+        ImageModel.IMAGEN_3_5: "nano2",
+    }
 )
 
 #: gflow's video model -> the family key Flow's catalog names it by (``HTrJv`` index 3).
@@ -100,6 +129,7 @@ IGNORED_FAMILIES: Mapping[str, str] = MappingProxyType(
     {
         "veo_3_1_upsampler_1080p": "video upscale: chosen in Flow's download menu, not by key",
         "veo_3_1_upsampler_4k": "video upscale: chosen in Flow's download menu, not by key",
+        "upsampler_e": "video upscale: chosen in Flow's download menu, not by key",
         "omni_upsampler_360p": "video upscale: chosen in Flow's download menu, not by key",
         "upsample_2k": "image upscale: chosen in Flow's download menu, not by key",
         "upsample_4k": "image upscale: chosen in Flow's download menu, not by key",
@@ -139,6 +169,27 @@ CREDIT_COSTS: Mapping[str, Mapping[int, int | None]] = MappingProxyType(
 
 _DATE_SLOT = 6
 _COST_SLOT = 4  # in a usage entry: [[tier, [[null, credits]]], ...]
+
+
+def _family_key(model: VideoModel | ImageModel) -> str | None:
+    if isinstance(model, VideoModel):
+        return FAMILY_KEY.get(model)
+    return IMAGE_FAMILY.get(model, (None, ""))[0]
+
+
+def _catalog_keys(model: VideoModel | ImageModel) -> tuple[str, ...]:
+    """The keys that show Flow still lists ``model``: its family's, and an image's wire key."""
+    if isinstance(model, VideoModel):
+        return (FAMILY_KEY[model],) if model in FAMILY_KEY else ()
+    return IMAGE_FAMILY.get(model, ())
+
+
+def _is_complete(families: Sequence[ModelFamily]) -> bool:
+    """Whether the parsed rows hold every mapped family that Flow is not retiring."""
+    rows = {family.key for family in families}
+    models: tuple[VideoModel | ImageModel, ...] = (*VideoModel, *ImageModel)
+    keys = (_family_key(model) for model in models if retires_on(model) is None)
+    return all(key in rows for key in keys if key is not None)
 
 
 def retires_on(model: VideoModel | ImageModel) -> date | None:
@@ -234,23 +285,36 @@ class CatalogSnapshot:
 
     observed_at: datetime
     families: tuple[FamilySnapshot, ...]
+    #: What Flow listed, readable or not (#2068, :func:`listed_keys`). ``None``: an incomplete
+    #: reply, or a snapshot written before gflow kept it; neither can show a family is gone.
+    listed: frozenset[str] | None = None
 
     def is_fresh(self, *, now: datetime, ttl: timedelta = SNAPSHOT_TTL) -> bool:
         age = now.astimezone(UTC) - self.observed_at.astimezone(UTC)
         return -_FUTURE_SKEW <= age <= ttl
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        doc: dict[str, object] = {
             "schema": SNAPSHOT_SCHEMA,
             "observed_at": format_utc(self.observed_at),
             "families": [family.to_dict() for family in self.families],
         }
+        if self.listed is not None:
+            doc["listed"] = sorted(self.listed)
+        return doc
 
     @classmethod
     def from_families(
-        cls, families: Sequence[ModelFamily], *, observed_at: datetime
+        cls,
+        families: Sequence[ModelFamily],
+        *,
+        observed_at: datetime,
+        listed: frozenset[str],
     ) -> CatalogSnapshot:
-        """Keep the families whose date slot was readable; the rest fall back to static."""
+        """Keep the families whose date slot was readable; the rest fall back to static.
+
+        ``listed`` is :func:`listed_keys` of the same reply, kept when its rows are complete.
+        """
         return cls(
             observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
             families=tuple(
@@ -258,6 +322,7 @@ class CatalogSnapshot:
                 for f in families
                 if f.date_readable
             ),
+            listed=listed if _is_complete(families) else None,
         )
 
     @classmethod
@@ -269,7 +334,7 @@ class CatalogSnapshot:
             return None
         observed = _parse_utc(doc.get("observed_at"))
         raw_families = doc.get("families")
-        if observed is None or not isinstance(raw_families, list) or not raw_families:
+        if observed is None or not isinstance(raw_families, list):
             return None
         parsed: list[FamilySnapshot] = []
         for item in cast("list[object]", raw_families):
@@ -277,7 +342,16 @@ class CatalogSnapshot:
             if family is None:
                 return None
             parsed.append(family)
-        return cls(observed_at=observed, families=tuple(parsed))
+        raw_listed = doc.get("listed")
+        listed: frozenset[str] | None = None
+        if isinstance(raw_listed, list):
+            keys = cast("list[object]", raw_listed)
+            if not all(isinstance(key, str) for key in keys):
+                return None
+            listed = frozenset(cast("list[str]", keys))
+        if not parsed and not listed:
+            return None
+        return cls(observed_at=observed, families=tuple(parsed), listed=listed)
 
 
 @dataclass(frozen=True)
@@ -295,10 +369,7 @@ class CatalogResolution:
     def _family_for(self, model: VideoModel | ImageModel) -> FamilySnapshot | None:
         if self.snapshot is None:
             return None
-        if isinstance(model, VideoModel):
-            family_key = FAMILY_KEY.get(model)
-        else:
-            family_key = IMAGE_FAMILY.get(model, (None, ""))[0]
+        family_key = _family_key(model)
         if family_key is None:
             return None
         for family in self.snapshot.families:
@@ -311,6 +382,16 @@ class CatalogResolution:
         if family is not None:
             return family.retires_on
         return retires_on(model)
+
+    def no_longer_lists(self, model: VideoModel | ImageModel) -> bool:
+        """Whether this profile's fresh snapshot proves Flow's catalog dropped ``model``.
+
+        Neither its family key nor its image wire key is there. A partial reply proves nothing,
+        and its snapshot has no ``listed``.
+        """
+        listed = self.snapshot.listed if self.snapshot is not None else None
+        keys = _catalog_keys(model)
+        return listed is not None and bool(keys) and not listed.intersection(keys)
 
     def model_provenance(self, model: VideoModel | ImageModel) -> tuple[CatalogSource, str | None]:
         if self._family_for(model) is not None and self.observed_at is not None:
@@ -358,6 +439,48 @@ def warn_if_retiring(
         **label,
     )
     return notice
+
+
+def check_retirement(
+    model: VideoModel | ImageModel,
+    *,
+    today: date,
+    resolution: CatalogResolution,
+    warn: bool = True,
+) -> None:
+    """Warn as :func:`warn_if_retiring` does, and refuse a model Flow has retired (#2068).
+
+    A :data:`RETIRED` model is always refused (exit 11, ``charged: no``). Any other is refused
+    only from Flow's date on AND when the profile's fresh catalog snapshot no longer lists the
+    family: the date alone may move, absence alone may be
+    a catalog that changed shape. With no such snapshot the date only warns, as before. Flow's
+    date only: another provider never comes through here. ``warn=False`` only refuses, for a
+    check ahead of one that warns.
+    """
+    due = retires_on(model)  # the static date: an absent family has no live one
+    if model in RETIRED:
+        raise _retired(model, f"on {due.isoformat()}" if due else "")
+    if warn:
+        warn_if_retiring(model, today=today, resolution=resolution)
+    snapshot = resolution.snapshot
+    if due is None or today < due or snapshot is None or not resolution.no_longer_lists(model):
+        return
+    raise _retired(
+        model,
+        f"on {due.isoformat()}: this profile's model catalog, read "
+        f"{format_utc(snapshot.observed_at)}, no longer lists it",
+    )
+
+
+def _retired(model: VideoModel | ImageModel, when: str) -> ConfigurationError:
+    return ConfigurationError(
+        detail=f"model '{model.value}' was retired by Flow {when}".rstrip(),
+        remediation=(
+            f"Use {REPLACEMENT.get(model, 'a model `gflow models` lists')} instead (`--model` "
+            "on the CLI, `model` over MCP). gflow does not switch models for you: price and "
+            "output differ."
+        ),
+    )
 
 
 def _as_list(node: object) -> list[object] | None:
@@ -456,6 +579,36 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
 
     walk(payload)
     return found
+
+
+def listed_keys(payload: object) -> frozenset[str]:
+    """Every family or image wire key gflow knows that an ``HTrJv`` payload holds anywhere (#2068).
+
+    Wider than :func:`parse_htrjv_families`, which skips a row that changed shape: such a row
+    still shows Flow lists the model. Not counted: the reply's label table, ``[key, [label]]``,
+    which keeps the models Flow has retired.
+    """
+    known = _mapped_keys().keys() | {wire for _, wire in IMAGE_FAMILY.values()}
+    found: set[str] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, str):
+            if node in known:
+                found.add(node)
+        elif isinstance(node, dict):
+            for item in cast("dict[object, object]", node).items():
+                walk(list(item))
+        elif not _is_label(row := _as_list(node) or []):
+            for child in row:
+                walk(child)
+
+    walk(payload)
+    return frozenset(found)
+
+
+def _is_label(node: list[object]) -> bool:
+    label = _as_list(node[1]) if len(node) == 2 and isinstance(node[0], str) else None
+    return label is not None and len(label) == 1 and isinstance(label[0], str)
 
 
 def _mapped_keys() -> dict[str, str]:

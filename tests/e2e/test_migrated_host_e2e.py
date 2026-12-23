@@ -757,11 +757,11 @@ async def test_e2e_warm_client_refuses_an_unported_form_after_a_success(
 
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
-async def test_e2e_mcp_unported_image_form_is_refused_by_name(
+async def test_e2e_mcp_retired_image_model_is_refused_before_a_mint(
     e2e_profile_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#891 MCP twin, $0: the queued tool reaches the same refusal as the CLI."""
+    """#2068 MCP, $0: the queued tool refuses a retired model before any token is minted."""
     del e2e_profile_dir  # fixture selects the real authenticated gflow home
     project = _project_id()
     _set_flow_host(monkeypatch, None)
@@ -778,7 +778,7 @@ async def test_e2e_mcp_unported_image_form_is_refused_by_name(
 
     assert result["status"] == "failed", result
     blob = str(result)
-    assert "flow-host-migrated" in blob and "IMAGEN_3_5 model is not ported" in blob, result
+    assert "IMAGEN_3_5" in blob and "was retired by Flow" in blob, result
     assert mints == []
 
 

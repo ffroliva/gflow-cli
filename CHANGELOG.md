@@ -7,6 +7,166 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.122.0] — 2026-12-23
+
+### Security
+
+- **`gflow serve` reads local input files only from allowed directories.** An MCP tool called over HTTP
+  accepted any image, video, subtitle or SVG path the server process could read. Such a path must now
+  resolve, after symlinks, inside the output directory or a directory listed in the new
+  `GFLOW_CLI_MCP_INPUT_DIRS` setting (absolute paths separated by `;` on Windows, `:` elsewhere; empty by
+  default). Any other path gets a `400` error before anything is queued, opened or uploaded, and the
+  error does not say whether the file exists. **Behaviour change:** a `gflow serve` client that passes
+  files from elsewhere needs their directory listed. `gflow mcp run` (stdio) is unchanged unless the
+  setting is set; the same rule then applies to it. A file named by the prompt of the `reverse-engineer`
+  prompt tool follows the same rule, and a network path there is refused on stdio as well, as for every
+  other file input.
+
+### Added
+
+- **`gflow reconcile <id>` settles a queued job whose outcome gflow lost** ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)).
+  It covers a `wait=false` job that a restart, a crash or `gflow cancel` stopped after its submit, and one
+  that failed with `next_action: reconcile`. The command reads the job's Flow project once, with no browser and
+  for 0 credits, matches the job by the media ids Flow returned for it, and records `completed` or
+  `failed` when the listing proves it. A running or unproven job is left as it is with exit 26 and
+  `charged: maybe` (`yes` when a charge is already known). It submits and downloads nothing, and covers single image and video jobs. The MCP
+  twin is `gflow_reconcile_task`; a cancelled task still reads `cancelled` in `tasks/get`. See
+  [USAGE § `gflow reconcile`](docs/USAGE.md#gflow-reconcile).
+- **`gflow request-key` names a generation request however it is spelled.** The start frame can be
+  positional or `--initial-frame`, `video generate` can be `video i2v`, `omni-1.2` is `omni-1.2-flash`,
+  and i2v without `--model` is veo-lite, so a script that retries on another profile cannot tell from
+  argv whether it is asking for the same thing. `gflow request-key -- video i2v a.png "pan"` prints the
+  canonical form and a SHA-256 key over it, without running it or contacting Flow.
+  Equal keys mean equal commands. The key does not cover the state of Flow or the project when the command
+  runs, such as the model Flow picks for a `video t2v` without `--model`; different keys do not prove
+  different requests.
+  `gflow_cli.canonical.canonicalize_argv()` returns the same from Python. It covers `image t2i`/`i2i`,
+  `video t2v`/`i2v`/`r2v`/`edit`/`extend` and the `generate` verbs, and refuses
+  `--tool`, whose prompt an LLM rewrites at run time. It is not an idempotency token: a second submit is
+  still a second generation. See
+  [USAGE § `gflow request-key`](docs/USAGE.md#gflow-request-key).
+- **Problem details name the next action `remediation`** ([#2140](https://github.com/ffroliva/gflow-cli/issues/2140)).
+  The CLI `--json` output and the MCP tools return `remediation` next to `remediation_hint`, with the
+  same value. `remediation_hint` is deprecated and is removed in the next major release; in Python,
+  reading it on an error emits a `DeprecationWarning`.
+- **Prompt history can be read back.** `gflow data media ID` (now also with plain `--json`) and
+  `gflow data list images|videos --json` show the original prompt, the prompt Flow received
+  (`submitted_prompt`) and every `--tool` step in order (`tools`), with its outcome and text. A tool that
+  failed is recorded too. The new MCP tool `gflow_show_media` returns the same record. With
+  `GFLOW_CLI_HISTORY_PROMPTS=redacted` no step text is stored. Generations made before this version show
+  the one tool they recorded
+  ([#2237](https://github.com/ffroliva/gflow-cli/issues/2237)).
+- **Explicit `--env-file PATH` option, `GFLOW_CLI_ENV_FILE` environment variable, and trailing global options (Refs [#2084](https://github.com/ffroliva/gflow-cli/issues/2084)).** A named `.env` file replaces `./.env` in precedence (`flag > env > named file > <home>/.env > default`), fails with exit 11 naming the file when missing, unreadable, or invalid UTF-8 (including under `gflow config`), is targeted by `gflow config set/unset/path --local`, and reports `origin: "env-file"` in `--show-origin --json`. Global options (`--env-file`, `--verbose` / `-v`) are now accepted before or after subcommands (keeping `gflow update`'s own `-v`/`--verbose`).
+- **A recipe for a first video.** [docs/FIRST_VIDEO_RECIPE.md](docs/FIRST_VIDEO_RECIPE.md) makes a short
+  talking-presenter video starting from a computer with nothing set up: it installs the tools, creates an
+  avatar and a desk studio, and seats the avatar at the desk before it talks. It is also in the
+  [cookbook](https://ffroliva.github.io/gflow-cli/cookbook/first-video.html), and both pages play the
+  YouTube video. A cookbook recipe can now name a YouTube video in place of a video file. The voice step also
+  says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
+- **Python 3.14 is supported.** The package declares it and CI runs the offline suite on it, without the
+  browser-backed tests (`test (3.14)`; it is not in the `develop` ruleset, so it does not block a merge,
+  but a failure turns the CI run red).
+
+### Changed
+
+- **The package declares `requires-python = ">=3.11,<3.15"`.** `uv` no longer picks Python 3.15, where
+  `uv tool install gflow-cli` failed to build `lz4`, a dependency of `browser-cookie3` that publishes no
+  wheel for it (measured on an unlocked install: it is the only dependency without a 3.15 wheel). `pip` and
+  `pipx` use the interpreter they run on, so on 3.15 they skip every release that carries the bound and
+  install the newest one without it; pass a supported Python (`pipx install --python python3.14 gflow-cli`).
+  A Python version is supported once every dependency installs from wheels on it, so the bound moves up
+  then. Python 3.15.2 already runs the offline suite with `lz4` built from source.
+- **The next model Flow retires is refused the same way
+  ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)).** gflow warns while a model is leaving. Once
+  its date has passed and the profile's fresh, complete catalog snapshot no longer lists it, the run is
+  refused before submit. A date alone still only warns, and a partial or error catalog reply refuses nothing.
+
+### Deprecated
+
+- **Python 3.11.** It keeps working and stays tested. Support ends with the first release after its
+  upstream end of life in October 2027, when the minimum becomes Python 3.12. Moving to 3.12 or newer now
+  avoids the change.
+
+### Removed
+
+- **The models Flow has retired are gone
+  ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)).** gflow no longer offers `omni-flash`
+  (Omni 1.1 Flash), `veo-fast`, `veo-quality`, `nano-pro` (Nano Banana Pro) or `image4` (Imagen 4) in
+  `--help`, `gflow models`, the MCP tools or `GET /v1/models`. Flow's catalog listed none of them on
+  2026-12-22. A command, manifest or MCP call that still names one exits 11 (`charged: no`) before anything
+  is created, uploaded or submitted, and names a replacement: `omni-1.2`, `veo-lite`, `nano3` or `nano2`.
+  gflow never switches models itself. `nano-pro` still works with `--provider gemini`, and `gflow models`
+  lists it for that provider only.
+  `character create --model nanopro` is refused the same way (exit 11, was 36).
+  `video chain`, which takes Veo models only, still refuses `omni-flash` with exit 2 (`--model`) or 17 (a
+  manifest link).
+
+### Fixed
+
+- **An image the Gemini API returns is checked before the run reports success
+  ([#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** `--provider gemini` reported success for a
+  truncated or corrupt image. The saved PNG, JPEG, WebP or GIF is now decoded when Pillow is installed, and
+  its container is checked when it is not. A file that fails stays on disk and in the catalog, nothing is
+  requested again, and the run ends with `WireFormatError` (exit 7, `charged: yes`), or as a partial result
+  (exit 80) when an earlier image was saved. Not measured on the Gemini API: tests only.
+- **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
+  `gflow_upscale_image` looked for the image in the project grid, which may never list an older one. On the
+  download-menu route they now open the image's own editor first and use the grid only if the editor does not
+  open. The fallback applies before the export is requested, never after it.
+- **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
+  runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
+  this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
+  upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
+  names each such process by pid and executable name, and leaves the environment untouched. The process
+  running the update and its parents are not counted, a process whose image Windows does not let the
+  command open (elevated, or another user's) is not counted either, and `--check` is unchanged.
+- **The `reverse-engineer` tool no longer analyses the wrong video.** Each video's frames went to a folder named
+  after the last part of its path, so two YouTube links (`watch?v=...`) shared one and the second was analysed
+  as the first. The folder name now starts with a hash of the whole path or URL. A file name that starts with `-`
+  is no longer read as an option.
+- **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`. Not measured on Flow: tests only.
+- **`gflow update` and the update notice name the Python a release needs.** When the newest release
+  declares a `Requires-Python` that excludes the running interpreter (Python 3.15 once a release carries
+  `<3.15`, [#2223](https://github.com/ffroliva/gflow-cli/pull/2223)), a `pip` or `pipx` install was told
+  "run `gflow update`", the manager installed nothing, and the update ended in "still X" with no cause.
+  `gflow update --check` now reports the Python the release needs and, for `uv tool` and `pipx`, the command
+  that reinstalls under a supported one. `gflow update` still runs the manager first (an older compatible
+  release may install), and when the version does not change it stops with exit 11 naming the Python. The
+  daily notice says the same and points to `gflow update --check`. `--json` gains `blocked_by_python` and
+  `reinstall_command` (null when nothing blocks). A failed lookup blocks nothing. See
+  [USAGE § `gflow update`](docs/USAGE.md#gflow-update).
+- **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
+  (Refs [#2222](https://github.com/ffroliva/gflow-cli/issues/2222)).** On Windows, `gflow mcp setup`
+  prefers an existing `claude_desktop_config.json` under a `%LOCALAPPDATA%\Claude-Data\<package>`
+  folder (named `claude_` and a 13-character id; the first by case-insensitive name) over
+  `%APPDATA%\Claude\claude_desktop_config.json`, and uses that folder when it is the only package
+  folder there and holds no config file yet (an older setup wrote the `%APPDATA%\Claude` file, which
+  the Store build is reported not to read). Otherwise it falls back to `%APPDATA%\Claude\claude_desktop_config.json`.
+  Not measured with the Store build: tests only.
+- **`gflow mcp run` serves a client that stamps the 2026-07-28 envelope after `initialize`.** A client that
+  opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`
+  (reported for Claude Desktop) had each call refused by the MCP SDK ("this connection serves the handshake
+  protocol era"), so every tool call failed (#2218). The key is now dropped from the requests that follow an
+  `initialize`, and the connection stays in the handshake era. Streamable HTTP (`gflow serve`) does not refuse
+  the key; the deprecated `--transport sse` path is not changed. Not measured with Claude Desktop itself.
+- **A paid clip that cannot be moved to `--out-file` is kept and recorded
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** When the move fails, the downloaded clip
+  stays where it is, the catalog points at it, and the error says `charged: yes` and names the path. One
+  failed clip is recorded as one operation, and a catalog error no longer replaces the result.
+- **`video edit --max-credits` refuses when the clip editor shows two different prices**
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)), because the cap could be checked against
+  the wrong one.
+- **`gflow data download` settles an interrupted edit only when Flow serves that edit's version**
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)). An older version of the clip no longer marks
+  the edit as succeeded.
+- **`movie run` no longer sends a scene again after Flow refused it with
+  `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` ([#2232](https://github.com/ffroliva/gflow-cli/issues/2232)).**
+  Whether Flow bills that refusal is not measured, so a resume could pay twice. The scene is reported
+  `unconfirmed` (CLI and `gflow_movie_run`) with its media id when Flow gave one, the error says
+  `next_action: reconcile`, and `--dry-run` no longer calls it done. Check the Flow project, then give the
+  scene a new id to generate it again. Every other refusal can still be sent again as before. Not measured on Flow:
+  tests only.
+
 ## [0.121.0] — 2026-12-20
 
 ### Fixed
@@ -9463,7 +9623,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...HEAD
+[0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...v0.119.0

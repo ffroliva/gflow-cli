@@ -87,6 +87,26 @@ jobs:
           uv pip list --outdated 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
+  # ── Security page: no pull request check reads it, so an alert can wait unseen. The token
+  #    reads code scanning only; step 4c of the release skill covers the other sources.
+  security-page:
+    name: Fail on a code-scanning alert nobody decided
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the age of open alerts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Standard library only, so no project install is needed.
+        run: python3 scripts/ci/check_security_alerts.py --source code-scanning
+
   # ── Driver watch: Dependabot ignores playwright and patchright on purpose (a driver
   #    bump broke generation in #1319 and #1324), so nothing else says a release exists.
   #    One issue per package, opened or updated; never a PR, never merged automatically.

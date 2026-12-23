@@ -88,7 +88,7 @@ CLI_TO_MCP: dict[str, str] = {
     # recover an asset the user already paid for. An agent whose generation died at the
     # download is stranded exactly as a CLI user is, so this one is NOT exempt (#865).
     "data download": "gflow_download_media",
-    "data media": "gflow_check_media",
+    "data media": "gflow_show_media",
     "data stats": "gflow_usage_stats",
     "data usage": "gflow_image_usage",
     "image upscale": "gflow_upscale_image",
@@ -104,6 +104,7 @@ CLI_TO_MCP: dict[str, str] = {
     "instructions rm": "gflow_instructions_rm",
     "instructions apply": "gflow_instructions_apply",
     "instructions toggle-mode": "gflow_instructions_toggle_mode",
+    "reconcile": "gflow_reconcile_task",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
     "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
@@ -169,6 +170,10 @@ _MCP_EXEMPT: dict[str, str] = {
     "character rm": (
         "project character removal is CLI-only. The labs route is irreversible, "
         "and the interactive CLI confirmation has no MCP equivalent"
+    ),
+    "request-key": (
+        "names a CLI command line: an MCP client calls a tool with typed arguments, so it "
+        "has no argv spelling to put in canonical form"
     ),
     # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604, #1685).
     # `gflow://docs` lists the topic index, `gflow://docs/{topic}` serves each page, and
@@ -379,7 +384,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
-    "data media:check": "gflow_check_media always performs the check, so it needs no flag",
+    "data media:check": "the --check form is its own tool, gflow_check_media",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
     "voice tts:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
@@ -406,10 +411,8 @@ _OPTION_EXEMPT: dict[str, str] = {
     "video extend:seed": "a fixed seed is not ported to flow.google.com yet",
     "video extend:yes": "CLI interactive cost-confirmation bypass; MCP tools are non-interactive",
     "video extend:dry_run": "CLI plan-preview flag; MCP tools execute or return validation errors",
-    # Nano Banana Pro is not offered by the live migrated character editor, so the CLI
-    # refuses the option before generation; an MCP parameter would repeat that refusal.
-    "character create:model": "Nano Banana Pro is not offered by the measured migrated "
-    "character editor; the CLI refuses nanopro before generation (#1908)",
+    "character create:model": "nano2 is the only model the CLI offers there; it refuses the "
+    "retired nanopro (#1908, #2068)",
     "movie run:dry_run": "prints a plan to the terminal; an MCP caller reads the manifest itself",
     "movie run:stitch": "a local ffmpeg preview, not a deliverable; join clips with video assemble",
     "movie run:no_max_credits": "gflow_movie_run requires a cap for the whole run (#1459)",

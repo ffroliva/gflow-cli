@@ -52,17 +52,17 @@ _MIGRATED_IMAGE = (
     "flow.google.com: gflow drives text-to-image and image-to-image from local files (with "
     "@Character mentions), and references to images the catalog records in this --project "
     "(#913/#995; an uncaptioned one only by id over direct HTTP, one reference: nano2 at one of "
-    "the five classic aspects, or nano2-lite/nano-pro/nano3 at 9:16, count 1, with neither "
+    "the five classic aspects, or nano2-lite/nano3 at 9:16, count 1, with neither "
     "`--resolution` nor `--thinking-level`; UI refuses it, "
     "#1906/#2111), Flow media UUIDs "
     "from another project or not catalogued, by id over direct HTTP at measured aspects only "
     "(#933: up to 4 with nano2, "
-    "captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at 9:16, "
+    "captioned, 9:16 and count 1 when several, or one with nano2-lite/nano3 at 9:16, "
     "count 1, and no `--thinking-level`, #1906/#1922), and `character create --face-prompt` in the "
     "character editor with "
     "Flow's default "
-    "model (#1587). Not driven there yet (exit 36): Agent instructions, the image4 (Imagen 4) "
-    "model, `image batch`, any other request with a Flow media UUID the catalog does not record in "
+    "model (#1587). Not driven there yet (exit 36): Agent instructions, "
+    "`image batch`, any other request with a Flow media UUID the catalog does not record in "
     "this --project, existing-image references mixed with local files, and a character given by id "
     "without a name. `--resolution` (Nano Banana 3 only, #1985) always drives the composer, so "
     "with it a Flow media UUID from outside this --project, which only direct HTTP can send, "
@@ -162,7 +162,8 @@ _FIXED: dict[str, Entry] = {
         "`gflow data sync --names` refreshes catalog names and presence from Flow on "
         "labs.google (#543), and project titles, names and presence on flow.google.com "
         "(#1799, #1815); CLI only. "
-        "No `reconcile <id>` yet (#1199).",
+        "`gflow reconcile <id>` and MCP gflow_reconcile_task settle a single image or video "
+        "wait=false job whose outcome gflow lost, when Flow's project listing proves it (#1199).",
     ),
     "credits.balance": (
         "partial",
