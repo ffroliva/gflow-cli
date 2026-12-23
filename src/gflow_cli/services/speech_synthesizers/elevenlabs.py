@@ -56,13 +56,13 @@ class ElevenLabsTtsSynthesizer:
                 "ElevenLabs TTS timed out while generating audio.",
                 charged=_charged_after(exc),
                 remediation_hint="Check your network connection or try a shorter narration text.",
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
             raise NetworkError(
                 "ElevenLabs TTS could not be reached.",
                 charged=_charged_after(exc),
                 remediation_hint="Check connectivity to api.elevenlabs.io and retry.",
-            ) from exc
+            ) from None
         _check_response_status(response)
         return _parse_audio(response)
 

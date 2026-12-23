@@ -19,7 +19,7 @@ def voice() -> None:
     """
 
 
-@spends_credits(False)
+@spends_credits(True)  # elevenlabs spends ElevenLabs credits; edge is free (#2103)
 @voice.command("tts", help=TTS_HELP)
 @tts_options
 def tts_command(

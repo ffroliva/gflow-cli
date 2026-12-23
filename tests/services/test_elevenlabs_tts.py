@@ -215,6 +215,24 @@ def test_transport_exception_charging(
     assert caught.value.charged == charged  # type: ignore[attr-defined]
 
 
+def test_transport_error_drops_cause_so_api_key_cannot_leak() -> None:
+    """CWE-209: raw httpx errors (e.g. invalid header value) must not stay on __cause__."""
+    import traceback
+
+    bad_key = f"{_SECRET_KEY}\r\n"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.LocalProtocolError(f"Illegal header value b'{bad_key}'")
+
+    adapter = ElevenLabsTtsSynthesizer(api_key=bad_key, transport=_client_transport(handler))
+    with pytest.raises(NetworkError) as caught:
+        adapter.synthesize(SynthesisRequest(_TEXT, _VOICE))
+    assert caught.value.__cause__ is None
+    formatted = "".join(traceback.format_exception(caught.value))
+    assert _SECRET_KEY not in formatted
+    assert _TEXT not in formatted
+
+
 @pytest.mark.parametrize(
     ("content_type", "content"),
     [("application/json", b'{"ok": true}'), ("audio/mpeg", b"")],

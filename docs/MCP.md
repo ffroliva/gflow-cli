@@ -120,35 +120,41 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits)` is the direct twin
-of `gflow voice tts` (no Flow credits; Edge needs `[tts]`, [install](USAGE.md#gflow-voice-tts)).
-`gflow_narrate` is its deprecated alias (same schema). Both stay registered under `--no-spend`,
-where `provider: "elevenlabs"` returns 403 (`charged: "no"`). Text goes to Edge, Gemini
-(`GFLOW_CLI_GEMINI_TTS_API_KEY`), or ElevenLabs (`ELEVENLABS_API_KEY`; requires `voice` and
-`max_credits`, 1 credit/char expected, returns `expected_cost`, `cost`, `cost_unit`). Output stays
-in `GFLOW_CLI_OUTPUT_DIR`.
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits)` is the direct twin of `gflow voice tts` (Edge needs `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias (same schema). Both stay registered under `--no-spend`, where `provider: "elevenlabs"` returns 403 (`charged: "no"`). Text goes to Edge, Gemini (`GFLOW_CLI_GEMINI_TTS_API_KEY`), or ElevenLabs (`ELEVENLABS_API_KEY`, requires `voice` and `max_credits`; returns `expected_cost`, `cost`, `cost_unit`). Output stays in `GFLOW_CLI_OUTPUT_DIR`.
 
 `gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
-([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML file inside `GFLOW_CLI_OUTPUT_DIR`;
-its output folder stays inside the plan's folder. Sources: ElevenLabs (`source = "elevenlabs"`,
-`ELEVENLABS_API_KEY`, ElevenLabs credits), Flow Music (`source = "flow-music"`, `gflow auth login --music`,
-5 credits/song, needs `allow_public_clips: true`), or Openverse (`source = "openverse"`, free). No Flow
-credits used; `--no-spend` removes this tool. `dry_run: true` needs no key/session, sends nothing, and
-returns `seconds` and `expected_cost`. `max_credits` checks estimates (ElevenLabs 10/s, Flow Music 5/song;
-no mixed-provider plans); a reply charged over estimate stops after that sound. An unstated charge leaves
-`cost` null (`estimated_cost` kept), sets `spent_is_lower_bound: true`, and stops with exit 45 only if a
-later sound needs a request. A refused plan returns only the error. A dry run caps expected cost. Auth,
-validation (`ConfigurationError`, exit 11), quota (`ProviderCreditsError`, exit 37), or provider errors
-halt the run with the standard envelope (`status: "error"`, `exit_code`, `type`, `message`, `docs` under
-`error`) plus the run report (`sounds`, `spent`, failed as `failed`, remaining as `skipped`). Billed calls
-are rate limited (`status: "rate_limited"`). Cancelling stops before the next request; concurrent runs on
-one folder are refused. Outcomes and provenance go to `manifest.json` per sound. A failed pending-record
-write leaves the paid `.part` and returns the typed error (recorded if a later write succeeds). Pending
-publications resume without a request and replace the target even without `force=true` (dry run reports
-kept and moves nothing). If rename succeeded before the final manifest write failed, the next run keeps
-the file with that provenance (no request). If its digest mismatches and the target is absent, another paid
-request may run. Manual `.part` recovery adopts only a single matching attempt whose part file is missing
-and whose digest no longer matches; ambiguous attempts stay recorded. Dry runs take no lock or manifest.
+([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
+`GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
+ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) or Flow
+Music (`source = "flow-music"`: sign in with `gflow auth login --music`, 5 Flow Music credits per
+song, needs `allow_public_clips: true`) or Openverse (`source = "openverse"`, free). No Flow video/image
+credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
+needs no key or session, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is
+checked against each sound's estimate (ElevenLabs 10 credits per second, Flow Music 5 per song; refused
+on mixed-provider plans) and a request that would pass it is refused. The estimate does not
+bound the charge: a sound estimated at 20 credits and charged 25 passes a cap of 20 by 5, and the run
+then stops. A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
+makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
+run with exit 45 only if a later sound needs a request; otherwise the run succeeds. A refused plan returns just the error. A dry run caps
+the expected cost. An authentication or validation refusal
+(`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
+provider error halts the run: the result is the standard failure envelope (`status: "error"`,
+with the CLI's `exit_code` and problem `type`, and `message` and `docs` under `error`) alongside the run report (`sounds`, `spent`), with the sound that
+failed as `failed` and sounds still needing a request as `skipped`. A billed call is rate limited like all
+spending tools (`status: "rate_limited"`). Cancelling the
+call stops the run before its next request, and a second run on the same output folder is refused
+meanwhile. Each sound's outcome and provenance go to `manifest.json` in the
+output folder per sound. If a pending record fails to write, the paid `.part` keeps its name
+and the run returns the typed error (recorded if the later result write succeeds). A pending publication resumes without a request and replaces the
+target even without `force=true`: copy it first. A dry run reports it
+as kept and moves nothing. If the rename succeeded but the final manifest write failed, the
+record stays pending with its `.part` gone; the next run, with or without `force=true`, keeps
+the published file with that attempt's provenance and makes no request. If its digest
+mismatches and the target is absent, the next run may make another paid request. Manual
+recovery by renaming a `.part` is adopted only when exactly one matching attempt has a missing
+part file and the recorded digest no longer matches the file; ambiguous attempts retain their
+records. A dry run
+takes no lock on the output folder and writes no manifest.
 
 The server registers three protocol surfaces:
 

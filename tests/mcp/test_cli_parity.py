@@ -248,6 +248,14 @@ _FREE_TWIN_OF_A_SPENDING_LEAF: dict[str, str] = {
         "gflow_upscale_image stays registered and refuses non-2k scales per call under "
         "--no-spend (#1688, #2129, #2131)"
     ),
+    "voice tts": (
+        "edge is free while elevenlabs spends ElevenLabs credits; gflow_voice_tts stays "
+        "registered and refuses provider='elevenlabs' per call under --no-spend (#2103)"
+    ),
+    "audio narrate": (
+        "deprecated alias of voice tts; gflow_narrate stays registered and refuses "
+        "provider='elevenlabs' per call under --no-spend (#2103)"
+    ),
 }
 
 

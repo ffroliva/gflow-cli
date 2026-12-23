@@ -133,7 +133,7 @@ def test_help_json_marks_narrate_deprecated() -> None:
     assert by_path["audio narrate"]["replaced_by"] == ["voice", "tts"]
     assert by_path["voice tts"]["deprecated"] is False
     assert by_path["voice tts"]["replaced_by"] is None
-    assert by_path["voice tts"]["spends_credits"] is False
+    assert by_path["voice tts"]["spends_credits"] is True
 
 
 def test_new_keys_are_additive() -> None:

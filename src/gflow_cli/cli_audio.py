@@ -147,7 +147,7 @@ def run_tts(
     )
 
 
-@spends_credits(False)
+@spends_credits(True)  # elevenlabs spends ElevenLabs credits; edge is free (#2103)
 @deprecated(("voice", "tts"))
 @audio.command("narrate", help="Deprecated: use 'gflow voice tts'. " + TTS_HELP)
 @tts_options

@@ -81,8 +81,11 @@ def test_no_spend_removes_both_generate_tools(
 async def test_no_spend_refuses_elevenlabs_tts_before_filesystem(
     registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
+    from gflow_cli.config import reset_settings
+
     monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
     monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
     registered_server._apply_no_spend_policy()
 
     server = registered_server.server
