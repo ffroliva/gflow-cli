@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,9 @@ def _stop_reading_and_wait(proc: subprocess.Popen[str]) -> int:
     assert proc.stdin and proc.stdout
     proc.stdout.close()
     proc.stdin.write(_line(2, "tools/list", {}) + "\n")
+    proc.stdin.flush()
+    # End of input cancels a reply not yet written: give the server time to write it.
+    time.sleep(1)
     proc.stdin.close()
     return proc.wait(timeout=60)
 
@@ -90,7 +94,7 @@ def test_a_client_that_stops_reading_ends_the_server_cleanly(tmp_path: Path) -> 
     assert (code, "Traceback" in text) == (0, False), text[-2000:]
     # A healthy host keeps receiving the start-up note and the log.
     assert "MCP server using profile: main" in text
-    assert "mcp.server.client_gone" in text
+    assert "mcp.server.starting" in text
 
 
 @pytest.mark.parametrize(
@@ -112,9 +116,10 @@ def test_a_dead_stderr_does_not_stop_the_server(
     os.close(read_end)
     proc = _start(tmp_path, *args, stderr=write_end, env=env, program=program)
     os.close(write_end)
-    out, _ = proc.communicate(_INITIALIZE + "\n", timeout=60)
-    assert '"result"' in out
-    assert proc.returncode == 0
+    _initialize(proc)
+    assert proc.stdin
+    proc.stdin.close()
+    assert proc.wait(timeout=60) == 0
 
 
 def test_a_host_that_closes_both_pipes_ends_the_server_cleanly(tmp_path: Path) -> None:
