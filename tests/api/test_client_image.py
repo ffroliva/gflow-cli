@@ -414,6 +414,43 @@ class TestDownloadImage:
             await client.download_image(_make_image(), tmp_path / "out.png")
         assert is_retryable(caught.value) is False
 
+    @pytest.mark.parametrize("error_name", ["Error", "TimeoutError"])
+    async def test_a_lost_connection_is_a_typed_error_without_the_signed_link(
+        self,
+        client: FlowApiClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        error_name: str,
+    ) -> None:
+        """#2271: the engine quotes the requested URL, and its Signature is a credential."""
+        import traceback
+
+        import playwright.async_api as engine
+
+        from gflow_cli.api import _retry
+        from gflow_cli.errors import NetworkError
+
+        make = _retry._make_retrying
+        monkeypatch.setattr(
+            _retry, "_make_retrying", lambda **kw: make(wait_seconds=lambda _state: 0.0, **kw)
+        )
+        lost = getattr(engine, error_name)(
+            "APIRequestContext.get: read ECONNRESET\n  GET https://x/y?Signature=SECRET"
+        )
+        client._page.request.get = AsyncMock(side_effect=lost)
+
+        with pytest.raises(NetworkError) as caught:
+            await client.download_image(_make_image(), tmp_path / "out.png")
+
+        details = caught.value.to_problem_details()
+        assert details["charged"] == "maybe"
+        assert details["next_action"] == "reconcile"
+        assert error_name in details["detail"]
+        assert "try again" not in details["remediation"]
+        shown = "".join(traceback.format_exception(caught.value)) + str(details)
+        assert "Signature" not in shown
+        assert client._page.request.get.await_count == _retry.MAX_ATTEMPTS
+
     async def test_download_image_writes_bytes_to_path(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
