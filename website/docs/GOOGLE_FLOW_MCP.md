@@ -104,8 +104,8 @@ the optional `--provider gemini` routes, which Google bills separately.
 ### Does a browser window open?
 
 Sign-in opens Chrome. After that, the most common image and video requests run with a headless
-browser. Some features still open a window,
-including image-to-video with a credit cap; [browser modes](BROWSER_MODES.md) lists them.
+browser. Some features still open a window
+([browser modes](BROWSER_MODES.md)), and so does image-to-video with a credit cap.
 
 ### Is it safe for my Google account?
 

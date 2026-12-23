@@ -34,7 +34,7 @@ Run the batch:
 gflow image t2i --prompts-file prompts.txt --out ./images
 ```
 
-The prompts run one after another, with a short random pause between them. By default a failed
+Up to 50 prompts per run. They run one after another, with a short random pause between them. By default a failed
 prompt does not stop the others; `--fail-fast` stops at the first failure.
 
 ## Options

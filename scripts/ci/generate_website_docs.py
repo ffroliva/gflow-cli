@@ -239,8 +239,8 @@ DESCRIPTIONS: dict[str, str] = {
         "tool installs, runs and is priced, and which one fits."
     ),
     "MCP.md": (
-        "The gflow-cli MCP server connects Claude Code, Cursor, Codex and VS Code to Google Flow "
-        "for Veo video and Nano Banana images: tools, transports and security."
+        "Reference for the gflow-cli MCP server: every tool, stdio and HTTP transports, client "
+        "configuration, credit controls and the security model."
     ),
     "MEDIA_LIBRARY.md": (
         "How Google Flow stores, names and lists project media, and the pitfalls gflow-cli found "
