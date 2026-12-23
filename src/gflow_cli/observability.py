@@ -65,6 +65,10 @@ __all__ = [
 class _DroppableStderr(io.FileIO):
     """The stderr descriptor of a process whose host may stop reading it."""
 
+    def isatty(self) -> bool:
+        # Never wraps a terminal, but Windows reports the null device below as one.
+        return False
+
     def write(self, data: ReadableBuffer, /) -> int:
         try:
             return super().write(data)

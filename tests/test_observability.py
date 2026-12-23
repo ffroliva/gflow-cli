@@ -292,6 +292,8 @@ def test_a_failed_stderr_write_points_the_descriptor_at_the_null_device() -> Non
         assert raw.write(b"lost") == 4
         # The descriptor itself, so child processes and the original stream are covered.
         assert os.write(write_end, b"also lost") == 9
+        # Windows calls the null device a terminal; the telemetry notice would count as shown.
+        assert not raw.isatty()
 
 
 def test_the_process_stderr_keeps_receiving_output(

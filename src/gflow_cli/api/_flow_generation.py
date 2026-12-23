@@ -258,7 +258,7 @@ def _validate_fife_url(url: str) -> None:
     """
     parts = urlsplit(url)
     if parts.scheme != "https":
-        msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r}"
+        msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r} host={parts.hostname!r}"
         raise ValueError(msg)
     host = parts.hostname or ""
     # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
@@ -302,8 +302,11 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
         check(url)
     except ValueError as exc:
         # No path: on an unknown host it can carry the token, and users post this error.
-        parts = urlsplit(url)
-        route = f"{parts.scheme}://{parts.hostname or ''}"
+        try:
+            parts = urlsplit(url)
+            route = f"{parts.scheme}://{parts.hostname or ''}"
+        except ValueError:  # the link itself is malformed
+            route = ""
         raise WireFormatError(
             detail=f"Flow made the image, but gflow did not download it. {exc}",
             route=route,
@@ -447,11 +450,11 @@ class GenerationSurface(WorkspaceSurface):
             WireFormatError: when ``image.fife_url``, or the URL it redirects to,
                 is not an HTTPS URL on a trusted Google host (SSRF guard).
         """
+        _guard_image_download(_validate_fife_url, image.fife_url)
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
         route = _strip_query(image.fife_url)
-        _guard_image_download(_validate_fife_url, image.fife_url)
 
         async def attempt() -> Any:
             page = await self._checkout_page()

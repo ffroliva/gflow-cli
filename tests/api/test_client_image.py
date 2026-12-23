@@ -1098,6 +1098,22 @@ class TestDownloadImageHosts:
         assert "SECRET" not in report
         assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
 
+    async def test_a_refused_http_link_names_its_host(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        url = "http://images.example.com/a"
+        with pytest.raises(WireFormatError, match=r"images\.example\.com"):
+            await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
+
+    async def test_a_malformed_image_link_is_a_typed_error(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        url = "https://[bad/asb/SECRET?sig=SECRET"
+        with pytest.raises(WireFormatError) as caught:
+            await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
+        assert "SECRET" not in f"{caught.value} {caught.value.to_problem_details()}"
+        assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
+
     async def test_a_refused_url_is_reported_without_its_path(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
