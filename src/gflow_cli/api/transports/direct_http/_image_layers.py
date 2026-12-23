@@ -44,6 +44,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.paths import extension_from_magic
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -94,13 +95,10 @@ def _str(value: object) -> str | None:
 
 
 def _validate_cdn_url(url: str) -> str:
-    from urllib.parse import urlsplit
-
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    # A backslash is "/" to the browser: it would connect to another host than the one read here.
+    host = download_host(url)
+    # A backslash is "/" to the browser: it would connect to another host than Python reads.
     if (
-        parts.scheme != "https"
+        not url.startswith("https://")
         or "\\" in url
         or not (
             host == _ALLOWED_HOSTS[0]

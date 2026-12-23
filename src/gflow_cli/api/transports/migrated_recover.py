@@ -40,7 +40,6 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 import structlog
 
@@ -56,6 +55,7 @@ from gflow_cli.api.transports.batchexecute import (
 )
 from gflow_cli.exceptions import WireFormatError
 from gflow_cli.paths import validate_job_id
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from playwright.async_api import Page
@@ -425,7 +425,7 @@ async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_i
         raise WireFormatError(
             detail=(
                 "migrated host: refusing to download from "
-                f"{urlsplit(url).hostname!r} (not an allowed Google host)"
+                f"{download_host(url)!r} (not an allowed Google host)"
             ),
             route=_ROUTE,
         )

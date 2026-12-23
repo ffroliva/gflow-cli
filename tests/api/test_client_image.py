@@ -26,7 +26,11 @@ import pytest
 import structlog
 
 from gflow_cli import telemetry
-from gflow_cli.api._flow_generation import _validate_fife_url
+from gflow_cli.api._flow_generation import (
+    _strip_query,
+    _validate_fife_final_url,
+    _validate_fife_url,
+)
 from gflow_cli.api.client import FlowApiClient, FlowApiError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect, GenerateImageRequest
@@ -1109,6 +1113,19 @@ class TestDownloadImageHosts:
         with pytest.raises(WireFormatError, match=r"images\.example\.com"):
             await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
 
+    @pytest.mark.parametrize("check", [_validate_fife_final_url, _validate_cdn_url])
+    @pytest.mark.parametrize(
+        "url", ["https://u:SECRET@\u2100.com/x", "https://lh3.google.com\\asb\\SECRET"]
+    )
+    def test_a_refusal_does_not_quote_the_link(self, check: Any, url: str) -> None:
+        with pytest.raises((ValueError, WireFormatError), match="(?i)refusing") as caught:
+            check(url)
+        assert "secret" not in "".join(traceback.format_exception(caught.value, limit=0)).lower()
+
+    def test_a_reported_route_has_no_credentials(self) -> None:
+        url = "https://u:SECRET@flow-content.google/image/x?sig=1"
+        assert _strip_query(url) == "https://flow-content.google/image/x"
+
     @pytest.mark.parametrize("disguise", ["\\.google", "\\@flow-content.google"])
     def test_a_backslash_does_not_pass_off_another_host_as_google(self, disguise: str) -> None:
         """Python reads a Google host in these; the browser connects to 127.0.0.1."""
@@ -1116,8 +1133,10 @@ class TestDownloadImageHosts:
         assert not _is_allowed_download_host(url)
         with pytest.raises(ValueError, match="backslash"):
             _validate_fife_url(url)
-        with pytest.raises(WireFormatError):
+        with pytest.raises(WireFormatError, match=r"127\.0\.0\.1"):
             _validate_cdn_url(url)
+        with pytest.raises(ValueError, match=r"127\.0\.0\.1"):
+            _validate_fife_final_url(url)
 
     @pytest.mark.parametrize(
         "url",

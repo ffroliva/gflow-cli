@@ -57,6 +57,7 @@ from gflow_cli.errors import (
 )
 from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
+from gflow_cli.redaction import download_host
 from gflow_cli.services.image_usage import quota_reset_estimate
 from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
@@ -236,7 +237,7 @@ def _strip_query(url: str) -> str:
     parts = urlsplit(url)
     # An ``/asb/<token>`` path is itself the capability to fetch the image: keep it out too.
     path = "/asb/<redacted>" if parts.path.startswith("/asb/") else parts.path
-    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], path, "", ""))
 
 
 def _validate_fife_url(url: str) -> None:
@@ -293,8 +294,7 @@ def _validate_fife_final_url(url: str) -> None:
     try:
         _validate_fife_url(url)
     except ValueError:
-        parts = urlsplit(url)
-        msg = f"Refusing image download redirected to {parts.scheme}://{parts.hostname!r}"
+        msg = f"Refusing image download redirected to {download_host(url)!r}"
         raise ValueError(msg) from None
 
 
