@@ -650,3 +650,16 @@ def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
 
 def test_formal_docs_rule_is_project_policy() -> None:
     assert "## Documentation language" in _text("CONTRIBUTING.md")
+
+
+def test_ci_and_deps_watch_accept_the_same_advisories() -> None:
+    """An advisory accepted in ci.yml alone turned the weekly deps-watch audit red."""
+
+    def accepted(name: str) -> set[str]:
+        text = (WORKFLOWS / name).read_text(encoding="utf-8")
+        text = re.sub(r"\\\n\s*", " ", text)  # a wrapped command is one command
+        audits = re.findall(r"^\s*uvx pip-audit.*$", text, flags=re.MULTILINE)
+        assert len(audits) == 1, f"{name}: expected one pip-audit command, found {len(audits)}"
+        return set(re.findall(r"--ignore-vuln[ =](\S+)", audits[0]))
+
+    assert accepted("deps-watch.yml") == accepted("ci.yml")
