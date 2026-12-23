@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -215,6 +216,18 @@ def pull_refusal(number: int, head: str, *, now: datetime) -> str | None:
     )
 
 
+def _merge_state(number: int) -> str:
+    """CLEAN: no conflict, no required check missing, and no check pending or failed."""
+    state = "UNKNOWN"
+    for _ in range(4):  # GitHub computes the state on the first request
+        view = _gh("pr", "view", str(number), "-R", REPO, "--json", "mergeStateStatus")
+        state = json.loads(view)["mergeStateStatus"]
+        if state != "UNKNOWN":
+            break
+        time.sleep(5)
+    return state
+
+
 def merge(*, dry_run: bool) -> None:
     """Merge at most one: CI runs on ``develop`` before the next one, six hours later."""
     selector = ("--author", "app/dependabot", "--base", BASE, "--state", "open")
@@ -223,9 +236,7 @@ def merge(*, dry_run: bool) -> None:
         number, head = pull["number"], pull["headRefOid"]
         reason = pull_refusal(number, head, now=datetime.now(UTC))
         if reason is None:
-            # CLEAN: no conflict, no required check missing, and no check pending or failed.
-            view = _gh("pr", "view", str(number), "-R", REPO, "--json", "mergeStateStatus")
-            state = json.loads(view)["mergeStateStatus"]
+            state = _merge_state(number)
             reason = None if state == "CLEAN" else f"is not ready to merge ({state})"
         if reason:
             print(f"#{number} stays open: {reason}")

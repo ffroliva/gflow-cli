@@ -171,6 +171,7 @@ def _merge(monkeypatch: pytest.MonkeyPatch, states: dict[int, str], *, dry_run: 
         return ""
 
     monkeypatch.setattr(df, "_gh", gh)
+    monkeypatch.setattr(df.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(df, "pull_refusal", lambda n, _head, now: "ordinary" if n == 1 else None)
     df.merge(dry_run=dry_run)
     return [c for c in calls if c.startswith(("pr merge", "workflow run"))]
@@ -184,6 +185,15 @@ def test_merge_takes_the_first_ready_fix_at_the_checked_commit_and_starts_ci(
     assert merged.startswith("pr merge 6 ")
     assert "--match-head-commit sha6" in merged
     assert ci.startswith("workflow run ci.yml")
+
+
+def test_the_merge_state_is_read_again_while_github_computes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = iter(["UNKNOWN", "UNKNOWN", "CLEAN"])
+    monkeypatch.setattr(df, "_gh", lambda *_: json.dumps({"mergeStateStatus": next(replies)}))
+    monkeypatch.setattr(df.time, "sleep", lambda _seconds: None)
+    assert df._merge_state(1) == "CLEAN"
 
 
 def test_a_dry_run_merges_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
