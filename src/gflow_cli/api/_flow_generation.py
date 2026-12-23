@@ -258,7 +258,7 @@ def _validate_fife_url(url: str) -> None:
     for any future CDN swap that stays inside Google's TLD.
     """
     if "\\" in url:  # "/" to the browser: it would connect to another host than the one read here
-        msg = "Refusing download URL with a backslash"
+        msg = f"Refusing download URL with a backslash, host {download_host(url)!r}"
         raise ValueError(msg)
     parts = urlsplit(url)
     if parts.scheme != "https":
@@ -316,7 +316,7 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
             route=route,
             remediation_hint=(
                 "The image is in your Flow project; save it from there. Generating again makes a "
-                "new one. Report the host named above at "
+                "new one. Report this error at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
             charged="maybe",

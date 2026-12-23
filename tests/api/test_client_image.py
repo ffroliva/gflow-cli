@@ -1131,7 +1131,7 @@ class TestDownloadImageHosts:
         """Python reads a Google host in these; the browser connects to 127.0.0.1."""
         url = f"https://127.0.0.1{disguise}/x"
         assert not _is_allowed_download_host(url)
-        with pytest.raises(ValueError, match="backslash"):
+        with pytest.raises(ValueError, match=r"backslash.*127\.0\.0\.1"):
             _validate_fife_url(url)
         with pytest.raises(WireFormatError, match=r"127\.0\.0\.1"):
             _validate_cdn_url(url)
