@@ -35,7 +35,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (HTTP direto; o navegador só gera o token do reCAPTCHA)
 
-| Comando | Modo do navegador na v0.121.0 | Motivo |
+| Comando | Modo do navegador na v0.122.0 | Motivo |
 |---|---|---|
 | `image t2i` | headless | Texto para imagem com `nano2` em uma das cinco proporções clássicas medidas (quantidade de 1 a 4); as nove proporções do menu usam a interface do Flow, ou `nano2-lite` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
@@ -68,7 +68,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (interface do Flow)
 
-| Comando | Modo do navegador na v0.121.0 | Motivo |
+| Comando | Modo do navegador na v0.122.0 | Motivo |
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
@@ -92,7 +92,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Sem navegador**
 
-| Comando | Modo do navegador na v0.121.0 | Motivo |
+| Comando | Modo do navegador na v0.122.0 | Motivo |
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
 | `video captions` | nenhum | Processamento local com ffmpeg |
@@ -172,7 +172,7 @@ O plugin do Claude Code vem desativado, porque ativá-lo inicia um servidor que 
 
 **Antes de instalar**, confira se você tem:
 
-- Python 3.11 ou mais recente (o `uv tool install` baixa para você) e o [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
+- Python 3.12 a 3.14 (o 3.11 ainda funciona, mas está obsoleto; o `uv tool install` baixa para você) e o [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
 - Google Chrome (ele gera o token do reCAPTCHA, em modo headless por padrão, e hospeda o login);
 - uma tela só para o login inicial e para os comandos que ainda acionam a interface do Flow ([BROWSER_MODES](docs/BROWSER_MODES.md));
 - uma conta Google com acesso ao Flow, numa [região onde o Google oferece o Flow](https://support.google.com/flow/answer/16353544).
@@ -323,7 +323,7 @@ Sim. Ele aciona os dois frontends do Flow e escolhe o driver pelo host que o Flo
 
 ### Qual versão do Python?
 
-Python 3.11 ou mais recente. O `uv tool install gflow-cli` cuida disso para você.
+Python 3.12 a 3.14. O 3.11 está obsoleto e o 3.15 ainda não é compatível. O `uv tool install gflow-cli` cuida disso para você.
 
 ### Existe uma API do Google Flow?
 

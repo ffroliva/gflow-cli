@@ -594,8 +594,8 @@ was matched on its English label ([#963](https://github.com/ffroliva/gflow-cli/i
 Upgrade first (`gflow update`). The locale refutation below applies to the Portuguese
 labs cohort it was measured on.
 
-**What actually happens today.** gflow accepts `--duration 4`, `6` or `8` on the
-Veo 3.1 models, `10` on `omni-flash`, and every integer 3–15 on `omni-1.2-flash` (at most `10`
+**What actually happens today.** gflow accepts `--duration 4`, `6` or `8` on
+Veo 3.1 Lite, and every integer 3–15 on `omni-1.2-flash` (at most `10`
 with an end frame, #1178) — the CLI no longer refuses a
 duration it cannot know your account supports. What it still cannot do is tell
 your cohort apart before opening the browser, so on an account that renders no
@@ -631,7 +631,7 @@ remove the trade entirely and nobody has written one.
 
 **Reporting.** If Flow's UI shows a duration row for a Veo model on your account,
 that is useful — it narrows the cohort key. Attach the exact `--model` /
-`--duration` invocation and the error text; a `--model omni-flash` run
+`--duration` invocation and the error text; a `--model omni-1.2` run
 additionally yields the probe name and `debug_no_duration_tab.png`. No tokens or
 signed URLs.
 

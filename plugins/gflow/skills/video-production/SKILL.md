@@ -73,7 +73,7 @@ The plan changes completely with the answers. Ask, or read them from the brief; 
 | One location or several? How many camera angles each? | drives the plate-chaining work in `consistency.md` |
 | Recurring people? How many in frame at once? | one face-bearing reference per generation **[CONSTRAINT]** |
 | A prop that must not change? | needs its own sheet with a scale anchor |
-| Aspect, total length, credit ceiling | 16:9 or 9:16; clips are 4/6/8, 10 on omni-flash, or 3–15 on omni-1.2-flash (≤10 with an end frame) |
+| Aspect, total length, credit ceiling | 16:9 or 9:16; clips are 4/6/8 on veo-lite, or 3–15 on omni-1.2-flash (≤10 with an end frame) |
 | One-off, or a repeatable pipeline? | decides the production shape in `composition.md` |
 
 **Veo always generates audio [CONSTRAINT].** There is no silent mode and omitting sound from the prompt does not produce silence. A "silent" montage returns invented room tone under every shot. If the audio is unwanted, strip it at assembly (`-an`) rather than hoping for a quiet clip.
@@ -271,14 +271,14 @@ Full method in **[`consistency.md`](consistency.md)**. The rest of the short for
 - **Locations and props** have no entity type **[CONSTRAINT]** — they are images attached per shot with `--ref`. Look.
 - **One face-bearing reference per generation [CONSTRAINT].** A second entity, or an entity plus a portrait, returns HTTP 400 reported as a wire-format error. Carry other people as role nouns in prose.
 - **Multi-angle locations must be chained, not generated in parallel [CALIBRATED]** — anchor angle by `t2i`, every other angle by `i2i --ref <anchor>`. Independent calls from the same paragraph produce different rooms.
-- **The reference count picks the model, before quality does [CONSTRAINT].** Caps are per model and the entity counts against the same pool: `omni-flash` and `omni-1.2-flash` 7, `veo-lite` / `veo-fast` / `veo-lite-lp` 3, **`veo-quality` 0 — it accepts no references at all**. So a shot carrying any `--ref` or entity cannot use `veo-quality` however much you want its quality. For a **single** generation needing references and quality together, that makes `omni-1.2` (`omni-1.2-flash`) the pick (`omni-flash`, `veo-fast` and `veo-quality` leave Flow on 2026-12-07, #1375; `gflow models` shows the date); a `veo-lite` variant when 3 refs is enough. **`video chain` is the exception [CONSTRAINT]** — it refuses both Omni models outright (its i2v is wire-verified for single generations only) and exits with a model/mode incompatibility, so chained links take a Veo 3.1 model and its cap of 3. Full table, image models included: [`consistency.md`](consistency.md).
+- **The reference count picks the model, before quality does [CONSTRAINT].** Caps are per model and the entity counts against the same pool: `omni-1.2-flash` 7, `veo-lite` / `veo-lite-lp` 3. For a **single** generation needing more than 3 references or the best quality, take `omni-1.2` (`omni-1.2-flash`); a `veo-lite` variant when 3 refs is enough. (Flow has retired `omni-flash`, `veo-fast` and `veo-quality`; gflow refuses them, exit 11.) **`video chain` is the exception [CONSTRAINT]** — it refuses Omni models outright (its i2v is wire-verified for single generations only) and exits with a model/mode incompatibility, so chained links take `veo-lite` and its cap of 3. Full table, image models included: [`consistency.md`](consistency.md).
 - Attaching by media UUID buys asset identity, never scene coherence.
 
 ## Step 5 — beat sheet
 
 One row per clip: id, camera setup, action, lines with delivery, duration, model, references.
 
-- **Durations are 4/6/8, plus 10 on omni-flash, and every integer 3–15 on omni-1.2-flash (above 10 needs a Google AI plan, else exit 11 before submit; with an end frame at most 10, because Flow drops the end frame above it and bills a start-only clip, #1178) [CONSTRAINT].** `--duration` requires an explicit `--model`; omitted, it binds `veo-lite`, which renders no duration control, and exits 2.
+- **Durations are 4/6/8 on veo-lite, and every integer 3–15 on omni-1.2-flash (above 10 needs a Google AI plan, else exit 11 before submit; with an end frame at most 10, because Flow drops the end frame above it and bills a start-only clip, #1178) [CONSTRAINT].** `--duration` requires an explicit `--model`; omitted, it binds `veo-lite`, which renders no duration control, and exits 2.
 - **≤ 2.5 spoken words per second [CALIBRATED, 25 clips, one model]** — 8 s ≈ 18 words, 10 s ≈ 24. Above it, delivery rushes and the last sentence is cut.
 - **Never rewrite the script to fit.** Split a long speech across beats; the words are the deliverable.
 - Two speakers per beat is fine with the order explicit; three is where sync breaks **[CALIBRATED]**.
@@ -394,7 +394,7 @@ Ship a review page beside the cut: the final video, and every clip with its prom
 - A sign, poster, door or garment described as carrying words.
 - A film format in the style block.
 - Two `--reference-entity` flags, or `characters = [A, B]` on one manifest scene.
-- `--duration` with no `--model`; `--ref` with `veo-quality` (it takes 0 — reach for `omni-1.2`).
+- `--duration` with no `--model`; a retired model (`veo-quality`, `veo-fast`, `omni-flash`, `nano-pro`), refused with exit 11.
 - A beat over 2.5 words per second, or a line shortened "to fit".
 - Angles of one location generated as independent `t2i` calls.
 - "Launch the rest in the background and check later."
