@@ -28,7 +28,7 @@ import io
 import os
 import sys
 import traceback
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO
 
 import structlog
 
@@ -57,13 +57,37 @@ __all__ = [
     "configure_logging",
     "emit_error_event",
     "emit_unhandled_event",
+    "is_terminal",
     "resolves_to_json",
     "tolerate_a_dead_stderr",
 ]
 
 
+def is_terminal(stream: TextIO | None) -> bool:
+    """A closed stream, or the Windows ``NUL`` device (``isatty()`` is True for it), is not one."""
+    if stream is None:
+        return False
+    try:
+        if not stream.isatty():
+            return False
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(stream.fileno())  # pyright: ignore[reportAttributeAccessIssue]
+        mode = ctypes.c_uint32()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))  # pyright: ignore[reportAttributeAccessIssue]
+    except (OSError, ValueError):
+        return False
+
+
 class _DroppableStderr(io.FileIO):
     """The stderr descriptor of a process whose host may stop reading it."""
+
+    def isatty(self) -> bool:
+        # Never wraps a terminal, but Windows reports the null device below as one.
+        return False
 
     def write(self, data: ReadableBuffer, /) -> int:
         try:

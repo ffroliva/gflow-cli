@@ -58,7 +58,7 @@
     "download": "function (self, page: 'Page', record: 'GenerationRecord', save: 'ClipSaver') -> 'Path | None' sha=5965d8b562d8e8d0",
     "ensure_editor": "function (self, page: 'Page', project_id: 'str', *, timeout_s: 'float' = 30.0) -> 'ComposerKind' sha=2af8f1da2612589e",
     "ensure_editor_for": "function (self, page: 'Page', project_id: 'str', *, needs_classic: 'bool') -> 'ComposerKind' sha=47fff4a101595eb6",
-    "fetch_mp4": "staticmethod (page: 'Page', record: 'GenerationRecord') -> 'bytes' sha=aa33e67d6379c295",
+    "fetch_mp4": "staticmethod (page: 'Page', record: 'GenerationRecord') -> 'bytes' sha=21229bbd2af0c24d",
     "read_chips": "function (self, page: 'Page', *, chip: 'str' = '.mention-chip') -> 'list[dict[str, str]]' sha=4530247a2ccedfb3",
     "reference_existing": "function (self, page: 'Page', project_id: 'str', request: 'GenerateImageRequest', *, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'tuple[str, ...]' sha=8fb9a1d97c81eba0",
     "send_prompt": "function (self, page: 'Page', prompt: 'str', *, append: 'bool' = False, selector: 'str' = \"[contenteditable='true']\") -> 'None' sha=a1a9f249bdd3ac6c",

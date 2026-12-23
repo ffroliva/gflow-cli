@@ -88,7 +88,7 @@ from gflow_cli.errors import (
     WireFormatError,
     nothing_submitted,
 )
-from gflow_cli.redaction import redact_sensitive_text
+from gflow_cli.redaction import download_host, redact_sensitive_text
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Awaitable, Callable
@@ -1813,7 +1813,7 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         raise WireFormatError(
             detail=(
                 f"agent-only composer: refusing to download a clip from "
-                f"{urlsplit(src).hostname!r} (not an allowed Google host)"
+                f"{download_host(src)!r} (not an allowed Google host)"
             ),
             route=_VIDEO_ROUTE,
         )

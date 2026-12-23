@@ -139,6 +139,8 @@ place today:
   remediation naming `gflow data download <media_id>`
   ([#1159](https://github.com/ffroliva/gflow-cli/issues/1159)); the exit code is
   unchanged.
+- A finished image whose link is malformed, is not HTTPS, or points outside the allowed Google
+  hosts raises `WireFormatError` with `charged: maybe`; the image stays in the Flow project.
 - A `video extend` poll failure on a submitted segment whose action is `reauth` or
   `fix_input` keeps that action but reads `charged: maybe` (or `yes` when already
   billed) with `retryable: false`; any other poll failure reads `maybe` / `reconcile`

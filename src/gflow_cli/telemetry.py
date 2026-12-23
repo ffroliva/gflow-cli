@@ -34,6 +34,7 @@ from dotenv import dotenv_values
 from gflow_cli import __version__
 from gflow_cli.config import _env_files, _resolve_home  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.errors import GFlowError
+from gflow_cli.observability import is_terminal
 
 if TYPE_CHECKING:
     from gflow_cli.tools.spec import ToolSpec
@@ -383,7 +384,7 @@ def maybe_show_notice() -> bool:
     """Show and persist the one-time notice only in an interactive, opted-in run."""
     global _NOTICE_SHOWN_THIS_RUN
     try:
-        if not sys.stderr.isatty() or _NOTICE_SHOWN_THIS_RUN or killed() or opted_out():
+        if not is_terminal(sys.stderr) or _NOTICE_SHOWN_THIS_RUN or killed() or opted_out():
             return False
         from gflow_cli import update_check
 
