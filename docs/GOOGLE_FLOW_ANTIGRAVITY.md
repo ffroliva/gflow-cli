@@ -73,11 +73,15 @@ credits. Antigravity asks for your approval before it runs an MCP tool.
 
 ## Keep control of the credits
 
-Video generation spends Flow credits. Two controls limit that:
+Video generation spends Flow credits. Three controls limit that:
 
 - **A cap per request.** Ask for a maximum, for example *"spend at most 20 credits"*. gflow refuses
   before submitting when Flow's own quote is higher. The assistant has to pass it, so check the tool
-  call, or set `GFLOW_CLI_MAX_CREDITS` to cap every request.
+  call.
+- **A default cap.** `gflow config set GFLOW_CLI_MAX_CREDITS 20` sets a default cap that a server started by your
+  client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
+  replaces it, even when higher. A video upscale takes no per-request value, so only the default
+  caps a 4K upscale.
 - **No spending at all.** Register the server without the tools that spend credits:
 
   ```bash

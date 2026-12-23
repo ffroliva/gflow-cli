@@ -57,7 +57,9 @@ The [usage guide](USAGE.md#gflow-run) has the format.
 ## Let an agent run it
 
 With the [MCP server](GOOGLE_FLOW_MCP.md) added, an assistant can write the prompts and generate the
-images in one request. The command also works in scripts and scheduled jobs.
+images. Its image tool takes one prompt per call and is rate limited (a burst of 8, then one call
+every 20 seconds), so for a long list ask it to write `prompts.txt` and run `gflow image t2i --prompts-file`.
+The command also works in scripts and scheduled jobs.
 
 ## Next steps
 

@@ -55,9 +55,13 @@ credits.
 
 ## Keep control of the credits
 
-Video generation spends Flow credits. Ask for a maximum per request, and check that the assistant passes `max_credits`
-(`GFLOW_CLI_MAX_CREDITS` caps every request), or register the server without
-the tools that spend credits. If you installed the plugin, disable it first with
+Video generation spends Flow credits. Ask for a maximum per request, and check that the assistant
+passes `max_credits`. `gflow config set GFLOW_CLI_MAX_CREDITS 20` sets a default cap that a server started by your
+client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
+replaces it, even when higher. A video upscale takes no per-request value, so only the default
+caps a 4K upscale.
+
+For a hard guarantee, register the server without the tools that spend credits. If you installed the plugin, disable it first with
 `claude plugin disable gflow@gflow-cli`, because its own server keeps those tools.
 
 ```bash

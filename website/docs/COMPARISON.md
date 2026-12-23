@@ -22,7 +22,8 @@ public pages, read on 22 December 2026, and may have changed since.
 ## Which one fits
 
 - **Scripts, CI-style jobs and coding agents:** gflow-cli. It has JSON output, an exit code per
-  failure and a credit cap that is checked before a video is submitted.
+  failure and a credit cap that is checked before a video is submitted. Most capped videos open a
+  Chrome window, so those jobs need a display.
 - **A visual control panel on macOS:** flow-mcp. Its page says the Windows version has not been run
   on a real PC yet.
 - **A dashboard beside an open Flow tab:** FlowKit.
