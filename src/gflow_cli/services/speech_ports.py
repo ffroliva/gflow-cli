@@ -41,6 +41,7 @@ class SynthesisRequest:
 class SynthesisResult:
     audio_bytes: bytes
     media_type: str
+    cost: int | None = None
 
 
 class SpeechSynthesizer(Protocol):

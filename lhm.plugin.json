@@ -1577,7 +1577,7 @@
     },
     {
       "name": "gflow_voice_tts",
-      "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "text": {
@@ -1592,7 +1592,8 @@
             "default": "edge",
             "enum": [
               "edge",
-              "gemini"
+              "gemini",
+              "elevenlabs"
             ],
             "title": "Provider",
             "type": "string"
@@ -1618,6 +1619,19 @@
             "default": "+0Hz",
             "title": "Pitch",
             "type": "string"
+          },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
           }
         },
         "required": [
@@ -1630,7 +1644,7 @@
     },
     {
       "name": "gflow_narrate",
-      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "text": {
@@ -1645,7 +1659,8 @@
             "default": "edge",
             "enum": [
               "edge",
-              "gemini"
+              "gemini",
+              "elevenlabs"
             ],
             "title": "Provider",
             "type": "string"
@@ -1671,6 +1686,19 @@
             "default": "+0Hz",
             "title": "Pitch",
             "type": "string"
+          },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
           }
         },
         "required": [

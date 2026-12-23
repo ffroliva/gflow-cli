@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import structlog
+from pydantic import Field
 
 from gflow_cli.config import get_settings
-from gflow_cli.errors import exit_code_for
+from gflow_cli.errors import ConfigurationError, exit_code_for
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import network_input_is_refused
-from gflow_cli.mcp.server import server
+from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.services.audio_narration import narrate, validate_narration
 from gflow_cli.services.sound_generation import (
     SoundReport,
@@ -26,21 +27,33 @@ log = structlog.get_logger(__name__)
 
 _DESCRIPTION = (
     "Synthesize a local narration audio file. Narration text is sent to the selected "
-    "provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. "
-    "Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured "
-    "output directory."
+    "provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow "
+    "credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires "
+    "ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is "
+    "disabled under --no-spend. Output paths stay inside the configured output directory."
 )
 
 
 async def _synthesize(
     text: str,
     out_file: str,
-    provider: Literal["edge", "gemini"],
+    provider: Literal["edge", "gemini", "elevenlabs"],
     voice: str | None,
     rate: str,
     pitch: str,
+    max_credits: int | None,
 ) -> dict[str, Any]:
-    validate_narration(text, provider, rate, pitch)
+    if provider == "elevenlabs" and no_spend_active():
+        raise ConfigurationError(
+            "MCP no-spend mode disables paid ElevenLabs narration.",
+            status=403,
+            charged="no",
+            remediation_hint=(
+                "ElevenLabs TTS needs an MCP server started without --no-spend "
+                "(and without GFLOW_MCP_NO_SPEND); provider='edge' stays available here."
+            ),
+        )
+    validate_narration(text, provider, rate, pitch, max_credits=max_credits)
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
         return output
@@ -61,6 +74,7 @@ async def _synthesize(
         voice=voice,
         rate=rate,
         pitch=pitch,
+        max_credits=max_credits,
     )
     return result.payload()
 
@@ -71,14 +85,21 @@ async def gflow_voice_tts(
     text: str,
     *,
     out_file: str,
-    provider: Literal["edge", "gemini"] = "edge",
+    provider: Literal["edge", "gemini", "elevenlabs"] = "edge",
     voice: str | None = None,
     rate: str = "+0%",
     pitch: str = "+0Hz",
+    max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
 ) -> dict[str, Any]:
     """Create a narration file from text."""
     return await _synthesize(
-        text=text, out_file=out_file, provider=provider, voice=voice, rate=rate, pitch=pitch
+        text=text,
+        out_file=out_file,
+        provider=provider,
+        voice=voice,
+        rate=rate,
+        pitch=pitch,
+        max_credits=max_credits,
     )
 
 
@@ -88,14 +109,21 @@ async def gflow_narrate(
     text: str,
     *,
     out_file: str,
-    provider: Literal["edge", "gemini"] = "edge",
+    provider: Literal["edge", "gemini", "elevenlabs"] = "edge",
     voice: str | None = None,
     rate: str = "+0%",
     pitch: str = "+0Hz",
+    max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
 ) -> dict[str, Any]:
     """Create a narration file from text."""
     return await _synthesize(
-        text=text, out_file=out_file, provider=provider, voice=voice, rate=rate, pitch=pitch
+        text=text,
+        out_file=out_file,
+        provider=provider,
+        voice=voice,
+        rate=rate,
+        pitch=pitch,
+        max_credits=max_credits,
     )
 
 

@@ -526,12 +526,12 @@ Create a local narration track from text with the keyless Edge provider or Gemin
 narration text is sent to the selected provider; this opens no browser and uses no Flow credits.
 Provide exactly one of positional `TEXT` or `--text-file FILE` (UTF-8). Existing outputs are
 refused, except an empty leftover older than 60 s from an interrupted run, which is cleared.
-Parent directory must already exist. Edge writes MP3; Gemini writes WAV. Then pass that file to
-`gflow video assemble --voiceover`.
+Parent directory must already exist. Edge and ElevenLabs write MP3; Gemini writes WAV. Then pass
+that file to `gflow video assemble --voiceover`.
 
 ```text
-gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
-  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--json]
+gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini|elevenlabs]
+  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--json]
 ```
 
 Install Edge support with `pip install 'gflow-cli[tts]'`; it defaults to `en-US-AndrewNeural`.
@@ -541,6 +541,13 @@ LGPL/GPL license terms.
 Gemini defaults to the `Algieba` voice and requires the dedicated
 `GFLOW_CLI_GEMINI_TTS_API_KEY`; it does not reuse `GFLOW_CLI_LLM_API_KEY`. Gemini does not support
 custom rate or pitch. Provider errors are typed and do not expose the narration text or key.
+ElevenLabs (`--provider elevenlabs`) uses `ELEVENLABS_API_KEY` (the same key as `gflow audio generate`),
+requires an explicit `--voice ID` and `--max-credits N` (expected cost is 1 ElevenLabs credit per
+character for `eleven_multilingual_v2`, independent of `GFLOW_CLI_MAX_CREDITS`), and prints the
+expected cost to stderr before sending. It rejects custom rate or pitch and maps missing key/voice/cap
+to exit 11, exhausted quota to exit 37, rate limits to exit 4, and over-cap requests to exit 45.
+The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
+`cost_unit` (`"credits"`).
 
 ## `gflow audio narrate`
 

@@ -1,0 +1,169 @@
+"""ElevenLabs text-to-speech adapter (``POST /v1/text-to-speech/{voice_id}``)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, cast
+
+import httpx
+
+from gflow_cli.api._retry import parse_retry_after
+from gflow_cli.errors import (
+    Charged,
+    ConfigurationError,
+    NetworkError,
+    ProviderCreditsError,
+    RateLimitError,
+    TransportTimeoutError,
+)
+from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
+
+_BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
+_DEFAULT_MODEL = "eleven_multilingual_v2"
+_DEFAULT_RATE = "+0%"
+_DEFAULT_PITCH = "+0Hz"
+_VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_KEY_HINT = "Set ELEVENLABS_API_KEY to a valid ElevenLabs API key."
+_VOICE_HINT = "Provide a valid ElevenLabs voice ID."
+_HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
+
+
+def expected_tts_cost(text: str) -> int:
+    """Expected ElevenLabs credit cost for ``eleven_multilingual_v2`` (1 credit per char)."""
+    return len(text)
+
+
+@dataclass(frozen=True)
+class ElevenLabsTtsSynthesizer:
+    api_key: str | None = field(default=None, repr=False)
+    model_id: str = _DEFAULT_MODEL
+    transport: httpx.BaseTransport | None = field(default=None, repr=False)
+
+    def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+        voice_id = _validate_request(self.api_key, request)
+        try:
+            with httpx.Client(
+                follow_redirects=False, timeout=_HTTP_TIMEOUT, transport=self.transport
+            ) as client:
+                response = client.post(
+                    f"{_BASE_URL}/{voice_id}",
+                    headers={"xi-api-key": cast(str, self.api_key), "accept": "audio/mpeg"},
+                    json={"text": request.text, "model_id": self.model_id},
+                )
+        except httpx.TimeoutException as exc:
+            raise TransportTimeoutError(
+                "ElevenLabs TTS timed out while generating audio.",
+                charged=_charged_after(exc),
+                remediation_hint="Check your network connection or try a shorter narration text.",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise NetworkError(
+                "ElevenLabs TTS could not be reached.",
+                charged=_charged_after(exc),
+                remediation_hint="Check connectivity to api.elevenlabs.io and retry.",
+            ) from exc
+        _check_response_status(response)
+        return _parse_audio(response)
+
+
+def _validate_request(api_key: str | None, request: SynthesisRequest) -> str:
+    if request.rate != _DEFAULT_RATE or request.pitch != _DEFAULT_PITCH:
+        raise ConfigurationError(
+            "ElevenLabs TTS does not support custom rate or pitch; use the edge provider.",
+            charged="no",
+            remediation_hint="Leave rate and pitch at their defaults, or use the edge provider.",
+        )
+    voice_id = request.voice or ""
+    if not _VOICE_ID_RE.fullmatch(voice_id):
+        raise ConfigurationError(
+            "ElevenLabs TTS requires a valid voice ID.",
+            charged="no",
+            remediation_hint=_VOICE_HINT,
+        )
+    if not api_key:
+        raise ConfigurationError(
+            "ElevenLabs TTS requires ELEVENLABS_API_KEY.",
+            charged="no",
+            remediation_hint=_KEY_HINT,
+        )
+    return voice_id
+
+
+def _check_response_status(response: httpx.Response) -> None:
+    status = response.status_code
+    if status < 300:
+        return
+    if status < 400:
+        raise ConfigurationError(
+            "ElevenLabs redirected the request; it was not followed.",
+            charged="no",
+            remediation_hint="Check network proxies between this machine and api.elevenlabs.io.",
+        )
+    reason = _detail_status(response)
+    if reason == "quota_exceeded":
+        raise ProviderCreditsError(f"ElevenLabs refused the request (HTTP {status}, {reason}).")
+    if status == 429:
+        raise RateLimitError(
+            "ElevenLabs rate limit reached.",
+            retry_after=parse_retry_after(response),
+            remediation_hint="Wait a moment before retrying, or use the edge provider.",
+        )
+    if status >= 500:
+        raise NetworkError(
+            f"ElevenLabs failed (HTTP {status}).",
+            charged="maybe",
+            remediation_hint="Retry after a moment or use the edge provider.",
+        )
+    suffix = f", {reason}" if reason else ""
+    if status in (401, 403):
+        raise ConfigurationError(
+            f"ElevenLabs refused the request (HTTP {status}{suffix}).",
+            charged="no",
+            remediation_hint=_KEY_HINT,
+        )
+    if status == 404 or reason == "voice_not_found":
+        raise ConfigurationError(
+            f"ElevenLabs voice was not found (HTTP {status}{suffix}).",
+            charged="no",
+            remediation_hint="Check the ElevenLabs voice ID and try again.",
+        )
+    raise ConfigurationError(
+        f"ElevenLabs refused the request (HTTP {status}{suffix}).",
+        charged="no",
+        remediation_hint="Check the narration text and ElevenLabs voice ID.",
+    )
+
+
+def _detail_status(response: httpx.Response) -> str:
+    """ElevenLabs' ``detail.status`` refusal code, or empty when the body has none."""
+    try:
+        detail: Any = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return ""
+    status: Any = cast(dict[str, Any], detail).get("status") if isinstance(detail, dict) else None
+    return status if isinstance(status, str) else ""
+
+
+def _parse_audio(response: httpx.Response) -> SynthesisResult:
+    media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if not response.content or not media_type.startswith("audio/"):
+        raise ConfigurationError(
+            "ElevenLabs returned a reply that is not audio.",
+            charged="maybe",
+            remediation_hint="Verify the voice ID and retry.",
+        )
+    return SynthesisResult(response.content, media_type, cost=_cost(response))
+
+
+def _cost(response: httpx.Response) -> int | None:
+    try:
+        value = int(response.headers["character-cost"])
+    except (KeyError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
+def _charged_after(exc: httpx.HTTPError) -> Charged:
+    """``no`` only when the request never left: a received request may be billed."""
+    return "no" if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)) else "maybe"

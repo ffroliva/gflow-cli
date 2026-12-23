@@ -178,3 +178,146 @@ def test_voice_group_summary_is_a_single_line() -> None:
     assert re.search(r"^\s+voice\s+Synthesize speech from text\.$", result.output, re.MULTILINE)
     group_help = CliRunner().invoke(main, ["voice", "--help"]).output
     assert "gflow character voices" in group_help
+
+
+def test_elevenlabs_cli_json_emits_cost_and_redacts_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from gflow_cli.config import reset_settings
+    from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
+
+    secret = "sk-el-cli-secret-9999"
+    monkeypatch.setenv("ELEVENLABS_API_KEY", secret)
+    reset_settings()
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key=secret,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                headers={"content-type": "audio/mpeg", "character-cost": "5"},
+                content=b"mp3bytes",
+            )
+        ),
+    )
+    out = tmp_path / "el.mp3"
+    with patch("gflow_cli.services.audio_narration._make_synthesizer", return_value=adapter):
+        response = CliRunner().invoke(
+            main,
+            [
+                "voice",
+                "tts",
+                "hello",
+                "--out-file",
+                str(out),
+                "--provider",
+                "elevenlabs",
+                "--voice",
+                "voice123",
+                "--max-credits",
+                "10",
+                "--json",
+            ],
+        )
+    assert response.exit_code == 0, response.output
+    data = json.loads(response.stdout)
+    assert data["provider"] == "elevenlabs"
+    assert data["expected_cost"] == 5
+    assert data["cost"] == 5
+    assert data["cost_unit"] == "credits"
+    assert "Expected cost: 5 ElevenLabs credits." in response.stderr
+    assert secret not in response.stdout + response.stderr
+    reset_settings()
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_exit"),
+    [
+        (["--voice", "voice123"], 11),
+        (["--voice", "voice123", "--max-credits", "2"], 45),
+        (["--voice", "voice123", "--max-credits", "-1"], 2),
+        (["--max-credits", "10"], 11),
+    ],
+    ids=["missing-cap", "over-cap", "negative-cap", "missing-voice"],
+)
+def test_elevenlabs_cli_error_exit_codes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: list[str],
+    expected_exit: int,
+) -> None:
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-el-cli-secret-1234")
+    reset_settings()
+    response = CliRunner().invoke(
+        main,
+        [
+            "voice",
+            "tts",
+            "hello",
+            "--out-file",
+            str(tmp_path / "el.mp3"),
+            "--provider",
+            "elevenlabs",
+            *extra_args,
+        ],
+    )
+    assert response.exit_code == expected_exit, response.output
+    reset_settings()
+
+
+@pytest.mark.parametrize(
+    ("api_key", "status", "detail_status", "expected_exit"),
+    [
+        (None, 200, "", 11),
+        ("sk-el-cli-secret-5555", 401, "quota_exceeded", 37),
+    ],
+    ids=["missing-key", "quota-exceeded"],
+)
+def test_elevenlabs_cli_key_and_quota_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    api_key: str | None,
+    status: int,
+    detail_status: str,
+    expected_exit: int,
+) -> None:
+    import httpx
+
+    from gflow_cli.config import reset_settings
+    from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
+
+    if api_key is None:
+        monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ELEVENLABS_API_KEY", api_key)
+    reset_settings()
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key=api_key,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(status, json={"detail": {"status": detail_status}})
+        ),
+    )
+    with patch("gflow_cli.services.audio_narration._make_synthesizer", return_value=adapter):
+        response = CliRunner().invoke(
+            main,
+            [
+                "voice",
+                "tts",
+                "hello",
+                "--out-file",
+                str(tmp_path / "el.mp3"),
+                "--provider",
+                "elevenlabs",
+                "--voice",
+                "voice123",
+                "--max-credits",
+                "10",
+            ],
+        )
+    assert response.exit_code == expected_exit, response.output
+    if api_key:
+        assert api_key not in response.stdout + response.stderr
+    reset_settings()

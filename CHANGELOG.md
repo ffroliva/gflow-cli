@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **ElevenLabs text-to-speech provider for `gflow voice tts` (`gflow_voice_tts`) (#2103).**
+  Select `--provider elevenlabs` (or `provider: "elevenlabs"` over MCP) with an explicit
+  `--voice ID` and `--max-credits N` spend limit using the existing `ELEVENLABS_API_KEY`.
+  The command logs and prints the expected credit cost (1 credit per character for
+  `eleven_multilingual_v2`) to stderr before sending, returns `expected_cost`, `cost`, and
+  `cost_unit` in `--json` output, and maps missing keys/voices/caps to exit 11, quota
+  exhaustion to exit 37, rate limits to exit 4, and over-cap requests to exit 45. Under
+  MCP `--no-spend`, `provider: "elevenlabs"` is refused with 403 (`charged: "no"`).
+  API keys and narration text are never included in logs or errors.
+
 ### Changed
 
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
