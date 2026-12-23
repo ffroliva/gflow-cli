@@ -5,7 +5,7 @@ description: "Google Flow in Codex: add the free gflow-cli MCP server with one c
 # Google Flow in Codex: setup
 
 To use Google Flow in Codex, add gflow-cli, a free and open-source MCP server, with
-`gflow mcp setup --target codex`. Codex can then generate Veo video and Nano Banana images with the
+`gflow mcp setup --target codex`. Codex can then generate Veo video and Nano Banana images with
 your own Google account: video uses its Flow credits, images its daily limit. Neither Google nor
 OpenAI publishes this server.
 
@@ -52,9 +52,15 @@ so it cancels the call: run the check in an interactive session.
 
 ## Keep control of the credits
 
-Video generation spends Flow credits. Ask for a maximum per request, and check that the assistant passes `max_credits`
-(`GFLOW_CLI_MAX_CREDITS` caps every request). To remove the tools that spend
-credits, change the entry's arguments to `["mcp", "run", "--no-spend"]`. This removes image
+Video generation spends Flow credits. Ask for a maximum per request, and check that the assistant
+passes `max_credits`. `gflow config set GFLOW_CLI_MAX_CREDITS 20` sets a default cap that a server started by your
+client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
+replaces it, even when higher. A video upscale takes no per-request value, so only the default
+caps a 4K upscale. Restart the client,
+and `gflow serve` if it is running, after setting it: a process that is already running keeps the old value.
+
+To stop the server from spending at all (a `gflow` command run in a
+terminal is not covered), remove the tools that spend credits: change the entry's arguments to `["mcp", "run", "--no-spend"]`. This removes image
 generation as well as video.
 
 ## Next steps
