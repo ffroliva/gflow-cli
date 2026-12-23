@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -64,7 +65,13 @@ def _initialize(proc: subprocess.Popen[str]) -> None:
     assert proc.stdin and proc.stdout
     proc.stdin.write(_INITIALIZE + "\n")
     proc.stdin.flush()
-    assert '"result"' in proc.stdout.readline()
+    # A server that stays up without replying must fail the test, not hang it.
+    deadline = threading.Timer(60, proc.kill)
+    deadline.start()
+    try:
+        assert '"result"' in proc.stdout.readline()
+    finally:
+        deadline.cancel()
 
 
 def _stop_reading_and_wait(proc: subprocess.Popen[str]) -> int:
