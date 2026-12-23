@@ -30,8 +30,7 @@ args = ["mcp", "run"]
 tool_timeout_sec = 900
 ```
 
-The long timeout matters: Codex gives a tool call 60 seconds by default, and video generation takes
-longer. An entry that already exists is not changed, so add the line by hand if yours came from
+The long timeout matters: video generation can outlast Codex's default tool timeout. An entry that already exists is not changed, so add the line by hand if yours came from
 `codex mcp add`.
 
 ## Check that it works
@@ -49,7 +48,8 @@ so it cancels the call: run the check in an interactive session.
 ## Keep control of the credits
 
 Video generation spends Flow credits. Ask for a maximum per request. To remove the tools that spend
-credits, change the entry's arguments to `["mcp", "run", "--no-spend"]`.
+credits, change the entry's arguments to `["mcp", "run", "--no-spend"]`. This removes image
+generation as well as video.
 
 ## Next steps
 

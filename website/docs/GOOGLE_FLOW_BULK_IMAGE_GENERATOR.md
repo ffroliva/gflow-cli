@@ -50,13 +50,13 @@ Flow applies its own daily limit to images.
 
 ## Different settings for each image
 
-A manifest gives each row its own count, shape and model, up to 5 rows:
+A `gflow run` config gives each prompt its own count, shape and model, up to 50 prompts:
 
 ```bash
-gflow image batch manifest.tsv
+gflow run --config batch.json
 ```
 
-This command opens a Chrome window. The [usage guide](USAGE.md#gflow-image-batch) has the format.
+The [usage guide](USAGE.md#gflow-run) has the format.
 
 ## Let an agent run it
 

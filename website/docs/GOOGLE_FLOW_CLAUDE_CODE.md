@@ -39,8 +39,8 @@ claude plugin enable gflow@gflow-cli
 ```
 
 The plugin adds the MCP server and the `gflow-cli` and `video-production` skills. It installs
-disabled, because the server can spend Flow credits on video. Use one way, not both, or every tool
-appears twice.
+disabled, because the server can spend Flow credits on video. Use one way, not both, or tools
+can appear twice.
 
 ## Check that it works
 
@@ -62,7 +62,8 @@ the tools that spend credits:
 claude mcp add --scope user gflow -- gflow mcp run --no-spend
 ```
 
-If `gflow` is already registered, run `claude mcp remove gflow -s user` first.
+This removes image generation as well as video. If `gflow` is already registered, run
+`claude mcp remove gflow -s user` first.
 
 ## Next steps
 

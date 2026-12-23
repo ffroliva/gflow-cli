@@ -45,9 +45,8 @@ Claude Code and Claude Desktop both run gflow on your computer. See the
 
 ### ChatGPT
 
-ChatGPT connects only to MCP servers reachable over the internet. gflow-cli runs on your computer,
-and a ChatGPT connection has not been tested, so this project does not document one. Codex,
-OpenAI's coding agent, runs gflow locally.
+A ChatGPT connection has not been tested with gflow-cli, so this project does not document one.
+Codex, OpenAI's coding agent, runs gflow locally.
 
 ### Antigravity
 
@@ -85,7 +84,8 @@ Video generation spends Flow credits. Two controls limit that:
 - **A cap per request.** Ask for a maximum, for example *"spend at most 20 credits"*. The tools take
   `max_credits` and refuse before submitting when Flow's own quote is higher.
 - **No spending at all.** Use `"args": ["mcp", "run", "--no-spend"]`. The tools that spend credits
-  are then never registered, so the assistant cannot call them.
+  are then never registered, so the assistant cannot call them. This removes image generation as well
+  as video.
 
 ## Common questions
 
@@ -99,12 +99,13 @@ an MCP server for other clients.
 ### Does it need a Gemini API key?
 
 No. It uses the Flow access of your signed-in Google account. A Gemini API key is only needed for
-the optional `--provider gemini` image route, which Google bills separately.
+the optional `--provider gemini` routes, which Google bills separately.
 
 ### Does a browser window open?
 
 Sign-in opens Chrome. After that, the most common image and video requests run with a headless
-browser. Some features still open a window; [browser modes](BROWSER_MODES.md) lists them.
+browser. Some features still open a window,
+including image-to-video with a credit cap; [browser modes](BROWSER_MODES.md) lists them.
 
 ### Is it safe for my Google account?
 

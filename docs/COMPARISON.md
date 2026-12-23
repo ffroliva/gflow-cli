@@ -12,8 +12,8 @@ public pages, read on 22 December 2026, and may have changed since.
 | Form | Command line, MCP server, local HTTP server | MCP server and control panel | Chrome extension and local Python agent | Hosted REST API and MCP server |
 | How it reaches Flow | Direct requests with a headless browser for common jobs; a Chrome window for the rest | Clicks Flow's buttons in its own Chrome window | Sends requests from a signed-in Flow tab | Through its own servers |
 | Install | `uv tool install gflow-cli` | Clone the repository and build with npm | Load the extension by hand and run the Python agent; WSL or Git Bash on Windows | Nothing to install; an API token |
-| Price of the tool | Free, MIT | Free, ISC | Free, MIT | Paid subscription |
-| Can run with the display asleep | Common jobs, yes | No, a display must stay awake | Not stated | Yes, it is hosted |
+| Price of the tool | Free, MIT | Free, ISC | Free, MIT | $15 a month; captcha solving costs extra after the first 300 |
+| Runs without a visible browser window | Common jobs, yes; some open a window | No, a display must stay awake | No, it needs a signed-in Flow tab | Yes, it is hosted |
 
 ## Which one fits
 
@@ -32,7 +32,7 @@ public pages, read on 22 December 2026, and may have changed since.
 
 - It has no graphical interface.
 - Some features still open a Chrome window; [browser modes](BROWSER_MODES.md) lists them.
-- It is alpha software and changes often. Open problems are in [known issues](../KNOWN_ISSUES.md).
+- It is beta software and changes often. Open problems are in [known issues](../KNOWN_ISSUES.md).
 
 To try it, follow the [three-command setup](GOOGLE_FLOW_MCP.md). To correct a fact on this page,
 [open an issue](https://github.com/ffroliva/gflow-cli/issues).

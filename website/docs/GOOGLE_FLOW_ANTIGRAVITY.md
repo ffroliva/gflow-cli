@@ -86,7 +86,8 @@ Video generation spends Flow credits. Two controls limit that:
   agy mcp add gflow -- gflow mcp run --no-spend
   ```
 
-  The `--` marks everything after it as the server command and its arguments.
+  The `--` marks everything after it as the server command and its arguments. This removes image
+  generation as well as video.
 
 To approve only some tools ahead of time, use Antigravity's
 [MCP permission rules](https://antigravity.google/docs/mcp). A rule for `mcp(gflow/*)` also approves

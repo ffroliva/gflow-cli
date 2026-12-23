@@ -170,7 +170,7 @@ Claude Code プラグインは無効の状態で配布されます。有効に�
 
 ## 60 秒クイックスタート
 
-サイトの日本語版：[日本語クイックスタート](https://ffroliva.github.io/gflow-cli/docs/QUICKSTART_JA/)
+サイトの日本語ページ：[日本語クイックスタート](https://ffroliva.github.io/gflow-cli/docs/QUICKSTART_JA/)
 
 **インストールの前に**、次のものがそろっていることを確認してください。
 
