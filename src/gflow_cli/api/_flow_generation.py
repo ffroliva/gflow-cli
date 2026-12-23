@@ -295,6 +295,28 @@ def _validate_fife_final_url(url: str) -> None:
         raise ValueError(msg) from None
 
 
+def _guard_image_download(check: Callable[[str], None], url: str) -> None:
+    """Run a host check on ``url``; its refusal becomes a typed error, because Flow has made
+    the image and only the copy failed."""
+    try:
+        check(url)
+    except ValueError as exc:
+        # No path: on an unknown host it can carry the token, and users post this error.
+        parts = urlsplit(url)
+        route = f"{parts.scheme}://{parts.hostname or ''}"
+        raise WireFormatError(
+            detail=f"Flow made the image, but gflow did not download it. {exc}",
+            route=route,
+            remediation_hint=(
+                "The image is in your Flow project; save it from there. Generating again makes a "
+                "new one. Report the host named above at "
+                "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
+            ),
+            charged="yes",
+            next_action="reconcile",
+        ) from exc
+
+
 def _keep_headless_fallback(
     setting: VisibilitySetting | str, launched: BrowserVisibility, measured: bool
 ) -> VisibilitySetting:
@@ -422,14 +444,14 @@ class GenerationSurface(WorkspaceSurface):
 
         Raises:
             FlowApiError: when the CDN responds with a 4xx/5xx status.
-            ValueError: when ``image.fife_url`` is not an HTTPS URL on a
-                trusted Google host (SSRF guard).
+            WireFormatError: when ``image.fife_url``, or the URL it redirects to,
+                is not an HTTPS URL on a trusted Google host (SSRF guard).
         """
-        _validate_fife_url(image.fife_url)
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
         route = _strip_query(image.fife_url)
+        _guard_image_download(_validate_fife_url, image.fife_url)
 
         async def attempt() -> Any:
             page = await self._checkout_page()
@@ -444,7 +466,7 @@ class GenerationSurface(WorkspaceSurface):
             # The image exists and spent quota: a re-run spends it again (#941).
             exc.retryable = False
             raise
-        _validate_fife_final_url(str(resp.url))
+        _guard_image_download(_validate_fife_final_url, str(resp.url))
         if resp.status >= 400:
             _raise_for_non_retryable(resp, await resp.text(), route=route)
         body = await resp.body()

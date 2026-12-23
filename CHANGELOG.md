@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
+  outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
+  `WireFormatError` (exit 7, `charged: yes`), names the host, and says the image is in the Flow project. The
+  error carries the link's scheme and host only, not its path or query. The list of trusted hosts has not
+  changed.
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
   notice, or a log line with `-v` or `GFLOW_CLI_LOG_LEVEL=INFO`. The server now discards what it cannot
