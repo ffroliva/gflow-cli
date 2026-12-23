@@ -1818,13 +1818,17 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
             route=_VIDEO_ROUTE,
         )
     resp = await page.request.get(src, timeout=180_000, max_redirects=5)
-    final_host = urlsplit(str(resp.url)).hostname or ""
-    on_video_cdn = final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(
-        f".{_VIDEO_REDIRECT_HOST}"
+    final_url = urlsplit(str(resp.url))
+    final_host = final_url.hostname or ""
+    on_video_cdn = final_url.scheme == "https" and (
+        final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(f".{_VIDEO_REDIRECT_HOST}")
     )
     if not (on_video_cdn or _is_allowed_download_host(str(resp.url))):
         raise WireFormatError(
-            detail=f"agent-only composer: clip download was redirected to {final_host!r}",
+            detail=(
+                f"agent-only composer: clip download was redirected to "
+                f"{final_url.scheme}://{final_host!r}"
+            ),
             route=_VIDEO_ROUTE,
         )
     if resp.status >= 300:
