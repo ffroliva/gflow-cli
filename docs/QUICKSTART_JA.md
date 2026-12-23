@@ -2,7 +2,8 @@
 
 Google Flow の MCP サーバー兼コマンドラインツールである gflow-cli は、オープンソースの非公式ツールです。
 ターミナル、スクリプト、AI アシスタントから Google Flow を使い、Veo / Omni の動画と Nano Banana の
-画像を生成できます。生成には、ご自身の Google アカウントの Flow クレジットが使われます。
+画像を生成できます。ご自身の Google アカウントを使います。動画の生成には Flow クレジットを消費し、画像には 1 日あたりの
+上限があります。
 
 ## 必要なもの（Requirements）
 

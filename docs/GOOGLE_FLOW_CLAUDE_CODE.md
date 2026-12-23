@@ -2,8 +2,8 @@
 
 To use Google Flow in Claude Code, add gflow-cli, a free and open-source MCP server, with
 `gflow mcp setup --target claude-code`. Claude Code can then generate Veo video and Nano Banana
-images with the credits of your own Google account. Neither Google nor Anthropic publishes this
-server.
+images with your own Google account: video uses its Flow credits, images its daily limit. Neither
+Google nor Anthropic publishes this server.
 
 ## Before you start
 
@@ -45,14 +45,16 @@ credits.
 
 ## What to ask for
 
-- *"Make a 16:9 hero image for this project's landing page and save it in `assets/`."*
+- *"Make a 16:9 hero image for this project's landing page, then copy it into `assets/`."*
 - *"Animate `assets/hero.png` with a slow push-in, and spend at most 20 credits."*
 - *"How many Flow credits do I have left?"*
 
 ## Keep control of the credits
 
-Video generation spends Flow credits. Ask for a maximum per request, or register the server without
-the tools that spend credits:
+Video generation spends Flow credits. Ask for a maximum per request, and check that the assistant passes `max_credits`
+(`GFLOW_CLI_MAX_CREDITS` caps every request), or register the server without
+the tools that spend credits. If you installed the plugin, disable it first with
+`claude plugin disable gflow@gflow-cli`, because its own server keeps those tools.
 
 ```bash
 claude mcp add --scope user gflow -- gflow mcp run --no-spend

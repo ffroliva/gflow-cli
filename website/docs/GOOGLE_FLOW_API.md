@@ -15,7 +15,7 @@ is a tool of the second kind.
 |---|---|---|
 | Provided by | Google | Third parties, such as gflow-cli |
 | Supported by Google | Yes | No; it can break when Flow changes |
-| You pay with | A billed API key | The Flow credits of your Google account |
+| You pay with | A billed API key | Your Google account: Flow credits for video, a daily limit for images |
 | Flow projects, characters and scenes | No | Yes, as far as the tool supports them |
 | Account risk | Normal API terms | Read [account safety](ACCOUNT_SAFETY.md) first |
 
@@ -33,11 +33,12 @@ do by hand in Flow, automate Flow.
 uv tool install gflow-cli
 gflow auth login --browser chrome
 gflow image t2i "a paper boat on a rainy street" --json
-gflow video i2v ./boat.png "slow camera push-in" --max-credits 20 --json
+# animate a picture you already have
+gflow video i2v ./product.png "slow camera push-in" --max-credits 20 --json
 ```
 
-`--json` prints a machine-readable result, and each kind of failure has its own
-[exit code](ERRORS.md).
+`--json` prints a machine-readable result, and failures have documented
+[exit codes and error fields](ERRORS.md).
 
 ## Call Google Flow over HTTP
 

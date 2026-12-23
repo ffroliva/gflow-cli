@@ -2,8 +2,8 @@
 
 A Google Flow MCP server lets an AI assistant generate video and images in Google Flow. Google
 does not publish one. gflow-cli is an independent, open-source server: it lets Claude Code, Claude Desktop, Codex, Cursor, VS Code and other MCP clients generate
-Veo 3.1 and Omni video and Nano Banana images on Google Flow, with the credits of your own Google
-account. It runs on your computer and needs no Gemini API key.
+Veo 3.1 and Omni video and Nano Banana images on Google Flow with your own Google account: video uses its Flow credits, images
+its daily limit. It runs on your computer and needs no Gemini API key.
 
 ## Set it up in three commands
 
@@ -78,7 +78,8 @@ If the client cannot find `gflow`, use the full path to the program as `command`
 Video generation spends Flow credits. Two controls limit that:
 
 - **A cap per request.** Ask for a maximum, for example *"spend at most 20 credits"*. The tools take
-  `max_credits` and refuse before submitting when Flow's own quote is higher.
+  `max_credits` and refuse before submitting when Flow's own quote is higher. The assistant has to
+  pass it, so check the tool call, or set `GFLOW_CLI_MAX_CREDITS` to cap every request.
 - **No spending at all.** Use `"args": ["mcp", "run", "--no-spend"]`. The tools that spend credits
   are then never registered, so the assistant cannot call them. This removes image generation as well
   as video.

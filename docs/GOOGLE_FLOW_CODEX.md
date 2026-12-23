@@ -2,7 +2,8 @@
 
 To use Google Flow in Codex, add gflow-cli, a free and open-source MCP server, with
 `gflow mcp setup --target codex`. Codex can then generate Veo video and Nano Banana images with the
-credits of your own Google account. Neither Google nor OpenAI publishes this server.
+your own Google account: video uses its Flow credits, images its daily limit. Neither Google nor
+OpenAI publishes this server.
 
 ## Before you start
 
@@ -47,7 +48,8 @@ so it cancels the call: run the check in an interactive session.
 
 ## Keep control of the credits
 
-Video generation spends Flow credits. Ask for a maximum per request. To remove the tools that spend
+Video generation spends Flow credits. Ask for a maximum per request, and check that the assistant passes `max_credits`
+(`GFLOW_CLI_MAX_CREDITS` caps every request). To remove the tools that spend
 credits, change the entry's arguments to `["mcp", "run", "--no-spend"]`. This removes image
 generation as well as video.
 

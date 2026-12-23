@@ -6,7 +6,8 @@ description: "Google Flow MCP setup for Antigravity: add gflow-cli with one comm
 
 To use a Google Flow MCP server in Antigravity, add gflow-cli, a free and open-source one:
 `agy mcp add gflow gflow mcp run`. Antigravity can then generate Veo video and Nano Banana images on
-Google Flow with the credits of your own Google account. Google does not publish this server.
+Google Flow with your own Google account: video uses its Flow credits, images its daily limit. Google
+does not publish this server.
 
 ## Before you start
 
@@ -79,7 +80,8 @@ credits. Antigravity asks for your approval before it runs an MCP tool.
 Video generation spends Flow credits. Two controls limit that:
 
 - **A cap per request.** Ask for a maximum, for example *"spend at most 20 credits"*. gflow refuses
-  before submitting when Flow's own quote is higher.
+  before submitting when Flow's own quote is higher. The assistant has to pass it, so check the tool
+  call, or set `GFLOW_CLI_MAX_CREDITS` to cap every request.
 - **No spending at all.** Register the server without the tools that spend credits:
 
   ```bash
