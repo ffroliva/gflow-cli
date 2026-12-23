@@ -73,6 +73,9 @@ Commands:
   movie     Multi-scene manifest pipeline (run / template).
   tools     Prompt-rewriting tools (list / show / run; also --tool on generation commands).
   run       Config-driven generation run.
+  cancel    Abort a queued job by id.
+  reconcile     Settle a queued job whose outcome gflow lost (0 credits, no submit).
+  request-key   Print one key per generation request, however it is spelled (runs nothing).
   telemetry     Inspect and control usage counters and weekly uploads.
   mcp       MCP server over stdio (run) + client-config generator (setup).
   serve     MCP server over Streamable HTTP at /mcp.
@@ -84,6 +87,11 @@ Global flags:
 
 - `-V`, `--version` — print version and exit.
 - `-v`, `--verbose` — log at DEBUG level.
+- `--env-file PATH` — load this `.env` file instead of `./.env` (overrides `GFLOW_CLI_ENV_FILE`; exit 11 when it is
+  missing or unreadable). See [CONFIGURATION § .env loading](CONFIGURATION.md#env-loading).
+
+`--env-file` and `--verbose` work before or after the subcommand, except that `gflow update` keeps its own
+`-v`/`--verbose`, and `request-key` takes `--env-file` only before the `--`.
 
 Machine-readable output: the generation commands (`image t2i` / `image i2i`,
 `video t2v` / `i2v` / `r2v`), `auth list`, `credits user` / `credits list`, and
@@ -990,7 +998,7 @@ Flow had it: on the one account and pane measured (2026-12-12) that was **2K**, 
 run that does not say otherwise asked for 2K; other accounts were not measured. 2K and 1K draw different daily quotas (Google AI Plus/Pro: 75 a day at native 2K,
 150 at native 1K, per [Flow's help](https://support.google.com/flow/answer/16729550)), so an explicit `1k`
 is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana 3 pane showed the control, the `nano2` and
-`nano2-lite` panes did not, and `nano-pro` was not inspected. Any other model is refused before a browser
+`nano2-lite` panes did not. Any other model is refused before a browser
 opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
 the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
@@ -1513,7 +1521,7 @@ Options:
 > on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
 > as the only reference: with `nano2` at one of the five classic measured aspects, or with
 > `nano2-lite` or `nano3` at 9:16, count 1 and no `--resolution`
-> ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111); `nano-pro` is unmeasured), and only
+> ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), and only
 > when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
 > [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)). A dropdown ratio cannot go direct, so it is refused too (exit 36). Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
@@ -3567,8 +3575,8 @@ gflow models show NARWHAL --json
 resolves (`omni-1.2`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
-the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
-adds 10), next to `max_duration`. Image and video entries carry `retires_on` (the
+the clip lengths `--duration` accepts for that model (Veo 3.1 Lite: 4, 6, 8;
+Omni 1.2 Flash: 3 to 15), next to `max_duration`. Image and video entries carry `retires_on` (the
 ISO date Flow retires the model or `null`; the table shows it as the `retires on`
 column) and per-model retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
 `retires_on_observed_at`: UTC ISO-8601 timestamp or `null`). The top-level JSON
@@ -4072,7 +4080,7 @@ if [ "$rc" -ne 0 ]; then
 
   case "$rc" in
     2)   echo "Bad CLI usage (missing arg, bad flag)"; exit 1 ;;
-    3)   echo "Auth rejected — read the error's remediation_hint; it is NOT always a re-login"; exit 1 ;;
+    3)   echo "Auth rejected — read the error's remediation; it is NOT always a re-login"; exit 1 ;;
     4|6) echo "Transient infra issue (rate limit / network) — try again later"; exit 1 ;;
     5)   echo "Content policy rejected the prompt — rewrite and retry"; exit 1 ;;
     7)   echo "Flow API shape changed — upgrade gflow-cli or file a bug"; exit 1 ;;

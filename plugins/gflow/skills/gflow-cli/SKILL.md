@@ -90,6 +90,7 @@ gflow request-key [-o json|id] -- video i2v hero.png "slow pan left"
 gflow generations list images --json                      # gflow data list images (also videos)
 gflow generations show MEDIA_ID                           # gflow data media
 gflow data media MEDIA_ID --check -o json                 # Flow status: generated, running, failed, or not found
+gflow data media MEDIA_ID --json                        # original and submitted prompt, each --tool step (local; MCP gflow_show_media)
 gflow download MEDIA_ID --out DIR                         # gflow data download (video)
 gflow generations purge --dry-run                          # preview gflow data prune
 
@@ -211,6 +212,8 @@ gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout w
 gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
 gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
 gflow config path [--local]
+gflow --env-file PATH <command>                        # this file instead of ./.env (or GFLOW_CLI_ENV_FILE); missing -> exit 11
+# gflow serve reads local input files only from the output directory and GFLOW_CLI_MCP_INPUT_DIRS; any other path -> 400
 
 # Abort a queued job (local only; MCP twin: tasks/cancel). No --profile: task ids are global
 gflow cancel TASK_ID [--json]   # not yet submitted -> cancelled, exit 0, nothing charged;

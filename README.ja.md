@@ -35,7 +35,7 @@
 
 **ヘッドレス**（直接 HTTP。ブラウザーは reCAPTCHA トークンの発行のみ）
 
-| コマンド | v0.121.0 でのブラウザーモード | 理由 |
+| コマンド | v0.122.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
@@ -68,7 +68,7 @@
 
 **ヘッド付き**（Flow の UI）
 
-| コマンド | v0.121.0 でのブラウザーモード | 理由 |
+| コマンド | v0.122.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `auth login` | headed | 対話型のサインインです。一度だけディスプレイが必要です |
 | `auth accept-upload-terms` | headed | アカウント所有者が、プロファイルごとに一度、ターミナルから Flow の動画アップロード規約への同意を記録します。ヘッドレスでこの値が保持されるかは未計測です |
@@ -92,7 +92,7 @@
 
 **ブラウザーなし**
 
-| コマンド | v0.121.0 でのブラウザーモード | 理由 |
+| コマンド | v0.122.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
@@ -172,7 +172,7 @@ Claude Code プラグインは無効の状態で配布されます。有効に�
 
 **インストールの前に**、次のものがそろっていることを確認してください。
 
-- Python 3.11 以降（`uv tool install` が取得します）と [`uv`](https://docs.astral.sh/uv/getting-started/installation/)。
+- Python 3.12〜3.14（3.11 も動作しますが非推奨です。`uv tool install` が取得します）と [`uv`](https://docs.astral.sh/uv/getting-started/installation/)。
 - Google Chrome（reCAPTCHA トークンを既定ではヘッドレスで発行し、サインインにも使います）。
 - ディスプレイ。必要なのは一度だけのサインインと、引き続き Flow の画面を操作するコマンドのみです（[BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/)）。
 - Flow を利用できる Google アカウント（[Google が Flow を提供している地域](https://support.google.com/flow/answer/16353544)内であること）。
@@ -323,7 +323,7 @@ Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro、Imagen 4 は
 
 ### どの Python バージョンが必要ですか？
 
-Python 3.11 以降です。`uv tool install gflow-cli` が自動的に対応します。
+Python 3.12〜3.14 です。3.11 は非推奨で、3.15 は未対応です。`uv tool install gflow-cli` が自動的に対応します。
 
 ### Google Flow の API はありますか？
 

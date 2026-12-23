@@ -32,7 +32,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.121.0 中的浏览器模式 | 原因 |
+| 命令 | v0.122.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -65,7 +65,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.121.0 中的浏览器模式 | 原因 |
+| 命令 | v0.122.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
@@ -89,7 +89,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.121.0 中的浏览器模式 | 原因 |
+| 命令 | v0.122.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -169,7 +169,7 @@ Claude Code 插件默认处于禁用状态，因为启用后会启动一个可�
 
 **安装之前**，请确认你具备：
 
-- Python 3.11 或更高版本（`uv tool install` 会自动获取）和 [`uv`](https://docs.astral.sh/uv/getting-started/installation/)；
+- Python 3.12 至 3.14（3.11 仍可使用，但已弃用；`uv tool install` 会自动获取）和 [`uv`](https://docs.astral.sh/uv/getting-started/installation/)；
 - Google Chrome（默认以无头模式生成 reCAPTCHA 令牌，并承载登录）；
 - 图形界面只在一次性登录和仍需驱动 Flow 界面的命令中需要（[BROWSER_MODES](docs/BROWSER_MODES.md)）；
 - 一个有 Flow 使用权限的 Google 账号，且所在地区在 [Google 提供 Flow 服务的地区](https://support.google.com/flow/answer/16353544)之内。
@@ -367,7 +367,7 @@ Flow 已停用 Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro
 
 ### 需要哪个 Python 版本？
 
-Python 3.11 或更高版本。`uv tool install gflow-cli` 会自动处理。
+Python 3.12 至 3.14。3.11 已弃用，3.15 尚不支持。`uv tool install gflow-cli` 会自动处理。
 
 ### Google Flow 有 API 吗？
 

@@ -6,6 +6,26 @@
 
 ## Current release
 
+**v0.122.0 — beta.** The models Flow has retired are gone, `gflow reconcile` settles a job whose outcome was lost, `gflow serve` reads local files only from allowed directories, and prompt history can be read back.
+
+**Security.**
+- **`gflow serve` reads local input files only from the output directory and the directories in `GFLOW_CLI_MCP_INPUT_DIRS`.** A client that passes files from elsewhere needs their directory listed.
+
+**Added.**
+- **`gflow reconcile <id>`**, MCP `gflow_reconcile_task`: reads the Flow project once and records the outcome it proves (#1199).
+- **Prompt history** in `gflow data media` and MCP `gflow_show_media` (#2237), **`gflow request-key`**, **`--env-file`** (#2084) and **Python 3.14**.
+
+**Removed.**
+- **`omni-flash`, `veo-fast`, `veo-quality`, `nano-pro` and `image4`** are refused before submit (exit 11, `charged: no`) with a replacement named; `nano-pro` still works with `--provider gemini` (#2068).
+
+**Fixed.**
+- **A paid clip that cannot be moved to `--out-file` is kept and recorded**, and an ambiguous edit price is refused (#2066).
+- **Older images can be upscaled from Flow's download menu**, and `gflow update` stops before it breaks a Windows `uv tool` install in use (#2208).
+
+Full ledger: [LIVE_VERIFICATION_v0.122.0](LIVE_VERIFICATION_v0.122.0.md).
+
+<details><summary>v0.121.0 — concurrency, download and local-write fixes</summary>
+
 **v0.121.0 — beta.** A fix release: database and download safety under concurrency, `gflow auth open` refusing callers outside a terminal, faster failure on Flow's agent-composer error row, atomic replacement of local output files, `video extend --ref` with a local image, and `image i2i` with an uncaptioned image of the same project.
 
 **Fixed.**
@@ -19,6 +39,8 @@
 - **`image i2i` sends an uncaptioned same-project image over direct HTTP**, and a character image slot with no local file is recorded in its project (#2111).
 
 Full ledger: [LIVE_VERIFICATION_v0.121.0](LIVE_VERIFICATION_v0.121.0.md).
+
+</details>
 
 <details><summary>v0.120.0 — MCP client setup, free and Flow Music audio, image resolution, pptx export</summary>
 
@@ -1446,6 +1468,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Retired models refused with a replacement; `gflow reconcile`; `gflow serve` input directories; prompt history and `gflow_show_media`; `gflow request-key`; `--env-file`; Python 3.14 | ✅ done (v0.122.0) |
 | Fix release: concurrent first-run database creation; earlier downloads kept; confined queued `out_file`; `auth open` refused outside a terminal; agent-composer error row ends the wait; atomic local writes; `video extend --ref` upload wait; uncaptioned in-project `image i2i` | ✅ done (v0.121.0) |
 | `gflow mcp setup` for every supported client (Codex, Claude Code); Openverse and Flow Music sounds in `audio generate`; `--resolution`, 8K upscale and `image pptx`; MCP network-path refusals; project creation and rename on more flow.google.com layouts | ✅ done (v0.120.0) |
 | `CHROME_BINARY` browser selection; full-size direct t2i; first-run notice cleared before project creation; character images counted in `data usage` | ✅ done (v0.119.0) |
