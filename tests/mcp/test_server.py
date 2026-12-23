@@ -11,6 +11,8 @@ These tests verify that:
 from __future__ import annotations
 
 import asyncio
+import errno
+import io
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -768,6 +770,31 @@ class TestMcpServerEntryPoints:
             assert captured["stdout"] == "PROTOCOL_STDOUT"
 
     @pytest.mark.asyncio
+    async def test_run_stdio_ends_normally_when_the_client_leaves(self) -> None:
+        from contextlib import asynccontextmanager
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from gflow_cli.mcp.server import _ClientGoneError, run_stdio
+
+        @asynccontextmanager
+        async def fake_stdio_server(stdout=None):
+            yield (MagicMock(), MagicMock())
+
+        with (
+            patch("gflow_cli.mcp.server.server") as mock_server,
+            patch("gflow_cli.mcp.server.log") as mock_log,
+            patch("gflow_cli.mcp.server._apply_mcp_lease_wait_default"),
+            patch("gflow_cli.mcp.server._configure_utf8_pipes"),
+            patch("gflow_cli.mcp.server._redirect_stdout_to_stderr"),
+            patch("gflow_cli.mcp.server.sys.stdout", MagicMock()),
+            patch("anyio.wrap_file", return_value="PROTOCOL_STDOUT"),
+            patch("mcp.server.stdio.stdio_server", fake_stdio_server),
+        ):
+            mock_server._lowlevel_server.run = AsyncMock(side_effect=_ClientGoneError())
+            await run_stdio()
+            mock_log.info.assert_called_with("mcp.server.client_gone")
+
+    @pytest.mark.asyncio
     async def test_run_http_starts_streamable_http_on_mcp_path(self) -> None:
         """run_http must serve Streamable HTTP on /mcp with the given bind.
 
@@ -1156,3 +1183,48 @@ async def test_omni12_start_only_15s_reaches_generation(
     )
     assert result.get("status") == "queued", result
     assert seen["task_type"] == "i2v" and seen["payload"]["duration"] == 15
+
+
+class _FailingPipe(io.BytesIO):
+    """A binary stream whose writes and flushes raise ``error`` while it is set."""
+
+    error: OSError | None = None
+
+    def write(self, data: Any) -> int:
+        if self.error:
+            raise self.error
+        return super().write(data)
+
+    def flush(self) -> None:
+        if self.error:
+            raise self.error
+
+
+@pytest.mark.parametrize("method", ["write", "flush"])
+@pytest.mark.parametrize(
+    ("error", "client_left"),
+    [
+        (BrokenPipeError(), True),
+        (ConnectionResetError(), True),
+        (OSError(errno.EINVAL, "Invalid argument"), True),  # a closed pipe on Windows
+        (OSError(errno.ENOSPC, "No space left on device"), False),
+        (OSError(errno.EIO, "Input/output error"), False),
+    ],
+    ids=["broken-pipe", "reset", "einval", "disk-full", "io-error"],
+)
+def test_only_a_disconnect_on_the_protocol_stream_means_the_client_left(
+    method: str, error: OSError, client_left: bool
+) -> None:
+    from gflow_cli.mcp.server import _ClientGoneError, _ProtocolStdout
+
+    pipe = _FailingPipe()
+    stream = _ProtocolStdout(pipe, encoding="utf-8", write_through=True)
+    stream.write("sent")
+    stream.flush()
+    assert pipe.getvalue() == b"sent"
+
+    pipe.error = error
+    with pytest.raises(_ClientGoneError if client_left else OSError) as caught:
+        stream.write("lost") if method == "write" else stream.flush()
+    assert (caught.value is error) is not client_left
+    pipe.error = None

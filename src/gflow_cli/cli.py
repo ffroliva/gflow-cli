@@ -67,7 +67,11 @@ from gflow_cli.config import (
     warn_if_removed_gemini_key_set,
 )
 from gflow_cli.errors import ConfigurationError, exit_code_for
-from gflow_cli.observability import DEBUG_LEVEL, configure_logging
+from gflow_cli.observability import (
+    DEBUG_LEVEL,
+    configure_logging,
+    tolerate_a_dead_stderr,
+)
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
 
 logger = structlog.get_logger(__name__)
@@ -341,6 +345,9 @@ def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
         cli_version=__version__,
         correlation_id=str(uuid.uuid4()),
     )
+    # An MCP host can close its end of stderr. Before anything writes to it.
+    if ctx.invoked_subcommand == "mcp":
+        tolerate_a_dead_stderr()
     _apply_env_file_option(ctx, env_file)
     _bootstrap_settings_and_logging(ctx)
     if verbose:

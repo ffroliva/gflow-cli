@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WireFormatError` (exit 7, `charged: yes`), names the host, and says the image is in the Flow project. The
   error carries the link's scheme and host only, not its path or query. The list of trusted hosts has not
   changed.
+- **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
+  server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
+  notice, or a log line with `-v` or `GFLOW_CLI_LOG_LEVEL=INFO`. The server now discards what it cannot
+  write to stderr and keeps running, while a host that reads stderr receives the same output as before. Once
+  the client closes its end of both the input and output pipes, the server now exits 0 without a traceback;
+  it exited 1, which telemetry counted as a crash. Any other error still exits as before.
 
 ## [0.122.0] — 2026-12-23
 
