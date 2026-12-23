@@ -419,3 +419,42 @@ async def test_mcp_voice_tts_rejects_boolean_max_credits(mcp_server) -> None:
                 "max_credits": True,
             },
         )
+
+
+@pytest.mark.asyncio
+async def test_mcp_elevenlabs_acquires_server_rate_limiter_before_mkdir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli import config
+    from gflow_cli.mcp import tools as common
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+    from gflow_cli.services.audio_narration import NarrationResult
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    config.reset_settings()
+    acquire = AsyncMock(return_value=False)
+    monkeypatch.setattr(common._rate_limiter, "acquire", acquire)
+    narrate_mock = AsyncMock(side_effect=AssertionError("must not run"))
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.narrate", narrate_mock)
+
+    limited = await gflow_voice_tts(
+        text="hello",
+        out_file="nested/voice.mp3",
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=10,
+    )
+    assert limited["status"] == "rate_limited"
+    assert not (tmp_path / "nested").exists()
+    acquire.assert_awaited_once()
+    narrate_mock.assert_not_called()
+
+    # Free Edge provider bypasses the spend rate limiter.
+    edge_result = NarrationResult(tmp_path / "edge.mp3", "edge", "audio/mpeg")
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.narrate", lambda **_: edge_result)
+    ok = await gflow_voice_tts(text="hello", out_file="edge.mp3", provider="edge")
+    assert ok["status"] == "ok"
+    assert acquire.await_count == 1
+    config.reset_settings()

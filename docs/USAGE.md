@@ -541,7 +541,9 @@ ElevenLabs (`--provider elevenlabs`) uses `ELEVENLABS_API_KEY` (the same key as 
 requires an explicit `--voice ID` and `--max-credits N` (expected cost is 1 ElevenLabs credit per
 character for `eleven_multilingual_v2`, independent of `GFLOW_CLI_MAX_CREDITS`), and prints the
 expected cost to stderr before sending. It rejects custom rate or pitch and maps missing key/voice/cap
-to exit 11, exhausted quota to exit 37, rate limits to exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`), and over-cap requests to exit 45.
+to exit 11, exhausted quota to exit 37, rate limits to exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`), and
+requests whose **estimated** cost exceeds `--max-credits` to exit 45 (the cap checks the estimate
+and does not guarantee the actual charge stays within it).
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
 

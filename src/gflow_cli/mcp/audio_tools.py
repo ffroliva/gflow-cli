@@ -42,6 +42,7 @@ async def _synthesize(
     rate: str,
     pitch: str,
     max_credits: int | None,
+    tool_name: str,
 ) -> dict[str, Any]:
     if provider == "elevenlabs" and no_spend_active():
         raise ConfigurationError(
@@ -57,6 +58,9 @@ async def _synthesize(
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
         return output
+    if provider == "elevenlabs" and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        log.warning("mcp.tool.rate_limited", tool=tool_name)
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
     out_path = Path(output)
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,6 +104,7 @@ async def gflow_voice_tts(
         rate=rate,
         pitch=pitch,
         max_credits=max_credits,
+        tool_name="gflow_voice_tts",
     )
 
 
@@ -124,6 +129,7 @@ async def gflow_narrate(
         rate=rate,
         pitch=pitch,
         max_credits=max_credits,
+        tool_name="gflow_narrate",
     )
 
 
