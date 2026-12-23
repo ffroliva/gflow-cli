@@ -144,7 +144,8 @@ def _is_allowed_download_host(url: str) -> bool:
         parsed = urlparse(url)
     except (ValueError, TypeError):
         return False
-    if parsed.scheme != "https" or not parsed.hostname:
+    # A backslash is "/" to the browser: it would connect to another host than the one read here.
+    if parsed.scheme != "https" or not parsed.hostname or "\\" in url:
         return False
     host = parsed.hostname.lower()
     return any(

@@ -25,9 +25,12 @@ import pytest
 import structlog
 
 from gflow_cli import telemetry
+from gflow_cli.api._flow_generation import _validate_fife_url
 from gflow_cli.api.client import FlowApiClient, FlowApiError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect, GenerateImageRequest
+from gflow_cli.api.transports._ui_common import _is_allowed_download_host
+from gflow_cli.api.transports.direct_http._image_layers import _validate_cdn_url
 from gflow_cli.config import Settings
 from gflow_cli.errors import ContentPolicyError, GFlowError, WafRejectionError, WireFormatError
 
@@ -1096,7 +1099,7 @@ class TestDownloadImageHosts:
         report = str(caught.value.to_problem_details())
         assert "images.example.com" in report
         assert "SECRET" not in report
-        assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
+        assert (caught.value.charged, caught.value.next_action) == ("maybe", "reconcile")
 
     async def test_a_refused_http_link_names_its_host(
         self, client: FlowApiClient, tmp_path: Path
@@ -1105,14 +1108,26 @@ class TestDownloadImageHosts:
         with pytest.raises(WireFormatError, match=r"images\.example\.com"):
             await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
 
+    @pytest.mark.parametrize("disguise", ["\\.google", "\\@flow-content.google"])
+    def test_a_backslash_does_not_pass_off_another_host_as_google(self, disguise: str) -> None:
+        """Python reads a Google host in these; the browser connects to 127.0.0.1."""
+        url = f"https://127.0.0.1{disguise}/x"
+        assert not _is_allowed_download_host(url)
+        with pytest.raises(ValueError, match="backslash"):
+            _validate_fife_url(url)
+        with pytest.raises(WireFormatError):
+            _validate_cdn_url(url)
+
+    @pytest.mark.parametrize(
+        "url", ["https://[bad/asb/SECRET?sig=SECRET", "https://u:SECRET@\u2100.com/x"]
+    )
     async def test_a_malformed_image_link_is_a_typed_error(
-        self, client: FlowApiClient, tmp_path: Path
+        self, client: FlowApiClient, tmp_path: Path, url: str
     ) -> None:
-        url = "https://[bad/asb/SECRET?sig=SECRET"
         with pytest.raises(WireFormatError) as caught:
             await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
         assert "SECRET" not in f"{caught.value} {caught.value.to_problem_details()}"
-        assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
+        assert (caught.value.charged, caught.value.next_action) == ("maybe", "reconcile")
 
     async def test_a_refused_url_is_reported_without_its_path(
         self, client: FlowApiClient, tmp_path: Path

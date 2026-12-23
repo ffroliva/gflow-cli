@@ -98,8 +98,15 @@ def _validate_cdn_url(url: str) -> str:
 
     parts = urlsplit(url)
     host = parts.hostname or ""
-    if parts.scheme != "https" or not (
-        host == _ALLOWED_HOSTS[0] or host.endswith(_ALLOWED_HOSTS[1]) or host == _ALLOWED_HOSTS[2]
+    # A backslash is "/" to the browser: it would connect to another host than the one read here.
+    if (
+        parts.scheme != "https"
+        or "\\" in url
+        or not (
+            host == _ALLOWED_HOSTS[0]
+            or host.endswith(_ALLOWED_HOSTS[1])
+            or host == _ALLOWED_HOSTS[2]
+        )
     ):
         raise WireFormatError(
             detail=f"Refusing non-Google layer download URL host: {host!r}",

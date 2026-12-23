@@ -260,6 +260,9 @@ def _validate_fife_url(url: str) -> None:
     if parts.scheme != "https":
         msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r} host={parts.hostname!r}"
         raise ValueError(msg)
+    if "\\" in url:  # "/" to the browser: it would connect to another host than the one read here
+        msg = "Refusing download URL with a backslash"
+        raise ValueError(msg)
     host = parts.hostname or ""
     # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
     # Since 2026-12-10 some accounts get the image on an iFxMud status reply as
@@ -302,20 +305,21 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
         check(url)
     except ValueError as exc:
         # No path: on an unknown host it can carry the token, and users post this error.
+        reason = str(exc)
         try:
             parts = urlsplit(url)
             route = f"{parts.scheme}://{parts.hostname or ''}"
-        except ValueError:  # the link itself is malformed
-            route = ""
+        except ValueError:  # urlsplit's own message can quote credentials
+            route, reason = "", "The link is malformed."
         raise WireFormatError(
-            detail=f"Flow made the image, but gflow did not download it. {exc}",
+            detail=f"Flow made the image, but gflow did not download it. {reason}",
             route=route,
             remediation_hint=(
                 "The image is in your Flow project; save it from there. Generating again makes a "
                 "new one. Report the host named above at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
-            charged="yes",
+            charged="maybe",
             next_action="reconcile",
         ) from exc
 
