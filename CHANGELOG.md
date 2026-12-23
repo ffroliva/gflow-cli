@@ -7,16 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **CI — the weekly dependency watch accepts the same advisories as CI.** `deps-watch` failed on
-  GHSA-rr9w-vmjp-9cg9 (Pillow `ImageMath`, no fixed release), which `ci.yml` already accepts because gflow
-  never uses that module. A test now fails when the two lists differ.
-
 ### Security
 
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
   and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
+- **Security fixes of dependencies are merged automatically.** A Dependabot pull request on the root `uv.lock`
+  that fixes a known vulnerability in one package is merged once all its checks pass and the release is a day
+  old. Major versions, browser drivers and ordinary updates still wait for a maintainer.
+- **The dependency audit fails when a fix is overdue, not when none exists.** It fails three days after both
+  the fixed release and its advisory are public. A vulnerability without a fixed release is a warning, so the exception for
+  Pillow (GHSA-rr9w-vmjp-9cg9) is gone.
 
 ## [0.122.0] — 2026-12-23
 

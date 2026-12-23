@@ -1,0 +1,48 @@
+name: Merge dependency security fixes
+
+# Dependabot opens a pull request when a dependency's security fix is released. This job merges
+# it once every check passes and the release is a day old, so nobody has to watch for it.
+# The rules, and what stays open for a person, are in scripts/ci/dependency_fixes.py. When a fix
+# is not taken within three days of its advisory, the `pip-audit` check in ci.yml and deps-watch.yml fails.
+#
+# A schedule instead of a Dependabot event: the age rule needs a later look, and this job always
+# runs the reviewed code on `develop`, never code from the pull request.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the decision for each pull request without merging"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-fix-merge
+
+jobs:
+  merge:
+    name: Merge one security fix
+    if: github.repository == 'ffroliva/gflow-cli' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # merge
+      pull-requests: write # merge
+      checks: read # required checks
+      statuses: read # required checks
+      actions: write # start CI on develop after the merge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Decide and merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        # Standard library only, so no project install is needed.
+        run: python3 scripts/ci/dependency_fixes.py merge $DRY_RUN
