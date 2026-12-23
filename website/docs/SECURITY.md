@@ -185,6 +185,7 @@ The following controls are active on this repository to prevent accidental leaka
 |---|---|---|
 | **GitHub Secret Scanning + Push Protection** | GitHub Settings → Code security | OAuth tokens, API keys, Google credentials — blocked server-side before the commit lands |
 | **`gitleaks` secret scan** | CI job `secrets-scan` (runs first, never skippable) | Entropy-based + regex detection of secrets across the full diff |
+| **CodeQL** | `.github/workflows/codeql.yml` on pushes and pull requests to `develop` and `main`, and weekly | Insecure code patterns in Python, JavaScript/TypeScript and the workflows; `tests/` and `scripts/dev/spike_*.py` are not analysed |
 | **`detect-secrets` baseline** | `.pre-commit-config.yaml` + `.secrets.baseline` | Catches high-entropy strings and keyword patterns at commit time |
 | **Repo hygiene script** | CI step + pre-commit | Blocks tracked images (`*.jpg/jpeg`), CDP lock files, test_assets output dirs, hardcoded Windows paths in any `.py` file |
 | **`.gitignore` hardening** | `.gitignore` | Last-resort catch-all for untracked files |

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GHSA-rr9w-vmjp-9cg9 (Pillow `ImageMath`, no fixed release), which `ci.yml` already accepts because gflow
   never uses that module. A test now fails when the two lists differ.
 
+### Security
+
+- **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
+  and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
+
 ## [0.122.0] — 2026-12-23
 
 ### Security
