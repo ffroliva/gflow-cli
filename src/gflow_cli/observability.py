@@ -24,6 +24,8 @@ imported directly from :mod:`gflow_cli.observability` (no submodules).
 from __future__ import annotations
 
 import hashlib
+import io
+import os
 import sys
 import traceback
 from typing import TYPE_CHECKING, Any
@@ -34,6 +36,7 @@ from gflow_cli.config import LogFormat, LogLevel
 from gflow_cli.errors import ContentPolicyError, GFlowError, WireFormatError
 
 if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
     from structlog.types import FilteringBoundLogger
 
 # Numeric stdlib-logging level constants, mirrored here so observability.py and
@@ -55,7 +58,41 @@ __all__ = [
     "emit_error_event",
     "emit_unhandled_event",
     "resolves_to_json",
+    "tolerate_a_dead_stderr",
 ]
+
+
+class _DroppableStderr(io.FileIO):
+    """The stderr descriptor of a process whose host may stop reading it."""
+
+    def write(self, data: ReadableBuffer, /) -> int:
+        try:
+            return super().write(data)
+        except OSError:
+            # Repoint the descriptor, not only this object: child processes and holders of
+            # the original stream write to it too.
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, self.fileno())
+            os.close(devnull)
+            return super().write(data)
+
+
+def tolerate_a_dead_stderr() -> None:
+    """Discard stderr output from the first write that fails; until then change nothing.
+
+    Call it before :func:`configure_logging`, which keeps the stream it finds.
+    """
+    stream = sys.stderr
+    # Only the process's own pipe or file: a console cannot lose its reader, and a stream
+    # that a caller put in place stays.
+    if stream is None or stream is not sys.__stderr__ or stream.isatty():
+        return
+    sys.stderr = io.TextIOWrapper(
+        io.BufferedWriter(_DroppableStderr(stream.fileno(), "w", closefd=False)),
+        encoding=stream.encoding,
+        errors=stream.errors,
+        line_buffering=True,
+    )
 
 
 def resolves_to_json(fmt: LogFormat) -> bool:
