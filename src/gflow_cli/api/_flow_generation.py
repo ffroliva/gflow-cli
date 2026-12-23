@@ -295,12 +295,15 @@ def _validate_fife_final_url(url: str) -> None:
         raise ValueError(msg) from None
 
 
-def _guard_image_download(check: Callable[[str], None], url: str, route: str) -> None:
+def _guard_image_download(check: Callable[[str], None], url: str) -> None:
     """Run a host check on ``url``; its refusal becomes a typed error, because Flow has made
     the image and only the copy failed."""
     try:
         check(url)
     except ValueError as exc:
+        # No path: on an unknown host it can carry the token, and users post this error.
+        parts = urlsplit(url)
+        route = f"{parts.scheme}://{parts.hostname or ''}"
         raise WireFormatError(
             detail=f"Flow made the image, but gflow did not download it. {exc}",
             route=route,
@@ -448,7 +451,7 @@ class GenerationSurface(WorkspaceSurface):
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
         route = _strip_query(image.fife_url)
-        _guard_image_download(_validate_fife_url, image.fife_url, route)
+        _guard_image_download(_validate_fife_url, image.fife_url)
 
         async def attempt() -> Any:
             page = await self._checkout_page()
@@ -463,7 +466,7 @@ class GenerationSurface(WorkspaceSurface):
             # The image exists and spent quota: a re-run spends it again (#941).
             exc.retryable = False
             raise
-        _guard_image_download(_validate_fife_final_url, str(resp.url), route)
+        _guard_image_download(_validate_fife_final_url, str(resp.url))
         if resp.status >= 400:
             _raise_for_non_retryable(resp, await resp.text(), route=route)
         body = await resp.body()

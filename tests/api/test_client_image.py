@@ -1098,6 +1098,17 @@ class TestDownloadImageHosts:
         assert "SECRET" not in report
         assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
 
+    async def test_a_refused_url_is_reported_without_its_path(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        """A path can carry the token too, and the hint asks users to post the error."""
+        url = "https://lh3.googleusercontent.com/gg-dl/SECRETTOKEN?sig=x"
+        with pytest.raises(WireFormatError) as caught:
+            await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
+        report = f"{caught.value} {caught.value.to_problem_details()}"
+        assert "SECRETTOKEN" not in report + caught.value.route
+        assert caught.value.route == "https://lh3.googleusercontent.com"
+
     async def test_an_lh3_asb_status_reply_url_is_accepted(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
