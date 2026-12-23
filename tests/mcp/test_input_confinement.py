@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from gflow_cli.config import Settings, reset_settings
-from gflow_cli.mcp import image_tools, openai_api, tools, video_captions_tools
+from gflow_cli.mcp import generation_params, image_tools, openai_api, tools, video_captions_tools
 from gflow_cli.mcp.server import build_app, server
 from gflow_cli.mcp.video_assembly import gflow_video_assemble
 from tests.mcp.openai_fakes import PNG
@@ -345,6 +345,18 @@ async def test_the_queued_job_names_the_one_prompt_file_it_may_open(
     for prompt in (inside, "a cat", "https://example.com/in.png"):
         await _reverse_engineer(tool, prompt)
     assert [p.get("prompt_files") or {} for p in queued] == [{inside: inside}, {}, {}]
+
+
+@pytest.mark.usefixtures("http")
+async def test_http_refuses_a_prompt_link_to_a_file_without_an_extension(
+    dirs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        generation_params, "checked_input", lambda _value: (str(dirs["out"] / "blob"), None)
+    )
+    result = await _reverse_engineer("gflow_generate_image", str(dirs["out"] / "in.png"))
+    assert result["error"]["status"] == 400
+    assert "extension" in result["error"]["detail"]
 
 
 async def test_stdio_still_reads_any_prompt_file(

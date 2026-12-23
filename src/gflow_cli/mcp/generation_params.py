@@ -316,6 +316,8 @@ def checked_prompt_files(
     if not named or not names_media_file(prompt):
         return {}, None
     path, refusal = checked_input(prompt)
+    if not refusal and not names_media_file(path):  # the worker would take the name for text
+        refusal = f"'{prompt}' links to a file without an image or video extension; use a copy."
     return ({}, bad_param("Invalid Input", refusal)) if refusal else ({prompt: path}, None)
 
 

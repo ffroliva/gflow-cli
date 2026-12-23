@@ -419,6 +419,11 @@ def test_the_directory_can_be_created(prompt: str, tmp_path: Path) -> None:
     (tmp_path / _get_clean_name(prompt) / "frames").mkdir(parents=True)
 
 
+def test_a_prompt_that_only_looks_like_an_address_is_text() -> None:
+    assert not runtime._is_url("http://[draft")  # pyright: ignore[reportPrivateUsage]
+    assert not runtime.names_media_file("http://[draft")
+
+
 def test_a_queued_job_opens_only_the_prompt_file_it_was_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

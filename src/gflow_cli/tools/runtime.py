@@ -54,7 +54,10 @@ def parse_panels_option(value: object) -> int:
 def _is_url(s: str) -> bool:
     if s.startswith("-"):
         return False
-    parsed = urlparse(s)
+    try:
+        parsed = urlparse(s)
+    except ValueError:  # "http://[draft" is text, not an address
+        return False
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
