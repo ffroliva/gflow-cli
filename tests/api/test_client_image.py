@@ -574,11 +574,11 @@ class TestDownloadImage:
         self, client: FlowApiClient, tmp_path: Path, bad_url: str
     ) -> None:
         """SSRF guard: any URL that is not HTTPS-on-Google must raise
-        ValueError BEFORE any network call is attempted."""
+        WireFormatError BEFORE any network call is attempted."""
         get_mock = AsyncMock()
         client._page.request.get = get_mock
 
-        with pytest.raises(ValueError):
+        with pytest.raises(WireFormatError):
             await client.download_image(_make_image(fife_url=bad_url), tmp_path / "out.png")
 
         # Crucially, no request was issued — the guard fires pre-flight.
@@ -1068,7 +1068,7 @@ class TestDownloadImageHosts:
         self, client: FlowApiClient, tmp_path: Path, bad_url: str
     ) -> None:
         get_mock = self._serve(client)
-        with pytest.raises(ValueError):
+        with pytest.raises(WireFormatError):
             await client.download_image(_make_image(fife_url=bad_url), tmp_path / "out.png")
         get_mock.assert_not_called()
 
@@ -1081,11 +1081,33 @@ class TestDownloadImageHosts:
     ) -> None:
         self._serve(client, final_url=landed_on)
         out = tmp_path / "out.png"
-        with pytest.raises(ValueError, match="redirected"):
+        with pytest.raises(WireFormatError, match="redirected"):
             await client.download_image(
                 _make_image(fife_url="https://flow.google.com/asb/opaque=s0"), out
             )
         assert not out.exists()
+
+    async def test_a_refused_host_is_named_without_the_signed_url(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        url = "https://images.example.com/asb/SECRET?Signature=SECRET"
+        with pytest.raises(WireFormatError) as caught:
+            await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
+        report = str(caught.value.to_problem_details())
+        assert "images.example.com" in report
+        assert "SECRET" not in report
+        assert (caught.value.charged, caught.value.next_action) == ("yes", "reconcile")
+
+    async def test_a_refused_url_is_reported_without_its_path(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        """A path can carry the token too, and the hint asks users to post the error."""
+        url = "https://lh3.googleusercontent.com/gg-dl/SECRETTOKEN?sig=x"
+        with pytest.raises(WireFormatError) as caught:
+            await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
+        report = f"{caught.value} {caught.value.to_problem_details()}"
+        assert "SECRETTOKEN" not in report + caught.value.route
+        assert caught.value.route == "https://lh3.googleusercontent.com"
 
     async def test_an_lh3_asb_status_reply_url_is_accepted(
         self, client: FlowApiClient, tmp_path: Path
@@ -1113,7 +1135,7 @@ class TestDownloadImageHosts:
         self, client: FlowApiClient, tmp_path: Path, bad_url: str
     ) -> None:
         get_mock = self._serve(client)
-        with pytest.raises(ValueError):
+        with pytest.raises(WireFormatError):
             await client.download_image(_make_image(fife_url=bad_url), tmp_path / "out.png")
         get_mock.assert_not_called()
 

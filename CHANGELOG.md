@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fixed release and its advisory are public. A vulnerability without a fixed release is a warning, so the exception for
   Pillow (GHSA-rr9w-vmjp-9cg9) is gone.
 
+### Fixed
+
+- **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
+  outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
+  `WireFormatError` (exit 7, `charged: yes`), names the host, and says the image is in the Flow project. The
+  error carries the link's scheme and host only, not its path or query. The list of trusted hosts has not
+  changed.
+
 ## [0.122.0] — 2026-12-23
 
 ### Security
