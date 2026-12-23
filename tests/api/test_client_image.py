@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import inspect
+import traceback
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1119,14 +1120,22 @@ class TestDownloadImageHosts:
             _validate_cdn_url(url)
 
     @pytest.mark.parametrize(
-        "url", ["https://[bad/asb/SECRET?sig=SECRET", "https://u:SECRET@\u2100.com/x"]
+        "url",
+        [
+            "https://[bad/asb/SECRET?sig=SECRET",
+            "https://u:SECRET@\u2100.com/x",
+            "https://lh3.google.com\\asb\\SECRET",
+            "http://lh3.google.com\\asb\\SECRET",
+        ],
     )
-    async def test_a_malformed_image_link_is_a_typed_error(
+    async def test_a_strange_image_link_is_a_typed_error_without_its_secrets(
         self, client: FlowApiClient, tmp_path: Path, url: str
     ) -> None:
         with pytest.raises(WireFormatError) as caught:
             await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
-        assert "SECRET" not in f"{caught.value} {caught.value.to_problem_details()}"
+        # The chain too: the worker logs it.
+        chain = "".join(traceback.format_exception(caught.value, limit=0))
+        assert "secret" not in f"{chain} {caught.value.to_problem_details()}".lower()
         assert (caught.value.charged, caught.value.next_action) == ("maybe", "reconcile")
 
     async def test_a_refused_url_is_reported_without_its_path(

@@ -256,12 +256,12 @@ def _validate_fife_url(url: str) -> None:
     ``flow-content.google``; the ``.google`` allowance is a small concession
     for any future CDN swap that stays inside Google's TLD.
     """
+    if "\\" in url:  # "/" to the browser: it would connect to another host than the one read here
+        msg = "Refusing download URL with a backslash"
+        raise ValueError(msg)
     parts = urlsplit(url)
     if parts.scheme != "https":
         msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r} host={parts.hostname!r}"
-        raise ValueError(msg)
-    if "\\" in url:  # "/" to the browser: it would connect to another host than the one read here
-        msg = "Refusing download URL with a backslash"
         raise ValueError(msg)
     host = parts.hostname or ""
     # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
@@ -307,7 +307,7 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
         # No path: on an unknown host it can carry the token, and users post this error.
         reason = str(exc)
         try:
-            parts = urlsplit(url)
+            parts = urlsplit(url.replace("\\", "/"))  # as the browser reads it
             route = f"{parts.scheme}://{parts.hostname or ''}"
         except ValueError:  # urlsplit's own message can quote credentials
             route, reason = "", "The link is malformed."
@@ -321,7 +321,7 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
             ),
             charged="maybe",
             next_action="reconcile",
-        ) from exc
+        ) from None  # the cause can quote credentials, and the worker logs it
 
 
 def _keep_headless_fallback(

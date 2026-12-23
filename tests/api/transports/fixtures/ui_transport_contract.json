@@ -99,7 +99,7 @@
     "_elide_large_value": "function (value: 'Any') -> 'Any' sha=eaee8160b0bb2038",
     "_entity_ids_from_request_body": "function (post_data: 'str | None') -> 'set[str]'",
     "_images_from_responses": "function (responses: 'list[dict[str, Any]]') -> 'tuple[list[GeneratedImage], int | None, str, dict[str, Any]]' sha=faf84b4ead8ea284",
-    "_is_allowed_download_host": "function (url: 'str') -> 'bool' sha=2a1a184ee38e63fe",
+    "_is_allowed_download_host": "function (url: 'str') -> 'bool' sha=1d6a4611b7bc37ff",
     "_jitter_ms": "function (base_ms: 'int', variance: 'float' = 0.25) -> 'int' sha=ff8ed9eb238c4574",
     "_reference_field_count": "function (post_data: 'str | None') -> 'int' sha=49ece681a322b0ff",
     "_summarize_batch_request_body": "function (post_data: 'str | None') -> 'dict[str, Any]' sha=0dec84f9b5d4ae2d",
