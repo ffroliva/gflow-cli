@@ -23,6 +23,7 @@ from gflow_cli.observability import (
     configure_logging,
     emit_error_event,
     emit_unhandled_event,
+    is_terminal,
     tolerate_a_dead_stderr,
 )
 
@@ -294,6 +295,12 @@ def test_a_failed_stderr_write_points_the_descriptor_at_the_null_device() -> Non
         assert os.write(write_end, b"also lost") == 9
         # Windows calls the null device a terminal; the telemetry notice would count as shown.
         assert not raw.isatty()
+
+
+def test_the_null_device_is_not_a_terminal() -> None:
+    """Windows reports ``NUL`` as one, so a notice sent there would count as shown."""
+    with open(os.devnull, "w", encoding="utf-8") as null:
+        assert not is_terminal(null)
 
 
 def test_the_process_stderr_keeps_receiving_output(

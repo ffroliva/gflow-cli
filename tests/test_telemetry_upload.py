@@ -257,7 +257,7 @@ def test_process_that_shows_notice_can_upload_a_later_eligible_week(
 ) -> None:
     from gflow_cli import telemetry_upload
 
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
     assert telemetry.maybe_show_notice()
     monkeypatch.setattr(telemetry, "uploads_enabled", lambda: True)
     start = _week_start(3)

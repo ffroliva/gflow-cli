@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A download link cannot disguise its host with a backslash.** `https://evil.com\@flow-content.google/` passed
   the host checks for images, videos and image layers, and the browser would then connect to `evil.com`. gflow now
   refuses any download link that contains a backslash. No such link has been seen from Flow.
+- **The telemetry notice no longer counts as shown when stderr is discarded on Windows.** Windows reports the null
+  device as a terminal, so a host application that starts gflow with stderr sent there marked the notice as
+  seen, and weekly uploads could start without anyone having read it.
 - **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
