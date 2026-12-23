@@ -1,5 +1,5 @@
 ---
-description: "The gflow-cli MCP server connects Claude Code, Cursor, Codex and VS Code to Google Flow for Veo video and Nano Banana images: tools, transports and security."
+description: "Reference for the gflow-cli MCP server: every tool, stdio and HTTP transports, client configuration, credit controls and the security model."
 ---
 
 # Model Context Protocol (MCP) Server for gflow-cli
@@ -9,6 +9,8 @@ The gflow-cli MCP server connects Claude Code, Claude Desktop, Cursor, VS Code, 
 This document describes the design, configuration, security model, and developer setup for the `gflow-cli` MCP server.
 
 ## Quick start
+
+For a short setup guide, see the [Google Flow MCP server](GOOGLE_FLOW_MCP.md) page.
 
 Run these three commands, then restart the app:
 

@@ -170,15 +170,16 @@ The server these register can spend your Veo credits on video. Other clients:
 
 | Client | One step |
 |---|---|
-| **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills) |
+| **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills; it installs disabled, then `/plugin enable gflow@gflow-cli`). [Claude Code setup](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_CLAUDE_CODE/) |
 | **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` |
+| **Antigravity** | `agy mcp add gflow gflow mcp run` ([Antigravity setup](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_ANTIGRAVITY/)) |
+| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` ([Codex setup](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_CODEX/)) |
 | **Any MCP client** | command `uvx`, arguments `gflow-cli mcp run`; or `gflow serve` for Streamable HTTP at `/mcp` |
 | **OpenAI SDK code** | `gflow serve`, then `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` and `POST /v1/images/edits` with Flow image models, `b64_json` responses, and `GET /v1/models` ([docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)) |
 
-The Claude Code plugin ships disabled, because enabling it starts a server that can spend your Veo credits. For a hard guarantee, register `gflow mcp run --no-spend`, which never registers the credit-spending tools. Full setup: [docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/).
+The Claude Code plugin ships disabled, because enabling it starts a server that can spend your Veo credits. For a hard guarantee, register `gflow mcp run --no-spend`, which never registers the credit-spending tools. Setup page: [Google Flow MCP server](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_MCP/); scripting and HTTP: [Google Flow API](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_API/); many images at once: [Google Flow bulk image generator](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_BULK_IMAGE_GENERATOR/). Full setup: [docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/).
 
 ## 60-second quick start
 
@@ -301,7 +302,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | Machine-readable self-description | `capabilities`, `--help --json`, `models`, `llms.txt`, agent skills | — | — | — | — | Agent skills |
 | Live-verified against real Flow every release | Yes (since v0.54.0) | — | — | — | — | — |
 
-The full list of planned items is in [#1367](https://github.com/ffroliva/gflow-cli/issues/1367). A correction to a cell is welcome as an issue or a pull request.
+The full list of planned items is in [#1367](https://github.com/ffroliva/gflow-cli/issues/1367). A correction to a cell is welcome as an issue or a pull request. For which tool fits which job, see [Google Flow automation tools compared](https://ffroliva.github.io/gflow-cli/docs/COMPARISON/).
 
 ## Frequently asked questions
 

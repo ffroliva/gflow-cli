@@ -6,6 +6,8 @@ This document describes the design, configuration, security model, and developer
 
 ## Quick start
 
+For a short setup guide, see the [Google Flow MCP server](GOOGLE_FLOW_MCP.md) page.
+
 Run these three commands, then restart the app:
 
 ```bash

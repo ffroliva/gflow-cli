@@ -55,6 +55,14 @@ This file is published at https://ffroliva.github.io/gflow-cli/llms.txt and in t
 - [All key documentation in one file](https://ffroliva.github.io/gflow-cli/llms-full.txt): README, user guide and error reference as plain text
 - [README](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/README.md): Project overview, install, 60-second quick start.
 - [User Guide](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/USER_GUIDE.md): Task-oriented walkthroughs — first setup, batch video, multi-image, log forensics, recovery, multi-account.
+- [Google Flow MCP server](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_MCP/): setup for Claude Code, Claude Desktop, Codex, Cursor and VS Code, and credit limits.
+- [Google Flow MCP for Antigravity](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_ANTIGRAVITY/): setup for the Antigravity app, CLI and IDE.
+- [Google Flow in Claude Code](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_CLAUDE_CODE/): MCP server or plugin setup.
+- [Google Flow in Codex](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_CODEX/): MCP setup and the tool timeout.
+- [Google Flow bulk image generator](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_BULK_IMAGE_GENERATOR/): images from a list of prompts.
+- [日本語クイックスタート](https://ffroliva.github.io/gflow-cli/docs/QUICKSTART_JA/): Japanese getting-started page.
+- [Google Flow API](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_API/): there is no public Flow API; the official and unofficial options.
+- [Google Flow automation tools compared](https://ffroliva.github.io/gflow-cli/docs/COMPARISON/): gflow-cli, flow-mcp, FlowKit and useapi.net.
 - [Google Flow image to video](https://ffroliva.github.io/gflow-cli/docs/IMAGE_TO_VIDEO/): `gflow video i2v`, start and end frames, models and credits.
 - [中文快速上手](https://ffroliva.github.io/gflow-cli/docs/QUICKSTART_ZH/): Chinese getting-started page: install, sign in, first image and video, MCP setup.
 - [Usage](https://raw.githubusercontent.com/ffroliva/gflow-cli/main/docs/USAGE.md): Command-by-command reference, including `gflow credits user|list`, manifest format, and exit codes.

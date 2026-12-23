@@ -40,6 +40,14 @@ Guides for gflow-cli, the MCP server and CLI for Google Flow: install and sign i
 | **[docs/FILM_IMAGE_RECIPE.md](FILM_IMAGE_RECIPE.md)** | Generate a character sheet and matching variants for a film template | Preparing images for Lemo-Opuscar or another film library |
 | **[docs/FIRST_VIDEO_RECIPE.md](FIRST_VIDEO_RECIPE.md)** | A first talking-presenter video from nothing: install, avatar, desk studio, talking take, optional voice change, upscale, music | Making a first video |
 | **[docs/AVATAR_VIDEO_RECIPE.md](AVATAR_VIDEO_RECIPE.md)** | Make a talking-avatar video: a character, three spoken takes from three angles, lip-sync checks, the joined cut and optional TV graphics | Making a consistent-character video, or replicating the Avalyn video |
+| **[docs/GOOGLE_FLOW_MCP.md](GOOGLE_FLOW_MCP.md)** | Short setup page for the Google Flow MCP server, per client. | Connecting an AI assistant for the first time |
+| **[docs/GOOGLE_FLOW_ANTIGRAVITY.md](GOOGLE_FLOW_ANTIGRAVITY.md)** | Google Flow MCP setup for the Antigravity app, CLI and IDE. | Connecting Antigravity |
+| **[docs/GOOGLE_FLOW_CLAUDE_CODE.md](GOOGLE_FLOW_CLAUDE_CODE.md)** | Google Flow setup for Claude Code: MCP server or plugin. | Connecting Claude Code |
+| **[docs/GOOGLE_FLOW_CODEX.md](GOOGLE_FLOW_CODEX.md)** | Google Flow MCP setup for Codex. | Connecting Codex |
+| **[docs/GOOGLE_FLOW_BULK_IMAGE_GENERATOR.md](GOOGLE_FLOW_BULK_IMAGE_GENERATOR.md)** | Images from a list of prompts, from the command line. | Generating many images |
+| **[docs/QUICKSTART_JA.md](QUICKSTART_JA.md)** | Japanese getting-started page. | Japanese readers |
+| **[docs/GOOGLE_FLOW_API.md](GOOGLE_FLOW_API.md)** | What exists instead of a public Google Flow API. | Calling Flow from code |
+| **[docs/COMPARISON.md](COMPARISON.md)** | gflow-cli beside other Google Flow automation tools. | Choosing a tool |
 | **[docs/IMAGE_TO_VIDEO.md](IMAGE_TO_VIDEO.md)** | Turn an image into a video with Google Flow: `gflow video i2v`, frames, models and credits. | Turning a still image into a video |
 | **[docs/QUICKSTART_ZH.md](QUICKSTART_ZH.md)** | 中文快速上手：安装、登录、生成图片和视频、接入 AI 助手。 | Getting started in Chinese |
 | **[docs/USAGE.md](USAGE.md)** | Command-by-command reference, credit-balance inspection, manifest format, recipes, exit-code table | Day-to-day CLI use — look up specific commands / flags |
