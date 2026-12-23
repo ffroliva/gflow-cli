@@ -87,8 +87,8 @@ Video generation spends Flow credits. Three controls limit that:
 - **A default cap.** `gflow config set GFLOW_CLI_MAX_CREDITS 20` sets a default cap that a server started by your
   client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
   replaces it, even when higher. A video upscale takes no per-request value, so only the default
-  caps a 4K upscale. Restart the client
-  after setting it: a server that is already running keeps the old value.
+  caps a 4K upscale. Restart the client,
+  and any running gflow worker, after setting it: a process that is already running keeps the old value.
 - **No spending at all.** Use `"args": ["mcp", "run", "--no-spend"]`. The tools that spend credits
   are then never registered, so the assistant cannot call them. It is the only hard limit for this server's tools, and it removes image
   generation as well as video. A `gflow` command run in a terminal can still spend.
