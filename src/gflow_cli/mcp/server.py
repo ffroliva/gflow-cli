@@ -10,13 +10,14 @@ to always target stderr.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hmac
 import io
 import json
 import os
 import sys
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Literal, cast
 
 import structlog
@@ -486,21 +487,28 @@ class _ClientGoneError(Exception):
     """The MCP client closed its end of the protocol pipe."""
 
 
+@contextmanager
+def _client_gone_on_disconnect() -> Generator[None, None, None]:
+    try:
+        yield
+    except OSError as exc:
+        # Windows reports a closed pipe as EINVAL, not as a broken pipe.
+        if isinstance(exc, BrokenPipeError | ConnectionResetError) or exc.errno == errno.EINVAL:
+            raise _ClientGoneError from exc
+        raise
+
+
 class _ProtocolStdout(io.TextIOWrapper):
-    """The JSON-RPC channel. A failed write here means the client left; an ``OSError``
-    from anywhere else in the server stays an error."""
+    """The JSON-RPC channel. A disconnect here means the client left; any other failed
+    write, and an ``OSError`` from anywhere else in the server, stays an error."""
 
     def write(self, s: str, /) -> int:
-        try:
+        with _client_gone_on_disconnect():
             return super().write(s)
-        except OSError as exc:
-            raise _ClientGoneError from exc
 
     def flush(self) -> None:
-        try:
+        with _client_gone_on_disconnect():
             super().flush()
-        except OSError as exc:
-            raise _ClientGoneError from exc
 
 
 async def run_stdio() -> None:
