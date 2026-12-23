@@ -598,3 +598,57 @@ def test_record_families_return_value_for_incomplete_and_empty_replies() -> None
     empty_dir = _make_profile("empty-returns")
     assert svc.record_families(empty_dir, [], listed=frozenset()) is False
     assert svc.load_snapshot(empty_dir) is None
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+def test_incomplete_reply_keeps_existing_fresh_complete_snapshot(record: Any) -> None:
+    """A partial reply must not overwrite a fresh complete snapshot (and its listed set)."""
+    pdir = _make_profile("keep-complete")
+    complete = _variant_moved_dates()
+    assert (
+        svc.record_families(pdir, parse_htrjv_families(complete), listed=listed_keys(complete))
+        is True
+    )
+    before = (pdir / svc.SNAPSHOT_FILENAME).read_bytes()
+
+    partial = [row for row in _recorded() if row[3] != "veo_3_1_lite_low_priority"]
+    record(pdir, partial)
+
+    assert (pdir / svc.SNAPSHOT_FILENAME).read_bytes() == before
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is not None
+    assert svc.retires_on_local(VideoModel.VEO_3_1_FAST, profile_dir=pdir) == date(2026, 12, 19)
+
+
+@pytest.mark.asyncio
+async def test_failed_save_of_partial_reply_falls_back_to_cached_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When saving a partial reply fails, resolve_catalog falls back to the cached snapshot."""
+    pdir = _make_profile("denon")
+    prior_partial = [row for row in _variant_moved_dates() if row[3] != "veo_3_1_lite_low_priority"]
+    assert (
+        svc.record_families(
+            pdir,
+            parse_htrjv_families(prior_partial),
+            listed=listed_keys(prior_partial),
+            observed_at=_T0,
+        )
+        is True
+    )
+
+    later_partial = [row for row in _recorded() if row[3] != "veo_3_1_lite_low_priority"]
+    fake = _FakeRead([later_partial])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+    monkeypatch.setattr(svc, "save_snapshot", lambda *_: False)
+
+    resolved = await svc.resolve_catalog(
+        profile="denon",
+        refresh=True,
+        settings=_settings_on(),
+        now=_T0 + timedelta(minutes=10),
+    )
+    assert resolved.source is CatalogSource.LIVE
+    assert resolved.observed_at == _T0
+    assert resolved.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)

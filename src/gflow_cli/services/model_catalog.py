@@ -121,6 +121,18 @@ def save_snapshot(profile_dir: Path, snapshot: CatalogSnapshot) -> bool:
     return True
 
 
+def _persist_snapshot(profile_dir: Path, snapshot: CatalogSnapshot, observed: datetime) -> bool:
+    """Persist *snapshot* unless an incomplete reply would replace a fresh complete one."""
+    if not snapshot.families and not snapshot.listed:
+        return False
+    if snapshot.listed is None:
+        cached = load_snapshot(profile_dir, now=observed)
+        if cached is not None and cached.listed is not None:
+            log.debug("model_catalog.keep_complete_snapshot")
+            return False
+    return save_snapshot(profile_dir, snapshot)
+
+
 def record_families(
     profile_dir: Path,
     families: Sequence[ModelFamily],
@@ -133,10 +145,9 @@ def record_families(
     ``listed``: :func:`~gflow_cli.api.model_catalog.listed_keys` of the reply they came from;
     left unset in the snapshot when the reply is incomplete, so it never proves absence.
     """
-    snapshot = CatalogSnapshot.from_families(
-        families, observed_at=observed_at or _utc_now(), listed=listed
-    )
-    return bool(snapshot.families or snapshot.listed) and save_snapshot(profile_dir, snapshot)
+    observed = observed_at or _utc_now()
+    snapshot = CatalogSnapshot.from_families(families, observed_at=observed, listed=listed)
+    return _persist_snapshot(profile_dir, snapshot, observed)
 
 
 def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
@@ -216,6 +227,9 @@ def _commit_live_payload(
         return None
     if snapshot.listed is None:
         log.debug("model_catalog.wire_incomplete", family_count=len(snapshot.families))
+        if not _persist_snapshot(profile_dir, snapshot, observed):
+            return None
+        return _snapshot_resolution(snapshot)
     save_snapshot(profile_dir, snapshot)
     return _snapshot_resolution(snapshot)
 
