@@ -196,5 +196,9 @@ def test_the_merge_state_is_read_again_while_github_computes_it(
     assert df._merge_state(1) == "CLEAN"
 
 
-def test_a_dry_run_merges_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _merge(monkeypatch, {2: "CLEAN"}, dry_run=True) == []
+def test_a_dry_run_reports_every_pull_request_and_merges_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _merge(monkeypatch, {2: "CLEAN", 3: "CLEAN"}, dry_run=True) == []
+    out = capsys.readouterr().out
+    assert all(f"#{n} " in out for n in (1, 2, 3))

@@ -230,7 +230,7 @@ def _merge_state(number: int) -> str:
 
 def merge(*, dry_run: bool) -> None:
     """Merge at most one: CI runs on ``develop`` before the next one, six hours later."""
-    selector = ("--author", "app/dependabot", "--base", BASE, "--state", "open")
+    selector = ("--author", "app/dependabot", "--base", BASE, "--limit", "100")
     fields = "number,headRefOid"
     for pull in json.loads(_gh("pr", "list", "-R", REPO, *selector, "--json", fields)):
         number, head = pull["number"], pull["headRefOid"]
@@ -242,11 +242,11 @@ def merge(*, dry_run: bool) -> None:
             print(f"#{number} stays open: {reason}")
             continue
         print(f"#{number} is a security fix, ready to merge{' (dry run)' if dry_run else ''}")
-        if not dry_run:
-            pin = ("--match-head-commit", head)
-            _gh("pr", "merge", str(number), "-R", REPO, "--squash", *pin)
-            # A merge made with the workflow token starts no push workflow, so ask for CI.
-            _gh("workflow", "run", "ci.yml", "-R", REPO, "--ref", BASE)
+        if dry_run:
+            continue
+        _gh("pr", "merge", str(number), "-R", REPO, "--squash", "--match-head-commit", head)
+        # A merge made with the workflow token starts no push workflow, so ask for CI.
+        _gh("workflow", "run", "ci.yml", "-R", REPO, "--ref", BASE)
         return
 
 
