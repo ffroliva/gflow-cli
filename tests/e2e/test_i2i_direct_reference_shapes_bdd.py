@@ -25,7 +25,6 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import image_tools
-from tests.e2e.conftest import skip_if_nano_pro_unavailable
 
 from .test_cross_project_ref_by_id_bdd import e2e_project  # noqa: F401 - shared fixture
 from .test_earlier_run_ref_in_place_bdd import _event_records
@@ -152,19 +151,6 @@ def _mcp(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: Any) 
         )
 
     world["result"] = asyncio.run(call())
-
-
-@when("the MCP image tool runs i2i with that image's uuid, nano-pro and 9:16 in the e2e project")
-def _mcp_pro(
-    world: dict[str, Any],
-    e2e_profile_dir: Path,
-    install_log_capture: structlog.testing.LogCapture,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    del e2e_profile_dir, install_log_capture  # the real gflow home; events captured
-    _mcp(world, monkeypatch, model="nano-pro", aspect="9:16")
-    result = world["result"]
-    skip_if_nano_pro_unavailable(result.get("status") != "completed", json.dumps(result))
 
 
 @when("the MCP image tool runs i2i with that image's uuid, nano3 and 9:16 in the e2e project")

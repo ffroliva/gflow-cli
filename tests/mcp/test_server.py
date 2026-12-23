@@ -1034,7 +1034,7 @@ class TestUiModeEnvelopeShape:
         assert result["status"] == "error"
         assert result["error"]["status"] == 400
         assert "duration" in result["error"]["title"].lower()
-        assert "omni_flash" in result["error"]["detail"]
+        assert "omni_1_2_flash" in result["error"]["detail"]
 
     @pytest.mark.asyncio
     async def test_duration_10_on_i2v_without_model_is_a_400(self) -> None:
@@ -1048,7 +1048,7 @@ class TestUiModeEnvelopeShape:
         assert result["error"]["status"] == 400
         assert "duration" in result["error"]["title"].lower()
         assert "caps at 8s" in result["error"]["detail"]
-        assert "omni_flash" in result["error"]["detail"]
+        assert "omni_1_2_flash" in result["error"]["detail"]
 
     @pytest.mark.asyncio
     async def test_duration_8_on_veo_lite_is_not_rejected(self) -> None:

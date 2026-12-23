@@ -38,6 +38,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Message
 
+from gflow_cli.api import model_catalog
 from gflow_cli.api.image import MAX_IMAGE_REFERENCES, Model, aspect_choices, reference_cap_for
 from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp.out_file import server_files
@@ -52,8 +53,8 @@ EDITS_PATH = "/v1/images/edits"
 MAX_EDIT_BODY = 50 * 1024 * 1024
 #: ``image`` for one file; the OpenAI SDK names each file of a list ``image[]``.
 _IMAGE_FIELDS = ("image", "image[]")
-#: One documented ``model`` name per Flow image model, in the order the docs list them.
-MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "nano3", "image4")
+#: One documented ``model`` name per image model Flow offers, in the order the docs list them.
+MODEL_IDS = ("nano2", "nano2-lite", "nano3")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {
@@ -154,13 +155,18 @@ def _parse_model(fields: dict[str, Any]) -> str:
     try:
         if not isinstance(model, str):
             raise ValueError(f"model must be a string, got {type(model).__name__}")
-        Model.from_cli(model)
+        wire = Model.from_cli(model)
     except ValueError as exc:
         raise _RequestError(
             f"{exc}. This endpoint is a facade over Google Flow and accepts Google Flow "
             "image models only.",
             param="model",
         ) from exc
+    if wire in model_catalog.RETIRED:
+        raise _RequestError(
+            f"Flow has retired the model '{model}'. Use {model_catalog.REPLACEMENT[wire]} instead.",
+            param="model",
+        )
     return model
 
 

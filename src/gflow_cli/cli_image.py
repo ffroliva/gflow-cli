@@ -93,6 +93,7 @@ from gflow_cli.cli_image_params import (
     validate_t2i_input,
 )
 from gflow_cli.cli_image_upload import upload
+from gflow_cli.cli_models import IMAGE_MODEL_CHOICE
 from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
 from gflow_cli.data.recorder import (
@@ -112,9 +113,6 @@ from gflow_cli.errors import (
 )
 from gflow_cli.image_batch import (
     ALLOWED_ASPECT_RATIOS as _ALLOWED_ASPECT_RATIOS,
-)
-from gflow_cli.image_batch import (
-    ALLOWED_MODELS as _ALLOWED_MODELS,
 )
 from gflow_cli.image_batch import (
     DEFAULT_ASPECT_RATIO as _DEFAULT_ASPECT_RATIO,
@@ -139,6 +137,7 @@ from gflow_cli.image_batch import (
     prompt_items_from_parsed,
     prompt_items_from_texts,
     read_prompt_file,
+    refuse_retired_rows,
     render_image_batch_summary,
     resolve_exit_code,
     resolve_jitter_range,
@@ -154,6 +153,7 @@ from gflow_cli.refresh_resolver import (
     _build_name_resolver as _build_name_resolver,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.refresh_resolver import wire_refresh_resolver as wire_refresh_resolver
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import cloud_info_from_path
@@ -690,7 +690,7 @@ _ui_mode_option = click.option(
         '  gflow image t2i "prompt one" "prompt two" "prompt three"\n'
         "  gflow image t2i --prompts-file prompts.txt\n"
         "  cat prompts.txt | gflow image t2i --stdin\n"
-        '  gflow image t2i "neon cyberpunk alley" --model nano-pro --aspect 16:9\n'
+        '  gflow image t2i "neon cyberpunk alley" --model nano3 --aspect 16:9\n'
         '  gflow image t2i "variations of a logo" -n 4 --aspect 1:1\n\n'
         "Tag a saved character/asset by name inline with @Name (same wire as "
         "--reference-entity; use --ref for a one-off image). See docs/REFERENCE_STRATEGIES.md."
@@ -726,8 +726,8 @@ _ui_mode_option = click.option(
     "--model",
     default=_DEFAULT_MODEL,
     show_default=True,
-    type=click.Choice(_ALLOWED_MODELS),
-    help="Image model alias.",
+    type=IMAGE_MODEL_CHOICE,
+    help="Image model alias. `--provider gemini` also takes nano-pro.",
 )
 @click.option(
     "--aspect",
@@ -1010,11 +1010,15 @@ def _execute_t2i_batch(
     jitter_range = resolve_jitter_range(jitter_spec)
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
+    provider_dir = _make_provider_dir(profile_name)
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_retired_rows, provider_dir, batch_prompts),
+        cli_command="image t2i",
+    )
     # --tool rewrites each prompt (sequential LLM calls, never fatal) after the project
     # title passed the name rule (#1808); an unknown tool/style is a UsageError here.
     if tool_specs:
         batch_prompts = _apply_tools_to_batch_prompts(batch_prompts, tool_specs)
-    provider_dir = _make_provider_dir(profile_name)
     settings = get_settings()
     output_dir = resolve_batch_output_dir(
         cli_override=out,
@@ -1272,6 +1276,7 @@ async def _run_t2i(
     is_json = as_json or output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
+        check_request_models(profile_dir, [req.model])
         async with FlowApiClient(
             profile_dir=profile_dir,
             visibility=client_visibility(settings, (image_route(req, transport=transport),)),
@@ -1450,7 +1455,7 @@ _BATCH_TITLE = "gflow-cli image batch"
     "--model",
     default=_DEFAULT_MODEL,
     show_default=True,
-    type=click.Choice(_ALLOWED_MODELS),
+    type=IMAGE_MODEL_CHOICE,
     help="Default model for rows that do not specify one.",
 )
 @click.option(
@@ -1511,13 +1516,18 @@ def batch(
         console.print(f"[red]Manifest error:[/red] {escape(str(exc))}")
         sys.exit(resolve_exit_code(exc))
 
+    profile_name = _resolve_profile(profile)
+    provider_dir = _make_provider_dir(profile_name)
+    # The manifest path never reaches the client's own warning, so it warns here.
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_retired_rows, provider_dir, prompts, warn=True),
+        cli_command="image batch",
+    )
     # Apply --tool to each manifest row before submission (≤5 prompts, sequential,
     # never-fatal per row; unknown tool/style fails fast pre-network).
     if tool_specs:
         prompts = _apply_tools_to_batch_prompts(prompts, tool_specs)
 
-    profile_name = _resolve_profile(profile)
-    provider_dir = _make_provider_dir(profile_name)
     settings = get_settings()
     output_dir = resolve_batch_output_dir(
         cli_override=out,
@@ -1605,8 +1615,8 @@ def batch(
     "--model",
     default=_DEFAULT_MODEL,
     show_default=True,
-    type=click.Choice(_ALLOWED_MODELS),
-    help="Image model alias.",
+    type=IMAGE_MODEL_CHOICE,
+    help="Image model alias. `--provider gemini` also takes nano-pro.",
 )
 @click.option(
     "--aspect",
@@ -1829,6 +1839,7 @@ async def _run_i2i(
     is_json = as_json or output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
+        check_request_models(profile_dir, [params.model])
         async with FlowApiClient(
             profile_dir=profile_dir,
             visibility=_planned_i2i_visibility(

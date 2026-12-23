@@ -76,6 +76,7 @@ from gflow_cli.paths import (
     relocate_video_output,
     validate_output_target,
 )
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import (
     AnyPath,
@@ -630,6 +631,7 @@ class FlowWorker:
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
                 _check_image_out_file(task.payload, count, out_dir)
+                check_request_models(profile_dir, [req.model])
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
@@ -817,6 +819,7 @@ class FlowWorker:
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
                 _check_video_out_file(task.payload, out_dir)  # after both, so it is recorded
+                check_request_models(profile_dir, [req.model])
                 visibility = await video_client_visibility(
                     settings,
                     profile_dir,
@@ -1329,6 +1332,7 @@ class FlowWorker:
         output_file_val = task.payload.get("output_file")
         if output_file_val:
             validate_output_target(Path(output_file_val), req.count, output_root=out_dir)
+        check_request_models(profile_dir, [req.model])
         tool_specs = tuple(task.payload.get("tool_specs", ()))
         if tool_specs:
             prompt_to_send, orig, applied = await asyncio.to_thread(

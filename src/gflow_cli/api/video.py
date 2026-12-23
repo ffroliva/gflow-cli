@@ -248,10 +248,9 @@ def validate_duration_for_model(
     if seconds not in choices:
         name = f"model {model.value!r}" if model is not None else "an unspecified model"
         if seconds > max(choices):
-            offered = "omni_flash or omni_1_2_flash" if seconds == 10 else "omni_1_2_flash"
             raise ValueError(
                 f"{name} caps at {max(choices)}s; duration {seconds} "
-                f"is only available for {offered}"
+                "is only available for omni_1_2_flash"
             )
         raise ValueError(
             f"duration must be one of {list(choices)} seconds for {name}, got {duration}. "

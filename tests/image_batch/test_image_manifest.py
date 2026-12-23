@@ -18,6 +18,7 @@ from gflow_cli.image_batch import (
     parse_json_manifest,
     parse_manifest_file,
     parse_tsv_manifest,
+    refuse_retired_rows,
     render_image_batch_summary,
     run_manifest_image_batch,
 )
@@ -971,16 +972,9 @@ class TestRunManifestImageBatchContinueOnErrorMultiRow:
             )
 
 
-async def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
-    items = [BatchPromptItem(text=t, model="nano-pro") for t in ("one", "two")]
+@pytest.mark.usefixtures("no_retired_models")
+def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
+    items = tuple(BatchPromptItem(text=t, model="nano-pro") for t in ("one", "two"))
     with capture_logs() as logs:
-        await run_manifest_image_batch(
-            profile_dir=tmp_path,
-            transport=None,
-            prompts=items,
-            output_dir=tmp_path / "out",
-            continue_on_error=False,
-            jitter_range=(0.0, 0.0),
-            client_factory=_make_batch_factory(),
-        )
+        refuse_retired_rows(tmp_path, items, warn=True)
     assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]

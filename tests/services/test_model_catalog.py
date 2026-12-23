@@ -15,16 +15,23 @@ import pytest
 from gflow_cli import profile_store, winsec
 from gflow_cli.api import flow_wire
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.model_catalog import (
     CatalogSnapshot,
     CatalogSource,
     FamilySnapshot,
+    listed_keys,
     parse_htrjv_families,
+    retires_on,
 )
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import Settings, get_settings
-from gflow_cli.errors import RateLimitError, SecurityError
+from gflow_cli.errors import ConfigurationError, RateLimitError, SecurityError
 from gflow_cli.services import model_catalog as svc
+from tests._catalog_costs import LIVE_KEYS
+
+#: These dated models stand for one that is still leaving (#2068).
+pytestmark = pytest.mark.usefixtures("no_retired_models")
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
 _T0 = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
@@ -80,7 +87,9 @@ class _FakeRead:
 
 def test_save_and_load_snapshot_keeps_only_parsed_family_fields() -> None:
     pdir = _make_profile("denon")
-    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=_T0)
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_recorded()), observed_at=_T0, listed=frozenset()
+    )
 
     assert svc.save_snapshot(pdir, snap) is True
 
@@ -125,7 +134,9 @@ def test_save_snapshot_applies_owner_only_permissions(monkeypatch: pytest.Monkey
 
 def test_snapshot_expires_after_24_hours() -> None:
     pdir = _make_profile("denon")
-    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=_T0)
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_recorded()), observed_at=_T0, listed=frozenset()
+    )
     assert svc.save_snapshot(pdir, snap) is True
 
     assert svc.load_snapshot(pdir, now=_T0 + timedelta(hours=23, minutes=59)) == snap
@@ -215,7 +226,10 @@ async def test_only_a_null_date_slot_withdraws_a_date_unreadable_ones_keep_the_s
 ) -> None:
     _make_profile("denon")
     # string date, a short row (no slot 6), and an explicit null
-    rows = _leaving_rows([None, None, "2026-12-05"], [None], [None, None, None])
+    rows = [
+        *_leaving_rows([None, None, "2026-12-05"], [None], [None, None, None]),
+        *_undated(*LIVE_KEYS),
+    ]
     monkeypatch.setattr(flow_wire, "read_model_catalog", _FakeRead([rows]))
 
     for now in (_T0, _T0 + timedelta(hours=1)):  # the live read, then the snapshot
@@ -227,18 +241,23 @@ async def test_only_a_null_date_slot_withdraws_a_date_unreadable_ones_keep_the_s
 
 
 @pytest.mark.asyncio
-async def test_a_payload_with_no_readable_date_slot_is_not_recorded(
+async def test_a_payload_with_no_readable_date_slot_keeps_the_static_dates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pdir = _make_profile("denon")
-    rows = _leaving_rows([None, None, "2026-12-05"], [None, None, [1]], [None])
+    rows = [
+        *_leaving_rows([None, None, "2026-12-05"], [None, None, [1]], [None]),
+        *_undated(*LIVE_KEYS),
+    ]
     monkeypatch.setattr(flow_wire, "read_model_catalog", _FakeRead([rows]))
 
     res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
 
     assert res.source is CatalogSource.STATIC
     assert res.retires_on(VideoModel.VEO_3_1_QUALITY) == date(2026, 12, 7)
-    assert not (pdir / svc.SNAPSHOT_FILENAME).exists()
+    assert (pdir / svc.SNAPSHOT_FILENAME).exists()  # #2068: it shows what Flow lists
+    again = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+    assert again.provenance_dict() == {"source": "static", "observed_at": None}
 
 
 @pytest.mark.asyncio
@@ -268,7 +287,7 @@ async def test_refresh_failure_falls_back_to_fresh_snapshot_then_static(
 ) -> None:
     pdir = _make_profile("denon")
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
 
@@ -324,7 +343,7 @@ async def test_empty_htrjv_payload_falls_back_to_static_without_clobbering_snaps
 ) -> None:
     pdir = _make_profile("denon")
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
     fake = _FakeRead([[1, 2, 3]])
@@ -352,7 +371,7 @@ async def test_wire_reads_off_uses_snapshot_or_static_with_no_network(
     assert fake.calls == []
 
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
     cached = await svc.resolve_catalog(
@@ -398,7 +417,7 @@ def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
 
     # With fresh snapshot -> snapshot value.
     snap = CatalogSnapshot.from_families(
-        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0, listed=frozenset()
     )
     svc.save_snapshot(pdir, snap)
     assert svc.retires_on_local(
@@ -419,3 +438,76 @@ def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
         VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0 + timedelta(hours=25)
     ) == date(2026, 12, 7)
     assert os.environ.get("GFLOW_CLI_WIRE_READS") == "0"
+
+
+# --- a reply in which no listed family carries a date (#2068) --------------------------------
+
+_AFTER_PRO = date(2026, 12, 23)
+
+
+def _undated(*keys: str) -> list[Any]:
+    """Rows as Flow sends undated families: four slots, no date slot."""
+    return [[key, [[f"{key}_usage"]], True, key] for key in keys]
+
+
+def _doctor_records(pdir: Path, reply: list[Any]) -> None:
+    svc.record_families(pdir, parse_htrjv_families(reply), listed=listed_keys(reply))
+
+
+def _models_records(pdir: Path, reply: list[Any]) -> None:
+    svc._commit_live_payload(pdir, reply, datetime.now(UTC))
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+def test_a_reply_without_any_date_still_proves_a_model_gone(record: Any) -> None:
+    pdir = get_settings().profile_subdir("undated")
+    pdir.mkdir(parents=True, exist_ok=True)
+    record(pdir, _undated(*LIVE_KEYS))
+    with pytest.raises(ConfigurationError, match="no longer lists"):
+        svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+    resolution = svc.resolve_local_catalog(pdir)
+    for model in (*VideoModel, *ImageModel):  # what models, doctor and MCP show
+        assert resolution.retires_on(model) == retires_on(model)
+        assert resolution.model_provenance(model) == (CatalogSource.STATIC, None)
+
+
+@pytest.mark.parametrize("record", [_doctor_records, _models_records])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [],
+        _undated("veo_9"),
+        _undated("beluga_display"),
+        [["Nano Banana 2.1", [["BELUGA"]], True, "beluga_display", None, None, None]],
+        ["error", ["veo_3_1_lite", "beluga_display"]],
+        ["error", list(LIVE_KEYS)],
+        [*_undated("beluga_display"), *([None, [], True, key] for key in LIVE_KEYS)],
+        [["Pro", [["GEM_PIX_2"]], True, "nano_banana_pro", None, None, [2027, 1, 16]]],
+    ],
+    ids=[
+        "empty",
+        "no-known-key",
+        "one-row",
+        "one-row-null-date",
+        "error",
+        "error-naming-all",
+        "malformed-rows",
+        "one-dated-row",
+    ],
+)
+def test_a_partial_or_error_reply_saves_nothing_and_never_refuses(
+    record: Any, reply: list[Any]
+) -> None:
+    pdir = get_settings().profile_subdir("undated")
+    pdir.mkdir(parents=True, exist_ok=True)
+    record(pdir, reply)
+    assert svc.load_snapshot(pdir) is None
+    svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)
+    good = [*_undated(*LIVE_KEYS)]
+    good.append(["Pro", [["GEM_PIX_2"]], True, "nano_banana_pro", None, None, [2027, 1, 15]])
+    _models_records(pdir, good)
+    before = (pdir / svc.SNAPSHOT_FILENAME).read_bytes()
+    record(pdir, reply)
+    assert (pdir / svc.SNAPSHOT_FILENAME).read_bytes() == before
+    assert svc.retires_on_local(ImageModel.GEM_PIX_2, profile_dir=pdir) == date(2027, 1, 15)
+    svc.check_request_models(pdir, [ImageModel.GEM_PIX_2], today=_AFTER_PRO)

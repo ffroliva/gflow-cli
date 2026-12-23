@@ -7,6 +7,7 @@ as the CLI. ``cli_movie`` keeps parsing, the dry-run plan and the Click command.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -40,6 +41,7 @@ from gflow_cli.api.credit_cap import (
 from gflow_cli.api.dto import GenerationCheckpoint, GenerationCheckpointObserver
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import AgentInstruction, describe_result_warning
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports.migrated_recover import recover_clip
@@ -86,8 +88,9 @@ from gflow_cli.movie_manifest import (
     MovieState,
     SceneState,
 )
-from gflow_cli.services.character_create import character_create
+from gflow_cli.services.character_create import character_create, pending_image_models
 from gflow_cli.services.media_recovery import record_local_file, resolve_asset
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.run_lock import run_lock
 from gflow_cli.storage import (
@@ -896,27 +899,28 @@ async def _run_movie(
         plain = _plain_movie(manifest) and settings.flow_host != "labs.google"
         if plain:
             visibility = ui_surface_visibility(settings, _COMMAND)
+        context = MovieRunContext(
+            manifest=manifest,
+            state=state,
+            state_path=state_path,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            out_dir=out_dir,
+            # One memo for the whole run so scenes sharing a brief sync it once.
+            brief_cache=_BriefSyncCache(),
+            budget=budget,
+            errors=errors,
+            run_media_ids=run_media_ids,
+            regenerated=regenerated,
+            on_checkpoint=on_checkpoint,
+        )
+        await _refuse_retired_models(context, recorder, visibility)
         async with FlowApiClient(
             profile_dir=profile_dir,
             out_dir=out_dir,
             visibility=visibility,
             measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
-            context = MovieRunContext(
-                manifest=manifest,
-                state=state,
-                state_path=state_path,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                out_dir=out_dir,
-                # One memo for the whole run so scenes sharing a brief sync it once.
-                brief_cache=_BriefSyncCache(),
-                budget=budget,
-                errors=errors,
-                run_media_ids=run_media_ids,
-                regenerated=regenerated,
-                on_checkpoint=on_checkpoint,
-            )
             if _manifest_needs_instruction_sync(manifest, state):
                 await _refuse_instructions_and_recover_billed(client, context, settings.flow_host)
             # ------------------------------------------------------------------
@@ -1156,11 +1160,7 @@ async def _create_movie_characters(
     profile_name: str,
     profile_dir: Path,
 ) -> None:
-    entity_chars = [
-        char
-        for char in manifest.characters.values()
-        if char.identity == "entity" and char.name not in state.characters
-    ]
+    entity_chars = _pending_characters(manifest, state)
     if entity_chars:
         _say("\n[bold]Characters[/bold]")
     for char in entity_chars:
@@ -1175,6 +1175,64 @@ async def _create_movie_characters(
             state=state,
             state_path=state_path,
         )
+
+
+def _pending_characters(manifest: MovieManifest, state: MovieState) -> list[Character]:
+    """Entity-identity characters no earlier run finished creating."""
+    return [
+        char
+        for char in manifest.characters.values()
+        if char.identity == "entity" and char.name not in state.characters
+    ]
+
+
+async def _refuse_retired_models(
+    context: MovieRunContext, recorder: OperationRecorder, visibility: BrowserVisibility
+) -> None:
+    """#2068: refuse before the run creates or bills anything, so a retired model on a later
+    scene never stops a run that already billed an earlier one. Clips an earlier run billed are
+    still fetched."""
+    manifest, state = context.manifest, context.state
+    models: list[VideoModel | ImageModel | None] = []
+    for scene in _pending_scenes(manifest, state):
+        with contextlib.suppress(ValueError):  # an invalid scene fails on its own when it runs
+            models.append(VideoModel.from_cli(scene.model))
+    for char in _pending_characters(manifest, state):
+        prior = recorder.repository.find_incomplete_character(manifest.project, char.name.strip())
+        models += pending_image_models(prior, *_character_requests(char))
+    try:
+        check_request_models(context.profile_dir, models)
+    except ConfigurationError:
+        if to_fetch := _billed_clips_to_fetch(context):
+            try:
+                async with FlowApiClient(
+                    profile_dir=context.profile_dir, out_dir=context.out_dir, visibility=visibility
+                ) as client:
+                    await _fetch_billed_after_stop(client, to_fetch, context)
+            except Exception as start_exc:  # noqa: BLE001 - the refusal is the one to report
+                log.warning("movie.refetch_after_stop_failed", error_class=type(start_exc).__name__)
+        raise
+
+
+def _character_requests(
+    char: Character,
+) -> tuple[CharacterImageRequest, CharacterImageRequest | None]:
+    """The face (slot 0) and optional body (slot 1) image requests of ``char``."""
+    # identity == "entity" guarantees a face_prompt (validated in the manifest
+    # parser), so this is never None for the characters we create here.
+    face = CharacterImageRequest(
+        prompt=char.face_prompt or "",
+        model=char.model,
+        image_reference_index=0,
+    )
+    body: CharacterImageRequest | None = None
+    if char.body_prompt:
+        body = CharacterImageRequest(
+            prompt=char.body_prompt,
+            model=char.model,
+            image_reference_index=1,
+        )
+    return face, body
 
 
 async def _create_character(
@@ -1197,21 +1255,7 @@ async def _create_character(
     ``entity_id`` + downloaded image paths to the crash-recoverable run state
     immediately (persist-before-spend discipline).
     """
-    # identity == "entity" guarantees a face_prompt (validated in the manifest
-    # parser), so this is never None for the characters we create here.
-    face = CharacterImageRequest(
-        prompt=char.face_prompt or "",
-        model=char.model,
-        image_reference_index=0,
-    )
-    body: CharacterImageRequest | None = None
-    if char.body_prompt:
-        body = CharacterImageRequest(
-            prompt=char.body_prompt,
-            model=char.model,
-            image_reference_index=1,
-        )
-
+    face, body = _character_requests(char)
     result = await character_create(
         client,
         recorder,

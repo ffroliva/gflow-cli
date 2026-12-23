@@ -24,23 +24,23 @@ def test_models_json_lists_image_and_video() -> None:
     assert data["provenance"] == {"source": "static", "observed_at": None}
 
     by_img = {m["name"]: m for m in data["image"]["models"]}
-    assert {"NARWHAL", "GEM_PIX_2", "IMAGEN_3_5"} <= set(by_img)
+    assert {"NARWHAL", "HARBOR_SEAL"} <= set(by_img)
     # Caps must agree with the i2i ref-cap feature.
-    assert by_img["IMAGEN_3_5"]["ref_cap"] == 3
+    assert by_img["HARBOR_SEAL"]["ref_cap"] == 3
     assert by_img["NARWHAL"]["ref_cap"] == 10
     assert by_img["BELUGA_THINKING_MED"]["ref_cap"] == 14
     assert by_img["NARWHAL"]["default"] is True
 
     by_vid = {m["name"]: m for m in data["video"]["models"]}
-    assert by_vid["omni_flash"]["ref_cap"] == 7
-    assert by_vid["omni_flash"]["max_duration"] == 10
+    assert by_vid["omni_1_2_flash"]["ref_cap"] == 7
     assert by_vid["omni_1_2_flash"]["max_duration"] == 15
     assert set(by_vid["omni_1_2_flash"]["aliases"]) == {"omni-1.2-flash", "omni-1.2"}
-    assert by_vid["veo_3_1_fast"]["ref_cap"] == 3
+    assert by_vid["veo_3_1_lite"]["ref_cap"] == 3
     # Veo 3.1 duration controls expose 4s, 6s, and 8s in the current matrix.
-    assert by_vid["veo_3_1_fast"]["max_duration"] == 8
+    assert by_vid["veo_3_1_lite"]["max_duration"] == 8
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_catalog_video_entries_carry_retires_on() -> None:
     """#1375: each video model says when Flow retires it (ISO date) or null; existing keys stay."""
     by_name = {m["name"]: m for m in build_catalog()["video"]["models"]}
@@ -78,7 +78,7 @@ def test_models_table_renders_without_json() -> None:
 
     assert result.exit_code == 0, result.output
     assert "NARWHAL" in result.output
-    assert "omni_flash" in result.output
+    assert "omni_1_2_flash" in result.output
 
 
 def test_catalog_aliases_are_all_gen_command_accepted() -> None:
@@ -102,7 +102,7 @@ def test_catalog_aliases_are_all_gen_command_accepted() -> None:
     by_img = {m["name"]: m for m in catalog["image"]["models"]}
     assert by_img["NARWHAL"]["aliases"] == ["nano2", "nano21", "nano2.1", "nano-2.1"]
     by_vid = {m["name"]: m for m in catalog["video"]["models"]}
-    assert by_vid["omni_flash"]["aliases"] == ["omni-flash"]
+    assert by_vid["omni_1_2_flash"]["aliases"] == ["omni-1.2-flash", "omni-1.2"]
 
 
 def test_catalog_video_aspects_are_all_gen_command_accepted() -> None:
@@ -150,8 +150,7 @@ def test_image_models_carry_flow_product_label() -> None:
     assert by_img["GEM_PIX_2"]["label"] == "Nano Banana Pro"
     assert by_img["HARBOR_SEAL"]["label"] == "Nano Banana 2 Lite"
     assert by_img["BELUGA_THINKING_MED"]["label"] == "Nano Banana 3"
-    # Imagen 4 left Flow's menu (2026-08-26); never present it as a live name.
-    assert by_img["IMAGEN_3_5"]["label"] == "Imagen 4 (not in Flow's menu)"
+    assert "IMAGEN_3_5" not in by_img
 
 
 def test_models_table_shows_label() -> None:
@@ -232,35 +231,37 @@ def test_models_show_matches_case_insensitively() -> None:
 
 
 def test_group_json_flag_reaches_show() -> None:
-    result = _invoke("--json", "show", "omni-flash")
+    result = _invoke("--json", "show", "omni-1.2-flash")
 
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["name"] == "omni_flash"
+    assert json.loads(result.output)["name"] == "omni_1_2_flash"
 
 
 def test_models_list_id() -> None:
     result = _invoke("list", "-o", "id")
     assert result.exit_code == 0, result.output
     lines = [line.strip() for line in result.output.splitlines() if line.strip()]
-    assert "omni_flash" in lines
+    assert "omni_1_2_flash" in lines
     assert "NARWHAL" in lines
 
 
 def test_models_show_id() -> None:
-    result = _invoke("show", "omni-flash", "-o", "id")
+    result = _invoke("show", "omni-1.2-flash", "-o", "id")
     assert result.exit_code == 0, result.output
-    assert result.output.strip() == "omni_flash"
+    assert result.output.strip() == "omni_1_2_flash"
 
 
 def test_models_show_table_names_the_model() -> None:
-    result = _invoke("show", "omni-flash")
+    result = _invoke("show", "omni-1.2-flash")
 
     assert result.exit_code == 0, result.output
-    assert "omni_flash" in result.output
+    assert "omni_1_2_flash" in result.output
     assert "16:9" in result.output
 
 
-@pytest.mark.parametrize(("typo", "expected"), [("narwal", "NARWHAL"), ("omni-flsh", "omni-flash")])
+@pytest.mark.parametrize(
+    ("typo", "expected"), [("narwal", "NARWHAL"), ("omni-1.2-flsh", "omni-1.2-flash")]
+)
 def test_unknown_model_exits_2_with_closest_matches(typo: str, expected: str) -> None:
     from gflow_cli.cli import main
 
@@ -296,10 +297,10 @@ def test_video_entries_carry_their_selectable_durations() -> None:
 @pytest.mark.parametrize(
     ("spelling", "name"),
     [
-        ("Omni-Flash", "omni_flash"),
+        ("Omni-1.2-Flash", "omni_1_2_flash"),
         ("veo_lite", "veo_3_1_lite"),
-        (" omni-flash", "omni_flash"),
-        ("Omni Flash", "omni_flash"),
+        (" omni-1.2-flash", "omni_1_2_flash"),
+        ("Omni 1.2 Flash", "omni_1_2_flash"),
         ("NARWHAL", "NARWHAL"),
     ],
 )
@@ -332,17 +333,18 @@ def test_suggestions_name_each_model_at_most_once() -> None:
 
 
 def test_show_table_uses_list_labels_and_no_tiers() -> None:
-    video = _invoke("show", "omni-flash").output
+    video = _invoke("show", "omni-1.2-flash").output
     image = _invoke("show", "nano2").output
 
     assert "max dur (s)" in video
     assert "ref cap" in video
-    assert "4, 6, 8, 10" in video
+    assert "3, 4, 5, 6" in video
     assert "tiers" not in video
     assert "Flow name" in image
     assert "True" not in image
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_list_table_shows_when_flow_retires_each_video_model() -> None:
     """#1375 scenario 6: the table names the retirement date; a model staying shows none."""
     out = _invoke("list").output
@@ -355,6 +357,7 @@ def test_list_table_shows_when_flow_retires_each_video_model() -> None:
     assert "2026-12-07" not in lite
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_show_table_says_retires_on_without_python_none() -> None:
     assert "2026-12-07" in _invoke("show", "veo-fast").output
     lite = _invoke("show", "veo-lite").output
@@ -365,6 +368,7 @@ def test_show_table_says_retires_on_without_python_none() -> None:
 # --- #1375 slice 2: live catalog read, --profile, --refresh, provenance ------
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -467,10 +471,9 @@ def test_models_table_shows_retirement_provenance() -> None:
 
 
 _IMAGE_PROVIDERS = {
-    "IMAGEN_3_5": ["flow"],
     "NARWHAL": ["flow", "gemini"],
     "BELUGA_THINKING_MED": ["flow", "gemini"],
-    "GEM_PIX_2": ["flow", "gemini"],
+    "GEM_PIX_2": ["gemini"],
     "HARBOR_SEAL": ["flow", "gemini"],
 }
 
@@ -491,7 +494,34 @@ def test_models_table_and_show_name_the_gemini_provider() -> None:
 
     assert listed.exit_code == 0 and shown.exit_code == 0, listed.output + shown.output
     text = " ".join(listed.output.split())
-    assert "also through --provider gemini: NARWHAL, GEM_PIX_2" in text
+    assert "also through --provider gemini: NARWHAL" in text
+    assert "only through --provider gemini: GEM_PIX_2" in text
     assert "retirement dates are Flow's" in text
     assert "providers" in shown.output and "flow, gemini" in shown.output
     assert "retires on (Flow)" in shown.output
+
+
+@pytest.mark.parametrize("name", ["omni-flash", "veo-fast", "veo-quality", "image4"])
+def test_a_retired_model_is_not_offered_and_show_says_why(name: str) -> None:
+    """#2068: the catalog lists no model Flow has retired; asking for one says so."""
+    listed = [a for e in _entries(build_catalog()) for a in e["aliases"]]
+    assert name not in listed
+    assert "Flow has retired" in _unknown(name)
+
+
+@pytest.mark.parametrize(
+    ("command", "retired"),
+    [
+        (["image", "t2i"], ("nano-pro", "image4", "imagen4")),
+        (["video", "t2v"], ("omni-flash", "veo-fast", "veo-quality")),
+    ],
+)
+def test_a_generation_command_offers_only_live_models(
+    command: list[str], retired: tuple[str, ...]
+) -> None:
+    from gflow_cli.cli import main
+
+    result = CliRunner().invoke(main, [*command, "a cat", "--model", "bogus"])
+    assert result.exit_code == 2, result.output
+    offered = result.output.split("is not one of")[1]
+    assert not [r for r in retired if f"'{r}'" in offered]

@@ -53,7 +53,7 @@ def test_t2v_project_name_reports_a_title_flow_did_not_keep(
     client = MagicMock(spec=FlowApiClient)
     client.create_project = AsyncMock(return_value=_project(unconfirmed))
     client.generate_video = AsyncMock(return_value=_result(tmp_path))
-    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    args = ["video", "t2v", "a sunset", "--model", "veo-lite", "--project-name", "Wanted"]
     args += ["--json"] if fmt == "json" else []
     with (
         patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
@@ -252,7 +252,7 @@ def test_t2v_failing_after_creating_its_project_still_reports_the_title(
     client = MagicMock(spec=FlowApiClient)
     client.create_project = AsyncMock(return_value=_project(True))
     client.generate_video = AsyncMock(side_effect=_failure(unexpected))
-    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    args = ["video", "t2v", "a sunset", "--model", "veo-lite", "--project-name", "Wanted"]
     args += ["--json"] if fmt == "json" else []
     with (
         patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
@@ -446,7 +446,7 @@ def test_t2v_id_output_keeps_stdout_bare_and_warns_on_stderr(tmp_path: Path) -> 
     client.create_project = AsyncMock(return_value=_project(True))
     client.generate_video = AsyncMock(return_value=_result(tmp_path))
     split = {"mix_stderr": False} if "mix_stderr" in inspect.signature(CliRunner).parameters else {}
-    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    args = ["video", "t2v", "a sunset", "--model", "veo-lite", "--project-name", "Wanted"]
     with (
         patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
         patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
@@ -472,7 +472,7 @@ def test_t2v_failing_to_save_its_file_still_reports_the_title(tmp_path: Path, fm
     client = MagicMock(spec=FlowApiClient)
     client.create_project = AsyncMock(return_value=_project(True))
     client.generate_video = AsyncMock(return_value=_result(tmp_path))
-    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    args = ["video", "t2v", "a sunset", "--model", "veo-lite", "--project-name", "Wanted"]
     args += ["--json"] if fmt == "json" else []
     with (
         patch("gflow_cli.cli_video._resolve_profile", return_value="default"),

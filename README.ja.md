@@ -37,9 +37,9 @@
 
 | コマンド | v0.121.0 でのブラウザーモード | 理由 |
 |---|---|---|
-| `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano-pro` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
+| `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
-| `image i2i` | headless | 計測済みの参照形式（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：`nano2` では、参照画像 1 枚（プロジェクト内のものはキャプションの有無を問わず、または別のプロジェクトのもの。枚数 1-4）、もしくはキャプション付きの異なる参照画像 2～4 枚（9:16、枚数 1。プロジェクト内の画像はローカルファイルが保持されていないもの）。`nano2-lite` / `nano-pro` / `nano3` では、別のプロジェクトの画像 1 枚（9:16、枚数 1）。または、`--reference-entity` と対応する `--reference-entity-name` で渡す保存済みキャラクター 1 体（枚数 1-4）。いずれも `--thinking-level` は指定できず、計測済みの 5 つのアスペクト比に限ります |
+| `image i2i` | headless | 計測済みの参照形式（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：`nano2` では、参照画像 1 枚（プロジェクト内のものはキャプションの有無を問わず、または別のプロジェクトのもの。枚数 1-4）、もしくはキャプション付きの異なる参照画像 2～4 枚（9:16、枚数 1。プロジェクト内の画像はローカルファイルが保持されていないもの）。`nano2-lite` / `nano3` では、別のプロジェクトの画像 1 枚（9:16、枚数 1）。または、`--reference-entity` と対応する `--reference-entity-name` で渡す保存済みキャラクター 1 体（枚数 1-4）。いずれも `--thinking-level` は指定できず、計測済みの 5 つのアスペクト比に限ります |
 | `run` | per row | 画像の各行はそれぞれの形式に応じて経路が決まります。`"ref"` やキャラクターを持つ行は UI 経路を使い、UI 経路の行が 1 つでもある実行は全体がヘッド付きで起動します |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`、9:16 または 16:9、本数 1：テキストからの動画生成で計測済みのキーです。`--model` を指定しない場合、キーはアカウントの Flow 設定で選択されているモデルから構成され、その選択が計測済みのキーになるときはコマンドが直接経路を使います |
 | `video i2v` | headless | **ローカル**の開始フレーム、9:16、既定のモデル（Veo 3.1 Lite）または `--model veo-lite`、`--duration` / `--resolution` の指定なし：画像からの動画生成で計測済みのキーです。EXIF の向きが 4 分の 1 回転の JPEG（縦向きで撮影したスマートフォンの写真）は UI 経路を使います |
@@ -128,8 +128,8 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
 | **エージェント向けの機能** | **41 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
-| **動画モデル** | Veo 3.1 Lite、Fast、Quality。Omni Flash と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
-| **画像モデル** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
+| **動画モデル** | Veo 3.1 Lite と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
+| **画像モデル** | Nano Banana 2.1、Nano Banana 2 Lite、Nano Banana 3 |
 | **対応環境** | Claude Code（プラグイン）、Claude Desktop、Cursor、VS Code、Codex、任意の MCP クライアント、シェルスクリプト、CI |
 | **費用** | 無料、MIT ライセンス。動画はご自身の Flow クレジットを消費します。画像はクレジットを消費しません（1 日あたりの画像の利用枠に計上されます） |
 | **成熟度** | リリースは[変更履歴](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md)に記載。v0.54.0 以降のすべてのリリースは、出荷前に実際の Google Flow で動作検証しています |
@@ -240,17 +240,12 @@ gflow character create --project <project-id> --name "Aria" --image face.png --b
 | 種類 | モデル | 別名 | 最大長 / 参照画像数 |
 |---|---|---|---|
 | 動画 | Omni 1.2 Flash | `omni-1.2` | 15 秒、参照画像 7 枚 |
-| 動画 | Omni Flash (1.1) | `omni-flash` | 10 秒、参照画像 7 枚。Flow が示す提供終了日は 2026-12-07 です |
-| 動画 | Veo 3.1 Quality | `veo-quality` | 8 秒。Flow が示す提供終了日は 2026-12-07 です |
-| 動画 | Veo 3.1 Fast | `veo-fast` | 8 秒、参照画像 3 枚。Flow が示す提供終了日は 2026-12-07 です |
 | 動画 | Veo 3.1 Lite | `veo-lite` | 8 秒、参照画像 3 枚 |
 | 画像 | Nano Banana 2.1 | `nano2` | 参照画像 10 枚 |
-| 画像 | Nano Banana Pro | `nano-pro` | 参照画像 10 枚。Flow が示す提供終了日は 2026-12-22 です |
 | 画像 | Nano Banana 2 Lite | `nano2-lite` | 参照画像 3 枚 |
 | 画像 | Nano Banana 3 | `nano3` | 参照画像 14 枚 |
-| 画像 | Imagen 4（Flow 自体のメニューにはありません） | `imagen4` | 参照画像 3 枚 |
 
-Flow が提供終了日を 2026-12-07 としている 3 つのモデルの代わりには、`veo-lite` または `omni-1.2` を使ってください（[既知の問題](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。Nano Banana Pro の代わりには `nano2` または `nano3` を使ってください。
+Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro、Imagen 4 は Flow での提供が終了しました。gflow は送信前に拒否し、代わりのモデルを示します（[既知の問題](KNOWN_ISSUES.md#models-flow-has-retired)）。Nano Banana Pro は `--provider gemini` で引き続き使えます。
 
 動画は 16:9 と 9:16、画像は 16:9、4:3、1:1、3:4、9:16 に加えて、Flow のアスペクト比ドロップダウンの 9 つの比率（`flow.google.com` の 8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5）に対応しています。アカウントで表示されるモデルと長さは Flow のプランによって異なります。このインストールで操作できる機能は `gflow capabilities` で確認できます。
 
@@ -418,9 +413,9 @@ gflow CLI / MCP server
 - テキストから画像、ローカルファイルからの画像から画像。
 - 1 セグメントの `video extend`。
 
-画像生成は Nano Banana 2.1（`nano2`、[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite、Pro、3（`nano3`、[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)）に対応しています。5 つの標準アスペクト比（16:9、4:3、1:1、3:4、9:16）に加え、アスペクト比ドロップダウンの追加の 9 つの比率（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5、[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)。UI 経路を使い、Flow のドロップダウンがないアカウントでは終了コード 11 で拒否されます）と、1～4 の枚数に対応します。通信層では既存のプロジェクトが必要です。画像では `@Name` でキャラクターを指定できます。参照から動画では、`--reference-entity` と `--reference-entity-name` で名前付きのキャラクターを指定します（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。**エージェント専用**のコンポーザー（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）が提供されるアカウントでは、テキストから画像とテキストから動画のみ利用できます。画像の `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）と、動画の `i2v` の `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）は、同じ `--project` に Flow のキャプション付きでカタログに記録されている場合、アップロードせずにその場で指定されます。別のプロジェクトの画像、または gflow がカタログに登録していない画像の `--ref <uuid>` は、直接 HTTP で id を指定して送信する方法に限られます。既定の `nano2` モデルでは、計測済みの 5 つの標準アスペクト比（16:9、4:3、1:1、3:4、9:16）のいずれかで参照 1 つ、または 9:16、枚数 1 でキャプション付きの参照を最大 4 つ指定できます。`nano2-lite`、`nano-pro`、`nano3` では、9:16、枚数 1、`--thinking-level` なしの場合に限り参照 1 つを指定できます（[#933](https://github.com/ffroliva/gflow-cli/issues/933)、[#1906](https://github.com/ffroliva/gflow-cli/issues/1906)、[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)）。ドロップダウンの比率では、このような UUID は拒否されます（終了コード 36）。
+画像生成は Nano Banana 2.1（`nano2`、[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite、3（`nano3`、[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)）に対応しています。5 つの標準アスペクト比（16:9、4:3、1:1、3:4、9:16）に加え、アスペクト比ドロップダウンの追加の 9 つの比率（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5、[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)。UI 経路を使い、Flow のドロップダウンがないアカウントでは終了コード 11 で拒否されます）と、1～4 の枚数に対応します。通信層では既存のプロジェクトが必要です。画像では `@Name` でキャラクターを指定できます。参照から動画では、`--reference-entity` と `--reference-entity-name` で名前付きのキャラクターを指定します（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。**エージェント専用**のコンポーザー（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）が提供されるアカウントでは、テキストから画像とテキストから動画のみ利用できます。画像の `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）と、動画の `i2v` の `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）は、同じ `--project` に Flow のキャプション付きでカタログに記録されている場合、アップロードせずにその場で指定されます。別のプロジェクトの画像、または gflow がカタログに登録していない画像の `--ref <uuid>` は、直接 HTTP で id を指定して送信する方法に限られます。既定の `nano2` モデルでは、計測済みの 5 つの標準アスペクト比（16:9、4:3、1:1、3:4、9:16）のいずれかで参照 1 つ、または 9:16、枚数 1 でキャプション付きの参照を最大 4 つ指定できます。`nano2-lite`、`nano3` では、9:16、枚数 1、`--thinking-level` なしの場合に限り参照 1 つを指定できます（[#933](https://github.com/ffroliva/gflow-cli/issues/933)、[#1906](https://github.com/ffroliva/gflow-cli/issues/1906)、[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)）。ドロップダウンの比率では、このような UUID は拒否されます（終了コード 36）。
 
-次の機能は、移植されるまで labs ドライバーを使います：その他の UUID メディア参照、名前のないエンティティ id、指示カード、Imagen 4、および対応表の残りの項目（`GFLOW_CLI_FLOW_HOST`、[CONFIGURATION](https://ffroliva.github.io/gflow-cli/docs/CONFIGURATION/#gflow_cli_flow_host) を参照）。
+次の機能は、移植されるまで labs ドライバーを使います：その他の UUID メディア参照、名前のないエンティティ id、指示カード、および対応表の残りの項目（`GFLOW_CLI_FLOW_HOST`、[CONFIGURATION](https://ffroliva.github.io/gflow-cli/docs/CONFIGURATION/#gflow_cli_flow_host) を参照）。
 
 **残っている制限事項。**
 

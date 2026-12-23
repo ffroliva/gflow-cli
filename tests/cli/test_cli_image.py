@@ -539,7 +539,7 @@ class TestImageT2I:
         assert result.exit_code == 2, result.output
 
     def test_t2i_passes_model_correctly(self, runner: CliRunner, tmp_path: Path) -> None:
-        images = [_make_generated_image(media_name="m1", model="GEM_PIX_2")]
+        images = [_make_generated_image(media_name="m1", model="HARBOR_SEAL")]
         client = _make_t2i_client(images=images)
         out_dir = tmp_path / "out"
 
@@ -557,7 +557,7 @@ class TestImageT2I:
                     "t2i",
                     "a cat",
                     "--model",
-                    "nano-pro",
+                    "nano2-lite",
                     "--out",
                     str(out_dir),
                 ],
@@ -571,8 +571,8 @@ class TestImageT2I:
         call = client.generate_image.await_args
         assert call is not None
         req = call.kwargs["req"]
-        assert req.model == Model.GEM_PIX_2
-        assert req.model.value == "GEM_PIX_2"
+        assert req.model == Model.HARBOR_SEAL
+        assert req.model.value == "HARBOR_SEAL"
 
 
 # ---------------------------------------------------------------------------

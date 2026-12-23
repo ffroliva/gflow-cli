@@ -297,6 +297,27 @@ def test_models_map_to_the_port_names(settings: Settings, model: Model, api_name
     assert provider.calls[0].prompt == "a red fox"
 
 
+def test_flows_retirement_never_refuses_the_gemini_api(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2068: every profile's catalog shows Nano Banana Pro gone; the API keeps its own schedule."""
+    from datetime import UTC, datetime
+
+    from gflow_cli.api.model_catalog import CatalogSnapshot, FamilySnapshot
+    from gflow_cli.services import model_catalog
+    from tests._catalog_costs import LIVE_KEYS
+
+    gone = CatalogSnapshot(
+        observed_at=datetime.now(UTC),
+        families=(FamilySnapshot("beluga_display", None),),
+        listed=frozenset(LIVE_KEYS),
+    )
+    monkeypatch.setattr(model_catalog, "load_snapshot", lambda *_a, **_k: gone)
+    provider = FakeProvider()
+    _run(provider, _request(model=Model.GEM_PIX_2), settings)  # today is past 2026-12-22
+    assert provider.calls[0].model == "nano-pro"
+
+
 # --- local references ----------------------------------------------------------------------
 
 

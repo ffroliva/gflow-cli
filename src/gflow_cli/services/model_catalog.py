@@ -29,6 +29,8 @@ from gflow_cli.api.model_catalog import (
     CatalogResolution,
     CatalogSnapshot,
     CatalogSource,
+    check_retirement,
+    listed_keys,
     parse_htrjv_families,
 )
 from gflow_cli.auth.cookies import require_in_home
@@ -36,7 +38,7 @@ from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import NetworkError, RateLimitError, SecurityError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from gflow_cli.api.image import Model as ImageModel
@@ -123,11 +125,17 @@ def record_families(
     profile_dir: Path,
     families: Sequence[ModelFamily],
     *,
+    listed: frozenset[str],
     observed_at: datetime | None = None,
 ) -> bool:
-    """Persist parsed *families* into *profile_dir*'s snapshot when non-empty."""
-    snapshot = CatalogSnapshot.from_families(families, observed_at=observed_at or _utc_now())
-    return bool(snapshot.families) and save_snapshot(profile_dir, snapshot)
+    """Persist parsed *families* into *profile_dir*'s snapshot when the reply is complete.
+
+    ``listed``: :func:`~gflow_cli.api.model_catalog.listed_keys` of the reply they came from.
+    """
+    snapshot = CatalogSnapshot.from_families(
+        families, observed_at=observed_at or _utc_now(), listed=listed
+    )
+    return snapshot.listed is not None and save_snapshot(profile_dir, snapshot)
 
 
 def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
@@ -144,15 +152,9 @@ def resolve_local_catalog(
     now: datetime | None = None,
 ) -> CatalogResolution:
     """Resolve retirement dates from local snapshot + static fallback (no network/browser)."""
-    if profile_dir is not None:
-        cached = load_snapshot(profile_dir, now=now)
-        if cached is not None:
-            return CatalogResolution(
-                source=CatalogSource.LIVE,
-                observed_at=cached.observed_at,
-                snapshot=cached,
-            )
-    return CatalogResolution.static()
+    return _snapshot_resolution(
+        load_snapshot(profile_dir, now=now) if profile_dir is not None else None
+    )
 
 
 def retires_on_local(
@@ -169,9 +171,31 @@ def retires_on_local(
     return resolve_local_catalog(resolved_dir, now=now).retires_on(model)
 
 
+def check_request_models(
+    profile_dir: Path,
+    models: Iterable[VideoModel | ImageModel | None],
+    *,
+    today: date | None = None,
+    warn: bool = False,
+) -> None:
+    """Refuse a request whose model Flow has retired, before the route does anything (#2068).
+
+    A route calls this once, before it creates a project or a character, uploads or submits;
+    all but ``character create``, whose caller holds the client, call it before the browser
+    opens. The client only warns at submit, so a snapshot refreshed during a run never refuses
+    what is left of it. ``warn=True`` is for a route that never reaches that warning.
+    """
+    resolution = resolve_local_catalog(profile_dir)
+    for model in dict.fromkeys(models):
+        if model is not None:
+            check_retirement(model, today=today or date.today(), resolution=resolution, warn=warn)
+
+
 def _snapshot_resolution(snapshot: CatalogSnapshot | None) -> CatalogResolution:
     if snapshot is None:
         return CatalogResolution.static()
+    if not snapshot.families:  # no date in it: every date shown is the static table's
+        return CatalogResolution(CatalogSource.STATIC, observed_at=None, snapshot=snapshot)
     return CatalogResolution(
         source=CatalogSource.LIVE,
         observed_at=snapshot.observed_at,
@@ -182,16 +206,15 @@ def _snapshot_resolution(snapshot: CatalogSnapshot | None) -> CatalogResolution:
 def _commit_live_payload(
     profile_dir: Path, payload: object, observed: datetime
 ) -> CatalogResolution | None:
-    snapshot = CatalogSnapshot.from_families(parse_htrjv_families(payload), observed_at=observed)
-    if not snapshot.families:
+    families = parse_htrjv_families(payload)
+    snapshot = CatalogSnapshot.from_families(
+        families, observed_at=observed, listed=listed_keys(payload)
+    )
+    if snapshot.listed is None:
         log.debug("model_catalog.wire_empty")
         return None
     save_snapshot(profile_dir, snapshot)
-    return CatalogResolution(
-        source=CatalogSource.LIVE,
-        observed_at=snapshot.observed_at,
-        snapshot=snapshot,
-    )
+    return _snapshot_resolution(snapshot)
 
 
 async def _read_live(

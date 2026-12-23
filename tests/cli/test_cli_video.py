@@ -210,6 +210,7 @@ def test_t2v_records_started_then_completed(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_a_retirement_warning_reaches_stderr_and_leaves_json_stdout_clean(
     tmp_path: Path,
 ) -> None:
@@ -598,29 +599,29 @@ def test_r2v_accepts_seven_refs_for_omni_flash(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_i2v_model_choice_includes_omni_flash() -> None:
-    """omni-flash is a selectable --model for i2v (start-only; the 2026-08-03
+def test_i2v_model_choice_includes_omni() -> None:
+    """omni-1.2-flash is a selectable --model for i2v (start-only; the 2026-08-03
     wire re-capture resolved the #125 exclusion), and 10 is a valid duration."""
     import click
 
     i2v_cmd = video.commands["i2v"]
     model_param = next(p for p in i2v_cmd.params if p.name == "model")
     assert isinstance(model_param.type, click.Choice)
-    assert "omni-flash" in list(model_param.type.choices)
+    assert "omni-1.2-flash" in list(model_param.type.choices)
     duration_param = next(p for p in i2v_cmd.params if p.name == "duration")
     assert isinstance(duration_param.type, click.Choice)
     assert "10" in list(duration_param.type.choices)
     assert "veo-lite" in list(model_param.type.choices)
 
-    # t2v likewise keeps omni-flash as a valid choice.
+    # t2v likewise keeps omni-1.2-flash as a valid choice.
     t2v_cmd = video.commands["t2v"]
     t2v_model = next(p for p in t2v_cmd.params if p.name == "model")
     assert isinstance(t2v_model.type, click.Choice)
-    assert "omni-flash" in list(t2v_model.type.choices)
+    assert "omni-1.2-flash" in list(t2v_model.type.choices)
 
 
-def test_i2v_accepts_omni_flash_end_frame_via_cli(tmp_path: Path) -> None:
-    """`--model omni-flash --end-frame` runs through the real Click surface (#626).
+def test_i2v_accepts_omni_end_frame_via_cli(tmp_path: Path) -> None:
+    """`--model omni-1.2-flash --end-frame` runs through the real Click surface (#626).
 
     The unit-level test above drives `_run_i2v` directly; this one goes through
     argument parsing so a Click `Choice` or option-level guard reintroducing the
@@ -650,14 +651,14 @@ def test_i2v_accepts_omni_flash_end_frame_via_cli(tmp_path: Path) -> None:
                 str(start),
                 "rise up",
                 "--model",
-                "omni-flash",
+                "omni-1.2-flash",
                 "--end-frame",
                 str(end),
             ],
         )
     assert result.exit_code == 0, result.output
     request = captured["request"]
-    assert request.model is VideoModel.OMNI_FLASH  # type: ignore[attr-defined]
+    assert request.model is VideoModel.OMNI_1_2_FLASH  # type: ignore[attr-defined]
     assert request.end_image == end  # type: ignore[attr-defined]
 
 
@@ -1577,7 +1578,7 @@ def test_r2v_run_threads_tool_provenance(tmp_path: Path) -> None:
                 refs=(str(ref),),
                 aspect="9:16",
                 out_dir=None,
-                model="omni-flash",
+                model="omni-1.2-flash",
                 original_prompt="cat",
                 tool=tool,  # type: ignore[arg-type]
             )
@@ -2011,7 +2012,7 @@ class TestDurationCapabilityGuard:
         )
         assert result.exit_code == 2, result.output
         assert "caps at 8s" in result.output
-        assert "duration 10 is only available for omni_flash" in result.output
+        assert "duration 10 is only available for omni_1_2_flash" in result.output
         assert "Unexpected error" not in result.output
         assert model in result.output
 
@@ -2023,7 +2024,7 @@ class TestDurationCapabilityGuard:
         )
         assert result.exit_code == 2, result.output
         assert "caps at 8s" in result.output
-        assert "duration 10 is only available for omni_flash" in result.output
+        assert "duration 10 is only available for omni_1_2_flash" in result.output
         assert "Unexpected error" not in result.output
 
     @pytest.mark.parametrize("duration", [4, 6, 8])

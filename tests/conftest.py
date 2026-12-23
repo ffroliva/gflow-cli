@@ -372,3 +372,11 @@ def fresh_wire(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(flow_wire, "_native_os_proxies", dict)
     yield
     flow_wire.reset_state()
+
+
+@pytest.fixture
+def no_retired_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat every dated model as still offered, to test what gflow does while one is leaving."""
+    from gflow_cli.api import model_catalog
+
+    monkeypatch.setattr(model_catalog, "RETIRED", frozenset())
