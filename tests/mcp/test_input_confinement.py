@@ -294,3 +294,69 @@ def test_a_relative_listed_dir_is_refused_and_blank_entries_are_not_the_working_
         Settings(_env_file=None)
     monkeypatch.setenv(SETTING, f" {os.pathsep} ")
     assert Settings(_env_file=None).mcp_input_roots() == ()
+
+
+#: Each tool that takes prompt tools, with the arguments that reach its file check.
+PROMPT_TOOLS: dict[str, dict[str, Any]] = {
+    "gflow_generate_image": {},
+    "gflow_generate_video": {"mode": "t2v"},
+    "gflow_edit_video": {"source": MEDIA_ID, "project": PROJECT},
+}
+
+
+async def _reverse_engineer(tool: str, prompt: str) -> dict[str, Any]:
+    arguments = {**PROMPT_TOOLS[tool], "prompt": prompt, "tools": [{"name": "reverse-engineer"}]}
+    result: Any = await server.call_tool(tool, arguments)
+    return result.structured_content
+
+
+@pytest.mark.usefixtures("http")
+@pytest.mark.parametrize("tool", PROMPT_TOOLS)
+async def test_http_refuses_a_prompt_that_names_an_outside_file(
+    tool: str, dirs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reverse-engineer tool reads the file its prompt names."""
+
+    async def _reached(**_: Any) -> dict[str, Any]:
+        raise AssertionError("the call went past its input check")
+
+    monkeypatch.setattr(tools, "_run_generation_task", _reached)
+    target = dirs["outside"] / "in.png"
+    existing = await _reverse_engineer(tool, str(target))
+    target.unlink()
+    assert existing == await _reverse_engineer(tool, str(target))
+    assert existing["error"]["status"] == 400
+    assert SETTING in existing["error"]["detail"]
+
+
+@pytest.mark.usefixtures("http")
+@pytest.mark.parametrize("tool", PROMPT_TOOLS)
+async def test_the_queued_job_names_the_one_prompt_file_it_may_open(
+    tool: str, dirs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queued: list[dict[str, Any]] = []
+
+    async def _run(**kwargs: Any) -> dict[str, Any]:
+        queued.append(kwargs["payload"])
+        return {}
+
+    monkeypatch.setattr(tools, "_run_generation_task", _run)
+    inside = str((dirs["out"] / "in.png").resolve())
+    for prompt in (inside, "a cat", "https://example.com/in.png"):
+        await _reverse_engineer(tool, prompt)
+    assert [p.get("prompt_files") or {} for p in queued] == [{inside: inside}, {}, {}]
+
+
+async def test_stdio_still_reads_any_prompt_file(
+    dirs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queued: list[dict[str, Any]] = []
+
+    async def _run(**kwargs: Any) -> dict[str, Any]:
+        queued.append(kwargs["payload"])
+        return {}
+
+    monkeypatch.setattr(tools, "_run_generation_task", _run)
+    outside = str(dirs["outside"] / "in.png")
+    await _reverse_engineer("gflow_generate_image", outside)
+    assert queued[0]["prompt_files"] == {outside: outside}

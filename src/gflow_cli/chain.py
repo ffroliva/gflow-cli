@@ -292,10 +292,9 @@ def reject_unusable_links(*, model: VideoModel, links: Sequence[ChainLinkSpec]) 
     if model in (VideoModel.OMNI_FLASH, VideoModel.OMNI_1_2_FLASH):
         msg = (
             f"model {model.value!r} is not supported for chains: a chain "
-            f"renders N seeded i2v links back-to-back, and omni_flash i2v is "
-            f"wire-verified for single generations only (start frame "
-            f"2026-08-03, end frame 2026-09-02; refs #125, #626). Use a Veo "
-            f"3.1 model."
+            f"renders N seeded i2v links back-to-back, and Omni i2v is "
+            f"verified for single generations only (refs #125, #626). Use a "
+            f"Veo 3.1 model."
         )
         raise ModelModeIncompatibilityError(msg)
 
@@ -304,7 +303,7 @@ def reject_unusable_links(*, model: VideoModel, links: Sequence[ChainLinkSpec]) 
         if effective in (VideoModel.OMNI_FLASH, VideoModel.OMNI_1_2_FLASH):
             msg = (
                 f"links[{index}] overrides model to {effective.value!r}, which is "
-                f"not supported for chains: omni_flash i2v is wire-verified for "
+                f"not supported for chains: Omni i2v is verified for "
                 f"single generations only (refs #125, #626). Drop the per-link "
                 f"model override, or use a Veo 3.1 model."
             )

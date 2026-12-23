@@ -218,7 +218,7 @@ def _global_width(root: click.Group, current: click.Command, args: list[str], i:
     return 1 if current is root or not own else 0
 
 
-def _hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
+def hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
     """Accept global options before or after subcommands, respecting option widths (#2084)."""
     end = args.index("--") if "--" in args else len(args)
     head, tail = args[:end], args[end:]
@@ -246,7 +246,7 @@ class _RootGroup(telemetry.CountingGroup):
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
         if ctx.resilient_parsing:
             return super().parse_args(ctx, args)
-        hoisted = _hoist_global_options(self, list(args))
+        hoisted = hoist_global_options(self, list(args))
         path = help_json_path(self, hoisted)
         if path is not None:
             tree = command_tree(self, path)

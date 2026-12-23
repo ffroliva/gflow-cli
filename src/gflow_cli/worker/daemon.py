@@ -84,6 +84,7 @@ from gflow_cli.storage import (
     is_cloud_path,
     refuse_cloud_storage_for_local_file,
 )
+from gflow_cli.tools.runtime import prompt_files
 from gflow_cli.worker import codec
 from gflow_cli.worker.queue import (
     QueueRepository,
@@ -528,6 +529,7 @@ class FlowWorker:
             profile_name=self.profile_name,
         )
 
+        prompt_files.set(task.payload.get("prompt_files") or {})
         claimant = task.claimant or f"worker:{self.profile_name}:{os.getpid()}"
         # Mutable holder so the observer sees the project id once it is resolved —
         # an image task may auto-create its Flow project inside the client block.

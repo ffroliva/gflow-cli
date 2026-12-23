@@ -14,7 +14,7 @@ from pydantic import Field
 from gflow_cli._cli_helpers import default_project
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.gemini_image_tools import generate_gemini_image
-from gflow_cli.mcp.generation_params import BrowserVisibilityParam
+from gflow_cli.mcp.generation_params import BrowserVisibilityParam, checked_prompt_files
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import validate_image_options as _validate_image_options
@@ -282,7 +282,7 @@ async def gflow_generate_image(
         return ui_err
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
-    adapted = _adapt_tools(tools, category="image")
+    adapted = _adapt_tools(tools, category="image", prompt=prompt)
     if isinstance(adapted, dict):
         return adapted
     tool_specs = adapted
@@ -336,6 +336,7 @@ async def gflow_generate_image(
 
     if tool_specs:
         payload["tool_specs"] = list(tool_specs)
+        payload["prompt_files"] = checked_prompt_files(prompt, tool_specs)[0]
 
     result = await common._run_generation_task(
         profile=resolved_profile,

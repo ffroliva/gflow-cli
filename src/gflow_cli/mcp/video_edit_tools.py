@@ -20,6 +20,7 @@ from gflow_cli.api.video import (
     is_media_uuid,
 )
 from gflow_cli.mcp import tools as common
+from gflow_cli.mcp.generation_params import checked_prompt_files
 from gflow_cli.mcp.out_file import OutFileParam, checked_input
 from gflow_cli.mcp.server import server
 
@@ -93,6 +94,7 @@ def _build_edit_payload(
         ("output_file", output),
         ("max_credits", max_credits),
         ("tool_specs", list(tool_specs) if tool_specs else None),
+        ("prompt_files", checked_prompt_files(prompt, tool_specs)[0] or None),
     ):
         if val is not None:
             payload[key] = val
@@ -228,7 +230,7 @@ async def gflow_edit_video(  # noqa: PLR0913
     # The CLI's and the worker's refusals, before the queue (charged no).
     refuse_references_on_existing_clip(source_frag.get("source_media_id"), reference_images or [])
     refuse_count_on_existing_clip(source_frag.get("source_media_id"), count)
-    adapted = common._adapt_tools(tools, category="video")  # pyright: ignore[reportPrivateUsage]
+    adapted = common._adapt_tools(tools, category="video", prompt=prompt)  # pyright: ignore[reportPrivateUsage]
     if isinstance(adapted, dict):
         return adapted
     if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]

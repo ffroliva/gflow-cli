@@ -4188,7 +4188,8 @@ gflow request-key --json -- image generate "a lake" --ref hero.png
 gflow request-key -o id -- video t2v "a lake at dawn"            # only the key
 ```
 
-Put the command after `--`, without the leading `gflow`. These three print one key:
+Put the command after `--`, without the leading `gflow`. `--env-file` goes before `request-key`, so that
+its settings are the ones read; inside the command it exits 2. These three print one key:
 
 ```bash
 gflow request-key -o id -- video i2v a.png "pan" --end-image b.png
