@@ -57,7 +57,7 @@ passes `max_credits`. `gflow config set GFLOW_CLI_MAX_CREDITS 20` sets a default
 client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
 replaces it, even when higher. A video upscale takes no per-request value, so only the default
 caps a 4K upscale. Restart the client,
-and any running gflow worker, after setting it: a process that is already running keeps the old value.
+and `gflow serve` if it is running, after setting it: a process that is already running keeps the old value.
 
 To stop the server from spending at all (a `gflow` command run in a
 terminal is not covered), remove the tools that spend credits: change the entry's arguments to `["mcp", "run", "--no-spend"]`. This removes image

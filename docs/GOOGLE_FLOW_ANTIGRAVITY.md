@@ -82,7 +82,7 @@ Video generation spends Flow credits. Three controls limit that:
   client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
   replaces it, even when higher. A video upscale takes no per-request value, so only the default
   caps a 4K upscale. Restart the client,
-  and any running gflow worker, after setting it: a process that is already running keeps the old value.
+  and `gflow serve` if it is running, after setting it: a process that is already running keeps the old value.
 - **No spending at all.** Register the server without the tools that spend credits:
 
   ```bash
