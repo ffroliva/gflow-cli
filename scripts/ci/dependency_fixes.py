@@ -3,12 +3,13 @@
 
 ``audit REPORT`` judges a ``pip-audit -f json`` report. A vulnerability no release fixes is a
 warning: there is nothing to install, and the open Dependabot alert keeps tracking it. A fix is
-a warning for ``GRACE`` and an error afterwards, so no exception list needs maintenance.
+a warning for ``GRACE`` after it can be taken, that is, after both the release and the advisory
+are public, and an error afterwards. No exception list needs maintenance.
 
 ``merge`` takes the first open Dependabot pull request on ``develop`` that passes every rule in
-:func:`refusal` and whose required checks are green. Everything else stays open for a person:
-ordinary updates, major versions, browser drivers, grouped updates, and lock files other than
-the root ``uv.lock``, which is the only one CI installs and audits.
+:func:`refusal` and that GitHub reports as mergeable with every check green. Everything else
+stays open for a person: ordinary updates, major versions, browser drivers, grouped updates, and
+lock files other than the root ``uv.lock``, which is the only one CI installs and audits.
 
 Standard library only; ``merge`` calls ``gh``, PyPI and OSV.
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -38,26 +40,53 @@ MIN_AGE = timedelta(days=1)
 # MIN_AGE, plus time for Dependabot to open the pull request and for its checks.
 GRACE = timedelta(days=3)
 
-Released = Callable[[str, str], datetime | None]
+Date = Callable[[str, str], datetime | None]
 
 
 def _fetch(url: str, body: dict[str, Any] | None = None) -> Any:
+    """The JSON reply, or None when the service does not know the item."""
     data = json.dumps(body).encode() if body else None
-    with urllib.request.urlopen(url, data=data, timeout=30) as response:  # noqa: S310 - https only
-        return json.load(response)
-
-
-def released(name: str, version: str) -> datetime | None:
-    """When PyPI received *version*; None when it is absent, yanked or has no files."""
     try:
-        files = _fetch(f"https://pypi.org/pypi/{name}/{version}/json")["urls"]
+        with urllib.request.urlopen(url, data=data, timeout=30) as response:  # noqa: S310 - https
+            return json.load(response)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return None
         raise
-    if not files or any(f["yanked"] for f in files):
+
+
+def _uploads(name: str, version: str) -> list[dict[str, Any]]:
+    return (_fetch(f"https://pypi.org/pypi/{name}/{version}/json") or {"urls": []})["urls"]
+
+
+def released(name: str, version: str) -> datetime | None:
+    """When PyPI received *version*, yanked or not: a yanked fix usually has a successor."""
+    dates = [datetime.fromisoformat(f["upload_time_iso_8601"]) for f in _uploads(name, version)]
+    return max(dates, default=None)
+
+
+def installable(name: str, version: str) -> datetime | None:
+    """Like :func:`released`, but None for a yanked version."""
+    if any(f["yanked"] for f in _uploads(name, version)):
         return None
-    return max(datetime.fromisoformat(f["upload_time_iso_8601"]) for f in files)
+    return released(name, version)
+
+
+def disclosed(ids: list[str]) -> datetime | None:
+    """When the advisory was published; Dependabot acts on the GHSA entry, so that one first."""
+    for vuln_id in sorted(ids, key=lambda i: not i.startswith("GHSA-")):
+        if entry := _fetch(f"https://api.osv.dev/v1/vulns/{vuln_id}"):
+            return datetime.fromisoformat(entry["published"])
+    return None
+
+
+def _numbers(version: str) -> list[int]:
+    """The release number only, without trailing zeros: ``1.4.0.post1`` is ``[1, 4]``."""
+    release = re.match(r"\d+(\.\d+)*", version)
+    parts = [int(n) for n in release[0].split(".")] if release else []
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return parts
 
 
 def vulnerabilities(name: str, version: str) -> set[str]:
@@ -70,7 +99,11 @@ def vulnerabilities(name: str, version: str) -> set[str]:
 
 
 def audit(
-    report: dict[str, Any], *, released: Released, now: datetime
+    report: dict[str, Any],
+    *,
+    released: Date,
+    disclosed: Callable[[list[str]], datetime | None],
+    now: datetime,
 ) -> tuple[list[str], list[str]]:
     """(errors, warnings) for a pip-audit report."""
     if not report["dependencies"]:
@@ -82,13 +115,17 @@ def audit(
             continue
         for vuln in dep["vulns"]:
             what = f"{dep['name']} {dep['version']} {vuln['id']}"
-            dates = [d for v in vuln["fix_versions"] if (d := released(dep["name"], v))]
+            # A fix for an older release line is no upgrade.
+            newer = [v for v in vuln["fix_versions"] if _numbers(v) >= _numbers(dep["version"])]
+            dates = [d for v in newer if (d := released(dep["name"], v))]
             if not dates:
                 warnings.append(f"{what}: no fixed release yet")
-            elif now - min(dates) < GRACE:
-                warnings.append(f"{what}: fixed on {min(dates):%Y-%m-%d}, update expected")
+                continue
+            since = max(min(dates), disclosed([vuln["id"], *vuln["aliases"]]) or min(dates))
+            if now - since < GRACE:
+                warnings.append(f"{what}: fix available since {since:%Y-%m-%d}, update expected")
             else:
-                errors.append(f"{what}: fixed since {min(dates):%Y-%m-%d} and still installed")
+                errors.append(f"{what}: fix available since {since:%Y-%m-%d}, still not installed")
     return errors, warnings
 
 
@@ -107,7 +144,7 @@ def refusal(
     before: dict[str, set[str]],
     after: dict[str, set[str]],
     vulnerabilities: Callable[[str, str], set[str]],
-    released: Released,
+    released: Date,
     now: datetime,
 ) -> str | None:
     """Why a person must decide, or None when the pull request is a plain security fix."""
@@ -116,10 +153,10 @@ def refusal(
     if len(commits) != 1:
         return "has more than one commit"
     commit = commits[0]
-    if (commit["author"] or {}).get("login") != BOT or not commit["commit"]["verification"][
-        "verified"
-    ]:
-        return "has a commit Dependabot did not sign"
+    # GitHub signs a Dependabot commit as `web-flow`.
+    logins = [(commit[role] or {}).get("login") for role in ("author", "committer")]
+    if logins != [BOT, "web-flow"] or not commit["commit"]["verification"]["verified"]:
+        return "has a commit Dependabot did not make"
     changed = [n for n in before.keys() | after.keys() if before.get(n) != after.get(n)]
     if len(changed) != 1:
         return f"changes {len(changed)} packages"
@@ -145,19 +182,13 @@ def refusal(
     return None
 
 
-def checks_green(checks: list[dict[str, str]]) -> bool:
-    return any(c["bucket"] == "pass" for c in checks) and all(
-        c["bucket"] in ("pass", "skipping") for c in checks
-    )
-
-
-def _gh(*args: str, check: bool = True) -> str:
+def _gh(*args: str) -> str:
     return subprocess.run(  # noqa: S603 - fixed argv
         ["gh", *args],  # noqa: S607
         stdout=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        check=check,
+        check=True,
         timeout=60,
     ).stdout
 
@@ -179,31 +210,27 @@ def pull_refusal(number: int, head: str, *, now: datetime) -> str | None:
         before=_lock_at(commits[0]["parents"][0]["sha"]),
         after=_lock_at(head),
         vulnerabilities=vulnerabilities,
-        released=released,
+        released=installable,
         now=now,
     )
 
 
 def merge(*, dry_run: bool) -> None:
-    """Merge at most one: the next one must be checked against the new ``develop``."""
+    """Merge at most one: CI runs on ``develop`` before the next one, six hours later."""
     selector = ("--author", "app/dependabot", "--base", BASE, "--state", "open")
-    fields = "number,headRefOid,isCrossRepository"
+    fields = "number,headRefOid"
     for pull in json.loads(_gh("pr", "list", "-R", REPO, *selector, "--json", fields)):
         number, head = pull["number"], pull["headRefOid"]
-        if pull["isCrossRepository"]:
-            reason: str | None = "comes from a fork"
-        else:
-            reason = pull_refusal(number, head, now=datetime.now(UTC))
+        reason = pull_refusal(number, head, now=datetime.now(UTC))
         if reason is None:
-            # `gh pr checks` exits non-zero while a check is pending or failed; the list decides.
-            required = ("--required", "--json", "bucket")
-            listed = _gh("pr", "checks", str(number), "-R", REPO, *required, check=False)
-            if not checks_green(json.loads(listed or "[]")):
-                reason = "is waiting for its required checks"
+            # CLEAN: no conflict, no required check missing, and no check pending or failed.
+            view = _gh("pr", "view", str(number), "-R", REPO, "--json", "mergeStateStatus")
+            state = json.loads(view)["mergeStateStatus"]
+            reason = None if state == "CLEAN" else f"is not ready to merge ({state})"
         if reason:
             print(f"#{number} stays open: {reason}")
             continue
-        print(f"#{number} is a security fix with green checks{' (dry run)' if dry_run else ''}")
+        print(f"#{number} is a security fix, ready to merge{' (dry run)' if dry_run else ''}")
         if not dry_run:
             pin = ("--match-head-commit", head)
             _gh("pr", "merge", str(number), "-R", REPO, "--squash", *pin)
@@ -222,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         merge(dry_run=args.dry_run)
         return 0
     report = json.loads(args.report.read_text(encoding="utf-8"))
-    errors, warnings = audit(report, released=released, now=datetime.now(UTC))
+    errors, warnings = audit(report, released=released, disclosed=disclosed, now=datetime.now(UTC))
     for text in warnings:
         print(f"::warning::{text}")
     for text in errors:

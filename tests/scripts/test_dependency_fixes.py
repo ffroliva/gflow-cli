@@ -12,18 +12,33 @@ import pytest
 from scripts.ci import dependency_fixes as df
 
 NOW = datetime(2026, 12, 23, tzinfo=UTC)
-SIGNED = {"author": {"login": df.BOT}, "commit": {"verification": {"verified": True}}}
-UNSIGNED = {"author": {"login": df.BOT}, "commit": {"verification": {"verified": False}}}
-PERSON = {"author": {"login": "someone"}, "commit": {"verification": {"verified": True}}}
+
+
+def _commit(author: str = df.BOT, committer: str = "web-flow", *, verified: bool = True) -> Any:
+    return {
+        "author": {"login": author},
+        "committer": {"login": committer},
+        "commit": {"verification": {"verified": verified}},
+    }
+
+
+SIGNED = _commit()
 
 
 def _report(*fixes: str) -> dict[str, Any]:
-    vuln = {"id": "CVE-1", "fix_versions": list(fixes)}
+    vuln = {"id": "CVE-1", "aliases": ["GHSA-1"], "fix_versions": list(fixes)}
     return {"dependencies": [{"name": "pillow", "version": "13.0.0", "vulns": [vuln]}]}
 
 
-def _audit(report: dict[str, Any], age: timedelta | None = None) -> tuple[list[str], list[str]]:
-    return df.audit(report, released=lambda *_: None if age is None else NOW - age, now=NOW)
+def _audit(
+    report: dict[str, Any], age: timedelta | None = None, *, known_for: timedelta | None = None
+) -> tuple[list[str], list[str]]:
+    return df.audit(
+        report,
+        released=lambda *_: None if age is None else NOW - age,
+        disclosed=lambda _ids: None if known_for is None else NOW - known_for,
+        now=NOW,
+    )
 
 
 def test_a_vulnerability_without_a_fix_is_a_warning() -> None:
@@ -38,6 +53,46 @@ def test_a_fix_fails_the_audit_only_after_the_grace_period(age: timedelta, fails
     assert (bool(errors), bool(warnings)) == (fails, not fails)
 
 
+def test_the_grace_period_starts_when_the_advisory_is_public() -> None:
+    old = timedelta(days=30)
+    assert not _audit(_report("13.0.1"), old, known_for=timedelta(days=1))[0]
+    assert _audit(_report("13.0.1"), old, known_for=old)[0]
+
+
+@pytest.mark.parametrize(
+    ("fix", "is_upgrade"),
+    [("12.9.5", False), ("13.0.0.post1", True), ("13", True), ("13.0.10", True)],
+)
+def test_a_fix_for_an_older_release_line_is_no_upgrade(fix: str, is_upgrade: bool) -> None:
+    assert bool(_audit(_report(fix), timedelta(days=30))[0]) is is_upgrade
+
+
+def test_the_github_advisory_dates_the_disclosure(monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = {"GHSA-1": "2026-10-30T23:07:04Z", "CVE-2": "2026-10-15T00:00:00Z"}
+
+    def fetch(url: str) -> dict[str, str] | None:
+        published = entries.get(url.rsplit("/", 1)[1])
+        return {"published": published} if published else None
+
+    monkeypatch.setattr(df, "_fetch", fetch)
+    assert (df.disclosed(["CVE-2", "GHSA-1"]) or NOW).day == 30
+    assert (df.disclosed(["CVE-1", "CVE-2"]) or NOW).day == 15
+    assert df.disclosed(["CVE-1"]) is None
+
+
+def test_a_yanked_release_counts_as_a_fix_but_is_never_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upload = {"upload_time_iso_8601": "2026-10-16T22:15:24Z", "yanked": True}
+    monkeypatch.setattr(df, "_fetch", lambda _url: {"urls": [upload]})
+    assert df.released("x", "1") is not None
+    assert df.installable("x", "1") is None
+    monkeypatch.setattr(df, "_fetch", lambda _url: {"urls": [upload | {"yanked": False}]})
+    assert df.installable("x", "1") == df.released("x", "1")
+    monkeypatch.setattr(df, "_fetch", lambda _url: None)
+    assert df.installable("x", "1") is None
+
+
 def test_an_audit_that_read_nothing_fails() -> None:
     assert _audit({"dependencies": []})[0]
     assert _audit({"dependencies": [{"name": "x", "skip_reason": "not on PyPI"}]})[0]
@@ -50,6 +105,7 @@ def test_the_audit_command_reports_its_verdict_as_exit_code(
     report = tmp_path / "audit.json"
     report.write_text(json.dumps(_report("13.0.1")), encoding="utf-8")
     monkeypatch.setattr(df, "released", lambda *_: datetime.now(UTC) - timedelta(days=age))
+    monkeypatch.setattr(df, "disclosed", lambda _ids: None)
     assert df.main(["audit", str(report)]) == code
 
 
@@ -76,10 +132,11 @@ def test_a_plain_security_fix_is_accepted() -> None:
     [
         ({"files": ["uv.lock", "src/x.py"]}, "files other than"),
         ({"files": ["website/uv.lock"]}, "files other than"),
-        ({"commits": [SIGNED, PERSON]}, "more than one commit"),
-        ({"commits": [PERSON]}, "did not sign"),
-        ({"commits": [UNSIGNED]}, "did not sign"),
-        ({"commits": [SIGNED | {"author": None}]}, "did not sign"),
+        ({"commits": [SIGNED, SIGNED]}, "more than one commit"),
+        ({"commits": [_commit(author="someone")]}, "did not make"),
+        ({"commits": [_commit(committer="someone")]}, "did not make"),
+        ({"commits": [_commit(verified=False)]}, "did not make"),
+        ({"commits": [SIGNED | {"author": None}]}, "did not make"),
         ({"after": {"pillow": {"13.0.1"}, "click": {"8.2.1"}}}, "changes 2 packages"),
         ({"after": {"pillow": {"13.0.1"}, "click": {"8.2.0"}, "new": {"1"}}}, "changes 2"),
         ({"before": {"playwright": {"1.61.0"}}, "after": {"playwright": {"1.61.1"}}}, "driver"),
@@ -101,51 +158,33 @@ def test_locked_reads_every_version_of_a_package() -> None:
     assert df.locked(lock + '[[package]]\nname = "project"\n') == {"a": {"1", "2"}, "project": {""}}
 
 
-@pytest.mark.parametrize(
-    ("buckets", "green"),
-    [
-        (["pass", "skipping"], True),
-        (["pass", "pending"], False),
-        (["pass", "fail"], False),
-        (["skipping"], False),
-        ([], False),
-    ],
-)
-def test_checks_green(buckets: list[str], green: bool) -> None:
-    assert df.checks_green([{"bucket": b} for b in buckets]) is green
-
-
-def _merge(monkeypatch: pytest.MonkeyPatch, *, bucket: str, dry_run: bool) -> list[str]:
+def _merge(monkeypatch: pytest.MonkeyPatch, states: dict[int, str], *, dry_run: bool) -> list[str]:
+    """Pull request 1 is an ordinary update; the others are security fixes in the given state."""
     calls: list[str] = []
-    pulls = [
-        {"number": n, "headRefOid": f"sha{n}", "isCrossRepository": n == 1} for n in (1, 2, 3, 4)
-    ]
 
-    def gh(*args: str, check: bool = True) -> str:
+    def gh(*args: str) -> str:
         calls.append(" ".join(args))
         if args[:2] == ("pr", "list"):
-            return json.dumps(pulls)
-        return json.dumps([{"bucket": bucket}]) if args[:2] == ("pr", "checks") else ""
+            return json.dumps([{"number": n, "headRefOid": f"sha{n}"} for n in (1, *states)])
+        if args[:2] == ("pr", "view"):
+            return json.dumps({"mergeStateStatus": states[int(args[2])]})
+        return ""
 
     monkeypatch.setattr(df, "_gh", gh)
-    monkeypatch.setattr(df, "pull_refusal", lambda n, _head, now: "ordinary" if n == 2 else None)
+    monkeypatch.setattr(df, "pull_refusal", lambda n, _head, now: "ordinary" if n == 1 else None)
     df.merge(dry_run=dry_run)
     return [c for c in calls if c.startswith(("pr merge", "workflow run"))]
 
 
-def test_merge_takes_one_fix_at_the_checked_commit_and_starts_ci(
+def test_merge_takes_the_first_ready_fix_at_the_checked_commit_and_starts_ci(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    merged, ci = _merge(monkeypatch, bucket="pass", dry_run=False)
-    assert merged.startswith("pr merge 3 ")
-    assert "--match-head-commit sha3" in merged
+    states = {2: "DIRTY", 3: "BLOCKED", 4: "UNSTABLE", 5: "UNKNOWN", 6: "CLEAN", 7: "CLEAN"}
+    merged, ci = _merge(monkeypatch, states, dry_run=False)
+    assert merged.startswith("pr merge 6 ")
+    assert "--match-head-commit sha6" in merged
     assert ci.startswith("workflow run ci.yml")
 
 
-@pytest.mark.parametrize(
-    ("bucket", "dry_run"), [("pending", False), ("fail", False), ("pass", True)]
-)
-def test_merge_does_nothing_without_green_checks_or_in_a_dry_run(
-    monkeypatch: pytest.MonkeyPatch, bucket: str, dry_run: bool
-) -> None:
-    assert _merge(monkeypatch, bucket=bucket, dry_run=dry_run) == []
+def test_a_dry_run_merges_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _merge(monkeypatch, {2: "CLEAN"}, dry_run=True) == []
