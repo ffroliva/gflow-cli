@@ -88,7 +88,9 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Audit locked dependencies for known CVEs
-        # Fails the build on any known advisory. Accept later via: pip-audit --ignore-vuln <GHSA-id>
+        # Fails when a security fix has been out for three days and is not installed. Dependabot
+        # and security-fix-merge.yml normally take it before that. An advisory no release fixes
+        # is a warning, so there is no exception list to maintain.
         #
         # `--all-extras` is REQUIRED, not tidiness. Without it `uv export` emits
         # only the default dependency group, so everything reachable solely
@@ -101,14 +103,9 @@ jobs:
           uv export --frozen --all-extras --format requirements-txt --no-emit-project > requirements-audit.txt
           # pip-audit version pinned for a reproducible gate (uvx has no
           # dependabot ecosystem — bump by hand when it drifts).
-          #
-          # Accepted advisories (each names why it cannot be reached and when to drop it):
-          # - GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow <= 13.0.0, `ImageMath` integer
-          #   divide and modulo overflow. gflow never imports `ImageMath` (it uses Image,
-          #   ImageDraw, ImageFont and ImageColor), and no fixed Pillow release exists yet
-          #   (13.0.0 is the latest). Remove this ignore and lock the fixed release as soon
-          #   as Pillow publishes it (python-pillow/Pillow#10641).
-          uvx pip-audit==2.10.1 -r requirements-audit.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
+          # Exit 1 means "vulnerabilities found"; the script decides whether a fix is overdue.
+          uvx pip-audit==2.10.1 -r requirements-audit.txt -f json -o audit.json || [ $? -eq 1 ]
+          python3 scripts/ci/dependency_fixes.py audit audit.json
 
   # ── Security gate: static analysis of the workflows themselves ───────────
   # Everything else in this file audits the Python we ship. Nothing audited the
