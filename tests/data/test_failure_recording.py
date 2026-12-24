@@ -568,5 +568,8 @@ def test_a_raised_in_place_edit_names_the_clip_only_when_flow_finished_it(
             request=_edit("snow"),
             flow_media_ids=[_CLIP],
         )
+        # Both can land in one millisecond; the one written later is still the latest.
+        store.conn.execute("UPDATE operations SET started_at = '2026-12-24T00:00:00.000Z'")
+        store.conn.commit()
     history = get_prompt_history(db_path=db, profile_name="default", media_id=_CLIP)
     assert history["submitted_prompt"] == expected
