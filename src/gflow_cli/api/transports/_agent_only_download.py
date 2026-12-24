@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 
 import structlog
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.transports._common import get_signed_media, recoverable_clip_hint
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import MediaDownloadError, WireFormatError
 from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
@@ -35,13 +36,19 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         _is_allowed_download_host,  # pyright: ignore[reportPrivateUsage]
     )
 
-    if not _is_allowed_download_host(src):
-        raise WireFormatError(
-            detail=(
-                f"agent-only composer: refusing to download a clip from "
-                f"{download_host(src)!r} (not an allowed Google host)"
-            ),
+    def refused(detail: str, status: int | None = None) -> WireFormatError:
+        """The clip is finished and billed by now: say so, and how to get it for free."""
+        return WireFormatError(
+            detail=f"agent-only composer: {detail}",
+            status=status,
             route=VIDEO_ROUTE,
+            remediation_hint=recoverable_clip_hint(uuid),
+            charged="yes",
+        )
+
+    if not _is_allowed_download_host(src):
+        raise refused(
+            f"refusing to download a clip from {download_host(src)!r} (not an allowed Google host)"
         )
     # Typed and unchained on a lost connection: the engine's message quotes the link.
     resp = await get_signed_media(
@@ -59,24 +66,21 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(f".{_VIDEO_REDIRECT_HOST}")
     )
     if not (on_video_cdn or _is_allowed_download_host(str(resp.url))):
-        raise WireFormatError(
-            detail=f"agent-only composer: clip download was redirected to {final_host!r}",
-            route=VIDEO_ROUTE,
-        )
+        raise refused(f"clip download was redirected to {final_host!r}")
     if resp.status >= 300:
-        raise WireFormatError(
-            detail=f"agent-only composer: clip download answered HTTP {resp.status}",
-            status=resp.status,
+        raise refused(f"clip download answered HTTP {resp.status}", resp.status)
+    try:
+        body = await resp.body()
+    except retryable_engine_errors() as exc:
+        raise MediaDownloadError(
+            media_id=uuid,
+            detail=f"the connection was lost while reading clip {uuid} ({type(exc).__name__})",
+            remediation_hint=recoverable_clip_hint(uuid),
             route=VIDEO_ROUTE,
-        )
-    body = await resp.body()
+            retryable=False,
+        ) from None  # the engine's message quotes the signed link
     if body[4:8] != b"ftyp":
-        raise WireFormatError(
-            detail=(
-                f"agent-only composer: the finished clip did not download as an MP4 ({len(body)} B)"
-            ),
-            route=VIDEO_ROUTE,
-        )
+        raise refused(f"the finished clip did not download as an MP4 ({len(body)} B)")
     path = await save(uuid, body)
     log.info("migrated.agent_only.video_downloaded", path=str(path), bytes=len(body))
     return path
