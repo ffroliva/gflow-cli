@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A video edit refused by the credit cap reports `charged: no`.** On an existing clip the refusal said
+  `charged: maybe`, because Flow's clip editor fetches the project's records with a request that gflow counted as
+  a possible submit. A submit request, or any request on the agent channel, still gives `maybe` (#2250).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.

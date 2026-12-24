@@ -1824,6 +1824,7 @@ class SubmitWatch:
         self._rpcs = rpcs
         self._seen = False
         self._agent_sent = False
+        self._agent_request_seen = False
         self._batch_sent = False
         self._listening = False
 
@@ -1832,6 +1833,7 @@ class SubmitWatch:
             getattr(request, "url", "")
         ):
             self._seen = True
+            self._agent_request_seen = True
             if str(getattr(request, "method", "POST")).upper() != "GET":
                 self._agent_sent = True
         elif not self._batch_sent and carries_rpc(request, self._rpcs):
@@ -1845,6 +1847,10 @@ class SubmitWatch:
 
     def seen(self) -> bool:
         return self._seen
+
+    def seen_submit_or_agent_request(self) -> bool:
+        """Ignore a lone clip-editor record fetch; retain uncertainty for any send channel."""
+        return self._agent_request_seen or self._batch_sent
 
     def __enter__(self) -> SubmitWatch:
         """Listen. Entering again resumes: what was already seen stays seen."""
