@@ -17,7 +17,7 @@ from gflow_cli.api.video import (
     VideoStatus,
 )
 from gflow_cli.data.models import OperationKind, OperationStatus
-from gflow_cli.data.queries import get_prompt_history
+from gflow_cli.data.queries import get_asset_prompt, get_prompt_history
 from gflow_cli.data.recorder import (
     OperationRecorder,
     _classify_failure,
@@ -570,3 +570,33 @@ def test_a_raised_in_place_edit_names_the_clip_only_when_flow_finished_it(
         )
     history = get_prompt_history(db_path=db, profile_name="default", media_id=_CLIP)
     assert history["submitted_prompt"] == expected
+
+
+def test_of_two_operations_in_one_millisecond_the_later_written_is_the_latest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = iter(f"{n:03}" for n in range(999, 0, -1))  # the later the write, the lower the id
+    monkeypatch.setattr("gflow_cli.data._recording_video._new_id", lambda: next(ids))
+    db = tmp_path / "gflow.db"
+    profile_dir = tmp_path / "profile_default"
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+        repo.upsert_profile("default", profile_dir)
+        for prompt in ("rain", "snow"):
+            recorder.record_completed_video(
+                profile_name="default",
+                _profile_dir=profile_dir,
+                request=_edit(prompt),
+                result=VideoResult(
+                    status=VideoStatus(media_id=_CLIP, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+                    local_path=None,
+                ),
+            )
+        store.conn.execute("UPDATE operations SET started_at = '2026-12-24T00:00:00.000Z'")
+        store.conn.commit()
+        order = [r[0] for r in store.conn.execute("SELECT prompt FROM operations ORDER BY id")]
+    assert order == ["snow", "rain"]
+    history = get_prompt_history(db_path=db, profile_name="default", media_id=_CLIP)
+    assert history["submitted_prompt"] == "snow"
+    assert get_asset_prompt(db_path=db, media_id=_CLIP) == "snow"

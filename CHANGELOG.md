@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write to stderr and keeps running, while a host that reads stderr receives the same output as before. Once
   the client closes its end of both the input and output pipes, the server now exits 0 without a traceback;
   it exited 1, which telemetry counted as a crash. Any other error still exits as before.
+- **Listings no longer sometimes show an older prompt for a clip.** When two operations on one clip were recorded
+  in the same millisecond, `gflow data` and its MCP twins picked one of them at random; the one written last is now used.
 
 ## [0.122.0] — 2026-12-23
 
