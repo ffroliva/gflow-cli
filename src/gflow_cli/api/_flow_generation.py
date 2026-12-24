@@ -57,6 +57,7 @@ from gflow_cli.errors import (
 )
 from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
+from gflow_cli.redaction import download_host
 from gflow_cli.services.image_usage import quota_reset_estimate
 from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
@@ -236,7 +237,7 @@ def _strip_query(url: str) -> str:
     parts = urlsplit(url)
     # An ``/asb/<token>`` path is itself the capability to fetch the image: keep it out too.
     path = "/asb/<redacted>" if parts.path.startswith("/asb/") else parts.path
-    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], path, "", ""))
 
 
 def _validate_fife_url(url: str) -> None:
@@ -256,9 +257,12 @@ def _validate_fife_url(url: str) -> None:
     ``flow-content.google``; the ``.google`` allowance is a small concession
     for any future CDN swap that stays inside Google's TLD.
     """
+    if "\\" in url:  # "/" to the browser: it would connect to another host than the one read here
+        msg = f"Refusing download URL with a backslash, host {download_host(url)!r}"
+        raise ValueError(msg)
     parts = urlsplit(url)
     if parts.scheme != "https":
-        msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r}"
+        msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r} host={parts.hostname!r}"
         raise ValueError(msg)
     host = parts.hostname or ""
     # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
@@ -290,8 +294,7 @@ def _validate_fife_final_url(url: str) -> None:
     try:
         _validate_fife_url(url)
     except ValueError:
-        parts = urlsplit(url)
-        msg = f"Refusing image download redirected to {parts.scheme}://{parts.hostname!r}"
+        msg = f"Refusing image download redirected to {download_host(url)!r}"
         raise ValueError(msg) from None
 
 
@@ -302,19 +305,23 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
         check(url)
     except ValueError as exc:
         # No path: on an unknown host it can carry the token, and users post this error.
-        parts = urlsplit(url)
-        route = f"{parts.scheme}://{parts.hostname or ''}"
+        reason = str(exc)
+        try:
+            parts = urlsplit(url.replace("\\", "/"))  # as the browser reads it
+            route = f"{parts.scheme}://{parts.hostname or ''}"
+        except ValueError:  # urlsplit's own message can quote credentials
+            route, reason = "", "The link is malformed."
         raise WireFormatError(
-            detail=f"Flow made the image, but gflow did not download it. {exc}",
+            detail=f"Flow made the image, but gflow did not download it. {reason}",
             route=route,
             remediation_hint=(
                 "The image is in your Flow project; save it from there. Generating again makes a "
-                "new one. Report the host named above at "
+                "new one. Report this error at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
-            charged="yes",
+            charged="maybe",
             next_action="reconcile",
-        ) from exc
+        ) from None  # the cause can quote credentials, and the worker logs it
 
 
 def _keep_headless_fallback(
@@ -444,14 +451,15 @@ class GenerationSurface(WorkspaceSurface):
 
         Raises:
             FlowApiError: when the CDN responds with a 4xx/5xx status.
+            NetworkError: when the connection fails on every attempt.
             WireFormatError: when ``image.fife_url``, or the URL it redirects to,
                 is not an HTTPS URL on a trusted Google host (SSRF guard).
         """
+        _guard_image_download(_validate_fife_url, image.fife_url)
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
         route = _strip_query(image.fife_url)
-        _guard_image_download(_validate_fife_url, image.fife_url)
 
         async def attempt() -> Any:
             page = await self._checkout_page()
@@ -466,6 +474,19 @@ class GenerationSurface(WorkspaceSurface):
             # The image exists and spent quota: a re-run spends it again (#941).
             exc.retryable = False
             raise
+        except retryable_engine_errors() as exc:
+            raise NetworkError(
+                detail=(
+                    "Flow made the image, but the connection failed on every download attempt "
+                    f"({type(exc).__name__})"
+                ),
+                route=route,
+                retryable=False,
+                remediation_hint=(
+                    "The image is in your Flow project; save it from there. "
+                    "Generating again makes a new one."
+                ),
+            ) from None  # the engine's message quotes the signed link, and the worker logs it
         _guard_image_download(_validate_fife_final_url, str(resp.url))
         if resp.status >= 400:
             _raise_for_non_retryable(resp, await resp.text(), route=route)

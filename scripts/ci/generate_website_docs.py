@@ -205,7 +205,7 @@ DESCRIPTIONS: dict[str, str] = {
         "driving Google Flow, each with its workaround and tracking issue."
     ),
     "GOOGLE_FLOW_MCP.md": (
-        "Connect Claude, Codex, Cursor or Antigravity to Google Flow: a free, open-source MCP "
+        "Connect Claude, Codex, Cursor or VS Code to Google Flow: a free, open-source MCP "
         "server for Veo video and Nano Banana images, set up in three commands."
     ),
     "GOOGLE_FLOW_ANTIGRAVITY.md": (

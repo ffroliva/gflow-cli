@@ -1,5 +1,5 @@
 ---
-description: "Connect Claude, Codex, Cursor or Antigravity to Google Flow: a free, open-source MCP server for Veo video and Nano Banana images, set up in three commands."
+description: "Connect Claude, Codex, Cursor or VS Code to Google Flow: a free, open-source MCP server for Veo video and Nano Banana images, set up in three commands."
 ---
 
 # Google Flow MCP server for Claude, Codex, Cursor and VS Code
@@ -79,14 +79,19 @@ If the client cannot find `gflow`, use the full path to the program as `command`
 
 ## Keep control of the credits
 
-Video generation spends Flow credits. Two controls limit that:
+Video generation spends Flow credits. Three controls limit that:
 
 - **A cap per request.** Ask for a maximum, for example *"spend at most 20 credits"*. The tools take
   `max_credits` and refuse before submitting when Flow's own quote is higher. The assistant has to
-  pass it, so check the tool call, or set `GFLOW_CLI_MAX_CREDITS` to cap every request.
+  pass it, so check the tool call.
+- **A default cap.** `gflow config set GFLOW_CLI_MAX_CREDITS 20` sets a default cap that a server started by your
+  client also reads. It applies to requests that pass no `max_credits`; a value the assistant passes
+  replaces it, even when higher. A video upscale takes no per-request value, so only the default
+  caps a 4K upscale. Restart the client,
+  and `gflow serve` if it is running, after setting it: a process that is already running keeps the old value.
 - **No spending at all.** Use `"args": ["mcp", "run", "--no-spend"]`. The tools that spend credits
-  are then never registered, so the assistant cannot call them. This removes image generation as well
-  as video.
+  are then never registered, so the assistant cannot call them. It is the only hard limit for this server's tools, and it removes image
+  generation as well as video. A `gflow` command run in a terminal can still spend.
 
 ## Common questions
 
@@ -106,7 +111,7 @@ the optional `--provider gemini` routes, which Google bills separately.
 
 Sign-in opens Chrome. After that, the most common image and video requests run with a headless
 browser. Some features still open a window
-([browser modes](BROWSER_MODES.md)), and so does image-to-video with a credit cap.
+([browser modes](BROWSER_MODES.md)), and so do most videos with a credit cap.
 
 ### Is it safe for my Google account?
 

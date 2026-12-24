@@ -850,6 +850,18 @@ async def test_a_redirect_off_google_is_refused(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_redirect_to_plain_http_on_the_video_cdn_is_refused(tmp_path: Any) -> None:
+    from gflow_cli.errors import WireFormatError
+
+    page = _page_answering(_Resp("http://rr2---sn-x.googlevideo.com/v", 200, MP4))
+    with pytest.raises(WireFormatError, match="redirected"):
+        await aoc.download_video(
+            page, "https://flow.google.com/asb/opaque", "u-1", _saver(tmp_path)
+        )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
 async def test_a_body_that_is_not_an_mp4_is_refused(tmp_path: Any) -> None:
     from gflow_cli.errors import WireFormatError
 

@@ -39,6 +39,8 @@ gflow video i2v ./product.png "slow camera push-in" --max-credits 20 --json
 
 `--json` prints a machine-readable result, and failures have documented
 [exit codes and error fields](ERRORS.md).
+Most videos with a credit cap open a Chrome window, so run them on a machine with a display
+([browser modes](BROWSER_MODES.md)).
 
 ## Call Google Flow over HTTP
 
