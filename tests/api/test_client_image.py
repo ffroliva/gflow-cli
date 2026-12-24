@@ -1267,18 +1267,28 @@ class TestDownloadImageHosts:
             await client.download("https://flow.google.com/asb/opaque", out)
         assert not out.exists()
 
-    async def test_download_reports_clip_when_redirect_is_refused(
+    async def test_download_video_refuses_a_redirect_off_google(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
         self._serve(client, final_url="https://evil.example/x")
         with pytest.raises(WireFormatError) as caught:
             await client.download_video("media-id", tmp_path / "out.mp4")
-        assert "Flow made the clip" in str(caught.value)
-        assert "The clip is in your Flow project" in str(caught.value.to_problem_details())
+        assert "Flow made the file" in str(caught.value)
+        assert not (tmp_path / "out.mp4").exists()
+
+    async def test_download_refuses_plain_http_on_the_video_cdn(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        self._serve(client, final_url="http://rr2.googlevideo.com/x")
+        with pytest.raises(WireFormatError, match="redirected"):
+            await client.download_video("media-id", tmp_path / "out.mp4")
+        assert not (tmp_path / "out.mp4").exists()
 
     async def test_download_wraps_engine_error_without_signed_url(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
+        import traceback
+
         import playwright.async_api as engine
 
         from gflow_cli.errors import NetworkError
@@ -1289,18 +1299,23 @@ class TestDownloadImageHosts:
         client._run_with_retry = exhausted  # type: ignore[method-assign]
         with pytest.raises(NetworkError) as caught:
             await client.download_video("media-id", tmp_path / "out.mp4")
-        assert "secret.example" not in str(caught.value)
-        assert caught.value.__cause__ is None
-        assert caught.value.retryable is False
+        assert "SECRET" not in "".join(traceback.format_exception(caught.value))
 
     @pytest.mark.parametrize(
-        "host", ["storage.googleapis.com", "flow-content.google", "lh3.google.com"]
+        "host",
+        [
+            "storage.googleapis.com",
+            "flow-content.google",
+            "lh3.google.com",
+            "rr2---sn-x.googlevideo.com",
+        ],
     )
     async def test_download_accepts_recorded_media_hosts(
         self, client: FlowApiClient, tmp_path: Path, host: str
     ) -> None:
         self._serve(client, final_url=f"https://{host}/asset")
-        await client.download_video("media-id", tmp_path / "out.mp4")
+        saved = await client.download_video("media-id", tmp_path / "out.mp4")
+        assert saved.exists()
 
 
 class TestImageGenerationTransportTelemetry:

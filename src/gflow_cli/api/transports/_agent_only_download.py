@@ -24,6 +24,15 @@ VIDEO_ROUTE = "agent-only:video"
 _VIDEO_REDIRECT_HOST = "googlevideo.com"
 
 
+def is_video_cdn_url(url: str) -> bool:
+    """HTTPS on Google's video CDN, where a clip's redirect may end."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    return parts.scheme == "https" and (
+        host == _VIDEO_REDIRECT_HOST or host.endswith(f".{_VIDEO_REDIRECT_HOST}")
+    )
+
+
 async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Path:
     """Fetch a finished clip from its tile src, prove it is an MP4, and store it by ``save``.
 
@@ -53,14 +62,12 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         remediation=recoverable_clip_hint(uuid),
         retryable=False,  # the clip is billed; a re-run bills it again
     )
-    final = urlsplit(str(resp.url))
-    final_host = final.hostname or ""
-    on_video_cdn = final.scheme == "https" and (
-        final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(f".{_VIDEO_REDIRECT_HOST}")
-    )
-    if not (on_video_cdn or _is_allowed_download_host(str(resp.url))):
+    if not (is_video_cdn_url(str(resp.url)) or _is_allowed_download_host(str(resp.url))):
         raise WireFormatError(
-            detail=f"agent-only composer: clip download was redirected to {final_host!r}",
+            detail=(
+                f"agent-only composer: clip download was redirected to "
+                f"{download_host(str(resp.url))!r}"
+            ),
             route=VIDEO_ROUTE,
         )
     if resp.status >= 300:

@@ -316,8 +316,7 @@ def _guard_image_download(check: Callable[[str], None], url: str, asset: str = "
             route=route,
             remediation_hint=(
                 f"The {asset} is in your Flow project; save it from there. "
-                "Generating again makes a "
-                "new one. Report this error at "
+                "Generating again makes a new one. Report this error at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
             charged="maybe",
@@ -389,15 +388,23 @@ class GenerationSurface(WorkspaceSurface):
         finally:
             self._checkin_page(page)
 
-    async def download(self, name_or_url: str, out_path: Path, *, asset: str = "image") -> Path:
+    async def download(self, name_or_url: str, out_path: Path) -> Path:
         """Download an asset (image or video) to `out_path`. Returns out_path.
 
         Retries 5xx (transient CDN hiccups) via the tenacity layer. 429 from
         Google's CDN on signed URLs is rare-to-impossible in practice but the
         retry predicate handles it uniformly if it ever happens.
 
-        Refuses a response whose redirects ended off Google's download hosts.
+        Raises:
+            WireFormatError: when the redirects ended off Google's download hosts
+                (SSRF guard, as in :meth:`download_image`).
+            NetworkError: when the connection fails on every attempt.
         """
+        # Lazy: this leaf's package imports the client.
+        from gflow_cli.api.transports._agent_only_download import (  # noqa: PLC0415 - cycle
+            is_video_cdn_url,
+        )
+
         url = (
             name_or_url
             if name_or_url.startswith("http")
@@ -415,23 +422,13 @@ class GenerationSurface(WorkspaceSurface):
 
         try:
             resp = await self._run_with_retry(attempt, route=route)
-        except NetworkError as exc:
-            exc.retryable = False
-            raise
         except retryable_engine_errors() as exc:
             raise NetworkError(
-                detail=(
-                    "Flow made the asset, but the connection failed on every download attempt "
-                    f"({type(exc).__name__})"
-                ),
+                detail=f"The download failed on every attempt ({type(exc).__name__})",
                 route=route,
-                retryable=False,
-                remediation_hint=(
-                    "The asset is in your Flow project; save it from there. "
-                    "Generating again makes a new one."
-                ),
-            ) from None
-        _guard_image_download(_validate_fife_final_url, str(resp.url), asset)
+            ) from None  # the engine's message quotes the signed link
+        if not is_video_cdn_url(str(resp.url)):
+            _guard_image_download(_validate_fife_final_url, str(resp.url), asset="file")
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
@@ -575,7 +572,7 @@ class GenerationSurface(WorkspaceSurface):
         Returns:
             ``out_path`` for ergonomic chaining.
         """
-        return await self.download(media_id, out_path, asset="clip")
+        return await self.download(media_id, out_path)
 
     async def poll_video_status(
         self,

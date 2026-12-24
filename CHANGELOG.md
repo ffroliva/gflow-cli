@@ -7,9 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **Media downloads validate the final redirect and redact failed signed links ([#2277](https://github.com/ffroliva/gflow-cli/issues/2277)).** Character images, avatars and video clips now reject redirects outside the HTTPS Google download hosts, and exhausted connection failures return a typed network error without exposing the signed URL.
-
 ### Changed
 
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
@@ -29,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A character image or video whose download is redirected off Google's hosts is no longer saved.** The final
+  address was checked for some downloads only; it is now always checked, and a refusal is `WireFormatError`
+  (exit 7). A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
+  been seen to send such a redirect (#2277).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
