@@ -978,3 +978,444 @@ def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
     with capture_logs() as logs:
         refuse_retired_rows(tmp_path, items, warn=True)
     assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]
+
+
+class _FailingFirstDownloadClient:
+    """Download client whose first image download raises a network error."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def download_image(self, img: Any, target: Path) -> Path:
+        from gflow_cli.errors import MediaDownloadError
+
+        self.calls += 1
+        if self.calls == 1:
+            raise MediaDownloadError("connection lost")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"png")
+        return target
+
+
+class _ScriptedDownloadClient:
+    """Download client whose per-call outcomes are scripted (None = write png, else raise)."""
+
+    def __init__(self, errors: Sequence[BaseException | None]) -> None:
+        self._errors = list(errors)
+        self.calls = 0
+
+    async def download_image(self, img: Any, target: Path) -> Path:
+        idx = self.calls
+        self.calls += 1
+        err = self._errors[idx] if idx < len(self._errors) else None
+        if err is not None:
+            raise err
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"png")
+        return target
+
+
+class _CloudStorageBackendError(Exception):
+    """Stand-in for non-OSError UPath/fsspec errors (e.g. gcsfs HttpError, botocore ClientError)."""
+
+
+def _make_ok_result(
+    prompt_idx: int,
+    media_names: Sequence[str],
+    *,
+    project_id: str = "proj",
+) -> Any:
+    from gflow_cli.api.dto import BatchSubmissionResult
+
+    return BatchSubmissionResult(
+        status="ok",
+        project_id=project_id,
+        prompt_idx=prompt_idx,
+        prompt_hash=f"h{prompt_idx}",
+        images=tuple(
+            GeneratedImage(
+                media_name=name,
+                workflow_id=f"wf-{name}",
+                dimensions=(64, 64),
+                fife_url=f"https://example.invalid/{name}",
+                seed=prompt_idx,
+                prompt=f"prompt {prompt_idx}",
+                model_name_type="NARWHAL",
+                aspect_ratio="IMAGE_ASPECT_RATIO_LANDSCAPE",
+            )
+            for name in media_names
+        ),
+    )
+
+
+class TestDownloadFailureContinues:
+    @pytest.mark.asyncio
+    async def test_failed_download_is_recorded_and_next_row_continues(self, tmp_path: Path) -> None:
+        from gflow_cli.api.dto import BatchSubmissionResult
+        from gflow_cli.image_batch import _download_results
+
+        items = _make_items(2)
+        results = [
+            BatchSubmissionResult(
+                status="ok",
+                project_id="proj",
+                prompt_idx=i,
+                prompt_hash=f"h{i}",
+                images=(
+                    GeneratedImage(
+                        media_name=f"media-{i}",
+                        workflow_id=f"wf{i}",
+                        dimensions=(64, 64),
+                        fife_url=f"https://example.invalid/{i}",
+                        seed=i,
+                        prompt=f"prompt {i}",
+                        model_name_type="NARWHAL",
+                        aspect_ratio="IMAGE_ASPECT_RATIO_LANDSCAPE",
+                    ),
+                ),
+            )
+            for i in range(2)
+        ]
+        outcomes = await _download_results(
+            client=_FailingFirstDownloadClient(),
+            prompts=items,
+            results=results,
+            output_dir=tmp_path,
+            continue_on_error=True,
+        )
+        assert [o.status for o in outcomes] == ["fail", "ok"]
+        assert "MediaDownloadError" in (outcomes[0].error or "")
+        assert outcomes[0].exit_code == 6
+        assert (tmp_path / "p1_0.png").read_bytes() == b"png"
+
+    @pytest.mark.asyncio
+    async def test_failed_download_aborts_without_continue_on_error(self, tmp_path: Path) -> None:
+        from gflow_cli.api.dto import BatchSubmissionResult
+        from gflow_cli.errors import MediaDownloadError
+        from gflow_cli.image_batch import _download_results
+
+        result = BatchSubmissionResult(
+            status="ok",
+            project_id="proj",
+            prompt_idx=0,
+            prompt_hash="h0",
+            images=(
+                GeneratedImage(
+                    media_name="media-0",
+                    workflow_id="wf0",
+                    dimensions=(64, 64),
+                    fife_url="https://example.invalid/0",
+                    seed=0,
+                    prompt="prompt 0",
+                    model_name_type="NARWHAL",
+                    aspect_ratio="IMAGE_ASPECT_RATIO_LANDSCAPE",
+                ),
+            ),
+        )
+        with pytest.raises(MediaDownloadError):
+            await _download_results(
+                client=_FailingFirstDownloadClient(),
+                prompts=_make_items(1),
+                results=[result],
+                output_dir=tmp_path,
+                continue_on_error=False,
+            )
+
+    @pytest.mark.asyncio
+    async def test_playwright_error_continues_and_redacts_signed_url(self, tmp_path: Path) -> None:
+        from playwright.async_api import Error as PlaywrightError
+
+        from gflow_cli.image_batch import _download_results
+
+        err = PlaywrightError(
+            "Response disposed: https://flow-content.google/img?Signature=secret_tok&Expires=999"
+        )
+        client = _ScriptedDownloadClient([err, None])
+        results = [_make_ok_result(0, ["media-0"]), _make_ok_result(1, ["media-1"])]
+        with capture_logs() as logs:
+            outcomes = await _download_results(
+                client=client,
+                prompts=_make_items(2),
+                results=results,
+                output_dir=tmp_path,
+                continue_on_error=True,
+            )
+        assert [o.status for o in outcomes] == ["fail", "ok"]
+        assert outcomes[0].exit_code == 1
+        assert "download failed:" in (outcomes[0].error or "")
+        assert "secret_tok" not in (outcomes[0].error or "")
+        assert all("secret_tok" not in str(entry) for entry in logs)
+        assert (tmp_path / "p1_0.png").read_bytes() == b"png"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ValueError("Unsafe storage key: '../outside'"),
+            _CloudStorageBackendError("gcsfs HttpError 503"),
+        ],
+        ids=["value_error", "cloud_storage_error"],
+    )
+    async def test_value_error_and_storage_backend_error_continue(
+        self, tmp_path: Path, error: Exception
+    ) -> None:
+        from gflow_cli.image_batch import _download_results
+
+        client = _ScriptedDownloadClient([error, None])
+        results = [_make_ok_result(0, ["media-0"]), _make_ok_result(1, ["media-1"])]
+        outcomes = await _download_results(
+            client=client,
+            prompts=_make_items(2),
+            results=results,
+            output_dir=tmp_path,
+            continue_on_error=True,
+        )
+        assert [o.status for o in outcomes] == ["fail", "ok"]
+        assert outcomes[0].exit_code == 1
+        assert "download failed:" in (outcomes[0].error or "")
+        assert (tmp_path / "p1_0.png").read_bytes() == b"png"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt(), None])
+    async def test_interrupts_always_propagate_under_continue_on_error(
+        self, tmp_path: Path, interrupt: BaseException | None
+    ) -> None:
+        import asyncio
+
+        from gflow_cli.data.models import OperationStatus
+        from gflow_cli.data.recorder import OperationRecorder
+        from gflow_cli.data.repository import DataRepository
+        from gflow_cli.data.store import DataStore
+        from gflow_cli.image_batch import _download_results
+
+        exc: BaseException = asyncio.CancelledError() if interrupt is None else interrupt
+        client = _ScriptedDownloadClient([exc, None])
+        results = [_make_ok_result(0, ["media-0"]), _make_ok_result(1, ["media-1"])]
+        with DataStore.open(tmp_path / "catalog.db") as store:
+            recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+            with pytest.raises(type(exc)):
+                await _download_results(
+                    client=client,
+                    prompts=_make_items(2),
+                    results=results,
+                    output_dir=tmp_path,
+                    profile_name="default",
+                    profile_dir=tmp_path / "prof",
+                    recorder=recorder,
+                    continue_on_error=True,
+                )
+            ops = store.conn.execute("SELECT status FROM operations").fetchall()
+            assert [r["status"] for r in ops] == [OperationStatus.STARTED.value]
+        assert not (tmp_path / "p1_0.png").exists()
+
+    @pytest.mark.asyncio
+    async def test_failed_download_recorded_once_and_collision_not_recorded_as_failed(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.api.dto import ProjectInfo
+        from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
+        from gflow_cli.data.models import OperationStatus
+        from gflow_cli.data.recorder import OperationRecorder
+        from gflow_cli.data.repository import DataRepository
+        from gflow_cli.data.store import DataStore
+        from gflow_cli.errors import MediaDownloadError
+        from gflow_cli.image_batch import _download_results
+
+        items = _make_items(3)
+        results = [
+            _make_ok_result(0, ["media-0"]),
+            _make_ok_result(1, ["media-existing"]),
+            _make_ok_result(2, ["media-2"]),
+        ]
+        # Row 0 fails download, row 1 collides before download, row 2 downloads ok.
+        client = _ScriptedDownloadClient([MediaDownloadError("connection lost"), None])
+        seeded_file = tmp_path / "seeded.png"
+        seeded_file.write_bytes(b"png")
+
+        with DataStore.open(tmp_path / "catalog.db") as store:
+            recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+            recorder.record_generated_images(
+                profile_name="default",
+                profile_dir=tmp_path / "prof",
+                project=ProjectInfo(project_id="seed-proj", title="seed"),
+                request=GenerateImageRequest(
+                    prompt="seed", aspect=Aspect.LANDSCAPE, model=Model.NARWHAL
+                ),
+                images=[results[1].images[0]],
+                saved_paths=[seeded_file],
+                input_media_ids=[],
+                operation_kind="t2i",
+            )
+            with capture_logs() as logs:
+                outcomes = await _download_results(
+                    client=client,
+                    prompts=items,
+                    results=results,
+                    output_dir=tmp_path,
+                    profile_name="default",
+                    profile_dir=tmp_path / "prof",
+                    recorder=recorder,
+                    continue_on_error=True,
+                )
+
+            ops = store.conn.execute(
+                "SELECT flow_project_id, status FROM operations ORDER BY rowid"
+            ).fetchall()
+            assert [(r["flow_project_id"], r["status"]) for r in ops] == [
+                ("seed-proj", OperationStatus.SUCCEEDED.value),
+                ("proj", OperationStatus.FAILED.value),
+                ("proj", OperationStatus.SUCCEEDED.value),
+            ]
+        assert [o.status for o in outcomes] == ["fail", "fail", "ok"]
+        assert outcomes[0].exit_code == 6
+        assert outcomes[1].exit_code == 26
+        assert any(
+            e["event"] == "image_batch.media_attribution_collision" and e["row_idx"] == 1
+            for e in logs
+        )
+        assert any(
+            e["event"] == "image_batch.download_failed"
+            and e["row_idx"] == 0
+            and e["error_class"] == "MediaDownloadError"
+            for e in logs
+        )
+
+    @pytest.mark.asyncio
+    async def test_partial_row_download_keeps_saved_file_in_outcome_and_summary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import io
+
+        from rich.console import Console
+
+        from gflow_cli import image_batch
+        from gflow_cli.data.models import OperationStatus
+        from gflow_cli.data.recorder import OperationRecorder
+        from gflow_cli.data.repository import DataRepository
+        from gflow_cli.data.store import DataStore
+        from gflow_cli.errors import MediaDownloadError
+        from gflow_cli.image_batch import _download_results
+
+        items = (
+            BatchPromptItem(text="prompt 0", count=2, index=0, output_filename="p0"),
+            BatchPromptItem(text="prompt 1", count=1, index=1, output_filename="p1"),
+        )
+        results = [
+            _make_ok_result(0, ["media-0a", "media-0b"]),
+            _make_ok_result(1, ["media-1"]),
+        ]
+        # Row 0 image 0 saves, row 0 image 1 fails, row 1 image 0 saves.
+        client = _ScriptedDownloadClient([None, MediaDownloadError("connection lost"), None])
+
+        with DataStore.open(tmp_path / "catalog.db") as store:
+            recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+            outcomes = await _download_results(
+                client=client,
+                prompts=items,
+                results=results,
+                output_dir=tmp_path,
+                profile_name="default",
+                profile_dir=tmp_path / "prof",
+                recorder=recorder,
+                continue_on_error=True,
+            )
+            ops = store.conn.execute("SELECT status FROM operations ORDER BY rowid").fetchall()
+            assert [r["status"] for r in ops] == [
+                OperationStatus.FAILED.value,
+                OperationStatus.SUCCEEDED.value,
+            ]
+            copies = {
+                r["flow_media_id"]: r["copies"]
+                for r in store.conn.execute(
+                    "SELECT a.flow_media_id, "
+                    "(SELECT COUNT(*) FROM local_files lf WHERE lf.asset_id = a.id) AS copies "
+                    "FROM assets a"
+                ).fetchall()
+            }
+            assert copies == {"media-0a": 1, "media-0b": 0, "media-1": 1}
+
+        assert [o.status for o in outcomes] == ["fail", "ok"]
+        assert outcomes[0].saved_paths == [tmp_path / "p0_0.png"]
+        assert [i.media_name for i in outcomes[0].images] == ["media-0a", "media-0b"]
+        assert "download failed:" in (outcomes[0].error or "")
+        assert (tmp_path / "p0_0.png").read_bytes() == b"png"
+        assert (tmp_path / "p1_0.png").read_bytes() == b"png"
+
+        buf = io.StringIO()
+        monkeypatch.setattr(image_batch, "console", Console(file=buf, width=240))
+        code = render_image_batch_summary(outcomes, title="test")
+        assert code == 6
+        rendered = buf.getvalue()
+        assert "p0_0.png" in rendered
+        assert "download failed:" in rendered
+        assert "p1_0.png" in rendered
+
+    @pytest.mark.parametrize(("exit_mode", "expected_code"), [("1", 6), ("2", 42)])
+    def test_cli_image_batch_continue_on_error_exit_code_and_summary(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        exit_mode: str,
+        expected_code: int,
+    ) -> None:
+        from unittest.mock import patch
+
+        from click.testing import CliRunner
+
+        from gflow_cli.api.transports.ui_automation import UiAutomationTransport
+        from gflow_cli.cli import main
+        from gflow_cli.errors import MediaDownloadError
+
+        monkeypatch.setenv("GFLOW_CLI_EXIT_CODES", exit_mode)
+        manifest = tmp_path / "prompts.tsv"
+        manifest.write_text("first prompt\t2\nsecond prompt\t1\n", encoding="utf-8")
+        out_dir = tmp_path / "out"
+
+        class _FakeTransport(UiAutomationTransport):
+            def __init__(self) -> None:
+                pass
+
+        class _FakeClient:
+            def __init__(self, **_: object) -> None:
+                transport = _FakeTransport()
+
+                async def _batch_impl(
+                    prompts: Any, jitter_range: Any, continue_on_error: bool = False
+                ) -> list[Any]:
+                    return [
+                        _make_ok_result(0, ["media-0a", "media-0b"]),
+                        _make_ok_result(1, ["media-1"]),
+                    ]
+
+                transport.generate_images_batch = _batch_impl  # type: ignore[method-assign]
+                self.transport = transport
+                self._dl = _ScriptedDownloadClient(
+                    [None, MediaDownloadError("connection lost"), None]
+                )
+
+            async def __aenter__(self) -> _FakeClient:
+                return self
+
+            async def __aexit__(self, *_: object) -> None:
+                pass
+
+            async def download_image(self, img: Any, target: Path) -> Path:
+                return await self._dl.download_image(img, target)
+
+        with (
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.image_batch.FlowApiClient", _FakeClient),
+            patch("gflow_cli.cli_image.refuse_retired_rows"),
+        ):
+            res = CliRunner(env={"COLUMNS": "400"}).invoke(
+                main,
+                ["image", "batch", str(manifest), "--out", str(out_dir), "--jitter", "0"],
+            )
+
+        assert res.exit_code == expected_code, res.output
+        assert (out_dir / "prompt_0_0.png").read_bytes() == b"png"
+        assert (out_dir / "prompt_1_0.png").read_bytes() == b"png"
+        assert "prompt_0_0.png" in res.output
+        assert "prompt_1_0.png" in res.output
+        assert "download failed:" in res.output
