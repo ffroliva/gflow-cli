@@ -60,6 +60,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -273,18 +274,19 @@ def _run(
     cmd: list[str],
     env: dict[str, str] | None = None,
     timeout: float | None = None,
-    capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        cmd,
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=capture,
-        text=True,
-        errors="replace",
-        check=False,
-        timeout=timeout,
-    )
+    # Files, not pipes: a pipe is read until every process holding it exits, so a browser or
+    # node process that outlives the command would hold the canary past ``timeout``.
+    with (
+        tempfile.TemporaryFile("w+", errors="replace") as out,
+        tempfile.TemporaryFile("w+", errors="replace") as err,
+    ):
+        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            cmd, cwd=REPO_ROOT, env=env, stdout=out, stderr=err, check=False, timeout=timeout
+        )
+        out.seek(0)
+        err.seek(0)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out.read(), err.read())
 
 
 def _child_env(profile: str, project: str = "") -> dict[str, str]:
@@ -690,9 +692,7 @@ def install_chromium() -> str | None:
     """
     cmd = [sys.executable, "-m", "playwright", "install", "chromium"]
     try:
-        # Not captured: on Windows a timeout kills only the direct child, and reading a pipe
-        # that its node process still holds would wait for that process too.
-        proc = _run(cmd, timeout=_BROWSER_INSTALL_TIMEOUT_S, capture=False)
+        proc = _run(cmd, timeout=_BROWSER_INSTALL_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return (
             f"playwright install chromium timed out after "

@@ -99,7 +99,6 @@ def test_pull_installs_chromium_after_uv_sync_with_synced_interpreter_and_timeou
         cmd: list[str],
         env: dict[str, str] | None = None,
         timeout: float | None = None,
-        capture: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         calls.append((cmd, timeout))
         if cmd[:2] == ["git", "rev-parse"]:
@@ -224,7 +223,6 @@ def test_pull_chromium_install_timeout_reports_deferred_never_red(
         cmd: list[str],
         env: dict[str, str] | None = None,
         timeout: float | None = None,
-        capture: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         if cmd == [sys.executable, "-m", "playwright", "install", "chromium"]:
             raise subprocess.TimeoutExpired(cmd, timeout or 1)
@@ -317,7 +315,6 @@ def test_pull_that_reexecs_installs_chromium_exactly_once_in_the_new_process(
         cmd: list[str],
         env: dict[str, str] | None = None,
         timeout: float | None = None,
-        capture: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         guard = os.environ.get(canary._REEXEC_GUARD)
         if cmd[:2] == ["git", "checkout"]:
@@ -423,3 +420,27 @@ def test_install_timeout_does_not_wait_for_a_surviving_grandchild(
 
     assert reason is not None and "timed out" in reason
     assert time.monotonic() - started < 8
+
+
+_LEAVES_A_CHILD = (
+    "import subprocess, sys, time\n"
+    "print('tier output', flush=True)\n"
+    "print('tier error', file=sys.stderr, flush=True)\n"
+    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(12)'])\n"
+    "time.sleep(float(sys.argv[1]))\n"
+)
+
+
+def test_the_tier_cap_holds_while_a_browser_it_started_survives(canary: Any) -> None:
+    """A hung browser keeps pytest's output open; the cap must not wait for it (#559)."""
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        canary._run([sys.executable, "-c", _LEAVES_A_CHILD, "30"], timeout=2)
+    assert time.monotonic() - started < 8
+
+
+def test_a_finished_run_is_read_while_a_browser_it_started_survives(canary: Any) -> None:
+    started = time.monotonic()
+    proc = canary._run([sys.executable, "-c", _LEAVES_A_CHILD, "0"], timeout=30)
+    assert time.monotonic() - started < 8
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "tier output\n", "tier error\n")
