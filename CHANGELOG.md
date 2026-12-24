@@ -26,12 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Incomplete live model-catalog replies no longer discard readable retirement dates (#2260).**
-  When Flow's `HTrJv` reply omits a mapped family (such as `veo_3_1_lite_low_priority`), `gflow models`,
-  `gflow_list_models` and `gflow doctor` now cache the readable retirement dates of the remaining mapped
-  families for 24 hours instead of discarding the whole reply and re-reading on every run. The snapshot
-  leaves `listed` unset so an incomplete reply never counts as proof that an absent model is retired,
-  never replaces a fresh complete snapshot, and ignores empty or unmapped-only replies.
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
@@ -45,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The telemetry notice no longer counts as shown when stderr is discarded on Windows.** Windows reports the null
   device as a terminal, so a host application that starts gflow with stderr sent there marked the notice as
   seen, and weekly uploads could start without anyone having read it.
+- **Incomplete live model-catalog replies no longer discard readable retirement dates (#2260).**
+  When Flow's `HTrJv` reply omits a mapped family (such as `veo_3_1_lite_low_priority`), `gflow models`,
+  `gflow_list_models` and `gflow doctor` now cache the readable retirement dates of the remaining mapped
+  families for 24 hours instead of discarding the whole reply and re-reading on every run. The snapshot
+  leaves `listed` unset so an incomplete reply never counts as proof that an absent model is retired,
+  never replaces a fresh complete snapshot, and ignores a reply without a readable date slot.
 - **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The

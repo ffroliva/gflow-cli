@@ -3590,7 +3590,8 @@ profile under `GFLOW_CLI_HOME` (mode `0600` / owner-only ACL, atomic write) for
 24 hours. When a reply omits a mapped family, readable dates from the remaining
 mapped families are still cached for 24 hours without replacing a fresh complete
 snapshot and without treating absent families as retired; empty or unmapped-only
-replies are not saved. Pass `--refresh` to bypass a fresh snapshot and fetch live dates again;
+replies are not saved. Pass `--refresh` to fetch live dates again even when
+a snapshot is fresh; an incomplete reply still does not replace a complete one;
 any wire failure, disabled direct read, or missing profile falls back to a fresh
 snapshot (if present) and then to the built-in static table, never launching a
 browser. Generation commands never hit the network for retirement dates — they
