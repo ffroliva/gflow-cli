@@ -1257,14 +1257,14 @@ class TestDownloadImageHosts:
         assert "SECRETTOKEN" not in str(info.value)
         assert "/asb/<redacted>" in info.value.route
 
-    async def test_download_with_final_host_check_refuses_a_redirect_off_google(
+    async def test_download_always_refuses_a_redirect_off_google(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
         """#1940: a wire URL fetched through ``download`` can opt in to the same check."""
         self._serve(client, final_url="https://evil.example/x.png")
         out = tmp_path / "out.png"
-        with pytest.raises(ValueError, match="redirected"):
-            await client.download("https://flow.google.com/asb/opaque", out, check_final_host=True)
+        with pytest.raises(WireFormatError, match="redirected"):
+            await client.download("https://flow.google.com/asb/opaque", out)
         assert not out.exists()
 
 
