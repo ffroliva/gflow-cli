@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message. A clip made through the agent-only
-  composer now reports this as a download error (exit 6, not retryable) after three attempts, instead of an
-  unclassified error (#2276).
+  composer now reports this as a download error (exit 6, not retryable) instead of an unclassified error.
+  Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
 - **A connection lost during an image download is reported as a network error.** `gflow` ended with an
   unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the
   image and that it can be saved from the Flow project, and leaves the link out (#2271).
