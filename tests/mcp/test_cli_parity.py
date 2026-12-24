@@ -114,6 +114,14 @@ CLI_TO_MCP: dict[str, str] = {
 # entries are backlog, not policy — moving one to CLI_TO_MCP is the upgrade
 # path. Everything else is a considered exclusion.
 _MCP_EXEMPT: dict[str, str] = {
+    "auth chrome-list": "operator-approved Chrome account discovery is local and interactive",
+    "auth chrome-session": "interactive local session cannot be exposed over MCP",
+    "manager": "local interactive web server requires owner-approved browser access",
+    "dispatch": "private local Flow Manager socket and operator-selected Chrome profiles only",
+    "chrome-batch": "operator-approved local Chrome tabs and filesystem submission records",
+    "image chrome-t2i": "operator-selected local Chrome session; no server-side browser access",
+    "video chrome-check": "local operator-only Chrome connection check; no browser is launched",
+    "video chrome-i2v": "operator-selected local Chrome session; no server-side browser access",
     # Not a gap: the twin is a protocol method, not a tool. SEP-2663 `tasks/cancel` and
     # `gflow cancel` store the same row state through worker.queue.abort_task, and the
     # MCP side also stops a job running in its own server. What differs is the report:

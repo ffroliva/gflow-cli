@@ -43,6 +43,15 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "image t2i": _IMAGE,
     "image i2i": _IMAGE,
     "image generate": _IMAGE,  # bridge to t2i/i2i (#1193)
+    # Generation in a Chrome profile the user already signed in to (local, CLI-only)
+    "image chrome-t2i": _IMAGE,
+    "video chrome-i2v": _VIDEO,
+    "chrome-batch": _VIDEO,  # image and video scenes; credits are capped for video
+    "video chrome-check": None,
+    "auth chrome-list": None,
+    "auth chrome-session": None,
+    "manager": None,
+    "dispatch": None,  # hands one job to the Flow Manager extension; gflow does not generate it
     "image batch": _IMAGE,
     "run": _IMAGE,
     "character create": _IMAGE,  # generates face/body images (per-model image quota)

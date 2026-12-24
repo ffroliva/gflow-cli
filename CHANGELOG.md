@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Generate through Chrome profiles you already signed in to.** `gflow auth chrome-list` and
+  `gflow auth chrome-session` find and open a signed-in Chrome account; `gflow image chrome-t2i`,
+  `gflow video chrome-i2v`, `gflow video chrome-check` and `gflow chrome-batch` generate or check in an
+  operator-selected session; `gflow manager` serves a local page for choosing profiles. `gflow dispatch`
+  queues one Flow job to the Flow Manager extension over its owner-private socket and, with `--wait`,
+  prints the local paths of the saved files. All are CLI-only: each needs local Chrome state or an
+  interactive owner. See [docs/BROWSER_MODES.md](docs/BROWSER_MODES.md).
+
 ### Changed
 
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Flow tab direct spike",
+  "version": "0.1.0",
+  "description": "Spike: mint reCAPTCHA and send ogiZ0b from a hidden Flow tab, no clicks.",
+  "permissions": ["scripting", "downloads", "storage"],
+  "host_permissions": ["https://flow.google.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Flow tab direct spike" }
+}

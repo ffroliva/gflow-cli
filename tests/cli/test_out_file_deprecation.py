@@ -56,6 +56,8 @@ _OUT_FILE_ONLY = {
     "video transcribe",
     "video captions",
     "image pptx",
+    "image chrome-t2i",
+    "video chrome-i2v",
 }
 
 

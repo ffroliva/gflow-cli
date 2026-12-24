@@ -35,12 +35,20 @@ from gflow_cli.cli_auth_upload_terms import is_interactive_terminal
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
+from gflow_cli.cli_chrome_accounts import chrome_accounts as _chrome_accounts_command
+from gflow_cli.cli_chrome_batch import chrome_batch as _chrome_batch_command
+from gflow_cli.cli_chrome_i2v import chrome_i2v as _chrome_i2v_command
+from gflow_cli.cli_chrome_image import chrome_t2i as _chrome_t2i_command
+from gflow_cli.cli_chrome_manager import chrome_manager_command as _chrome_manager_command
+from gflow_cli.cli_chrome_session import chrome_session_command as _chrome_session_command
 from gflow_cli.cli_config import config as _config_group
 from gflow_cli.cli_credits import credits as _credits_group
 from gflow_cli.cli_data import data as _data_group
 from gflow_cli.cli_data import register_catalog_aliases
+from gflow_cli.cli_dispatch import dispatch as _dispatch_command
 from gflow_cli.cli_docs import docs as _docs_command
 from gflow_cli.cli_doctor import doctor as _doctor_command
+from gflow_cli.cli_existing_chrome import chrome_check as _chrome_check_command
 from gflow_cli.cli_feedback import feedback as _feedback_command
 from gflow_cli.cli_gen import image_gen as _image_gen_command
 from gflow_cli.cli_gen import video_gen as _video_gen_command
@@ -1023,6 +1031,8 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
 
 
 auth.add_command(_accept_upload_terms)
+auth.add_command(_chrome_accounts_command)
+auth.add_command(_chrome_session_command)
 main.add_command(_cancel_command)
 main.add_command(_reconcile_command)
 main.add_command(_audio_group)
@@ -1031,6 +1041,9 @@ main.add_command(_capabilities_command)
 main.add_command(_character_group)
 main.add_command(_config_group)
 main.add_command(_credits_group)
+main.add_command(_chrome_manager_command)
+main.add_command(_chrome_batch_command)
+main.add_command(_dispatch_command)
 main.add_command(_data_group)
 register_catalog_aliases(main)
 main.add_command(_doctor_command)
@@ -1040,7 +1053,10 @@ main.add_command(_update_command)
 main.add_command(_movie_group)
 main.add_command(_project_group)
 main.add_command(_video_group)
+_video_group.add_command(_chrome_check_command)
+_video_group.add_command(_chrome_i2v_command)
 main.add_command(_image_group)
+_image_group.add_command(_chrome_t2i_command)
 _image_group.add_command(_image_pptx_command)
 main.add_command(_media_group)
 for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen` is an alias

@@ -42,6 +42,8 @@ UNSUPPORTED = frozenset(
     {
         "audio generate",
         "character create",
+        "chrome-batch",
+        "dispatch",
         "image batch",
         "image layers",
         "image svg",
@@ -49,6 +51,7 @@ UNSUPPORTED = frozenset(
         "movie run",
         "run",
         "video chain",
+        "video chrome-i2v",
         "video upscale",
     }
 )

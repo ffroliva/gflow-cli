@@ -4258,6 +4258,11 @@ From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `pat
 
 ## See also
 
+- [BROWSER_MODES](BROWSER_MODES.md) — generating in Chrome profiles you already signed in to, local and
+  CLI-only: `gflow auth chrome-list`, `gflow auth chrome-session`, `gflow manager`,
+  `gflow image chrome-t2i`, `gflow video chrome-i2v`, `gflow video chrome-check`, `gflow chrome-batch`,
+  and `gflow dispatch`, which queues one job to the Flow Manager extension and, with `--wait`,
+  prints the saved files' local paths in `files`
 - [CONFIGURATION](CONFIGURATION.md) — env vars, output paths, defaults
 - [AUTHENTICATION](AUTHENTICATION.md) — auth flow + multi-account
 - [ARCHITECTURE](ARCHITECTURE.md) — internal structure (for contributors)

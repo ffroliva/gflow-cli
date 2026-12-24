@@ -169,6 +169,269 @@ cannot start `osascript`, it logs `browser.macos_hide_skipped` and the window st
 that run, and a helper that fails after starting leaves it visible with no warning. Measured on
 macOS 26.6 with Chrome 159, one display.
 
+**Checking an existing Chrome connection.** Chrome 144 or later supports connecting to an
+already running session. The account owner enables remote debugging at
+`chrome://inspect/#remote-debugging` and approves Chrome's incoming-connection prompt.
+With Node.js available, run:
+
+```bash
+uv run gflow video chrome-check --auto-connect --project-url https://flow.google.com/project/PROJECT_ID
+```
+
+Replace `PROJECT_ID` with the exact ID of the open project. If several tabs match, the
+command prints their page IDs; repeat it with `--page-id ID` to select one. The command
+starts the official `chrome-devtools-mcp@1.17.0` package through `npx`; its auto-connect
+reads Chrome's `DevToolsActivePort` file in the Chrome profile directory to discover the
+connection. It does not require the operator to discover a port. The connection and account
+checks have been exercised read-only against Chrome on macOS; generation has not. The debugging
+connection grants the client broad access
+to the Chrome session, so only approve a client you trust and disable remote debugging when
+finished. See [Chrome's instructions](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session)
+and the [troubleshooting guide](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/troubleshooting.md#connection-timeouts-with-autoconnect).
+
+To list the accounts currently visible in open Flow project tabs of that connection, run
+`uv run gflow auth chrome-list`. It shows each visible account and project URL, opening and
+restoring the account panel when needed. A tab whose account cannot be checked is reported
+as `account unavailable`. This reads Flow's interface; it does not import cookies or create
+gflow profiles. It only sees tabs exposed by the connected Chrome instance, not every Chrome
+profile or every Google account signed in elsewhere. Open a Flow project in the intended
+session to make it visible.
+
+To reuse one approved connection for multiple commands, run `gflow auth chrome-session`,
+approve the Chrome connection when prompted, and enter the Chrome commands at the
+`gflow-chrome>` prompt. For example, enter `gflow auth chrome-list`, followed by an
+`image chrome-t2i` or `video chrome-i2v` command with its usual options. Type `exit` to
+close the connection. Commands run in a separate terminal do not share this session.
+If Chrome closes or disconnects, start a new session and approve it again. The open session
+retains broad access to the browser; leave it open only while it is needed.
+
+Inside `gflow-chrome>`, `image chrome-t2i` and `video chrome-i2v` can omit `--project-url`
+and `--account`. The first such command discovers open project tabs, selects the only
+identifiable account and project, or asks you to choose when several are available. The
+selection lasts until the session ends; enter `project` to choose again. A missing account or
+an ambiguous tab is not selected silently. Each operation still checks the selected account
+and project before acting; explicit options continue to work.
+
+**Local account manager.** Run `gflow manager`, approve the Chrome connection when prompted,
+and open the local address printed in the terminal. Keep the terminal open while using the
+dashboard; Ctrl-C stops it. The address contains a session access secret: do not share it.
+The server listens on `127.0.0.1` only, on port 18765 by default (`--port` changes it).
+
+**Optional Chat Aggregator 1.2+ integration on macOS.** With the local server running from
+`~/chat-aggregator` on port 8787, reload the unpacked extension in each participating Chrome
+profile and choose **Chia sẻ email chính trên máy này** in its popup. Approve the optional
+email permission only for profiles you want to share. Use **Ngừng chia sẻ** to revoke it.
+After updating the server, restart it when no jobs are running, then restart Manager.
+The profile panel works without opening a Google or Flow tab. It lists each online worker
+by label and ID, busy state and, when available, the primary Chrome account email. Chrome
+may return no email. Secondary Google web accounts require the tab discovery described below.
+
+The extension reports through the existing authenticated loopback heartbeat. The server
+keeps identities in memory and exposes them only via the owner-only Unix socket directory
+at `~/chat-aggregator/server/data/gflow/`. Manager reads `profiles.sock` there. Sharing stops
+on the next heartbeat after revocation, or after 45 seconds without one. Profile entries
+cannot select a Flow account, authorize generation or establish a credit balance.
+
+**Flow Manager 1.5 on macOS** connects without a token field through Chrome Native
+Messaging. With the unpacked extension at `~/chat-aggregator/extension`, run
+`cd ~/chat-aggregator && node scripts/flow-native.js --install` once per macOS user.
+The launcher and manifest in Chrome's per-user NativeMessagingHosts directory allow
+only the ID of this unpacked folder. Moving the extension changes its ID. The installer
+refuses to overwrite a different registration. The host relays Flow requests through
+`server/data/gflow/flow.sock` inside an owner-only directory. The regular HTTP API
+still requires authentication for protected operations. The extension does not read
+or transmit settings from the previous token field.
+
+When no jobs are pending, restart the updated Chat Aggregator service, then reload
+the extension in each participating Chrome profile. If Chrome requests the new native
+messaging permission, review it before enabling. Do not uninstall the extension.
+Open **Cài đặt** and choose **Kiểm tra kết nối** to test without generating media.
+The Flow-only worker introduced in 1.4 keeps the worker ID and old local data,
+does not capture chats or process old chat outboxes, and accepts only Flow jobs.
+The server still routes chat and Gemini jobs to compatible older workers.
+Expand **Tài khoản Chrome** in the popup to manage sharing. Select a dedicated
+project tab again after reloading the extension.
+
+**Automatic image dispatch in Chat Aggregator 1.3 and Flow Manager 1.4+.** Use the extension popup, separate
+from Manager's manually selected project. After updating the local server and reloading
+the extension, enable email sharing, open one dedicated project in each profile and click
+**Dùng tab dự án hiện tại** in each popup. Selection lasts for that browser session.
+Wait for the connection status, enter a prompt in one popup and choose **Gửi một ảnh tự động**.
+The popup reports the latest job and the local Chat Aggregator dashboard lists its result.
+Use **Ngừng nhận ảnh tự động** to withdraw that profile from future automatic jobs.
+
+This route accepts only single zero-credit images, which still use image quota. The worker
+checks the selected project, empty composer, visible Flow email and price before submission.
+Only an unambiguous new error matching the prompt, explicitly reporting the usage limit and
+no charge, releases that job to another selected account. The server skips identities already
+tried for this job using job-scoped email digests and pauses the worker for image jobs for
+180 minutes by default. This is a local cooldown, not Google's reset time. If no eligible
+worker is available, the original queue deadline still applies (30 minutes by default).
+Unknown errors, ambiguous results and video jobs never trigger quota transfers. The usual
+`chat_flow` option `maxCredits: 0` remains a dry run.
+
+The dashboard lists accounts visible in open Flow home and project tabs of that Chrome
+connection. It also reads the visible Google Account button on already-open Google service
+tabs, without reading page contents or Chrome's private stores. Accounts found only on those
+tabs are marked as Google accounts with Flow unverified; they cannot be selected for a Flow
+generation until a matching Flow project tab is open. Accounts visible only on a home tab are listed without a project; open a project
+tab to select it for generation and to read its balance. Visible project links on a home tab
+appear in the dashboard: choosing one navigates that same Flow tab after rechecking the account
+and link, then checks the account again. A failed check does not generate anything. Tab discovery cannot see accounts outside the connected tabs.
+Select an account and project before creating an image. The dashboard
+checks the account and project again through Flow before generation; it refuses changes to
+the selection while its own generation is running. It does not monitor operations started
+elsewhere. A dash for credits means the balance could not be read unambiguously from Flow's
+visible account panel; it does not mean zero. Refresh to read the current display again.
+The manager does not import Chrome credentials or include saved gflow profiles that are not
+also visible in the connected Chrome tabs. Its image workflow can use the account's quota.
+
+**One image through an existing Chrome tab.** The opt-in `image chrome-t2i` command selects
+the exact project and verifies the visible account. It uses Flow's currently selected image
+model and aspect ratio and selects one output. First check the connection without generating:
+
+```bash
+uv run gflow image chrome-t2i --check --project-url 'https://flow.google.com/project/PROJECT_ID' \
+  --account 'owner@example.com'
+```
+
+To generate, supply a prompt, Chrome's current download directory, a new output path and
+`--yes`, which confirms use of the account's image quota. The requested output extension
+must match the downloaded PNG, JPEG or WebP format. Do not start other generations in that
+project or other downloads in that directory while the command runs.
+
+```bash
+uv run gflow image chrome-t2i --project-url 'https://flow.google.com/project/PROJECT_ID' \
+  --account 'owner@example.com' --prompt 'A quiet forest at sunrise' \
+  --downloads-dir "$HOME/Downloads" --out-file ./forest.png --yes
+```
+
+Add `--ref ./character.jpg` for a local reference image. Repeat `--ref` to attach more images.
+The command verifies all requested references in the Flow prompt box before generating.
+With `--check`, the command neither uploads references nor starts generation.
+
+The command refuses an ambiguous tab, an account mismatch, a nonempty prompt, changed image
+settings, ambiguous results or downloads, and an existing destination. After submission,
+an error can mean Flow already generated the image and used quota; check Flow before retrying.
+The account check, image-mode controls, existing tile detection and download button were
+checked read-only on Chrome for macOS. The full generation and download sequence was tested
+with offline fixtures only; it has not been verified by generating an image on Flow.
+
+Alternatively, `gflow video chrome-check --endpoint
+http://127.0.0.1:PORT --project-url https://flow.google.com/project/PROJECT_ID` checks
+that exactly one tab has that project URL. Replace `PORT` with the port of a Chrome
+debugging endpoint the account owner has enabled and approved. Neither check verifies the
+account, uploads an image, or generates a video. Existing generation commands do not use
+this connection.
+
+**Shared Flow Manager queue (Mac 2.1+).** Run `gflow dispatch --check` to count connected
+profiles, available image accounts and waiting jobs without contacting Flow. The local
+owner-only Unix socket must be available. In the extension, share the primary Chrome
+email and explicitly select a dedicated Flow project in each participating profile.
+The automatic dashboard, popup and CLI share one queue. The manual dashboard and direct
+commands remain separate.
+
+```bash
+gflow dispatch --prompt 'A lake at sunrise' --aspect 16:9 --key lake-1 --yes --wait
+gflow dispatch --kind i2v --initial-frame ./frame.png --prompt 'Slow pan' --max-credits 10 --yes
+gflow dispatch --job-id JOB_ID --wait
+```
+
+Submission can use any opted-in project. Images require a zero-credit quote and consume
+image quota. Videos (`t2v`, `i2v`) require a positive per-job credit cap. A start frame
+is uploaded to the selected project. Reuse the same key and payload to retrieve the
+recorded job after losing a response. Identical pending requests share one job.
+Waiting times out without cancelling. Completion reports local file paths in JSON.
+Only a confirmed unbilled image quota refusal allows another account after submission.
+
+**Batch across signed-in Chrome tabs.** Put image and start-frame video jobs in a JSON
+manifest. Set a maximum credit quote per scene and a total cap on the command. Image
+references are listed in `refs`. Relative paths are resolved beside the manifest.
+
+```json
+{
+  "jobs": [
+    {
+      "type": "image",
+      "prompt": "The character at sunrise",
+      "refs": ["character.jpg"],
+      "output": "frame.png",
+      "max_credits": 0
+    },
+    {
+      "type": "video",
+      "prompt": "The character turns toward the camera",
+      "frame": "approved-frame.png",
+      "model": "Veo 3.1 - Lite",
+      "aspect": "9:16",
+      "output": "scene.mp4",
+      "max_credits": 10
+    }
+  ]
+}
+```
+
+All input files and output directories must already exist for pending scenes. Use the
+exact model and aspect labels shown in Flow. Run these commands on macOS or Linux:
+
+```bash
+gflow chrome-batch scenes.json --max-credits 10 --dry-run
+gflow chrome-batch scenes.json --max-credits 10 --downloads-dir "$HOME/Downloads" --yes
+```
+
+Dry runs reserve the full scene caps against the visible balances to show possible
+assignments. Live runs read the current quote and account balance before submission.
+Tabs with unreadable identity or balance are skipped. The batch runs at most one scene
+per account or project at a time and serializes downloads into the shared directory.
+Keep the selected Flow composers available and avoid other generations or downloads
+while the batch runs.
+
+Existing outputs are skipped. A hidden `.OUTPUT.gflow-submitted` record next to each
+destination is written before the submit click and counts against the batch cap on later
+runs. If an output is missing but the record exists, recover the result from Flow.
+An uncertain submit is never resent automatically. Use a separate batch after you have
+resolved that scene in Flow.
+
+**Single-scene image-to-video in the existing tab.** The opt-in `chrome-i2v` command uses
+the official Chrome DevTools MCP server and Flow's visible interface. It is separate from
+`video i2v`. The owner enables Chrome remote debugging and approves the connection as above,
+opens the intended Flow project. With one tab matching the exact project URL, `chrome-i2v`
+selects it within its own MCP connection and keeps that selection for the run. It refuses
+missing or multiple matching tabs; close the duplicates or pass `--page-id` explicitly.
+Page IDs can change between MCP connections, so an ID reported by `chrome-check` may not
+identify the same tab later; URL and account checks still apply. Use the same Google account
+in Flow as the email passed to `--account`.
+
+First run the no-spend check (it opens and closes Flow's account panel):
+
+```bash
+uv run gflow video chrome-i2v --check --project-url 'https://flow.google.com/project/PROJECT_ID' \
+  --account 'owner@example.com'
+```
+
+For a render, inspect Flow's settings and use the exact English model and aspect control
+labels. `--max-credits` is a mandatory ceiling on the single quote visible in Flow's
+settings. `--downloads-dir` must be Chrome's current download directory; do not start other
+downloads there or other generations in the project during the run. `--out-file` must be a new `.mp4` path in an existing
+directory. This command uploads the frame and can spend Flow credits:
+
+```bash
+uv run gflow video chrome-i2v --project-url 'https://flow.google.com/project/PROJECT_ID' \
+  --account 'owner@example.com' --initial-frame ./frame.png \
+  --prompt 'Slow camera movement' --model-label 'EXACT MODEL LABEL' \
+  --aspect-label 'EXACT ASPECT LABEL' --max-credits 20 \
+  --downloads-dir "$HOME/Downloads" --out-file ./result.mp4
+```
+
+The command refuses missing or ambiguous controls, a mismatched account, an unreadable or
+over-cap quote, ambiguous result cards, and multiple new downloads. It copies a unique new
+MP4 without overwriting the destination. If an error happens after the generation click,
+inspect Flow before retrying: the request may have been accepted and charged. The account and
+composer check has been exercised live, while the render path has only been exercised against
+offline MCP fixtures. Flow's current control labels, upload/attachment confirmation,
+generation, and download have not been verified live.
+They may fail closed when Flow's interface differs. The check does not prove a render will work.
+
 ## Limits per command or job
 
 Each limit belongs to one browser session: one CLI command, or one MCP tool call or worker job.
