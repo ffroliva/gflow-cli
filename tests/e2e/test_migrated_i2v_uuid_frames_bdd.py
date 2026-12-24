@@ -37,6 +37,7 @@ from gflow_cli.api.transports._mc_common import (
     _i2v_body_problem,
     _interpolation_body_problem,
     _ligature,
+    _unported_form,
     body_rpcid,
     request_body,
     url_rpcid,
@@ -136,11 +137,12 @@ async def _drive_aborted_submit(
     with_end: bool,
     local_start: bool = False,
     same_uuid_end: bool = False,
+    uncaptioned_start: bool = False,
 ) -> None:
     project_id: str = world["project_id"]
     start_path = _probe_png(world["tmp_path"], "mixed_start.png") if local_start else None
     start_id: str | None = None if local_start else world["start_id"]
-    start_caption: str = "" if local_start else world["start_caption"]
+    start_caption: str = "" if (local_start or uncaptioned_start) else world["start_caption"]
     if same_uuid_end:
         end_id: str | None = world["start_id"]
         end_caption = world["start_caption"]
@@ -164,6 +166,7 @@ async def _drive_aborted_submit(
         end_image_ref_display_name=end_caption,
         end_image_ref_in_project=bool(end_id),
     )
+    assert _unported_form(request) is None
 
     uploads: list[str] = []
     intercepted: dict[str, Any] = {}
@@ -260,6 +263,14 @@ def _run_mixed_local_start_uuid_end(world: dict[str, Any]) -> None:
 )
 def _run_same_uuid_start_and_end(world: dict[str, Any]) -> None:
     asyncio.run(_drive_aborted_submit(world, with_end=True, same_uuid_end=True))
+
+
+@when(
+    "the migrated composer binds the Start UUID frame with no catalog caption "
+    "and intercepts the submit"
+)
+def _run_uncaptioned_start_only(world: dict[str, Any]) -> None:
+    asyncio.run(_drive_aborted_submit(world, with_end=False, uncaptioned_start=True))
 
 
 @then("zero maseQ uploads were sent")
