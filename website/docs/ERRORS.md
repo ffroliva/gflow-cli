@@ -141,7 +141,7 @@ place today:
   unchanged.
 - A finished image whose link is malformed, is not HTTPS, or points outside the allowed Google
   hosts raises `WireFormatError` with `charged: maybe`; the image stays in the Flow project.
-- A finished image whose download fails keeps the error class and exit code of the failure (for example
+- A finished image whose download is refused or interrupted keeps the error class and exit code of the failure (for example
   exit 4 for HTTP 429, 10 for 403, 6 for 5xx or a lost connection) with `retryable: false`,
   `charged: maybe` and `next_action: reconcile`; the image stays in the Flow project
   ([#2271](https://github.com/ffroliva/gflow-cli/issues/2271),

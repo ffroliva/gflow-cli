@@ -300,6 +300,11 @@ def _validate_fife_final_url(url: str) -> None:
         raise ValueError(msg) from None
 
 
+_SAVE_FROM_PROJECT = (
+    "The image is in your Flow project; save it from there. Generating again makes a new one."
+)
+
+
 def _guard_image_download(check: Callable[[str], None], url: str) -> None:
     """Run a host check on ``url``; its refusal becomes a typed error, because Flow has made
     the image and only the copy failed."""
@@ -317,18 +322,12 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
             detail=f"Flow made the image, but gflow did not download it. {reason}",
             route=route,
             remediation_hint=(
-                "The image is in your Flow project; save it from there. Generating again makes a "
-                "new one. Report this error at "
+                f"{_SAVE_FROM_PROJECT} Report this error at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
             charged="maybe",
             next_action="reconcile",
         ) from None  # the cause can quote credentials, and the worker logs it
-
-
-_SAVE_FROM_PROJECT = (
-    "The image is in your Flow project; save it from there. Generating again makes a new one."
-)
 
 
 @contextmanager
