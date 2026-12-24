@@ -21,10 +21,12 @@ from playwright.async_api import Page, Route
 
 from gflow_cli.api.transports._mc_common import (
     BATCHEXECUTE_GLOB,
+    DIRECT_COMMAND_SUBMIT_RPC,
     SUBMIT_RPCS,
     _i2v_body_problem,
     _ligature,
     body_rpcid,
+    carries_rpc,
     request_body,
     url_rpcid,
 )
@@ -54,6 +56,8 @@ async def test_mcp_submits_an_uncaptioned_frame_by_its_media_id(
     frame = images[0][0]
 
     monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    # That composer submits on another channel, which the abort below does not cover.
+    monkeypatch.setenv("GFLOW_CLI_AGENT_CENTRIC_COMPOSER", "0")
     monkeypatch.delenv("GFLOW_CLI_DB_PATH", raising=False)
     reset_settings()
     catalog = tmp_path / "catalog.db"
@@ -74,16 +78,18 @@ async def test_mcp_submits_an_uncaptioned_frame_by_its_media_id(
     reset_settings()
 
     problems: list[str | None] = []
+    # The direct-command rpc only fetches a record here; its submit is ruled out below.
+    submits = frozenset(SUBMIT_RPCS) - {DIRECT_COMMAND_SUBMIT_RPC}
 
     async def aborted_submit(_self: Any, page: Page, **_kwargs: Any) -> Any:
         seen = asyncio.Event()
 
         async def guard(route: Route) -> None:
-            body = request_body(route.request)
-            rpc = url_rpcid(route.request.url) or body_rpcid(body) or ""
-            if rpc not in SUBMIT_RPCS:
+            if not carries_rpc(route.request, submits):
                 await route.continue_()
                 return
+            body = request_body(route.request)
+            rpc = url_rpcid(route.request.url) or body_rpcid(body) or ""
             # Judged here: the raw body holds a reCAPTCHA token and must not be kept.
             problems.append(_i2v_body_problem(body, rpc, frame))
             seen.set()
