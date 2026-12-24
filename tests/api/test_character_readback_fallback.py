@@ -229,6 +229,32 @@ async def test_a_failed_download_still_returns_the_bound_ids(
 
 
 @pytest.mark.asyncio
+async def test_a_failed_download_logs_the_error_class_not_the_traceback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """The engine's message quotes the signed link; a logged traceback would carry it."""
+    from structlog.testing import capture_logs
+
+    client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client.settings = MagicMock(output_dir=tmp_path)
+    client.download = AsyncMock(
+        side_effect=RuntimeError("read ECONNRESET GET https://x/y?Signature=SECRET")
+    )
+
+    with capture_logs() as logs:
+        await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+        )
+
+    failed = [e for e in logs if e["event"] == "character.result_read_back_download_failed"]
+    assert failed
+    assert all(not e.get("exc_info") for e in failed)
+    assert "SECRET" not in str(logs)
+    assert failed[0]["error_type"] == "RuntimeError"
+
+
+@pytest.mark.asyncio
 async def test_each_slot_gets_its_own_media_id(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:

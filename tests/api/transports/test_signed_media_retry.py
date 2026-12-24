@@ -178,6 +178,17 @@ class TestExhaustedTransferIsTyped:
         assert "Signature=" not in rendered
         assert "KeyName=" not in rendered
 
+    async def test_the_engine_error_is_not_chained_to_the_raised_one(self) -> None:
+        """The worker logs the traceback, and the chained engine error quotes the link."""
+        import traceback
+
+        page = FakePage(PlaywrightError())
+        with pytest.raises(NetworkError) as caught:
+            await MigratedComposer.fetch_mp4(page, _record())  # pyright: ignore[reportArgumentType]
+        shown = "".join(traceback.format_exception(caught.value))
+        assert "Signature=" not in shown
+        assert caught.value.__cause__ is None
+
     async def test_it_tells_the_user_the_clip_survived(self) -> None:
         """The clip is generated and billed by the time this runs. An error that does not
         say so, with the id, sends the user to re-generate and pay twice."""
