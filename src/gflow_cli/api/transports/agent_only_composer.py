@@ -52,7 +52,7 @@ from playwright.async_api import Error as PlaywrightError
 from gflow_cli.api.credit_cap import parse_credit_quote
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
-from gflow_cli.api.transports._common import unsupported_image_aspect_error
+from gflow_cli.api.transports._common import recoverable_clip_hint, unsupported_image_aspect_error
 from gflow_cli.api.transports._mc_common import (
     AGENT_PANEL,
     AGENT_PANEL_OPEN,
@@ -1823,28 +1823,23 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
     on_video_cdn = final_url.scheme == "https" and (
         final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(f".{_VIDEO_REDIRECT_HOST}")
     )
+
+    def _clip_err(detail: str, status: int | None = None) -> WireFormatError:
+        return WireFormatError(
+            detail=f"agent-only composer: {detail}",
+            status=status,
+            route=_VIDEO_ROUTE,
+            remediation_hint=recoverable_clip_hint(uuid),
+            charged="yes",
+        )
+
     if not (on_video_cdn or _is_allowed_download_host(str(resp.url))):
-        raise WireFormatError(
-            detail=(
-                f"agent-only composer: clip download was redirected to "
-                f"{final_url.scheme}://{final_host!r}"
-            ),
-            route=_VIDEO_ROUTE,
-        )
+        raise _clip_err(f"clip download was redirected to {final_url.scheme}://{final_host!r}")
     if resp.status >= 300:
-        raise WireFormatError(
-            detail=f"agent-only composer: clip download answered HTTP {resp.status}",
-            status=resp.status,
-            route=_VIDEO_ROUTE,
-        )
+        raise _clip_err(f"clip download answered HTTP {resp.status}", resp.status)
     body = await resp.body()
     if body[4:8] != b"ftyp":
-        raise WireFormatError(
-            detail=(
-                f"agent-only composer: the finished clip did not download as an MP4 ({len(body)} B)"
-            ),
-            route=_VIDEO_ROUTE,
-        )
+        raise _clip_err(f"the finished clip did not download as an MP4 ({len(body)} B)")
     path = await save(uuid, body)
     log.info("migrated.agent_only.video_downloaded", path=str(path), bytes=len(body))
     return path
