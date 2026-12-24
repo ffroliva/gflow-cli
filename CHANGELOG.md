@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
   error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
   The list of trusted hosts has not changed.
+- **A refused or interrupted clip download on the agent-only composer says that the clip is paid for.** The error reports
+  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  against Flow: no test account is served that composer (#2272).
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
   notice, or a log line with `-v` or `GFLOW_CLI_LOG_LEVEL=INFO`. The server now discards what it cannot
