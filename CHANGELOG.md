@@ -27,10 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Incomplete live model-catalog replies no longer discard readable retirement dates (#2260).**
-  When Flow's `HTrJv` reply omits one mapped family (such as `veo_3_1_lite_low_priority`), `gflow models`
-  and `gflow doctor` now keep the readable retirement dates from the remaining families in the profile
-  snapshot instead of throwing away the whole reply and re-reading on every run. The snapshot leaves
-  `listed` unset, so an incomplete reply is never used as proof that a model was retired.
+  When Flow's `HTrJv` reply omits a mapped family (such as `veo_3_1_lite_low_priority`), `gflow models`,
+  `gflow_list_models` and `gflow doctor` now cache the readable retirement dates of the remaining mapped
+  families for 24 hours instead of discarding the whole reply and re-reading on every run. The snapshot
+  leaves `listed` unset so an incomplete reply never counts as proof that an absent model is retired,
+  never replaces a fresh complete snapshot, and ignores empty or unmapped-only replies.
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
