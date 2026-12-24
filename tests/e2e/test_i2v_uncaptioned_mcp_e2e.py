@@ -1,12 +1,15 @@
 """The MCP twin of the uncaptioned start frame (#2280), through the real queue and worker.
 
-$0: ``max_credits=0`` refuses on Flow's own quote, which gflow reads after it bound the frame.
+$0: the submit is clicked for real, but its request is aborted in the browser before it leaves.
+A credit cap keeps the call on the browser route, where that abort applies.
 Needs ``GFLOW_CLI_E2E_PROFILE`` and ``GFLOW_CLI_E2E_UNCAPTIONED_PROJECT`` (a project of that
 profile whose catalog holds a recent image without a caption). The real catalog is only copied.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import sqlite3
 from contextlib import closing
@@ -14,9 +17,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from playwright.async_api import Page, Route
 
+from gflow_cli.api.transports._mc_common import (
+    BATCHEXECUTE_GLOB,
+    SUBMIT_RPCS,
+    _i2v_body_problem,
+    _ligature,
+    body_rpcid,
+    request_body,
+    url_rpcid,
+)
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.config import get_settings, reset_settings
+from gflow_cli.errors import ConfigurationError
 
 from .test_migrated_i2v_uuid_frames_bdd import _find_images
 
@@ -24,7 +38,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
 
 @pytest.mark.asyncio
-async def test_mcp_binds_an_uncaptioned_frame_and_the_zero_cap_refuses(
+async def test_mcp_submits_an_uncaptioned_frame_by_its_media_id(
     e2e_env: dict[str, str],
     e2e_profile_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -59,13 +73,30 @@ async def test_mcp_binds_an_uncaptioned_frame_and_the_zero_cap_refuses(
     monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", e2e_env["GFLOW_CLI_OUTPUT_DIR"])
     reset_settings()
 
-    submits: list[Any] = []
+    problems: list[str | None] = []
 
-    async def never_submit(_self: Any, _page: Any, **kwargs: Any) -> Any:
-        submits.append(kwargs)
-        raise AssertionError("the zero cap must refuse before the submit is clicked")
+    async def aborted_submit(_self: Any, page: Page, **_kwargs: Any) -> Any:
+        seen = asyncio.Event()
 
-    monkeypatch.setattr(MigratedComposer, "submit_and_observe", never_submit)
+        async def guard(route: Route) -> None:
+            body = request_body(route.request)
+            rpc = url_rpcid(route.request.url) or body_rpcid(body) or ""
+            if rpc not in SUBMIT_RPCS:
+                await route.continue_()
+                return
+            # Judged here: the raw body holds a reCAPTCHA token and must not be kept.
+            problems.append(_i2v_body_problem(body, rpc, frame))
+            seen.set()
+            with contextlib.suppress(Exception):
+                await route.abort("aborted")
+
+        # Left in place on purpose: a late retry of the page must be aborted as well.
+        await page.route(BATCHEXECUTE_GLOB, guard)
+        await page.locator("button").filter(has=_ligature(page, "arrow_forward")).first.click()
+        await asyncio.wait_for(seen.wait(), timeout=15)
+        raise ConfigurationError(detail="submit aborted by the test")
+
+    monkeypatch.setattr(MigratedComposer, "submit_and_observe", aborted_submit)
     from gflow_cli.mcp.tools import gflow_generate_video
 
     result = await gflow_generate_video(
@@ -73,12 +104,10 @@ async def test_mcp_binds_an_uncaptioned_frame_and_the_zero_cap_refuses(
         mode="i2v",
         initial_frame=frame,
         project=project,
-        max_credits=0,
+        max_credits=1000,
         profile=profile,
         wait=True,
     )
 
-    assert result["error"]["exit_code"] == 45, result
-    assert result["error"]["charged"] == "no", result
-    assert result["error"]["quoted"] > 0, result
-    assert submits == []
+    assert problems == [None], result  # one submit, carrying exactly this image's media id
+    assert result["error"]["exit_code"] == 11, result
