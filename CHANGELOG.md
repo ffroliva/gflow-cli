@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused image download no longer advises generating the image again.** After Flow had made the image, HTTP
+  429 and 403 answers were reported as retryable, and 503 said "try again"; each re-run spends quota on a new
+  image. A refused or interrupted download now reports `retryable: false`, `charged: maybe`, `next_action: reconcile`, and
+  says to save the image from the Flow project. Error classes and exit codes are unchanged (#2275).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
@@ -33,9 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A connection lost during an image download is reported as a network error.** `gflow` ended with an
   unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the
   image and that it can be saved from the Flow project, and leaves the link out (#2271).
+- **A video edit refused by the credit cap reports `charged: no`.** On an existing clip the refusal said
+  `charged: maybe`, because Flow's clip editor fetches the project's records with a request that gflow counted as
+  a possible submit. A submit request, or any request on the agent channel, still gives `maybe` (#2250).
 - **A download link cannot disguise its host with a backslash.** `https://evil.com\@flow-content.google/` passed
   the host checks for images, videos and image layers, and the browser would then connect to `evil.com`. gflow now
   refuses any download link that contains a backslash. No such link has been seen from Flow.
+- **`gflow image batch --continue-on-error` keeps downloading after one row's download fails.** The row is
+  recorded as failed (keeping any images already saved for that row and showing them in the summary), and
+  later rows still download; before, any download error ended the loop. Not measured against Flow (#2278).
 - **The telemetry notice no longer counts as shown when stderr is discarded on Windows.** Windows reports the null
   device as a terminal, so a host application that starts gflow with stderr sent there marked the notice as
   seen, and weekly uploads could start without anyone having read it.
@@ -50,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
   error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
   The list of trusted hosts has not changed.
+- **A refused or interrupted clip download on the agent-only composer says that the clip is paid for.** The error reports
+  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  against Flow: no test account is served that composer (#2272).
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
   notice, or a log line with `-v` or `GFLOW_CLI_LOG_LEVEL=INFO`. The server now discards what it cannot

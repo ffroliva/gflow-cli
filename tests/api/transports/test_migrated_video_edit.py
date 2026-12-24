@@ -2999,6 +2999,76 @@ async def test_stray_webchannel_during_preparation_overrules_credit_cap_charged_
     composer.submit_and_observe.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("requests", "expected"),
+    [
+        ([_FakeReq("bOKtO", _freq("bOKtO", []))], False),
+        ([_FakeReq("jIps6", _freq("jIps6", []))], True),
+        (
+            [
+                SimpleNamespace(
+                    url=f"https://x{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel", method="GET"
+                )
+            ],
+            True,
+        ),
+        (
+            [
+                SimpleNamespace(
+                    url=f"https://x{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel", method="POST"
+                )
+            ],
+            True,
+        ),
+        (
+            [
+                SimpleNamespace(
+                    url=f"https://x{mc_mod.DIRECT_COMMAND_CHANNEL_FRAGMENT}channel", method="POST"
+                ),
+                _FakeReq("bOKtO", _freq("bOKtO", [])),
+            ],
+            True,
+        ),
+    ],
+)
+def test_clip_edit_submit_verdict_ignores_only_lone_record_fetch(
+    requests: list[Any], expected: bool
+) -> None:
+    page = _WatchPage()
+    with mc_mod.SubmitWatch(page, rpcs=frozenset(("jIps6", "bOKtO"))) as watch:
+        for request in requests:
+            page.emit_request_event(request)
+        assert watch.seen_submit_or_agent_request() is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("preparer", "from_clip", "charged"),
+    [("_prepare_clip_editor_edit", True, "no"), ("_prepare_local_edit", False, "maybe")],
+)
+async def test_cap_refusal_after_a_lone_record_fetch(
+    files: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    preparer: str,
+    from_clip: bool,
+    charged: str,
+) -> None:
+    """Only the clip editor was measured to fetch records unasked (#2250)."""
+    page = _WatchPage()
+
+    async def prepare(*_args: Any, **_kwargs: Any) -> Any:
+        page.emit_request_event(_FakeReq("bOKtO", _freq("bOKtO", [])))
+        raise CreditCapExceededError(detail="over cap")
+
+    monkeypatch.setattr(edit_mod, preparer, prepare)
+    source: dict[str, Any] = (
+        {"source_media_id": _MID} if from_clip else {"source_video": files["clip"]}
+    )
+    with pytest.raises(CreditCapExceededError) as info:
+        await _run(EditVideoRequest(prompt="g", max_credits=0, **source), page=page)
+    assert info.value.charged == charged
+
+
 @pytest.mark.asyncio
 async def test_webchannel_send_sets_submit_left_so_duplicate_jips6_cannot_claim_no(
     files: dict[str, Path],

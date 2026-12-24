@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import contextmanager
 from dataclasses import replace as _dataclass_replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -50,6 +51,7 @@ from gflow_cli.errors import (
     ContentPolicyError,
     FlowApiError,
     FlowHostMigratedError,
+    GFlowError,
     ModelQuotaReachedError,
     NetworkError,
     TransportTimeoutError,
@@ -63,7 +65,7 @@ from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Generator
     from pathlib import Path
 
     from _typeshed import DataclassInstance
@@ -298,6 +300,11 @@ def _validate_fife_final_url(url: str) -> None:
         raise ValueError(msg) from None
 
 
+_SAVE_FROM_PROJECT = (
+    "The image is in your Flow project; save it from there. Generating again makes a new one."
+)
+
+
 def _guard_image_download(check: Callable[[str], None], url: str) -> None:
     """Run a host check on ``url``; its refusal becomes a typed error, because Flow has made
     the image and only the copy failed."""
@@ -315,13 +322,37 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
             detail=f"Flow made the image, but gflow did not download it. {reason}",
             route=route,
             remediation_hint=(
-                "The image is in your Flow project; save it from there. Generating again makes a "
-                "new one. Report this error at "
+                f"{_SAVE_FROM_PROJECT} Report this error at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
             charged="maybe",
             next_action="reconcile",
         ) from None  # the cause can quote credentials, and the worker logs it
+
+
+@contextmanager
+def _image_already_made(route: str) -> Generator[None]:
+    """Any failure to download an image Flow has made says so: a re-run spends quota again
+    (#941, #2275). The class, the exit code and the detail of a typed error stay."""
+    try:
+        yield
+    except GFlowError as exc:
+        # Not mark_possibly_billed: it keeps `reauth`, and signing in does not recover the image.
+        exc.retryable = False
+        exc.charged = "maybe"
+        exc.next_action = "reconcile"
+        exc.remediation = _SAVE_FROM_PROJECT
+        raise
+    except retryable_engine_errors() as exc:
+        raise NetworkError(
+            detail=(
+                "Flow made the image, but the connection failed on every download attempt "
+                f"({type(exc).__name__})"
+            ),
+            route=route,
+            retryable=False,
+            remediation_hint=_SAVE_FROM_PROJECT,
+        ) from None  # the engine's message quotes the signed link, and the worker logs it
 
 
 def _keep_headless_fallback(
@@ -468,29 +499,13 @@ class GenerationSurface(WorkspaceSurface):
             finally:
                 self._checkin_page(page)
 
-        try:
+        with _image_already_made(route):
             resp = await self._run_with_retry(attempt, route=route)
-        except NetworkError as exc:
-            # The image exists and spent quota: a re-run spends it again (#941).
-            exc.retryable = False
-            raise
-        except retryable_engine_errors() as exc:
-            raise NetworkError(
-                detail=(
-                    "Flow made the image, but the connection failed on every download attempt "
-                    f"({type(exc).__name__})"
-                ),
-                route=route,
-                retryable=False,
-                remediation_hint=(
-                    "The image is in your Flow project; save it from there. "
-                    "Generating again makes a new one."
-                ),
-            ) from None  # the engine's message quotes the signed link, and the worker logs it
         _guard_image_download(_validate_fife_final_url, str(resp.url))
-        if resp.status >= 400:
-            _raise_for_non_retryable(resp, await resp.text(), route=route)
-        body = await resp.body()
+        with _image_already_made(route):
+            if resp.status >= 400:
+                _raise_for_non_retryable(resp, await resp.text(), route=route)
+            body = await resp.body()
 
         # Fail loud if an image request downloaded video content. The agentic
         # gflow_generate_image path has no explicit image-mode toggle — Flow's
