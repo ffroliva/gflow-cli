@@ -762,7 +762,7 @@ async def test_download_video_delegates_to_download(tmp_path: Path) -> None:
         client = object.__new__(FlowApiClient)  # bypass __init__
         result = await client.download_video("media-uuid-abc", out_path)
 
-    mock_dl.assert_awaited_once_with("media-uuid-abc", out_path)
+    mock_dl.assert_awaited_once_with("media-uuid-abc", out_path, asset="clip")
     assert result == out_path
 
 

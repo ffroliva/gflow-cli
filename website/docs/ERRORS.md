@@ -681,3 +681,7 @@ The change ships over three releases:
 2. **A later release:** the stable core becomes the default. `GFLOW_CLI_EXIT_CODES=1` restores the legacy codes and prints a one-line deprecation notice on stderr.
 3. **The release after that:** the legacy codes are removed.
 
+# Media download failures
+
+Downloads of generated images, character images, avatars and clips validate the final HTTPS redirect host. A refused host is reported as a typed wire format error with the host only; exhausted connection failures are reported as a typed network error without the signed URL. The generated item remains in the Flow project and can be saved there.
+

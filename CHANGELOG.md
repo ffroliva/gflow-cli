@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Media downloads validate the final redirect and redact failed signed links ([#2277](https://github.com/ffroliva/gflow-cli/issues/2277)).** Character images, avatars and video clips now reject redirects outside the HTTPS Google download hosts, and exhausted connection failures return a typed network error without exposing the signed URL.
+
 ### Changed
 
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
