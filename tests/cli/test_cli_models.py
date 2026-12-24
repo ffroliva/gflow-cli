@@ -441,6 +441,81 @@ def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
     assert date.fromisoformat(refreshed_vid["veo_3_1_fast"]["retires_on"]) == date(2026, 12, 19)
 
 
+def test_models_caches_incomplete_reply_and_refresh_rereads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2260: `gflow models` caches readable dates from an incomplete reply for 24 h
+    without re-reading on each run, while `--refresh` still reads the catalog again."""
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings, reset_settings
+    from gflow_cli.services import model_catalog as svc
+
+    fixture = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
+    families = json.loads(fixture.read_text(encoding="utf-8"))["families"]
+    first_reply = []
+    second_reply = []
+    for raw in families:
+        if raw[3] == "veo_3_1_lite_low_priority":
+            continue
+        entry1 = list(raw)
+        entry2 = list(raw)
+        if entry1[3] == "veo_3_1_lite":
+            entry1 += [None] * (7 - len(entry1))
+            entry1[6] = [2027, 2, 1]
+            entry2 += [None] * (7 - len(entry2))
+            entry2[6] = [2027, 3, 1]
+        first_reply.append(entry1)
+        second_reply.append(entry2)
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
+
+    payloads = [first_reply, second_reply]
+    seen: list[Path] = []
+
+    async def fake_read(profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        seen.append(profile_dir)
+        return [payloads[min(len(seen) - 1, len(payloads) - 1)]]
+
+    t0 = datetime(2026, 12, 24, 12, 0, 0, tzinfo=UTC)
+    now = [t0]
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+    monkeypatch.setattr(svc, "_utc_now", lambda: now[0])
+
+    first = _invoke("list", "-o", "json", "--profile", "denon")
+    assert first.exit_code == 0, first.output
+    data1 = json.loads(first.output)
+    assert data1["provenance"] == {"source": "live", "observed_at": "2026-12-24T12:00:00Z"}
+    vid1 = {m["name"]: m for m in data1["video"]["models"]}
+    assert vid1["veo_3_1_lite"]["retires_on"] == "2027-02-01"
+    assert vid1["veo_3_1_lite_lower_priority"]["retires_on"] is None
+    assert vid1["veo_3_1_lite_lower_priority"]["retires_on_source"] == "static"
+    assert seen == [pdir]
+
+    # Within 24 h, a second run reuses the saved incomplete snapshot without touching the wire.
+    now[0] = t0 + timedelta(hours=2)
+    second = _invoke("list", "-o", "json", "--profile", "denon")
+    assert second.exit_code == 0, second.output
+    assert json.loads(second.output) == data1
+    assert seen == [pdir]
+
+    # `--refresh` still reads Flow and updates the incomplete snapshot.
+    now[0] = t0 + timedelta(hours=3)
+    refreshed = _invoke("--profile", "denon", "--refresh", "list", "-o", "json")
+    assert refreshed.exit_code == 0, refreshed.output
+    data3 = json.loads(refreshed.output)
+    assert seen == [pdir, pdir]
+    assert data3["provenance"] == {"source": "live", "observed_at": "2026-12-24T15:00:00Z"}
+    vid3 = {m["name"]: m for m in data3["video"]["models"]}
+    assert vid3["veo_3_1_lite"]["retires_on"] == "2027-03-01"
+
+
 def test_show_validates_the_id_before_any_catalog_read(monkeypatch: pytest.MonkeyPatch) -> None:
     from pathlib import Path
 

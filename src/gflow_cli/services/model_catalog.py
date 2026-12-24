@@ -121,12 +121,14 @@ def save_snapshot(profile_dir: Path, snapshot: CatalogSnapshot) -> bool:
     return True
 
 
-def _persist_snapshot(profile_dir: Path, snapshot: CatalogSnapshot, observed: datetime) -> bool:
-    """Persist *snapshot* unless an incomplete reply would replace a fresh complete one."""
+def _persist_snapshot(profile_dir: Path, snapshot: CatalogSnapshot) -> bool:
+    """Persist *snapshot* unless empty or an incomplete reply would replace a fresh complete one."""
     if not snapshot.families and not snapshot.listed:
+        log.debug("model_catalog.wire_empty")
         return False
     if snapshot.listed is None:
-        cached = load_snapshot(profile_dir, now=observed)
+        log.debug("model_catalog.wire_incomplete", family_count=len(snapshot.families))
+        cached = load_snapshot(profile_dir, now=snapshot.observed_at)
         if cached is not None and cached.listed is not None:
             log.debug("model_catalog.keep_complete_snapshot")
             return False
@@ -145,9 +147,10 @@ def record_families(
     ``listed``: :func:`~gflow_cli.api.model_catalog.listed_keys` of the reply they came from;
     left unset in the snapshot when the reply is incomplete, so it never proves absence.
     """
-    observed = observed_at or _utc_now()
-    snapshot = CatalogSnapshot.from_families(families, observed_at=observed, listed=listed)
-    return _persist_snapshot(profile_dir, snapshot, observed)
+    snapshot = CatalogSnapshot.from_families(
+        families, observed_at=observed_at or _utc_now(), listed=listed
+    )
+    return _persist_snapshot(profile_dir, snapshot)
 
 
 def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
@@ -222,15 +225,8 @@ def _commit_live_payload(
     snapshot = CatalogSnapshot.from_families(
         families, observed_at=observed, listed=listed_keys(payload)
     )
-    if not snapshot.families and not snapshot.listed:
-        log.debug("model_catalog.wire_empty")
-        return None
-    if snapshot.listed is None:
-        log.debug("model_catalog.wire_incomplete", family_count=len(snapshot.families))
-        if not _persist_snapshot(profile_dir, snapshot, observed):
-            return None
-        return _snapshot_resolution(snapshot)
-    save_snapshot(profile_dir, snapshot)
+    if not _persist_snapshot(profile_dir, snapshot):
+        return None if not snapshot.listed else _snapshot_resolution(snapshot)
     return _snapshot_resolution(snapshot)
 
 
@@ -282,4 +278,5 @@ async def resolve_catalog(
         live = await _read_live(profile_dir, settings=active, observed=clock_now)
         if live is not None:
             return live
+        cached = load_snapshot(profile_dir, now=clock_now) or cached
     return _snapshot_resolution(cached)
