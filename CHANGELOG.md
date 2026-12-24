@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused image download no longer advises generating the image again.** After Flow had made the image, HTTP
+  429 and 403 answers were reported as retryable, and 503 said "try again"; each re-run spends quota on a new
+  image. A refused or interrupted download now reports `retryable: false`, `charged: maybe`, `next_action: reconcile`, and
+  says to save the image from the Flow project. Error classes and exit codes are unchanged (#2275).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.

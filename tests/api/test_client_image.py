@@ -451,6 +451,75 @@ class TestDownloadImage:
         assert "Signature" not in shown
         assert client._page.request.get.await_count == _retry.MAX_ATTEMPTS
 
+    @pytest.mark.parametrize(
+        ("status", "error_name", "exit_code"),
+        [
+            (401, "AuthExpiredError", 3),
+            (403, "WafRejectionError", 10),
+            (404, "WireFormatError", 7),
+            (429, "RateLimitError", 4),
+            (503, "NetworkError", 6),
+        ],
+    )
+    async def test_a_refused_download_never_advises_a_second_generation(
+        self,
+        client: FlowApiClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        status: int,
+        error_name: str,
+        exit_code: int,
+    ) -> None:
+        """#2275: Flow has made the image, so a re-run spends quota again. The class and the
+        exit code of each status stay."""
+        from gflow_cli.api import _retry
+        from gflow_cli.errors import GFlowError, legacy_exit_code_for
+
+        make = _retry._make_retrying
+        monkeypatch.setattr(
+            _retry, "_make_retrying", lambda **kw: make(wait_seconds=lambda _state: 0.0, **kw)
+        )
+        resp = MagicMock(status=status, url="https://flow-content.google/image/abc", headers={})
+        resp.text = AsyncMock(return_value="unavailable")
+        client._page.request.get = AsyncMock(return_value=resp)
+
+        with pytest.raises(GFlowError) as caught:
+            await client.download_image(_make_image(), tmp_path / "out.png")
+
+        details = caught.value.to_problem_details()
+        assert (type(caught.value).__name__, legacy_exit_code_for(caught.value)) == (
+            error_name,
+            exit_code,
+        )
+        assert caught.value.retryable is False
+        assert details["charged"] == "maybe"
+        assert details["next_action"] == "reconcile"
+        assert "save it from there" in details["remediation"]
+        assert "again makes a new one" in details["remediation"]
+
+    @pytest.mark.parametrize(("status", "reader"), [(200, "body"), (403, "text")])
+    async def test_a_connection_lost_while_reading_the_answer_is_typed_and_link_free(
+        self, client: FlowApiClient, tmp_path: Path, status: int, reader: str
+    ) -> None:
+        import traceback
+
+        import playwright.async_api as engine
+
+        from gflow_cli.errors import NetworkError
+
+        resp = MagicMock(status=status, url="https://flow-content.google/image/abc", headers={})
+        lost = engine.Error("Response disposed\n  GET https://x/y?Signature=SECRET")
+        setattr(resp, reader, AsyncMock(side_effect=lost))
+        client._page.request.get = AsyncMock(return_value=resp)
+
+        with pytest.raises(NetworkError) as caught:
+            await client.download_image(_make_image(), tmp_path / "out.png")
+
+        details = caught.value.to_problem_details()
+        assert caught.value.retryable is False
+        assert (details["charged"], details["next_action"]) == ("maybe", "reconcile")
+        assert "Signature" not in "".join(traceback.format_exception(caught.value))
+
     async def test_download_image_writes_bytes_to_path(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
