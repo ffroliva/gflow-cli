@@ -280,7 +280,7 @@ _ASSET_PROMPT_SQL = """
       JOIN operations o ON o.id = oa.operation_id
      WHERE a.flow_media_id = :media_id
        AND o.prompt IS NOT NULL
-     ORDER BY o.started_at DESC
+     ORDER BY o.started_at DESC, o.rowid DESC
      LIMIT 1
 """
 
