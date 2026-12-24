@@ -978,3 +978,59 @@ def test_a_batch_on_a_retiring_model_warns_once(tmp_path: Path) -> None:
     with capture_logs() as logs:
         refuse_retired_rows(tmp_path, items, warn=True)
     assert [e["model"] for e in logs if e["event"] == "model.retiring"] == ["GEM_PIX_2"]
+
+
+class _FailingFirstDownloadClient:
+    """Download client whose first image download raises a network error."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def download_image(self, img: Any, target: Path) -> Path:
+        from gflow_cli.errors import MediaDownloadError
+
+        self.calls += 1
+        if self.calls == 1:
+            raise MediaDownloadError("connection lost")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"png")
+        return target
+
+
+class TestDownloadFailureContinues:
+    @pytest.mark.asyncio
+    async def test_failed_download_is_recorded_and_next_row_continues(self, tmp_path: Path) -> None:
+        from gflow_cli.api.dto import BatchSubmissionResult
+        from gflow_cli.image_batch import _download_results
+
+        items = _make_items(2)
+        results = [
+            BatchSubmissionResult(
+                status="ok",
+                project_id="proj",
+                prompt_idx=i,
+                prompt_hash=f"h{i}",
+                images=(
+                    GeneratedImage(
+                        media_name=f"media-{i}",
+                        workflow_id=f"wf{i}",
+                        dimensions=(64, 64),
+                        fife_url=f"https://example.invalid/{i}",
+                        seed=i,
+                        prompt=f"prompt {i}",
+                        model_name_type="NARWHAL",
+                        aspect_ratio="IMAGE_ASPECT_RATIO_LANDSCAPE",
+                    ),
+                ),
+            )
+            for i in range(2)
+        ]
+        outcomes = await _download_results(
+            client=_FailingFirstDownloadClient(),
+            prompts=items,
+            results=results,
+            output_dir=tmp_path,
+            continue_on_error=True,
+        )
+        assert [o.status for o in outcomes] == ["fail", "ok"]
+        assert "MediaDownloadError" in (outcomes[0].error or "")

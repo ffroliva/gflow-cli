@@ -1466,6 +1466,25 @@ async def _download_results(
                 error=f"{type(exc).__name__}: {exc}",
                 exit_code=legacy_exit_code_for(exc),
             )
+        except (GFlowError, OSError) as exc:
+            # A download that failed after Flow generated the image: the row is
+            # already recorded as failed by _process_ok_row; later rows still download.
+            if not continue_on_error:
+                raise
+            logger.warning(
+                "image_batch.download_failed",
+                row_idx=item.index,
+                prompt_hash=result.prompt_hash,
+                project_id=result.project_id,
+                error=str(exc),
+            )
+            outcome = BatchOutcome(
+                index=item.index,
+                prompt=item,
+                status="fail",
+                error=f"{type(exc).__name__}: {exc}",
+                exit_code=legacy_exit_code_for(exc) if isinstance(exc, GFlowError) else 1,
+            )
         outcomes.append(outcome)
 
     return outcomes
