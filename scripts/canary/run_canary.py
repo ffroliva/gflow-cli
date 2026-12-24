@@ -90,9 +90,9 @@ NUL_SEP = chr(0)
 # reads identically to "the machine was off". Cap here instead so a hang still reports.
 # Measured 2026-12-03: the 205-test e2e_auth tier was still moving at the old 45-minute
 # cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
-_TIER_TIMEOUT_S = 100 * 60
+_TIER_TIMEOUT_S = 95 * 60
 _PROJECT_TIMEOUT_S = 15 * 60
-_BROWSER_INSTALL_TIMEOUT_S = 4 * 60  # with the two caps above, under the task's 2 h limit
+_BROWSER_INSTALL_TIMEOUT_S = 4 * 60  # the three caps leave 6 min of the 2 h task to report
 _TIMEOUT_MARK = "CanaryTimeout"
 #: `gflow auth status` exit code for a ConfigurationError (ProfileLockedError included).
 _NO_AUTH_VERDICT_RC = 11
