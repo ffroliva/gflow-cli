@@ -328,6 +328,9 @@ def test_the_tier_cap_leaves_room_to_publish_before_the_task_limit() -> None:
 
     assert mod._TIER_TIMEOUT_S >= 90 * 60
     assert task_limit_s - mod._TIER_TIMEOUT_S >= 15 * 60
+    # Installing Chromium, both tiers, then five minutes for the drift read and publishing.
+    caps = mod._BROWSER_INSTALL_TIMEOUT_S + mod._TIER_TIMEOUT_S + mod._PROJECT_TIMEOUT_S
+    assert task_limit_s - caps >= 5 * 60
 
 
 def test_a_timed_out_tier_says_so_instead_of_reporting_zero_failures() -> None:

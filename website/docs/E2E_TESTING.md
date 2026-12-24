@@ -375,7 +375,7 @@ request that every generation depends on. A probe failure is a `RED` like any ot
 deliberate edit. Whatever `--markers` says, the runner appends
 `and not (e2e_video or e2e_batch or e2e_character or smoke)`, so a test tagged `e2e_auth`
 beside a credit tier is never selected, and it drops `GFLOW_CLI_E2E_RUN_VIDEO` from the
-run's environment. The tier is capped at 100 minutes (the scheduled task's limit is two
+run's environment. The tier is capped at 95 minutes (the scheduled task's limit is two
 hours, so a capped run still publishes). A run that reaches the cap reports no counts, and
 its **Reason:** says it was stopped. Every other generation test (`e2e_image`,
 `e2e_video`, `smoke`) stays **strictly manual** via `/gflow:live-verify`: no unattended
@@ -417,8 +417,11 @@ incomplete.
 Point `-RepoRoot` at a **dedicated clone**, never your working tree: the runner's
 `--pull` refuses a dirty checkout rather than resetting over uncommitted work, and
 reports that refusal as `DEFERRED` rather than exiting silently. `--pull` also
-re-syncs dependencies, so a lockfile bump on `develop` cannot masquerade as a
-`RED` import error.
+re-syncs dependencies and installs the synced Playwright's Chromium build
+(`playwright install chromium`, a no-op when already present, capped at 4 minutes),
+after any self-reexec so the step runs once with the pulled runner and Playwright. A
+sync or browser-install failure reports `DEFERRED`, so a lockfile or Playwright bump on
+`develop` cannot masquerade as a `RED`.
 
 Publishing uses your already-authenticated local `gh` — **no new secrets or
 tokens**. Published content is sanitized for a public repo: SHA, pass/fail
