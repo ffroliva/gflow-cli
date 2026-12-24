@@ -37,6 +37,7 @@ from gflow_cli.api.transports._mc_common import (
     _i2v_body_problem,
     _interpolation_body_problem,
     _ligature,
+    _unported_form,
     body_rpcid,
     request_body,
     url_rpcid,
@@ -51,10 +52,10 @@ from gflow_cli.data.store import DataStore
 scenarios("../features/migrated_i2v_uuid_frames.feature")
 
 
-def _find_two_captioned_images(
-    profile_dir: Path, profile_name: str, project_id: str
+def _find_images(
+    profile_dir: Path, profile_name: str, project_id: str, *, captioned: bool = True
 ) -> list[tuple[str, str]]:
-    """Return two ``(flow_media_id, display_name)`` pairs catalogued in ``project_id``."""
+    """Return up to two ``(flow_media_id, display_name)`` pairs catalogued in ``project_id``."""
     # Read-only lookup against the real profile's catalog (tests/conftest.py redirects
     # GFLOW_CLI_DB_PATH to an empty tmp dir for test isolation).
     db_path = profile_dir.parent / "gflow.db"
@@ -70,9 +71,10 @@ def _find_two_captioned_images(
             asset = repo.get_asset_by_flow_media_id(profile_name, row.media_id)
             if asset is None:
                 continue
-            caption = asset.metadata_json.get("display_name")
-            if isinstance(caption, str) and caption.strip():
-                found.append((row.media_id, caption.strip()))
+            name = asset.metadata_json.get("display_name")
+            caption = name.strip() if isinstance(name, str) else ""
+            if bool(caption) is captioned:
+                found.append((row.media_id, caption))
             if len(found) == 2:
                 break
     return found
@@ -114,7 +116,7 @@ def _project_assets(e2e_profile_dir: Path, tmp_path: Path) -> dict[str, Any]:
     project_id = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     if not project_id:
         pytest.skip("GFLOW_CLI_E2E_PROJECT must name an existing migrated Flow project")
-    assets = _find_two_captioned_images(e2e_profile_dir, profile_name, project_id)
+    assets = _find_images(e2e_profile_dir, profile_name, project_id)
     if len(assets) < 2:
         pytest.skip(
             f"Project {project_id} needs at least 2 catalogued captioned images for #1542 e2e"
@@ -127,6 +129,26 @@ def _project_assets(e2e_profile_dir: Path, tmp_path: Path) -> dict[str, Any]:
         "start_caption": assets[0][1],
         "end_id": assets[1][0],
         "end_caption": assets[1][1],
+    }
+
+
+@given(
+    "an existing migrated Flow project with an image that has no caption", target_fixture="world"
+)
+def _project_uncaptioned_asset(e2e_profile_dir: Path, tmp_path: Path) -> dict[str, Any]:
+    profile_name = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
+    project_id = os.environ.get("GFLOW_CLI_E2E_UNCAPTIONED_PROJECT", "").strip()
+    if not project_id:
+        pytest.skip("GFLOW_CLI_E2E_UNCAPTIONED_PROJECT must name a project with such an image")
+    assets = _find_images(e2e_profile_dir, profile_name, project_id, captioned=False)
+    if not assets:
+        pytest.skip(f"Project {project_id} has no catalogued image without a caption (#2280)")
+    return {
+        "profile_dir": e2e_profile_dir,
+        "tmp_path": tmp_path,
+        "project_id": project_id,
+        "start_id": assets[0][0],
+        "start_caption": assets[0][1],
     }
 
 
@@ -164,6 +186,7 @@ async def _drive_aborted_submit(
         end_image_ref_display_name=end_caption,
         end_image_ref_in_project=bool(end_id),
     )
+    assert _unported_form(request) is None
 
     uploads: list[str] = []
     intercepted: dict[str, Any] = {}
@@ -260,6 +283,14 @@ def _run_mixed_local_start_uuid_end(world: dict[str, Any]) -> None:
 )
 def _run_same_uuid_start_and_end(world: dict[str, Any]) -> None:
     asyncio.run(_drive_aborted_submit(world, with_end=True, same_uuid_end=True))
+
+
+@when(
+    "the migrated composer binds the Start UUID frame with no catalog caption "
+    "and intercepts the submit"
+)
+def _run_uncaptioned_start_only(world: dict[str, Any]) -> None:
+    asyncio.run(_drive_aborted_submit(world, with_end=False))
 
 
 @then("zero maseQ uploads were sent")

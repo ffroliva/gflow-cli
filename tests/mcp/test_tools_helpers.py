@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from gflow_cli.data.models import AssetKind
 from gflow_cli.mcp.tools import (
     _bad_param,
@@ -326,6 +328,113 @@ def test_resolve_payload_refs_i2v_project_alone_is_not_usable() -> None:
 
     assert err is not None
     assert err["error"]["title"] == "Reference Not Usable"
+    assert err["error"]["detail"] == (
+        f"'{_A_UUID}' has neither a catalog display name nor a verified local image fallback."
+    )
+
+
+def test_resolve_payload_refs_i2v_same_project_uncaptioned_without_file_is_usable() -> None:
+    """#2280: matching payload project_id allows an uncaptioned asset without a local copy."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    repo = _FakeRepo(asset=_Asset([], flow_project_id="proj-1"))
+    payload = {"start_image_ref": _A_UUID, "project_id": "proj-1"}
+
+    err = _resolve_payload_refs(repo, "default", payload, task_type="i2v")
+
+    assert err is None
+    assert payload["start_image_ref_flow_project_id"] == "proj-1"
+    assert "start_image_ref_display_name" not in payload
+    assert "start_image_ref_local_path" not in payload
+
+
+def test_resolve_payload_refs_i2v_uncaptioned_is_refused_when_labs_is_forced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2280: the labs editor finds a frame by its caption, so the queue could only fail."""
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "labs.google")
+    reset_settings()
+    repo = _FakeRepo(asset=_Asset([], flow_project_id="proj-1"))
+    payload = {"start_image_ref": _A_UUID, "project_id": "proj-1"}
+
+    err = _resolve_payload_refs(repo, "default", payload, task_type="i2v")
+
+    assert err is not None
+    assert err["error"]["title"] == "Reference Not Usable"
+
+
+def test_resolve_payload_refs_i2v_cross_project_uncaptioned_without_file_is_refused() -> None:
+    """#2280: non-matching project_id still refuses an asset with no caption or local copy."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    repo = _FakeRepo(asset=_Asset([], flow_project_id="proj-1"))
+    payload = {"start_image_ref": _A_UUID, "project_id": "proj-2"}
+
+    err = _resolve_payload_refs(repo, "default", payload, task_type="i2v")
+
+    assert err is not None
+    assert err["error"]["title"] == "Reference Not Usable"
+    assert err["error"]["detail"] == (
+        f"'{_A_UUID}' has neither a catalog display name nor a verified local image fallback."
+    )
+
+
+def test_resolve_payload_refs_i2v_start_and_end_uncaptioned_mixed_and_same_uuid() -> None:
+    """#2280: same-project uncaptioned Start+End, mixed caption, and same-UUID pairs succeed."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    second_uuid = "22222222-2222-4222-8222-222222222222"
+
+    class _ByIdRepo:
+        def __init__(self, assets: dict[str, _Asset]) -> None:
+            self._assets = assets
+
+        def get_asset_by_flow_media_id(self, _profile: str, media_id: str) -> _Asset | None:
+            return self._assets.get(media_id)
+
+    repo = _ByIdRepo(
+        {
+            _A_UUID: _Asset([], metadata_json={}, flow_project_id="proj-1"),
+            second_uuid: _Asset(
+                [], metadata_json={"display_name": "Warm lamp"}, flow_project_id="proj-1"
+            ),
+        }
+    )
+
+    # Same uncaptioned UUID in both Start and End
+    same_both: dict[str, object] = {
+        "start_image_ref": _A_UUID,
+        "end_image_ref": _A_UUID,
+        "project_id": "proj-1",
+    }
+    assert _resolve_payload_refs(repo, "default", same_both, task_type="i2v") is None  # type: ignore[arg-type]
+    assert same_both["start_image_ref_flow_project_id"] == "proj-1"
+    assert same_both["end_image_ref_flow_project_id"] == "proj-1"
+    assert "start_image_ref_display_name" not in same_both
+    assert "end_image_ref_display_name" not in same_both
+
+    # Uncaptioned Start + captioned End
+    mixed: dict[str, object] = {
+        "start_image_ref": _A_UUID,
+        "end_image_ref": second_uuid,
+        "project_id": "proj-1",
+    }
+    assert _resolve_payload_refs(repo, "default", mixed, task_type="i2v") is None  # type: ignore[arg-type]
+    assert "start_image_ref_display_name" not in mixed
+    assert mixed["end_image_ref_display_name"] == "Warm lamp"
+
+    # Captioned Start + uncaptioned End
+    mixed_rev: dict[str, object] = {
+        "start_image_ref": second_uuid,
+        "end_image_ref": _A_UUID,
+        "project_id": "proj-1",
+    }
+    assert _resolve_payload_refs(repo, "default", mixed_rev, task_type="i2v") is None  # type: ignore[arg-type]
+    assert mixed_rev["start_image_ref_display_name"] == "Warm lamp"
+    assert "end_image_ref_display_name" not in mixed_rev
 
 
 def test_resolve_payload_refs_i2v_records_flow_project() -> None:

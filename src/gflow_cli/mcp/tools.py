@@ -41,7 +41,7 @@ from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibil
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.image import AgentInstruction
+from gflow_cli.api.image import AgentInstruction, recorded_in_project
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid, is_video_file
 from gflow_cli.auth import verification
@@ -821,6 +821,7 @@ def _resolve_i2v_payload_refs(
     data_repo: DataRepository, profile: str, payload: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Enrich i2v UUID frames with catalog caption, local fallback, and project id (#1542)."""
+    target_project = pid if isinstance(pid := payload.get("project_id"), str) else None
     for ref_key in ("start_image_ref", "end_image_ref"):
         ref_id = payload.get(ref_key)
         if ref_id is None:
@@ -838,7 +839,8 @@ def _resolve_i2v_payload_refs(
                 f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
             )
         entry = _ref_meta_entry(asset)
-        if not entry:
+        by_id = get_settings().flow_host != "labs.google"  # labs needs a caption (#2280)
+        if not entry and not (by_id and recorded_in_project(asset.flow_project_id, target_project)):
             return _bad_param(
                 "Reference Not Usable",
                 f"'{ref_id}' has neither a catalog display name nor a verified "
@@ -1028,9 +1030,9 @@ def _build_video_media_inputs(
         "videos open a visible one; browser_visibility overrides. The result names route, "
         "visibility and retried. "
         "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
-        "catalog records in project with a caption; it is bound on the UI path with no upload, "
-        "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
-        "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
+        "catalog records in project (without a caption: only a recent image); it is bound on the "
+        "UI path with no upload, while a cross-project UUID returns the exit-36 envelope and an "
+        "uncatalogued/unusable UUID returns 400. "
         "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),
 )
@@ -1073,12 +1075,11 @@ async def gflow_generate_video(  # NOSONAR
         initial_frame: Path or in-project Flow media UUID for the start frame (required
             for i2v). On flow.google.com, a local file at the measured key goes over
             direct HTTP, otherwise uploads on the UI path under a run-unique name (#792);
-            captioned image UUIDs catalogued in ``project`` bind in place on the UI path
-            with zero upload (#1542). Cross-project UUIDs (or un-captioned UUIDs with a
-            verified local fallback) return the exit-36-equivalent envelope, while
-            uncatalogued/unusable UUIDs and non-path strings such as ``@Name`` return 400
-            before dispatch.
-        end_frame: Optional end frame (local file or in-project captioned image UUID on
+            image UUIDs catalogued in ``project`` bind in place on the UI path with zero upload
+            (#1542; caption optional since #2280). Cross-project UUIDs return the exit-36
+            envelope, while uncatalogued/unusable UUIDs and non-path strings such as ``@Name``
+            return 400 before dispatch.
+        end_frame: Optional end frame (local file or in-project image UUID on
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
         reference_images: Local image paths or catalog UUIDs with verified local files.
             For r2v, supply these or reference_entities even if the prompt contains a mention.
@@ -1129,12 +1130,12 @@ async def gflow_generate_video(  # NOSONAR
             not; otherwise a fresh project is created (titled ``project_name`` when
             given) on labs.google or flow.google.com, whichever serves the
             account. On flow.google.com (``GFLOW_CLI_FLOW_HOST``), ported modes are
-            't2v'; 'i2v' with local frames or captioned image UUIDs catalogued in
-            ``project`` (#1542); and 'r2v' with local ``reference_images`` and/or named
-            ``reference_entities`` (#723). Cross-project UUID frames (or un-captioned UUIDs
-            with a verified local fallback), r2v ``ref_names``, and ``reference_entities``
-            on 't2v' or missing a name from either the names list or a matching prompt mention
-            return exit 36 equivalents. Agent-only composers (#799) take 't2v' only.
+            't2v'; 'i2v' with local frames or image UUIDs catalogued in ``project``
+            (#1542, caption optional since #2280); and 'r2v' with local ``reference_images``
+            and/or named ``reference_entities`` (#723). Cross-project UUID frames, r2v
+            ``ref_names``, and ``reference_entities`` on 't2v' or missing a name from either
+            the names list or a matching prompt mention return exit 36 equivalents.
+            Agent-only composers (#799) take 't2v' only.
         ui_mode: Required Flow UI arm (mirrors the CLI ``--ui-mode`` on
             ``video t2v``/``i2v``; applies to every mode of this tool,
             including 'r2v'; the direct path has no editor to verify). Labs video only
