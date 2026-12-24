@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 
 import structlog
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.transports._common import get_signed_media, recoverable_clip_hint
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import MediaDownloadError, WireFormatError
 from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
@@ -68,7 +69,16 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         raise refused(f"clip download was redirected to {final_host!r}")
     if resp.status >= 300:
         raise refused(f"clip download answered HTTP {resp.status}", resp.status)
-    body = await resp.body()
+    try:
+        body = await resp.body()
+    except retryable_engine_errors() as exc:
+        raise MediaDownloadError(
+            media_id=uuid,
+            detail=f"the connection was lost while reading clip {uuid} ({type(exc).__name__})",
+            remediation_hint=recoverable_clip_hint(uuid),
+            route=VIDEO_ROUTE,
+            retryable=False,
+        ) from None  # the engine's message quotes the signed link
     if body[4:8] != b"ftyp":
         raise refused(f"the finished clip did not download as an MP4 ({len(body)} B)")
     path = await save(uuid, body)
