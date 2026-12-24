@@ -873,6 +873,33 @@ async def test_a_body_that_is_not_an_mp4_is_refused(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("src", "resp"),
+    [
+        ("https://evil.example/asb/x", None),
+        ("https://flow.google.com/asb/opaque", _Resp("https://evil.example/v.mp4", 200, MP4)),
+        ("https://flow.google.com/asb/opaque", _Resp("http://googlevideo.com/v", 200, MP4)),
+        ("https://flow.google.com/asb/opaque", _Resp("https://rr2.googlevideo.com/v", 403, b"")),
+        ("https://flow.google.com/asb/opaque", _Resp("https://rr2.googlevideo.com/v", 200, b"no")),
+    ],
+    ids=["refused-src", "off-google", "plain-http", "http-403", "not-an-mp4"],
+)
+async def test_a_refused_clip_says_it_is_paid_for_and_how_to_recover_it(
+    tmp_path: Any, src: str, resp: Any
+) -> None:
+    """The clip is finished and billed: advice to generate again would charge it twice (#2272)."""
+    from gflow_cli.api.transports._common import recoverable_clip_hint
+    from gflow_cli.errors import WireFormatError
+
+    with pytest.raises(WireFormatError) as refused:
+        await aoc.download_video(_page_answering(resp), src, "u-1", _saver(tmp_path))
+
+    assert refused.value.charged == "yes"
+    assert refused.value.remediation == recoverable_clip_hint("u-1")
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
 async def test_a_non_google_src_is_never_requested(tmp_path: Any) -> None:
     from gflow_cli.errors import WireFormatError
 

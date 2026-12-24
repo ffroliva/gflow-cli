@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused clip download on the agent-only composer says that the clip is paid for.** The error reports
+  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  against Flow: no test account is served that composer (#2272).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
