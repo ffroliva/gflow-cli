@@ -1394,6 +1394,88 @@ def test_i2v_uuid_frame_marks_in_project_from_catalog(tmp_path: Path) -> None:
     assert req.end_image_ref_in_project is False  # type: ignore[attr-defined]
 
 
+def test_i2v_uncaptioned_uuid_frames_cli_routing_same_vs_cross_project(tmp_path: Path) -> None:
+    """#2280: CLI allows uncaptioned same-project UUIDs (start/end/mixed/same) and refuses cross."""
+    from gflow_cli.api.transports._mc_common import _unported_form, migrated_can_serve
+
+    start_uuid = "11111111-1111-4111-8111-111111111111"
+    end_uuid = "22222222-2222-4222-8222-222222222222"
+    cap_uuid = "33333333-3333-4333-8333-333333333333"
+    target_project = "f6caf027-aaaa-4111-8111-111111111111"
+    other_project = "99999999-bbbb-4111-8111-111111111111"
+    runner = CliRunner()
+
+    def _invoke_i2v(
+        args: list[str],
+        display_names: dict[str, str],
+        project_ids: dict[str, str],
+    ) -> Any:
+        captured: dict[str, Any] = {}
+
+        async def _capture(request: Any, **_kwargs: Any) -> None:
+            captured["request"] = request
+
+        with (
+            patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+            patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+            patch(
+                "gflow_cli.cli_video._media_picker_metadata",
+                return_value=(display_names, {}, project_ids),
+            ),
+        ):
+            result = runner.invoke(video, ["i2v", *args])
+        assert result.exit_code == 0, result.output
+        return captured["request"]
+
+    proj_map = {start_uuid: target_project, end_uuid: target_project, cap_uuid: target_project}
+    cap_map = {cap_uuid: "Warm lamp"}
+
+    # Start+End both uncaptioned, mixed captioned/uncaptioned (both orders), and same UUID twice.
+    for start_arg, end_arg in (
+        (start_uuid, end_uuid),
+        (start_uuid, cap_uuid),
+        (cap_uuid, start_uuid),
+        (start_uuid, start_uuid),
+    ):
+        req = _invoke_i2v(
+            [
+                "--initial-frame",
+                start_arg,
+                "--end-frame",
+                end_arg,
+                "pan",
+                "--project",
+                target_project,
+            ],
+            cap_map,
+            proj_map,
+        )
+        assert req.start_image_ref_in_project is True
+        assert req.end_image_ref_in_project is True
+        assert _unported_form(req) is None
+        assert migrated_can_serve(req, target_project) is True
+
+    # Cross-project or uncatalogued UUID is still refused (exit 36).
+    cross_req = _invoke_i2v(
+        ["--initial-frame", start_uuid, "pan", "--project", target_project],
+        {},
+        {start_uuid: other_project},
+    )
+    assert cross_req.start_image_ref_in_project is False
+    assert migrated_can_serve(cross_req, target_project) is False
+    assert "not record in this --project" in (_unported_form(cross_req) or "")
+
+    uncatalogued_req = _invoke_i2v(
+        ["--initial-frame", start_uuid, "pan", "--project", target_project],
+        {},
+        {},
+    )
+    assert uncatalogued_req.start_image_ref_in_project is False
+    assert migrated_can_serve(uncatalogued_req, target_project) is False
+    assert "not record in this --project" in (_unported_form(uncatalogued_req) or "")
+
+
 def test_i2v_no_image_raises_usage_error(tmp_path: Path) -> None:
     """Omitting both the positional IMAGE and --initial-frame is a usage error."""
     runner = CliRunner()
