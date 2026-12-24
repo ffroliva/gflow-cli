@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
+  unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
+  without HTTPS (#2276).
+
 ### Security
 
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
@@ -22,8 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
-  clip logs, with its traceback, no longer carries the engine's message. A clip made through the agent-only
-  composer now reports this as a download error (exit 6, not retryable) instead of an unclassified error.
+  clip logs, with its traceback, no longer carries the engine's message.
   Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
 - **A connection lost during an image download is reported as a network error.** `gflow` ended with an
   unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the

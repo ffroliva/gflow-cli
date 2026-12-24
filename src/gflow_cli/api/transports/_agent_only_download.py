@@ -53,9 +53,10 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         remediation=recoverable_clip_hint(uuid),
         retryable=False,  # the clip is billed; a re-run bills it again
     )
-    final_host = urlsplit(str(resp.url)).hostname or ""
-    on_video_cdn = final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(
-        f".{_VIDEO_REDIRECT_HOST}"
+    final = urlsplit(str(resp.url))
+    final_host = final.hostname or ""
+    on_video_cdn = final.scheme == "https" and (
+        final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(f".{_VIDEO_REDIRECT_HOST}")
     )
     if not (on_video_cdn or _is_allowed_download_host(str(resp.url))):
         raise WireFormatError(
