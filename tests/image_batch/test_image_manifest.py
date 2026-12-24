@@ -1034,3 +1034,38 @@ class TestDownloadFailureContinues:
         )
         assert [o.status for o in outcomes] == ["fail", "ok"]
         assert "MediaDownloadError" in (outcomes[0].error or "")
+        assert outcomes[0].exit_code == 6
+        assert (tmp_path / "p1_0.png").read_bytes() == b"png"
+
+    @pytest.mark.asyncio
+    async def test_failed_download_aborts_without_continue_on_error(self, tmp_path: Path) -> None:
+        from gflow_cli.api.dto import BatchSubmissionResult
+        from gflow_cli.errors import MediaDownloadError
+        from gflow_cli.image_batch import _download_results
+
+        result = BatchSubmissionResult(
+            status="ok",
+            project_id="proj",
+            prompt_idx=0,
+            prompt_hash="h0",
+            images=(
+                GeneratedImage(
+                    media_name="media-0",
+                    workflow_id="wf0",
+                    dimensions=(64, 64),
+                    fife_url="https://example.invalid/0",
+                    seed=0,
+                    prompt="prompt 0",
+                    model_name_type="NARWHAL",
+                    aspect_ratio="IMAGE_ASPECT_RATIO_LANDSCAPE",
+                ),
+            ),
+        )
+        with pytest.raises(MediaDownloadError):
+            await _download_results(
+                client=_FailingFirstDownloadClient(),
+                prompts=_make_items(1),
+                results=[result],
+                output_dir=tmp_path,
+                continue_on_error=False,
+            )

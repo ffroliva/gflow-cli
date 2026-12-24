@@ -26,9 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`gflow image batch --continue-on-error` keeps downloading after one row's download fails.** Any download
-  error (a lost connection, a write failure) is now recorded as that row's failure and the later rows still
-  download; before, only an attribution collision did, and any other error ended the loop (#2278).
+- **`gflow image batch --continue-on-error` keeps downloading after one row's download fails.** The row is
+  recorded as failed and later rows still download; before, any error but an attribution collision ended
+  the loop (#2278).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.

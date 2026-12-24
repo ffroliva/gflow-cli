@@ -1445,39 +1445,21 @@ async def _download_results(
                 profile_dir=profile_dir,
                 recorder=recorder,
             )
-        except MediaAttributionError as exc:
-            if not continue_on_error:
-                raise
-            logger.warning(
-                "image_batch.media_attribution_collision",
-                row_idx=item.index,
-                prompt_hash=result.prompt_hash,
-                project_id=result.project_id,
-                error=str(exc),
-            )
-            # NOT recorded as a FAILED operation (#341 review): by this point
-            # the generation itself succeeded and credits were spent — the
-            # collision is local attribution bookkeeping, and recording it
-            # would pollute the failure dataset the feature exists to build.
-            outcome = BatchOutcome(
-                index=item.index,
-                prompt=item,
-                status="fail",
-                error=f"{type(exc).__name__}: {exc}",
-                exit_code=legacy_exit_code_for(exc),
-            )
         except (GFlowError, OSError) as exc:
-            # A download that failed after Flow generated the image: the row is
-            # already recorded as failed by _process_ok_row; later rows still download.
+            # Covers an attribution collision and a download that failed after Flow
+            # generated the image; _process_ok_row has already recorded the latter.
             if not continue_on_error:
                 raise
             logger.warning(
-                "image_batch.download_failed",
+                "image_batch.row_failed_after_generation",
                 row_idx=item.index,
                 prompt_hash=result.prompt_hash,
                 project_id=result.project_id,
                 error=str(exc),
             )
+            # NOT recorded again here (#341 review): an attribution collision is local
+            # bookkeeping after a successful generation, and recording it would pollute
+            # the failure dataset.
             outcome = BatchOutcome(
                 index=item.index,
                 prompt=item,
