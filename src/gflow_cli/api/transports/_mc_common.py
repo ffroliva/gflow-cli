@@ -1829,13 +1829,10 @@ class SubmitWatch:
         self._listening = False
 
     def _on_request(self, request: Any) -> None:
-        if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in str(
-            getattr(request, "url", "")
-        ):
-            self._seen = True
-            self._agent_request_seen = True
-            if str(getattr(request, "method", "POST")).upper() != "GET":
-                self._agent_sent = True
+        url = str(getattr(request, "url", ""))
+        if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in url:
+            self._seen = self._agent_request_seen = True
+            self._agent_sent |= str(getattr(request, "method", "POST")).upper() != "GET"
         elif not self._batch_sent and carries_rpc(request, self._rpcs):
             self._seen = True
             # A classic page fetches records with bOKtO too: it withholds `no`, never refuses.
@@ -1849,8 +1846,7 @@ class SubmitWatch:
         return self._seen
 
     def seen_submit_or_agent_request(self) -> bool:
-        """Ignore a lone clip-editor record fetch; retain uncertainty for any send channel."""
-        return self._agent_request_seen or self._batch_sent
+        return self._agent_request_seen or self._batch_sent  # not a lone bOKtO record fetch
 
     def __enter__(self) -> SubmitWatch:
         """Listen. Entering again resumes: what was already seen stays seen."""
