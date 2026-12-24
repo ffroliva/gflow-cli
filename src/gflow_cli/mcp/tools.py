@@ -839,11 +839,8 @@ def _resolve_i2v_payload_refs(
                 f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
             )
         entry = _ref_meta_entry(asset)
-        # flow.google.com binds a same-project UUID by its id alone; labs needs a caption (#2280).
-        if not entry and (
-            get_settings().flow_host == "labs.google"
-            or not recorded_in_project(asset.flow_project_id, target_project)
-        ):
+        by_id = get_settings().flow_host != "labs.google"  # labs needs a caption (#2280)
+        if not entry and not (by_id and recorded_in_project(asset.flow_project_id, target_project)):
             return _bad_param(
                 "Reference Not Usable",
                 f"'{ref_id}' has neither a catalog display name nor a verified "
