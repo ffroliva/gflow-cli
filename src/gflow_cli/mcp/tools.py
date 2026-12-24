@@ -1030,8 +1030,8 @@ def _build_video_media_inputs(
         "videos open a visible one; browser_visibility overrides. The result names route, "
         "visibility and retried. "
         "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
-        "catalog records in project (with or without a caption); it is bound on the UI path "
-        "with no upload, while a cross-project UUID returns the exit-36 envelope and an "
+        "catalog records in project (without a caption: only a recent image); it is bound on the "
+        "UI path with no upload, while a cross-project UUID returns the exit-36 envelope and an "
         "uncatalogued/unusable UUID returns 400. "
         "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),

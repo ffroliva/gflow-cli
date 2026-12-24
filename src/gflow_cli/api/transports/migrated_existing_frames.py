@@ -250,6 +250,10 @@ async def attach_existing_frame(  # noqa: PLR0913
             f"migrated host: the {chip_label} frame picker offered {offered} option(s) across "
             f"{FRAME_SEARCH_ATTEMPTS} attempt(s), none matching media {media_id} (host=migrated)"
         ),
+        remediation_hint=(
+            "Flow's picker lists only recent images when the catalog holds no caption to search "
+            "for. Save the image from the Flow project and pass the file as the frame instead."
+        ),
     )
 
 
