@@ -3042,19 +3042,31 @@ def test_clip_edit_submit_verdict_ignores_only_lone_record_fetch(
 
 
 @pytest.mark.asyncio
-async def test_clip_edit_cap_refusal_after_lone_record_fetch_is_uncharged(
-    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("preparer", "from_clip", "charged"),
+    [("_prepare_clip_editor_edit", True, "no"), ("_prepare_local_edit", False, "maybe")],
+)
+async def test_cap_refusal_after_a_lone_record_fetch(
+    files: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    preparer: str,
+    from_clip: bool,
+    charged: str,
 ) -> None:
+    """Only the clip editor was measured to fetch records unasked (#2250)."""
     page = _WatchPage()
 
     async def prepare(*_args: Any, **_kwargs: Any) -> Any:
         page.emit_request_event(_FakeReq("bOKtO", _freq("bOKtO", [])))
         raise CreditCapExceededError(detail="over cap")
 
-    monkeypatch.setattr(edit_mod, "_prepare_clip_editor_edit", prepare)
+    monkeypatch.setattr(edit_mod, preparer, prepare)
+    source: dict[str, Any] = (
+        {"source_media_id": _MID} if from_clip else {"source_video": files["clip"]}
+    )
     with pytest.raises(CreditCapExceededError) as info:
-        await _run(EditVideoRequest(prompt="g", source_media_id=_MID, max_credits=0), page=page)
-    assert info.value.charged == "no"
+        await _run(EditVideoRequest(prompt="g", max_credits=0, **source), page=page)
+    assert info.value.charged == charged
 
 
 @pytest.mark.asyncio

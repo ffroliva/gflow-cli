@@ -596,8 +596,6 @@ async def test_create_click_that_dispatches_during_the_postmortem_is_not_drift(
         def seen(self) -> bool:
             return dispatched
 
-        seen_submit_or_agent_request = seen
-
     async def evaluate(*_: Any, **__: Any) -> dict[str, Any]:
         nonlocal dispatched
         dispatched = True
