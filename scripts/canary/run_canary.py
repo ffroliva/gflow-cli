@@ -92,6 +92,7 @@ NUL_SEP = chr(0)
 # cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
 _TIER_TIMEOUT_S = 100 * 60
 _PROJECT_TIMEOUT_S = 15 * 60
+_BROWSER_INSTALL_TIMEOUT_S = 10 * 60
 _TIMEOUT_MARK = "CanaryTimeout"
 #: `gflow auth status` exit code for a ConfigurationError (ProfileLockedError included).
 _NO_AUTH_VERDICT_RC = 11
@@ -676,6 +677,29 @@ def sync_to_develop() -> str | None:
     return None
 
 
+def install_chromium() -> str | None:
+    """Install the synced Playwright's Chromium build (a no-op when present).
+
+    Runs after ``sync_to_develop()`` and ``_maybe_rerun_after_pull()`` so a
+    Playwright bump in ``uv.lock`` installs its matching browser build once,
+    with the synced environment's interpreter and the pulled runner. Returns
+    a sanitized DEFERRED reason on failure or timeout, never a product RED.
+    """
+    cmd = [sys.executable, "-m", "playwright", "install", "chromium"]
+    try:
+        proc = _run(cmd, timeout=_BROWSER_INSTALL_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return (
+            f"playwright install chromium timed out after "
+            f"{_BROWSER_INSTALL_TIMEOUT_S // 60} minutes"
+        )
+    except OSError as exc:
+        return f"playwright install chromium could not start ({type(exc).__name__})"
+    if proc.returncode != 0:
+        return f"playwright install chromium failed after pull (exit {proc.returncode})"
+    return None
+
+
 def main() -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -695,7 +719,8 @@ def main() -> int:
     p.add_argument(
         "--pull",
         action="store_true",
-        help="fast-forward to origin/develop and re-sync deps; refuses a dirty tree",
+        help="fast-forward to origin/develop, re-sync deps, and install Chromium; "
+        "refuses a dirty tree",
     )
     args = p.parse_args()
 
@@ -715,8 +740,11 @@ def main() -> int:
     refused = sync_to_develop() if args.pull else None
     if args.pull and refused is None:
         # Only after a SUCCESSFUL pull — a refused sync changed nothing, and
-        # re-running on a refusal would just repeat the refusal.
+        # re-running on a refusal would just repeat the refusal. Installing
+        # Chromium after the re-exec check runs it once, with the synced
+        # Playwright and the pulled runner.
         _maybe_rerun_after_pull(digest_before)
+        refused = install_chromium()
     sha = _run(["git", "rev-parse", "--short", "HEAD"]).stdout.strip() or "unknown"
 
     output = ""
