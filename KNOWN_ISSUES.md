@@ -219,8 +219,8 @@ uploaded id, and a run whose references have not all attached is refused **befor
 submit, because the failure mode is a full-price clip with none of them on it.
 References by `@Name` and unpaired character entity ids stay on labs: the picker
 exposes no media id to anchor on (saved characters work on `r2v` when paired with
-`--reference-entity-name`, #723, and same-`--project` captioned `i2v` frame UUIDs
-now anchor on the grid tile's `/asb/<token>`, #1542). Capture:
+`--reference-entity-name`, #723, and same-`--project` `i2v` frame UUIDs
+now anchor on the grid tile's `/asb/<token>`, #1542, #2280). Capture:
 [2026-09-05-migrated-r2v-attach-surface](docs/superpowers/spikes/2026-09-05-migrated-r2v-attach-surface.md).
 
 **Images also run there (2026-09-08).** The driver selects Image mode, Nano Banana 2
