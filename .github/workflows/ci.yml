@@ -299,12 +299,12 @@ jobs:
         # e2e/live tests require a logged-in Chromium profile and may spend
         # Flow credits. pyproject.toml excludes both markers by default; CI
         # intentionally relies on that default smoke set.
-        # -n auto: pytest-xdist, one worker per runner vCPU (~2x on the full suite;
-        # 198 s vs ~390 s measured locally at -n 8).
+        # -n 8, twice the runner's 4 vCPUs: the suite waits as much as it computes. Measured
+        # 2026-12-24 on 4 cores, full suite: -n 4 253 s, -n 8 181 s, -n 16 225 s.
         # --dist worksteal: the default `load` hands each worker a fixed chunk up
         # front, and test_agent_only_composer_driver.py's 85 contiguous tests all
         # landed on one worker (338 s there, ~20 s on the other three, measured).
-        run: uv run python -m pytest -q -n auto --dist worksteal --junitxml=pytest-report.xml
+        run: uv run python -m pytest -q -n 8 --dist worksteal --junitxml=pytest-report.xml
 
       - name: Test-count guard (a green build that ran nothing is not green)
         # Floor well below the real count (~2900): catches collection collapse
@@ -389,7 +389,7 @@ jobs:
         if: matrix.shard != 'e2e'
         env:
           GFLOW_TEST_SHARD: ${{ matrix.shard }}
-        run: uv run python -m pytest -q -n auto --dist worksteal --cov=gflow_cli --cov-report= --junitxml=pytest-report.xml
+        run: uv run python -m pytest -q -n 8 --dist worksteal --cov=gflow_cli --cov-report= --junitxml=pytest-report.xml
 
       # Five files under tests/e2e/ are hermetic: every Flow origin is served by
       # `page.route(...).fulfill(...)`, so they need no account, no profile, no
@@ -441,10 +441,12 @@ jobs:
         if: matrix.shard == 'e2e'
         run: xvfb-run -a uv run python -m pytest -q -m e2e tests/e2e/test_auth_open_e2e.py
 
+      # -n auto: each test serves its own page to its own browser, so they share nothing.
+      # Measured 2026-12-24 on 4 cores: 289 s one at a time, 81 s with 4 workers, same results.
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
-          uv run python -m pytest -q -m e2e
+          uv run python -m pytest -q -m e2e -n auto --dist worksteal
           tests/e2e/test_account_chooser_e2e.py
           tests/e2e/test_blocking_dialog_dismissal_bdd.py
           tests/e2e/test_click_attribution_bdd.py
@@ -777,7 +779,7 @@ jobs:
       # --with adds sharpit to this run only; uv.lock and the wheel never depend on it.
       - name: Test suite under pytest --sharpit
         run: >-
-          uv run --no-sync --with "sharpit==0.11.0" python -m pytest -q -n auto
+          uv run --no-sync --with "sharpit==0.11.0" python -m pytest -q -n 8 --dist worksteal
           --sharpit --sharpit-no-advisors
           --sharpit-report=sharpit-report.json --sharpit-junit=sharpit-junit.xml
 
