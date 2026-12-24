@@ -844,7 +844,7 @@ def _resolve_i2v_payload_refs(
             return _bad_param(
                 "Reference Not Usable",
                 f"'{ref_id}' has neither a catalog display name nor a verified "
-                "local image fallback, and is not recorded in this project.",
+                "local image fallback.",
             )
         if display_name := entry.get("display_name"):
             payload[f"{ref_key}_display_name"] = display_name
