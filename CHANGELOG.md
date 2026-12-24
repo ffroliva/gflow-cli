@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A lost connection during a clip or character download no longer writes the signed link to the local log.**
+  The log now holds the error class only, as for image downloads (#2276).
 - **A connection lost during an image download is reported as a network error.** `gflow` ended with an
   unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the
   image and that it can be saved from the Flow project, and leaves the link out (#2271).
