@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A character image or video whose download is redirected off Google's hosts is no longer saved.** The final
-  address was checked for some downloads only; it is now always checked, and a refusal is `WireFormatError`
-  (exit 7). A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
+  address was checked for some downloads only; it is now always checked, and a refusal is a typed
+  `WireFormatError`. A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
   been seen to send such a redirect (#2277).
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued

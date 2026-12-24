@@ -1260,7 +1260,7 @@ class TestDownloadImageHosts:
     async def test_download_always_refuses_a_redirect_off_google(
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
-        """#1940: a wire URL fetched through ``download`` can opt in to the same check."""
+        """#2277: the check is not optional."""
         self._serve(client, final_url="https://evil.example/x.png")
         out = tmp_path / "out.png"
         with pytest.raises(WireFormatError, match="redirected"):
