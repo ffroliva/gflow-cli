@@ -16,6 +16,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -95,7 +96,10 @@ def test_pull_installs_chromium_after_uv_sync_with_synced_interpreter_and_timeou
     calls: list[tuple[list[str], float | None]] = []
 
     def fake_run(
-        cmd: list[str], env: dict[str, str] | None = None, timeout: float | None = None
+        cmd: list[str],
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+        capture: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         calls.append((cmd, timeout))
         if cmd[:2] == ["git", "rev-parse"]:
@@ -217,7 +221,10 @@ def test_pull_chromium_install_timeout_reports_deferred_never_red(
     monkeypatch.setattr(canary, "_script_digest", lambda *_a, **_k: "same-digest")
 
     def fake_run(
-        cmd: list[str], env: dict[str, str] | None = None, timeout: float | None = None
+        cmd: list[str],
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+        capture: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         if cmd == [sys.executable, "-m", "playwright", "install", "chromium"]:
             raise subprocess.TimeoutExpired(cmd, timeout or 1)
@@ -307,7 +314,10 @@ def test_pull_that_reexecs_installs_chromium_exactly_once_in_the_new_process(
         return "digest-after" if pulled["done"] else "digest-before"
 
     def fake_run(
-        cmd: list[str], env: dict[str, str] | None = None, timeout: float | None = None
+        cmd: list[str],
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+        capture: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         guard = os.environ.get(canary._REEXEC_GUARD)
         if cmd[:2] == ["git", "checkout"]:
@@ -391,3 +401,25 @@ def test_refused_sync_skips_chromium_install(
     assert not any("playwright" in cmd for cmd in commands)
     assert published[0][1] == canary.DEFERRED
     assert expected_note in published[0][2]
+
+
+def test_install_timeout_does_not_wait_for_a_surviving_grandchild(
+    canary: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``playwright`` runs node as its own child; a hung node must not hold up the canary."""
+    package = tmp_path / "playwright"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "__main__.py").write_text(
+        "import subprocess, sys\n"
+        "subprocess.run([sys.executable, '-c', 'import time; time.sleep(12)'], cwd=sys.prefix)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(canary, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(canary, "_BROWSER_INSTALL_TIMEOUT_S", 1)
+
+    started = time.monotonic()
+    reason = canary.install_chromium()
+
+    assert reason is not None and "timed out" in reason
+    assert time.monotonic() - started < 8

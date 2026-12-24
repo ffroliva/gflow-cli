@@ -92,7 +92,7 @@ NUL_SEP = chr(0)
 # cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
 _TIER_TIMEOUT_S = 100 * 60
 _PROJECT_TIMEOUT_S = 15 * 60
-_BROWSER_INSTALL_TIMEOUT_S = 10 * 60
+_BROWSER_INSTALL_TIMEOUT_S = 4 * 60  # with the two caps above, under the task's 2 h limit
 _TIMEOUT_MARK = "CanaryTimeout"
 #: `gflow auth status` exit code for a ConfigurationError (ProfileLockedError included).
 _NO_AUTH_VERDICT_RC = 11
@@ -270,13 +270,16 @@ def save_state(state: dict[str, object], path: Path = STATE_PATH) -> None:
 
 
 def _run(
-    cmd: list[str], env: dict[str, str] | None = None, timeout: float | None = None
+    cmd: list[str],
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+    capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
         cmd,
         cwd=REPO_ROOT,
         env=env,
-        capture_output=True,
+        capture_output=capture,
         text=True,
         errors="replace",
         check=False,
@@ -687,7 +690,9 @@ def install_chromium() -> str | None:
     """
     cmd = [sys.executable, "-m", "playwright", "install", "chromium"]
     try:
-        proc = _run(cmd, timeout=_BROWSER_INSTALL_TIMEOUT_S)
+        # Not captured: on Windows a timeout kills only the direct child, and reading a pipe
+        # that its node process still holds would wait for that process too.
+        proc = _run(cmd, timeout=_BROWSER_INSTALL_TIMEOUT_S, capture=False)
     except subprocess.TimeoutExpired:
         return (
             f"playwright install chromium timed out after "

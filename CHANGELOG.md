@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When a lockfile update bumped Playwright on `develop`, `--pull` ran `uv sync` without installing
   the new Playwright's Chromium build, so browser tests failed with a missing executable and
   published a false `RED`. After a successful pull and any self-reexec, `run_canary.py --pull` now
-  runs `playwright install chromium` once with the synced interpreter under a 10-minute timeout and
+  runs `playwright install chromium` once with the synced interpreter under a 4-minute timeout and
   reports any install failure or timeout as `DEFERRED`, never `RED`.
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued

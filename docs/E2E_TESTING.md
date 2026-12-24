@@ -414,7 +414,7 @@ Point `-RepoRoot` at a **dedicated clone**, never your working tree: the runner'
 `--pull` refuses a dirty checkout rather than resetting over uncommitted work, and
 reports that refusal as `DEFERRED` rather than exiting silently. `--pull` also
 re-syncs dependencies and installs the synced Playwright's Chromium build
-(`playwright install chromium`, a no-op when already present, capped at 10 minutes),
+(`playwright install chromium`, a no-op when already present, capped at 4 minutes),
 after any self-reexec so the step runs once with the pulled runner and Playwright. A
 sync or browser-install failure reports `DEFERRED`, so a lockfile or Playwright bump on
 `develop` cannot masquerade as a `RED`.
