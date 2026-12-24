@@ -212,6 +212,8 @@ async def test_edit_video_preparation_error_detail_tracks_submit_watch(
         def seen(self) -> bool:
             return saw_submit
 
+        seen_submit_or_agent_request = seen
+
     @contextmanager
     def _noop_ctx(*_a: object, **_kw: object):
         yield
