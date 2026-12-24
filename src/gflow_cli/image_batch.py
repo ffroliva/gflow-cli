@@ -60,6 +60,7 @@ from gflow_cli.errors import (
     exit_code_for,
     legacy_exit_code_for,
 )
+from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.storage import cloud_info_from_path
 
@@ -1266,9 +1267,9 @@ async def _download_item_images(
 
 def _try_record_images(
     *,
-    recorder: OperationRecorder,
-    profile_name: str,
-    profile_dir: Path,
+    recorder: OperationRecorder | None,
+    profile_name: str | None,
+    profile_dir: Path | None,
     item: BatchPromptItem,
     result: BatchSubmissionResult,
     saved: list[Path],
@@ -1284,6 +1285,8 @@ def _try_record_images(
     other (unrelated) ``DataIntegrityError``, in which case this falls through
     to the same warn-and-continue path as a plain ``DataStoreError``.
     """
+    if recorder is None or profile_name is None or profile_dir is None:
+        return
     _record_row_success(
         recorder=recorder,
         profile_name=profile_name,
@@ -1296,6 +1299,106 @@ def _try_record_images(
     )
 
 
+def _record_download_failure(
+    *,
+    recorder: OperationRecorder | None,
+    profile_name: str | None,
+    profile_dir: Path | None,
+    item: BatchPromptItem,
+    result: BatchSubmissionResult,
+    saved: list[Path],
+    exc: BaseException,
+) -> None:
+    """Record what Flow generated when downloading a row fails (#1035).
+
+    Writes a STARTED operation with any files saved so far, then updates that
+    same row to FAILED for ``Exception`` subclasses (leaving interrupts as
+    STARTED).
+    """
+    if recorder is None or profile_name is None or profile_dir is None:
+        return
+    request = _to_request(item)
+    started = record_undownloaded_images_safe(
+        recorder,
+        logger=logger,
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project=ProjectInfo(project_id=result.project_id, title="gflow-cli image batch"),
+        request=request,
+        images=result.images,
+        saved_paths=saved,
+        operation_kind="t2i",
+    )
+    if isinstance(exc, Exception):
+        record_failed_operation_safe(
+            recorder,
+            logger=logger,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            command="image batch",
+            mode=OperationKind.T2I,
+            exc=exc,
+            request=request,
+            flow_project_id=result.project_id,
+            flow_media_ids=started,
+        )
+
+
+def _download_failed_outcome(
+    item: BatchPromptItem,
+    result: BatchSubmissionResult,
+    saved: list[Path],
+    exc: Exception,
+) -> BatchOutcome:
+    """Build a fail outcome for a row whose download failed after generation."""
+    logger.warning(
+        "image_batch.download_failed",
+        row_idx=item.index,
+        prompt_hash=result.prompt_hash,
+        project_id=result.project_id,
+        error_class=type(exc).__name__,
+        saved=len(saved),
+    )
+    return BatchOutcome(
+        index=item.index,
+        prompt=item,
+        status="fail",
+        saved_paths=saved,
+        images=list(result.images),
+        error=f"download failed: {type(exc).__name__}: {redact_sensitive_text(str(exc))}",
+        exit_code=legacy_exit_code_for(exc) if isinstance(exc, GFlowError) else 1,
+    )
+
+
+def _attribution_collision_outcome(
+    item: BatchPromptItem,
+    result: BatchSubmissionResult,
+    saved: list[Path],
+    exc: MediaAttributionError,
+) -> BatchOutcome:
+    """Build a fail outcome for a media attribution collision (not recorded as FAILED)."""
+    logger.warning(
+        "image_batch.media_attribution_collision",
+        row_idx=item.index,
+        prompt_hash=result.prompt_hash,
+        project_id=result.project_id,
+        error=str(exc),
+    )
+    # NOT recorded as a FAILED operation (#341 review): by this point the
+    # generation itself succeeded and credits were spent — the collision is
+    # local attribution bookkeeping, and recording it would pollute the
+    # failure dataset the feature exists to build.
+    return BatchOutcome(
+        index=item.index,
+        prompt=item,
+        status="fail",
+        saved_paths=saved,
+        images=list(result.images) if saved else [],
+        error=f"{type(exc).__name__}: {exc}",
+        exit_code=legacy_exit_code_for(exc),
+    )
+
+
 async def _process_ok_row(
     *,
     client: Any,
@@ -1305,55 +1408,39 @@ async def _process_ok_row(
     profile_name: str | None,
     profile_dir: Path | None,
     recorder: OperationRecorder | None,
+    continue_on_error: bool = False,
 ) -> BatchOutcome:
     """Verify attribution, download, and (optionally) record ONE 'ok' row.
 
     Raises ``MediaAttributionError`` if a collision is detected — either the
     pre-download guard (``recorder.verify_media_attribution``) or the
-    post-download collision escalation inside ``_try_record_images``. The
-    caller (``_download_results``) decides whether to propagate that or
-    convert it into a "fail" outcome, per ``continue_on_error``.
+    post-download collision escalation inside ``_try_record_images`` — and any
+    download error unless ``continue_on_error`` is True, in which case both
+    become a "fail" outcome preserving any files already saved. Interrupts
+    (``CancelledError``, ``KeyboardInterrupt``) always propagate.
     """
-    if recorder is not None and profile_name is not None:
-        recorder.verify_media_attribution(profile_name=profile_name, images=result.images)
-
     saved: list[Path] = []
     try:
-        await _download_item_images(
-            client=client, item=item, result=result, output_dir=output_dir, saved=saved
-        )
-    except BaseException as exc:
-        # #1035: Flow generated these; only the local copy failed. Same pair of
-        # writes as the other sites: STARTED with what landed, then FAILED.
-        if recorder is not None and profile_name is not None and profile_dir is not None:
-            request = _to_request(item)
-            started = record_undownloaded_images_safe(
-                recorder,
-                logger=logger,
+        if recorder is not None and profile_name is not None:
+            recorder.verify_media_attribution(profile_name=profile_name, images=result.images)
+        try:
+            await _download_item_images(
+                client=client, item=item, result=result, output_dir=output_dir, saved=saved
+            )
+        except BaseException as exc:
+            _record_download_failure(
+                recorder=recorder,
                 profile_name=profile_name,
                 profile_dir=profile_dir,
-                project=ProjectInfo(project_id=result.project_id, title="gflow-cli image batch"),
-                request=request,
-                images=result.images,
-                saved_paths=saved,
-                operation_kind="t2i",
+                item=item,
+                result=result,
+                saved=saved,
+                exc=exc,
             )
-            if isinstance(exc, Exception):
-                record_failed_operation_safe(
-                    recorder,
-                    logger=logger,
-                    profile_name=profile_name,
-                    profile_dir=profile_dir,
-                    command="image batch",
-                    mode=OperationKind.T2I,
-                    exc=exc,
-                    request=request,
-                    flow_project_id=result.project_id,
-                    flow_media_ids=started,
-                )
-        raise
+            if not isinstance(exc, Exception) or not continue_on_error:
+                raise
+            return _download_failed_outcome(item, result, saved, exc)
 
-    if recorder is not None and profile_name is not None and profile_dir is not None:
         _try_record_images(
             recorder=recorder,
             profile_name=profile_name,
@@ -1362,6 +1449,10 @@ async def _process_ok_row(
             result=result,
             saved=saved,
         )
+    except MediaAttributionError as exc:
+        if not continue_on_error:
+            raise
+        return _attribution_collision_outcome(item, result, saved, exc)
 
     return BatchOutcome(
         index=item.index,
@@ -1386,18 +1477,13 @@ async def _download_results(
 ) -> list[BatchOutcome]:
     """Download images from ok BatchSubmissionResults and build BatchOutcome list.
 
-    ``continue_on_error`` contract (issue #281/#282 review): a
-    ``MediaAttributionError`` collision on one row — from the pre-download
-    guard or the post-download collision escalation, both inside
-    :func:`_process_ok_row` — is caught PER ROW when ``continue_on_error`` is
-    True. The row is marked "fail" (carrying the error message; it was NOT
-    downloaded/recorded) and the loop continues, so earlier and later rows'
-    outcomes are never discarded. Previously this propagated straight out of
-    the function, aborting the whole batch and silently violating
-    `--continue-on-error` — the same contract every OTHER row failure in this
-    loop (a non-"ok" ``BatchSubmissionResult``, just above) already honored.
-    When ``continue_on_error`` is False the collision still aborts the batch,
-    matching that same existing behavior.
+    ``continue_on_error`` contract (#281/#282, #2278): a per-row download
+    failure or ``MediaAttributionError`` collision inside
+    :func:`_process_ok_row` is converted to a "fail" outcome when
+    ``continue_on_error`` is True so later rows still download (keeping any
+    images already saved for the failing row). When ``continue_on_error`` is
+    False the error aborts the batch. ``CancelledError`` and
+    ``KeyboardInterrupt`` always propagate.
     """
     outcomes: list[BatchOutcome] = []
     for item, result in zip(prompts, results, strict=False):
@@ -1435,8 +1521,8 @@ async def _download_results(
             )
             continue
 
-        try:
-            outcome = await _process_ok_row(
+        outcomes.append(
+            await _process_ok_row(
                 client=client,
                 item=item,
                 result=result,
@@ -1444,29 +1530,9 @@ async def _download_results(
                 profile_name=profile_name,
                 profile_dir=profile_dir,
                 recorder=recorder,
+                continue_on_error=continue_on_error,
             )
-        except MediaAttributionError as exc:
-            if not continue_on_error:
-                raise
-            logger.warning(
-                "image_batch.media_attribution_collision",
-                row_idx=item.index,
-                prompt_hash=result.prompt_hash,
-                project_id=result.project_id,
-                error=str(exc),
-            )
-            # NOT recorded as a FAILED operation (#341 review): by this point
-            # the generation itself succeeded and credits were spent — the
-            # collision is local attribution bookkeeping, and recording it
-            # would pollute the failure dataset the feature exists to build.
-            outcome = BatchOutcome(
-                index=item.index,
-                prompt=item,
-                status="fail",
-                error=f"{type(exc).__name__}: {exc}",
-                exit_code=legacy_exit_code_for(exc),
-            )
-        outcomes.append(outcome)
+        )
 
     return outcomes
 
@@ -1622,7 +1688,11 @@ async def run_manifest_image_batch(
 def _row_status_and_detail(outcome: BatchOutcome) -> tuple[str, str]:
     """The summary table's ``status`` and ``detail`` cells for one row."""
     if outcome.status == "fail":
-        return "[red]FAIL[/red]", outcome.error or ""
+        detail = outcome.error or ""
+        if outcome.saved_paths:
+            saved_text = " · ".join(safe_path_text(path) for path in outcome.saved_paths)
+            detail = f"saved: {saved_text} · {detail}" if detail else f"saved: {saved_text}"
+        return "[red]FAIL[/red]", detail
     if outcome.status not in ("ok", "resumed"):
         return "[yellow]SKIPPED[/yellow]", outcome.error or "(not attempted)"
     detail = " · ".join(safe_path_text(path) for path in outcome.saved_paths)
