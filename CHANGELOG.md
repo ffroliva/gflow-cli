@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Uncaptioned same-project image UUIDs now work as `video i2v` frames on `flow.google.com`.**
+  UI-routed image generations from `Z9cAtf`/`iFxMud` carry no catalog `display_name`, which caused
+  CLI `video i2v` to exit 36 and MCP `gflow_generate_video` to return 400 (`Reference Not Usable`).
+  Both surfaces now accept uncaptioned image UUIDs catalogued in the target `--project` and bind
+  them from the unfiltered Frames picker by `/asb/<token>` with zero upload (recent picker options
+  only; cross-project frame UUIDs still exit 36, and `image i2i` caption rules are unchanged) (#2280).
 - **A connection lost during an image download is reported as a network error.** `gflow` ended with an
   unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the
   image and that it can be saved from the Flow project, and leaves the link out (#2271).

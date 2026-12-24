@@ -5,9 +5,10 @@ Mirrors ``migrated_existing_refs.py`` (#913/#995) for the Frames picker:
    ``apply_video_settings()`` runs, reloading up to :data:`EXISTING_REF_WAIT_S` if a
    newly generated tile has not appeared in the grid yet.
 2. Open the Start (or End) Frames picker, filter with the sanitized catalog caption
-   (stripping trailing ellipsis ``…``), fall back to the unfiltered picker list via
-   ``search.fill("")`` if the caption went stale, and click the exact option whose
-   ``<img src>`` carries the grid tile's ``/asb/<token>``.
+   when present (stripping trailing ellipsis ``…``; otherwise list unfiltered, #2280),
+   fall back to the unfiltered picker list via ``search.fill("")`` if the caption went
+   stale, and click the exact option whose ``<img src>`` carries the grid tile's
+   ``/asb/<token>``.
 3. Confirm the picker closes (including #792's confirm cohort) and ``BOUND_CHIP`` count
    reaches ``expect_bound_chips`` without ever echoing raw prompt-derived captions in
    error messages.

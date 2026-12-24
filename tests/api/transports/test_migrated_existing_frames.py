@@ -104,7 +104,7 @@ def test_unported_form_allows_in_project_captioned_uuid_frames_and_refuses_other
     )
     assert _unported_form(mixed_local_end) is None
 
-    # Refused at $0 (exit 36): cross-project or missing/whitespace caption.
+    # Refused at $0 (exit 36): cross-project UUIDs.
     cross_start = _req(
         start_image_ref_id=START_UUID,
         start_image_ref_display_name="Stone corridor",
@@ -123,22 +123,24 @@ def test_unported_form_allows_in_project_captioned_uuid_frames_and_refuses_other
     assert "end frame given by Flow media UUID" in end_reason
     assert "not record in this --project" in end_reason
 
+    # #2280: uncaptioned and whitespace-only in-project UUIDs are ported too —
+    # migrated_existing_frames matches by grid /asb/<token> without needing a caption.
     uncaptioned_start = _req(
         start_image_ref_id=START_UUID,
-        start_image_ref_display_name="   ",
+        start_image_ref_display_name="",
         start_image_ref_in_project=True,
     )
-    assert "without a catalog caption" in (_unported_form(uncaptioned_start) or "")
+    assert _unported_form(uncaptioned_start) is None
+    assert migrated_can_serve(uncaptioned_start, "proj-1") is True
 
     uncaptioned_end = _req(
         start_image=png,
         end_image_ref_id=END_UUID,
-        end_image_ref_display_name="",
+        end_image_ref_display_name="   ",
         end_image_ref_in_project=True,
     )
-    end_uncaptioned = _unported_form(uncaptioned_end) or ""
-    assert "end frame given by Flow media UUID" in end_uncaptioned
-    assert "without a catalog caption" in end_uncaptioned
+    assert _unported_form(uncaptioned_end) is None
+    assert migrated_can_serve(uncaptioned_end, "proj-1") is True
 
 
 # --------------------------------------------------------------------------- frame_search_query
@@ -466,6 +468,26 @@ async def test_await_existing_frame_tokens_raises_exit_32_on_missing_tile() -> N
 
 
 # --------------------------------------------------------------------------- Picker selection
+
+
+async def test_existing_frame_picker_binds_uncaptioned_frame_without_typing() -> None:
+    """#2280: iFxMud rows carry no caption; empty display_name binds via grid /asb/<token>."""
+    page: Any = FakeFramesPage(
+        grid={START_UUID: "tokTarget"},
+        options=[("Other image", "tokOther"), ("Target image", "tokTarget")],
+    )
+    mid = await mef.attach_existing_frame(
+        _make_composer(),
+        page,
+        media_id=START_UUID,
+        display_name="",
+        token="tokTarget",
+    )
+    assert mid == START_UUID
+    assert page.inserted == []
+    assert page.fills == []
+    assert page.clicked_tokens == ["tokTarget"]
+    assert page.bound_chips == 1
 
 
 async def test_existing_frame_picker_disambiguates_colliding_captions_by_token() -> None:
