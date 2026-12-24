@@ -42,7 +42,6 @@ import asyncio
 import re
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
@@ -52,7 +51,8 @@ from playwright.async_api import Error as PlaywrightError
 from gflow_cli.api.credit_cap import parse_credit_quote
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
-from gflow_cli.api.transports._common import recoverable_clip_hint, unsupported_image_aspect_error
+from gflow_cli.api.transports._agent_only_download import download_video
+from gflow_cli.api.transports._common import unsupported_image_aspect_error
 from gflow_cli.api.transports._mc_common import (
     AGENT_PANEL,
     AGENT_PANEL_OPEN,
@@ -85,7 +85,6 @@ from gflow_cli.errors import (
     FlowHostMigratedError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    WireFormatError,
     nothing_submitted,
 )
 from gflow_cli.redaction import redact_sensitive_text
@@ -176,8 +175,6 @@ _CONFIRM_VALUE = {"always": "1", "never": "2"}
 #: The same two choices on the 2026-11-20 build, by position in the first level's toggle
 #: group: Always first, Never second (the same order on zh-CN and en; labels never read).
 _UNIFIED_CONFIRM_INDEX = {"1": 0, "2": 1}
-#: The ``route`` every clip-download failure carries.
-_VIDEO_ROUTE = "agent-only:video"
 
 POLL_S = 1.0
 #: The chat's gates and replies must read the same this many polls in a row before the
@@ -248,8 +245,6 @@ _VIDEO_JS = r"""
 })
 """
 FINISHED_VIDEO_TILE = "flow-video-tile:not(:has(flow-pending-tile))"
-#: `/asb/` clips redirect to Google's video CDN (measured: `*.googlevideo.com`).
-_VIDEO_REDIRECT_HOST = "googlevideo.com"
 
 _VIDEO_ASPECT_LABEL = {Aspect.PORTRAIT: "9:16", Aspect.LANDSCAPE: "16:9"}
 
@@ -1796,53 +1791,6 @@ async def _restore_quietly(
             model=snapshot.model_text,
             error=str(exc)[:200],
         )
-
-
-async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Path:
-    """Fetch a finished clip from its tile src, prove it is an MP4, and store it by ``save``.
-
-    The src is refused unless it is on an allowed Google host, and the response unless it
-    ENDED on one: `/asb/` answers with a redirect to Google's video CDN, so redirects are
-    followed here (unlike the signed-URL path), and the final host is what is checked.
-    """
-    from gflow_cli.api.transports.ui_automation import (  # noqa: PLC0415 - cycle
-        _is_allowed_download_host,  # pyright: ignore[reportPrivateUsage]
-    )
-
-    if not _is_allowed_download_host(src):
-        raise WireFormatError(
-            detail=(
-                f"agent-only composer: refusing to download a clip from "
-                f"{urlsplit(src).hostname!r} (not an allowed Google host)"
-            ),
-            route=_VIDEO_ROUTE,
-        )
-    resp = await page.request.get(src, timeout=180_000, max_redirects=5)
-    final_url = urlsplit(str(resp.url))
-    final_host = final_url.hostname or ""
-    on_video_cdn = final_url.scheme == "https" and (
-        final_host == _VIDEO_REDIRECT_HOST or final_host.endswith(f".{_VIDEO_REDIRECT_HOST}")
-    )
-
-    def _clip_err(detail: str, status: int | None = None) -> WireFormatError:
-        return WireFormatError(
-            detail=f"agent-only composer: {detail}",
-            status=status,
-            route=_VIDEO_ROUTE,
-            remediation_hint=recoverable_clip_hint(uuid),
-            charged="yes",
-        )
-
-    if not (on_video_cdn or _is_allowed_download_host(str(resp.url))):
-        raise _clip_err(f"clip download was redirected to {final_url.scheme}://{final_host!r}")
-    if resp.status >= 300:
-        raise _clip_err(f"clip download answered HTTP {resp.status}", resp.status)
-    body = await resp.body()
-    if body[4:8] != b"ftyp":
-        raise _clip_err(f"the finished clip did not download as an MP4 ({len(body)} B)")
-    path = await save(uuid, body)
-    log.info("migrated.agent_only.video_downloaded", path=str(path), bytes=len(body))
-    return path
 
 
 async def run_agent_images(

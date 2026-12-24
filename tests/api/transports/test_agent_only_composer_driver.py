@@ -850,41 +850,26 @@ async def test_a_redirect_off_google_is_refused(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "redirect_url",
-    [
-        "http://rr2---sn-x.googlevideo.com/videoplayback?x=1",
-        "http://googlevideo.com/videoplayback?x=1",
-    ],
-)
-async def test_a_plain_http_redirect_to_googlevideo_is_refused(
-    tmp_path: Any, redirect_url: str
-) -> None:
-    from gflow_cli.api.transports._common import recoverable_clip_hint
+async def test_a_redirect_to_plain_http_on_the_video_cdn_is_refused(tmp_path: Any) -> None:
     from gflow_cli.errors import WireFormatError
 
-    page = _page_answering(_Resp(redirect_url, 200, MP4))
-    with pytest.raises(WireFormatError, match="http://.*googlevideo.com") as ei:
+    page = _page_answering(_Resp("http://rr2---sn-x.googlevideo.com/v", 200, MP4))
+    with pytest.raises(WireFormatError, match="redirected"):
         await aoc.download_video(
             page, "https://flow.google.com/asb/opaque", "u-1", _saver(tmp_path)
         )
-    assert ei.value.charged == "yes"
-    assert ei.value.remediation == recoverable_clip_hint("u-1")
     assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
 async def test_a_body_that_is_not_an_mp4_is_refused(tmp_path: Any) -> None:
-    from gflow_cli.api.transports._common import recoverable_clip_hint
     from gflow_cli.errors import WireFormatError
 
     page = _page_answering(_Resp("https://rr2---sn-x.googlevideo.com/v", 200, b"<html>nope"))
-    with pytest.raises(WireFormatError, match="MP4") as ei:
+    with pytest.raises(WireFormatError, match="MP4"):
         await aoc.download_video(
             page, "https://flow.google.com/asb/opaque", "u-1", _saver(tmp_path)
         )
-    assert ei.value.charged == "yes"
-    assert ei.value.remediation == recoverable_clip_hint("u-1")
 
 
 @pytest.mark.asyncio

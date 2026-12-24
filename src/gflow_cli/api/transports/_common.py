@@ -782,7 +782,7 @@ async def get_signed_media(
             remediation_hint=remediation,
             route=route,
             retryable=retryable,
-        ) from exc
+        ) from None  # the engine's message quotes the signed link, and the worker logs it
 
 
 def recoverable_clip_hint(media_id: str) -> str:

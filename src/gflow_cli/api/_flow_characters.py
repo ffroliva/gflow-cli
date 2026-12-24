@@ -769,12 +769,13 @@ class CharacterSurface(MediaEditSurface):
                     reason="migrated_media_url_missing",
                 )
                 return None
-        except Exception:  # noqa: BLE001 - a missing file never loses the ids
+        except Exception as exc:  # noqa: BLE001 - a missing file never loses the ids
+            # The class only: the engine's message quotes the signed link.
             logger.warning(
                 "character.result_read_back_download_failed",
                 entity_id=entity_id,
                 slot=slot,
-                exc_info=True,
+                error_type=type(exc).__name__,
             )
             return None
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
+  unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
+  without HTTPS (#2276).
+
 ### Security
 
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
@@ -20,12 +26,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A clip download on the agent-only composer that ends on a plain `http://` address is refused** ([#2272](https://github.com/ffroliva/gflow-cli/issues/2272)).
+- **A lost connection during a clip or character download no longer writes the signed link to the local log.**
+  The log names only the class of the connection error, as for image downloads; the download error that a queued
+  clip logs, with its traceback, no longer carries the engine's message.
+  Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
+- **A connection lost during an image download is reported as a network error.** `gflow` ended with an
+  unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the
+  image and that it can be saved from the Flow project, and leaves the link out (#2271).
+- **A download link cannot disguise its host with a backslash.** `https://evil.com\@flow-content.google/` passed
+  the host checks for images, videos and image layers, and the browser would then connect to `evil.com`. gflow now
+  refuses any download link that contains a backslash. No such link has been seen from Flow.
+- **The telemetry notice no longer counts as shown when stderr is discarded on Windows.** Windows reports the null
+  device as a terminal, so a host application that starts gflow with stderr sent there marked the notice as
+  seen, and weekly uploads could start without anyone having read it.
 - **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
-  `WireFormatError` (exit 7, `charged: yes`), names the host, and says the image is in the Flow project. The
-  error carries the link's scheme and host only, not its path or query. The list of trusted hosts has not
-  changed.
+  `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
+  error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
+  The list of trusted hosts has not changed.
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
   notice, or a log line with `-v` or `GFLOW_CLI_LOG_LEVEL=INFO`. The server now discards what it cannot
