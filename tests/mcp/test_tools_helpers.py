@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from gflow_cli.data.models import AssetKind
 from gflow_cli.mcp.tools import (
     _bad_param,
@@ -344,6 +346,24 @@ def test_resolve_payload_refs_i2v_same_project_uncaptioned_without_file_is_usabl
     assert payload["start_image_ref_flow_project_id"] == "proj-1"
     assert "start_image_ref_display_name" not in payload
     assert "start_image_ref_local_path" not in payload
+
+
+def test_resolve_payload_refs_i2v_uncaptioned_is_refused_when_labs_is_forced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2280: the labs editor finds a frame by its caption, so the queue could only fail."""
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "labs.google")
+    reset_settings()
+    repo = _FakeRepo(asset=_Asset([], flow_project_id="proj-1"))
+    payload = {"start_image_ref": _A_UUID, "project_id": "proj-1"}
+
+    err = _resolve_payload_refs(repo, "default", payload, task_type="i2v")
+
+    assert err is not None
+    assert err["error"]["title"] == "Reference Not Usable"
 
 
 def test_resolve_payload_refs_i2v_cross_project_uncaptioned_without_file_is_refused() -> None:
