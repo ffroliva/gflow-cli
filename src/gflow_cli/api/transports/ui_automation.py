@@ -104,6 +104,9 @@ from gflow_cli.api.transports._ui_common import (
 from gflow_cli.api.transports._ui_common import (
     aspect_cli_from_enum as aspect_cli_from_enum,
 )
+from gflow_cli.api.transports._ui_common import (
+    refused_download as refused_download,
+)
 from gflow_cli.api.transports._ui_image import ImageGenerationMixin
 from gflow_cli.api.transports.ui_automation_entities import (
     entity_ids_from_request_body as _entity_ids_from_request_body,  # noqa: F401  # pyright: ignore[reportUnusedImport]

@@ -36,6 +36,7 @@ from gflow_cli.api.transports import EXPERIMENTAL_TRANSPORTS
 from gflow_cli.api.transports._common import (
     raise_if_migrated,
 )
+from gflow_cli.api.transports._ui_common import image_link_refusal, refused_download
 from gflow_cli.api.transports.base import (
     VideoCapableTransport,
     VideoEditCapableTransport,
@@ -89,7 +90,7 @@ from gflow_cli.api._flow_session import (
     _raise_for_non_retryable,  # pyright: ignore[reportPrivateUsage]
     _storage_key_from_path,  # pyright: ignore[reportPrivateUsage]
 )
-from gflow_cli.api._flow_workspace import _MIGRATED_FLOW_HOST, WorkspaceSurface  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.api._flow_workspace import WorkspaceSurface
 from gflow_cli.api.submit_policy import BrowserVisibility, VisibilitySetting
 
 logger = structlog.get_logger(__name__)
@@ -224,9 +225,6 @@ def _relay_remote_started(
     return _relay
 
 
-_LH3_HOST = "lh3.googleusercontent.com"
-
-
 def _strip_query(url: str) -> str:
     """Return ``url`` with its query string and fragment removed.
 
@@ -253,32 +251,18 @@ def _validate_fife_url(url: str) -> None:
     constrain the redirect target host, so this up-front check is paired with
     :func:`_validate_fife_final_url` on the host the response ended on.
 
-    Allowlist: scheme must be ``https`` AND host must be ``flow-content.google``
-    or any subdomain of ``.google``. The captured samples (see
+    The allowed hosts are in ``_ui_common._is_image_host``. The captured samples (see
     ``samples/captured/06_batchGenerateImages.json``) only ever serve from
     ``flow-content.google``; the ``.google`` allowance is a small concession
     for any future CDN swap that stays inside Google's TLD.
     """
-    if "\\" in url:  # "/" to the browser: it would connect to another host than the one read here
-        msg = f"Refusing download URL with a backslash, host {download_host(url)!r}"
-        raise ValueError(msg)
-    parts = urlsplit(url)
-    if parts.scheme != "https":
-        msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r} host={parts.hostname!r}"
-        raise ValueError(msg)
-    host = parts.hostname or ""
-    # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
-    # Since 2026-12-10 some accounts get the image on an iFxMud status reply as
-    # ``lh3.googleusercontent.com/asb/<token>`` (#1954): that one host, that one path only.
-    lh3_asb = host == _LH3_HOST and parts.path.startswith("/asb/")
-    if not (
-        host == "flow-content.google"
-        or host.endswith(".google")
-        or host == _MIGRATED_FLOW_HOST
-        or lh3_asb
-    ):
-        msg = f"Refusing download from unexpected host: {host!r}"
-        raise ValueError(msg)
+    if (reason := image_link_refusal(url)) is None:
+        return
+    telemetry.note_refused_download(reason)  # here too: a character fetch drops the error
+    what = "a link with a backslash" if "\\" in url else "a link"
+    where = "unexpected host" if reason == "host-not-listed" else "host"
+    msg = f"Refusing to download {what} ({reason}) from {where} {download_host(url)!r}"
+    raise ValueError(msg)
 
 
 def _validate_fife_final_url(url: str) -> None:
@@ -312,21 +296,17 @@ def _guard_image_download(check: Callable[[str], None], url: str, asset: str = "
         check(url)
     except ValueError as exc:
         # No path: on an unknown host it can carry the token, and users post this error.
-        reason = str(exc)
         try:
             parts = urlsplit(url.replace("\\", "/"))  # as the browser reads it
             route = f"{parts.scheme}://{parts.hostname or ''}"
         except ValueError:  # urlsplit's own message can quote credentials
-            route, reason = "", "The link is malformed."
-        raise WireFormatError(
-            detail=f"Flow made the {asset}, but gflow did not download it. {reason}",
+            route = ""
+        raise refused_download(
+            url,
+            detail=f"Flow made the {asset}, but gflow did not download it. {exc}",
             route=route,
-            remediation_hint=(
-                f"{_SAVE_FROM_PROJECT.replace('image', asset)} Report this error at "
-                "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
-            ),
-            charged="maybe",
-            next_action="reconcile",
+            item=asset,
+            reason=image_link_refusal(url),
         ) from None  # the cause can quote credentials, and the worker logs it
 
 

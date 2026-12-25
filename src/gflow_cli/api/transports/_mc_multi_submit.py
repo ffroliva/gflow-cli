@@ -1464,6 +1464,7 @@ async def _finish_variant(  # noqa: PLR0913
                 media_id=record.media_id,
                 error=type(exc).__name__,
             )
+            refusal = exc.refusal_reason if isinstance(exc, GFlowError) else None
             return (
                 VideoResult(
                     status=VideoStatus(
@@ -1476,7 +1477,9 @@ async def _finish_variant(  # noqa: PLR0913
                     flow_operation_id=record.workflow_id,
                     workflow_id=record.workflow_id,
                     quoted_credits=quoted_credits,
-                    download_error=f"{type(exc).__name__}: download failed",
+                    download_error=(
+                        f"{type(exc).__name__}: download failed{f' ({refusal})' if refusal else ''}"
+                    ),
                 ),
                 exc,
             )

@@ -30,7 +30,7 @@ from gflow_cli.data.redaction import (
     redact_error_detail,
 )
 from gflow_cli.data.repository import DataRepository
-from gflow_cli.errors import MediaDownloadError
+from gflow_cli.errors import GFlowError, MediaDownloadError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -88,13 +88,23 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
     return isinstance(request, EditVideoRequest) and request.source_media_id == flow_media_id
 
 
+def _undelivered_clip_id(exc: BaseException) -> str | None:
+    """The clip Flow finished whose download failed (empty when the error names none) or was
+    refused (#2279); ``None`` for any other error."""
+    if isinstance(exc, MediaDownloadError):
+        return exc.media_id
+    if isinstance(exc, GFlowError) and exc.refusal_reason is not None:
+        return exc.operation_id or None  # a refused image names no clip
+    return None
+
+
 def _link_finished_edit(
     repo: DataRepository, op_id: str, profile_name: str, request: object, exc: BaseException
 ) -> None:
     """Flow finished this in-place edit, so the clip is its output though delivery failed."""
     media_ids: list[str] = []
-    if isinstance(exc, MediaDownloadError) and exc.media_id:
-        media_ids.append(exc.media_id)
+    if undelivered := _undelivered_clip_id(exc):
+        media_ids.append(undelivered)
     elif getattr(exc, "clip_on_disk", False):
         media_ids.extend(
             str(mid)
@@ -119,14 +129,16 @@ def _mark_completed_download_assets(
     repo: DataRepository, profile_name: str, exc: BaseException
 ) -> None:
     # completed_media_ids alone can mean "accepted" only, so other errors need proof (#1948).
-    if not isinstance(exc, MediaDownloadError) and not getattr(exc, "clip_on_disk", False):
+    media_id = _undelivered_clip_id(exc)
+    if media_id is None and not getattr(exc, "clip_on_disk", False):
         return
     completed_ids: list[str] = [
         str(mid) for mid in (getattr(exc, "completed_media_ids", None) or ()) if mid
     ]
-    media_id = getattr(exc, "media_id", None)
     if media_id and media_id not in completed_ids:
         completed_ids.append(media_id)
+    if media_id and not isinstance(exc, MediaDownloadError):
+        completed_ids = [media_id]  # a refusal proves only its own clip finished (#2279)
     for media_id in completed_ids:
         # #896 / #1948: Flow said DONE and billed; only the transfer failed. Without this the asset
         # reads "pending" forever and nothing distinguishes it from a failed generation. Same
@@ -815,6 +827,8 @@ class VideoRecordingMixin(RecorderCore):
         never mask the generation error.
         """
         error_type, error_detail = _classify_failure(exc, mode=self.prompt_mode)
+        if _undelivered_clip_id(exc):
+            error_type = "media-download"  # a refused link too: the clip queries read this
         completed_at = _now_utc_iso()
         repo = self.repository
         repo.upsert_profile(profile_name, profile_dir)

@@ -21,6 +21,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `remediation` | no | What a person should do, in prose |
 | `remediation_hint` | no | Deprecated alias of `remediation`, same value; removal planned for the next major release. In Python, `GFlowError.remediation_hint` is a property over `remediation` that warns when read; a subclass outside gflow that overrides that property is not consulted when the error is serialised or constructed |
 | `route` | no | Sanitized route name (never a full URL) |
+| `reason` | refused download links | Why gflow refused the link to a finished item ([values](#refused-download-links)) |
 | `class` | CLI `--json`, worker | The concrete error class name (the worker's `errors/unknown` gives the qualified name, such as `playwright._impl._errors.TimeoutError`) |
 | `exit_code` | CLI `--json`, worker | The process exit code (table below) |
 | `retryable` | yes | `true` when the identical request may simply be run again |
@@ -83,6 +84,28 @@ flow.google.com extend reads `maybe` / `reconcile`.
   image quota (no credits) and created the character.
 - `yes`: Flow made, and billed, the result. Re-running bills again.
 
+### Refused download links
+
+gflow downloads a finished item only from an HTTPS link on a Google host it lists. A refused link
+raises `WireFormatError` (exit 7; `ChainPartialError`, exit 21, from `video chain`) whose
+`reason` is one of a fixed set
+([#2279](https://github.com/ffroliva/gflow-cli/issues/2279)):
+
+| `reason` | The link |
+|---|---|
+| `not-https` | uses another scheme than `https` |
+| `host-not-listed` | is on a host gflow does not list |
+| `malformed-link` | cannot be read, names no host, or contains a backslash |
+| `other` | was refused for a reason gflow does not name |
+
+The item is finished and stays in the Flow project: save it from there. `detail` names the refused
+host, never the link. `charged` is `maybe`, or `yes` where gflow read
+that Flow had finished the clip, and `next_action` is `reconcile`; a free read such as `gflow data download`, which
+applies the same host list, reads `no` and `none`. A clip that finished but could not be read from
+its own page keeps `MediaDownloadError` (exit 6) and carries the `reason` too, and a refused clip of
+a multi-clip edit names it in `download_error`. The local record of a refused clip is the same as
+for a failed download: generated, not downloaded.
+
 ### `next_action`
 
 | Value | Do this | `retryable` |
@@ -130,13 +153,13 @@ place today:
   reads `charged: yes`, `next_action: reconcile`, with the clip's media id as
   `operation_id`. The same class raised by the free recovery (`gflow data download`,
   MCP `gflow_download_media`) keeps the default `no` / `retry`.
-- On flow.google.com, a finished clip whose signed URLs serve no MP4, or point outside
-  the allowed Google hosts, raises `WireFormatError` with `charged: yes` and a
-  remediation naming `gflow data download <media_id>`
+- On flow.google.com, a finished clip whose signed URLs serve no MP4 raises
+  `WireFormatError` with `charged: yes` and a remediation naming
+  `gflow data download <media_id>`
   ([#1159](https://github.com/ffroliva/gflow-cli/issues/1159)); the exit code is
   unchanged.
-- A finished image whose link is malformed, is not HTTPS, or points outside the allowed Google
-  hosts raises `WireFormatError` with `charged: maybe`; the image stays in the Flow project.
+- A finished image or clip whose link gflow refuses raises `WireFormatError` with a `reason`
+  ([Refused download links](#refused-download-links)).
 - A finished image whose download is refused or interrupted keeps the error class and exit code of the failure (for example
   exit 4 for HTTP 429, 10 for 403, 6 for 5xx or a lost connection) with `retryable: false`,
   `charged: maybe` and `next_action: reconcile`; the image stays in the Flow project

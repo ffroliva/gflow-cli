@@ -43,6 +43,7 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
     """
     from gflow_cli.api.transports.ui_automation import (  # noqa: PLC0415 - cycle
         _is_allowed_download_host,  # pyright: ignore[reportPrivateUsage]
+        refused_download,
     )
 
     def refused(detail: str, status: int | None = None) -> WireFormatError:
@@ -55,9 +56,20 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
             charged="yes",
         )
 
+    def refused_link(url: str, detail: str) -> WireFormatError:
+        return refused_download(
+            url,
+            detail=f"agent-only composer: {detail}",
+            route=VIDEO_ROUTE,
+            item="clip",
+            media_id=uuid,
+            charged="yes",
+        )
+
     if not _is_allowed_download_host(src):
-        raise refused(
-            f"refusing to download a clip from {download_host(src)!r} (not an allowed Google host)"
+        raise refused_link(
+            src,
+            f"refusing to download a clip from {download_host(src)!r} (not an allowed Google host)",
         )
     # Typed and unchained on a lost connection: the engine's message quotes the link.
     resp = await get_signed_media(
@@ -70,7 +82,9 @@ async def download_video(page: Page, src: str, uuid: str, save: ClipSaver) -> Pa
         retryable=False,  # the clip is billed; a re-run bills it again
     )
     if not (is_video_cdn_url(str(resp.url)) or _is_allowed_download_host(str(resp.url))):
-        raise refused(f"clip download was redirected to {download_host(str(resp.url))!r}")
+        raise refused_link(
+            str(resp.url), f"clip download was redirected to {download_host(str(resp.url))!r}"
+        )
     if resp.status >= 300:
         raise refused(f"clip download answered HTTP {resp.status}", resp.status)
     try:

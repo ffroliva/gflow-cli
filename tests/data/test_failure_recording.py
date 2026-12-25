@@ -8,6 +8,7 @@ import pytest
 import structlog
 
 from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
+from gflow_cli.api.transports._ui_common import refused_download
 from gflow_cli.api.video import (
     EditVideoRequest,
     GenerateVideoRequest,
@@ -31,6 +32,7 @@ from gflow_cli.errors import (
     DataStoreError,
     MediaDownloadError,
     WafRejectionError,
+    WireFormatError,
 )
 
 
@@ -510,6 +512,50 @@ def test_failed_download_records_the_clip_as_generated(tmp_path: Path) -> None:
         assert op["error_type"] == "media-download"
 
 
+def _refused(media_id: str) -> WireFormatError:
+    return refused_download(
+        "https://evil.example/x", detail="refused", route="r", item="clip", media_id=media_id
+    )
+
+
+def test_a_refused_download_records_the_clip_as_generated(tmp_path: Path) -> None:
+    """#2279: the clip is finished in Flow; only its link was refused."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        req = _started_video(recorder, tmp_path)
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=tmp_path / "p",
+            command="video t2v",
+            mode=OperationKind.T2V,
+            exc=_refused("media-1"),
+            request=req,
+            flow_media_ids=["media-1"],
+        )
+        assert _asset_status(store, "media-1") == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+        (op,) = _fetch_operations(store)
+        assert (op["status"], op["error_type"]) == (OperationStatus.FAILED.value, "media-download")
+
+
+def test_a_refused_clip_says_nothing_about_the_other_clips_of_the_run(tmp_path: Path) -> None:
+    """#2279: a movie scene lists every started clip on the error, also one that failed."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        req = _started_video(recorder, tmp_path)
+        exc = _refused("another-clip")
+        exc.completed_media_ids = ["another-clip", "media-1"]  # type: ignore[attr-defined]
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=tmp_path / "p",
+            command="movie run",
+            mode=OperationKind.T2V,
+            exc=exc,
+            request=req,
+            flow_media_ids=["media-1"],
+        )
+        assert _asset_status(store, "media-1") != "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+
+
 def test_failed_generation_leaves_the_clip_pending(tmp_path: Path) -> None:
     with DataStore.open(tmp_path / "gflow.db") as store:
         recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
@@ -538,6 +584,7 @@ def _edit(prompt: str) -> EditVideoRequest:
     [
         (MediaDownloadError(detail="reset", media_id=_CLIP), "snow"),
         (MediaDownloadError(detail="reset", media_id="another-new-clip"), "rain"),
+        (_refused(_CLIP), "snow"),
         (WafRejectionError(detail="blocked"), "rain"),
     ],
 )

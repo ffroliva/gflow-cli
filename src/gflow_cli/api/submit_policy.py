@@ -161,7 +161,8 @@ def note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: s
     mark_possibly_billed(verdict)
     if media_ids:
         setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
-        hint = f" ({recover_hint})" if recover_hint else ""
+        # A refused link: the free recovery applies the same host list (#2279).
+        hint = f" ({recover_hint})" if recover_hint and verdict.refusal_reason is None else ""
         what = "billed media" if verdict.charged == "yes" else "media that may be billed"
         add_detail(verdict, f"{what}: {', '.join(media_ids)}{hint}")
 

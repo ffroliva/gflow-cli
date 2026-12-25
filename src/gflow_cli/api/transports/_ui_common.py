@@ -27,12 +27,16 @@ from gflow_cli.errors import (
     AuthExpiredError,
     RateLimitError,
     WafRejectionError,
+    WireFormatError,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from playwright.async_api import Locator, Page
+
+    from gflow_cli.errors import Charged, DownloadRefusal
 
 log = structlog.get_logger(__name__)
 
@@ -133,24 +137,87 @@ _ALLOWED_DOWNLOAD_HOST_SUFFIXES: tuple[str, ...] = (
 )
 
 
-def _is_allowed_download_host(url: str) -> bool:
-    """True if ``url``'s host ends with one of the allowed Google domains.
+def _is_google_download_host(host: str) -> bool:
+    return any(
+        host == suffix or host.endswith("." + suffix) for suffix in _ALLOWED_DOWNLOAD_HOST_SUFFIXES
+    )
 
-    Refuses URLs that lack a host or use a non-https scheme — both shapes
-    are unexpected for Flow-issued fifeUrls and treating them as suspect
-    is safer than treating them as trustworthy.
+
+def _is_image_host(host: str) -> bool:
+    """The hosts a generated image's first link may name. Agent-only tiles serve from
+    flow.google.com and redirect to lh3.google.com; since 2026-12-10 some accounts get
+    lh3.googleusercontent.com on a status reply (#1954). No other ``lhN`` and no subdomain."""
+    return host.endswith(".google") or host in (
+        "flow.google.com",
+        "lh3.google.com",
+        "lh3.googleusercontent.com",
+    )
+
+
+def download_refusal(
+    url: str, is_allowed: Callable[[str], bool] = _is_google_download_host
+) -> DownloadRefusal | None:
+    """Why ``url`` may not be downloaded, or ``None`` when it may (SSRF guard).
+
+    A link without a host or with another scheme than https is unexpected from Flow, so it
+    is refused rather than trusted.
     """
     try:
         parsed = urlparse(url)
     except (ValueError, TypeError):
-        return False
+        return "malformed-link"
+    if parsed.scheme and parsed.scheme != "https":
+        return "not-https"
     # A backslash is "/" to the browser: it would connect to another host than the one read here.
-    if parsed.scheme != "https" or not parsed.hostname or "\\" in url:
-        return False
-    host = parsed.hostname.lower()
-    return any(
-        host == suffix or host.endswith("." + suffix) for suffix in _ALLOWED_DOWNLOAD_HOST_SUFFIXES
+    if not parsed.scheme or not parsed.hostname or "\\" in url:
+        return "malformed-link"
+    return None if is_allowed(parsed.hostname.lower()) else "host-not-listed"
+
+
+def image_link_refusal(url: str) -> DownloadRefusal | None:
+    """:func:`download_refusal` for the first link of a generated image or layer."""
+    return download_refusal(url, _is_image_host)
+
+
+def _is_allowed_download_host(url: str) -> bool:
+    """True if ``url`` is an https link whose host ends with one of the allowed Google domains."""
+    return download_refusal(url) is None
+
+
+def refused_download(
+    url: str,
+    *,
+    detail: str,
+    route: str,
+    item: str,
+    media_id: str = "",
+    charged: Charged | None = None,
+    reason: DownloadRefusal | None = None,
+) -> WireFormatError:
+    """The error for a refused link to an ``item`` Flow has finished, counted for the run.
+
+    The item is in Flow, so the advice is to take it from there: ``gflow data download``
+    applies the same host list, and generating again makes (and may bill) a new one. The
+    caller words ``detail`` with the link's host only, never the link.
+    """
+    from gflow_cli import telemetry  # noqa: PLC0415 - transports stay import-free of telemetry
+
+    reason = reason or download_refusal(url) or "other"
+    telemetry.note_refused_download(reason)
+    name = f"{item} {media_id}" if media_id else item
+    error = WireFormatError(
+        detail=detail,
+        route=route,
+        remediation_hint=(
+            f"The {name} is in your Flow project; save it from there. Generating again makes a "
+            f"new one. Report this error (reason: {reason}) at "
+            "https://github.com/ffroliva/gflow-cli/issues so the link can be checked and allowed."
+        ),
+        charged=charged,
     )
+    error.refusal_reason = reason
+    error.operation_id = media_id
+    return error
 
 
 async def _capture_debug_screenshot(

@@ -1267,12 +1267,12 @@ class TestDownloadImageHosts:
         self, client: FlowApiClient, tmp_path: Path
     ) -> None:
         """A path can carry the token too, and the hint asks users to post the error."""
-        url = "https://lh3.googleusercontent.com/gg-dl/SECRETTOKEN?sig=x"
+        url = "https://lh4.googleusercontent.com/gg-dl/SECRETTOKEN?sig=x"
         with pytest.raises(WireFormatError) as caught:
             await client.download_image(_make_image(fife_url=url), tmp_path / "out.png")
         report = f"{caught.value} {caught.value.to_problem_details()}"
         assert "SECRETTOKEN" not in report + caught.value.route
-        assert caught.value.route == "https://lh3.googleusercontent.com"
+        assert caught.value.route == "https://lh4.googleusercontent.com"
 
     async def test_an_lh3_asb_status_reply_url_is_accepted(
         self, client: FlowApiClient, tmp_path: Path
@@ -1288,15 +1288,13 @@ class TestDownloadImageHosts:
     @pytest.mark.parametrize(
         "bad_url",
         [
-            "https://lh3.googleusercontent.com/a/avatar=s0",  # same host, not the /asb/ path
-            "https://lh3.googleusercontent.com/asbx/opaque",  # prefix lookalike
             "https://lh4.googleusercontent.com/asb/opaque",  # sibling host
             "https://storage.googleusercontent.com/asb/opaque",  # any other user-content host
             "https://lh3.googleusercontent.com.evil.net/asb/opaque",  # confusable suffix
             "http://lh3.googleusercontent.com/asb/opaque",  # http scheme
         ],
     )
-    async def test_googleusercontent_is_allowed_only_for_lh3_asb(
+    async def test_googleusercontent_is_allowed_only_for_lh3(
         self, client: FlowApiClient, tmp_path: Path, bad_url: str
     ) -> None:
         get_mock = self._serve(client)
