@@ -444,7 +444,7 @@ async def test_capture_fingerprint_wraps_launch_in_profile_lease(
     pw = MagicMock()
     pw.chromium.launch_persistent_context = AsyncMock(side_effect=_launch)
 
-    monkeypatch.setattr("playwright.async_api.async_playwright", lambda: _FakePwCM(pw))
+    monkeypatch.setattr("gflow_cli.engine_guard.async_playwright", lambda: _FakePwCM(pw))
     monkeypatch.setattr(
         "gflow_cli.api.transports.experimental.sapisidhash.capture_fingerprint",
         AsyncMock(return_value=BrowserFingerprint()),

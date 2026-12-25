@@ -6,6 +6,7 @@ connection, so the error is the engine's own and quotes that link. No browser, n
 
 from __future__ import annotations
 
+import inspect
 import socket
 import struct
 import threading
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from playwright._impl import connection as engine_connection
 from playwright.async_api import async_playwright
 
 from gflow_cli.api.transports import agent_only_composer, ui_automation
@@ -73,8 +75,10 @@ def _assert_link_free(error: BaseException) -> None:
     assert _SECRET not in "".join(traceback.format_exception(error))
 
 
-async def test_the_engine_quotes_the_link(start_url: str) -> None:
+async def test_the_engine_quotes_the_link(start_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Control: without this, the two tests below could pass on an engine that quotes nothing."""
+    build = engine_connection.format_call_log  # without gflow's guard, see engine_guard
+    monkeypatch.setattr(engine_connection, "format_call_log", inspect.unwrap(build))
     async with _engine_page() as page:
         with pytest.raises(Exception) as caught:
             await page.request.get(start_url)

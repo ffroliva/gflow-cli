@@ -296,7 +296,7 @@ async def test_login_flow_music_captures_apikey_and_persists_session(
             async def __aexit__(self, *_args: object) -> None:
                 return None
 
-        monkeypatch.setattr("playwright.async_api.async_playwright", lambda: _FakePw())
+        monkeypatch.setattr("gflow_cli.engine_guard.async_playwright", lambda: _FakePw())
 
     _patch_pw(with_session=True, with_apikey=True)
     pdir = await flow_music.login_flow_music("demo", browser="internal", timeout_s=5.0)
