@@ -243,9 +243,8 @@ text to Google.
 **Default:** unset; Gemini narration then fails before sending a request.
 **Security:** narration uses this key, not `GFLOW_CLI_LLM_API_KEY`; they are never a fallback for each other.
 
-The default Edge provider is keyless, needs the `gflow-cli[tts]` extra and uses Microsoft's
-unofficial Read Aloud endpoint (no SLA, may change). `edge-tts` is LGPL/GPL-licensed; use
-Gemini if either is unsuitable.
+The default Edge provider is keyless (`gflow-cli[tts]`, Microsoft's unofficial Read Aloud
+endpoint; `edge-tts` is LGPL/GPL). ElevenLabs uses `ELEVENLABS_API_KEY` (paid; requires `--max-credits`).
 
 #### `GFLOW_CLI_LLM_MODEL`
 

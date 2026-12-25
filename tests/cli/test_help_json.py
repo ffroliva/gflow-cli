@@ -34,8 +34,8 @@ REPO = Path(__file__).resolve().parents[2]
 # credits, and commands with a paid/Ultra mode such as `video upscale`, `image upscale` and
 # `character create` are conservatively True). Reads and local work are False.
 EXPECTED_TREE: dict[str, bool] = {
-    "audio narrate": False,
-    "voice tts": False,
+    "audio narrate": True,
+    "voice tts": True,
     "audio generate": True,
     "auth": False,
     "auth login": False,

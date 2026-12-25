@@ -158,19 +158,20 @@ async def test_gflow_narrate_rejects_bad_input_before_creating_folders(
 
 _OLD_DESCRIPTION = (
     "Synthesize a local narration audio file. Narration text is sent to the selected "
-    "provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. "
-    "Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured "
-    "output directory."
+    "provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow "
+    "credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires "
+    "ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is "
+    "disabled under --no-spend. Output paths stay inside the configured output directory."
 )
 
-# The input schema of gflow_narrate before gflow_voice_tts was added.
+# The input schema of gflow_narrate and gflow_voice_tts.
 _NARRATE_SCHEMA = {
     "properties": {
         "text": {"title": "Text", "type": "string"},
         "out_file": {"title": "Out File", "type": "string"},
         "provider": {
             "default": "edge",
-            "enum": ["edge", "gemini"],
+            "enum": ["edge", "gemini", "elevenlabs"],
             "title": "Provider",
             "type": "string",
         },
@@ -181,6 +182,11 @@ _NARRATE_SCHEMA = {
         },
         "rate": {"default": "+0%", "title": "Rate", "type": "string"},
         "pitch": {"default": "+0Hz", "title": "Pitch", "type": "string"},
+        "max_credits": {
+            "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+            "default": None,
+            "title": "Max Credits",
+        },
     },
     "required": ["text", "out_file"],
     "title": "gflow_narrateArguments",
@@ -295,3 +301,160 @@ async def test_fresh_server_lists_both_tools(tmp_path) -> None:
 
     names = await asyncio.wait_for(list_names(), timeout=60)
     assert {"gflow_narrate", "gflow_voice_tts"} <= names
+
+
+@pytest.mark.asyncio
+async def test_mcp_elevenlabs_success_and_redaction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import httpx
+
+    from gflow_cli import config
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+    from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
+
+    secret = "sk-el-mcp-secret-4242"
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", secret)
+    config.reset_settings()
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key=secret,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                headers={"content-type": "audio/mpeg", "character-cost": "5"},
+                content=b"mp3data",
+            )
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.services.audio_narration._make_synthesizer", lambda *_: adapter)
+    response = await gflow_voice_tts(
+        text="hello",
+        out_file="voice.mp3",
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=10,
+    )
+    assert response["status"] == "ok"
+    assert response["provider"] == "elevenlabs"
+    assert response["expected_cost"] == 5
+    assert response["cost"] == 5
+    assert secret not in str(response)
+    config.reset_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("voice", "api_key", "status", "detail_status", "expected_type"),
+    [
+        (None, "sk-el-mcp-1", 200, "", "https://gflow-cli.dev/errors/configuration"),
+        (
+            "voice123",
+            "sk-el-mcp-2",
+            401,
+            "invalid_api_key",
+            "https://gflow-cli.dev/errors/configuration",
+        ),
+        (
+            "voice123",
+            "sk-el-mcp-3",
+            401,
+            "quota_exceeded",
+            "https://gflow-cli.dev/errors/provider-credits",
+        ),
+    ],
+    ids=["missing-voice", "rejected-key", "quota-exceeded"],
+)
+async def test_mcp_elevenlabs_maps_refusals_to_rfc9457(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    voice: str | None,
+    api_key: str,
+    status: int,
+    detail_status: str,
+    expected_type: str,
+) -> None:
+    import httpx
+
+    from gflow_cli import config
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+    from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", api_key)
+    config.reset_settings()
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key=api_key,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(status, json={"detail": {"status": detail_status}})
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.services.audio_narration._make_synthesizer", lambda *_: adapter)
+    response = await gflow_voice_tts(
+        text="hello",
+        out_file="voice.mp3",
+        provider="elevenlabs",
+        voice=voice,
+        max_credits=10,
+    )
+    assert response["status"] == "error"
+    assert response["error"]["type"] == expected_type
+    assert response["error"]["charged"] == "no"
+    assert api_key not in str(response)
+    config.reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_mcp_voice_tts_rejects_boolean_max_credits(mcp_server) -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="max_credits"):
+        await mcp_server.call_tool(
+            "gflow_voice_tts",
+            {
+                "text": "hello",
+                "out_file": "voice.mp3",
+                "provider": "elevenlabs",
+                "voice": "voice123",
+                "max_credits": True,
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_mcp_elevenlabs_acquires_server_rate_limiter_before_mkdir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli import config
+    from gflow_cli.mcp import tools as common
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+    from gflow_cli.services.audio_narration import NarrationResult
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    config.reset_settings()
+    acquire = AsyncMock(return_value=False)
+    monkeypatch.setattr(common._rate_limiter, "acquire", acquire)
+    narrate_mock = AsyncMock(side_effect=AssertionError("must not run"))
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.narrate", narrate_mock)
+
+    limited = await gflow_voice_tts(
+        text="hello",
+        out_file="nested/voice.mp3",
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=10,
+    )
+    assert limited["status"] == "rate_limited"
+    assert not (tmp_path / "nested").exists()
+    acquire.assert_awaited_once()
+    narrate_mock.assert_not_called()
+
+    # Free Edge provider bypasses the spend rate limiter.
+    edge_result = NarrationResult(tmp_path / "edge.mp3", "edge", "audio/mpeg")
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.narrate", lambda **_: edge_result)
+    ok = await gflow_voice_tts(text="hello", out_file="edge.mp3", provider="edge")
+    assert ok["status"] == "ok"
+    assert acquire.await_count == 1
+    config.reset_settings()

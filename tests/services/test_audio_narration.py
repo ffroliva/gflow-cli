@@ -388,3 +388,103 @@ def test_narrate_restore_failure_names_hidden_reservation_in_remediation_hint(
     stale_path = calls[0][1]
     assert exc_info.value.remediation_hint is not None
     assert str(stale_path) in exc_info.value.remediation_hint
+
+
+def test_elevenlabs_requires_max_credits_and_rejects_over_cap(tmp_path: Path) -> None:
+    from gflow_cli.errors import CreditCapExceededError
+
+    synthesizer = FakeSynthesizer(SynthesisResult(b"mp3", "audio/mpeg", cost=5))
+    target = tmp_path / "el.mp3"
+    with pytest.raises(ConfigurationError, match="requires a spend limit") as missing:
+        narrate(
+            text="hello",
+            out_file=target,
+            provider="elevenlabs",
+            voice="voice123",
+            synthesizer=synthesizer,
+        )
+    assert missing.value.charged == "no"
+    assert "--" not in (missing.value.remediation or "")
+
+    with pytest.raises(CreditCapExceededError, match="over the cap of 4") as capped:
+        narrate(
+            text="hello",
+            out_file=target,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=4,
+            synthesizer=synthesizer,
+        )
+    assert capped.value.charged == "no"
+    assert synthesizer.requests == []
+
+
+@pytest.mark.parametrize("provider", ["edge", "gemini"])
+def test_max_credits_rejected_for_other_providers(tmp_path: Path, provider: str) -> None:
+    synthesizer = FakeSynthesizer()
+    with pytest.raises(ConfigurationError, match="only to the elevenlabs provider"):
+        narrate(
+            text="hello",
+            out_file=tmp_path / "v.mp3",
+            provider=provider,  # pyright: ignore[reportArgumentType]
+            max_credits=10,
+            synthesizer=synthesizer,
+        )
+    assert synthesizer.requests == []
+
+
+def test_elevenlabs_narrate_reports_cost_and_write_failure_charged_maybe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from gflow_cli.services import audio_narration
+    from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
+
+    seen_costs: list[int] = []
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key="sk-test-key-123456",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                headers={"content-type": "audio/mpeg", "character-cost": "7"},
+                content=b"mp3data",
+            )
+        ),
+    )
+    target = tmp_path / "el.mp3"
+    result = narrate(
+        text="hello",
+        out_file=target,
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=5,
+        on_expected_cost=seen_costs.append,
+        synthesizer=adapter,
+    )
+    assert seen_costs == [5]
+    assert target.read_bytes() == b"mp3data"
+    assert result.payload() == {
+        "status": "ok",
+        "out_file": str(target),
+        "provider": "elevenlabs",
+        "media_type": "audio/mpeg",
+        "expected_cost": 5,
+        "cost": 7,
+        "cost_unit": "credits",
+    }
+
+    def denied(*_: object) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(audio_narration, "publish_output", denied)
+    with pytest.raises(ConfigurationError) as raised:
+        narrate(
+            text="hello",
+            out_file=tmp_path / "el2.mp3",
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=5,
+            synthesizer=adapter,
+        )
+    assert raised.value.charged == "maybe"

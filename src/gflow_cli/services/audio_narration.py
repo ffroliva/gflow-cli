@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,12 +14,23 @@ from typing import BinaryIO, Literal
 import structlog
 
 from gflow_cli.config import Settings, get_settings
-from gflow_cli.errors import Charged, ConfigurationError, VideoAssemblyError
+from gflow_cli.errors import (
+    Charged,
+    ConfigurationError,
+    CreditCapExceededError,
+    VideoAssemblyError,
+)
 from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest
-from gflow_cli.services.speech_synthesizers import EdgeTtsSynthesizer, GeminiTtsSynthesizer
+from gflow_cli.services.speech_synthesizers import (
+    EdgeTtsSynthesizer,
+    ElevenLabsTtsSynthesizer,
+    GeminiTtsSynthesizer,
+)
+from gflow_cli.services.speech_synthesizers.elevenlabs import expected_tts_cost
 from gflow_cli.services.video_assembly import clear_stale_reservation, publish_output
 
-Provider = Literal["edge", "gemini"]
+Provider = Literal["edge", "gemini", "elevenlabs"]
+_PROVIDERS = ("edge", "gemini", "elevenlabs")
 
 _log = structlog.get_logger(__name__)
 
@@ -34,15 +45,42 @@ class NarrationResult:
     out_file: Path
     provider: Provider
     media_type: str
+    expected_cost: int | None = None
+    cost: int | None = None
+    cost_unit: str | None = None
 
-    def payload(self) -> dict[str, str]:
+    def payload(self) -> dict[str, str | int | None]:
         """The success payload shared by the CLI and the MCP tool."""
-        return {
+        data: dict[str, str | int | None] = {
             "status": "ok",
             "out_file": str(self.out_file),
             "provider": self.provider,
             "media_type": self.media_type,
         }
+        if self.expected_cost is not None:
+            data["expected_cost"] = self.expected_cost
+            data["cost"] = self.cost
+            data["cost_unit"] = self.cost_unit
+        return data
+
+
+def _check_elevenlabs_cap(script: str, max_credits: int | None) -> int:
+    expected = expected_tts_cost(script)
+    if max_credits is None:
+        raise ConfigurationError(
+            f"ElevenLabs TTS is expected to cost {expected} ElevenLabs credits "
+            "(1 credit per character) and requires a spend limit.",
+            charged="no",
+            remediation_hint=f"Pass a spend limit (max_credits) of at least {expected}.",
+        )
+    if expected > max_credits:
+        raise CreditCapExceededError(
+            f"Narration is expected to cost {expected} ElevenLabs credits, "
+            f"over the cap of {max_credits}.",
+            quoted=expected,
+            max_credits=max_credits,
+        )
+    return expected
 
 
 def narrate(
@@ -54,11 +92,14 @@ def narrate(
     voice: str | None = None,
     rate: str = "+0%",
     pitch: str = "+0Hz",
+    max_credits: int | None = None,
+    on_expected_cost: Callable[[int], None] | None = None,
     synthesizer: SpeechSynthesizer | None = None,
     settings: Settings | None = None,
 ) -> NarrationResult:
     script = _read_script(text, text_file)
-    validate_narration(script, provider, rate, pitch)
+    validate_narration(script, provider, rate, pitch, max_credits=max_credits)
+    expected = _check_elevenlabs_cap(script, max_credits) if provider == "elevenlabs" else None
     if not out_file.parent.is_dir():
         raise ConfigurationError(
             f"Narration output parent does not exist: {out_file.parent}",
@@ -70,6 +111,15 @@ def narrate(
 
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
     _validate_output(out_file)
+    if expected is not None:
+        _log.info(
+            "voice.tts.expected_cost",
+            provider=provider,
+            expected_credits=expected,
+            unit="credits",
+        )
+        if on_expected_cost is not None:
+            on_expected_cost(expected)
     temporary, staging = _open_staging(out_file)
     try:
         with staging:
@@ -80,13 +130,22 @@ def narrate(
                     charged="no",
                     remediation_hint="Check that the input text contains speakable words.",
                 )
-            # Gemini bills a completed synthesis even when the local write then fails.
-            charged: Charged = "maybe" if provider == "gemini" else "no"
+            # Paid providers bill a completed synthesis even when the local write then fails.
+            charged: Charged = "maybe" if provider in ("gemini", "elevenlabs") else "no"
             with _output_errors(out_file, charged):
                 staging.write(result.audio_bytes)
                 staging.flush()
         with _output_errors(out_file, charged):
             publish_output(temporary, out_file)
+        if expected is not None:
+            return NarrationResult(
+                out_file,
+                provider,
+                result.media_type,
+                expected_cost=expected,
+                cost=result.cost,
+                cost_unit="credits",
+            )
         return NarrationResult(out_file, provider, result.media_type)
     finally:
         try:
@@ -99,7 +158,14 @@ def narrate(
             )
 
 
-def validate_narration(text: str, provider: str, rate: str, pitch: str) -> None:
+def validate_narration(
+    text: str,
+    provider: str,
+    rate: str,
+    pitch: str,
+    *,
+    max_credits: int | None = None,
+) -> None:
     """Refuse bad input before any file, folder or provider call is made."""
     if not text.strip():
         raise ConfigurationError(
@@ -107,11 +173,11 @@ def validate_narration(text: str, provider: str, rate: str, pitch: str) -> None:
             charged="no",
             remediation_hint="Provide non-empty text to narrate.",
         )
-    if provider not in ("edge", "gemini"):
+    if provider not in _PROVIDERS:
         raise ConfigurationError(
-            "Provider must be edge or gemini.",
+            "Provider must be edge, gemini, or elevenlabs.",
             charged="no",
-            remediation_hint="Select a supported provider: edge or gemini.",
+            remediation_hint="Select a supported provider: edge, gemini, or elevenlabs.",
         )
     if not _valid_rate(rate) or not _valid_pitch(pitch):
         raise ConfigurationError(
@@ -121,6 +187,19 @@ def validate_narration(text: str, provider: str, rate: str, pitch: str) -> None:
                 "Use formats like +10% or -5% for rate, and +20Hz or -10Hz for pitch."
             ),
         )
+    if max_credits is not None:
+        if isinstance(max_credits, bool) or max_credits < 0:
+            raise ConfigurationError(
+                "max_credits must be a non-negative integer.",
+                charged="no",
+                remediation_hint="Pass a non-negative integer spend limit.",
+            )
+        if provider != "elevenlabs":
+            raise ConfigurationError(
+                "max_credits applies only to the elevenlabs provider.",
+                charged="no",
+                remediation_hint="Omit max_credits or select provider elevenlabs.",
+            )
 
 
 @contextmanager
@@ -221,6 +300,11 @@ def _open_staging(path: Path) -> tuple[Path, BinaryIO]:
 def _make_synthesizer(provider: Provider, settings: Settings) -> SpeechSynthesizer:
     if provider == "edge":
         return EdgeTtsSynthesizer()
+    if provider == "elevenlabs":
+        key = (
+            settings.elevenlabs_api_key.get_secret_value() if settings.elevenlabs_api_key else None
+        )
+        return ElevenLabsTtsSynthesizer(api_key=key)
     key = settings.gemini_tts_api_key.get_secret_value() if settings.gemini_tts_api_key else None
     return GeminiTtsSynthesizer(api_key=key)
 
