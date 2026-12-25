@@ -56,7 +56,9 @@ _SKIP_TAGS = frozenset(
     }
 )
 # Elements whose filter becomes an outer shadow; elsewhere a filter is lost and counted.
-_SHADOWED_TAGS = frozenset({"rect", "circle", "ellipse", "line", "path", "polygon", "polyline"})
+_SHADOWED_TAGS = frozenset(
+    {"rect", "circle", "ellipse", "line", "path", "polygon", "polyline", "image"}
+)
 # Elements placed as a rotated box: a skew or mirror in their transform cannot be kept.
 _BOXED_TAGS = frozenset({"rect", "circle", "ellipse", "text", "image"})
 # Formats a deck can hold; any other decodable image is skipped as "unsupported-format".
@@ -371,6 +373,7 @@ class SlideBuilder:
                 name=_name(el),
                 corner_adj=self._corner_adj(style, min(placed[2], placed[3])),
                 alpha_amt=alpha_amount(alpha),
+                effect_xml=effect_xml(self.ctx, style),
             ),
         )
         self.ctx.report.pictures += 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -37,18 +38,88 @@ class Defs:
     classes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
 
-def _shadow_of(filter_el: ET.Element) -> Shadow | None:
-    """A filter made of exactly one ``feDropShadow``; anything else is not expressible."""
-    drop = filter_el.find(f"{SVG}feDropShadow")
-    if drop is None or len(list(filter_el)) != 1:
+_COMPOSITE_SHADOW_TAGS = frozenset(
+    {"feFlood", "feComposite", "feGaussianBlur", "feOffset", "feMerge"}
+)
+
+
+def _flood_paint(flood: ET.Element) -> tuple[str, float] | None:
+    style = style_map(flood)
+    raw_color = style.get("flood-color", flood.get("flood-color", "#000000"))
+    raw_opacity = style.get("flood-opacity", flood.get("flood-opacity"))
+    alpha = opacity(raw_opacity) * rgba_alpha(raw_color)
+    rgb = color(raw_color)
+    if rgb is None and raw_color.strip().lower() == "transparent":
+        return "000000", 0.0
+    if rgb is None:
         return None
-    return Shadow(
-        dx=to_float(drop.get("dx")),
-        dy=to_float(drop.get("dy")),
-        std=to_float(drop.get("stdDeviation")),
-        color=color(drop.get("flood-color")) or "000000",
-        alpha=opacity(drop.get("flood-opacity")),
-    )
+    return rgb, alpha
+
+
+def _blur_std(blur: ET.Element) -> float | None:
+    raw = (blur.get("stdDeviation") or "").strip()
+    if not raw:
+        return None
+    parts = re.split(r"[\s,]+", raw)
+    if len(parts) not in (1, 2):
+        return None
+    try:
+        vals = [float(p) for p in parts]
+    except ValueError:
+        return None
+    if any(not math.isfinite(v) or v < 0 for v in vals):
+        return None
+    return sum(vals) / len(vals)
+
+
+def _composite_shadow(filter_el: ET.Element) -> Shadow | None:
+    """Recognise composite SVG shadows: ``feFlood`` + ``feComposite(in)`` + ``feGaussianBlur``
+    with optional ``feOffset``, ``feComposite(over)`` and ``feMerge``."""
+    children = list(filter_el)
+    if not children:
+        return None
+    by_tag: dict[str, list[ET.Element]] = {}
+    for child in children:
+        tag = local(child.tag)
+        if tag not in _COMPOSITE_SHADOW_TAGS:
+            return None
+        by_tag.setdefault(tag, []).append(child)
+    floods = by_tag.get("feFlood", [])
+    blurs = by_tag.get("feGaussianBlur", [])
+    composites = by_tag.get("feComposite", [])
+    offsets = by_tag.get("feOffset", [])
+    merges = by_tag.get("feMerge", [])
+    if len(floods) != 1 or len(blurs) != 1 or not composites:
+        return None
+    if len(offsets) > 1 or len(merges) > 1:
+        return None
+    ops = [(c.get("operator") or "over").strip().lower() for c in composites]
+    if "in" not in ops or any(op not in ("in", "over") for op in ops):
+        return None
+    if merges and any(local(node.tag) != "feMergeNode" for node in merges[0]):
+        return None
+    paint = _flood_paint(floods[0])
+    std = _blur_std(blurs[0])
+    if paint is None or std is None:
+        return None
+    dx = to_float(offsets[0].get("dx")) if offsets else 0.0
+    dy = to_float(offsets[0].get("dy")) if offsets else 0.0
+    return Shadow(dx=dx, dy=dy, std=std, color=paint[0], alpha=paint[1])
+
+
+def _shadow_of(filter_el: ET.Element) -> Shadow | None:
+    """A single ``feDropShadow`` or composite ``feFlood``/``feComposite``/``feGaussianBlur``."""
+    drop = filter_el.find(f"{SVG}feDropShadow")
+    if drop is not None and len(list(filter_el)) == 1:
+        raw_color = drop.get("flood-color") or "#000000"
+        return Shadow(
+            dx=to_float(drop.get("dx")),
+            dy=to_float(drop.get("dy")),
+            std=to_float(drop.get("stdDeviation")),
+            color=color(raw_color) or "000000",
+            alpha=opacity(drop.get("flood-opacity")) * rgba_alpha(raw_color),
+        )
+    return _composite_shadow(filter_el)
 
 
 def _clip_radius_of(clip_el: ET.Element) -> float | None:

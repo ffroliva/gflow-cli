@@ -43,6 +43,7 @@ class Picture:
     name: str | None
     corner_adj: int | None  # rounded-rectangle ``adj`` value, when a clip path rounds it
     alpha_amt: int | None  # ``alphaModFix`` amount, when the picture is translucent
+    effect_xml: str = "<a:effectLst/>"
 
 
 @dataclass(frozen=True)
