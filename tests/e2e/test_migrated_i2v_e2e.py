@@ -34,8 +34,6 @@ from gflow_cli.api.transports._common import flow_host_kind
 from gflow_cli.api.transports._mc_common import (
     BATCHEXECUTE_GLOB,
     DIRECT_COMMAND_CHANNEL_FRAGMENT,
-    DIRECT_COMMAND_SUBMIT_RPC,
-    SUBMIT_RPCS,
     _at,
     _i2v_body_problem,
     _ligature,
@@ -46,6 +44,7 @@ from gflow_cli.api.transports._mc_common import (
 )
 from gflow_cli.api.transports.migrated_composer import BOUND_CHIP, MigratedComposer
 from gflow_cli.api.transports.migrated_extend import ASPECT_BY_INDEX, _decode_rpc_frames
+from gflow_cli.api.transports.migrated_video_edit import _EDIT_HELD_RPCS
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, VideoResult
 from gflow_cli.config import reset_settings
@@ -58,7 +57,6 @@ _PROMPT = "the sphere slowly rolls to the right, soft studio light"
 _POLL_TIMEOUT_S = 600.0
 _SUBMIT_ABORT_WAIT_S = 30.0
 _MIN_LARGE_BYTES = 1_048_576
-_VIDEO_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) - {DIRECT_COMMAND_SUBMIT_RPC}
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 
@@ -364,7 +362,7 @@ async def _capture_aborted_i2v_submit(
     enough_entries = asyncio.Event()
 
     async def block_submit(route: Route) -> None:
-        if not carries_rpc(route.request, _VIDEO_SUBMIT_RPCS):
+        if not carries_rpc(route.request, _EDIT_HELD_RPCS):
             await route.fallback()
             return
         body = request_body(route.request)
@@ -372,7 +370,7 @@ async def _capture_aborted_i2v_submit(
         # Abort before parsing so no parser error can ever let a billed submit reach Flow.
         with contextlib.suppress(Exception):
             await route.abort("aborted")
-        rpc = next((r for r in ids if r in _VIDEO_SUBMIT_RPCS), "")
+        rpc = next((r for r in ids if r in _EDIT_HELD_RPCS), "")
         mid = bound_media_id["id"]
         # Judge and extract here: the raw body carries a reCAPTCHA token and is discarded.
         problem = (
