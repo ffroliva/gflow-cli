@@ -140,7 +140,6 @@ def make_wrapped_get(real_get: Any) -> Any:
     side_raw = os.environ.get("GFLOW_E2E_DOWNLOAD_HOOK_SIDE", "").strip()
     port = int(os.environ.get("GFLOW_E2E_DOWNLOAD_HOOK_PORT", "0") or "0")
     sent = False
-    quoted = False
 
     def _send_secret(secret: str) -> None:
         nonlocal sent
@@ -155,7 +154,6 @@ def make_wrapped_get(real_get: Any) -> Any:
             Path(side_raw).write_text(json.dumps(payload), encoding="utf-8")
 
     async def _wrapped_get(self: Any, url: Any, *args: Any, **kwargs: Any) -> Any:
-        nonlocal quoted
         found = corrupt_signed_media_url(str(url))
         if found is None or mode not in {"refusal", "lost_connection"}:
             return await real_get(self, url, *args, **kwargs)
@@ -167,14 +165,16 @@ def make_wrapped_get(real_get: Any) -> Any:
             _write_side({"fired": True, "status": int(resp.status)})
             return resp
 
-        try:
-            resp = await real_get(self, url, *args, **{**kwargs, "timeout": 1})
-        except Exception as exc:
-            quoted = quoted or (secret in str(exc))
-            _write_side({"fired": True, "engine_quoted_signature": quoted})
-            raise
+        # Too short a timeout expires before the engine names the link; too long gets an answer.
+        for timeout_ms in (1, 2, 4, 8, 12, 16, 24, 32):
+            try:
+                await real_get(self, url, *args, **{**kwargs, "timeout": timeout_ms})
+            except Exception as exc:
+                if secret in str(exc):
+                    _write_side({"fired": True, "engine_quoted_signature": True})
+                    raise
         _write_side({"fired": True, "engine_quoted_signature": False})
-        return resp
+        raise AssertionError("the engine never quoted the link")
 
     _wrapped_get.__gflow_e2e_hook__ = True  # type: ignore[attr-defined]
     return _wrapped_get
