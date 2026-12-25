@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The command logs and prints the expected credit cost (1 credit per character for
   `eleven_multilingual_v2`) to stderr before sending, returns `expected_cost`, `cost`, and
   `cost_unit` in `--json` output, and maps missing keys/voices/caps to exit 11, quota
-  exhaustion to exit 37, rate limits to exit 4, and over-cap requests to exit 45. Under
+  exhaustion to exit 37, rate limits to exit 4 (or 40 with `GFLOW_CLI_EXIT_CODES=2`), and
+  over-cap requests to exit 45. Under
   MCP `--no-spend`, `provider: "elevenlabs"` is refused with 403 (`charged: "no"`).
   API keys and narration text are never included in logs or errors.
 

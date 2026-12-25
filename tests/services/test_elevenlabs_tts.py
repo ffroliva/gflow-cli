@@ -145,6 +145,13 @@ def test_pre_request_validation_refuses_without_sending(
             "invalid_request",
         ),
         (
+            400,
+            {"detail": {"status": f"{_SECRET_KEY} {_TEXT}"}},
+            ConfigurationError,
+            "no",
+            r"HTTP 400\)\.$",
+        ),
+        (
             302,
             None,
             ConfigurationError,

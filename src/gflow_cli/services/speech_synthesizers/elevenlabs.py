@@ -27,6 +27,21 @@ _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _KEY_HINT = "Set ELEVENLABS_API_KEY to a valid ElevenLabs API key."
 _VOICE_HINT = "Provide a valid ElevenLabs voice ID."
 _HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
+_ALLOWED_DETAIL_STATUSES = frozenset(
+    {
+        "detected_unusual_activity",
+        "forbidden",
+        "invalid_api_key",
+        "invalid_request",
+        "max_character_limit_exceeded",
+        "missing_permissions",
+        "model_deprecated_free_users",
+        "quota_exceeded",
+        "too_many_requests",
+        "unauthorized",
+        "voice_not_found",
+    }
+)
 
 
 def expected_tts_cost(text: str) -> int:
@@ -136,13 +151,13 @@ def _check_response_status(response: httpx.Response) -> None:
 
 
 def _detail_status(response: httpx.Response) -> str:
-    """ElevenLabs' ``detail.status`` refusal code, or empty when the body has none."""
+    """Allowlisted ElevenLabs ``detail.status`` code, or empty for missing/unknown values."""
     try:
         detail: Any = response.json().get("detail")
     except (ValueError, AttributeError):
         return ""
     status: Any = cast(dict[str, Any], detail).get("status") if isinstance(detail, dict) else None
-    return status if isinstance(status, str) else ""
+    return status if isinstance(status, str) and status in _ALLOWED_DETAIL_STATUSES else ""
 
 
 def _parse_audio(response: httpx.Response) -> SynthesisResult:
