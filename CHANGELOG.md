@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`image i2i` with `nano3` sends 2 to 5 captioned references over direct HTTP at 3:4, count 1
   ([#2142](https://github.com/ffroliva/gflow-cli/pull/2142)).** References that go by media id, with no
   local file kept, no longer need Flow's page, and images from another project are accepted in this
+  shape. Measured with 2, 3, 4 and 5 references; references from another project are not measured in this
   shape. `nano2` keeps its limits (2 to 4 at 9:16), and every other `nano3` shape is routed as before.
 
 ### Security
