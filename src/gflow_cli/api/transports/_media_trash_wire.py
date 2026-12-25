@@ -27,7 +27,7 @@ log = structlog.get_logger(__name__)
 TRASH_RPC = "pGCYOe"
 TRASH_FIELD_MASK = "metadata.archived"
 #: Flow's own page also clears ``collection_id``; Flow refuses that (code 3) for a character's
-#: image (measured 2026-12-25, #2201), and trashing never changed it.
+#: image (measured 2026-12-25, #2201). Trashing sets ``metadata.archived`` only.
 RESTORE_FIELD_MASKS = ("metadata.archived",)
 
 SCRAPE_WIZ_JS = """

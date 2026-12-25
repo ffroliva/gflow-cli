@@ -95,7 +95,16 @@ def world(e2e_profile_dir: Path) -> Iterator[dict[str, Any]]:
         yield state
     finally:
         # Restore in a finally block through restore_media_service (direct, then browser)
-        cleanup_e2e_media_trash(state)
+        try:
+            cleanup_e2e_media_trash(state)
+        finally:
+            if entity_id := state.get("character_id"):
+                removed = CliRunner().invoke(
+                    main,
+                    ["character", "rm", "--project", state["project_id"], "--id", entity_id]
+                    + ["--yes", "--profile", state["profile"]],
+                )
+                assert removed.exit_code == 0, removed.output[-400:]
 
 
 async def _assert_media_listing_state(
@@ -224,7 +233,9 @@ def _character_image(world: dict[str, Any], tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, f"create failed ({result.exit_code}): {result.output[-400:]}"
     # Flow's trash takes an image's workflow id (#1451); this image is not in the catalog.
-    world["media_id"] = str(json.loads(result.stdout)["character"]["workflow_ids"][0])
+    character = json.loads(result.stdout)["character"]
+    world["character_id"] = str(character["entity_id"])
+    world["media_id"] = str(character["workflow_ids"][0])
     world["project_id"] = project
 
 
