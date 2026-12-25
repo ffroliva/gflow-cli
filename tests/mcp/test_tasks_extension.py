@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import AsyncMock
 
 import pytest
 from mcp import Client
+from mcp.client.extension import ClientExtension, ResultClaim
 from mcp.shared.exceptions import MCPError
-from mcp.types import METHOD_NOT_FOUND, CancelTaskRequestParams, GetTaskRequestParams, Request
-from pydantic import TypeAdapter
+from mcp.types import (
+    METHOD_NOT_FOUND,
+    MISSING_REQUIRED_CLIENT_CAPABILITY,
+    CallToolResult,
+    CancelTaskRequestParams,
+    GetTaskRequestParams,
+    Request,
+    Result,
+)
+from pydantic import ConfigDict, Field, TypeAdapter
 
 from gflow_cli.data.store import DataStore
 from gflow_cli.mcp.tasks_extension import TasksExtension
@@ -131,10 +140,52 @@ class _Raw(Request[Any, str]):
     params: dict[str, Any] | None = None
 
 
-async def _wire(mode: str, method: str, task_id: str) -> dict[str, Any]:
+class _CreateTaskPayload(Result):
+    model_config = ConfigDict(populate_by_name=True)
+
+    result_type: Literal["task"] = Field(alias="resultType")
+    task_id: str = Field(alias="taskId")
+    status: str
+    created_at: str = Field(alias="createdAt")
+    last_updated_at: str = Field(alias="lastUpdatedAt")
+    ttl_ms: int | None = Field(default=None, alias="ttlMs")
+
+
+class _TasksClientExtension(ClientExtension):
+    identifier = "io.modelcontextprotocol/tasks"
+
+    def __init__(
+        self, seen: list[_CreateTaskPayload] | None = None, *, with_claim: bool = True
+    ) -> None:
+        self._seen = seen
+        self._with_claim = with_claim
+
+    def claims(self) -> list[ResultClaim[_CreateTaskPayload]]:
+        if not self._with_claim:
+            return []
+
+        async def resolve(payload: _CreateTaskPayload, _ctx: Any) -> CallToolResult:
+            if self._seen is not None:
+                self._seen.append(payload)
+            return CallToolResult(
+                content=[],
+                structured_content={"status": "pending", "task_id": payload.task_id},
+            )
+
+        return [ResultClaim(result_type="task", model=_CreateTaskPayload, resolve=resolve)]
+
+
+async def _wire(
+    mode: str,
+    method: str,
+    task_id: str,
+    *,
+    declare_tasks: bool = True,
+) -> dict[str, Any]:
     from gflow_cli.mcp.server import server
 
-    async with Client(server, mode=mode) as client:
+    exts = [_TasksClientExtension(with_claim=mode != "legacy")] if declare_tasks else None
+    async with Client(server, mode=mode, extensions=exts) as client:
         session = client._session  # pyright: ignore[reportPrivateUsage]
         assert session is not None
         return await session.send_request(
@@ -251,3 +302,91 @@ async def test_tasks_cancel_then_get_on_the_wire_per_state(served: DataStore, mo
     }
     assert "nothing was charged" in got["w"]["statusMessage"].lower()
     assert "may still" in got["r"]["statusMessage"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+@pytest.mark.parametrize("method", ["tasks/get", "tasks/cancel"])
+async def test_non_declaring_client_gets_minus_32021_without_mutating(
+    served: DataStore, mode: str, method: str
+) -> None:
+    """SEP-2663 L799: non-declaring clients MUST receive -32021 for tasks/get and tasks/cancel."""
+    _enqueue(served, "t")
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        await _wire(mode, method, "t", declare_tasks=False)
+
+    matched, _ = caught.value.split(MCPError)
+    assert matched is not None
+    errors = [e for e in _leaves(matched) if isinstance(e, MCPError)]
+    assert {e.code for e in errors} == {MISSING_REQUIRED_CLIENT_CAPABILITY}
+    data = errors[0].data
+    assert isinstance(data, dict)
+    assert data["requiredCapabilities"]["extensions"]["io.modelcontextprotocol/tasks"] == {}
+    task = QueueRepository(served).get_task("t")
+    assert task is not None and task.status == "pending"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+@pytest.mark.parametrize("declare_tasks", [False, True])
+async def test_wait_false_returns_create_task_result_only_for_modern_declaring_clients(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    served: DataStore,
+    mode: str,
+    declare_tasks: bool,
+) -> None:
+    """SEP-2663 (#1105): 2026-07-28 declaring clients receive resultType='task' on wait=false;
+    legacy or non-declaring clients continue receiving the normal CallToolResult."""
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.server import server
+
+    home = tmp_path / "home"
+    (home / "profile_default").mkdir(parents=True, exist_ok=True)
+    (home / "profile_default" / ".gflow_account").write_text("user@example.com")
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(served.path))
+    reset_settings()
+    monkeypatch.setattr("gflow_cli.mcp.tools._run_detached", AsyncMock())
+
+    seen: list[_CreateTaskPayload] = []
+    exts = [_TasksClientExtension(seen, with_claim=mode != "legacy")] if declare_tasks else None
+    async with Client(server, mode=mode, extensions=exts) as client:
+        reply = await client.call_tool("gflow_generate_image", {"prompt": "test", "wait": False})
+        assert not reply.is_error
+        payload = reply.structured_content
+        assert isinstance(payload, dict)
+        assert payload["status"] == "pending"
+        task_id = payload["task_id"]
+        if mode == "2026-07-28" and declare_tasks:
+            assert len(seen) == 1
+            assert seen[0].task_id == task_id
+            assert seen[0].status == "working"
+            assert seen[0].ttl_ms is None
+            assert seen[0].created_at and seen[0].last_updated_at
+            session = client._session  # pyright: ignore[reportPrivateUsage]
+            assert session is not None
+            got = await session.send_request(
+                _Raw(method="tasks/get", params={"taskId": task_id}),
+                TypeAdapter(dict[str, Any]),
+            )
+            assert got["taskId"] == task_id and got["status"] == "working"
+        else:
+            assert seen == []
+    reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_synchronous_tool_never_returns_create_task_result(
+    served: DataStore,
+) -> None:
+    from gflow_cli.mcp.server import server
+
+    seen: list[_CreateTaskPayload] = []
+    async with Client(
+        server, mode="2026-07-28", extensions=[_TasksClientExtension(seen)]
+    ) as client:
+        reply = await client.call_tool("gflow_list_models", {})
+        assert not reply.is_error
+        assert seen == []
