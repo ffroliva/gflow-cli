@@ -135,7 +135,7 @@ from individual profiles and vary by profile and session history.
   (**2 h 35** later); a single-prompt, single-image probe succeeded at 13:55:09 UTC
   (**3 h 35** after the first refusal, 1 h after the second).
 - **The tolerated rate dropped after a refusal:** at ~340–350 s between submits
-  (4 per 30 min), 9 images passed (07:51–08:38 UTC), then 7 more passed before the
+  (about 5 per 30 min; the report calls it 4 per 30 min), 9 images passed (07:51–08:38 UTC), then 7 more passed before the
   8th submit (5th inside a 30-min window) was refused at 10:30:24 UTC. After
   a silence (reported as 3 h 33; the timestamps are 4 h 33 apart), one probe at
   15:03:12 UTC passed; 3 images ~5 min 45 apart
