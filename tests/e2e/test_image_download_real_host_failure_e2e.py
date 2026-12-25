@@ -3,7 +3,7 @@
 All four cases spend zero Veo credits:
 * #2275: CLI ``image t2i --json`` and MCP ``gflow_generate_image`` with corrupted signed URL.
 * #2276: CLI ``data download <clip> --json`` and MCP ``gflow_download_media`` on an existing
-  clip (disposable catalog copy, empty output dir) with 1 ms Playwright timeout in
+  clip (disposable catalog copy, empty output dir) with very short Playwright timeout in
   ``get_signed_media``.
 """
 
