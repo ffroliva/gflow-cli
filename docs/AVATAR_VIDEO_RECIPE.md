@@ -188,5 +188,5 @@ With the MCP server connected (`gflow mcp setup`), an assistant such as Claude C
 | Voice and lips drift apart | Measure with `clip_qa.py` and shift the audio as in step 6. |
 | Exit 45 | Flow's quote is above `--max-credits`. Nothing was charged. Raise the cap or shorten the take. |
 | Exit 11 | A configuration problem; the error's detail names it. Common causes: another gflow command is using the same profile, or the composer does not offer the requested duration for the model. |
-| A refusal for unusual activity | Flow did not bill it. Stop for 30 to 60 minutes before the next take, as [Account safety](ACCOUNT_SAFETY.md) describes; retrying at once raises the risk to the account. |
+| A refusal for unusual activity | Flow did not bill it. Stop and wait before the next take, then send one small probe (recovery time varies and has been measured to take hours, as [Account safety](ACCOUNT_SAFETY.md) describes); retrying at once raises the risk to the account. |
 | The face or outfit changes between takes | Keep the character description identical in every prompt, and add `--body-image` to the character. |

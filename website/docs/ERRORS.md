@@ -219,11 +219,16 @@ place today:
 - A queued run with `out_file` (MCP or `gflow serve`) that cannot deliver the file after generation
   (`ConfigurationError`) reads `yes` or `maybe` and `reconcile`: the result is in the Flow project.
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
-  no generation record) is not billed, and is retried once from a new headless browser process.
+  no generation record) is not billed, and is retried once from a new browser process
+  (`headless` under `auto` or `headless`, `headed` under `headed`; direct `image upscale` under
+  `auto` retries `headed`). No setting disables this single retry on `direct_http`
+  (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP altogether), so each refused direct submit can be sent twice.
   A second refusal is final (one exception follows): `WafRejectionError`
-  with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
-  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and, when the retry ran headless,
-  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). The one exception is `video upscale` with no scale given ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)): after two refused direct 1080p attempts it continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start, keeps the exit-10 refusal. A video
+  with `charged: no`, `retryable: false` and `next_action: wait`; its hint states that recovery
+  time varies and has been measured to take hours (pointing to
+  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md)), advises waiting and sending one small probe, and, when
+  the retry ran headless, names `--browser-visibility headed`
+  ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). The one exception is `video upscale` with no scale given ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)): after two refused direct 1080p attempts it continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start, keeps the exit-10 refusal. A video
   upscale's hint also asks the person to check that the clip's download options offer the
   scale ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
@@ -235,8 +240,9 @@ place today:
   [spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
   4K (a 4K video bills on click; 4K and 8K image billing was measured once at 0 credits and is still treated
   the same), and a refusal on the `jwpduf` status poll, which
-  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
-  cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given:
+  recovery time varies and no fixed cooldown is promised. Any other refusal of those RPCs stays
+  `WireFormatError` (exit 7).
   A clip Flow has already rendered at the requested scale is served through `as29s` with no
   export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
   ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a

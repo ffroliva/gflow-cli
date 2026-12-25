@@ -123,12 +123,15 @@ local catalog.
 ## The retry rule
 
 When Flow refuses a direct submit as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, nothing was billed. gflow
-closes that browser process, starts a new headless one, mints a new token and sends the request
-**once** more, logging the `mint.retried` warning. A
+closes that browser process, starts a new one (`headless` under `auto` or `headless`, `headed`
+under `headed`; direct `image upscale` under `auto` retries `headed`), mints a new token and
+sends the request **once** more, logging the `mint.retried` warning. No setting disables this
+single retry on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP
+altogether), so each refused direct submit can be sent twice. A
 second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `retryable: false`
-and `next_action: "wait"`. Wait out the cooldown in
-[ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back) before trying again, or run with
-`--browser-visibility headed`. For a video upscale, first check that the clip's download options
+and `next_action: "wait"`. Wait for recovery (which varies and has been measured to take hours;
+see [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back)) and send one small probe
+before resuming, or run with `--browser-visibility headed`. For a video upscale, first check that the clip's download options
 in Flow offer the scale ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)). With no scale given, a twice-refused video upscale continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start (exit 28 or 15), keeps the exit-10 refusal ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)). A failure after the request was sent is never resent: it reports
 `charged: "maybe"` and `next_action: "reconcile"`. If the new browser process cannot start,
 the run ends with `RelaunchFailed` (exit 15, `charged: "no"`), whose detail names the refusal. When a request that reached no Flow endpoint falls back
