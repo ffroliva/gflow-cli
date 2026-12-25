@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import secrets
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse
 
 import structlog
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from playwright.async_api import Locator, Page
 
-    from gflow_cli.errors import Charged
+    from gflow_cli.errors import Charged, DownloadRefusal
 
 log = structlog.get_logger(__name__)
 
@@ -135,11 +135,6 @@ _ALLOWED_DOWNLOAD_HOST_SUFFIXES: tuple[str, ...] = (
     # (Expires + KeyName=labs-flow-prod-cdn-key + Signature), measured 2026-09-05.
     "flow-content.google",
 )
-
-
-#: Why gflow refused a download link (#2279). A stable set: it is in the problem details, the
-#: weekly totals and docs/ERRORS.md. ``other`` is a refusal ``download_refusal`` cannot name.
-DownloadRefusal = Literal["not-https", "host-not-listed", "malformed-link", "other"]
 
 
 def _is_google_download_host(host: str) -> bool:

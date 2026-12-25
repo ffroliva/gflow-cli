@@ -10,11 +10,13 @@ from gflow_cli.error_docs import cli_docs_pointer
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from gflow_cli.api.transports._ui_common import DownloadRefusal
     from gflow_cli.diagnostics import IncidentRef
 
 #: Whether Flow may have billed the failed operation (#1201).
 Charged = Literal["no", "maybe", "yes"]
+#: Why gflow refused a download link (#2279). A stable set: it is in the problem details, the
+#: weekly totals and docs/ERRORS.md. ``other`` is a refusal ``download_refusal`` cannot name.
+DownloadRefusal = Literal["not-https", "host-not-listed", "malformed-link", "other"]
 #: What a caller should do next (#1201). See docs/ERRORS.md for each value's meaning.
 NextAction = Literal[
     "retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "consent", "none"

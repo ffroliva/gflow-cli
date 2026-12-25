@@ -37,7 +37,7 @@ from gflow_cli.errors import GFlowError
 from gflow_cli.observability import is_terminal
 
 if TYPE_CHECKING:
-    from gflow_cli.api.transports._ui_common import DownloadRefusal
+    from gflow_cli.errors import DownloadRefusal
     from gflow_cli.tools.spec import ToolSpec
 
 log = structlog.get_logger(__name__)
