@@ -389,7 +389,7 @@ async def test_twice_refused_upscale_points_to_the_download_options_and_headed(
 
     assert legacy_exit_code_for(err) == 10
     assert (err.charged, err.next_action, err.retryable) == ("no", "wait", False)
-    assert "download options in Google Flow offer 1080p;" in err.remediation_hint
+    assert "download options in Google Flow offer 1080p." in err.remediation_hint
     assert "--browser-visibility headed" in err.remediation_hint
     assert COOLDOWN_GUIDANCE in err.remediation_hint
 
