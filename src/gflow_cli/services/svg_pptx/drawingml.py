@@ -11,8 +11,8 @@ from gflow_cli.services.svg_path import Seg
 from gflow_cli.services.svg_pptx.color import alpha_amount, is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.color import color as parse_paint
 from gflow_cli.services.svg_pptx.context import Context
-from gflow_cli.services.svg_pptx.defs import Gradient, url_id
-from gflow_cli.services.svg_pptx.geometry import Matrix, apply, emu
+from gflow_cli.services.svg_pptx.defs import MAX_POSITIVE_COORD_EMU, Gradient, url_id
+from gflow_cli.services.svg_pptx.geometry import Matrix, apply, decompose, emu
 from gflow_cli.services.svg_pptx.parse import local
 from gflow_cli.services.svg_pptx.style import compute_style
 from gflow_cli.services.svg_pptx.units import length, to_float
@@ -137,7 +137,7 @@ def line_xml(ctx: Context, style: dict[str, str], scale: float) -> str:
     return f'<a:ln w="{width_emu}" cap="{cap}">{paint}{dash}{join}{ends}</a:ln>'
 
 
-def effect_xml(ctx: Context, style: dict[str, str]) -> str:
+def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> str:
     fid = url_id(style.get("filter"))
     if fid is None:
         return "<a:effectLst/>"
@@ -145,9 +145,24 @@ def effect_xml(ctx: Context, style: dict[str, str]) -> str:
     if shadow is None:
         ctx.report.degraded["filter"] += 1
         return "<a:effectLst/>"
-    blur = round(shadow.std * 2 * ctx.scale)
-    dist = round(math.hypot(shadow.dx, shadow.dy) * ctx.scale)
-    direction = round((math.degrees(math.atan2(shadow.dy, shadow.dx)) % 360) * 60000)
+    dx, dy, blur_scale = shadow.dx, shadow.dy, 1.0
+    if m is not None:
+        a, b, c, d, _e, _f = m
+        dx, dy = a * shadow.dx + c * shadow.dy, b * shadow.dx + d * shadow.dy
+        sx, sy, _rot = decompose(m)
+        blur_scale = (sx + sy) / 2
+    raw_blur = shadow.std * 2 * blur_scale * ctx.scale
+    raw_dist = math.hypot(dx, dy) * ctx.scale
+    if (
+        not (math.isfinite(raw_blur) and math.isfinite(raw_dist))
+        or raw_blur > MAX_POSITIVE_COORD_EMU
+        or raw_dist > MAX_POSITIVE_COORD_EMU
+    ):
+        ctx.report.degraded["filter"] += 1
+        return "<a:effectLst/>"
+    blur = round(raw_blur)
+    dist = round(raw_dist)
+    direction = round((math.degrees(math.atan2(dy, dx)) % 360) * 60000)
     return (
         f'<a:effectLst><a:outerShdw blurRad="{blur}" dist="{dist}" dir="{direction}" '
         f'algn="ctr" rotWithShape="0"><a:srgbClr val="{shadow.color}">{alpha_xml(shadow.alpha)}'

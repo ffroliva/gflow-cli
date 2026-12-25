@@ -38,6 +38,7 @@ class Defs:
     classes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
 
+MAX_POSITIVE_COORD_EMU = 27_273_042_316_900
 _COMPOSITE_SHADOW_TAGS = frozenset(
     {"feFlood", "feComposite", "feGaussianBlur", "feOffset", "feMerge"}
 )
@@ -69,42 +70,109 @@ def _blur_std(blur: ET.Element) -> float | None:
         return None
     if any(not math.isfinite(v) or v < 0 for v in vals):
         return None
-    return sum(vals) / len(vals)
+    mean = sum(v / len(vals) for v in vals)
+    doubled = 2 * mean
+    if not math.isfinite(doubled) or doubled > MAX_POSITIVE_COORD_EMU:
+        return None
+    return mean
+
+
+def _resolve_input(ref: str | None, idx: int, children: list[ET.Element]) -> int | str | None:
+    """Resolve a filter primitive's ``in`` reference against earlier primitives."""
+    if not ref:
+        return idx - 1 if idx > 0 else "SourceGraphic"
+    if ref in ("SourceGraphic", "SourceAlpha"):
+        return ref
+    for prev in range(idx - 1, -1, -1):
+        if children[prev].get("result") == ref:
+            return prev
+    return None
+
+
+def _shadow_root(children: list[ET.Element]) -> int | None:
+    """Shadow input index when the final primitive puts ``SourceGraphic`` over it."""
+    last_idx = len(children) - 1
+    last = children[last_idx]
+    tag = local(last.tag)
+    if tag == "feMerge":
+        nodes = list(last)
+        if len(nodes) != 2 or any(local(n.tag) != "feMergeNode" for n in nodes):
+            return None
+        under = _resolve_input(nodes[0].get("in"), last_idx, children)
+        over = _resolve_input(nodes[1].get("in"), last_idx, children)
+        return under if isinstance(under, int) and over == "SourceGraphic" else None
+    if tag == "feComposite" and (last.get("operator") or "over").strip().lower() == "over":
+        in2 = last.get("in2")
+        if not in2:
+            return None
+        over = _resolve_input(last.get("in"), last_idx, children)
+        under = _resolve_input(in2, last_idx, children)
+        return under if isinstance(under, int) and over == "SourceGraphic" else None
+    return None
+
+
+def _parse_offset(el: ET.Element) -> tuple[float, float] | None:
+    dx, dy = to_float(el.get("dx")), to_float(el.get("dy"))
+    return (dx, dy) if math.isfinite(dx) and math.isfinite(dy) else None
+
+
+def _flood_in_source(
+    el: ET.Element, idx: int, children: list[ET.Element], visited: set[int]
+) -> tuple[tuple[str, float], int | str | None] | None:
+    """Validate ``feComposite(operator="in")`` fed by an ``feFlood`` and explicit ``in2``."""
+    if (el.get("operator") or "over").strip().lower() != "in" or not el.get("in2"):
+        return None
+    fg = _resolve_input(el.get("in"), idx, children)
+    if not isinstance(fg, int) or fg in visited or local(children[fg].tag) != "feFlood":
+        return None
+    paint = _flood_paint(children[fg])
+    if paint is None:
+        return None
+    visited.add(fg)
+    return paint, _resolve_input(el.get("in2"), idx, children)
+
+
+def _walk_shadow_chain(start: int, children: list[ET.Element], visited: set[int]) -> Shadow | None:
+    cur: int | str | None = start
+    paint: tuple[str, float] | None = None
+    std: float | None = None
+    offset: tuple[float, float] | None = None
+    while isinstance(cur, int) and cur not in visited:
+        visited.add(cur)
+        el, tag = children[cur], local(children[cur].tag)
+        if tag == "feOffset" and offset is None:
+            offset = _parse_offset(el)
+            if offset is None:
+                return None
+            cur = _resolve_input(el.get("in"), cur, children)
+        elif tag == "feGaussianBlur" and std is None:
+            std = _blur_std(el)
+            if std is None:
+                return None
+            cur = _resolve_input(el.get("in"), cur, children)
+        elif tag == "feComposite" and paint is None:
+            step = _flood_in_source(el, cur, children, visited)
+            if step is None:
+                return None
+            paint, cur = step
+        else:
+            return None
+    if cur != "SourceAlpha" or paint is None or std is None or len(visited) != len(children):
+        return None
+    dx, dy = offset or (0.0, 0.0)
+    return Shadow(dx=dx, dy=dy, std=std, color=paint[0], alpha=paint[1])
 
 
 def _composite_shadow(filter_el: ET.Element) -> Shadow | None:
-    """Recognise composite SVG shadows: ``feFlood`` + ``feComposite(in)`` + ``feGaussianBlur``
-    with optional ``feOffset``, ``feComposite(over)`` and ``feMerge``."""
+    """Recognise composite outer-shadow graphs ending in ``SourceGraphic`` over a
+    flood-coloured, blurred, optionally offset ``SourceAlpha``."""
     children = list(filter_el)
-    if not children:
+    if not children or any(local(c.tag) not in _COMPOSITE_SHADOW_TAGS for c in children):
         return None
-    by_tag: dict[str, list[ET.Element]] = {}
-    for child in children:
-        tag = local(child.tag)
-        if tag not in _COMPOSITE_SHADOW_TAGS:
-            return None
-        by_tag.setdefault(tag, []).append(child)
-    floods = by_tag.get("feFlood", [])
-    blurs = by_tag.get("feGaussianBlur", [])
-    composites = by_tag.get("feComposite", [])
-    offsets = by_tag.get("feOffset", [])
-    merges = by_tag.get("feMerge", [])
-    if len(floods) != 1 or len(blurs) != 1 or not composites:
+    start = _shadow_root(children)
+    if start is None:
         return None
-    if len(offsets) > 1 or len(merges) > 1:
-        return None
-    ops = [(c.get("operator") or "over").strip().lower() for c in composites]
-    if "in" not in ops or any(op not in ("in", "over") for op in ops):
-        return None
-    if merges and any(local(node.tag) != "feMergeNode" for node in merges[0]):
-        return None
-    paint = _flood_paint(floods[0])
-    std = _blur_std(blurs[0])
-    if paint is None or std is None:
-        return None
-    dx = to_float(offsets[0].get("dx")) if offsets else 0.0
-    dy = to_float(offsets[0].get("dy")) if offsets else 0.0
-    return Shadow(dx=dx, dy=dy, std=std, color=paint[0], alpha=paint[1])
+    return _walk_shadow_chain(start, children, {len(children) - 1})
 
 
 def _shadow_of(filter_el: ET.Element) -> Shadow | None:
