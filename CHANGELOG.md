@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
   yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
   again in a minute.
+- **Composite SVG shadow filters now map to PowerPoint outer shadows in `gflow image pptx` (#2120).**
+  Filters built from `feFlood`, `feComposite` (`operator="in"`, with optional `"over"`), `feGaussianBlur`,
+  and optional `feOffset` / `feMerge` now emit `<a:outerShdw>` on both vector shapes and `<image>` layers.
+  Other filters (such as `feMorphology` and bare `feGaussianBlur`) remain counted under `degraded.filter`.
 
 ### Fixed
 

@@ -981,3 +981,85 @@ def test_nesting_built_through_use_raises_the_typed_error(tmp_path: Path) -> Non
 
     with pytest.raises(SvgConversionError, match="nests elements more than"):
         convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
+
+
+def test_composite_shadow_filters_map_to_outer_shadow_on_shapes_and_images(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="soft">'
+        '<feFlood flood-color="#112233" flood-opacity="0.4"/>'
+        '<feComposite operator="in" in2="SourceGraphic"/>'
+        '<feGaussianBlur stdDeviation="4 8"/>'
+        "</filter>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4"/>'
+        '<feGaussianBlur stdDeviation="5"/>'
+        '<feFlood style="flood-color: rgba(16, 32, 48, 0.5)"/>'
+        '<feComposite operator="in"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<rect x="10" y="10" width="100" height="80" fill="#fff" filter="url(#drop)"/>'
+        '<image href="layer.png" x="200" y="20" width="100" height="100" filter="url(#soft)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    assert len(shadows) == 2
+    rect_sh, img_sh = shadows
+    assert int(rect_sh.get("dist")) > 0
+    assert rect_sh.find("a:srgbClr", ns).get("val") == "102030"
+    assert rect_sh.find("a:srgbClr/a:alpha", ns).get("val") == "50000"
+    assert img_sh.get("dist") == "0"
+    # stdDeviation="4 8" averages to 6 -> blurRad = 12 * scale
+    scale = deck.slide_width / 1600
+    assert int(img_sh.get("blurRad")) == round(12 * scale)
+    assert img_sh.find("a:srgbClr", ns).get("val") == "112233"
+    assert img_sh.find("a:srgbClr/a:alpha", ns).get("val") == "40000"
+
+
+@pytest.mark.parametrize(
+    "filter_body",
+    [
+        '<feMorphology operator="dilate" radius="2"/>',
+        '<feGaussianBlur stdDeviation="3"/>',
+        '<feColorMatrix type="saturate" values="0"/>',
+        '<feFlood flood-color="#000"/><feComposite operator="xor"/>'
+        '<feGaussianBlur stdDeviation="2"/>',
+        '<feFlood flood-color="#000"/><feComposite operator="in"/>'
+        '<feGaussianBlur stdDeviation="-1"/>',
+        '<feFlood flood-color="url(#bad)"/><feComposite operator="in"/>'
+        '<feGaussianBlur stdDeviation="2"/>',
+        '<feComposite operator="in"/><feGaussianBlur stdDeviation="2"/>',
+    ],
+    ids=[
+        "morphology",
+        "bare-blur",
+        "color-matrix",
+        "composite-xor",
+        "negative-blur",
+        "unreadable-color",
+        "missing-flood",
+    ],
+)
+def test_non_shadow_or_invalid_filters_stay_degraded(tmp_path: Path, filter_body: str) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="f">{filter_body}</filter></defs>'
+        '<rect x="10" y="10" width="50" height="50" fill="#fff" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded["filter"] == 1
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    assert deck.slides[0]._element.findall(".//a:outerShdw", ns) == []
