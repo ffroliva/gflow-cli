@@ -165,8 +165,9 @@ process (`headless` under `auto` or `headless`, `headed` under `headed`; direct
 `image upscale` under `auto` retries `headed`): a page Flow had refused stayed
 refused for about 20 minutes in measurement, while a fresh browser process was
 accepted. A second refusal is final (`charged: "no"`, `retryable: false`,
-`next_action: "wait"`), which means **one refused direct run can spend two
-rejected submits** before stopping. There is **no setting to disable this single
+`next_action: "wait"`), which means **each refused direct submit is sent
+twice**. A run with several prompts continues after a refusal by default, so it can send two
+submits per refused prompt; `--fail-fast` stops at the first one. There is **no setting to disable this single
 refusal retry** while staying on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation`
 switches off direct HTTP altogether and drives Flow's UI instead, where a refused
 submit is not retried). A `video upscale` with no scale given then tries the

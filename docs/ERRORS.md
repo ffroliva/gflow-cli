@@ -218,8 +218,7 @@ place today:
   no generation record) is not billed, and is retried once from a new browser process
   (`headless` under `auto` or `headless`, `headed` under `headed`; direct `image upscale` under
   `auto` retries `headed`). No setting disables this single retry on `direct_http`
-  (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP altogether), so one refused
-  direct run can spend two rejected submits before stopping.
+  (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP altogether), so each refused direct submit is sent twice.
   A second refusal is final (one exception follows): `WafRejectionError`
   with `charged: no`, `retryable: false` and `next_action: wait`; its hint states that recovery
   time varies and has been measured to take hours (pointing to

@@ -215,8 +215,8 @@ def _video_refusal_hint(setting: VisibilitySetting, exported: str) -> str:
     hint = (
         "Both attempts were refused and nothing was charged. On one account whose download "
         "menu did not offer the scale, Flow refused every upscale request this way. Check that "
-        f"the clip's download options in Google Flow offer {exported}; if they do: "
-        f"{COOLDOWN_GUIDANCE}"
+        f"the clip's download options in Google Flow offer {exported}. If they "
+        f"do, wait and retry. {COOLDOWN_GUIDANCE}"
     )
     if setting is VisibilitySetting.HEADED:
         return f"{hint} The second attempt already ran in a headed browser."

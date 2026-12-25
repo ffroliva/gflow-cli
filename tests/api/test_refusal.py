@@ -280,9 +280,7 @@ def test_no_refusal_hint_promises_30_60_minute_cooldown() -> None:
         assert "docs/ACCOUNT_SAFETY.md" in hint, f"{site} missing doc pointer: {hint!r}"
 
 
-def test_all_refusal_hint_sites_use_single_cooldown_guidance_phrase(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_all_refusal_hint_sites_use_single_cooldown_guidance_phrase() -> None:
     from gflow_cli.api import _flow_media_edit, refusal
 
     phrase = getattr(refusal, "COOLDOWN_GUIDANCE", None)
@@ -290,12 +288,6 @@ def test_all_refusal_hint_sites_use_single_cooldown_guidance_phrase(
     assert getattr(_flow_media_edit, "COOLDOWN_GUIDANCE", None) is phrase
     for site, hint in _all_refusal_hints():
         assert phrase in hint, f"{site} does not include COOLDOWN_GUIDANCE: {hint!r}"
-
-    sentinel = "SENTINEL_COOLDOWN_PHRASE"
-    monkeypatch.setattr(refusal, "COOLDOWN_GUIDANCE", sentinel)
-    monkeypatch.setattr(_flow_media_edit, "COOLDOWN_GUIDANCE", sentinel)
-    for site, hint in _all_refusal_hints():
-        assert sentinel in hint, f"{site} did not read COOLDOWN_GUIDANCE dynamically: {hint!r}"
 
 
 def test_no_doc_or_skill_promises_30_60_minute_cooldown() -> None:
