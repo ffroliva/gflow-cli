@@ -26,8 +26,11 @@ _CHILD = r"""
 import asyncio, json, os, sqlite3, sys
 from pathlib import Path
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.transports import _common, _mc_media, _video_network
+from gflow_cli.api.transports import migrated_recover
+from gflow_cli.config import LogFormat, LogLevel
 from gflow_cli.errors import MediaDownloadError
+from gflow_cli.observability import configure_logging
+from gflow_cli.services.media_recovery import _require_video_project, resolve_asset
 from gflow_cli.worker.daemon import FlowWorker
 
 kind, control = sys.argv[1:]
@@ -50,11 +53,12 @@ async def legacy_get(page, url, **kwargs):
             retryable=kwargs.get("retryable")) from exc
 
 async def main():
+    configure_logging(LogFormat.JSON, LogLevel.INFO)  # as the CLI does: the log is stderr
     if control == "positive":
-        _common.get_signed_media = legacy_get
-        _mc_media.get_signed_media = legacy_get
-        _video_network.get_signed_media = legacy_get
+        migrated_recover.get_signed_media = legacy_get
     if kind == "worker":
+        clip_project = _require_video_project(
+            resolve_asset(media_id, profile=profile_name, route="e2e"), route="e2e", command="e2e")
         worker = FlowWorker(profile_name, str(db_path))
         try:
             worker.db.conn.execute(
@@ -62,9 +66,10 @@ async def main():
                 (profile_name, str(profile_dir), "2026-01-01T00:00:00Z"))
             task_id = "signed-log-2276"
             worker.repo.enqueue_task(task_id, profile_name, "t2v",
-                {"prompt":"unused", "project_id":project_id, "transport":"direct_http"})
+                {"prompt":"unused", "project_id":project_id, "transport":"ui_automation"})
             async def patched_generate_video(self, **kwargs):
-                return await self.download_video(media_id, out_path)
+                return await migrated_recover.recover_clip(self.page, project_id=clip_project,
+                    media_id=media_id, out_dir=out_path.parent)
             async def forbidden(*args, **kwargs):
                 raise AssertionError("unexpected generation route reached")
             FlowApiClient.generate_video = patched_generate_video
@@ -84,15 +89,15 @@ async def main():
         async with FlowApiClient(profile_dir=profile_dir, out_dir=out_path.parent) as client:
             if control == "positive":
                 import gflow_cli.api._flow_characters as chars
-                async def legacy_slot(self, *, project_id, entity_id, slot, media_id):
-                    target = out_path
-                    try:
-                        return await self.download(media_id, target)
-                    except Exception:
-                        chars.logger.warning("character.result_read_back_download_failed",
-                            entity_id=entity_id, slot=slot, exc_info=True)
-                        return None
-                FlowApiClient._download_character_slot_image = legacy_slot
+                import gflow_cli.api._flow_generation as generation
+                generation.retryable_engine_errors = lambda: ()  # leave the engine error as it is
+                real_warning = chars.logger.warning
+                class LegacyLogger:
+                    def __getattr__(self, name):
+                        return getattr(real_logger, name)
+                    def warning(self, event, **fields):
+                        real_warning(event, **fields, exc_info=True)
+                real_logger, chars.logger = chars.logger, LegacyLogger()
             await client._download_character_slot_image(project_id=project_id,
                 entity_id="e2e-existing-character", slot=0, media_id=media_id)
 
@@ -165,7 +170,8 @@ def _run_child(
         side_data = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
         fired = side_data.get("fired") is True
         quoted = side_data.get("engine_quoted_signature") is True
-        assert proc.returncode == 0, "child process did not complete"
+        finished = proc.returncode == 0  # a bool: a failed assert must not print the output
+        assert finished, "child process did not complete"
         assert fired and receiver.has_secret, "real download hook did not capture a signature"
         assert quoted, "engine error did not quote the signed URL"
         logged = receiver.in_text(stdout + stderr)
@@ -173,13 +179,13 @@ def _run_child(
             assert logged, "pre-fix positive control did not expose the signed link"
         else:
             assert not logged, "signed link appeared in child output"
-            assert (
-                "Task execution failed" in stderr
-                if kind == "worker"
-                else ("character.result_read_back_download_failed" in stderr)
-            ), "expected production failure event was not logged"
-            if kind == "worker":
-                assert "MediaDownloadError" in stderr, "typed worker error was not logged"
+            event = {
+                "worker": "Task execution failed",
+                "character": "character.result_read_back_download_failed",
+            }[kind]
+            event_logged, typed = event in stderr, "MediaDownloadError" in stderr
+            assert event_logged, "expected production failure event was not logged"
+            assert typed or kind == "character", "typed worker error was not logged"
 
 
 def test_worker_log_does_not_expose_signed_clip_link(
