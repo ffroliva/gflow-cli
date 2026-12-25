@@ -366,7 +366,7 @@ def test_music_login_without_a_browser_names_the_install_command(
     engine.chromium.launch_persistent_context.side_effect = RuntimeError(
         "BrowserType.launch_persistent_context: Executable doesn't exist at C:/x/chrome.exe"
     )
-    monkeypatch.setattr("playwright.async_api.async_playwright", lambda: engine)
+    monkeypatch.setattr("gflow_cli.engine_guard.async_playwright", lambda: engine)
     result = CliRunner().invoke(main, ["auth", "login", "--music", "--browser", "internal"])
     assert result.exit_code == 11, result.output
     assert "playwright install chromium" in " ".join(result.output.split())

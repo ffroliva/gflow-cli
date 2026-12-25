@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A lost connection no longer writes the Flow session to the log.** When a request made through the browser
+  engine failed, the engine's error carried the request's headers and address, so the session cookies, the Bearer
+  token and signed download links reached the local log, and the output of `video extend`, `image batch` and
+  `movie run`. The error now keeps its reason and drops that part. Logs written by earlier versions can hold these
+  values: delete them, do not share them, and sign out of the Google session if one was shared.
+- **A malformed ElevenLabs or Gemini speech key is no longer quoted in a logged traceback.**
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
   and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
 - **Security fixes of dependencies are merged automatically.** A Dependabot pull request on the root `uv.lock`
