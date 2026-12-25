@@ -44,7 +44,7 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY
-from tests.e2e.conftest import skip_if_1080p_refused_on_plan
+from tests.e2e.conftest import OMNI_AT_720P, add_saved_short_side, skip_if_1080p_refused_on_plan
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
@@ -57,7 +57,7 @@ _TRIES = 3
 _CASES: dict[str, tuple[str, str, int]] = {
     "1080p_portrait_or_long": (
         "1080p",
-        "AND model = 'omni_1_2_flash' AND (aspect_ratio = 'portrait' OR duration_seconds > 4)",
+        f"{OMNI_AT_720P} AND (aspect_ratio = 'portrait' OR duration_seconds > 4)",
         1080,
     ),
     "720p_upscale_of_360p": ("720p", "AND model = 'omni_1_2_flash'", 720),
@@ -79,6 +79,7 @@ def _real_rows(
         monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
     reset_settings()
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
+        add_saved_short_side(conn)
         rows = conn.execute(
             f"SELECT {_COLUMNS} FROM assets WHERE kind = 'video' AND profile_name = ? "
             "AND flow_project_id IS NOT NULL AND flow_workflow_id IS NOT NULL "

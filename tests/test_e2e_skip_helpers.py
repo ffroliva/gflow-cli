@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +21,8 @@ from gflow_cli.errors import (
 from tests.e2e.conftest import (
     MODEL_ACCESS_DENIED,
     NANO_PRO_NOT_OFFERED,
+    OMNI_AT_720P,
+    add_saved_short_side,
     skip_if_1080p_refused_on_plan,
     skip_if_nano_pro_unavailable,
     skip_if_refused_and_scale_disabled,
@@ -222,3 +226,25 @@ def test_anything_but_a_refusal_never_reads_the_menu(
 
     monkeypatch.setattr("tests.e2e.conftest._download_menu", read)
     _assert_no_skip(error)
+
+
+def test_only_clips_saved_at_720p_or_more_are_1080p_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sizes = {b"360p": (640, 360), b"720p": (720, 1280), b"unreadable": None}
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_video_upscale.mp4_track_dimensions", sizes.__getitem__
+    )
+    with sqlite3.connect(":memory:") as conn:
+        conn.execute("CREATE TABLE assets (id INTEGER, model TEXT)")
+        conn.execute("CREATE TABLE local_files (asset_id INTEGER, path TEXT)")
+        for asset_id, content in enumerate([*sizes, b"gone"]):
+            path = tmp_path / str(asset_id)
+            if content != b"gone":
+                path.write_bytes(content)
+            conn.execute("INSERT INTO assets VALUES (?, 'omni_1_2_flash')", (asset_id,))
+            conn.execute("INSERT INTO local_files VALUES (?, ?)", (asset_id, str(path)))
+        conn.execute("INSERT INTO assets VALUES (9, 'omni_1_2_flash')")  # never downloaded
+        add_saved_short_side(conn)
+        rows = conn.execute(f"SELECT id FROM assets WHERE 1 {OMNI_AT_720P}").fetchall()
+    assert rows == [(1,)]

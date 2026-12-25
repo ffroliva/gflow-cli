@@ -29,7 +29,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from gflow_cli.config import get_settings, reset_settings
-from tests.e2e.conftest import skip_if_1080p_refused_on_plan, skip_if_refused_and_scale_disabled
+from tests.e2e.conftest import (
+    OMNI_AT_720P,
+    add_saved_short_side,
+    skip_if_1080p_refused_on_plan,
+    skip_if_refused_and_scale_disabled,
+)
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
@@ -38,9 +43,9 @@ pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
 #: Items tried before a missing scale offer becomes a skip.
 _TRIES = 8
-#: kind -> (scale, extra SQL filter): Omni 1.2 Flash clips are offered 1080p.
+#: kind -> (scale, extra SQL filter): see ``OMNI_AT_720P`` for the 1080p clips.
 _CASES = {
-    "video": ("1080p", "AND model = 'omni_1_2_flash'"),
+    "video": ("1080p", OMNI_AT_720P),
     "image": ("2k", ""),
 }
 
@@ -61,6 +66,7 @@ def _catalogued(
         monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
     reset_settings()
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
+        add_saved_short_side(conn)
         rows = conn.execute(
             "SELECT flow_media_id, flow_project_id FROM assets WHERE kind = ? "
             "AND profile_name = ? AND flow_project_id IS NOT NULL "
@@ -72,7 +78,7 @@ def _catalogued(
         ).fetchall()
     reset_settings()
     if not rows:
-        pytest.skip(f"no catalogued {kind} for profile {profile!r}")
+        pytest.skip(f"no catalogued {kind} matches {where or _CASES[kind][1]!r} for {profile!r}")
     return [(str(r[0]), str(r[1])) for r in rows]
 
 
