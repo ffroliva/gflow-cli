@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
-  Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
+  The error of an interrupted clip download is measured on Google's video host. The log of a queued clip and
+  a character download are not measured against Flow (#2276).
 - **Uncaptioned same-project image UUIDs now work as `video i2v` frames on `flow.google.com`.**
   UI-routed image generations from `Z9cAtf`/`iFxMud` carry no catalog `display_name`, which caused
   CLI `video i2v` (and MCP `gflow_generate_video` when a local copy existed) to exit 36, and MCP
@@ -90,6 +91,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (recovery between 2 h 35 and 3 h 35, lower tolerated cadence after a refusal) alongside the earlier ~30 min
   profile observation, and document that each refused direct submit can be sent twice via the
   single fresh-browser retry (which has no opt-out setting on `direct_http`). No runtime behaviour changed.
+- **`gflow media restore` restores a character's image ([#2201](https://github.com/ffroliva/gflow-cli/issues/2201)).**
+  The request also cleared the item's collection, which Flow refuses for such an image (`code=3`), so it stayed in Flow's
+  Trash. It now clears only the archived flag. The same holds for the MCP tool `gflow_media_restore`.
 
 ## [0.122.0] — 2026-12-23
 

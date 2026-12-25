@@ -336,7 +336,7 @@ def then_error_requests_profile(world: dict[str, Any]) -> None:
     assert "--profile" in result.output, f"Expected '--profile' in output: {result.output}"
 
 
-@then(parsers.parse('a batchexecute mutation is sent for RPC "{rpcid}" with collection_id reset'))
+@then(parsers.parse('a batchexecute restore mutation is sent for RPC "{rpcid}"'))
 def then_rpc_restore_sent(world: dict[str, Any], rpcid: str) -> None:
     calls = world["wire_calls"]
     matching = [c for c in calls if c.get("rpcid") == rpcid and c.get("restore")]

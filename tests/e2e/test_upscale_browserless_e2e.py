@@ -31,7 +31,11 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY
-from tests.e2e.conftest import skip_if_1080p_refused_on_plan, skip_if_refused_and_scale_disabled
+from tests.e2e.conftest import (
+    OMNI_AT_720P,
+    skip_if_1080p_refused_on_plan,
+    skip_if_refused_and_scale_disabled,
+)
 from tests.e2e.test_direct_upscale_scales_e2e import (
     _CASES,
     _balance,
@@ -92,7 +96,7 @@ def test_cli_reads_with_no_browser(
 def test_cli_existing_1080p_export_with_no_browser(
     e2e_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    row = _real_rows(e2e_env, monkeypatch, "AND model = 'omni_1_2_flash'")[0]
+    row = _real_rows(e2e_env, monkeypatch, OMNI_AT_720P)[0]
     before = _balance(e2e_env)
     _seed(e2e_env, row)
 
@@ -131,7 +135,7 @@ def _clip_without_1080p_export(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
     from gflow_cli.config import get_settings
 
     monkeypatch.setattr("tests.e2e.test_direct_upscale_scales_e2e._TRIES", 12)
-    rows = _real_rows(env, monkeypatch, "AND model = 'omni_1_2_flash'")
+    rows = _real_rows(env, monkeypatch, OMNI_AT_720P)
     if home := env.get("GFLOW_CLI_HOME"):
         monkeypatch.setenv("GFLOW_CLI_HOME", home)
     reset_settings()
@@ -340,7 +344,7 @@ def test_mcp_stale_catalog_row_exports_the_listed_workflow(
 def test_mcp_existing_1080p_export_with_no_browser(
     mcp_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    row = _real_rows(mcp_env, monkeypatch, "AND model = 'omni_1_2_flash'")[0]
+    row = _real_rows(mcp_env, monkeypatch, OMNI_AT_720P)[0]
     before = _balance(mcp_env)
 
     first = _mcp(mcp_env, monkeypatch, row, "1080p")  # uncatalogued: resolved from the listing
