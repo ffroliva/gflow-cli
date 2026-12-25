@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never the message, and name `gflow feedback` with the incident when one was written. MCP replies, which already
   named the class, add the signature and that advice (`exception_class`, `fingerprint`). `auth login` printed the
   raw message of such an error and now follows the same rule; when its browser is not installed it exits 11 and
-  gives the install command (#2279).
+  says how to install it (#2279).
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
   unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
   without HTTPS (#2276).
@@ -31,10 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A lost connection no longer writes the Flow session to the log.** When a request made through the browser
   engine failed, the engine's error carried the request's headers and address, so the session cookies, the Bearer
   token and signed download links reached the local log, and the output of `video extend`, `image batch` and
-  `movie run`. The error now keeps its reason and drops that part. Logs, saved command output and MCP replies from
-  earlier versions can hold these values: delete them and do not share them. If one was shared, remove that session
+  `movie run`. The error now keeps its reason and drops that part. gflow writes
+  its log to stderr, so look in files you redirected it to, in the logs of your MCP client or service, and in saved
+  command output and MCP replies. Those from earlier versions can hold these values: delete them, or run
+  `gflow clean-logs`, and do not share them. Restart a running `gflow serve` or `gflow mcp run` after the update. If one was shared, remove that session
   at <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again
   ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
+- **`gflow clean-logs` finds and removes those values in saved logs.** Without a path it checks Claude Desktop's MCP
+  logs; `gflow doctor` does the same check (`env.saved_logs`) and names the command. It counts the values, never shows
+  them, and changes a file only with `--yes`. It has no MCP twin: it can rewrite the log of the client that calls it.
 - **A malformed ElevenLabs or Gemini speech key is no longer quoted in a logged traceback.**
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
   and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.

@@ -9,7 +9,7 @@
 **v0.123.0 — beta.** A security and fix release: a failed browser request no longer writes the Google session to the log, refused downloads say why, and errors stop advising a second paid generation.
 
 **Security.**
-- **The browser engine's errors no longer quote request headers and links**, so session cookies, the Bearer token and signed links stay out of the log and the output ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)). Delete logs written by earlier versions.
+- **The browser engine's errors no longer quote request headers and links**, so session cookies, the Bearer token and signed links stay out of the log and the output ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)). `gflow clean-logs` finds and removes them in logs saved by earlier versions, and `gflow doctor` checks Claude Desktop's.
 
 **Changed.**
 - **`image i2i` with `nano3` sends 2 to 5 captioned references over direct HTTP** at 3:4, count 1 (#2142).

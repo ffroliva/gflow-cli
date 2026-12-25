@@ -36,6 +36,7 @@ from gflow_cli.cli_auth_upload_terms import is_interactive_terminal
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
+from gflow_cli.cli_clean_logs import clean_logs as _clean_logs_command
 from gflow_cli.cli_config import config as _config_group
 from gflow_cli.cli_credits import credits as _credits_group
 from gflow_cli.cli_data import data as _data_group
@@ -1042,6 +1043,7 @@ main.add_command(_video_group)
 main.add_command(_image_group)
 _image_group.add_command(_image_pptx_command)
 main.add_command(_media_group)
+main.add_command(_clean_logs_command)
 for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen` is an alias
     _video_group.add_command(_video_gen_command, name=_name)
     _image_group.add_command(_image_gen_command, name=_name)

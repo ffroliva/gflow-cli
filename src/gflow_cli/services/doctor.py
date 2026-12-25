@@ -59,7 +59,7 @@ from gflow_cli.errors import (
     SecurityError,
 )
 from gflow_cli.redaction import redact_sensitive_text
-from gflow_cli.services import config_store
+from gflow_cli.services import config_store, log_secrets
 from gflow_cli.services import model_catalog as model_catalog_svc
 from gflow_cli.services.image_ports import GEMINI_PROFILE
 
@@ -77,6 +77,7 @@ _WIRE_READ = "auth.wire_read"
 _MODEL_CATALOG = "models.catalog_drift"
 _BROWSER_BINARY = "env.browser_binary"
 _UNKNOWN_KEYS = "env.unknown_keys"
+_LOG_SECRETS = "env.saved_logs"
 
 #: Frozen v1 check inventory — mirrored by tests/fixtures/doctor_env.py.
 CHECK_IDS: tuple[str, ...] = (
@@ -604,6 +605,34 @@ def _check_unknown_keys() -> list[Finding]:
     return findings
 
 
+def _check_log_secrets() -> list[Finding]:
+    """Session values that gflow before v0.123.0 left in Claude Desktop's MCP logs."""
+    results = [log_secrets.scan(path) for path in log_secrets.client_logs()]
+    holding = [r for r in results if r.values]
+    if holding:
+        return [
+            _finding(
+                _LOG_SECRETS,
+                "warn",
+                f"{len(holding)} MCP log(s) of Claude Desktop hold session cookies, tokens or "
+                "signed links",
+                "close Claude Desktop, then run `gflow clean-logs --yes`; do not share these logs",
+            )
+        ]
+    if unread := [r for r in results if r.error]:
+        return [
+            _finding(_LOG_SECRETS, "info", f"{len(unread)} MCP log(s) could not be read"),
+        ]
+    return [
+        _finding(
+            _LOG_SECRETS,
+            "pass",
+            f"no session values in {len(results)} MCP log(s) of Claude Desktop; "
+            "check logs you saved elsewhere with `gflow clean-logs PATH`",
+        )
+    ]
+
+
 def _check_auth_files_present(settings: Settings) -> list[Finding]:
     profiles = profile_store.list_profiles()
     if _is_gemini_only(settings):
@@ -904,6 +933,7 @@ def run_all(
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
             ("env.gemini_api", lambda: _check_gemini_api(settings)),
             (_UNKNOWN_KEYS, _check_unknown_keys),
+            (_LOG_SECRETS, _check_log_secrets),
             ("auth.files_present", lambda: _check_auth_files_present(settings)),
             (_WIRE_READ, lambda: _check_wire_read(settings)),
             (_MODEL_CATALOG, lambda: check_model_catalog(settings)),

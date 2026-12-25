@@ -198,6 +198,7 @@ gflow docs overview                                       # the session-start br
 
 # Reporting a failure (0 credits, no account, sends nothing)
 gflow feedback [INCIDENT_ID] [--json]                     # issue draft + URL to the prefilled Bug report form from the newest incident bundle; allow-listed metadata only (flag names, never values); hand the URL to the user to review and file; MCP twin gflow_feedback
+gflow clean-logs [PATH...] [--yes]                         # find session cookies/tokens in saved logs; --yes removes them
 
 # Usage statistics and weekly telemetry (local counters; upload after interactive notice)
 gflow data usage [--profile NAME] [--json]  # images gflow made per daily limit + est. reset (not Flow's quota)

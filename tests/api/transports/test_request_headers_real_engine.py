@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import inspect
 import socket
+import sys
 import threading
 import traceback
 from collections.abc import Iterator
@@ -25,7 +26,7 @@ from gflow_cli.api._engine import resolve_async_playwright
 from gflow_cli.api.extend_chain import _poll_failure  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.config import BrowserEngine, LogFormat
 from gflow_cli.engine_guard import guard_engine
-from gflow_cli.services import movie_run
+from gflow_cli.services import log_secrets, movie_run
 
 _SECRETS = ("FAKECOOKIE12345", "FAKEBEARER12345")
 _HEADERS = {
@@ -76,6 +77,33 @@ async def test_the_engine_itself_quotes_the_headers(
     build = inspect.unwrap(engine_connection.format_call_log)
     monkeypatch.setattr(engine_connection, "format_call_log", build)
     assert _leaks(str(await _engine_error(dead_url)))
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.JSON, LogFormat.TEXT])
+async def test_clean_logs_removes_what_the_unguarded_engine_logged(
+    dead_url: str, log_format: LogFormat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The log of an earlier version: the engine's own text, written by gflow's own logger."""
+    build = inspect.unwrap(engine_connection.format_call_log)
+    monkeypatch.setattr(engine_connection, "format_call_log", build)
+    error = await _engine_error(dead_url)
+    log = tmp_path / "old.log"
+    before = structlog.get_config()
+    try:
+        with log.open("w", encoding="utf-8") as stream:
+            monkeypatch.setattr(sys, "stderr", stream)
+            observability.configure_logging(log_format)
+            structlog.get_logger("t").warning("lost", exc_info=error, error=str(error))
+            monkeypatch.undo()
+    finally:
+        structlog.configure(**before)
+    assert _leaks(log.read_text(encoding="utf-8"))
+
+    assert log_secrets.scan(log, clean=True).cleaned
+    text = log.read_text(encoding="utf-8")
+    assert not _leaks(text)
+    assert "socket hang up" in text
+    assert log_secrets.scan(log).values == 0
 
 
 @pytest.mark.parametrize("method", ["get", "post"])
