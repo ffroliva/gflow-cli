@@ -83,6 +83,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it exited 1, which telemetry counted as a crash. Any other error still exits as before.
 - **Listings no longer sometimes show an older prompt for a clip.** When two operations on one clip were recorded
   in the same millisecond, `gflow data` and its MCP twins picked one of them at random; the one written last is now used.
+- **Unusual-activity refusal hints and safety docs no longer promise a 30–60 minute cooldown ([#2284](https://github.com/ffroliva/gflow-cli/issues/2284)).**
+  All `PUBLIC_ERROR_UNUSUAL_ACTIVITY` remediation hints now share one wording stating that recovery time varies
+  and has been measured to take hours, advising to wait and then send one small probe before resuming.
+  `docs/ACCOUNT_SAFETY.md` and `docs/DEBUGGING.md` record the user-reported single-profile measurements
+  (recovery between 2 h 35 and 3 h 35, lower tolerated cadence after a refusal) alongside the earlier ~30 min
+  profile observation, and document that one refused `direct_http` run spends two rejected submits via the
+  single fresh-browser retry (which has no opt-out setting on `direct_http`). No runtime behaviour changed.
 
 ## [0.122.0] — 2026-12-23
 

@@ -367,16 +367,39 @@ Bash users on Git Bash / WSL inherit a UTF-8 locale and don't need this.
 > behind it.
 
 Flow's WAF reacts to **cumulative submission cadence**, not individual
-requests. Field data (issue [#241](https://github.com/ffroliva/gflow-cli/issues/241),
-2026-07-05, real account):
+requests, and the rate tolerated after a refusal can be lower than the rate that
+passed before it. None of the numbers below are limits Flow publishes; they are
+observations from individual profiles.
+
+Field data — one profile (labs.google, issue
+[#241](https://github.com/ffroliva/gflow-cli/issues/241), 2026-07-05):
 
 - 3-prompt multi-prompt runs spread 30–60 min apart all passed.
 - A burst of ~14 image submissions in ~10 min ended in a **403**
   (`Flow returned 403; blocked by WAF or fingerprint check`,
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` — see
   [KNOWN_ISSUES § batchGenerateImages HTTP 403](../KNOWN_ISSUES.md)).
-- After ~30 min of cooldown, individually-paced calls (45–120 s apart) on the
-  same profile and project passed 4/4.
+- After ~30 min of cooldown on that profile, individually-paced calls
+  (45–120 s apart) on the same profile and project passed 4/4.
+
+Field data — one user-reported profile (`flow.google.com`, `gflow-cli 0.120.0`,
+text-to-image, issue [#2284](https://github.com/ffroliva/gflow-cli/issues/2284),
+2026-12-20 to 2026-12-21):
+
+- Recovery after `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (exit 10) took hours, not
+  30–60 min: refused at 10:19:34 UTC, still refused at 12:54:51 UTC (**2 h 35**
+  later), and accepted on a single-prompt, single-image probe at 13:55:09 UTC
+  (**3 h 35** after the first refusal, 1 h after the second).
+- A rate that passed before a refusal was refused after it: ~340–350 s spacing
+  (4 submits per 30 min) passed 9 images (07:51–08:38 UTC) and 7 more before the
+  8th submit (5th inside a 30-min window) was refused at 10:30:24 UTC. After
+  **3 h 33** of silence, one probe at 15:03:12 UTC passed, 3 images ~5 min 45
+  apart passed (15:03, 15:09, 15:15 UTC), and the 4th at 15:20:33 UTC (4 images
+  inside 17 min) was refused.
+- Working cadence reported since on that profile (a working data point, not a
+  published limit): at least 600 s between submits, at most 2 per 30 min, at
+  most 4 per hour, and at least 3 h 30 of silence followed by one single-image
+  probe after a refusal.
 
 Practical guidance:
 
@@ -388,8 +411,19 @@ Practical guidance:
   start returning 403s, widen with `--jitter 10-30` or
   `GFLOW_CLI_JITTER_RANGE` ([CONFIGURATION § GFLOW_CLI_JITTER_RANGE](CONFIGURATION.md#gflow_cli_jitter_range)),
   then dial back once the score decays. `--jitter 0` disables pacing.
-- **Cool down after a 403.** Wait 30–60 min, then probe with a single small
-  generation before batching again.
+- **Wait for recovery after a refusal, then send one small probe.** Recovery
+  time varies and has been measured to take hours (2 h 35–3 h 35 on one
+  user-reported profile, ~30 min on another). Wait before retrying, send **one**
+  small probe first, and resume at a lower rate than before the refusal.
+- **Account for the single internal retry on `direct_http`.** When Flow refuses
+  a direct submit as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` with no generation record,
+  gflow retries it **once** from a fresh browser process (`headless` under
+  `auto` or `headless`, `headed` under `headed`; direct `image upscale` under
+  `auto` retries `headed`), so one refused direct run that ends with
+  `retryable: false` has sent **two** rejected submits. There is **no setting to
+  disable this single retry** on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation`
+  switches off direct HTTP altogether and drives Flow's UI instead, where a
+  refused submit is not retried).
 - **Reuse a project.** Repeated project churn (`project.createProject` calls
   between generations) adds to the bot-like signature. For repeated
   single-prompt runs (`t2i`, `i2i`), pass `--project` to reuse a standing
