@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Composite SVG shadow filters now map to PowerPoint outer shadows in `gflow image pptx` (#2120).**
+  Composite outer-shadow graphs that place `SourceGraphic` over a flood-coloured, blurred,
+  optionally offset `SourceAlpha` (via `feMerge` or `feComposite operator="over"`) now emit
+  `<a:outerShdw>` on both vector shapes and `<image>` layers. Non-shadow or oversized-blur
+  filters (such as `feMorphology`, bare `feGaussianBlur`, shadow-only silhouettes without a
+  merge, or blurs above the DrawingML maximum) remain counted under `degraded.filter`.
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
   unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
   without HTTPS (#2276).

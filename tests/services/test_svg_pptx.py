@@ -981,3 +981,241 @@ def test_nesting_built_through_use_raises_the_typed_error(tmp_path: Path) -> Non
 
     with pytest.raises(SvgConversionError, match="nests elements more than"):
         convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
+
+
+def test_composite_shadow_filters_map_to_outer_shadow_on_shapes_and_images(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="soft">'
+        '<feFlood flood-color="#112233" flood-opacity="0.4" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4 8" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="5" result="b"/>'
+        '<feFlood style="flood-color: rgba(16, 32, 48, 0.5)" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="over">'
+        '<feFlood flood-color="#000" flood-opacity="0.25" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="3" result="b"/>'
+        '<feComposite operator="over" in="SourceGraphic" in2="b"/>'
+        "</filter>"
+        "</defs>"
+        '<rect x="10" y="10" width="100" height="80" fill="#fff" filter="url(#drop)"/>'
+        '<image href="layer.png" x="200" y="20" width="100" height="100" filter="url(#soft)"/>'
+        '<rect x="350" y="10" width="40" height="40" fill="#fff" filter="url(#over)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    assert len(shadows) == 3
+    rect_sh, img_sh, over_sh = shadows
+    assert int(rect_sh.get("dist")) > 0
+    assert rect_sh.find("a:srgbClr", ns).get("val") == "102030"
+    assert rect_sh.find("a:srgbClr/a:alpha", ns).get("val") == "50000"
+    assert img_sh.get("dist") == "0"
+    # stdDeviation="4 8" averages to 6 -> blurRad = 12 * scale
+    scale = deck.slide_width / 1600
+    assert int(img_sh.get("blurRad")) == round(12 * scale)
+    assert img_sh.find("a:srgbClr", ns).get("val") == "112233"
+    assert img_sh.find("a:srgbClr/a:alpha", ns).get("val") == "40000"
+    assert int(over_sh.get("blurRad")) == round(6 * scale)
+
+
+def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="5" result="b"/>'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="scale(2)" filter="url(#drop)"/>'
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="rotate(90)" filter="url(#drop)"/>'
+        '<image href="missing.png" x="0" y="0" width="20" height="20" filter="url(#drop)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.skipped_images == ["missing.png"]
+    assert result.degraded["filter"] == 1
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    scaled, rotated = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    scale = deck.slide_width / 1600
+    assert int(scaled.get("dist")) == round(10 * scale)
+    assert int(scaled.get("blurRad")) == round(20 * scale)
+    assert int(rotated.get("dist")) == round(5 * scale)
+    assert int(rotated.get("dir")) != int(scaled.get("dir"))
+
+
+def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.red { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
+        "<defs>"
+        '<filter id="styled">'
+        '<feOffset dx="3" dy="0" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="2" result="b"/>'
+        '<feFlood class="red" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="negdrop"><feDropShadow stdDeviation="-1"/></filter>'
+        '<filter id="obb" primitiveUnits="objectBoundingBox">'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="0.05" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="clipped" x="-10%" y="-10%" width="120%" height="120%">'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="rotate(360)" filter="url(#styled)"/>'
+        '<image href="layer.png" x="30" y="0" width="20" height="20" filter="blur(4px)"/>'
+        '<image href="layer.png" x="60" y="0" width="20" height="20" filter="url(#negdrop)"/>'
+        '<rect x="90" y="0" width="20" height="20" fill="#fff" filter="url(#obb)"/>'
+        '<rect x="120" y="0" width="20" height="20" fill="#fff" filter="url(#clipped)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded["filter"] == 4
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    assert len(shadows) == 1
+    assert 0 <= int(shadows[0].get("dir")) < 21_600_000
+    assert shadows[0].find("a:srgbClr", ns).get("val") == "FF0000"
+    assert shadows[0].find("a:srgbClr/a:alpha", ns).get("val") == "25000"
+
+
+@pytest.mark.parametrize(
+    "filter_body",
+    [
+        '<feMorphology operator="dilate" radius="2"/>',
+        '<feGaussianBlur stdDeviation="3"/>',
+        '<feColorMatrix type="saturate" values="0"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="xor" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="-1" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="url(#bad)" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feComposite in="SourceGraphic" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feOffset in="b" dx="2" dy="2"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feComposite in="s" in2="SourceGraphic" operator="in"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="b"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceGraphic" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feComposite operator="over" in="b" in2="SourceGraphic"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="1e30" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="1e308 1e308" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feOffset in="b" dx="1e30" dy="0" result="o"/>'
+        '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+    ],
+    ids=[
+        "morphology",
+        "bare-blur",
+        "color-matrix",
+        "composite-xor",
+        "negative-blur",
+        "unreadable-color",
+        "missing-flood",
+        "no-merge-silhouette",
+        "blur-source-graphic",
+        "clipped-tint-no-merge",
+        "merge-source-first",
+        "merge-source-only",
+        "composite-in-source-graphic",
+        "composite-in-missing-in2",
+        "composite-over-shadow-on-top",
+        "blur-above-drawingml-max",
+        "blur-mean-overflow",
+        "offset-above-drawingml-max",
+    ],
+)
+def test_non_shadow_or_invalid_filters_stay_degraded(tmp_path: Path, filter_body: str) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="f">{filter_body}</filter></defs>'
+        '<rect x="10" y="10" width="50" height="50" fill="#fff" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded["filter"] == 1
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    assert deck.slides[0]._element.findall(".//a:outerShdw", ns) == []
