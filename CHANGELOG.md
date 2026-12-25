@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it exited 1, which telemetry counted as a crash. Any other error still exits as before.
 - **Listings no longer sometimes show an older prompt for a clip.** When two operations on one clip were recorded
   in the same millisecond, `gflow data` and its MCP twins picked one of them at random; the one written last is now used.
+- **`video upscale` uses Flow's menu for a new export when the project listing names the clip without a usable aspect ([#1929](https://github.com/ffroliva/gflow-cli/issues/1929)).**
+  At 1080p and 720p it sent the local catalog's aspect, and a refusal of it ended the command with exit 22.
+  Free reads are unchanged. The listing answer that triggers this is not measured against Flow.
 
 ## [0.122.0] — 2026-12-23
 

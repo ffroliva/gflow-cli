@@ -78,8 +78,10 @@ async def upscale_without_browser(
     if settings.wire_reads:
         listed = await read_listed_row(profile_dir, project_id, media_id)
     same_workflow = listed is not None and listed["workflow_id"] == catalog_workflow_id(row)
+    unconfirmed = None
     if same_workflow and upscale_aspect_slot(listed) is None:
-        listed = None  # the workflow agrees, the aspect is unconfirmed: the row stands below 4K
+        # The workflow agrees, the aspect is unconfirmed: the row serves the free reads only.
+        unconfirmed, listed = listed, None
     if listed is None and exported == "4k":  # billed: never on an unconfirmed row
         remember_listed_row(profile_dir, media_id, {"source": UNCONFIRMED})
         return None
@@ -92,6 +94,8 @@ async def upscale_without_browser(
     source = upscale_source(media_id, exported, row)
     data = None if source is None else await browserless_upscale(profile_dir, source, project_id)
     if data is None:
+        if unconfirmed is not None and exported != "270p":  # the export request sends the aspect
+            remember_listed_row(profile_dir, media_id, unconfirmed)  # unroutable: the menu
         return None
     target = write_target(settings, upscale_out_path(out_path, media_id, scale, exported))
     await write_asset_async(target, data, charged="no", next_action="fix_input")  # 0 credits
