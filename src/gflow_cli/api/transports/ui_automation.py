@@ -128,7 +128,7 @@ if TYPE_CHECKING:
 # Lazy-imported at call time so ``import gflow_cli`` doesn't pay the
 # Playwright import cost when another transport is selected.
 try:  # pragma: no cover — re-bound at module import in production
-    from playwright.async_api import async_playwright
+    from gflow_cli.engine_guard import async_playwright
 except ImportError:  # pragma: no cover — Playwright is an install dependency
     async_playwright = None  # type: ignore[assignment]
 

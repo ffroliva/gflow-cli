@@ -21,7 +21,7 @@ import time
 from typing import Any, Self
 
 import structlog
-from playwright.async_api import BrowserContext, Page, async_playwright
+from playwright.async_api import BrowserContext, Page
 
 from gflow_cli.api._engine import (
     CONTEXT_TEARDOWN_TIMEOUT_S,
@@ -97,6 +97,7 @@ from gflow_cli.browser_manager import (
 )
 from gflow_cli.config import BrowserEngine
 from gflow_cli.diagnostics import IncidentRecorder, run_retention, validated_incidents_root
+from gflow_cli.engine_guard import async_playwright
 from gflow_cli.errors import (
     ConfigurationError,
     FlowApiError,  # re-exported via gflow_cli.api.__init__

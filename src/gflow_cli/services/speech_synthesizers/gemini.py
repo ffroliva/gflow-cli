@@ -71,7 +71,7 @@ class GeminiTtsSynthesizer:
                 "Gemini TTS endpoint could not be reached.",
                 charged=_charged_after(exc),
                 remediation_hint="Check connectivity to Google Generative Language API and retry.",
-            ) from exc
+            ) from None  # httpx quotes a malformed key in its message
         # ValueError also covers binascii.Error from the base64 decode.
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ConfigurationError(

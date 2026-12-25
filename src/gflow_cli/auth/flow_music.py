@@ -426,7 +426,7 @@ async def login_flow_music(
     timeout_s: float = 300.0,
 ) -> Path:
     """Open www.flowmusic.app in the profile's browser and persist the Flow Music session."""
-    from playwright.async_api import async_playwright
+    from gflow_cli.engine_guard import async_playwright
 
     pdir = get_settings().profile_subdir(name)
     require_in_home(pdir)

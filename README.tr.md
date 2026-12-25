@@ -37,7 +37,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.122.0'daki tarayıcı kipi | Neden |
+| Komut | v0.123.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -70,7 +70,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.122.0'daki tarayıcı kipi | Neden |
+| Komut | v0.123.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -94,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.122.0'daki tarayıcı kipi | Neden |
+| Komut | v0.123.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -415,7 +415,7 @@ gflow CLI / MCP server
 - yerel dosyalardan metinden görsele ve görselden görsele;
 - tek segmentli `video extend`.
 
-Görsel üretimi Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite ve 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)) modellerini destekler. Beş klasik en-boy oranını (16:9, 4:3, 1:1, 3:4, 9:16), ayrıca dokuz ek açılır menü en-boy oranını (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); arayüz üzerinden yönlendirilir ve Flow'un açılır menüsü olmayan hesaplarda çıkış kodu 11 ile reddedilir) ve 1–4 adet aralığını destekler. Aktarım sınırında mevcut bir proje gereklidir. Görseller `@Name` ile bir karakteri etiketleyebilir. Referanstan videoya üretim, `--reference-entity` ve `--reference-entity-name` ile adlandırılmış bir karakter alır ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). Yalnızca **agent-only** oluşturucunun sunulduğu bir hesap ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) yalnızca metinden görsele ve metinden videoya erişebilir. Bir görsel `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) veya video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)), katalog onu aynı `--project` içinde kayıtlı bir Flow açıklamasıyla tuttuğunda yükleme olmadan yerinde bağlanır. Başka bir projeden veya gflow'un hiç kataloglamadığı görsel `--ref <uuid>` değerleri yalnızca kimlikle doğrudan HTTP üzerinden gönderilebilir: varsayılan `nano2` modeliyle beş klasik ölçülmüş en-boy oranından birinde (16:9, 4:3, 1:1, 3:4, 9:16) tek referans ya da 9:16 ve adet 1 ile en fazla 4 açıklamalı referans; `nano2-lite` veya `nano3` ile yalnızca 9:16 ve adet 1'de tek referans, `--thinking-level` olmadan ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). Açılır menü oranında böyle bir UUID reddedilir (çıkış 36).
+Görsel üretimi Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite ve 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)) modellerini destekler. Beş klasik en-boy oranını (16:9, 4:3, 1:1, 3:4, 9:16), ayrıca dokuz ek açılır menü en-boy oranını (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); arayüz üzerinden yönlendirilir ve Flow'un açılır menüsü olmayan hesaplarda çıkış kodu 11 ile reddedilir) ve 1–4 adet aralığını destekler. Aktarım sınırında mevcut bir proje gereklidir. Görseller `@Name` ile bir karakteri etiketleyebilir. Referanstan videoya üretim, `--reference-entity` ve `--reference-entity-name` ile adlandırılmış bir karakter alır ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). Yalnızca **agent-only** oluşturucunun sunulduğu bir hesap ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) yalnızca metinden görsele ve metinden videoya erişebilir. Bir görsel `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) veya video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542); açıklama #2280'den beri isteğe bağlı), katalog onu aynı `--project` içinde kayıtlı bir Flow açıklamasıyla tuttuğunda yükleme olmadan yerinde bağlanır. Başka bir projeden veya gflow'un hiç kataloglamadığı görsel `--ref <uuid>` değerleri yalnızca kimlikle doğrudan HTTP üzerinden gönderilebilir: varsayılan `nano2` modeliyle beş klasik ölçülmüş en-boy oranından birinde (16:9, 4:3, 1:1, 3:4, 9:16) tek referans ya da 9:16 ve adet 1 ile en fazla 4 açıklamalı referans; `nano3` ile 3:4 ve adet 1'de 2 ila 5 açıklamalı referans; `nano2-lite` veya `nano3` ile yalnızca 9:16 ve adet 1'de tek referans, `--thinking-level` olmadan ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). Açılır menü oranında böyle bir UUID reddedilir (çıkış 36).
 
 Şunlar aktarılana kadar labs sürücüsünü kullanmaya devam eder: diğer UUID medya referansları, adı olmayan varlık kimliği, talimatlar ve matrisin geri kalanı (`GFLOW_CLI_FLOW_HOST`, bkz. [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)).
 

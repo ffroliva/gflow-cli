@@ -55,6 +55,11 @@
 
 - **Location:** stdout/stderr by default. No log file unless you redirect.
 - **Content scrubbing:** Prompts, asset UUIDs, job IDs, profile names. No cookies, no tokens, no API keys.
+- **Logs written before v0.123.0 can hold session cookies, a Bearer token and signed links** when a request made
+  through the browser engine failed. Saved command output and MCP replies can hold them too.
+  Run `gflow logs clean --file PATH` to find the values and add `--yes` to remove them, or delete the files, and do not share them. If one was shared, remove that session at
+  <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again. Since v0.123.0 the engine's error keeps
+  its reason and drops the part that quotes the request ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
 - The structured `error_unhandled` telemetry event is **always** SHA-256-hashed, regardless of any debug flag below — this guarantee is unconditional.
 - **Google auth URLs are stripped before they reach a message** (v0.73.0). A typed
   `GFlowError`'s `detail` is printed raw to the console, shipped through structlog and
@@ -363,7 +368,12 @@ Acknowledgement target: **48 hours** for security reports. Initial fix or mitiga
 
 ## Disclosures
 
-None to date. This section will list public CVEs, advisories, and patched versions as they happen.
+| Advisory | Severity | Problem | Fixed in |
+|---|---|---|---|
+| [GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f) | High | Session cookies, a Bearer token and signed links in the log when a browser request fails | 0.123.0 |
+| [GHSA-66mq-28hh-4f85](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-66mq-28hh-4f85) | Medium | A caller of `gflow serve` can make the server read and upload a local file | 0.122.0 |
+| [GHSA-hqfj-4jww-76f2](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-hqfj-4jww-76f2) | High | Path traversal in the output paths of the MCP image and video tools | 0.92.0 |
+| [GHSA-8cj7-455j-qc5q](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-8cj7-455j-qc5q) | High | `gflow serve` does not verify the configured daemon token | 0.75.0 |
 
 ## See also
 

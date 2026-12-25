@@ -165,6 +165,14 @@ def make_wrapped_get(real_get: Any) -> Any:
             _write_side({"fired": True, "status": int(resp.status)})
             return resp
 
+        # gflow's engine guard drops the link from the message. Without it the engine's own text
+        # reaches the code under test, which must not pass it on either.
+        import inspect
+
+        from playwright._impl import connection
+
+        connection.format_call_log = inspect.unwrap(connection.format_call_log)
+
         # Too short a timeout expires before the engine names the link; too long gets an answer.
         for timeout_ms in (1, 2, 4, 8, 12, 16, 24, 32):
             try:

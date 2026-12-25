@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import traceback
 from collections.abc import Callable
 
 import httpx
@@ -178,6 +179,13 @@ def test_a_connection_failure_charges_nothing() -> None:
     with pytest.raises(NetworkError) as caught:
         _generator(_raise(httpx.ConnectError("down")), []).generate(_SOUND)
     assert caught.value.charged == "no"
+
+
+def test_a_malformed_key_is_not_in_the_traceback() -> None:
+    error = httpx.LocalProtocolError(f"Illegal header value b'{_KEY}'")  # what httpx raises
+    with pytest.raises(NetworkError) as caught:
+        _generator(_raise(error), []).generate(_SOUND)
+    assert _KEY not in "".join(traceback.format_exception(caught.value))
 
 
 def test_a_read_timeout_may_have_charged() -> None:

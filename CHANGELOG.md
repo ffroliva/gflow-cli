@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.123.0] — 2026-12-25
+
 ### Changed
 
 - **An unexpected error names its class and a signature, and says how to report it.** The console and `--json`
@@ -14,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never the message, and name `gflow feedback` with the incident when one was written. MCP replies, which already
   named the class, add the signature and that advice (`exception_class`, `fingerprint`). `auth login` printed the
   raw message of such an error and now follows the same rule; when its browser is not installed it exits 11 and
-  gives the install command (#2279).
+  says how to install it (#2279).
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
   unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
   without HTTPS (#2276).
@@ -26,6 +28,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A lost connection no longer writes the Flow session to the log.** When a request made through the browser
+  engine failed, the engine's error carried the request's headers and address, so the session cookies, the Bearer
+  token and signed download links reached the local log, and the output of `video extend`, `image batch` and
+  `movie run`. The error now keeps its reason and drops that part. gflow writes
+  its log to stderr, so look in files you redirected it to, in the logs of your MCP client or service, and in saved
+  command output and MCP replies. Those from earlier versions can hold these values: delete them, or run
+  `gflow logs clean --file PATH --yes`, and do not share them. Restart a running `gflow serve` or `gflow mcp run` after the update. If one was shared, remove that session
+  at <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again
+  ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
+- **`gflow logs clean` finds and removes those values in saved logs.** Without a path it checks the logs Claude
+  Desktop keeps of gflow; `gflow doctor` does the same check (`env.saved_logs`) and names the command. It counts the values, never shows
+  them, and keeps the rest of the log. A dry run is the default; only `--yes` changes a file. It has no MCP twin: it can rewrite the log of the client that calls it.
+- **A malformed ElevenLabs or Gemini speech key is no longer quoted in a logged traceback.**
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
   and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
 - **Security fixes of dependencies are merged automatically.** A Dependabot pull request on the root `uv.lock`
@@ -88,9 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
   error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
-  The list of trusted hosts has not changed.
 - **A refused or interrupted clip download on the agent-only composer says that the clip is paid for.** The error reports
-  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  `charged: yes`; after an interrupted download it names `gflow data download`, which fetches the clip without a new
+  generation. Not measured
   against Flow: no test account is served that composer (#2272).
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
@@ -9727,7 +9742,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...HEAD
+[0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0
