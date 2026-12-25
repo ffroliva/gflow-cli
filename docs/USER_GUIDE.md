@@ -843,7 +843,7 @@ Verify with a smoke test as above.
 | `Content policy rejection: empty media[]` | 5 | Flow rejected the prompt | Soften wording; avoid disallowed entities |
 | `Network failure persisted across retries` | 6 | Transient infrastructure or upstream | Check connectivity; retry after a few minutes |
 | `Unexpected response shape from Flow` | 7 | Flow API changed schema | File a bug with the `body_prefix_redacted` discovery payload |
-| `Unexpected error.` | 1 | Anything not derived from `GFlowError` | Re-run with `--verbose`; if persistent, file a bug |
+| `Unexpected error.` | 1 | Anything not derived from `GFlowError` | Run the `gflow feedback <incident>` it names, or report the signature on the issues page when it names none (use `GFLOW_CLI_DEBUG_TRACEBACK=1` only locally; re-running repeats the generation) |
 | `SIGINT (Ctrl-C)` | 130 | You interrupted | — |
 
 Full exit-code table with shell-script branching examples: [USAGE § Exit codes](USAGE.md#exit-codes).

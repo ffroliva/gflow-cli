@@ -23,6 +23,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli._cli_helpers import (
     OutputFormat,
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
+    _handle_unhandled_error,  # pyright: ignore[reportPrivateUsage]
     command_tree,
     help_json_path,
     output_format_option,
@@ -543,8 +544,7 @@ def auth_login(
             console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
-        console.print(f"[red]Unexpected error during login: {escape(str(e))}[/red]")
-        sys.exit(1)
+        sys.exit(_handle_unhandled_error(e, cli_command="auth login"))
     console.print(f"[green]Session saved.[/green] Profile dir: {pdir}")
     telemetry.maybe_show_notice()
 
@@ -591,8 +591,7 @@ def _run_music_login(name: str, selected_browser: str) -> None:
             console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
-        console.print(f"[red]Unexpected error during Flow Music login: {escape(str(e))}[/red]")
-        sys.exit(1)
+        sys.exit(_handle_unhandled_error(e, cli_command="auth login"))
     console.print(f"[green]Flow Music session saved.[/green] Profile dir: {pdir}")
     telemetry.maybe_show_notice()
 

@@ -179,3 +179,47 @@ def test_openai_tool_failure_forwards_uncharged_from_mcp_and_worker_1968(marked:
         assert body["next_action"] == "none"
         assert body["retryable"] is False
         assert body["gflow_type"] == "https://gflow-cli.dev/errors/unknown"
+
+
+@pytest.mark.asyncio
+async def test_mcp_unexpected_error_reports_class_signature_incident_and_hides_secrets_2279(
+    mcp_server: Any,
+) -> None:
+    """#2279: MCP unexpected error names exception class, crash signature, opaque incident
+    ref (S21 — never local path), and gflow_feedback guidance — never the raw message."""
+    from pathlib import Path
+
+    from gflow_cli.diagnostics import IncidentRef
+
+    token = "ya29.mcp_secret_token_2279"
+    signed = "https://storage.googleapis.com/bucket/v.mp4?Signature=McpSig2279&Expires=9999999999"
+    bundle_dir = Path("C:/private/home/incidents/2026-12-25/corr-mcp")
+
+    def _boom() -> Any:
+        err = RuntimeError(f"Bearer {token} {signed}")
+        err.incident_ref = IncidentRef(  # type: ignore[attr-defined]
+            id="corr-mcp",
+            capture_status="complete",
+            path=bundle_dir,
+            artifacts=("manifest.json",),
+        )
+        raise err
+
+    tool = mcp_server._tool_manager._tools["gflow_list_tools"]
+    with patch("gflow_cli.tools.registry.iter_tools", side_effect=_boom):
+        result = await tool.fn()
+
+    assert result["status"] == "error"
+    dumped = json.dumps(result)
+    assert token not in dumped
+    assert signed not in dumped
+    assert "McpSig2279" not in dumped
+    assert str(bundle_dir) not in dumped
+    err = result["error"]
+    assert err["exception_class"] == "RuntimeError"
+    assert err["fingerprint"].startswith("RuntimeError")
+    assert err["fingerprint"] in err["detail"]
+    assert "gflow feedback corr-mcp" in err["detail"]
+    assert err["message"] == err["detail"]
+    assert err["incident"] == {"id": "corr-mcp", "capture_status": "complete"}
+    assert "remediation_hint" not in err

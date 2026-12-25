@@ -355,3 +355,18 @@ def test_a_huge_integer_expiry_is_not_a_crash() -> None:
     record = {"access_token": "a", "refresh_token": "r", "apikey": "k", "expires_at": 10**400}
     parsed = flow_music._parse_stored_session(record)
     assert parsed is not None and parsed.expires_at == 10**400
+
+
+def test_music_login_without_a_browser_names_the_install_command(
+    music_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = AsyncMock()
+    engine.__aenter__.return_value = engine
+    engine.__aexit__.return_value = False
+    engine.chromium.launch_persistent_context.side_effect = RuntimeError(
+        "BrowserType.launch_persistent_context: Executable doesn't exist at C:/x/chrome.exe"
+    )
+    monkeypatch.setattr("playwright.async_api.async_playwright", lambda: engine)
+    result = CliRunner().invoke(main, ["auth", "login", "--music", "--browser", "internal"])
+    assert result.exit_code == 11, result.output
+    assert "playwright install chromium" in " ".join(result.output.split())

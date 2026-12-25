@@ -36,7 +36,7 @@ from mcp.server.mcpserver.context import Context
 from pydantic import Field
 
 from gflow_cli import auth as auth_mod
-from gflow_cli import telemetry, telemetry_upload
+from gflow_cli import json_output, telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api._flow_workspace import require_labs_instructions
@@ -214,13 +214,18 @@ _UNKNOWN_ERROR_TYPE = "https://gflow-cli.dev/errors/unknown"
 
 
 def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
-    """RFC-9457 envelope for a non-GFlowError (#473); class name only, message stays in logs
-    (it can carry paths, profile names, or tokens)."""
-    detail = f"Unexpected {type(exc).__name__}; details were logged server-side."
-    return {
+    """RFC-9457 envelope for a non-GFlowError (#473, #2279); class name and crash
+    signature only — message stays in logs (it can carry paths, links, or tokens)."""
+    cls_name = type(exc).__name__
+    signature = json_output.crash_signature(exc)
+    head = f"Unexpected {cls_name} ({signature})" if signature else f"Unexpected {cls_name}"
+    ref = getattr(exc, "incident_ref", None)
+    detail = f"{head}; details were logged server-side. {json_output.report_advice(ref)}"
+    out: dict[str, Any] = {
         "type": _UNKNOWN_ERROR_TYPE,
         "title": "Unexpected Error",
         "status": 500,
+        "exception_class": cls_name,
         "detail": detail,
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
@@ -228,6 +233,11 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
         **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
+    if signature is not None:
+        out["fingerprint"] = signature
+    if ref is not None and isinstance(getattr(ref, "id", None), str):
+        out["incident"] = {"id": ref.id, "capture_status": ref.capture_status}
+    return out
 
 
 async def _record_tool_use(

@@ -83,9 +83,15 @@ The human error output prints the bundle path; `--json` carries it as the
 opaque `{id, capture_status}`.
 
 An error of type `https://gflow-cli.dev/errors/unknown` means gflow could not
-classify the exception. If the error includes an incident ID, use it to find
-the matching local bundle. Check the project in Flow before repeating a generation
-whose billing status is uncertain.
+classify the exception. By default the CLI and MCP outputs report the exception
+class, the privacy-safe crash signature, and the incident bundle reference (local
+bundle path on CLI; opaque `{id, capture_status}` on MCP) when one was written —
+never the raw exception message, which may contain tokens or signed URLs. Run
+`gflow feedback` (or MCP `gflow_feedback`) to draft a bug report from the bundle
+without running the command again; with no bundle, report the signature instead. Only enable `GFLOW_CLI_DEBUG_TRACEBACK=1` for
+local debugging, and remember that re-running a generation command repeats the
+generation and may spend quota again. Check the project in Flow before repeating
+a generation whose billing status is uncertain.
 
 ### Layout
 

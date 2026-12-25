@@ -12,6 +12,7 @@ from gflow_cli.browser_manager import (
     disable_features_args,
     launch_browser_identity,
     profile_in_use_error,
+    raise_if_browser_missing,
     raise_if_sandbox_unavailable,
 )
 from gflow_cli.config import BrowserEngine, get_settings
@@ -506,6 +507,7 @@ class InternalChromiumStrategy(AuthStrategy):
                 raise_if_sandbox_unavailable(exc)
                 if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
                     raise in_use from exc  # the user's own Chrome holds it (#1059)
+                raise_if_browser_missing(exc)
                 raise
             try:
                 page = ctx.pages[0] if ctx.pages else await ctx.new_page()
