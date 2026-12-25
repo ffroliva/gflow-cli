@@ -42,6 +42,7 @@ import functools
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -392,6 +393,29 @@ def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> No
 #: Flow naming its refusal of 1080p video export on the account's plan (2026-12-10): the
 #: direct ``p0UkFb`` reply's gRPC 7, and the download menu's disabled 1080p item.
 _PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
+
+
+#: The clips Flow can export at 1080p: its menu lists no 1080p item for a 360p clip (measured
+#: 2026-12-25), so a refusal on one says nothing about the product or the account's plan.
+#: Needs :func:`add_saved_short_side` on the connection.
+OMNI_AT_720P = "AND model = 'omni_1_2_flash' AND saved_short_side(assets.id) >= 720"
+
+
+def add_saved_short_side(conn: sqlite3.Connection) -> None:
+    """Give ``conn`` ``saved_short_side(asset id)``: the pixels of the clip's saved file, else 0.
+
+    The catalog records no clip size, so a clip whose file is gone is not a candidate.
+    """
+    from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
+
+    def short_side(asset_id: object) -> int:
+        for (path,) in conn.execute("SELECT path FROM local_files WHERE asset_id = ?", (asset_id,)):
+            if path and (saved := Path(path)).is_file():
+                if dims := mp4_track_dimensions(saved.read_bytes()):
+                    return min(dims)
+        return 0
+
+    conn.create_function("saved_short_side", 1, short_side)
 
 
 def skip_if_1080p_refused_on_plan(error: object) -> None:
