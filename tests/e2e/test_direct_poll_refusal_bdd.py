@@ -85,7 +85,6 @@ def _source(db_path: Path, profile: str) -> tuple[str, str]:
             "SELECT flow_media_id, flow_project_id FROM assets WHERE kind = 'video' "
             "AND profile_name = ? AND model = ? AND aspect_ratio = ? AND duration_seconds = ? "
             "AND flow_workflow_id IS NOT NULL AND flow_project_id IS NOT NULL "
-            "AND status IN ('ready', 'MEDIA_GENERATION_STATUS_SUCCESSFUL') "
             "ORDER BY created_at DESC LIMIT 1",
             (profile, *_SOURCE_ROW),
         ).fetchone()
