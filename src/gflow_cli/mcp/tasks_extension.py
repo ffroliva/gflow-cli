@@ -207,10 +207,14 @@ class TasksExtension(Extension):
         task_id = _pending_task_id(result)
         if task_id is None:
             return result
-        queue_task = QueueRepository(self._get_store()).get_task(task_id)
-        if queue_task is None:
+        try:
+            queue_task = QueueRepository(self._get_store()).get_task(task_id)
+            if queue_task is None:
+                return result
+            return cast("HandlerResult", {"resultType": "task", **_task_view(queue_task)})
+        except Exception:  # noqa: BLE001 - task is already committed; never drop its handle
+            log.warning("mcp.task.create_result_fallback", task_id=task_id, exc_info=True)
             return result
-        return cast("HandlerResult", {"resultType": "task", **_task_view(queue_task)})
 
     async def _handle_get_task(self, context: Any, params: GetTaskRequestParams) -> dict[str, Any]:
         if context is not None:

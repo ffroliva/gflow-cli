@@ -390,3 +390,42 @@ async def test_synchronous_tool_never_returns_create_task_result(
         reply = await client.call_tool("gflow_list_models", {})
         assert not reply.is_error
         assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_intercept_preserves_call_tool_result_when_store_lookup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    served: DataStore,
+) -> None:
+    """If reading back the committed row fails, return the original CallToolResult handle."""
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.server import server
+
+    home = tmp_path / "home"
+    (home / "profile_default").mkdir(parents=True, exist_ok=True)
+    (home / "profile_default" / ".gflow_account").write_text("user@example.com")
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(served.path))
+    reset_settings()
+    monkeypatch.setattr("gflow_cli.mcp.tools._run_detached", AsyncMock())
+
+    def boom(self: QueueRepository, task_id: str) -> None:
+        raise RuntimeError("transient read failure")
+
+    monkeypatch.setattr(QueueRepository, "get_task", boom)
+    seen: list[_CreateTaskPayload] = []
+    try:
+        async with Client(
+            server, mode="2026-07-28", extensions=[_TasksClientExtension(seen)]
+        ) as client:
+            reply = await client.call_tool(
+                "gflow_generate_image", {"prompt": "test", "wait": False}
+            )
+            assert not reply.is_error
+            assert isinstance(reply.structured_content, dict)
+            assert reply.structured_content["status"] == "pending"
+            assert reply.structured_content["task_id"]
+            assert seen == []
+    finally:
+        reset_settings()
