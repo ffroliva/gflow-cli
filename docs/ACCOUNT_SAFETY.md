@@ -137,7 +137,8 @@ from individual profiles and vary by profile and session history.
 - **The tolerated rate dropped after a refusal:** at ~340–350 s between submits
   (4 per 30 min), 9 images passed (07:51–08:38 UTC), then 7 more passed before the
   8th submit (5th inside a 30-min window) was refused at 10:30:24 UTC. After
-  **3 h 33** of silence, one probe at 15:03:12 UTC passed; 3 images ~5 min 45 apart
+  a silence (reported as 3 h 33; the timestamps are 4 h 33 apart), one probe at
+  15:03:12 UTC passed; 3 images ~5 min 45 apart
   passed (15:03, 15:09, 15:15 UTC), and the 4th at 15:20:33 UTC (4 images inside
   17 min) was refused. A rate that passed before a refusal was refused after it.
 - **Working cadence reported since on that profile** (a single-profile data point,
@@ -161,7 +162,7 @@ process (`headless` under `auto` or `headless`, `headed` under `headed`; direct
 `image upscale` under `auto` retries `headed`): a page Flow had refused stayed
 refused for about 20 minutes in measurement, while a fresh browser process was
 accepted. A second refusal is final (`charged: "no"`, `retryable: false`,
-`next_action: "wait"`), which means **each refused direct submit is sent
+`next_action: "wait"`), which means **each refused direct submit can be sent
 twice**. A run with several prompts continues after a refusal by default, so it can send two
 submits per refused prompt; `--fail-fast` stops at the first one. There is **no setting to disable this single
 refusal retry** while staying on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation`

@@ -397,7 +397,8 @@ text-to-image, issue [#2284](https://github.com/ffroliva/gflow-cli/issues/2284),
 - A rate that passed before a refusal was refused after it: ~340–350 s spacing
   (4 submits per 30 min) passed 9 images (07:51–08:38 UTC) and 7 more before the
   8th submit (5th inside a 30-min window) was refused at 10:30:24 UTC. After
-  **3 h 33** of silence, one probe at 15:03:12 UTC passed, 3 images ~5 min 45
+  a silence (reported as 3 h 33; the timestamps are 4 h 33 apart), one probe at
+  15:03:12 UTC passed, 3 images ~5 min 45
   apart passed (15:03, 15:09, 15:15 UTC), and the 4th at 15:20:33 UTC (4 images
   inside 17 min) was refused.
 - Working cadence reported since on that profile (a working data point, not a

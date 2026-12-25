@@ -123,7 +123,7 @@ closes that browser process, starts a new one (`headless` under `auto` or `headl
 under `headed`; direct `image upscale` under `auto` retries `headed`), mints a new token and
 sends the request **once** more, logging the `mint.retried` warning. No setting disables this
 single retry on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP
-altogether), so each refused direct submit is sent twice. A
+altogether), so each refused direct submit can be sent twice. A
 second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `retryable: false`
 and `next_action: "wait"`. Wait for recovery (which varies and has been measured to take hours;
 see [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back)) and send one small probe

@@ -1249,7 +1249,7 @@ gflow retries it **once**, from a new headless browser process. In the
 a page Flow had refused stayed refused for about 20 minutes, while fresh pages in new
 browser processes were accepted in both headless and headed mode: page freshness, not
 visibility, was the variable. Any refused page is discarded, so the next mint uses a new
-one. A second refusal is final, not charged (so each refused direct submit is sent
+one. A second refusal is final, not charged (so each refused direct submit can be sent
 twice; no setting disables this single retry on `direct_http`, while
 `GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP altogether), and its remediation
 states that cooldown recovery time varies and has been measured to take hours, advising to wait

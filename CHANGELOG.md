@@ -88,7 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and has been measured to take hours, advising to wait and then send one small probe before resuming.
   `docs/ACCOUNT_SAFETY.md` and `docs/DEBUGGING.md` record the user-reported single-profile measurements
   (recovery between 2 h 35 and 3 h 35, lower tolerated cadence after a refusal) alongside the earlier ~30 min
-  profile observation, and document that each refused direct submit is sent twice via the
+  profile observation, and document that each refused direct submit can be sent twice via the
   single fresh-browser retry (which has no opt-out setting on `direct_http`). No runtime behaviour changed.
 
 ## [0.122.0] — 2026-12-23
