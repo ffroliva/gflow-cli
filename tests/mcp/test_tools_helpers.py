@@ -453,6 +453,118 @@ def test_resolve_payload_refs_i2v_records_flow_project() -> None:
     assert payload["end_image_ref_flow_project_id"] == "proj-1"
 
 
+def test_resolve_payload_refs_i2v_missing_asset_returns_not_found() -> None:
+    """An uncatalogued i2v frame UUID fails pre-queue with Reference Not Found."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    repo = _FakeRepo(asset=None)
+    payload = {"start_image_ref": _A_UUID, "project_id": "proj-1"}
+
+    err = _resolve_payload_refs(repo, "work", payload, task_type="i2v")
+
+    assert err is not None
+    assert err["error"]["title"] == "Reference Not Found"
+    assert _A_UUID in err["error"]["detail"]
+    assert "'work'" in err["error"]["detail"]
+    assert "start_image_ref_display_name" not in payload
+    assert "start_image_ref_local_path" not in payload
+    assert "start_image_ref_flow_project_id" not in payload
+
+
+def test_resolve_payload_refs_i2v_uncaptioned_local_fallback_succeeds_without_matching_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An uncaptioned asset with a verified local copy succeeds even on project mismatch or labs."""
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "labs.google")
+    reset_settings()
+    img = tmp_path / "fallback.png"
+    img.write_bytes(b"\x89PNG\r\n\x1a\n")
+    digest = hashlib.sha256(img.read_bytes()).hexdigest()
+    repo = _FakeRepo(asset=_Asset([_LocalFile(img)], metadata_json={}, flow_project_id=None))
+    payload = {"start_image_ref": _A_UUID, "project_id": "proj-2"}
+
+    err = _resolve_payload_refs(repo, "default", payload, task_type="i2v")
+
+    assert err is None
+    assert payload["start_image_ref_local_path"] == str(img)
+    assert payload["start_image_ref_local_sha256"] == digest
+    assert "start_image_ref_display_name" not in payload
+    assert "start_image_ref_flow_project_id" not in payload
+
+    # A missing/unverified local file does not count as a fallback.
+    pruned = tmp_path / "pruned.png"
+    pruned_repo = _FakeRepo(asset=_Asset([_LocalFile(pruned)], metadata_json={}))
+    pruned_err = _resolve_payload_refs(
+        pruned_repo,
+        "default",
+        {"start_image_ref": _A_UUID, "project_id": "proj-2"},
+        task_type="i2v",
+    )
+    assert pruned_err is not None
+    assert pruned_err["error"]["title"] == "Reference Not Usable"
+
+
+def test_resolve_payload_refs_i2v_no_refs_and_end_ref_only_and_end_ref_failure() -> None:
+    """No-ref payloads are a no-op; end_image_ref alone resolves; end_image_ref errors abort."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    end_uuid = "22222222-2222-4222-8222-222222222222"
+
+    class _ByIdRepo:
+        def __init__(self, assets: dict[str, _Asset]) -> None:
+            self._assets = assets
+            self.calls: list[str] = []
+
+        def get_asset_by_flow_media_id(self, _profile: str, media_id: str) -> _Asset | None:
+            self.calls.append(media_id)
+            return self._assets.get(media_id)
+
+    repo = _ByIdRepo(
+        {
+            _A_UUID: _Asset([], metadata_json={"display_name": "Start"}, flow_project_id="proj-1"),
+            end_uuid: _Asset([], metadata_json={}, flow_project_id=None),
+        }
+    )
+
+    # Local-file i2v payload without UUID refs makes no catalog lookups.
+    local_only: dict[str, object] = {"start_image": "local.png", "project_id": "proj-1"}
+    assert _resolve_payload_refs(repo, "default", local_only, task_type="i2v") is None  # type: ignore[arg-type]
+    assert repo.calls == []
+
+    # end_image_ref alone resolves without touching start_image_ref_*.
+    end_only: dict[str, object] = {"end_image_ref": _A_UUID, "project_id": "proj-1"}
+    assert _resolve_payload_refs(repo, "default", end_only, task_type="i2v") is None  # type: ignore[arg-type]
+    assert end_only["end_image_ref_display_name"] == "Start"
+    assert end_only["end_image_ref_flow_project_id"] == "proj-1"
+    assert "start_image_ref_display_name" not in end_only
+
+    # Valid start + unusable end (no project id, no caption, no local file) fails naming end_uuid.
+    bad_end: dict[str, object] = {
+        "start_image_ref": _A_UUID,
+        "end_image_ref": end_uuid,
+        "project_id": "proj-1",
+    }
+    err = _resolve_payload_refs(repo, "default", bad_end, task_type="i2v")  # type: ignore[arg-type]
+    assert err is not None
+    assert err["error"]["title"] == "Reference Not Usable"
+    assert end_uuid in err["error"]["detail"]
+
+    # Valid start + missing end returns Reference Not Found naming the missing end UUID.
+    missing_uuid = "33333333-3333-4333-8333-333333333333"
+    missing_end: dict[str, object] = {
+        "start_image_ref": _A_UUID,
+        "end_image_ref": missing_uuid,
+        "project_id": "proj-1",
+    }
+    err_missing = _resolve_payload_refs(repo, "default", missing_end, task_type="i2v")  # type: ignore[arg-type]
+    assert err_missing is not None
+    assert err_missing["error"]["title"] == "Reference Not Found"
+    assert missing_uuid in err_missing["error"]["detail"]
+
+
 def test_resolve_payload_refs_r2v_refs_merge_into_reference_images(tmp_path: Path) -> None:
     """r2v: UUID refs resolve to local paths appended to reference_images; the raw
     'refs' key is consumed and no 'ref_names' is produced."""
