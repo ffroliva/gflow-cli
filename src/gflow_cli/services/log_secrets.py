@@ -32,7 +32,7 @@ _SECRETS = re.compile(
     r"""|(?P<header>\bauthorization["']?\s*:\s*["']?(?:Bearer|Basic|SAPISIDHASH)\s+)"""
     r"""(?=[^\s"'\\]{15})(?!<redacted)[^\r\n"'\\]+"""
     r"""|(?P<auth>\b(?:Bearer|SAPISIDHASH)\s+)[A-Za-z0-9._~+/=-]{20,}"""
-    r"""|(?P<pair>(?<![\w.])(?:__Secure-next-auth\.session-token|__Secure-[13]P[A-Z]{3,10}"""
+    r"""|(?P<pair>(?<![\w.])(?:__Secure-next-auth\.session-token(?:\.\d+)?|__Secure-[13]P[A-Z]{3,10}"""
     r"""|SAPISID|APISID|SSID|HSID|OSID|LSID|SIDCC|SID|NID)=)(?!<redacted)[^\s;,"'\\]{10,}"""
     r"""|(?P<link>https?://)[^\s"'<>\\]+""",
     re.IGNORECASE,

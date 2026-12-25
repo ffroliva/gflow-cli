@@ -25,6 +25,7 @@ LEAKS = [
     f"  - authorization: SAPISIDHASH 1_{SECRET} SAPISID1PHASH 1_{SECRET}",
     f"sent Bearer {SECRET} to Flow",
     f"wrapped tail __Secure-1PSID={SECRET}; HSID={SECRET}",
+    f'g={{"k":"v"}}; __Secure-next-auth.session-token.0={SECRET}',
     f"GET https://flow-content.google/video/x?Expires=1&Signature={SECRET}",
     f"GET https://lh3.googleusercontent.com/asb/{SECRET}",
     f'  - cookie: q="v"; x={SECRET}',
