@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
-  Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
+  The error of an interrupted clip download is measured on Google's video host. The log of a queued clip and
+  a character download are not measured against Flow (#2276).
 - **Uncaptioned same-project image UUIDs now work as `video i2v` frames on `flow.google.com`.**
   UI-routed image generations from `Z9cAtf`/`iFxMud` carry no catalog `display_name`, which caused
   CLI `video i2v` (and MCP `gflow_generate_video` when a local copy existed) to exit 36, and MCP
