@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.123.0] — 2026-12-25
+
 ### Changed
 
 - **An unexpected error names its class and a signature, and says how to report it.** The console and `--json`
@@ -31,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   token and signed download links reached the local log, and the output of `video extend`, `image batch` and
   `movie run`. The error now keeps its reason and drops that part. Logs, saved command output and MCP replies from
   earlier versions can hold these values: delete them and do not share them. If one was shared, remove that session
-  at <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again.
+  at <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again
+  ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
 - **A malformed ElevenLabs or Gemini speech key is no longer quoted in a logged traceback.**
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
   and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
@@ -95,9 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
   error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
-  The list of trusted hosts has not changed.
 - **A refused or interrupted clip download on the agent-only composer says that the clip is paid for.** The error reports
-  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  `charged: yes`; after an interrupted download it names `gflow data download`, which fetches the clip without a new
+  generation. Not measured
   against Flow: no test account is served that composer (#2272).
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
@@ -9734,7 +9737,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...HEAD
+[0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0
