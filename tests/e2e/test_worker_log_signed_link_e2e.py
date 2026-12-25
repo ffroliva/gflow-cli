@@ -79,12 +79,11 @@ async def main():
                 if claimed is None: raise AssertionError("queued task was not claimed")
                 await worker.process_task(claimed)
             row = worker.repo.get_task(task_id)
-            raw = json.dumps(row.__dict__ if row else {})
-            if os.environ.get("GFLOW_E2E_DB_SCAN"):
-                raw += db_path.read_bytes().decode("latin1")
-            print(json.dumps({"status": row.status if row else None, "db": raw}))
         finally:
-            worker.close()
+            worker.close()  # moves the write-ahead log into the file scanned below
+        stored = db_path.read_bytes().decode("latin1")
+        assert task_id in stored, "the scan does not see the task"
+        print(json.dumps({"status": row.status if row else None, "db": stored}))
     else:
         async with FlowApiClient(profile_dir=profile_dir, out_dir=out_path.parent) as client:
             if control == "positive":
@@ -127,7 +126,6 @@ def _child_env(
         "GFLOW_E2E_PROFILE_DIR": str(profile_dir),
         "GFLOW_E2E_DB": str(tmp_path / f"worker_{mode}.sqlite3"),
         "GFLOW_E2E_OUT": str(tmp_path / f"existing_{mode}.mp4"),
-        "GFLOW_E2E_DB_SCAN": "1",
         "GFLOW_CLI_LOG_FORMAT": "json",
         "GFLOW_CLI_LOG_LEVEL": "INFO",
         "GFLOW_CLI_INCIDENT_CAPTURE": "0",
