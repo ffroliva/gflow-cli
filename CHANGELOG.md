@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused download link says why, and more of Google's image links are accepted.** When gflow refuses the link to
+  a finished image or clip, the error carries a `reason` (`not-https`, `host-not-listed`, `malformed-link` or
+  `other`) beside the host, and the weekly usage totals count it by reason, never by host. The first link of an
+  image may now name `lh3.google.com`, or `lh3.googleusercontent.com` with any path. The advice is to save the item
+  from the Flow project: it no longer names `gflow data download`, which refuses the same link. Which address
+  Flow sent in the refusals counted so far is not known (#2279).
 - **A character image or video whose download is redirected off Google's hosts is no longer saved.** The final
   address was checked for some downloads only; it is now always checked, and a refusal is a typed
   `WireFormatError`. A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
