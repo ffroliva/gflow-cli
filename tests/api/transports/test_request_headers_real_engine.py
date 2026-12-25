@@ -80,7 +80,7 @@ async def test_the_engine_itself_quotes_the_headers(
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.JSON, LogFormat.TEXT])
-async def test_clean_logs_removes_what_the_unguarded_engine_logged(
+async def test_logs_clean_removes_what_the_unguarded_engine_logged(
     dead_url: str, log_format: LogFormat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The log of an earlier version: the engine's own text, written by gflow's own logger."""

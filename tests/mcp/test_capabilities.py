@@ -95,7 +95,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "data usage": None,
     "docs": None,
     "request-key": None,
-    "clean-logs": None,  # local log files, no Flow call
+    "logs clean": None,  # local log files, no Flow call
     "doctor": None,
     "feedback": None,  # local issue draft, outside the generation lifecycle (#1803)
     "image upscale": None,

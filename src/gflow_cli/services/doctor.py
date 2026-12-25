@@ -616,7 +616,7 @@ def _check_log_secrets() -> list[Finding]:
                 "warn",
                 f"{len(holding)} gflow log(s) of Claude Desktop hold session cookies, tokens or "
                 "signed links",
-                "close Claude Desktop, then run `gflow clean-logs --yes`; do not share these logs",
+                "close Claude Desktop, then run `gflow logs clean --yes`; do not share these logs",
             )
         ]
     if unread := [r for r in results if r.error]:
@@ -632,7 +632,7 @@ def _check_log_secrets() -> list[Finding]:
             _LOG_SECRETS,
             "pass",
             f"no session values in {len(results)} gflow log(s) of Claude Desktop; "
-            "check logs you saved elsewhere with `gflow clean-logs PATH`",
+            "check logs you saved elsewhere with `gflow logs clean --file PATH`",
         )
     ]
 

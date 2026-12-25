@@ -1,4 +1,4 @@
-"""``gflow clean-logs`` against an installed wheel. No browser, no Flow account, no network."""
+"""``gflow logs clean`` against an installed wheel. No browser, no Flow account, no network."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def test_the_installed_command_finds_then_removes(
     env = {**os.environ, "GFLOW_CLI_HOME": str(tmp_path / "home"), "GFLOW_CLI_TELEMETRY": "0"}
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
-        command = [str(installed_gflow.gflow), "clean-logs", str(log), "--json", *args]
+        command = [str(installed_gflow.gflow), "logs", "clean", "--file", str(log), "--json", *args]
         return subprocess.run(
             command, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120
         )

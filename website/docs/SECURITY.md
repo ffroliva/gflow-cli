@@ -61,7 +61,7 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 - **Content scrubbing:** Prompts, asset UUIDs, job IDs, profile names. No cookies, no tokens, no API keys.
 - **Logs written before v0.123.0 can hold session cookies, a Bearer token and signed links** when a request made
   through the browser engine failed. Saved command output and MCP replies can hold them too.
-  Run `gflow clean-logs PATH` to find and remove the values, or delete the files, and do not share them. If one was shared, remove that session at
+  Run `gflow logs clean --file PATH` to find the values and add `--yes` to remove them, or delete the files, and do not share them. If one was shared, remove that session at
   <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again. Since v0.123.0 the engine's error keeps
   its reason and drops the part that quotes the request ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
 - The structured `error_unhandled` telemetry event is **always** SHA-256-hashed, regardless of any debug flag below — this guarantee is unconditional.

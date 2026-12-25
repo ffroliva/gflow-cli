@@ -1,4 +1,4 @@
-"""``gflow clean-logs``: finds session values in saved logs, and removes them only on request."""
+"""``gflow logs clean``: finds session values in saved logs, and removes them only on request."""
 
 from __future__ import annotations
 
@@ -46,7 +46,8 @@ PLAIN = [
 
 
 def _run(*args: str | Path) -> Result:
-    return CliRunner().invoke(main, ["clean-logs", *map(str, args)])
+    named = [part for a in args for part in (["--file", str(a)] if isinstance(a, Path) else [a])]
+    return CliRunner().invoke(main, ["logs", "clean", *named])
 
 
 @pytest.mark.parametrize("line", LEAKS)
@@ -65,6 +66,19 @@ def test_each_kind_of_value_is_removed_and_never_shown(tmp_path: Path, line: str
     assert log.read_bytes().endswith(b"\nafter\n")
     assert _run(log).exit_code == 0
     assert os.listdir(tmp_path) == ["run.log"]
+
+
+def test_a_dry_run_is_the_default_and_can_be_named(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(LEAKS[0], encoding="utf-8")
+    for args in ((log,), (log, "--dry-run")):
+        result = _run(*args)
+        assert result.exit_code == 33
+        assert "Dry run" in result.output
+    assert json.loads(_run(log, "--json").stdout)["dry_run"] is True
+    assert _run(log, "--dry-run", "--yes").exit_code == 2
+    assert log.read_text(encoding="utf-8") == LEAKS[0]
+    assert "Dry run" not in _run(log, "-y").output
 
 
 def test_ordinary_lines_stay_byte_for_byte(tmp_path: Path) -> None:
@@ -185,7 +199,7 @@ def test_without_a_path_claude_desktops_logs_are_checked(desktop_log: Path) -> N
 def test_doctor_names_the_command(desktop_log: Path) -> None:
     (finding,) = doctor._check_log_secrets()  # pyright: ignore[reportPrivateUsage]
     assert finding.severity == "warn"
-    assert "gflow clean-logs --yes" in finding.remediation
+    assert "gflow logs clean --yes" in finding.remediation
     log_secrets.scan(desktop_log, clean=True)
     (finding,) = doctor._check_log_secrets()  # pyright: ignore[reportPrivateUsage]
     assert finding.severity == "pass"
