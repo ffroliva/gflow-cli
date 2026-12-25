@@ -699,7 +699,7 @@ async def test_character_slot_download_falls_back_to_migrated_url_on_labs_401(
         if name_or_url == MEDIA0:
             raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
         assert name_or_url == f"{lh3_url}=s0"
-        assert kw == {"check_final_host": True}
+        assert kw == {}
         return saved
 
     client.download = AsyncMock(side_effect=fake_download)

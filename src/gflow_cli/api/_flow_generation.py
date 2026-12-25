@@ -305,7 +305,7 @@ _SAVE_FROM_PROJECT = (
 )
 
 
-def _guard_image_download(check: Callable[[str], None], url: str) -> None:
+def _guard_image_download(check: Callable[[str], None], url: str, asset: str = "image") -> None:
     """Run a host check on ``url``; its refusal becomes a typed error, because Flow has made
     the image and only the copy failed."""
     try:
@@ -319,10 +319,10 @@ def _guard_image_download(check: Callable[[str], None], url: str) -> None:
         except ValueError:  # urlsplit's own message can quote credentials
             route, reason = "", "The link is malformed."
         raise WireFormatError(
-            detail=f"Flow made the image, but gflow did not download it. {reason}",
+            detail=f"Flow made the {asset}, but gflow did not download it. {reason}",
             route=route,
             remediation_hint=(
-                f"{_SAVE_FROM_PROJECT} Report this error at "
+                f"{_SAVE_FROM_PROJECT.replace('image', asset)} Report this error at "
                 "https://github.com/ffroliva/gflow-cli/issues so it can be checked and allowed."
             ),
             charged="maybe",
@@ -419,19 +419,23 @@ class GenerationSurface(WorkspaceSurface):
         finally:
             self._checkin_page(page)
 
-    async def download(
-        self, name_or_url: str, out_path: Path, *, check_final_host: bool = False
-    ) -> Path:
+    async def download(self, name_or_url: str, out_path: Path) -> Path:
         """Download an asset (image or video) to `out_path`. Returns out_path.
 
         Retries 5xx (transient CDN hiccups) via the tenacity layer. 429 from
         Google's CDN on signed URLs is rare-to-impossible in practice but the
         retry predicate handles it uniformly if it ever happens.
 
-        ``check_final_host`` refuses a response whose redirects ended off Google's
-        download hosts (SSRF guard, as in :meth:`download_image`), for a URL taken
-        from a server reply.
+        Raises:
+            WireFormatError: when the redirects ended off Google's download hosts
+                (SSRF guard, as in :meth:`download_image`).
+            NetworkError: when the connection fails on every attempt.
         """
+        # Lazy: this leaf's package imports the client.
+        from gflow_cli.api.transports._agent_only_download import (  # noqa: PLC0415 - cycle
+            is_video_cdn_url,
+        )
+
         url = (
             name_or_url
             if name_or_url.startswith("http")
@@ -447,9 +451,15 @@ class GenerationSurface(WorkspaceSurface):
             finally:
                 self._checkin_page(page)
 
-        resp = await self._run_with_retry(attempt, route=route)
-        if check_final_host:
-            _validate_fife_final_url(str(resp.url))
+        try:
+            resp = await self._run_with_retry(attempt, route=route)
+        except retryable_engine_errors() as exc:
+            raise NetworkError(
+                detail=f"The download failed on every attempt ({type(exc).__name__})",
+                route=route,
+            ) from None  # the engine's message quotes the signed link
+        if not is_video_cdn_url(str(resp.url)):
+            _guard_image_download(_validate_fife_final_url, str(resp.url), asset="file")
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.

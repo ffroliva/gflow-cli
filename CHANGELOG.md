@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A character image or video whose download is redirected off Google's hosts is no longer saved.** The final
+  address was checked for some downloads only; it is now always checked, and a refusal is a typed
+  `WireFormatError`. A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
+  been seen to send such a redirect (#2277).
 - **A refused image download no longer advises generating the image again.** After Flow had made the image, HTTP
   429 and 403 answers were reported as retryable, and 503 said "try again"; each re-run spends quota on a new
   image. A refused or interrupted download now reports `retryable: false`, `charged: maybe`, `next_action: reconcile`, and

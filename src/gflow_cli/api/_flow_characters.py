@@ -675,7 +675,7 @@ class CharacterSurface(MediaEditSurface):
         host, and the host its redirects end on, must be one of Google's download hosts.
         """
         _validate_fife_final_url(url)
-        path = await self.download(_full_size_media_url(url), out_path, check_final_host=True)
+        path = await self.download(_full_size_media_url(url), out_path)
         # A redirect can end on a 200 page that is not the image (a sign-in page).
         if extension_from_magic(_read_magic_header(path)) is None:
             path.unlink(missing_ok=True)
