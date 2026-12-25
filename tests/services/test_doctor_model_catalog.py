@@ -312,3 +312,89 @@ def test_successful_catalog_check_updates_local_snapshot(read: _Read) -> None:
     # Only the families whose date slot is present and readable are kept.
     dated = {"abra", "veo_3_1_fast", "veo_3_1_quality", "nano_banana_pro"}
     assert {f.key for f in snap.families} == dated
+
+
+def test_incomplete_catalog_check_warns_and_keeps_readable_dates(read: _Read) -> None:
+    """#2260: missing one mapped family warns in doctor while still saving readable dates."""
+    from gflow_cli.api.video import VideoModel
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for raw in _recorded():
+        if raw[3] == "veo_3_1_lite_low_priority":
+            continue
+        entry = list(raw)
+        if entry[3] == "veo_3_1_fast":
+            entry[6] = [2026, 12, 19]
+        rows.append(entry)
+    read.payload = [rows]
+
+    [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+
+    assert finding.severity == "warn"
+    assert "removed family veo_3_1_lite_low_priority" in finding.summary
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is None
+    assert svc.retires_on_local(VideoModel.VEO_3_1_FAST, profile_dir=pdir) == date(2026, 12, 19)
+    assert not svc.resolve_local_catalog(pdir).no_longer_lists(
+        VideoModel.VEO_3_1_LITE_LOWER_PRIORITY
+    )
+
+
+def test_doctor_2026_12_24_reply_without_retired_families_is_complete_and_info(read: _Read) -> None:
+    """2026-12-24 real input: all four retired families absent, six live families present."""
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    retired = {"abra", "veo_3_1_fast", "veo_3_1_quality", "nano_banana_pro"}
+    read.payload = [[row for row in _recorded() if row[3] not in retired]]  # type: ignore[index]
+
+    [finding] = doctor.check_model_catalog(_on(), today=date(2026, 12, 24))  # type: ignore[arg-type]
+
+    assert finding.severity == "info"
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert snap.listed is not None
+
+
+def test_doctor_incomplete_reply_with_new_date_warns_and_keeps_fresh_complete_snapshot(
+    read: _Read,
+) -> None:
+    """#2260: doctor still reports a new retirement date on an incomplete reply while keeping
+    a fresh complete snapshot intact on disk."""
+    from gflow_cli.api.video import VideoModel
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+
+    # First check writes a fresh complete snapshot.
+    [first] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+    assert first.severity == "pass"
+    before = (pdir / svc.SNAPSHOT_FILENAME).read_bytes()
+
+    # Second check gets an incomplete reply that also carries a newly dated family.
+    rows = []
+    for raw in _recorded():
+        if raw[3] == "veo_3_1_lite_low_priority":  # type: ignore[index]
+            continue
+        entry = list(raw)  # type: ignore[arg-type]
+        if entry[3] == "veo_3_1_lite":
+            entry += [None] * (7 - len(entry))
+            entry[6] = [2027, 2, 1]
+        rows.append(entry)
+    read.payload = [rows]
+
+    [second] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+
+    assert second.severity == "warn"
+    assert "removed family veo_3_1_lite_low_priority" in second.summary
+    assert "veo_3_1_lite: new retirement date 2027-02-01" in second.summary
+    assert (pdir / svc.SNAPSHOT_FILENAME).read_bytes() == before
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None and snap.listed is not None
+    assert svc.retires_on_local(VideoModel.VEO_3_1_LITE, profile_dir=pdir) is None
