@@ -27,7 +27,7 @@ from gflow_cli.api.generation_route import (
 from gflow_cli.api.refusal import unusual_activity_refusal
 from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, not_sent
 from gflow_cli.api.transports._common import recoverable_clip_hint
-from gflow_cli.api.transports._ui_common import _is_allowed_download_host
+from gflow_cli.api.transports._ui_common import _is_allowed_download_host, refused_download
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     generation_record,
@@ -347,12 +347,14 @@ async def _fetch_clip(
             remediation_hint=recoverable_clip_hint(media_id),
         )
     if not _is_allowed_download_host(url):
-        raise WireFormatError(
+        raise refused_download(
+            url,
             detail=(
                 f"video download: refusing {download_host(url)!r} (not an allowed Google host)"
             ),
             route="batchexecute:as29s",
-            remediation_hint=recoverable_clip_hint(media_id),
+            item="clip",
+            media_id=media_id,
         )
     reply = await client.get(url)
     if reply.status_code != 200:

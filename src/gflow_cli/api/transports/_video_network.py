@@ -38,6 +38,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WireFormatError,
 )
+from gflow_cli.redaction import download_host
 from gflow_cli.storage import AnyPath, storage_path, write_asset_async
 
 if TYPE_CHECKING:
@@ -397,10 +398,9 @@ class FlowNetworkMixin:
         When the transport's ``_storage_uri`` is set the video is uploaded to
         the configured cloud backend; otherwise it is written to ``out_dir``.
         """
-        from urllib.parse import urlsplit  # noqa: PLC0415 - local to the raise path
-
         from gflow_cli.api.transports.ui_automation import (  # noqa: PLC0415 - cycle
             _is_allowed_download_host,  # pyright: ignore[reportPrivateUsage]
+            refused_download,
         )
 
         url = routes.media_download_url(media_id)
@@ -432,12 +432,15 @@ class FlowNetworkMixin:
                 retryable=False,
             )
         if not _is_allowed_download_host(resp.url):
-            raise WireFormatError(
+            raise refused_download(
+                resp.url,
                 detail=(
                     "video download: refusing bytes from "
-                    f"{urlsplit(resp.url).hostname!r} (not an allowed Google host)"
+                    f"{download_host(resp.url)!r} (not an allowed Google host)"
                 ),
                 route="media.getMediaUrlRedirect",
+                item="clip",
+                media_id=media_id,
             )
         return await self._save_clip(media_id, await resp.body(), out_dir)
 
