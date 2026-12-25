@@ -2884,7 +2884,7 @@ Options:
 
 - Restores a trashed media item back to its Flow project over the wire.
 - Takes the same IDs as `gflow media trash` and sends an image by its workflow id the same way; `--project` works the same way too.
-- Clears the `metadata.archived` flag and resets `collection_id` via `pGCYOe`.
+- Clears the `metadata.archived` flag via `pGCYOe`.
 
 Exit codes: `0` success, `2` confirmation missing in non-interactive shell or usage error, `16` ambiguous asset across profiles or catalog record missing.
 

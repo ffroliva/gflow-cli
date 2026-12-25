@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it exited 1, which telemetry counted as a crash. Any other error still exits as before.
 - **Listings no longer sometimes show an older prompt for a clip.** When two operations on one clip were recorded
   in the same millisecond, `gflow data` and its MCP twins picked one of them at random; the one written last is now used.
+- **`gflow media restore` restores a character's image ([#2201](https://github.com/ffroliva/gflow-cli/issues/2201)).**
+  The request also cleared the item's collection, which Flow refuses for such an image (`code=3`), so it stayed in Flow's
+  Trash. It now clears only the archived flag. The same holds for the MCP tool `gflow_media_restore`.
 
 ## [0.122.0] — 2026-12-23
 

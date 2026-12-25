@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from PIL import Image
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli._cli_helpers import client_visibility
@@ -94,7 +95,16 @@ def world(e2e_profile_dir: Path) -> Iterator[dict[str, Any]]:
         yield state
     finally:
         # Restore in a finally block through restore_media_service (direct, then browser)
-        cleanup_e2e_media_trash(state)
+        try:
+            cleanup_e2e_media_trash(state)
+        finally:
+            if entity_id := state.get("character_id"):
+                removed = CliRunner().invoke(
+                    main,
+                    ["character", "rm", "--project", state["project_id"], "--id", entity_id]
+                    + ["--yes", "--profile", state["profile"]],
+                )
+                assert removed.exit_code == 0, removed.output[-400:]
 
 
 async def _assert_media_listing_state(
@@ -206,6 +216,26 @@ def _generated_image(world: dict[str, Any], tmp_path: Path) -> None:
     assert images, f"image t2i returned no images: {result.output[-400:]}"
     # The id gflow reports for the image, which the user passes to media trash.
     world["media_id"] = str(images[0]["media_name"])
+    world["project_id"] = project
+
+
+@given("a character created from a local image in the e2e project")
+def _character_image(world: dict[str, Any], tmp_path: Path) -> None:
+    project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    if not project:
+        pytest.skip("GFLOW_CLI_E2E_PROJECT must be set: the character is created in that project")
+    face = tmp_path / "face.png"
+    Image.new("RGB", (768, 1024), (180, 200, 220)).save(face)
+    result = CliRunner().invoke(
+        main,
+        ["character", "create", "--project", project, "--name", "gflow e2e restore"]
+        + ["--image", str(face), "--profile", world["profile"], "--json"],
+    )
+    assert result.exit_code == 0, f"create failed ({result.exit_code}): {result.output[-400:]}"
+    # Flow's trash takes an image's workflow id (#1451); this image is not in the catalog.
+    character = json.loads(result.stdout)["character"]
+    world["character_id"] = str(character["entity_id"])
+    world["media_id"] = str(character["workflow_ids"][0])
     world["project_id"] = project
 
 

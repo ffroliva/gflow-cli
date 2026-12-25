@@ -100,10 +100,10 @@ def test_build_restore_payload_matches_measured_shape() -> None:
     payload = build_restore_payload("media-123", "proj-456")
     expected = [
         [["media-123", "", None, [], "proj-456"]],
-        [["metadata.archived", "collection_id"]],
+        [["metadata.archived"]],
     ]
     assert payload == expected
-    assert RESTORE_FIELD_MASKS == ("metadata.archived", "collection_id")
+    assert RESTORE_FIELD_MASKS == ("metadata.archived",)
 
 
 def test_parse_trash_response_validates_trashed_state() -> None:
