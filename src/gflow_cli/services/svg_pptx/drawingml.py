@@ -11,11 +11,13 @@ from gflow_cli.services.svg_path import Seg
 from gflow_cli.services.svg_pptx.color import alpha_amount, is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.color import color as parse_paint
 from gflow_cli.services.svg_pptx.context import Context
-from gflow_cli.services.svg_pptx.defs import MAX_POSITIVE_COORD_EMU, Gradient, url_id
+from gflow_cli.services.svg_pptx.defs import Gradient, url_id
 from gflow_cli.services.svg_pptx.geometry import Matrix, apply, decompose, emu
 from gflow_cli.services.svg_pptx.parse import local
 from gflow_cli.services.svg_pptx.style import compute_style
 from gflow_cli.services.svg_pptx.units import length, to_float
+
+_MAX_POSITIVE_COORD_EMU = 27_273_042_316_900
 
 
 def alpha_xml(alpha: float) -> str:
@@ -138,8 +140,12 @@ def line_xml(ctx: Context, style: dict[str, str], scale: float) -> str:
 
 
 def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> str:
-    fid = url_id(style.get("filter"))
+    raw_filter = (style.get("filter") or "").strip()
+    if raw_filter.lower() in ("", "none"):
+        return "<a:effectLst/>"
+    fid = url_id(raw_filter)
     if fid is None:
+        ctx.report.degraded["filter"] += 1
         return "<a:effectLst/>"
     shadow = ctx.defs.shadows.get(fid)
     if shadow is None:
@@ -155,14 +161,15 @@ def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> 
     raw_dist = math.hypot(dx, dy) * ctx.scale
     if (
         not (math.isfinite(raw_blur) and math.isfinite(raw_dist))
-        or raw_blur > MAX_POSITIVE_COORD_EMU
-        or raw_dist > MAX_POSITIVE_COORD_EMU
+        or raw_blur < 0
+        or raw_blur > _MAX_POSITIVE_COORD_EMU
+        or raw_dist > _MAX_POSITIVE_COORD_EMU
     ):
         ctx.report.degraded["filter"] += 1
         return "<a:effectLst/>"
     blur = round(raw_blur)
     dist = round(raw_dist)
-    direction = round((math.degrees(math.atan2(dy, dx)) % 360) * 60000)
+    direction = round((math.degrees(math.atan2(dy, dx)) % 360) * 60000) % 21_600_000
     return (
         f'<a:effectLst><a:outerShdw blurRad="{blur}" dist="{dist}" dir="{direction}" '
         f'algn="ctr" rotWithShape="0"><a:srgbClr val="{shadow.color}">{alpha_xml(shadow.alpha)}'
