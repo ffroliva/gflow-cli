@@ -370,7 +370,7 @@ async def _capture_aborted_i2v_submit(
         # Abort before parsing so no parser error can ever let a billed submit reach Flow.
         with contextlib.suppress(Exception):
             await route.abort("aborted")
-        rpc = next((r for r in ids if r in _EDIT_HELD_RPCS), "")
+        rpc = ",".join(r for r in ids if r in _EDIT_HELD_RPCS)
         mid = bound_media_id["id"]
         # Judge and extract here: the raw body carries a reCAPTCHA token and is discarded.
         problem = (
