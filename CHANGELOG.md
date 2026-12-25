@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **MCP SEP-2663 task creation and `-32021` capability enforcement (#1105).**
+  `tasks/get` and `tasks/cancel` now return `-32021` (`requiredCapabilities` naming
+  `io.modelcontextprotocol/tasks`) to clients that did not declare the extension, without reading
+  or mutating the queue. On `2026-07-28` connections that declare `io.modelcontextprotocol/tasks`,
+  durable `wait=false` tool calls return a `CreateTaskResult` (`resultType: "task"`, `taskId`,
+  `status`, `createdAt`, `lastUpdatedAt`, `ttlMs: null`); legacy and non-declaring clients keep
+  receiving the normal `CallToolResult`.
+
 ### Changed
 
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
