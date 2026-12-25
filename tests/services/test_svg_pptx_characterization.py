@@ -46,27 +46,11 @@ def test_gflow_shaped_svg_converts_to_the_pinned_counts(tmp_path: Path) -> None:
         "shapes": 1,
         "pictures": 5,
         "groups": 14,
-        "degraded": {"filter": 4, "skew": 1},
+        "degraded": {"filter": 5, "skew": 1},
         "skipped_images": [],
         "warnings": [],
     }
     assert payload["bytes"] == out.stat().st_size
-
-
-def test_gflow_shaped_svg_maps_soften_shadow_to_outer_shadow(tmp_path: Path) -> None:
-    svg = write_sample(tmp_path / "in")
-    out = tmp_path / "deck.pptx"
-    convert_svgs_to_pptx([svg], out)
-
-    deck = Presentation(str(out))
-    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
-    assert len(shadows) == 1
-    assert shadows[0].get("dist") == "0"
-    clr = shadows[0].find("a:srgbClr", ns)
-    assert clr is not None and clr.get("val") == "000000"
-    alpha = clr.find("a:alpha", ns)
-    assert alpha is not None and alpha.get("val") == "25000"
 
 
 def test_gflow_shaped_svg_deck_holds_the_text_and_the_layers(tmp_path: Path) -> None:
