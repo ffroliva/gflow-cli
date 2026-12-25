@@ -6,12 +6,13 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from gflow_cli.config import get_settings
-from gflow_cli.mcp.out_file import network_input_is_refused
+from gflow_cli.api.video import is_media_uuid
+from gflow_cli.mcp.out_file import checked_input
 from gflow_cli.mcp.server import server
 from gflow_cli.services.video_assembly import (
     assemble_videos,
     assembly_result_payload,
+    catalog_video_path,
     resolve_assembly_input,
 )
 
@@ -69,11 +70,15 @@ async def gflow_video_assemble(
         _resolve_out_file,  # pyright: ignore[reportPrivateUsage]
     )
 
+    allowed: dict[str, str] = {}
     for value in (*clips, music, voiceover):
-        if value is not None and network_input_is_refused(value, get_settings().output_dir):
-            return _bad_param(
-                "Invalid Input", f"Input '{value}' is a network path; use a local file."
-            )
+        if value is None:
+            continue
+        path, refusal = checked_input(value)
+        if not refusal:
+            allowed[value] = path
+        elif value in (music, voiceover) or not is_media_uuid(value):
+            return _bad_param("Invalid Input", f"Input {refusal}")
 
     destination = _resolve_out_file(out_file)
     if isinstance(destination, dict):
@@ -83,13 +88,20 @@ async def gflow_video_assemble(
     output = Path(destination)
     output.parent.mkdir(parents=True, exist_ok=True)
 
+    def clip_path(clip: str) -> Path:
+        if clip not in allowed:  # a media id, whose namesake file here may not be read
+            return catalog_video_path(clip, profile=profile)
+        return resolve_assembly_input(
+            clip if is_media_uuid(clip) else allowed[clip], profile=profile
+        )
+
     def assemble() -> Any:
-        paths = [resolve_assembly_input(value, profile=profile) for value in clips]
+        paths = [clip_path(clip) for clip in clips]
         return assemble_videos(
             paths,
             output,
-            music=Path(music).expanduser() if music is not None else None,
-            voiceover=Path(voiceover).expanduser() if voiceover is not None else None,
+            music=Path(allowed[music]).expanduser() if music is not None else None,
+            voiceover=Path(allowed[voiceover]).expanduser() if voiceover is not None else None,
             clip_volume=clip_volume,
             music_volume=music_volume,
             voiceover_volume=voiceover_volume,

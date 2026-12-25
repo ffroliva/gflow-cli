@@ -21,7 +21,6 @@ from gflow_cli.canonical import (
     OMITTED_PARAMS,
     REFUSED_PARAMS,
     SUPPORTED,
-    UNSUPPORTED,
     canonicalize_argv,
 )
 from gflow_cli.cli import main
@@ -36,6 +35,23 @@ def _no_ui_mode_setting(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+#: Paid commands with no key: one run makes several generations, or reads them from a
+#: manifest, or the command is not a prompt-to-media generation.
+UNSUPPORTED = frozenset(
+    {
+        "audio generate",
+        "character create",
+        "image batch",
+        "image layers",
+        "image svg",
+        "image upscale",
+        "movie run",
+        "run",
+        "video chain",
+        "video upscale",
+    }
+)
 
 #: What each verb's key is made of. A new option on one of these verbs fails
 #: ``test_every_option_is_classified`` until it is added here, to ``OMITTED_PARAMS`` or to
@@ -483,3 +499,22 @@ def test_command_needs_no_profile_browser_or_network(files: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["path"] == "video i2v"
     assert not list(home.glob("profile_*"))
+
+
+def test_a_global_option_after_the_command_does_not_change_the_key() -> None:
+    plain = canonicalize_argv(["video", "t2v", "a lake"])
+    assert canonicalize_argv(["video", "t2v", "a lake", "-v"]) == plain
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--env-file", "a.env", "image", "t2i", "p"],
+        ["image", "t2i", "p", "--env-file", "a.env"],
+        ["image", "t2i", "p", "--env-file=a.env"],
+    ],
+)
+def test_an_env_file_inside_the_command_line_is_refused(argv: list[str]) -> None:
+    """Its settings would not reach the key: the agentic UI is a different request."""
+    with pytest.raises(click.UsageError, match="before request-key"):
+        canonicalize_argv(argv)

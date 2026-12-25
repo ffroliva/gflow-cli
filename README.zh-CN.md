@@ -32,11 +32,11 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.121.0 中的浏览器模式 | 原因 |
+| 命令 | v0.122.0 中的浏览器模式 | 原因 |
 |---|---|---|
-| `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
+| `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
-| `image i2i` | headless | 已测量的参考图形态（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：使用 `nano2` 时，一张参考图（项目内，有无说明均可，或来自其他项目；数量 1-4），或 2 到 4 张不同的带说明参考图（9:16，数量 1；项目内的参考图须未保留本地文件）；使用 `nano2-lite` / `nano-pro` / `nano3` 时，一张来自其他项目的图片（9:16，数量 1）；或通过 `--reference-entity` 及其 `--reference-entity-name` 传入一个已保存的角色（数量 1-4）；均不可带 `--thinking-level`，且仅限五种实测比例 |
+| `image i2i` | headless | 已测量的参考图形态（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：使用 `nano2` 时，一张参考图（项目内，有无说明均可，或来自其他项目；数量 1-4），或 2 到 4 张不同的带说明参考图（9:16，数量 1；项目内的参考图须未保留本地文件）；使用 `nano2-lite` / `nano3` 时，一张来自其他项目的图片（9:16，数量 1）；或通过 `--reference-entity` 及其 `--reference-entity-name` 传入一个已保存的角色（数量 1-4）；均不可带 `--thinking-level`，且仅限五种实测比例 |
 | `run` | per row | 每个图片行按自身形态选择路径；带 `"ref"` 或角色的行走 UI 路径，只要有一行走 UI，整次运行都以有头模式启动 |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`，9:16 或 16:9，数量 1：已测量的文生视频键。未指定 `--model` 时，键由账号 Flow 设置中选中的模型构成；若该选择构成已测量的键，命令走直接路径 |
 | `video i2v` | headless | **本地**起始帧，9:16，默认模型（Veo 3.1 Lite）或 `--model veo-lite`，不带 `--duration` / `--resolution`：已测量的图生视频键。EXIF 方向为四分之一圈旋转的 JPEG（竖拍的手机照片）走 UI 路径 |
@@ -65,7 +65,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.121.0 中的浏览器模式 | 原因 |
+| 命令 | v0.122.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
@@ -89,7 +89,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.121.0 中的浏览器模式 | 原因 |
+| 命令 | v0.122.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -107,6 +107,7 @@
 | `capabilities` | none | 静态能力报告 |
 | `request-key` | none | 只读取命令行及其中指定的本地文件 |
 | `cancel` | none | 本地任务队列 |
+| `reconcile` | none | 直接读取任务所在的 Flow 项目，确定结果未知的队列任务（[#1199](https://github.com/ffroliva/gflow-cli/issues/1199)） |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
 | `credits user` | none or headless | 已保存的会话被接受时直接读取；否则在该配置文件的浏览器中读取（`credits list` 同样） |
 | `video upscale` | none, else as above | 270p GIF、720p 原始文件和 Flow 已有的导出文件用已保存的会话直接读取；需要令牌的操作以无头模式运行；任何读取失败（包括限流）时同样如此（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
@@ -122,10 +123,10 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 | | |
 |---|---|
 | **它是什么** | 一个 Python 包，同时是 Google Flow 的命令行工具（`gflow`）和 MCP 服务器（`gflow mcp run`、`gflow serve`） |
-| **面向 Agent** | **40 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
+| **面向 Agent** | **41 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
 | **面向终端** | 70 多个命令，退出码有明确类型，大多数支持 `--json` 输出；`gflow --help --json` 可为 Agent 输出完整命令树 |
-| **视频模型** | Veo 3.1 Lite、Fast 和 Quality；Omni Flash 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
-| **图片模型** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Nano Banana 3、Imagen 4 |
+| **视频模型** | Veo 3.1 Lite 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
+| **图片模型** | Nano Banana 2.1、Nano Banana 2 Lite、Nano Banana 3 |
 | **适用于** | Claude Code（插件）、Claude Desktop、Cursor、VS Code、Codex、任意 MCP 客户端、Shell 脚本和 CI |
 | **费用** | 免费，MIT 许可。视频消耗你自己的 Flow 积分；图片不消耗积分（计入每日图片配额） |
 | **成熟度** | 各版本记录在[更新日志](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md)中；自 v0.54.0 起，每个版本发布前都会在真实的 Google Flow 上实测验证 |
@@ -168,7 +169,7 @@ Claude Code 插件默认处于禁用状态，因为启用后会启动一个可�
 
 **安装之前**，请确认你具备：
 
-- Python 3.11 或更高版本（`uv tool install` 会自动获取）和 [`uv`](https://docs.astral.sh/uv/getting-started/installation/)；
+- Python 3.12 至 3.14（3.11 仍可使用，但已弃用；`uv tool install` 会自动获取）和 [`uv`](https://docs.astral.sh/uv/getting-started/installation/)；
 - Google Chrome（默认以无头模式生成 reCAPTCHA 令牌，并承载登录）；
 - 图形界面只在一次性登录和仍需驱动 Flow 界面的命令中需要（[BROWSER_MODES](docs/BROWSER_MODES.md)）；
 - 一个有 Flow 使用权限的 Google 账号，且所在地区在 [Google 提供 Flow 服务的地区](https://support.google.com/flow/answer/16353544)之内。
@@ -283,17 +284,12 @@ gflow auth login --browser chrome
 | 类型 | 模型 | 别名 | 最长时长 / 参考图 |
 |---|---|---|---|
 | 视频 | Omni 1.2 Flash | `omni-1.2` | 15 秒，7 张参考图 |
-| 视频 | Omni Flash (1.1) | `omni-flash` | 10 秒，7 张参考图；Flow 给出的停用日期为 2026-12-07 |
-| 视频 | Veo 3.1 Quality | `veo-quality` | 8 秒；Flow 给出的停用日期为 2026-12-07 |
-| 视频 | Veo 3.1 Fast | `veo-fast` | 8 秒，3 张参考图；Flow 给出的停用日期为 2026-12-07 |
 | 视频 | Veo 3.1 Lite | `veo-lite` | 8 秒，3 张参考图 |
 | 图片 | Nano Banana 2.1 | `nano2` | 10 张参考图 |
-| 图片 | Nano Banana Pro | `nano-pro` | 10 张参考图 |
 | 图片 | Nano Banana 2 Lite | `nano2-lite` | 3 张参考图 |
 | 图片 | Nano Banana 3 | `nano3` | 14 张参考图 |
-| 图片 | Imagen 4（不在 Flow 自己的菜单中） | `imagen4` | 3 张参考图 |
 
-对于 Flow 标注停用日期为 2026-12-07 的三个模型，请改用 `veo-lite` 或 `omni-1.2`（[已知问题](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
+Flow 已停用 Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro 和 Imagen 4。gflow 会在提交前拒绝这些模型，并给出替代模型（[已知问题](KNOWN_ISSUES.md#models-flow-has-retired)）。Nano Banana Pro 仍可通过 `--provider gemini` 使用。
 
 视频支持 16:9 和 9:16；图片支持 16:9、4:3、1:1、3:4 和 9:16，以及 Flow 比例菜单中的九种比例（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5，在 `flow.google.com` 上）；没有该菜单的账号会以退出码 11 拒绝这些比例。你的账号能看到哪些模型和时长取决于你的 Flow 套餐；`gflow capabilities` 会报告当前安装能驱动的功能。
 
@@ -313,7 +309,7 @@ gflow auth login --browser chrome
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 使用方式 | 命令行和 MCP 服务器（40 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
+| 使用方式 | 命令行和 MCP 服务器（41 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
 | 安装 | `uv tool install gflow-cli`（PyPI） | git clone，npm 构建 | npm、二进制文件 | 克隆、`pip install -e`、未打包的 Chrome 扩展、桥接进程 | npm | git clone，加载未打包的扩展 |
 | 官方 MCP Registry | 是 | — | — | — | 无 MCP | 无 MCP |
 | 通过 HTTP 提供 MCP | 是（`gflow serve`） | — | — | SSE（见其 `docs/MCP_GUIDE.md`） | 无 MCP | 无 MCP |
@@ -371,7 +367,7 @@ gflow auth login --browser chrome
 
 ### 需要哪个 Python 版本？
 
-Python 3.11 或更高版本。`uv tool install gflow-cli` 会自动处理。
+Python 3.12 至 3.14。3.11 已弃用，3.15 尚不支持。`uv tool install gflow-cli` 会自动处理。
 
 ### Google Flow 有 API 吗？
 
@@ -446,9 +442,9 @@ gflow CLI / MCP server
 - 文生图，以及基于本地文件的图生图；
 - 单段 `video extend`。
 
-图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite、Pro 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），以及比例菜单中的九种额外选项（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5；[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)）；没有该菜单的账号会以退出码 11 拒绝这九种比例；这些比例走 Flow 界面，来自其他项目、未收录或没有说明文字的图片 UUID 无法使用此路径（退出码 36）。数量为 1 到 4。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）均会原地绑定，无需重复上传。
+图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），以及比例菜单中的九种额外选项（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5；[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)）；没有该菜单的账号会以退出码 11 拒绝这九种比例；这些比例走 Flow 界面，来自其他项目、未收录或没有说明文字的图片 UUID 无法使用此路径（退出码 36）。数量为 1 到 4。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）均会原地绑定，无需重复上传。
 
-在移植完成之前，以下功能继续使用 labs 驱动：其他 UUID 媒体引用、没有名称的实体 ID、指令卡、Imagen 4，以及矩阵中的其余部分（`GFLOW_CLI_FLOW_HOST`，见 [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)）。
+在移植完成之前，以下功能继续使用 labs 驱动：其他 UUID 媒体引用、没有名称的实体 ID、指令卡，以及矩阵中的其余部分（`GFLOW_CLI_FLOW_HOST`，见 [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)）。
 
 **其余限制：**
 
@@ -465,7 +461,7 @@ gflow CLI / MCP server
 - 图片：t2i、i2i、upload、upscale 和 batch；
 - 视频：t2v、i2v、r2v、chain、extend 和 upscale；
 - `image generate` 和 `video generate`，它们根据输入自动选择模式；
-- 六个视频模型可选（Veo 3.1 和 Omni），并支持 `--duration` 和 `--count`。
+- 多个视频模型可选（Veo 3.1 和 Omni），并支持 `--duration` 和 `--count`。
 
 除单次生成外：
 

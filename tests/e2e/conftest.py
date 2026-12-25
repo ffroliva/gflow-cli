@@ -56,7 +56,7 @@ import pytest
 
 from gflow_cli import paths
 from gflow_cli.api.image import Model
-from gflow_cli.api.model_catalog import retires_on
+from gflow_cli.api.model_catalog import RETIRED, retires_on
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.errors import FlowHostMigratedError, WireFormatError
@@ -328,11 +328,12 @@ def until_retired(model: VideoModel | Model) -> pytest.MarkDecorator:
 
     From the day Flow listed it as leaving, it skips with a reason naming that date, so a
     test that needs the model never fails, or bills, against its absence. The date is
-    static: if Flow postpones, update ``model_catalog.RETIRES_ON`` and the tests resume.
+    static: if Flow postpones, update ``model_catalog.RETIRES_ON`` and the tests resume. A
+    model in ``model_catalog.RETIRED`` is refused by gflow itself, so its tests always skip.
     """
     when = retires_on(model)
     return pytest.mark.skipif(
-        when is not None and date.today() >= when,
+        model in RETIRED or (when is not None and date.today() >= when),
         reason=f"#1375: Flow listed {model.value} as leaving on {when}; this test depends on it",
     )
 

@@ -65,6 +65,7 @@ def test_tool_descriptions_name_the_retirement_fields() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retired_models")
 async def test_gflow_list_models_reads_live_catalog_and_records_provenance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

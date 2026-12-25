@@ -97,10 +97,21 @@ def test_golden_path_returns_b64_of_each_file(
 
 
 def test_gflow_model_alias_is_passed_through(client: TestClient, fake_tool: FakeTool) -> None:
-    resp = client.post(PATH, json={"prompt": "x", "model": "nano-pro"})
+    resp = client.post(PATH, json={"prompt": "x", "model": "nano2-lite"})
 
     assert resp.status_code == 200, resp.text
-    assert fake_tool.calls[0]["model"] == "nano-pro"
+    assert fake_tool.calls[0]["model"] == "nano2-lite"
+
+
+@pytest.mark.parametrize(("model", "use"), [("nano-pro", "nano3"), ("image4", "nano2")])
+def test_a_retired_model_is_the_callers_400_and_names_a_replacement(
+    client: TestClient, fake_tool: FakeTool, model: str, use: str
+) -> None:
+    error = _openai_error(client.post(PATH, json={"prompt": "x", "model": model}), 400)
+
+    assert error["param"] == "model"
+    assert "retired" in error["message"] and f"Use {use}" in error["message"]
+    assert fake_tool.calls == []
 
 
 def test_explicit_nulls_mean_absent(client: TestClient, fake_tool: FakeTool) -> None:
@@ -740,7 +751,7 @@ def test_retiring_model_warning_is_forwarded_top_level(
     warning = {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
     set_image_tool({"status": "completed", "files": png_files[:1], "warnings": [warning]})
 
-    resp = client.post(PATH, json={"prompt": "a red fox", "model": "nano-pro"})
+    resp = client.post(PATH, json={"prompt": "a red fox", "model": "nano2-lite"})
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -778,7 +789,7 @@ def test_safe_image_warnings_pass_through_verbatim(
     ]
     set_image_tool({"status": "completed", "files": png_files[:1], "warnings": warnings})
 
-    resp = client.post(PATH, json={"prompt": "x", "model": "nano-pro"})
+    resp = client.post(PATH, json={"prompt": "x", "model": "nano2-lite"})
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["warnings"] == warnings
@@ -815,7 +826,7 @@ def test_unsafe_warnings_and_unexpected_fields_are_stripped(
     ]
     set_image_tool({"status": "completed", "files": png_files[:1], "warnings": raw_warnings})
 
-    resp = client.post(PATH, json={"prompt": "x", "model": "nano-pro"})
+    resp = client.post(PATH, json={"prompt": "x", "model": "nano2-lite"})
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["warnings"] == [

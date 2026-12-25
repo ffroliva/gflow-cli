@@ -40,11 +40,11 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.121.0 | Why |
+| Command | Browser mode in v0.122.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`; an explicit `--resolution 1k|2k` (`nano3` only) uses Flow’s headed UI. These are the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
+| `image t2i` | headless | Text-to-image with `nano2` at one of the five classic measured aspects (count 1-4), or `nano2-lite` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`; an explicit `--resolution 1k|2k` (`nano3` only) uses Flow’s headed UI. These are the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
-| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept), the same with `nano3` as 2 to 5 at 3:4; with `nano2-lite` / `nano-pro` / `nano3`, one image from another project or an uncaptioned one of this project (9:16, count 1; this case unmeasured with `nano-pro`); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
+| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept), the same with `nano3` as 2 to 5 at 3:4; with `nano2-lite` / `nano3`, one image from another project or an uncaptioned one of this project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 or 16:9, count 1: the measured text-to-video key. With no `--model`, the key is built from the model selected in the account's Flow settings, and the command goes direct when that selection forms a measured key |
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
@@ -73,7 +73,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.121.0 | Why |
+| Command | Browser mode in v0.122.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -97,7 +97,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.121.0 | Why |
+| Command | Browser mode in v0.122.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -115,6 +115,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `capabilities` | none | Static capability report |
 | `request-key` | none | Reads a command line and the local files it names |
 | `cancel` | none | Local job queue |
+| `reconcile` | none | Reads the job's Flow project directly to settle a queued job whose outcome is unknown ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
 | `credits user` | none or headless | Read directly when the saved session is accepted; otherwise in the profile's browser (also `credits list`) |
 | `video upscale` | none, else as above | The 270p GIF, the 720p original and an export Flow already holds are read directly with the saved session; anything needing a token runs headless, and so does any failed read ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
@@ -130,10 +131,10 @@ An independent project, not affiliated with Google. It works on your own signed-
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **40 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Agent surface** | **41 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
-| **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
-| **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
+| **Video models** | Veo 3.1 Lite and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
+| **Image models** | Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 |
 | **Works with** | Claude Code (plugin), Claude Desktop, Cursor, VS Code, Codex, any MCP client, shell scripts and CI |
 | **Cost** | Free and MIT-licensed. Video bills your own Flow credits; images spend no credits (they count against a daily image quota) |
 | **Maturity** | Releases are listed in the [changelog](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md); every release since v0.54.0 is live-verified against real Google Flow before it ships |
@@ -169,15 +170,16 @@ The server these register can spend your Veo credits on video. Other clients:
 
 | Client | One step |
 |---|---|
-| **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills) |
+| **Claude Code** | `/plugin marketplace add ffroliva/gflow-cli` then `/plugin install gflow@gflow-cli` (adds the MCP server plus the `gflow-cli` and `video-production` skills; it installs disabled, then `/plugin enable gflow@gflow-cli`). [Claude Code setup](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_CLAUDE_CODE/) |
 | **Claude Desktop** | `gflow mcp setup --target claude-desktop` |
 | **Cursor** | `gflow mcp setup --target cursor` |
 | **VS Code** | `gflow mcp setup --target vscode` |
-| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` |
+| **Antigravity** | `agy mcp add gflow gflow mcp run` ([Antigravity setup](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_ANTIGRAVITY/)) |
+| **Codex** | Skills: from a clone, `codex plugin marketplace add .` then `codex plugin add gflow@gflow-cli`; MCP: `gflow mcp setup --target codex` ([Codex setup](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_CODEX/)) |
 | **Any MCP client** | command `uvx`, arguments `gflow-cli mcp run`; or `gflow serve` for Streamable HTTP at `/mcp` |
 | **OpenAI SDK code** | `gflow serve`, then `base_url="http://127.0.0.1:8000/v1"`: `POST /v1/images/generations` and `POST /v1/images/edits` with Flow image models, `b64_json` responses, and `GET /v1/models` ([docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/#openai-compatible-image-endpoint)) |
 
-The Claude Code plugin ships disabled, because enabling it starts a server that can spend your Veo credits. For a hard guarantee, register `gflow mcp run --no-spend`, which never registers the credit-spending tools. Full setup: [docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/).
+The Claude Code plugin ships disabled, because enabling it starts a server that can spend your Veo credits. For a hard guarantee, register `gflow mcp run --no-spend`, which never registers the credit-spending tools. Setup page: [Google Flow MCP server](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_MCP/); scripting and HTTP: [Google Flow API](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_API/); many images at once: [Google Flow bulk image generator](https://ffroliva.github.io/gflow-cli/docs/GOOGLE_FLOW_BULK_IMAGE_GENERATOR/). Full setup: [docs/MCP.md](https://ffroliva.github.io/gflow-cli/docs/MCP/).
 
 ## 60-second quick start
 
@@ -251,17 +253,12 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 | Kind | Model | Alias | Max length / refs |
 |---|---|---|---|
 | Video | Omni 1.2 Flash | `omni-1.2` | 15 s, 7 reference images |
-| Video | Omni Flash (1.1) | `omni-flash` | 10 s, 7 reference images; Flow's listed retirement date: 2026-12-07 |
-| Video | Veo 3.1 Quality | `veo-quality` | 8 s; Flow's listed retirement date: 2026-12-07 |
-| Video | Veo 3.1 Fast | `veo-fast` | 8 s, 3 reference images; Flow's listed retirement date: 2026-12-07 |
 | Video | Veo 3.1 Lite | `veo-lite` | 8 s, 3 reference images |
 | Image | Nano Banana 2.1 | `nano2` | 10 reference images |
-| Image | Nano Banana Pro | `nano-pro` | 10 reference images; Flow's listed retirement date: 2026-12-22 |
 | Image | Nano Banana 2 Lite | `nano2-lite` | 3 reference images |
 | Image | Nano Banana 3 | `nano3` | 14 reference images |
-| Image | Imagen 4 (not in Flow's own menu) | `imagen4` | 3 reference images |
 
-For the three models Flow lists as retiring on 2026-12-07, use `veo-lite` or `omni-1.2` instead ([known issue](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)). For Nano Banana Pro, use `nano2` or `nano3`.
+Flow has retired Omni 1.1 Flash, Veo 3.1 Fast, Veo 3.1 Quality, Nano Banana Pro and Imagen 4. gflow refuses them before submit and names a replacement ([known issue](KNOWN_ISSUES.md#models-flow-has-retired)). Nano Banana Pro still works with `--provider gemini`.
 
 Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4, 9:16 plus Flow's 9 aspect-dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5 on `flow.google.com`). Which models and durations your account sees depends on your Flow plan; `gflow capabilities` reports what this install can drive.
 
@@ -281,7 +278,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (40 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (41 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
@@ -305,7 +302,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | Machine-readable self-description | `capabilities`, `--help --json`, `models`, `llms.txt`, agent skills | — | — | — | — | Agent skills |
 | Live-verified against real Flow every release | Yes (since v0.54.0) | — | — | — | — | — |
 
-The full list of planned items is in [#1367](https://github.com/ffroliva/gflow-cli/issues/1367). A correction to a cell is welcome as an issue or a pull request.
+The full list of planned items is in [#1367](https://github.com/ffroliva/gflow-cli/issues/1367). A correction to a cell is welcome as an issue or a pull request. For which tool fits which job, see [Google Flow automation tools compared](https://ffroliva.github.io/gflow-cli/docs/COMPARISON/).
 
 ## Frequently asked questions
 
@@ -331,7 +328,7 @@ Not when you register `gflow mcp run --no-spend`: the credit-spending tools are 
 
 ### Does it run headless or on a server?
 
-Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend`, `media trash`/`restore`, `image i2i` with one local reference, the 720p and 270p video exports, capped text-to-video of an explicit measured key, reference-to-video from one local image and a plain `movie run` also drive the interface, but headless); on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
+Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend`, `media trash`/`restore`, `image i2i` with one local reference, the 720p and 270p video exports, capped text-to-video of an explicit measured key, reference-to-video from one local image and a plain `movie run` also drive the interface, but headless); on a Linux server that means Xvfb. `gflow serve` reads local input files only from the output directory and the directories in `GFLOW_CLI_MCP_INPUT_DIRS`. The per-command list is in [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
 
 ### Does it work with flow.google.com as well as labs.google?
 
@@ -432,13 +429,13 @@ gflow CLI / MCP server
 
 **Two Flow frontends:** Google is moving accounts from `labs.google` to `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)). It is the same product with a different widget toolkit and wire protocol (`batchexecute` instead of `aisandbox-pa`). The migrated driver covers:
 
-- text-to-video, image-to-video from local start/end frames or captioned image UUIDs catalogued in the same `--project`, and reference-to-video from local files;
+- text-to-video, image-to-video from local start/end frames or image UUIDs catalogued in the same `--project` (caption optional, [#2280](https://github.com/ffroliva/gflow-cli/issues/2280)), and reference-to-video from local files;
 - text-to-image and image-to-image from local files;
 - a single-segment `video extend`.
 
-Image generation supports Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite, Pro, and 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). It supports the five classic aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16) plus the nine additional aspect-dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); UI-routed, and refused with exit 11 on accounts without Flow's dropdown) and counts 1–4. An existing project is required at the transport boundary. Images can tag a character by `@Name`. Reference-to-video takes a named character with `--reference-entity` and `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An account that is served the **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gets text-to-image and text-to-video only. An image `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) or a video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)) is bound in place, with no upload, when the catalog records it in the same `--project` with a stored Flow caption. Image `--ref <uuid>`s from another project, or ones gflow never catalogued, can only be sent by id over direct HTTP: one reference with the default `nano2` model at one of the five classic measured aspects (16:9, 4:3, 1:1, 3:4, 9:16), or up to 4 captioned references at 9:16 and count 1; with `nano3`, 2 to 5 captioned references at 3:4 and count 1; one with `nano2-lite`, `nano-pro`, or `nano3` only at 9:16 and count 1, with no `--thinking-level` ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). At a dropdown ratio such a UUID is refused (exit 36).
+Image generation supports Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite, and 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). It supports the five classic aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16) plus the nine additional aspect-dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); UI-routed, and refused with exit 11 on accounts without Flow's dropdown) and counts 1–4. An existing project is required at the transport boundary. Images can tag a character by `@Name`. Reference-to-video takes a named character with `--reference-entity` and `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An account that is served the **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gets text-to-image and text-to-video only. An image `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995), with a stored Flow caption) or a video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542); caption optional since [#2280](https://github.com/ffroliva/gflow-cli/issues/2280)) is bound in place, with no upload, when the catalog records it in the same `--project`. Image `--ref <uuid>`s from another project, or ones gflow never catalogued, can only be sent by id over direct HTTP: one reference with the default `nano2` model at one of the five classic measured aspects (16:9, 4:3, 1:1, 3:4, 9:16), or up to 4 captioned references at 9:16 and count 1; with `nano3`, 2 to 5 captioned references at 3:4 and count 1; one with `nano2-lite` or `nano3` only at 9:16 and count 1, with no `--thinking-level` ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). At a dropdown ratio such a UUID is refused (exit 36).
 
-These keep the labs driver until they are ported: other UUID media references, an entity id without a name, instructions, Imagen 4, and the rest of the matrix (`GFLOW_CLI_FLOW_HOST`, see [CONFIGURATION](https://ffroliva.github.io/gflow-cli/docs/CONFIGURATION/#gflow_cli_flow_host)).
+These keep the labs driver until they are ported: other UUID media references, an entity id without a name, instructions, and the rest of the matrix (`GFLOW_CLI_FLOW_HOST`, see [CONFIGURATION](https://ffroliva.github.io/gflow-cli/docs/CONFIGURATION/#gflow_cli_flow_host)).
 
 **Remaining limits.**
 

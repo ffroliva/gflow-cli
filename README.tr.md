@@ -37,11 +37,11 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.121.0'daki tarayıcı kipi | Neden |
+| Komut | v0.122.0'daki tarayıcı kipi | Neden |
 |---|---|---|
-| `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano-pro` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
+| `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
-| `image i2i` | headless | Ölçülmüş referans biçimleri ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): `nano2` ile tek görsel referansı (projede, açıklamalı olsun olmasın, veya başka bir projeden; adet 1-4) ya da 2 ila 4 farklı açıklamalı referans (9:16, adet 1; proje içindeki için yerel dosya tutulmamış olmalı); `nano2-lite` / `nano-pro` / `nano3` ile başka bir projeden tek görsel (9:16, adet 1); veya `--reference-entity` ile `--reference-entity-name` birlikte verilen tek bir kayıtlı karakter (adet 1-4); hiçbiri `--thinking-level` ile değil ve yalnızca ölçülmüş beş en-boy oranında |
+| `image i2i` | headless | Ölçülmüş referans biçimleri ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): `nano2` ile tek görsel referansı (projede, açıklamalı olsun olmasın, veya başka bir projeden; adet 1-4) ya da 2 ila 4 farklı açıklamalı referans (9:16, adet 1; proje içindeki için yerel dosya tutulmamış olmalı); `nano2-lite` / `nano3` ile başka bir projeden tek görsel (9:16, adet 1); veya `--reference-entity` ile `--reference-entity-name` birlikte verilen tek bir kayıtlı karakter (adet 1-4); hiçbiri `--thinking-level` ile değil ve yalnızca ölçülmüş beş en-boy oranında |
 | `run` | satır başına | Her görsel satırı kendi biçimine göre yönlendirilir; `"ref"` veya karakter içeren bir satır arayüz yolunu izler ve herhangi bir arayüz satırı olan çalıştırma, tüm çalıştırma boyunca pencereli başlar |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 veya 16:9, adet 1: ölçülmüş metinden videoya anahtarı. `--model` verilmezse anahtar, hesabın Flow ayarlarında seçili modelden kurulur ve bu seçim ölçülmüş bir anahtar oluşturuyorsa komut doğrudan gider |
 | `video i2v` | headless | **Yerel** bir başlangıç karesi, 9:16, varsayılan model (Veo 3.1 Lite) veya `--model veo-lite`, `--duration` / `--resolution` olmadan: ölçülmüş görselden videoya anahtarı. EXIF yönü çeyrek dönüş olan bir JPEG (dik çekilmiş telefon fotoğrafı) arayüz yolunu izler |
@@ -70,7 +70,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.121.0'daki tarayıcı kipi | Neden |
+| Komut | v0.122.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -94,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.121.0'daki tarayıcı kipi | Neden |
+| Komut | v0.122.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -112,6 +112,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `capabilities` | none | Statik yetenek raporu |
 | `request-key` | none | Bir komut satırını ve adını verdiği yerel dosyaları okur |
 | `cancel` | none | Yerel iş kuyruğu |
+| `reconcile` | none | Sonucu bilinmeyen bir kuyruk işini kesinleştirmek için işin Flow projesini doğrudan okur ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | none veya headless | Kayıtlı oturumları oturum açmadan, başsız yeniler |
 | `credits user` | none veya headless | Kayıtlı oturum kabul edildiğinde doğrudan okunur; aksi halde profilin tarayıcısında (`credits list` de öyle) |
 | `video upscale` | none, aksi halde yukarıdaki gibi | 270p GIF, 720p orijinal ve Flow'un zaten tuttuğu bir dışa aktarma kayıtlı oturumla doğrudan okunur; belirteç gerektiren her şey başsız çalışır, başarısız her okuma da öyle ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
@@ -127,10 +128,10 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 | | |
 |---|---|
 | **Nedir?** | Google Flow için hem CLI (`gflow`) hem de MCP sunucusu (`gflow mcp run`, `gflow serve`) olan tek bir Python paketi |
-| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **40 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
+| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **41 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
 | **Terminal yüzeyi** | Çoğu `--json` çıktılı, tipli çıkış kodlarına sahip 70+ komut; `gflow --help --json` ajanlar için tüm ağacı yazdırır |
-| **Video modelleri** | Veo 3.1 Lite, Fast ve Quality; Omni Flash ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
-| **Görsel modelleri** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
+| **Video modelleri** | Veo 3.1 Lite ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
+| **Görsel modelleri** | Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 |
 | **Uyumluluk** | Claude Code (eklenti), Claude Desktop, Cursor, VS Code, Codex, herhangi bir MCP istemcisi, kabuk betikleri ve CI |
 | **Maliyet** | Ücretsiz ve MIT lisanslıdır. Video kendi Flow kredilerinizi harcar; görseller kredi harcamaz (günlük görsel kotasından düşer) |
 | **Olgunluk** | Sürümler [değişiklik günlüğünde](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md) listelenir; v0.54.0'dan beri her sürüm yayımlanmadan önce gerçek Google Flow üzerinde canlı doğrulanır |
@@ -173,7 +174,7 @@ Claude Code eklentisi, etkinleştirilmesi Veo kredilerinizi harcayabilecek bir s
 
 **Kurmadan önce** şunlara sahip olduğunuzu kontrol edin:
 
-- Python 3.11 veya üzeri (`uv tool install` bunu indirir) ve [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
+- Python 3.12-3.14 (3.11 hâlâ çalışır ancak kullanımdan kaldırılıyor; `uv tool install` bunu indirir) ve [`uv`](https://docs.astral.sh/uv/getting-started/installation/);
 - Google Chrome (varsayılan olarak başsız, reCAPTCHA belirtecini üretir ve oturum açmayı barındırır);
 - yalnızca tek seferlik oturum açma ve hâlâ Flow'un arayüzünü süren komutlar için bir ekran ([BROWSER_MODES](docs/BROWSER_MODES.md));
 - [Google'ın Flow sunduğu bir bölgede](https://support.google.com/flow/answer/16353544) Flow erişimine sahip bir Google hesabı.
@@ -241,17 +242,12 @@ Sorun giderme ve çoklu hesap kurulumuyla tam 10 dakikalık rehber için **[USER
 | Tür | Model | Takma Ad | Maks. süre / referans |
 |---|---|---|---|
 | Video | Omni 1.2 Flash | `omni-1.2` | 15 sn, 7 referans görsel |
-| Video | Omni Flash (1.1) | `omni-flash` | 10 sn, 7 referans görsel; Flow'un bildirdiği kaldırma tarihi: 2026-12-07 |
-| Video | Veo 3.1 Quality | `veo-quality` | 8 sn; Flow'un bildirdiği kaldırma tarihi: 2026-12-07 |
-| Video | Veo 3.1 Fast | `veo-fast` | 8 sn, 3 referans görsel; Flow'un bildirdiği kaldırma tarihi: 2026-12-07 |
 | Video | Veo 3.1 Lite | `veo-lite` | 8 sn, 3 referans görsel |
 | Görsel | Nano Banana 2.1 | `nano2` | 10 referans görsel |
-| Görsel | Nano Banana Pro | `nano-pro` | 10 referans görsel |
 | Görsel | Nano Banana 2 Lite | `nano2-lite` | 3 referans görsel |
 | Görsel | Nano Banana 3 | `nano3` | 14 referans görsel |
-| Görsel | Imagen 4 (Flow'un kendi menüsünde yok) | `imagen4` | 3 referans görsel |
 
-Flow'un kaldırma tarihini 2026-12-07 olarak gösterdiği üç model yerine `veo-lite` veya `omni-1.2` kullanın ([bilinen sorun](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).
+Flow; Omni 1.1 Flash, Veo 3.1 Fast, Veo 3.1 Quality, Nano Banana Pro ve Imagen 4 modellerini kaldırdı. gflow bunları göndermeden önce reddeder ve yerine kullanılacak modeli belirtir ([bilinen sorun](KNOWN_ISSUES.md#models-flow-has-retired)). Nano Banana Pro, `--provider gemini` ile kullanılmaya devam eder.
 
 Videolar 16:9 ve 9:16; görseller 16:9, 4:3, 1:1, 3:4, 9:16 ve ayrıca Flow'un 9 açılır menü en-boy oranında (`flow.google.com` üzerinde 8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5) üretilir. Hesabınızın hangi modelleri ve süreleri gördüğü Flow planınıza bağlıdır; `gflow capabilities` bu kurulumun neleri sürebileceğini raporlar.
 
@@ -271,7 +267,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Yüzeyler | CLI ve MCP sunucusu (40 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
+| Yüzeyler | CLI ve MCP sunucusu (41 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
 | Kurulum | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, ikili dosyalar | klon, `pip install -e`, paketlenmemiş Chrome uzantısı, köprü süreci | npm | git clone, paketlenmemiş uzantıyı yükleme |
 | Resmî MCP Kayıt Defteri | Evet | — | — | — | MCP yok | MCP yok |
 | HTTP üzerinden MCP | Evet (`gflow serve`) | — | — | SSE (kendi `docs/MCP_GUIDE.md` belgesine göre) | MCP yok | MCP yok |
@@ -329,7 +325,7 @@ Evet. Her iki Flow ön yüzünü de destekler ve Flow'un hesabınız için sundu
 
 ### Hangi Python sürümü gerekir?
 
-Python 3.11 veya üzeri. `uv tool install gflow-cli` bunu sizin yerinize yönetir.
+Python 3.12-3.14. 3.11 kullanımdan kaldırılıyor, 3.15 henüz desteklenmiyor. `uv tool install gflow-cli` bunu sizin yerinize yönetir.
 
 ### Bir Google Flow API'si var mı?
 
@@ -419,9 +415,9 @@ gflow CLI / MCP server
 - yerel dosyalardan metinden görsele ve görselden görsele;
 - tek segmentli `video extend`.
 
-Görsel üretimi Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite, Pro ve 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)) modellerini destekler. Beş klasik en-boy oranını (16:9, 4:3, 1:1, 3:4, 9:16), ayrıca dokuz ek açılır menü en-boy oranını (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); arayüz üzerinden yönlendirilir ve Flow'un açılır menüsü olmayan hesaplarda çıkış kodu 11 ile reddedilir) ve 1–4 adet aralığını destekler. Aktarım sınırında mevcut bir proje gereklidir. Görseller `@Name` ile bir karakteri etiketleyebilir. Referanstan videoya üretim, `--reference-entity` ve `--reference-entity-name` ile adlandırılmış bir karakter alır ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). Yalnızca **agent-only** oluşturucunun sunulduğu bir hesap ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) yalnızca metinden görsele ve metinden videoya erişebilir. Bir görsel `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) veya video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)), katalog onu aynı `--project` içinde kayıtlı bir Flow açıklamasıyla tuttuğunda yükleme olmadan yerinde bağlanır. Başka bir projeden veya gflow'un hiç kataloglamadığı görsel `--ref <uuid>` değerleri yalnızca kimlikle doğrudan HTTP üzerinden gönderilebilir: varsayılan `nano2` modeliyle beş klasik ölçülmüş en-boy oranından birinde (16:9, 4:3, 1:1, 3:4, 9:16) tek referans ya da 9:16 ve adet 1 ile en fazla 4 açıklamalı referans; `nano2-lite`, `nano-pro` veya `nano3` ile yalnızca 9:16 ve adet 1'de tek referans, `--thinking-level` olmadan ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). Açılır menü oranında böyle bir UUID reddedilir (çıkış 36).
+Görsel üretimi Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite ve 3 (`nano3`, [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)) modellerini destekler. Beş klasik en-boy oranını (16:9, 4:3, 1:1, 3:4, 9:16), ayrıca dokuz ek açılır menü en-boy oranını (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5, [#1967](https://github.com/ffroliva/gflow-cli/issues/1967); arayüz üzerinden yönlendirilir ve Flow'un açılır menüsü olmayan hesaplarda çıkış kodu 11 ile reddedilir) ve 1–4 adet aralığını destekler. Aktarım sınırında mevcut bir proje gereklidir. Görseller `@Name` ile bir karakteri etiketleyebilir. Referanstan videoya üretim, `--reference-entity` ve `--reference-entity-name` ile adlandırılmış bir karakter alır ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). Yalnızca **agent-only** oluşturucunun sunulduğu bir hesap ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) yalnızca metinden görsele ve metinden videoya erişebilir. Bir görsel `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) veya video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)), katalog onu aynı `--project` içinde kayıtlı bir Flow açıklamasıyla tuttuğunda yükleme olmadan yerinde bağlanır. Başka bir projeden veya gflow'un hiç kataloglamadığı görsel `--ref <uuid>` değerleri yalnızca kimlikle doğrudan HTTP üzerinden gönderilebilir: varsayılan `nano2` modeliyle beş klasik ölçülmüş en-boy oranından birinde (16:9, 4:3, 1:1, 3:4, 9:16) tek referans ya da 9:16 ve adet 1 ile en fazla 4 açıklamalı referans; `nano2-lite` veya `nano3` ile yalnızca 9:16 ve adet 1'de tek referans, `--thinking-level` olmadan ([#933](https://github.com/ffroliva/gflow-cli/issues/933), [#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)). Açılır menü oranında böyle bir UUID reddedilir (çıkış 36).
 
-Şunlar aktarılana kadar labs sürücüsünü kullanmaya devam eder: diğer UUID medya referansları, adı olmayan varlık kimliği, talimatlar, Imagen 4 ve matrisin geri kalanı (`GFLOW_CLI_FLOW_HOST`, bkz. [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)).
+Şunlar aktarılana kadar labs sürücüsünü kullanmaya devam eder: diğer UUID medya referansları, adı olmayan varlık kimliği, talimatlar ve matrisin geri kalanı (`GFLOW_CLI_FLOW_HOST`, bkz. [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)).
 
 **Kalan sınırlamalar.**
 

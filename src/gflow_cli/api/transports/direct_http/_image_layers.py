@@ -44,6 +44,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.paths import extension_from_magic
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -94,12 +95,16 @@ def _str(value: object) -> str | None:
 
 
 def _validate_cdn_url(url: str) -> str:
-    from urllib.parse import urlsplit
-
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    if parts.scheme != "https" or not (
-        host == _ALLOWED_HOSTS[0] or host.endswith(_ALLOWED_HOSTS[1]) or host == _ALLOWED_HOSTS[2]
+    host = download_host(url)
+    # A backslash is "/" to the browser: it would connect to another host than Python reads.
+    if (
+        not url.startswith("https://")
+        or "\\" in url
+        or not (
+            host == _ALLOWED_HOSTS[0]
+            or host.endswith(_ALLOWED_HOSTS[1])
+            or host == _ALLOWED_HOSTS[2]
+        )
     ):
         raise WireFormatError(
             detail=f"Refusing non-Google layer download URL host: {host!r}",

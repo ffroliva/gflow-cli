@@ -94,8 +94,7 @@ You have access to the following tools for generating media via Google Flow:
 ### gflow_generate_image
 Generate images using Google Flow's image models.
 - **Models:** nano2 (Nano Banana 2.1, fastest; `nano2.1` also accepted), nano2-lite
-  (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4
-  (Imagen 4, no longer in Flow's menu)
+  (Nano Banana 2 Lite), nano3 (Nano Banana 3); nano-pro only with `provider="gemini"`
 - **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4, plus Flow's 9 aspect-dropdown ratios
   (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed on `flow.google.com`)
 - **Count:** 1-4 images per call
@@ -362,6 +361,7 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "browser-modes",
         "capabilities",
         "character",
+        "comparison",
         "configuration",
         "data-layer",
         "debugging",
@@ -371,6 +371,12 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "external-storage",
         "film-image-recipe",
         "first-video-recipe",
+        "google-flow-antigravity",
+        "google-flow-api",
+        "google-flow-bulk-image-generator",
+        "google-flow-claude-code",
+        "google-flow-codex",
+        "google-flow-mcp",
         "image-to-video",
         "instructions",
         "mcp",
@@ -378,6 +384,7 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "movie",
         "overview",
         "prompt-expansion",
+        "quickstart-ja",
         "quickstart-zh",
         "security",
         "sponsors",

@@ -181,11 +181,14 @@ The following controls are active on this repository to prevent accidental leaka
 |---|---|---|
 | **GitHub Secret Scanning + Push Protection** | GitHub Settings → Code security | OAuth tokens, API keys, Google credentials — blocked server-side before the commit lands |
 | **`gitleaks` secret scan** | CI job `secrets-scan` (runs first, never skippable) | Entropy-based + regex detection of secrets across the full diff |
+| **CodeQL** | `.github/workflows/codeql.yml` on pushes and pull requests to `develop` and `main`, and weekly | Insecure code patterns in Python, JavaScript/TypeScript and the workflows; `tests/` and `scripts/dev/spike_*.py` are not analysed |
 | **`detect-secrets` baseline** | `.pre-commit-config.yaml` + `.secrets.baseline` | Catches high-entropy strings and keyword patterns at commit time |
 | **Repo hygiene script** | CI step + pre-commit | Blocks tracked images (`*.jpg/jpeg`), CDP lock files, test_assets output dirs, hardcoded Windows paths in any `.py` file |
 | **`.gitignore` hardening** | `.gitignore` | Last-resort catch-all for untracked files |
 | **CODEOWNERS** | `.github/CODEOWNERS` | Ensures security-sensitive files (auth, CI, hygiene gate) always request maintainer review |
 | **Dependabot** | `.github/dependabot.yml` | Weekly alerts + PRs for outdated Python and Actions deps. Routine minor/patch bumps are **grouped** into one PR per ecosystem; majors open individually, and security updates stay ungrouped so an advisory fix does not wait for the weekly batch |
+| **Security fix merge** | `.github/workflows/security-fix-merge.yml`, every six hours | Merges a Dependabot pull request that fixes a known vulnerability in one package of the root `uv.lock`, once all its checks pass and the release is a day old. `scripts/ci/dependency_fixes.py` lists what stays open for a maintainer |
+| **Security page check** | `scripts/ci/check_security_alerts.py`: release step 4c, and weekly in `deps-watch.yml` (code scanning) | An alert or draft advisory that waited 14 days without being fixed or dismissed with a reason |
 | **Label sync** | `.github/workflows/labels.yml` | Keeps the labels `dependabot.yml` references (`dependencies`, `python`, `github-actions`) actually present — Dependabot can apply a label but never create one, and a missing label silently drops the label from every bump PR |
 | **Least-privilege CI tokens + SHA-pinned actions** | every `.github/workflows/*.yml` | Each workflow's default `GITHUB_TOKEN` is scoped read-only (jobs elevate only what they need); every `uses:` action is pinned to a full commit SHA so a hijacked upstream tag cannot inject code — Dependabot's `github-actions` group keeps pins fresh |
 | **Test-count floors** | CI test jobs via `scripts/ci/check_test_count.py` | A green build that ran nothing is not green: collection collapse (bad marker/`-k`, broken conftest) fails the job even when pytest exits 0 |
@@ -276,6 +279,22 @@ secrets.json             # generic secrets file (commonly used by other tools)
 ```
 
 These are belt-and-braces protection for the case where a user puts profiles inside the repo dir. **Default profile location is outside the repo** (`$LOCALAPPDATA/ffroliva/gflow-cli/...`, `~/.local/share/gflow-cli/...`). The `.gitignore` is the second line of defence.
+
+## Local files over MCP
+
+Several MCP tools read a local file and may upload it to the signed-in Flow account. `gflow serve`
+therefore reads inputs only from the output directory and the directories listed in
+`GFLOW_CLI_MCP_INPUT_DIRS`, after resolving symlinks and `..`. `gflow mcp run` (stdio) is started by the
+user on their own machine and applies the same rule only when that setting is set. See
+[MCP.md § Local input files](MCP.md#local-input-files).
+
+- List directories that hold only material intended for Flow, never a home directory.
+- A prompt counts as an input when the `reverse-engineer` prompt tool is requested and the prompt
+  names an image or video file: the same rule applies, and the queued job opens no other file.
+  Network paths outside those directories are refused on stdio too, as for every other file input.
+- The check runs when the tool is called. A local user who can write inside a listed directory can
+  still replace a checked file before the queued job opens it.
+- Set `GFLOW_CLI_DAEMON_TOKEN` as well: confinement limits what a caller can read, not who may call.
 
 ## TLS / network
 

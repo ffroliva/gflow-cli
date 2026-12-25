@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.121.0"
+version = "0.122.0"
 description = "gflow (gflow-cli) — Google Flow MCP server and CLI: generate Veo 3.1 and Omni video and Nano Banana images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -247,6 +247,7 @@ ignore = ["S101", "S110", "S112"]
 "tests/**" = ["T20", "S105", "S106", "S107", "S108", "S324", "S603", "S607", "S608"]
 "scripts/**" = ["T20"]
 "eval/**" = ["T20"]
+"examples/**" = ["T20"]
 # skills/ ships runnable helper tools alongside each SKILL.md; a CLI helper prints.
 "skills/**" = ["T20"]
 "plugins/gflow/skills/**" = ["T20"]  # the plugin's byte copy of skills/

@@ -400,7 +400,8 @@ class ServerCancelUnavailableError(GFlowError):
     _default_remediation = (
         "A gflow worker had already submitted this job to Flow, and Flow cannot be told to "
         "cancel it: it may still run and be charged. The row is marked abandoned; a worker "
-        "still running it keeps polling to record the result. Check the Flow project."
+        "still running it keeps polling to record the result. Check the "
+        "Flow project."
     )
 
 
@@ -466,9 +467,9 @@ class FlowHostMigratedError(GFlowError):
         "reference-to-video from local --ref files, text-to-image, and image-to-image "
         "from local files, a catalogued image in the same --project, or, over direct HTTP "
         "only, image UUIDs from another project (nano2: up to 4, captioned, 9:16 and count 1 "
-        "if several; nano2-lite/nano-pro/nano3: one, 9:16, count 1; no character, @mention, "
+        "if several; nano2-lite/nano3: one, 9:16, count 1; no character, @mention, "
         "thinking level, agentic mode or proxy) (no cross-project "
-        "or uncaptioned UUID/@Name video frame; characters go by @Name on images and "
+        "UUID/@Name video frame; characters go by @Name on images and "
         "id+name on r2v; --project required; GFLOW_CLI_FLOW_HOST=auto or flow.google.com). "
         "You see this error because GFLOW_CLI_FLOW_HOST=labs.google switched the migrated "
         "composer off, or this request form is not ported yet. This is per-account on "

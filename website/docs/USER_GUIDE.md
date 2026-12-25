@@ -214,20 +214,18 @@ Every operation emits structured events with `correlation_id`, `cli_command`, an
 You want 4 variations of a single prompt.
 
 ```bash
-gflow image t2i "a peaceful mountain lake at dawn" -n 4 --model nano-pro
+gflow image t2i "a peaceful mountain lake at dawn" -n 4 --model nano3
 ```
 
 What happens:
 
 1. One shared `batch_id` is minted.
-2. Each image gets its own random seed, and each submit carries a freshly minted reCAPTCHA token (tokens are single-use). `nano-pro` at count 4 is not a measured shape, so this run drives Flow's UI; with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4) Chrome runs headless only for the mint and one direct HTTP request carries all four seeds ([BROWSER_MODES](BROWSER_MODES.md)).
+2. Each image gets its own random seed, and each submit carries a freshly minted reCAPTCHA token (tokens are single-use). `nano3` at count 4 is not a measured shape, so this run drives Flow's UI; with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4) Chrome runs headless only for the mint and one direct HTTP request carries all four seeds ([BROWSER_MODES](BROWSER_MODES.md)).
 3. Four signed `fifeUrl` responses arrive (each is a CDN URL on `flow-content.google` valid for ~5 minutes).
 4. Four files land at `$GFLOW_CLI_OUTPUT_DIR/images/<YYYY-MM-DD>/<media_name>_1.png` through `_4.png`.
 
 **Model aliases:**
 - `nano2` → `NARWHAL` (Nano Banana 2; default, fastest — on `flow.google.com` it selects Nano Banana 2.1, which replaced it there, #958)
-- `nano-pro` → `GEM_PIX_2` (Nano Banana Pro; higher quality; Flow lists 2026-12-22 as its retirement date)
-- `image4` → `IMAGEN_3_5` (Imagen 4; photoreal lean)
 
 **Aspect ratios:** `9:16` (default), `16:9`, `1:1`, `4:3`, `3:4`, plus Flow's 9 aspect-dropdown ratios (`8:1`, `4:1`, `21:9`, `3:2`, `5:4`, `1:8`, `1:4`, `2:3`, `4:5`; UI-routed on `flow.google.com`).
 
@@ -474,8 +472,6 @@ Costs are not published by Google. The numbers below are **rough observations fr
 | `gflow video i2v IMAGE "..."` (Veo 3.1 Lite, ~8 s clip) | ~1 credit / clip | Same as t2v in practice. |
 | `gflow image upload PATH` | 0 Veo credits | Asset upload is free. |
 | `gflow image t2i "..." --model nano2 -n 1` | Separate image quota | Uses that model's daily image allowance, not the displayed Veo balance. |
-| `gflow image t2i "..." --model nano-pro -n 1` | Separate image quota | Uses that model's daily image allowance. |
-| `gflow image t2i "..." --model image4 -n 1` | Separate image quota | Uses that model's daily image allowance. |
 | `gflow image i2i "..." --ref PATH -n 1` | Separate image quota | Reference upload is free; generation uses the model quota. |
 | `gflow image t2i "..." -n 4` | 4 image-quota operations | Fan-out issues N generation requests. |
 

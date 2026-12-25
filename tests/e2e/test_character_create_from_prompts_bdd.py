@@ -305,9 +305,9 @@ def _listed(
     assert got == [want], characters
 
 
-@then("it exits 36 and the project holds no character")
+@then("it exits 11 and the project holds no character")
 def _refused(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
     proc = world["proc"]
-    assert proc.returncode == 36, proc.stdout[-2000:] + proc.stderr[-2000:]
+    assert proc.returncode == 11, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert json.loads(proc.stdout)["error"]["charged"] == "no"
     assert _list(e2e_env, world["project"]) == []

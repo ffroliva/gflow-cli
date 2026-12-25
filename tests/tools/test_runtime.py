@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from gflow_cli.config import reset_settings
+from gflow_cli.tools import runtime
 from gflow_cli.tools.expander import ExpansionResult, PromptExpander
 from gflow_cli.tools.registry import get_tool, reset_registry
 from gflow_cli.tools.runtime import (
@@ -416,3 +417,30 @@ def test_the_directory_name_fits_a_255_byte_limit() -> None:
 @pytest.mark.parametrize("prompt", ["nul", ".NUL.part.mp4", "x" * 300 + ".mp4", "clip\udcff.mp4"])
 def test_the_directory_can_be_created(prompt: str, tmp_path: Path) -> None:
     (tmp_path / _get_clean_name(prompt) / "frames").mkdir(parents=True)
+
+
+def test_a_prompt_that_only_looks_like_an_address_is_text() -> None:
+    assert not runtime._is_url("http://[draft")  # pyright: ignore[reportPrivateUsage]
+    assert not runtime.names_media_file("http://[draft")
+
+
+def test_a_queued_job_opens_only_the_prompt_file_it_was_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prompt that becomes a path only in the worker opens nothing."""
+    opened: list[str] = []
+    monkeypatch.setattr(
+        runtime,
+        "_apply_multimodal_reverse_engineering",
+        lambda _spec, prompt, _expander: opened.append(prompt),
+    )
+    image = tmp_path / "in.png"
+    image.write_bytes(b"x")
+    expander = PromptExpander("key", transport=lambda *_: {})
+    for allowed in ({}, {"other.png": str(image)}, {str(image): str(image)}, None):
+        token = runtime.prompt_files.set(allowed)
+        try:
+            runtime.apply_tool(_make_spec(), str(image), {}, expander=expander)  # type: ignore[arg-type]
+        finally:
+            runtime.prompt_files.reset(token)
+    assert opened == [str(image)] * 2

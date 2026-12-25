@@ -578,12 +578,20 @@ def validate_output_target(
         _check_output_target(output_file, output_root=output_root)
 
 
+def is_on_disk(path: Path | None) -> bool:
+    """Whether the file is known to be there; a folder that cannot be read proves nothing."""
+    try:
+        return path is not None and path.is_file()
+    except OSError:
+        return False
+
+
 def _post_submit_delivery_error(item: Any, exc: Exception) -> ConfigurationError:
     from gflow_cli.errors import ConfigurationError  # noqa: PLC0415
 
     local_p = getattr(item, "local_path", None)
     media_id = getattr(getattr(item, "status", None), "media_id", None)
-    on_disk = local_p is not None and local_p.is_file()
+    on_disk = is_on_disk(local_p)
     kept = f" (file kept at {local_p})" if on_disk else ""
     detail = getattr(exc, "detail", str(exc))
     err = ConfigurationError(
@@ -684,7 +692,12 @@ def relocate_video_output(
             relocated.append(relocate_video(item, target, output_root=output_root))
         return relocated
 
-    return relocate_video(result, output_file, output_root=output_root)
+    try:
+        return relocate_video(result, output_file, output_root=output_root)
+    except OSError as exc:
+        if getattr(getattr(result, "status", None), "media_id", None):
+            raise _post_submit_delivery_error(result, exc) from exc
+        raise
 
 
 def _verify_staged_variant(item: Any) -> Any:
@@ -703,7 +716,7 @@ def _verify_staged_variant(item: Any) -> Any:
 def _undelivered(item: Any, what: str, cause: Exception | None = None) -> Any:
     """Mark ``item`` not saved, claiming its staged file only if that file is still there."""
     local_p: Path | None = item.local_path
-    on_disk = local_p is not None and local_p.is_file()
+    on_disk = is_on_disk(local_p)
     kept = f" (file kept at {local_p})" if on_disk else ""
     tail = f": {cause}" if cause else ""
     return replace(

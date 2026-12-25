@@ -10,7 +10,6 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +36,7 @@ from gflow_cli.api.image import (
     describe_result_warning,
     saved_images_warnings,
 )
-from gflow_cli.api.model_catalog import warn_if_retiring
+from gflow_cli.api.model_catalog import RETIRED
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -61,11 +60,12 @@ from gflow_cli.errors import (
     exit_code_for,
     legacy_exit_code_for,
 )
-from gflow_cli.services.model_catalog import resolve_local_catalog
+from gflow_cli.redaction import redact_sensitive_text
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.storage import cloud_info_from_path
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Container, Coroutine
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -107,6 +107,10 @@ ALLOWED_MODELS: tuple[str, ...] = (
     "nano-3",
     "image4",
     "imagen4",
+)
+#: ``ALLOWED_MODELS`` without the names of models Flow has retired (#2068).
+OFFERED_MODELS: tuple[str, ...] = tuple(
+    name for name in ALLOWED_MODELS if Model.from_cli(name) not in RETIRED
 )
 MIN_PROMPTS = 1
 MAX_PROMPTS = 50
@@ -407,7 +411,7 @@ def parse_batch_item_dict(p: dict[str, Any], idx: int) -> BatchPromptItem:
         )
     model = p.get("model", DEFAULT_MODEL)
     if model not in ALLOWED_MODELS:
-        msg = f"prompts[{idx}].model {model!r} is invalid. Valid: {list(ALLOWED_MODELS)!r}."
+        msg = f"prompts[{idx}].model {model!r} is invalid. Valid: {list(OFFERED_MODELS)!r}."
         raise ConfigurationError(
             msg,
         )
@@ -477,7 +481,7 @@ def _validate_item_values(
             msg,
         )
     if model not in ALLOWED_MODELS:
-        msg = f"{label}.model {model!r} is invalid. Valid: {list(ALLOWED_MODELS)!r}."
+        msg = f"{label}.model {model!r} is invalid. Valid: {list(OFFERED_MODELS)!r}."
         raise ConfigurationError(
             msg,
         )
@@ -780,6 +784,19 @@ def saved_title(warnings: list[dict[str, str]], project_id: str, requested: str)
     )
 
 
+def refuse_retired_rows(
+    profile_dir: Path,
+    prompts: tuple[BatchPromptItem, ...],
+    resumed: Container[int] = (),
+    *,
+    warn: bool = False,
+) -> None:
+    """#2068: refuse the run if a row still to submit has a retired model. The commands call it
+    before a prompt tool or the project. ``warn``: see :func:`check_request_models`."""
+    models = [Model.from_cli(item.model) for item in prompts if item.index not in resumed]
+    check_request_models(profile_dir, models, warn=warn)
+
+
 async def run_image_batch(
     *,
     profile_dir: Path,
@@ -1052,7 +1069,7 @@ def _tsv_parse_model(
     if model not in ALLOWED_MODELS:
         msg = (
             f"{source_label} line {line_number}: model {model!r} invalid. "
-            f"Valid: {list(ALLOWED_MODELS)!r}."
+            f"Valid: {list(OFFERED_MODELS)!r}."
         )
         raise ConfigurationError(
             msg,
@@ -1250,9 +1267,9 @@ async def _download_item_images(
 
 def _try_record_images(
     *,
-    recorder: OperationRecorder,
-    profile_name: str,
-    profile_dir: Path,
+    recorder: OperationRecorder | None,
+    profile_name: str | None,
+    profile_dir: Path | None,
     item: BatchPromptItem,
     result: BatchSubmissionResult,
     saved: list[Path],
@@ -1268,6 +1285,8 @@ def _try_record_images(
     other (unrelated) ``DataIntegrityError``, in which case this falls through
     to the same warn-and-continue path as a plain ``DataStoreError``.
     """
+    if recorder is None or profile_name is None or profile_dir is None:
+        return
     _record_row_success(
         recorder=recorder,
         profile_name=profile_name,
@@ -1280,6 +1299,106 @@ def _try_record_images(
     )
 
 
+def _record_download_failure(
+    *,
+    recorder: OperationRecorder | None,
+    profile_name: str | None,
+    profile_dir: Path | None,
+    item: BatchPromptItem,
+    result: BatchSubmissionResult,
+    saved: list[Path],
+    exc: BaseException,
+) -> None:
+    """Record what Flow generated when downloading a row fails (#1035).
+
+    Writes a STARTED operation with any files saved so far, then updates that
+    same row to FAILED for ``Exception`` subclasses (leaving interrupts as
+    STARTED).
+    """
+    if recorder is None or profile_name is None or profile_dir is None:
+        return
+    request = _to_request(item)
+    started = record_undownloaded_images_safe(
+        recorder,
+        logger=logger,
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project=ProjectInfo(project_id=result.project_id, title="gflow-cli image batch"),
+        request=request,
+        images=result.images,
+        saved_paths=saved,
+        operation_kind="t2i",
+    )
+    if isinstance(exc, Exception):
+        record_failed_operation_safe(
+            recorder,
+            logger=logger,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            command="image batch",
+            mode=OperationKind.T2I,
+            exc=exc,
+            request=request,
+            flow_project_id=result.project_id,
+            flow_media_ids=started,
+        )
+
+
+def _download_failed_outcome(
+    item: BatchPromptItem,
+    result: BatchSubmissionResult,
+    saved: list[Path],
+    exc: Exception,
+) -> BatchOutcome:
+    """Build a fail outcome for a row whose download failed after generation."""
+    logger.warning(
+        "image_batch.download_failed",
+        row_idx=item.index,
+        prompt_hash=result.prompt_hash,
+        project_id=result.project_id,
+        error_class=type(exc).__name__,
+        saved=len(saved),
+    )
+    return BatchOutcome(
+        index=item.index,
+        prompt=item,
+        status="fail",
+        saved_paths=saved,
+        images=list(result.images),
+        error=f"download failed: {type(exc).__name__}: {redact_sensitive_text(str(exc))}",
+        exit_code=legacy_exit_code_for(exc) if isinstance(exc, GFlowError) else 1,
+    )
+
+
+def _attribution_collision_outcome(
+    item: BatchPromptItem,
+    result: BatchSubmissionResult,
+    saved: list[Path],
+    exc: MediaAttributionError,
+) -> BatchOutcome:
+    """Build a fail outcome for a media attribution collision (not recorded as FAILED)."""
+    logger.warning(
+        "image_batch.media_attribution_collision",
+        row_idx=item.index,
+        prompt_hash=result.prompt_hash,
+        project_id=result.project_id,
+        error=str(exc),
+    )
+    # NOT recorded as a FAILED operation (#341 review): by this point the
+    # generation itself succeeded and credits were spent — the collision is
+    # local attribution bookkeeping, and recording it would pollute the
+    # failure dataset the feature exists to build.
+    return BatchOutcome(
+        index=item.index,
+        prompt=item,
+        status="fail",
+        saved_paths=saved,
+        images=list(result.images) if saved else [],
+        error=f"{type(exc).__name__}: {exc}",
+        exit_code=legacy_exit_code_for(exc),
+    )
+
+
 async def _process_ok_row(
     *,
     client: Any,
@@ -1289,55 +1408,39 @@ async def _process_ok_row(
     profile_name: str | None,
     profile_dir: Path | None,
     recorder: OperationRecorder | None,
+    continue_on_error: bool = False,
 ) -> BatchOutcome:
     """Verify attribution, download, and (optionally) record ONE 'ok' row.
 
     Raises ``MediaAttributionError`` if a collision is detected — either the
     pre-download guard (``recorder.verify_media_attribution``) or the
-    post-download collision escalation inside ``_try_record_images``. The
-    caller (``_download_results``) decides whether to propagate that or
-    convert it into a "fail" outcome, per ``continue_on_error``.
+    post-download collision escalation inside ``_try_record_images`` — and any
+    download error unless ``continue_on_error`` is True, in which case both
+    become a "fail" outcome preserving any files already saved. Interrupts
+    (``CancelledError``, ``KeyboardInterrupt``) always propagate.
     """
-    if recorder is not None and profile_name is not None:
-        recorder.verify_media_attribution(profile_name=profile_name, images=result.images)
-
     saved: list[Path] = []
     try:
-        await _download_item_images(
-            client=client, item=item, result=result, output_dir=output_dir, saved=saved
-        )
-    except BaseException as exc:
-        # #1035: Flow generated these; only the local copy failed. Same pair of
-        # writes as the other sites: STARTED with what landed, then FAILED.
-        if recorder is not None and profile_name is not None and profile_dir is not None:
-            request = _to_request(item)
-            started = record_undownloaded_images_safe(
-                recorder,
-                logger=logger,
+        if recorder is not None and profile_name is not None:
+            recorder.verify_media_attribution(profile_name=profile_name, images=result.images)
+        try:
+            await _download_item_images(
+                client=client, item=item, result=result, output_dir=output_dir, saved=saved
+            )
+        except BaseException as exc:
+            _record_download_failure(
+                recorder=recorder,
                 profile_name=profile_name,
                 profile_dir=profile_dir,
-                project=ProjectInfo(project_id=result.project_id, title="gflow-cli image batch"),
-                request=request,
-                images=result.images,
-                saved_paths=saved,
-                operation_kind="t2i",
+                item=item,
+                result=result,
+                saved=saved,
+                exc=exc,
             )
-            if isinstance(exc, Exception):
-                record_failed_operation_safe(
-                    recorder,
-                    logger=logger,
-                    profile_name=profile_name,
-                    profile_dir=profile_dir,
-                    command="image batch",
-                    mode=OperationKind.T2I,
-                    exc=exc,
-                    request=request,
-                    flow_project_id=result.project_id,
-                    flow_media_ids=started,
-                )
-        raise
+            if not isinstance(exc, Exception) or not continue_on_error:
+                raise
+            return _download_failed_outcome(item, result, saved, exc)
 
-    if recorder is not None and profile_name is not None and profile_dir is not None:
         _try_record_images(
             recorder=recorder,
             profile_name=profile_name,
@@ -1346,6 +1449,10 @@ async def _process_ok_row(
             result=result,
             saved=saved,
         )
+    except MediaAttributionError as exc:
+        if not continue_on_error:
+            raise
+        return _attribution_collision_outcome(item, result, saved, exc)
 
     return BatchOutcome(
         index=item.index,
@@ -1370,18 +1477,13 @@ async def _download_results(
 ) -> list[BatchOutcome]:
     """Download images from ok BatchSubmissionResults and build BatchOutcome list.
 
-    ``continue_on_error`` contract (issue #281/#282 review): a
-    ``MediaAttributionError`` collision on one row — from the pre-download
-    guard or the post-download collision escalation, both inside
-    :func:`_process_ok_row` — is caught PER ROW when ``continue_on_error`` is
-    True. The row is marked "fail" (carrying the error message; it was NOT
-    downloaded/recorded) and the loop continues, so earlier and later rows'
-    outcomes are never discarded. Previously this propagated straight out of
-    the function, aborting the whole batch and silently violating
-    `--continue-on-error` — the same contract every OTHER row failure in this
-    loop (a non-"ok" ``BatchSubmissionResult``, just above) already honored.
-    When ``continue_on_error`` is False the collision still aborts the batch,
-    matching that same existing behavior.
+    ``continue_on_error`` contract (#281/#282, #2278): a per-row download
+    failure or ``MediaAttributionError`` collision inside
+    :func:`_process_ok_row` is converted to a "fail" outcome when
+    ``continue_on_error`` is True so later rows still download (keeping any
+    images already saved for the failing row). When ``continue_on_error`` is
+    False the error aborts the batch. ``CancelledError`` and
+    ``KeyboardInterrupt`` always propagate.
     """
     outcomes: list[BatchOutcome] = []
     for item, result in zip(prompts, results, strict=False):
@@ -1419,8 +1521,8 @@ async def _download_results(
             )
             continue
 
-        try:
-            outcome = await _process_ok_row(
+        outcomes.append(
+            await _process_ok_row(
                 client=client,
                 item=item,
                 result=result,
@@ -1428,29 +1530,9 @@ async def _download_results(
                 profile_name=profile_name,
                 profile_dir=profile_dir,
                 recorder=recorder,
+                continue_on_error=continue_on_error,
             )
-        except MediaAttributionError as exc:
-            if not continue_on_error:
-                raise
-            logger.warning(
-                "image_batch.media_attribution_collision",
-                row_idx=item.index,
-                prompt_hash=result.prompt_hash,
-                project_id=result.project_id,
-                error=str(exc),
-            )
-            # NOT recorded as a FAILED operation (#341 review): by this point
-            # the generation itself succeeded and credits were spent — the
-            # collision is local attribution bookkeeping, and recording it
-            # would pollute the failure dataset the feature exists to build.
-            outcome = BatchOutcome(
-                index=item.index,
-                prompt=item,
-                status="fail",
-                error=f"{type(exc).__name__}: {exc}",
-                exit_code=legacy_exit_code_for(exc),
-            )
-        outcomes.append(outcome)
+        )
 
     return outcomes
 
@@ -1495,6 +1577,7 @@ async def run_manifest_image_batch(
     """
     if jitter_range is None:
         jitter_range = resolve_jitter_range(None)
+    requests = [_to_request(item) for item in prompts]
     output_dir.mkdir(parents=True, exist_ok=True)
     factory = client_factory or FlowApiClient
     # The stay-mounted batch drives the Flow UI for every row: the UI-path visibility.
@@ -1512,13 +1595,6 @@ async def run_manifest_image_batch(
             raise RuntimeError(
                 msg,
             )
-
-        # Build per-prompt requests.
-        requests = [_to_request(item) for item in prompts]
-        # This path drives the transport itself, past the client's own warning.
-        resolution = resolve_local_catalog(profile_dir)
-        for model in dict.fromkeys(request.model for request in requests):
-            warn_if_retiring(model, today=date.today(), resolution=resolution)
 
         # Single delegation — transport handles editor/listener/jitter logic.
         batch_start = time.monotonic()
@@ -1612,7 +1688,11 @@ async def run_manifest_image_batch(
 def _row_status_and_detail(outcome: BatchOutcome) -> tuple[str, str]:
     """The summary table's ``status`` and ``detail`` cells for one row."""
     if outcome.status == "fail":
-        return "[red]FAIL[/red]", outcome.error or ""
+        detail = outcome.error or ""
+        if outcome.saved_paths:
+            saved_text = " · ".join(safe_path_text(path) for path in outcome.saved_paths)
+            detail = f"saved: {saved_text} · {detail}" if detail else f"saved: {saved_text}"
+        return "[red]FAIL[/red]", detail
     if outcome.status not in ("ok", "resumed"):
         return "[yellow]SKIPPED[/yellow]", outcome.error or "(not attempted)"
     detail = " · ".join(safe_path_text(path) for path in outcome.saved_paths)

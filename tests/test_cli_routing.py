@@ -227,7 +227,7 @@ def _invoke_t2v(tmp_path: Path, *args: str) -> MagicMock:
 @pytest.mark.usefixtures("positive_balance")
 def test_unmeasured_shape_constructs_headed_client(tmp_path: Path) -> None:
     """SCENARIO.md row 6: an unmeasured shape takes the UI path, launched headed."""
-    factory = _invoke_t2v(tmp_path, "--model", "veo-fast", "--duration", "8")
+    factory = _invoke_t2v(tmp_path, "--model", "veo-lite-lp", "--duration", "8")
     assert _launched(factory, tmp_path) is BrowserVisibility.HEADED
 
 
@@ -353,7 +353,7 @@ async def test_movie_run_visibility(
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     config.reset_settings()
-    scene = Scene(id="a", action="a wide shot", duration=8, model="veo-fast")
+    scene = Scene(id="a", action="a wide shot", duration=8, model="veo-lite")
     manifest = MovieManifest(
         title="T", project="p", style=StyleSpec(), characters={}, scenes=(scene,)
     )

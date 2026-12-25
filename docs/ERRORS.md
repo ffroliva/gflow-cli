@@ -135,6 +135,13 @@ place today:
   remediation naming `gflow data download <media_id>`
   ([#1159](https://github.com/ffroliva/gflow-cli/issues/1159)); the exit code is
   unchanged.
+- A finished image whose link is malformed, is not HTTPS, or points outside the allowed Google
+  hosts raises `WireFormatError` with `charged: maybe`; the image stays in the Flow project.
+- A finished image whose download is refused or interrupted keeps the error class and exit code of the failure (for example
+  exit 4 for HTTP 429, 10 for 403, 6 for 5xx or a lost connection) with `retryable: false`,
+  `charged: maybe` and `next_action: reconcile`; the image stays in the Flow project
+  ([#2271](https://github.com/ffroliva/gflow-cli/issues/2271),
+  [#2275](https://github.com/ffroliva/gflow-cli/issues/2275)).
 - A `video extend` poll failure on a submitted segment whose action is `reauth` or
   `fix_input` keeps that action but reads `charged: maybe` (or `yes` when already
   billed) with `retryable: false`; any other poll failure reads `maybe` / `reconcile`
@@ -483,7 +490,10 @@ never retryable) across HTTP 400 replies, RPC error frames, and status polls.
 - `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` means Flow filtered the generated image because its output
   matched protected intellectual property. gflow does not retry it; describe a
   different, non-copyrighted subject without recognizable characters, logos, or trademarks. Billing
-  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`. A reply that carries generated images beside this reason is
+  for an IP-filtered generation attempt has not been measured live, so `charged` reports `maybe`, and a `movie run` scene refused for this
+  reason is reported `unconfirmed` and is not sent again by a re-run, unless Flow proved it did not charge. When
+  the run ends in an error, that error reads `next_action: reconcile` ([MOVIE](MOVIE.md),
+  [#2232](https://github.com/ffroliva/gflow-cli/issues/2232)). A reply that carries generated images beside this reason is
   still read as the refusal; whether Flow sends one has not been measured.
 
 ### Provider credits
@@ -499,7 +509,10 @@ caller's branch is the same, and `ProviderCreditsError` is a subclass of
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before
-submitting again, since the generation may already have been billed.
+submitting again, since the generation may already have been billed. `gflow reconcile`
+exits 26 with the same type when a job stays unsettled: `next_action` is `wait` while
+Flow is still generating it, and `reconcile` when Flow's listing does not prove the outcome
+([USAGE § `gflow reconcile`](USAGE.md#gflow-reconcile)).
 
 ### Envelopes built without an error class
 
@@ -528,7 +541,9 @@ A task `gflow cancel` / `tasks/cancel` aborts after its submit is stored `abando
 `server-cancel-unavailable` (`maybe` / `reconcile`); one a server shutdown stopped after
 its submit is `indeterminate-outcome`, still `reconcile`, because Flow may have made it.
 `TaskCancelledError` is what a worker raises when it finds its row aborted at the submit
-gate; it never reaches the queue row, which stays `cancelled`. None of the worker's documents carries an
+gate; it never reaches the queue row, which stays `cancelled`. `gflow reconcile <id>` settles an
+`abandoned` or `indeterminate` task, or a `failed` one that says `reconcile`, when Flow's listing
+proves its outcome. None of the worker's documents carries an
 HTTP `status`: no HTTP call failed.
 
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row
@@ -555,6 +570,7 @@ which is sent once more with the image itself. Exit codes below are the default 
 | Timeout or drop after the request was sent | `TransportTimeoutError` (9) | `maybe` | `reconcile` |
 | Blocked, or no image produced | `ContentPolicyError` (5) | `maybe` | `fix_input` |
 | Any other reply without a readable image | `WireFormatError` (7) | `maybe` | `reconcile` |
+| Returned image fails decode (raw bytes kept at the output path) | `WireFormatError` (7), names the path and interaction id | `yes` | `reconcile` |
 | Image returned but not saved | `ConfigurationError` (11), names the interaction id | `yes` | `reconcile` |
 
 With `reconcile`, check the usage of the key in Google AI Studio before running the command

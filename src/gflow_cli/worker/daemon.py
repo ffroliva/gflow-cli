@@ -76,6 +76,7 @@ from gflow_cli.paths import (
     relocate_video_output,
     validate_output_target,
 )
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 from gflow_cli.storage import (
     AnyPath,
@@ -83,6 +84,7 @@ from gflow_cli.storage import (
     is_cloud_path,
     refuse_cloud_storage_for_local_file,
 )
+from gflow_cli.tools.runtime import prompt_files
 from gflow_cli.worker import codec
 from gflow_cli.worker.queue import (
     QueueRepository,
@@ -157,23 +159,6 @@ def _relocate_extend_output(
         )
     except ConfigurationError as exc:
         return target, exc
-    except OSError as exc:
-        delivery = ConfigurationError(
-            detail=(
-                "Video extend delivery failed after Flow completed generation "
-                f"({type(exc).__name__})."
-            ),
-            charged="yes",
-            next_action="reconcile",
-            retryable=False,
-        )
-        if media_id:
-            delivery.completed_media_ids = [media_id]
-        try:
-            delivery.clip_on_disk = Path(target).is_file()
-        except OSError:
-            delivery.clip_on_disk = False
-        return target, delivery
     return relocated.local_path, None
 
 
@@ -262,17 +247,6 @@ def error_payload_for(exc: Exception) -> dict[str, Any]:
         # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
         **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
-
-
-def _relocate_video_output_file(
-    result: VideoResult, output_file_val: str | None, *, output_root: Path | None = None
-) -> VideoResult:
-    """Move a downloaded video into caller-requested ``output_file`` across mounts."""
-    if output_file_val and result.local_path and result.local_path.exists():
-        output_file = Path(output_file_val)
-        relocated = relocate_video_output(result, output_file, output_root=output_root)
-        return cast("VideoResult", relocated)
-    return result
 
 
 def _edit_variant_checkpoints(
@@ -392,11 +366,24 @@ def _finish_edit_result(  # noqa: PLR0913
 ) -> tuple[str, dict[str, Any] | None]:
     record_failed_ids: set[str] = set()
 
-    def on_record_error(exc: DataStoreError, item: VideoResult) -> None:
+    def on_record_error(exc: Exception, item: VideoResult) -> None:
         logger.warning("Failed to record completed video edit", exc_info=exc)
         if item.status.media_id:
             record_failed_ids.add(item.status.media_id)
 
+    if not result.variants and not result.status.succeeded:
+        # The clip's row only: the failure handler writes the one FAILED operation row.
+        try:
+            recorder.record_completed_video(
+                profile_name=profile_name,
+                _profile_dir=profile_dir,
+                request=request,
+                result=result,
+                record_operation=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - never replaces the clip's own failure
+            on_record_error(exc, result)
+        raise_if_video_failed(result, result.status.media_id)
     output_file = Path(output_file_val) if output_file_val else None
     relocated = relocate_and_record_completed_video(
         recorder,
@@ -421,7 +408,6 @@ def _finish_edit_result(  # noqa: PLR0913
             prompt_mode=prompt_mode,
         )
         return flow_media_id, doc
-    raise_if_video_failed(relocated, flow_media_id)
     return flow_media_id, None
 
 
@@ -543,6 +529,7 @@ class FlowWorker:
             profile_name=self.profile_name,
         )
 
+        prompt_files.set(task.payload.get("prompt_files") or {})
         claimant = task.claimant or f"worker:{self.profile_name}:{os.getpid()}"
         # Mutable holder so the observer sees the project id once it is resolved —
         # an image task may auto-create its Flow project inside the client block.
@@ -646,6 +633,7 @@ class FlowWorker:
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
                 _check_image_out_file(task.payload, count, out_dir)
+                check_request_models(profile_dir, [req.model])
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
@@ -833,6 +821,7 @@ class FlowWorker:
                     DataRepository(self.db), prompt_mode=settings.history_prompts
                 )
                 _check_video_out_file(task.payload, out_dir)  # after both, so it is recorded
+                check_request_models(profile_dir, [req.model])
                 visibility = await video_client_visibility(
                     settings,
                     profile_dir,
@@ -888,28 +877,21 @@ class FlowWorker:
                             on_checkpoint=observe_checkpoint,
                         )
                         flow_media_id = result.status.media_id
-                        result = _relocate_video_output_file(
-                            result, task.payload.get("output_file"), output_root=out_dir
-                        )
 
-                    try:
-                        recorder.record_completed_video(
-                            profile_name=self.profile_name,
-                            _profile_dir=profile_dir,
-                            request=req,
-                            result=result,
-                            cloud_storage_info=(
-                                cloud_info_from_path(result.local_path)
-                                if result.local_path is not None
-                                else None
-                            ),
-                        )
-                    except Exception as exc:
-                        # Post-success recording must never flip a credit-spent
-                        # video to "failed" — warn and continue (cf. exit-code-16
-                        # data-store contract, on_started recorder safety).
-                        logger.warning("Failed to record completed video", exc_info=exc)
-
+                    output_file_val = task.payload.get("output_file")
+                    result = relocate_and_record_completed_video(
+                        recorder,
+                        profile_name=self.profile_name,
+                        profile_dir=profile_dir,
+                        request=req,
+                        result=result,
+                        output_file=Path(output_file_val) if output_file_val else None,
+                        on_error=lambda exc, _item: logger.warning(
+                            "Failed to record completed video", exc_info=exc
+                        ),
+                        cloud_info_fn=cloud_info_from_path,
+                        output_root=out_dir,
+                    )
                     raise_if_video_failed(result, flow_media_id)
                 except Exception as exc:
                     logger.warning("Failed during video generation or recording", exc_info=exc)
@@ -1352,6 +1334,7 @@ class FlowWorker:
         output_file_val = task.payload.get("output_file")
         if output_file_val:
             validate_output_target(Path(output_file_val), req.count, output_root=out_dir)
+        check_request_models(profile_dir, [req.model])
         tool_specs = tuple(task.payload.get("tool_specs", ()))
         if tool_specs:
             prompt_to_send, orig, applied = await asyncio.to_thread(

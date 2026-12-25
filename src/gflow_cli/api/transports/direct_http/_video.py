@@ -58,6 +58,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WireFormatError,
 )
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -348,7 +349,7 @@ async def _fetch_clip(
     if not _is_allowed_download_host(url):
         raise WireFormatError(
             detail=(
-                f"video download: refusing {httpx.URL(url).host!r} (not an allowed Google host)"
+                f"video download: refusing {download_host(url)!r} (not an allowed Google host)"
             ),
             route="batchexecute:as29s",
             remediation_hint=recoverable_clip_hint(media_id),

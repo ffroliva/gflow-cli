@@ -20,6 +20,7 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.errors import GFlowError, MediaDownloadError, WireFormatError
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -49,7 +50,7 @@ class MediaMixin:
                 raise WireFormatError(
                     detail=(
                         "migrated host: refusing to download from "
-                        f"{urlsplit(url).hostname!r} (not an allowed Google host)"
+                        f"{download_host(url)!r} (not an allowed Google host)"
                     ),
                     route="batchexecute:as29s",
                     # #1159: the clip is finished and billed; the class default

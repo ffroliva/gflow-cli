@@ -138,7 +138,9 @@ def test_t2i_rejects_multiple_prompt_sources_before_profile_resolution(tmp_path:
     resolve_profile.assert_not_called()
 
 
-def test_t2i_applies_tool_per_prompt_in_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_t2i_applies_tool_per_prompt_in_batch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """PR2 removed the single-prompt --tool guard: a multi-prompt batch now
     applies the tool to each prompt and carries the provenance per item."""
     from gflow_cli import cli_image
@@ -149,13 +151,14 @@ def test_t2i_applies_tool_per_prompt_in_batch(monkeypatch: pytest.MonkeyPatch) -
         calls.append(text)
         return f"EXPANDED:{text}", text, None
 
-    def stop_after_tools(*_args: object) -> None:
+    def stop_after_tools(**_kwargs: object) -> None:
         raise SystemExit(0)  # the rewrite ran; the batch itself is out of scope here
 
     monkeypatch.setattr(cli_image, "apply_tool_option", fake_apply)
     monkeypatch.setattr(cli_image, "_resolve_profile", lambda _profile: "p")
     monkeypatch.setattr(cli_image, "default_project", lambda *_args: None)
-    monkeypatch.setattr(cli_image, "_make_provider_dir", stop_after_tools)
+    monkeypatch.setattr(cli_image, "_make_provider_dir", lambda _profile: tmp_path)
+    monkeypatch.setattr(cli_image, "resolve_batch_output_dir", stop_after_tools)
 
     result = _invoke_t2i(["one", "two", "--tool", "creative-director"])
 
@@ -353,7 +356,7 @@ def test_t2i_multi_positional_delegates_to_batch_runner(tmp_path: Path) -> None:
                 "--aspect",
                 "16:9",
                 "--model",
-                "image4",
+                "nano2-lite",
                 "--out",
                 str(out),
             ],
@@ -365,7 +368,7 @@ def test_t2i_multi_positional_delegates_to_batch_runner(tmp_path: Path) -> None:
     assert [p.text for p in kwargs["prompts"]] == ["p1", "p2", "p3"]
     assert [p.output_filename for p in kwargs["prompts"]] == ["prompt_0", "prompt_1", "prompt_2"]
     assert all(p.aspect_ratio == "16:9" for p in kwargs["prompts"])
-    assert all(p.model == "image4" for p in kwargs["prompts"])
+    assert all(p.model == "nano2-lite" for p in kwargs["prompts"])
     assert kwargs["output_dir"] == out
     assert kwargs["project_title"] == "gflow-cli t2i"
 

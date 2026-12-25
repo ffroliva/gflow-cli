@@ -87,6 +87,18 @@ this cycle, record that and the reason in the doc; never silently omit it. Inclu
 plain `gflow video t2v` on the release tree, whatever changed (`live-verify` step 0, #1153). Stage
 the doc into the release-prep commit (step 11).
 
+**4c. Clear the Security page (REQUIRED gate).**
+
+```bash
+uv run python scripts/ci/check_security_alerts.py --releasing <NEW_VERSION>
+```
+
+It fails while a Dependabot alert, a code-scanning alert or a draft advisory has waited 14
+days without a decision. Fix the item, or have the maintainer dismiss it on GitHub with a
+reason. `--releasing` lets one kind of item wait: a draft advisory whose patched version is
+this release. Write that version into it now, and publish it at step 14b, once PyPI serves the
+release. An advisory left as a draft tells no affected user to upgrade.
+
 **5. Create a release branch off `develop` — in its own worktree, after telling every
 other session.**
 
@@ -375,6 +387,9 @@ gh run list --branch main --workflow ci.yml --limit 1 --json conclusion,headSha
   profile that afternoon, and main's new-code window, which had no project version, had
   covered everything since 2026-05-16. CI now sends `sonar.projectVersion`, so the window
   restarts at each release. A red gate here is still a STOP before announcing the release.
+
+Publish the advisories this release fixes, then run `check_security_alerts.py` again,
+without `--releasing`: it must exit 0.
 
 **15. Back-merge `main` into `develop`.**
 

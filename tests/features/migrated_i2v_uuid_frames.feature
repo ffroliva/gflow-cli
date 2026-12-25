@@ -28,3 +28,9 @@ Feature: Migrated video i2v binds in-project image UUID frames without uploading
     When the migrated composer binds the same Start UUID for both Start and End frames and intercepts the submit
     Then zero maseQ uploads were sent
     And the intercepted nprQif submit body carries the Start media id for both Start and End
+
+  Scenario: Uncaptioned in-project UUID binds as Start without uploading and sends eb1hJf carrying its media id
+    Given an existing migrated Flow project with an image that has no caption
+    When the migrated composer binds the Start UUID frame with no catalog caption and intercepts the submit
+    Then zero maseQ uploads were sent
+    And the intercepted eb1hJf submit body carries the Start media id

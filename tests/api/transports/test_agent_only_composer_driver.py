@@ -850,6 +850,18 @@ async def test_a_redirect_off_google_is_refused(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_redirect_to_plain_http_on_the_video_cdn_is_refused(tmp_path: Any) -> None:
+    from gflow_cli.errors import WireFormatError
+
+    page = _page_answering(_Resp("http://rr2---sn-x.googlevideo.com/v", 200, MP4))
+    with pytest.raises(WireFormatError, match="redirected"):
+        await aoc.download_video(
+            page, "https://flow.google.com/asb/opaque", "u-1", _saver(tmp_path)
+        )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
 async def test_a_body_that_is_not_an_mp4_is_refused(tmp_path: Any) -> None:
     from gflow_cli.errors import WireFormatError
 
@@ -858,6 +870,58 @@ async def test_a_body_that_is_not_an_mp4_is_refused(tmp_path: Any) -> None:
         await aoc.download_video(
             page, "https://flow.google.com/asb/opaque", "u-1", _saver(tmp_path)
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("src", "resp"),
+    [
+        ("https://evil.example/asb/x", None),
+        ("https://flow.google.com/asb/opaque", _Resp("https://evil.example/v.mp4", 200, MP4)),
+        ("https://flow.google.com/asb/opaque", _Resp("http://googlevideo.com/v", 200, MP4)),
+        ("https://flow.google.com/asb/opaque", _Resp("https://rr2.googlevideo.com/v", 403, b"")),
+        ("https://flow.google.com/asb/opaque", _Resp("https://rr2.googlevideo.com/v", 200, b"no")),
+    ],
+    ids=["refused-src", "off-google", "plain-http", "http-403", "not-an-mp4"],
+)
+async def test_a_refused_clip_says_it_is_paid_for_and_how_to_recover_it(
+    tmp_path: Any, src: str, resp: Any
+) -> None:
+    """The clip is finished and billed: advice to generate again would charge it twice (#2272)."""
+    from gflow_cli.api.transports._common import recoverable_clip_hint
+    from gflow_cli.errors import WireFormatError
+
+    with pytest.raises(WireFormatError) as refused:
+        await aoc.download_video(_page_answering(resp), src, "u-1", _saver(tmp_path))
+
+    assert refused.value.charged == "yes"
+    assert refused.value.remediation == recoverable_clip_hint("u-1")
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_a_connection_lost_while_reading_the_clip_is_typed_and_link_free(
+    tmp_path: Any,
+) -> None:
+    import traceback
+
+    import playwright.async_api as engine
+
+    from gflow_cli.api.transports._common import recoverable_clip_hint
+    from gflow_cli.errors import MediaDownloadError
+
+    resp = _Resp("https://rr2.googlevideo.com/v", 200, MP4)
+    resp.body = AsyncMock(side_effect=engine.Error("GET https://x/y?Signature=SECRET"))  # type: ignore[method-assign]
+
+    with pytest.raises(MediaDownloadError) as lost:
+        await aoc.download_video(
+            _page_answering(resp), "https://flow.google.com/asb/opaque", "u-1", _saver(tmp_path)
+        )
+
+    details = lost.value.to_problem_details()
+    assert (details["charged"], lost.value.retryable) == ("yes", False)
+    assert lost.value.remediation == recoverable_clip_hint("u-1")
+    assert "SECRET" not in "".join(traceback.format_exception(lost.value))
 
 
 @pytest.mark.asyncio

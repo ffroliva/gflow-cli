@@ -119,7 +119,7 @@ def test_5xx_is_not_retried_by_the_sdk(sdk: openai.OpenAI, set_image_tool: SetTo
 def test_sdk_lists_the_flow_image_models(sdk: openai.OpenAI) -> None:
     ids = [m.id for m in sdk.models.list()]
 
-    assert ids == ["nano2", "nano-pro", "nano2-lite", "nano3", "image4"]
+    assert ids == ["nano2", "nano2-lite", "nano3"]
 
 
 def test_sdk_edit_sends_the_image_as_a_reference(
@@ -144,14 +144,14 @@ def test_sdk_accepts_top_level_warnings_on_generate_and_edit(
     set_image_tool({"status": "completed", "files": png_files[:1], "warnings": [warning]})
     expected_bytes = Path(png_files[0]).read_bytes()
 
-    generated = sdk.images.generate(prompt="a paper boat", model="nano-pro")
+    generated = sdk.images.generate(prompt="a paper boat", model="nano2-lite")
     assert isinstance(generated, openai.types.ImagesResponse)
     assert generated.data is not None
     assert base64.b64decode(generated.data[0].b64_json or "") == expected_bytes
     assert generated.model_extra == {"warnings": [warning]}
 
     with Path(png_files[1]).open("rb") as source:
-        edited = sdk.images.edit(image=source, prompt="make it blue", model="nano-pro")
+        edited = sdk.images.edit(image=source, prompt="make it blue", model="nano2-lite")
     assert isinstance(edited, openai.types.ImagesResponse)
     assert edited.data is not None
     assert base64.b64decode(edited.data[0].b64_json or "") == expected_bytes

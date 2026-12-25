@@ -98,6 +98,7 @@ _SPECS: tuple[KeySpec, ...] = (
     ),
     KeySpec("GFLOW_CLI_DAEMON_PORT", "daemon_port", aliases=("GFLOW_DAEMON_PORT",)),
     KeySpec("GFLOW_MCP_NO_SPEND", "mcp_no_spend"),
+    _s("mcp_input_dirs"),
     KeySpec("ELEVENLABS_API_KEY", "elevenlabs_api_key", sensitive=True),
     KeySpec("GFLOW_CLI_PROJECT_NAME", None, file_effective=False),
     KeySpec("GFLOW_CLI_ENV_FILE", None, file_effective=False),

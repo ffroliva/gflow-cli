@@ -15,7 +15,7 @@
 # rather than an ambient version that might surprise someone. The gap is closed by
 # verifying the image's actual runtime contract below rather than by staying on an older
 # interpreter — see docker/README.md § "Verified on this image".
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ENV PYTHONUNBUFFERED=1 \
     GFLOW_CLI_UPDATE_CHECK=false \
@@ -48,7 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Deliberately NOT pinned: google-chrome-stable. Chrome's apt repo keeps only the current
 # build, so a pinned version stops resolving within weeks. The trade-off is that this
 # layer caches indefinitely and a rebuild is what picks up a newer Chrome.
-ARG GFLOW_VERSION=0.121.0
+ARG GFLOW_VERSION=0.122.0
 RUN pip install --no-cache-dir "gflow-cli[chain,tts]==${GFLOW_VERSION}"
 
 VOLUME ["/data"]

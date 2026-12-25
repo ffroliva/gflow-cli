@@ -51,6 +51,7 @@ from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
 from gflow_cli.cli_movie import movie as _movie_group
 from gflow_cli.cli_project import project as _project_group
+from gflow_cli.cli_reconcile import reconcile as _reconcile_command
 from gflow_cli.cli_request_key import request_key as _request_key_command
 from gflow_cli.cli_run import run as _run_command
 from gflow_cli.cli_scene import scene as _scene_group
@@ -66,7 +67,11 @@ from gflow_cli.config import (
     warn_if_removed_gemini_key_set,
 )
 from gflow_cli.errors import ConfigurationError, exit_code_for
-from gflow_cli.observability import DEBUG_LEVEL, configure_logging
+from gflow_cli.observability import (
+    DEBUG_LEVEL,
+    configure_logging,
+    tolerate_a_dead_stderr,
+)
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
 
 logger = structlog.get_logger(__name__)
@@ -217,7 +222,7 @@ def _global_width(root: click.Group, current: click.Command, args: list[str], i:
     return 1 if current is root or not own else 0
 
 
-def _hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
+def hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
     """Accept global options before or after subcommands, respecting option widths (#2084)."""
     end = args.index("--") if "--" in args else len(args)
     head, tail = args[:end], args[end:]
@@ -245,7 +250,7 @@ class _RootGroup(telemetry.CountingGroup):
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
         if ctx.resilient_parsing:
             return super().parse_args(ctx, args)
-        hoisted = _hoist_global_options(self, list(args))
+        hoisted = hoist_global_options(self, list(args))
         path = help_json_path(self, hoisted)
         if path is not None:
             tree = command_tree(self, path)
@@ -340,6 +345,9 @@ def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
         cli_version=__version__,
         correlation_id=str(uuid.uuid4()),
     )
+    # An MCP host can close its end of stderr. Before anything writes to it.
+    if ctx.invoked_subcommand == "mcp":
+        tolerate_a_dead_stderr()
     _apply_env_file_option(ctx, env_file)
     _bootstrap_settings_and_logging(ctx)
     if verbose:
@@ -1016,6 +1024,7 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
 
 auth.add_command(_accept_upload_terms)
 main.add_command(_cancel_command)
+main.add_command(_reconcile_command)
 main.add_command(_audio_group)
 main.add_command(_voice_group)
 main.add_command(_capabilities_command)

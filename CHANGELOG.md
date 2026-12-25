@@ -7,15 +7,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
+  unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
+  without HTTPS (#2276).
+
+### Security
+
+- **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
+  and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
+- **Security fixes of dependencies are merged automatically.** A Dependabot pull request on the root `uv.lock`
+  that fixes a known vulnerability in one package is merged once all its checks pass and the release is a day
+  old. Major versions, browser drivers and ordinary updates still wait for a maintainer.
+- **The dependency audit fails when a fix is overdue, not when none exists.** It fails three days after both
+  the fixed release and its advisory are public. A vulnerability without a fixed release is a warning, so the exception for
+  Pillow (GHSA-rr9w-vmjp-9cg9) is gone.
+
 ### Fixed
 
-- **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
-  runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
-  this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
-  upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
-  names each such process by pid and executable name, and leaves the environment untouched. The process
-  running the update and its parents are not counted, a process whose image Windows does not let the
-  command open (elevated, or another user's) is not counted either, and `--check` is unchanged.
+- **A character image or video whose download is redirected off Google's hosts is no longer saved.** The final
+  address was checked for some downloads only; it is now always checked, and a refusal is a typed
+  `WireFormatError`. A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
+  been seen to send such a redirect (#2277).
+- **A refused image download no longer advises generating the image again.** After Flow had made the image, HTTP
+  429 and 403 answers were reported as retryable, and 503 said "try again"; each re-run spends quota on a new
+  image. A refused or interrupted download now reports `retryable: false`, `charged: maybe`, `next_action: reconcile`, and
+  says to save the image from the Flow project. Error classes and exit codes are unchanged (#2275).
+- **A lost connection during a clip or character download no longer writes the signed link to the local log.**
+  The log names only the class of the connection error, as for image downloads; the download error that a queued
+  clip logs, with its traceback, no longer carries the engine's message.
+  Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
+- **Uncaptioned same-project image UUIDs now work as `video i2v` frames on `flow.google.com`.**
+  UI-routed image generations from `Z9cAtf`/`iFxMud` carry no catalog `display_name`, which caused
+  CLI `video i2v` (and MCP `gflow_generate_video` when a local copy existed) to exit 36, and MCP
+  to return 400 (`Reference Not Usable`) when no local copy existed. Both surfaces now accept
+  uncaptioned image UUIDs catalogued in the target `--project` and bind them from the unfiltered
+  Frames picker by `/asb/<token>` with zero upload (recent picker options only; cross-project
+  frame UUIDs still exit 36 — or return 400 on MCP when uncaptioned without a local copy — and
+  `image i2i` caption rules are unchanged) (#2280).
+- **A connection lost during an image download is reported as a network error.** `gflow` ended with an
+  unclassified error (exit 1) whose text could quote the signed link. It now exits 6, says that Flow made the
+  image and that it can be saved from the Flow project, and leaves the link out (#2271).
+- **A video edit refused by the credit cap reports `charged: no`.** On an existing clip the refusal said
+  `charged: maybe`, because Flow's clip editor fetches the project's records with a request that gflow counted as
+  a possible submit. A submit request, or any request on the agent channel, still gives `maybe` (#2250).
+- **A download link cannot disguise its host with a backslash.** `https://evil.com\@flow-content.google/` passed
+  the host checks for images, videos and image layers, and the browser would then connect to `evil.com`. gflow now
+  refuses any download link that contains a backslash. No such link has been seen from Flow.
+- **`gflow image batch --continue-on-error` keeps downloading after one row's download fails.** The row is
+  recorded as failed (keeping any images already saved for that row and showing them in the summary), and
+  later rows still download; before, any download error ended the loop. Not measured against Flow (#2278).
+- **The telemetry notice no longer counts as shown when stderr is discarded on Windows.** Windows reports the null
+  device as a terminal, so a host application that starts gflow with stderr sent there marked the notice as
+  seen, and weekly uploads could start without anyone having read it.
+- **Incomplete live model-catalog replies no longer discard readable retirement dates (#2260).**
+  When Flow's `HTrJv` reply omits a mapped family (such as `veo_3_1_lite_low_priority`), `gflow models`,
+  `gflow_list_models` and `gflow doctor` now cache the readable retirement dates of the remaining mapped
+  families for 24 hours instead of discarding the whole reply and re-reading on every run. The snapshot
+  leaves `listed` unset so an incomplete reply never counts as proof that an absent model is retired,
+  never replaces a fresh complete snapshot, and ignores a reply without a readable date slot.
+- **An image on a host gflow does not trust is reported, not a crash.** When Flow returned an image link
+  outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
+  `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
+  error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
+  The list of trusted hosts has not changed.
+- **A refused or interrupted clip download on the agent-only composer says that the clip is paid for.** The error reports
+  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  against Flow: no test account is served that composer (#2272).
+- **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
+  server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
+  notice, or a log line with `-v` or `GFLOW_CLI_LOG_LEVEL=INFO`. The server now discards what it cannot
+  write to stderr and keeps running, while a host that reads stderr receives the same output as before. Once
+  the client closes its end of both the input and output pipes, the server now exits 0 without a traceback;
+  it exited 1, which telemetry counted as a crash. Any other error still exits as before.
+- **Listings no longer sometimes show an older prompt for a clip.** When two operations on one clip were recorded
+  in the same millisecond, `gflow data` and its MCP twins picked one of them at random; the one written last is now used.
+
+## [0.122.0] — 2026-12-23
+
+### Security
+
+- **`gflow serve` reads local input files only from allowed directories.** An MCP tool called over HTTP
+  accepted any image, video, subtitle or SVG path the server process could read. Such a path must now
+  resolve, after symlinks, inside the output directory or a directory listed in the new
+  `GFLOW_CLI_MCP_INPUT_DIRS` setting (absolute paths separated by `;` on Windows, `:` elsewhere; empty by
+  default). Any other path gets a `400` error before anything is queued, opened or uploaded, and the
+  error does not say whether the file exists. **Behaviour change:** a `gflow serve` client that passes
+  files from elsewhere needs their directory listed. `gflow mcp run` (stdio) is unchanged unless the
+  setting is set; the same rule then applies to it. A file named by the prompt of the `reverse-engineer`
+  prompt tool follows the same rule, and a network path there is refused on stdio as well, as for every
+  other file input.
 
 ### Added
 
@@ -24,6 +106,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local file kept, no longer need Flow's page, and images from another project are accepted in this
   shape. `nano2` keeps its limits (2 to 4 at 9:16), and every other `nano3` shape is routed as before.
 
+- **`gflow reconcile <id>` settles a queued job whose outcome gflow lost** ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)).
+  It covers a `wait=false` job that a restart, a crash or `gflow cancel` stopped after its submit, and one
+  that failed with `next_action: reconcile`. The command reads the job's Flow project once, with no browser and
+  for 0 credits, matches the job by the media ids Flow returned for it, and records `completed` or
+  `failed` when the listing proves it. A running or unproven job is left as it is with exit 26 and
+  `charged: maybe` (`yes` when a charge is already known). It submits and downloads nothing, and covers single image and video jobs. The MCP
+  twin is `gflow_reconcile_task`; a cancelled task still reads `cancelled` in `tasks/get`. See
+  [USAGE § `gflow reconcile`](docs/USAGE.md#gflow-reconcile).
 - **`gflow request-key` names a generation request however it is spelled.** The start frame can be
   positional or `--initial-frame`, `video generate` can be `video i2v`, `omni-1.2` is `omni-1.2-flash`,
   and i2v without `--model` is veo-lite, so a script that retries on another profile cannot tell from
@@ -55,7 +145,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [cookbook](https://ffroliva.github.io/gflow-cli/cookbook/first-video.html), and both pages play the
   YouTube video. A cookbook recipe can now name a YouTube video in place of a video file. The voice step also
   says how to run Seed-VC without an NVIDIA card, where it otherwise stops with a data type error.
-
 - **Python 3.14 is supported.** The package declares it and CI runs the offline suite on it, without the
   browser-backed tests (`test (3.14)`; it is not in the `develop` ruleset, so it does not block a merge,
   but a failure turns the CI run red).
@@ -69,6 +158,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install the newest one without it; pass a supported Python (`pipx install --python python3.14 gflow-cli`).
   A Python version is supported once every dependency installs from wheels on it, so the bound moves up
   then. Python 3.15.2 already runs the offline suite with `lz4` built from source.
+- **The next model Flow retires is refused the same way
+  ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)).** gflow warns while a model is leaving. Once
+  its date has passed and the profile's fresh, complete catalog snapshot no longer lists it, the run is
+  refused before submit. A date alone still only warns, and a partial or error catalog reply refuses nothing.
 
 ### Deprecated
 
@@ -76,14 +169,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   upstream end of life in October 2027, when the minimum becomes Python 3.12. Moving to 3.12 or newer now
   avoids the change.
 
+### Removed
+
+- **The models Flow has retired are gone
+  ([#2068](https://github.com/ffroliva/gflow-cli/issues/2068)).** gflow no longer offers `omni-flash`
+  (Omni 1.1 Flash), `veo-fast`, `veo-quality`, `nano-pro` (Nano Banana Pro) or `image4` (Imagen 4) in
+  `--help`, `gflow models`, the MCP tools or `GET /v1/models`. Flow's catalog listed none of them on
+  2026-12-22. A command, manifest or MCP call that still names one exits 11 (`charged: no`) before anything
+  is created, uploaded or submitted, and names a replacement: `omni-1.2`, `veo-lite`, `nano3` or `nano2`.
+  gflow never switches models itself. `nano-pro` still works with `--provider gemini`, and `gflow models`
+  lists it for that provider only.
+  `character create --model nanopro` is refused the same way (exit 11, was 36).
+  `video chain`, which takes Veo models only, still refuses `omni-flash` with exit 2 (`--model`) or 17 (a
+  manifest link).
+
 ### Fixed
 
+- **An image the Gemini API returns is checked before the run reports success
+  ([#2074](https://github.com/ffroliva/gflow-cli/issues/2074)).** `--provider gemini` reported success for a
+  truncated or corrupt image. The saved PNG, JPEG, WebP or GIF is now decoded when Pillow is installed, and
+  its container is checked when it is not. A file that fails stays on disk and in the catalog, nothing is
+  requested again, and the run ends with `WireFormatError` (exit 7, `charged: yes`), or as a partial result
+  (exit 80) when an earlier image was saved. Not measured on the Gemini API: tests only.
+- **An older image can be upscaled from Flow's download menu.** `gflow image upscale` and
+  `gflow_upscale_image` looked for the image in the project grid, which may never list an older one. On the
+  download-menu route they now open the image's own editor first and use the grid only if the editor does not
+  open. The fallback applies before the export is requested, never after it.
+- **`gflow update` on a Windows `uv tool` install stops before it changes anything when another process
+  runs this install ([#2208](https://github.com/ffroliva/gflow-cli/issues/2208)).** A process running
+  this install's `gflow.exe` launcher or its `python.exe` (an MCP server, `gflow serve`) made `uv tool
+  upgrade` fail partway and left the install unusable. The command now exits 11 before it starts `uv`,
+  names each such process by pid and executable name, and leaves the environment untouched. The process
+  running the update and its parents are not counted, a process whose image Windows does not let the
+  command open (elevated, or another user's) is not counted either, and `--check` is unchanged.
 - **The `reverse-engineer` tool no longer analyses the wrong video.** Each video's frames went to a folder named
   after the last part of its path, so two YouTube links (`watch?v=...`) shared one and the second was analysed
   as the first. The folder name now starts with a hash of the whole path or URL. A file name that starts with `-`
   is no longer read as an option.
-- **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`.
-
+- **IP-filtered image outputs are no longer reported as retryable network failures ([#2215](https://github.com/ffroliva/gflow-cli/issues/2215)).** `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` is now in `CONTENT_SAFETY_REASONS`, so every content-safety classifier maps it to `ContentPolicyError` (exit 5, `next_action: fix_input`, not retryable, `charged: maybe` on generation submits until live billing is measured) with IP-filter remediation instead of retrying as `NetworkError`. Not measured on Flow: tests only.
 - **`gflow update` and the update notice name the Python a release needs.** When the newest release
   declares a `Requires-Python` that excludes the running interpreter (Python 3.15 once a release carries
   `<3.15`, [#2223](https://github.com/ffroliva/gflow-cli/pull/2223)), a `pip` or `pipx` install was told
@@ -94,7 +217,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily notice says the same and points to `gflow update --check`. `--json` gains `blocked_by_python` and
   `reinstall_command` (null when nothing blocks). A failed lookup blocks nothing. See
   [USAGE § `gflow update`](docs/USAGE.md#gflow-update).
-
 - **`gflow mcp setup` locates the Microsoft Store build's Claude Desktop config on Windows
   (Refs [#2222](https://github.com/ffroliva/gflow-cli/issues/2222)).** On Windows, `gflow mcp setup`
   prefers an existing `claude_desktop_config.json` under a `%LOCALAPPDATA%\Claude-Data\<package>`
@@ -102,13 +224,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `%APPDATA%\Claude\claude_desktop_config.json`, and uses that folder when it is the only package
   folder there and holds no config file yet (an older setup wrote the `%APPDATA%\Claude` file, which
   the Store build is reported not to read). Otherwise it falls back to `%APPDATA%\Claude\claude_desktop_config.json`.
-
+  Not measured with the Store build: tests only.
 - **`gflow mcp run` serves a client that stamps the 2026-07-28 envelope after `initialize`.** A client that
   opens the connection with `initialize` and then sends every request with the protocol-version key in `_meta`
   (reported for Claude Desktop) had each call refused by the MCP SDK ("this connection serves the handshake
   protocol era"), so every tool call failed (#2218). The key is now dropped from the requests that follow an
   `initialize`, and the connection stays in the handshake era. Streamable HTTP (`gflow serve`) does not refuse
-  the key; the deprecated `--transport sse` path is not changed.
+  the key; the deprecated `--transport sse` path is not changed. Not measured with Claude Desktop itself.
+- **A paid clip that cannot be moved to `--out-file` is kept and recorded
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)).** When the move fails, the downloaded clip
+  stays where it is, the catalog points at it, and the error says `charged: yes` and names the path. One
+  failed clip is recorded as one operation, and a catalog error no longer replaces the result.
+- **`video edit --max-credits` refuses when the clip editor shows two different prices**
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)), because the cap could be checked against
+  the wrong one.
+- **`gflow data download` settles an interrupted edit only when Flow serves that edit's version**
+  ([#2066](https://github.com/ffroliva/gflow-cli/issues/2066)). An older version of the clip no longer marks
+  the edit as succeeded.
+- **`movie run` no longer sends a scene again after Flow refused it with
+  `PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER` ([#2232](https://github.com/ffroliva/gflow-cli/issues/2232)).**
+  Whether Flow bills that refusal is not measured, so a resume could pay twice. The scene is reported
+  `unconfirmed` (CLI and `gflow_movie_run`) with its media id when Flow gave one, the error says
+  `next_action: reconcile`, and `--dry-run` no longer calls it done. Check the Flow project, then give the
+  scene a new id to generate it again. Every other refusal can still be sent again as before. Not measured on Flow:
+  tests only.
 
 ## [0.121.0] — 2026-12-20
 
@@ -9566,7 +9705,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...HEAD
+[0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/ffroliva/gflow-cli/compare/v0.118.1...v0.119.0
