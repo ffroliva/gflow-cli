@@ -38,17 +38,23 @@ class Defs:
     classes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
 
-MAX_POSITIVE_COORD_EMU = 27_273_042_316_900
 _COMPOSITE_SHADOW_TAGS = frozenset(
     {"feFlood", "feComposite", "feGaussianBlur", "feOffset", "feMerge"}
 )
 
 
-def _flood_paint(flood: ET.Element) -> tuple[str, float] | None:
-    style = style_map(flood)
-    raw_color = style.get("flood-color", flood.get("flood-color", "#000000"))
-    raw_opacity = style.get("flood-opacity", flood.get("flood-opacity"))
-    alpha = opacity(raw_opacity) * rgba_alpha(raw_color)
+def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple[str, float] | None:
+    resolved: dict[str, str] = {}
+    for prop in ("flood-color", "flood-opacity"):
+        attr = flood.get(prop)
+        if attr is not None:
+            resolved[prop] = attr
+    resolved.update(classes.get(local(flood.tag), {}))
+    for cls in (flood.get("class") or "").split():
+        resolved.update(classes.get(f".{cls}", {}))
+    resolved.update(style_map(flood))
+    raw_color = resolved.get("flood-color", "#000000")
+    alpha = opacity(resolved.get("flood-opacity")) * rgba_alpha(raw_color)
     rgb = color(raw_color)
     if rgb is None and raw_color.strip().lower() == "transparent":
         return "000000", 0.0
@@ -71,10 +77,7 @@ def _blur_std(blur: ET.Element) -> float | None:
     if any(not math.isfinite(v) or v < 0 for v in vals):
         return None
     mean = sum(v / len(vals) for v in vals)
-    doubled = 2 * mean
-    if not math.isfinite(doubled) or doubled > MAX_POSITIVE_COORD_EMU:
-        return None
-    return mean
+    return mean if math.isfinite(2 * mean) else None
 
 
 def _resolve_input(ref: str | None, idx: int, children: list[ET.Element]) -> int | str | None:
@@ -117,7 +120,11 @@ def _parse_offset(el: ET.Element) -> tuple[float, float] | None:
 
 
 def _flood_in_source(
-    el: ET.Element, idx: int, children: list[ET.Element], visited: set[int]
+    el: ET.Element,
+    idx: int,
+    children: list[ET.Element],
+    visited: set[int],
+    classes: dict[str, dict[str, str]],
 ) -> tuple[tuple[str, float], int | str | None] | None:
     """Validate ``feComposite(operator="in")`` fed by an ``feFlood`` and explicit ``in2``."""
     if (el.get("operator") or "over").strip().lower() != "in" or not el.get("in2"):
@@ -125,14 +132,19 @@ def _flood_in_source(
     fg = _resolve_input(el.get("in"), idx, children)
     if not isinstance(fg, int) or fg in visited or local(children[fg].tag) != "feFlood":
         return None
-    paint = _flood_paint(children[fg])
+    paint = _flood_paint(children[fg], classes)
     if paint is None:
         return None
     visited.add(fg)
     return paint, _resolve_input(el.get("in2"), idx, children)
 
 
-def _walk_shadow_chain(start: int, children: list[ET.Element], visited: set[int]) -> Shadow | None:
+def _walk_shadow_chain(
+    start: int,
+    children: list[ET.Element],
+    visited: set[int],
+    classes: dict[str, dict[str, str]],
+) -> Shadow | None:
     cur: int | str | None = start
     paint: tuple[str, float] | None = None
     std: float | None = None
@@ -151,7 +163,7 @@ def _walk_shadow_chain(start: int, children: list[ET.Element], visited: set[int]
                 return None
             cur = _resolve_input(el.get("in"), cur, children)
         elif tag == "feComposite" and paint is None:
-            step = _flood_in_source(el, cur, children, visited)
+            step = _flood_in_source(el, cur, children, visited, classes)
             if step is None:
                 return None
             paint, cur = step
@@ -163,19 +175,23 @@ def _walk_shadow_chain(start: int, children: list[ET.Element], visited: set[int]
     return Shadow(dx=dx, dy=dy, std=std, color=paint[0], alpha=paint[1])
 
 
-def _composite_shadow(filter_el: ET.Element) -> Shadow | None:
+def _composite_shadow(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
     """Recognise composite outer-shadow graphs ending in ``SourceGraphic`` over a
     flood-coloured, blurred, optionally offset ``SourceAlpha``."""
     children = list(filter_el)
     if not children or any(local(c.tag) not in _COMPOSITE_SHADOW_TAGS for c in children):
         return None
+    if filter_el.get("primitiveUnits", "userSpaceOnUse").strip() != "userSpaceOnUse" or any(
+        c.get(a) is not None for c in [filter_el, *children] for a in ("x", "y", "width", "height")
+    ):
+        return None
     start = _shadow_root(children)
     if start is None:
         return None
-    return _walk_shadow_chain(start, children, {len(children) - 1})
+    return _walk_shadow_chain(start, children, {len(children) - 1}, classes)
 
 
-def _shadow_of(filter_el: ET.Element) -> Shadow | None:
+def _shadow_of(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
     """A single ``feDropShadow`` or composite ``feFlood``/``feComposite``/``feGaussianBlur``."""
     drop = filter_el.find(f"{SVG}feDropShadow")
     if drop is not None and len(list(filter_el)) == 1:
@@ -187,7 +203,7 @@ def _shadow_of(filter_el: ET.Element) -> Shadow | None:
             color=color(raw_color) or "000000",
             alpha=opacity(drop.get("flood-opacity")) * rgba_alpha(raw_color),
         )
-    return _composite_shadow(filter_el)
+    return _composite_shadow(filter_el, classes)
 
 
 def _clip_radius_of(clip_el: ET.Element) -> float | None:
@@ -254,7 +270,7 @@ def collect_defs(root: ET.Element, report: SvgPptxResult) -> Defs:
         if tag in ("linearGradient", "radialGradient"):
             raw_gradients[gid] = el
         elif tag == "filter":
-            defs.shadows[gid] = _shadow_of(el)
+            defs.shadows[gid] = _shadow_of(el, defs.classes)
         elif tag == "clipPath":
             defs.clip_radius[gid] = _clip_radius_of(el)
     resolved: dict[str, ET.Element] = {}

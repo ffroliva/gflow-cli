@@ -1069,6 +1069,54 @@ def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path
     assert int(rotated.get("dir")) != int(scaled.get("dir"))
 
 
+def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.red { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
+        "<defs>"
+        '<filter id="styled">'
+        '<feOffset dx="3" dy="0" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="2" result="b"/>'
+        '<feFlood class="red" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="negdrop"><feDropShadow stdDeviation="-1"/></filter>'
+        '<filter id="obb" primitiveUnits="objectBoundingBox">'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="0.05" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="clipped" x="-10%" y="-10%" width="120%" height="120%">'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="rotate(360)" filter="url(#styled)"/>'
+        '<image href="layer.png" x="30" y="0" width="20" height="20" filter="blur(4px)"/>'
+        '<image href="layer.png" x="60" y="0" width="20" height="20" filter="url(#negdrop)"/>'
+        '<rect x="90" y="0" width="20" height="20" fill="#fff" filter="url(#obb)"/>'
+        '<rect x="120" y="0" width="20" height="20" fill="#fff" filter="url(#clipped)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded["filter"] == 4
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    assert len(shadows) == 1
+    assert 0 <= int(shadows[0].get("dir")) < 21_600_000
+    assert shadows[0].find("a:srgbClr", ns).get("val") == "FF0000"
+    assert shadows[0].find("a:srgbClr/a:alpha", ns).get("val") == "25000"
+
+
 @pytest.mark.parametrize(
     "filter_body",
     [
