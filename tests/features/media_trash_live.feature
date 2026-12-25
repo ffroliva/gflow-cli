@@ -74,3 +74,16 @@ Feature: Trashing and restoring an image on a live profile spends zero credits (
     And the JSON output reports status "restored"
     And Flow's project listing reports the media active
     And zero credits were charged
+
+  Scenario: Trashing and restoring a character's image via CLI spends zero credits (#2201)
+    Given the e2e profile is signed in to Flow
+    And a character created from a local image in the e2e project
+    When I run "gflow media trash <media_id> --yes --json"
+    Then the command exits with code 0
+    And the JSON output reports status "trashed"
+    And Flow's project listing reports the media archived
+    When I run "gflow media restore <media_id> --json"
+    Then the command exits with code 0
+    And the JSON output reports status "restored"
+    And Flow's project listing reports the media active
+    And zero credits were charged
