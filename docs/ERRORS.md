@@ -99,8 +99,8 @@ raises `WireFormatError` (exit 7; `ChainPartialError`, exit 21, from `video chai
 | `other` | was refused for a reason gflow does not name |
 
 The item is finished and stays in the Flow project: save it from there. `detail` names the refused
-host, never the link. `charged` is `maybe` (`yes` for a clip Flow reported finished on
-flow.google.com) and `next_action` is `reconcile`; a free read such as `gflow data download`, which
+host, never the link. `charged` is `maybe`, or `yes` where gflow read
+that Flow had finished the clip, and `next_action` is `reconcile`; a free read such as `gflow data download`, which
 applies the same host list, reads `no` and `none`. A clip that finished but could not be read from
 its own page keeps `MediaDownloadError` (exit 6) and carries the `reason` too, and a refused clip of
 a multi-clip edit names it in `download_error`. The local record of a refused clip is the same as

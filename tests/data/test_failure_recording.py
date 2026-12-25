@@ -537,6 +537,25 @@ def test_a_refused_download_records_the_clip_as_generated(tmp_path: Path) -> Non
         assert (op["status"], op["error_type"]) == (OperationStatus.FAILED.value, "media-download")
 
 
+def test_a_refused_clip_says_nothing_about_the_other_clips_of_the_run(tmp_path: Path) -> None:
+    """#2279: a movie scene lists every started clip on the error, also one that failed."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        req = _started_video(recorder, tmp_path)
+        exc = _refused("another-clip")
+        exc.completed_media_ids = ["another-clip", "media-1"]  # type: ignore[attr-defined]
+        recorder.record_failed_operation(
+            profile_name="default",
+            profile_dir=tmp_path / "p",
+            command="movie run",
+            mode=OperationKind.T2V,
+            exc=exc,
+            request=req,
+            flow_media_ids=["media-1"],
+        )
+        assert _asset_status(store, "media-1") != "MEDIA_GENERATION_STATUS_SUCCESSFUL"
+
+
 def test_failed_generation_leaves_the_clip_pending(tmp_path: Path) -> None:
     with DataStore.open(tmp_path / "gflow.db") as store:
         recorder = OperationRecorder(DataRepository(store), prompt_mode="store")

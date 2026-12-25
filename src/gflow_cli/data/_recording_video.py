@@ -137,6 +137,8 @@ def _mark_completed_download_assets(
     ]
     if media_id and media_id not in completed_ids:
         completed_ids.append(media_id)
+    if media_id and not isinstance(exc, MediaDownloadError):
+        completed_ids = [media_id]  # a refusal proves only its own clip finished (#2279)
     for media_id in completed_ids:
         # #896 / #1948: Flow said DONE and billed; only the transfer failed. Without this the asset
         # reads "pending" forever and nothing distinguishes it from a failed generation. Same
