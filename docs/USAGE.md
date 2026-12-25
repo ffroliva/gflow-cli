@@ -3169,33 +3169,6 @@ draft. Exit 2: unsafe incident id, nothing read. Exit 11: no complete bundle, or
 incidents folder, with a message naming `GFLOW_CLI_INCIDENT_CAPTURE`. Details:
 [DEBUGGING § Filing an issue from a bundle](DEBUGGING.md#filing-an-issue-from-a-bundle-gflow-feedback).
 
-## `gflow clean-logs`
-
-Finds session cookies, tokens and signed links in saved logs, and removes them on request. gflow before v0.123.0 could
-log these values when a browser request failed
-([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)). No call to Flow,
-no credits.
-
-```bash
-gflow clean-logs [PATH...] [--yes] [--json]
-
-gflow clean-logs                    # check the logs Claude Desktop keeps of gflow
-gflow clean-logs run.log out/       # check a file, and the logs in a folder
-gflow clean-logs run.log --yes      # replace the values in place, no backup
-```
-
-- gflow writes its log to stderr and keeps no log file, so name the files you saved. In a folder, only files ending in
-  `.log`, `.txt`, `.json`, `.jsonl`, `.ndjson`, `.err` and `.out` are read; links and junctions in it are not followed.
-- Without `--yes` nothing is changed. Values are counted, never shown.
-- Close the program that writes a log first. A log seen to change during the clean is left as it is
-  and reported, but a line written in the last moment before the file is replaced is lost.
-- A program that wraps long lines can cut a value in two, and a part that no longer looks like a cookie or a token is not
-  recognised. Delete a log you do not need instead of cleaning it.
-- Cleaning a file does not end the session. If you shared one, remove that session at
-  <https://myaccount.google.com/device-activity> or change the Google password, then run `gflow auth login`.
-
-Exit code `0` when nothing is left, `33` when values or unreadable files remain.
-
 ## `gflow doctor`
 
 Read-only pre-flight diagnostics over the local catalog, database, and
@@ -3292,6 +3265,33 @@ UUID only (never display-name values), and paths are sanitized. Under
 `GFLOW_CLI_HISTORY_PROMPTS=redacted` the `catalog.display_name_missing` check
 reports `info` instead of `warn` — name backfill is deliberately suppressed by
 that privacy setting, so missing names are expected, not a defect.
+
+### `gflow clean-logs`
+
+Finds session cookies, tokens and signed links in saved logs, and removes them on request. gflow before v0.123.0 could
+log these values when a browser request failed
+([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)). No call to Flow,
+no credits.
+
+```bash
+gflow clean-logs [PATH...] [--yes] [--json]
+
+gflow clean-logs                    # check the logs Claude Desktop keeps of gflow
+gflow clean-logs run.log out/       # check a file, and the logs in a folder
+gflow clean-logs run.log --yes      # replace the values in place, no backup
+```
+
+- gflow writes its log to stderr and keeps no log file, so name the files you saved. In a folder, only files ending in
+  `.log`, `.txt`, `.json`, `.jsonl`, `.ndjson`, `.err` and `.out` are read; links and junctions in it are not followed.
+- Without `--yes` nothing is changed. Values are counted, never shown.
+- Close the program that writes a log first. A log seen to change during the clean is left as it is
+  and reported, but a line written in the last moment before the file is replaced is lost.
+- A program that wraps long lines can cut a value in two, and a part that no longer looks like a cookie or a token is not
+  recognised. Delete a log you do not need instead of cleaning it.
+- Cleaning a file does not end the session. If you shared one, remove that session at
+  <https://myaccount.google.com/device-activity> or change the Google password, then run `gflow auth login`.
+
+Exit code `0` when nothing is left, `33` when values or unreadable files remain.
 
 ## `gflow update`
 
