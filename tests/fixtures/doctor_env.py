@@ -35,6 +35,7 @@ CHECK_IDS = (
     "env.browser_proxy",
     "env.gemini_api",
     "env.unknown_keys",
+    "env.saved_logs",
     "auth.files_present",
     "auth.wire_read",
     "models.catalog_drift",
@@ -53,6 +54,8 @@ def healthy_doctor_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(var, raising=False)
     # env.gemini_api: never the developer's own key.
     monkeypatch.setenv("GFLOW_CLI_GEMINI_MEDIA_API_KEY", "")
+    # env.saved_logs reads Claude Desktop's logs: never the developer's own.
+    monkeypatch.setattr("gflow_cli.services.log_secrets.client_logs", list)
     # env.unknown_keys (#1726) reads ./.env: never the developer's own.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(

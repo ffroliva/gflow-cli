@@ -53,7 +53,9 @@ jobs:
           # pip-audit deliberately floats here (unlike the pinned gate in
           # ci.yml): this weekly watch job never gates a merge, and fresh
           # advisory tooling is exactly what it is for.
-          uvx pip-audit -r requirements-audit.txt
+          # Exit 1 means "vulnerabilities found"; the script decides whether a fix is overdue.
+          uvx pip-audit -r requirements-audit.txt -f json -o audit.json || [ $? -eq 1 ]
+          python3 scripts/ci/dependency_fixes.py audit audit.json
 
       # ── The reports: never fail the run, and still run when the audit fails
       #    (a red audit is precisely when you want to know what's upgradable) ─

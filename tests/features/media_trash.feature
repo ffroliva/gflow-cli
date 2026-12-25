@@ -35,7 +35,7 @@ Feature: Move a generated media item to Flow's Trash and restore it (#1363)
     Given a trashed media item with ID "5a383d6c-2207-42d3-8d62-4cd82ff804ac" in project "proj-uuid"
     When the user runs "gflow media restore 5a383d6c-2207-42d3-8d62-4cd82ff804ac --json"
     Then the command exits with code 0
-    And a batchexecute mutation is sent for RPC "pGCYOe" with collection_id reset
+    And a batchexecute restore mutation is sent for RPC "pGCYOe"
     And the JSON output reports status "restored" and project "proj-uuid"
 
   Scenario: MCP media_trash tool refuses invocation without confirm flag

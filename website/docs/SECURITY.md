@@ -59,6 +59,11 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 
 - **Location:** stdout/stderr by default. No log file unless you redirect.
 - **Content scrubbing:** Prompts, asset UUIDs, job IDs, profile names. No cookies, no tokens, no API keys.
+- **Logs written before v0.123.0 can hold session cookies, a Bearer token and signed links** when a request made
+  through the browser engine failed. Saved command output and MCP replies can hold them too.
+  Run `gflow logs clean --file PATH` to find the values and add `--yes` to remove them, or delete the files, and do not share them. If one was shared, remove that session at
+  <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again. Since v0.123.0 the engine's error keeps
+  its reason and drops the part that quotes the request ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
 - The structured `error_unhandled` telemetry event is **always** SHA-256-hashed, regardless of any debug flag below — this guarantee is unconditional.
 - **Google auth URLs are stripped before they reach a message** (v0.73.0). A typed
   `GFlowError`'s `detail` is printed raw to the console, shipped through structlog and
@@ -185,11 +190,13 @@ The following controls are active on this repository to prevent accidental leaka
 |---|---|---|
 | **GitHub Secret Scanning + Push Protection** | GitHub Settings → Code security | OAuth tokens, API keys, Google credentials — blocked server-side before the commit lands |
 | **`gitleaks` secret scan** | CI job `secrets-scan` (runs first, never skippable) | Entropy-based + regex detection of secrets across the full diff |
+| **CodeQL** | `.github/workflows/codeql.yml` on pushes and pull requests to `develop` and `main`, and weekly | Insecure code patterns in Python, JavaScript/TypeScript and the workflows; `tests/` and `scripts/dev/spike_*.py` are not analysed |
 | **`detect-secrets` baseline** | `.pre-commit-config.yaml` + `.secrets.baseline` | Catches high-entropy strings and keyword patterns at commit time |
 | **Repo hygiene script** | CI step + pre-commit | Blocks tracked images (`*.jpg/jpeg`), CDP lock files, test_assets output dirs, hardcoded Windows paths in any `.py` file |
 | **`.gitignore` hardening** | `.gitignore` | Last-resort catch-all for untracked files |
 | **CODEOWNERS** | `.github/CODEOWNERS` | Ensures security-sensitive files (auth, CI, hygiene gate) always request maintainer review |
 | **Dependabot** | `.github/dependabot.yml` | Weekly alerts + PRs for outdated Python and Actions deps. Routine minor/patch bumps are **grouped** into one PR per ecosystem; majors open individually, and security updates stay ungrouped so an advisory fix does not wait for the weekly batch |
+| **Security fix merge** | `.github/workflows/security-fix-merge.yml`, every six hours | Merges a Dependabot pull request that fixes a known vulnerability in one package of the root `uv.lock`, once all its checks pass and the release is a day old. `scripts/ci/dependency_fixes.py` lists what stays open for a maintainer |
 | **Security page check** | `scripts/ci/check_security_alerts.py`: release step 4c, and weekly in `deps-watch.yml` (code scanning) | An alert or draft advisory that waited 14 days without being fixed or dismissed with a reason |
 | **Label sync** | `.github/workflows/labels.yml` | Keeps the labels `dependabot.yml` references (`dependencies`, `python`, `github-actions`) actually present — Dependabot can apply a label but never create one, and a missing label silently drops the label from every bump PR |
 | **Least-privilege CI tokens + SHA-pinned actions** | every `.github/workflows/*.yml` | Each workflow's default `GITHUB_TOKEN` is scoped read-only (jobs elevate only what they need); every `uses:` action is pinned to a full commit SHA so a hijacked upstream tag cannot inject code — Dependabot's `github-actions` group keeps pins fresh |
@@ -365,7 +372,12 @@ Acknowledgement target: **48 hours** for security reports. Initial fix or mitiga
 
 ## Disclosures
 
-None to date. This section will list public CVEs, advisories, and patched versions as they happen.
+| Advisory | Severity | Problem | Fixed in |
+|---|---|---|---|
+| [GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f) | High | Session cookies, a Bearer token and signed links in the log when a browser request fails | 0.123.0 |
+| [GHSA-66mq-28hh-4f85](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-66mq-28hh-4f85) | Medium | A caller of `gflow serve` can make the server read and upload a local file | 0.122.0 |
+| [GHSA-hqfj-4jww-76f2](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-hqfj-4jww-76f2) | High | Path traversal in the output paths of the MCP image and video tools | 0.92.0 |
+| [GHSA-8cj7-455j-qc5q](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-8cj7-455j-qc5q) | High | `gflow serve` does not verify the configured daemon token | 0.75.0 |
 
 ## See also
 

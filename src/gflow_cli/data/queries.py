@@ -134,7 +134,7 @@ _OUTPUT_OPERATION_JOIN = """LEFT JOIN operations op ON op.id = (
          ORDER BY (o2.status = 'failed' AND COALESCE(o2.error_type, '') <> 'media-download'
                    AND COALESCE(o2.metadata_json, '') NOT LIKE '%"clip_on_disk": true%'),
                   (o2.prompt IS NULL AND o2.prompt_hash IS NULL),
-                  o2.started_at DESC, o2.id DESC
+                  o2.started_at DESC, o2.rowid DESC
          LIMIT 1
     )"""
 
@@ -280,7 +280,7 @@ _ASSET_PROMPT_SQL = """
       JOIN operations o ON o.id = oa.operation_id
      WHERE a.flow_media_id = :media_id
        AND o.prompt IS NOT NULL
-     ORDER BY o.started_at DESC
+     ORDER BY o.started_at DESC, o.rowid DESC
      LIMIT 1
 """
 

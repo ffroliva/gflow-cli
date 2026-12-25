@@ -311,16 +311,17 @@ class CatalogSnapshot:
         observed_at: datetime,
         listed: frozenset[str],
     ) -> CatalogSnapshot:
-        """Keep the families whose date slot was readable; the rest fall back to static.
+        """Keep the mapped families whose date slot was readable; the rest fall back to static.
 
         ``listed`` is :func:`listed_keys` of the same reply, kept when its rows are complete.
         """
+        mapped = _mapped_keys()
         return cls(
             observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
             families=tuple(
                 FamilySnapshot(key=f.key, retires_on=f.retires_on)
                 for f in families
-                if f.date_readable
+                if f.date_readable and f.key in mapped
             ),
             listed=listed if _is_complete(families) else None,
         )

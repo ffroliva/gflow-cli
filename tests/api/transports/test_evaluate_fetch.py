@@ -123,7 +123,7 @@ async def test_own_context_setup_acquires_and_releases_profile_lease(
 
     transport = EvaluateFetchTransport()
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
         return_value=_AsyncCtxManager(fake_pw),
     ):
         await transport.setup(tmp_path)
@@ -175,7 +175,7 @@ async def test_setup_launches_playwright_persistent_context(tmp_path: Path) -> N
 
     # async_playwright is lazily imported inside setup(), so patch the source module.
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
         return_value=_AsyncCtxManager(fake_pw),
     ):
         try:
@@ -206,7 +206,7 @@ async def test_setup_is_idempotent(tmp_path: Path) -> None:
     fake_pw = _make_fake_playwright(fake_ctx)
 
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
         return_value=_AsyncCtxManager(fake_pw),
     ):
         try:
@@ -352,7 +352,7 @@ async def test_teardown_is_idempotent(tmp_path: Path) -> None:
     fake_pw_cm.__aexit__ = AsyncMock(return_value=None)
 
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
         return_value=_AsyncCtxManager(fake_pw),
     ):
         await transport.setup(tmp_path)
@@ -392,7 +392,7 @@ async def test_setup_partial_failure_calls_teardown(tmp_path: Path) -> None:
     fake_pw_cm.__aexit__ = AsyncMock(return_value=None)
 
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
         return_value=fake_pw_cm,
     ):
         with pytest.raises(RuntimeError, match="simulated new_page failure"):
@@ -470,7 +470,7 @@ async def test_setup_with_shared_page_does_not_open_new_context(tmp_path: Path) 
 
     # Pass a pre-existing page — no playwright launch should happen.
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
     ) as mock_apw:
         await transport.setup(tmp_path, page=fake_page)
 
@@ -496,7 +496,7 @@ async def test_setup_without_shared_page_opens_own_context(tmp_path: Path) -> No
     fake_pw = _make_fake_playwright(fake_ctx)
 
     with patch(
-        "playwright.async_api.async_playwright",
+        "gflow_cli.engine_guard.async_playwright",
         return_value=_AsyncCtxManager(fake_pw),
     ):
         try:

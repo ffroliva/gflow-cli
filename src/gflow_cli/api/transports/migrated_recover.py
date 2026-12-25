@@ -40,7 +40,6 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 import structlog
 
@@ -56,6 +55,7 @@ from gflow_cli.api.transports.batchexecute import (
 )
 from gflow_cli.exceptions import WireFormatError
 from gflow_cli.paths import validate_job_id
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from playwright.async_api import Page
@@ -419,15 +419,19 @@ async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_i
     """GET the signed URL and prove the bytes are this clip's original."""
     from gflow_cli.api.transports.ui_automation import (  # noqa: PLC0415 - import cycle
         _is_allowed_download_host,  # pyright: ignore[reportPrivateUsage]
+        refused_download,
     )
 
     if not _is_allowed_download_host(url):
-        raise WireFormatError(
+        raise refused_download(
+            url,
             detail=(
                 "migrated host: refusing to download from "
-                f"{urlsplit(url).hostname!r} (not an allowed Google host)"
+                f"{download_host(url)!r} (not an allowed Google host)"
             ),
             route=_ROUTE,
+            item="clip",
+            media_id=media_id,
         )
     # No redirects: an open redirect on the CDN must not rebound the request
     # elsewhere — same posture as every other download in this codebase.

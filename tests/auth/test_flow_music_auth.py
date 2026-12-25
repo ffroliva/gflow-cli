@@ -296,7 +296,7 @@ async def test_login_flow_music_captures_apikey_and_persists_session(
             async def __aexit__(self, *_args: object) -> None:
                 return None
 
-        monkeypatch.setattr("playwright.async_api.async_playwright", lambda: _FakePw())
+        monkeypatch.setattr("gflow_cli.engine_guard.async_playwright", lambda: _FakePw())
 
     _patch_pw(with_session=True, with_apikey=True)
     pdir = await flow_music.login_flow_music("demo", browser="internal", timeout_s=5.0)
@@ -355,3 +355,18 @@ def test_a_huge_integer_expiry_is_not_a_crash() -> None:
     record = {"access_token": "a", "refresh_token": "r", "apikey": "k", "expires_at": 10**400}
     parsed = flow_music._parse_stored_session(record)
     assert parsed is not None and parsed.expires_at == 10**400
+
+
+def test_music_login_without_a_browser_names_the_install_command(
+    music_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = AsyncMock()
+    engine.__aenter__.return_value = engine
+    engine.__aexit__.return_value = False
+    engine.chromium.launch_persistent_context.side_effect = RuntimeError(
+        "BrowserType.launch_persistent_context: Executable doesn't exist at C:/x/chrome.exe"
+    )
+    monkeypatch.setattr("gflow_cli.engine_guard.async_playwright", lambda: engine)
+    result = CliRunner().invoke(main, ["auth", "login", "--music", "--browser", "internal"])
+    assert result.exit_code == 11, result.output
+    assert "playwright install chromium" in " ".join(result.output.split())

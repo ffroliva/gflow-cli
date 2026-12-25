@@ -326,7 +326,7 @@ class BatchCaptureMixin(GenerationSettingsMixin):
                 if not _is_allowed_download_host(url):
                     log.error(
                         "ui_automation.download_host_rejected",
-                        url=url,
+                        index=i,
                         allowed_suffixes=list(_ALLOWED_DOWNLOAD_HOST_SUFFIXES),
                     )
                     continue
@@ -349,9 +349,8 @@ class BatchCaptureMixin(GenerationSettingsMixin):
                         format=ext,
                     )
                 except Exception as e:
-                    log.exception(
-                        "ui_automation.download_failed",
-                        url=url,
-                        error=str(e),
+                    # The link is signed, and httpx quotes it in its message.
+                    log.error(  # noqa: TRY400
+                        "ui_automation.download_failed", index=i, error_type=type(e).__name__
                     )
         return paths

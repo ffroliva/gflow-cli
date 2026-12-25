@@ -34,8 +34,10 @@ from dotenv import dotenv_values
 from gflow_cli import __version__
 from gflow_cli.config import _env_files, _resolve_home  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.errors import GFlowError
+from gflow_cli.observability import is_terminal
 
 if TYPE_CHECKING:
+    from gflow_cli.errors import DownloadRefusal
     from gflow_cli.tools.spec import ToolSpec
 
 log = structlog.get_logger(__name__)
@@ -383,7 +385,7 @@ def maybe_show_notice() -> bool:
     """Show and persist the one-time notice only in an interactive, opted-in run."""
     global _NOTICE_SHOWN_THIS_RUN
     try:
-        if not sys.stderr.isatty() or _NOTICE_SHOWN_THIS_RUN or killed() or opted_out():
+        if not is_terminal(sys.stderr) or _NOTICE_SHOWN_THIS_RUN or killed() or opted_out():
             return False
         from gflow_cli import update_check
 
@@ -500,6 +502,12 @@ def note_transport(kind: str) -> None:
     _facts()["transport"] = kind if kind in _TRANSPORTS else "other"
 
 
+def note_refused_download(reason: DownloadRefusal) -> None:
+    """Note that this run refused a download link (#2279): the fixed reason, never the link or
+    its host. A run counts once, by its first refusal."""
+    _facts().setdefault("refused_download", reason)
+
+
 def _take_run_facts() -> list[tuple[str, str]]:
     """The noted facts as counter keys, cleared so the next run starts empty."""
     facts = _facts()
@@ -511,6 +519,9 @@ def _take_run_facts() -> list[tuple[str, str]]:
         out.append(("host", noted.get("host", "unknown")))
     if "transport" in noted:
         out.append(("transport", noted["transport"]))
+    if "refused_download" in noted:
+        # The server refuses a report with a field it does not know, so this shares `crashes`.
+        out.append(("crash", f"download-refused {noted['refused_download']}"))
     return out
 
 

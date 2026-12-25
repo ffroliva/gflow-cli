@@ -23,7 +23,7 @@
     "_collect_entity_ids_from_response_shape": "staticmethod (body: 'dict[str, Any]') -> 'list[str]' sha=062a6950569f063d",
     "_detect_non_classic_cohort": "staticmethod (page: 'Page') -> 'str | None' sha=144bc66c933f94a2",
     "_dismiss_agent_affordances": "staticmethod (page: 'Page', *, allow_reload: 'bool' = False) -> 'bool' sha=4a75d82358701b03",
-    "_download_video": "function (self, media_id: 'str', out_dir: 'Path | None', page: 'Any') -> 'AnyPath' sha=6b3b9277a09e2849",
+    "_download_video": "function (self, media_id: 'str', out_dir: 'Path | None', page: 'Any') -> 'AnyPath' sha=36bc3f2e1cd06d6f",
     "_ensure_picker_project": "staticmethod (page: 'Page', project_id: 'str', *, project_name: 'str | None' = None, out_dir: 'Path | None' = None) -> 'bool | None' sha=56dbb960f061f817",
     "_existing_asset_tile": "staticmethod (page: 'Page', media_id: 'str') -> 'Locator' sha=49e2a5c5faf0bde3",
     "_exit_agent_mode": "staticmethod (page: 'Page', *, out_dir: 'Path | None' = None, allow_reload: 'bool' = False) -> 'bool' sha=bffa022183059783",

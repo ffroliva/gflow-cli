@@ -104,7 +104,7 @@ def test_unported_form_allows_in_project_captioned_uuid_frames_and_refuses_other
     )
     assert _unported_form(mixed_local_end) is None
 
-    # Refused at $0 (exit 36): cross-project or missing/whitespace caption.
+    # Refused at $0 (exit 36): cross-project UUIDs.
     cross_start = _req(
         start_image_ref_id=START_UUID,
         start_image_ref_display_name="Stone corridor",
@@ -123,22 +123,24 @@ def test_unported_form_allows_in_project_captioned_uuid_frames_and_refuses_other
     assert "end frame given by Flow media UUID" in end_reason
     assert "not record in this --project" in end_reason
 
+    # #2280: uncaptioned and whitespace-only in-project UUIDs are ported too —
+    # migrated_existing_frames matches by grid /asb/<token> without needing a caption.
     uncaptioned_start = _req(
         start_image_ref_id=START_UUID,
-        start_image_ref_display_name="   ",
+        start_image_ref_display_name="",
         start_image_ref_in_project=True,
     )
-    assert "without a catalog caption" in (_unported_form(uncaptioned_start) or "")
+    assert _unported_form(uncaptioned_start) is None
+    assert migrated_can_serve(uncaptioned_start, "proj-1") is True
 
     uncaptioned_end = _req(
         start_image=png,
         end_image_ref_id=END_UUID,
-        end_image_ref_display_name="",
+        end_image_ref_display_name="   ",
         end_image_ref_in_project=True,
     )
-    end_uncaptioned = _unported_form(uncaptioned_end) or ""
-    assert "end frame given by Flow media UUID" in end_uncaptioned
-    assert "without a catalog caption" in end_uncaptioned
+    assert _unported_form(uncaptioned_end) is None
+    assert migrated_can_serve(uncaptioned_end, "proj-1") is True
 
 
 # --------------------------------------------------------------------------- frame_search_query
@@ -466,6 +468,26 @@ async def test_await_existing_frame_tokens_raises_exit_32_on_missing_tile() -> N
 
 
 # --------------------------------------------------------------------------- Picker selection
+
+
+async def test_existing_frame_picker_binds_uncaptioned_frame_without_typing() -> None:
+    """#2280: iFxMud rows carry no caption; empty display_name binds via grid /asb/<token>."""
+    page: Any = FakeFramesPage(
+        grid={START_UUID: "tokTarget"},
+        options=[("Other image", "tokOther"), ("Target image", "tokTarget")],
+    )
+    mid = await mef.attach_existing_frame(
+        _make_composer(),
+        page,
+        media_id=START_UUID,
+        display_name="",
+        token="tokTarget",
+    )
+    assert mid == START_UUID
+    assert page.inserted == []
+    assert page.fills == []
+    assert page.clicked_tokens == ["tokTarget"]
+    assert page.bound_chips == 1
 
 
 async def test_existing_frame_picker_disambiguates_colliding_captions_by_token() -> None:
@@ -888,3 +910,187 @@ async def test_run_video_same_start_and_end_uuid_deduplicates_token_lookup(
     assert trace["submit"]["expect_media_id"] == START_UUID
     assert trace["submit"]["expect_end_media_id"] == START_UUID
     assert trace["submit"]["adopt_ids"] == ()
+
+
+async def test_attach_video_frames_uncaptioned_both_mixed_and_same_uuid() -> None:
+    """#2280: Start+End both uncaptioned, mixed captioned/uncaptioned, and same uncaptioned UUID."""
+    composer = _make_composer()
+
+    # 1. Both Start and End uncaptioned (distinct UUIDs) — zero typing, exact /asb/ tokens.
+    page_both: Any = FakeFramesPage(
+        grid={START_UUID: "tokStart", END_UUID: "tokEnd"},
+        options=[
+            ("Decoy", "tokStartSuffix"),
+            ("Start tile", "tokStart"),
+            ("End tile", "tokEnd"),
+        ],
+    )
+    s_id, e_id = await mef.attach_video_frames(
+        composer,
+        page_both,
+        "proj-1",
+        _req(
+            start_image_ref_id=START_UUID,
+            start_image_ref_display_name="",
+            start_image_ref_in_project=True,
+            end_image_ref_id=END_UUID,
+            end_image_ref_display_name="",
+            end_image_ref_in_project=True,
+        ),
+        {START_UUID: "tokStart", END_UUID: "tokEnd"},
+    )
+    assert (s_id, e_id) == (START_UUID, END_UUID)
+    assert page_both.inserted == []
+    assert page_both.clicked_tokens == ["tokStart", "tokEnd"]
+    assert page_both.bound_chips == 2
+
+    # 2. Captioned Start + uncaptioned End — types only Start's caption.
+    page_cap_start: Any = FakeFramesPage(
+        grid={START_UUID: "tokStart", END_UUID: "tokEnd"},
+        options=[("Stone corridor", "tokStart"), ("Other", "tokEnd")],
+    )
+    s_id, e_id = await mef.attach_video_frames(
+        composer,
+        page_cap_start,
+        "proj-1",
+        _req(
+            start_image_ref_id=START_UUID,
+            start_image_ref_display_name="Stone corridor",
+            start_image_ref_in_project=True,
+            end_image_ref_id=END_UUID,
+            end_image_ref_display_name="",
+            end_image_ref_in_project=True,
+        ),
+        {START_UUID: "tokStart", END_UUID: "tokEnd"},
+    )
+    assert (s_id, e_id) == (START_UUID, END_UUID)
+    assert page_cap_start.inserted == ["Stone corridor"]
+    assert page_cap_start.clicked_tokens == ["tokStart", "tokEnd"]
+    assert page_cap_start.bound_chips == 2
+
+    # 3. Uncaptioned Start + captioned End — types only End's caption.
+    page_cap_end: Any = FakeFramesPage(
+        grid={START_UUID: "tokStart", END_UUID: "tokEnd"},
+        options=[("Other", "tokStart"), ("Warm lamp", "tokEnd")],
+    )
+    s_id, e_id = await mef.attach_video_frames(
+        composer,
+        page_cap_end,
+        "proj-1",
+        _req(
+            start_image_ref_id=START_UUID,
+            start_image_ref_display_name="",
+            start_image_ref_in_project=True,
+            end_image_ref_id=END_UUID,
+            end_image_ref_display_name="Warm lamp",
+            end_image_ref_in_project=True,
+        ),
+        {START_UUID: "tokStart", END_UUID: "tokEnd"},
+    )
+    assert (s_id, e_id) == (START_UUID, END_UUID)
+    assert page_cap_end.inserted == ["Warm lamp"]
+    assert page_cap_end.clicked_tokens == ["tokStart", "tokEnd"]
+    assert page_cap_end.bound_chips == 2
+
+    # 4. Same uncaptioned UUID in both Start and End slots.
+    page_same: Any = FakeFramesPage(
+        grid={START_UUID: "tokStart"},
+        options=[("Decoy", "tokOther"), ("Target", "tokStart")],
+    )
+    s_id, e_id = await mef.attach_video_frames(
+        composer,
+        page_same,
+        "proj-1",
+        _req(
+            start_image_ref_id=START_UUID,
+            start_image_ref_display_name="",
+            start_image_ref_in_project=True,
+            end_image_ref_id=START_UUID,
+            end_image_ref_display_name="",
+            end_image_ref_in_project=True,
+        ),
+        {START_UUID: "tokStart"},
+    )
+    assert (s_id, e_id) == (START_UUID, START_UUID)
+    assert page_same.inserted == []
+    assert page_same.clicked_tokens == ["tokStart", "tokStart"]
+    assert page_same.bound_chips == 2
+
+
+async def test_run_video_uncaptioned_grid_and_picker_miss_refuse_before_submit_uncharged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2280: grid or virtual-scroll picker miss refuses pre-submit (exit 32, charged=no)."""
+    from gflow_cli.errors import exit_code_for
+
+    submit_calls: list[Any] = []
+
+    async def _ensure_for(*_: Any, **__: Any) -> str:
+        return "classic"
+
+    async def _ensure(*_: Any, **__: Any) -> str:
+        return "classic"
+
+    async def _apply_settings(*_: Any, **__: Any) -> int:
+        return 10
+
+    async def _submit(*_a: Any, **kw: Any) -> GenerationRecord:
+        submit_calls.append(kw)
+        raise AssertionError("submit_and_observe must not run after a frame miss")
+
+    monkeypatch.setattr(MigratedComposer, "ensure_editor_for", _ensure_for)
+    monkeypatch.setattr(MigratedComposer, "ensure_editor", _ensure)
+    monkeypatch.setattr(MigratedComposer, "apply_video_settings", _apply_settings)
+    monkeypatch.setattr(MigratedComposer, "submit_and_observe", _submit)
+
+    req = _req(
+        start_image_ref_id=START_UUID,
+        start_image_ref_display_name="",
+        start_image_ref_in_project=True,
+    )
+
+    # Case A: image is not in the loaded project grid (virtualized/deleted).
+    page_grid_miss: Any = FakeFramesPage(grid={}, options=[("Other", "tokOther")])
+    page_grid_miss.on = lambda *_: None
+    page_grid_miss.remove_listener = lambda *_: None
+    with pytest.raises(ReferenceNotFoundError) as grid_exc:
+        await run_video(
+            page_grid_miss,
+            req,
+            project_id="proj-1",
+            save=AsyncMock(),
+            poll_timeout_s=5.0,
+            download=False,
+            on_started=None,
+        )
+    assert grid_exc.value.charged == "no"
+    assert exit_code_for(grid_exc.value) == 32
+    assert page_grid_miss.clicked_tokens == []
+    assert submit_calls == []
+
+    # Case B: tile is in grid, but absent from the unfiltered picker (long project);
+    # a prefix-sharing option must NEVER be clicked in its place.
+    page_picker_miss: Any = FakeFramesPage(
+        grid={START_UUID: "tokTarget"},
+        options=[
+            ("Prefix decoy", "tokTargetSuffix", "https://flow.google.com/asb/tokTargetSuffix=w256"),
+            ("Unrelated", "tokOther", "https://flow.google.com/asb/tokOther=w256"),
+        ],
+    )
+    page_picker_miss.on = lambda *_: None
+    page_picker_miss.remove_listener = lambda *_: None
+    with pytest.raises(ReferenceNotFoundError) as picker_exc:
+        await run_video(
+            page_picker_miss,
+            req,
+            project_id="proj-1",
+            save=AsyncMock(),
+            poll_timeout_s=5.0,
+            download=False,
+            on_started=None,
+        )
+    assert picker_exc.value.charged == "no"
+    assert exit_code_for(picker_exc.value) == 32
+    assert page_picker_miss.inserted == []
+    assert page_picker_miss.clicked_tokens == []
+    assert submit_calls == []

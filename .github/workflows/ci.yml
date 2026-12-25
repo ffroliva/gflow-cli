@@ -88,7 +88,9 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Audit locked dependencies for known CVEs
-        # Fails the build on any known advisory. Accept later via: pip-audit --ignore-vuln <GHSA-id>
+        # Fails when a security fix has been out for three days and is not installed. Dependabot
+        # and security-fix-merge.yml normally take it before that. An advisory no release fixes
+        # is a warning, so there is no exception list to maintain.
         #
         # `--all-extras` is REQUIRED, not tidiness. Without it `uv export` emits
         # only the default dependency group, so everything reachable solely
@@ -101,14 +103,9 @@ jobs:
           uv export --frozen --all-extras --format requirements-txt --no-emit-project > requirements-audit.txt
           # pip-audit version pinned for a reproducible gate (uvx has no
           # dependabot ecosystem — bump by hand when it drifts).
-          #
-          # Accepted advisories (each names why it cannot be reached and when to drop it):
-          # - GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow <= 13.0.0, `ImageMath` integer
-          #   divide and modulo overflow. gflow never imports `ImageMath` (it uses Image,
-          #   ImageDraw, ImageFont and ImageColor), and no fixed Pillow release exists yet
-          #   (13.0.0 is the latest). Remove this ignore and lock the fixed release as soon
-          #   as Pillow publishes it (python-pillow/Pillow#10641).
-          uvx pip-audit==2.10.1 -r requirements-audit.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
+          # Exit 1 means "vulnerabilities found"; the script decides whether a fix is overdue.
+          uvx pip-audit==2.10.1 -r requirements-audit.txt -f json -o audit.json || [ $? -eq 1 ]
+          python3 scripts/ci/dependency_fixes.py audit audit.json
 
   # ── Security gate: static analysis of the workflows themselves ───────────
   # Everything else in this file audits the Python we ship. Nothing audited the
@@ -303,7 +300,8 @@ jobs:
         # Flow credits. pyproject.toml excludes both markers by default; CI
         # intentionally relies on that default smoke set.
         # -n auto: pytest-xdist, one worker per runner vCPU (~2x on the full suite;
-        # 198 s vs ~390 s measured locally at -n 8).
+        # 198 s vs ~390 s measured locally at -n 8). -n 8 on the 4-vCPU runners was tried on
+        # 2026-12-24: no clear gain over 3 runs, and two timing tests failed in one of them.
         # --dist worksteal: the default `load` hands each worker a fixed chunk up
         # front, and test_agent_only_composer_driver.py's 85 contiguous tests all
         # landed on one worker (338 s there, ~20 s on the other three, measured).
@@ -444,10 +442,12 @@ jobs:
         if: matrix.shard == 'e2e'
         run: xvfb-run -a uv run python -m pytest -q -m e2e tests/e2e/test_auth_open_e2e.py
 
+      # -n auto: each test serves its own page to its own browser, so they share nothing.
+      # Measured 2026-12-24 on 4 cores: 289 s one at a time, 81 s with 4 workers, same results.
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
-          uv run python -m pytest -q -m e2e
+          uv run python -m pytest -q -m e2e -n auto --dist worksteal
           tests/e2e/test_account_chooser_e2e.py
           tests/e2e/test_blocking_dialog_dismissal_bdd.py
           tests/e2e/test_click_attribution_bdd.py
@@ -570,9 +570,9 @@ jobs:
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
   # (see .superpowers/sdd/task-D1-report.md). Runs the lease unit +
-  # subprocess tests, the OS-specific database permission tests, on Windows the #2208
-  # process table tests and, on macOS, the #1787 cookie keychain parity test; not the
-  # full suite.
+  # subprocess tests, the OS-specific database permission tests and, on Windows, the
+  # #2208 process table tests; not the full suite. macOS runs daily in macos-check.yml:
+  # its runners can fail to arrive (#1335).
   profile-lease-matrix:
     name: ProfileLease (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -581,10 +581,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runners queued past the 15-minute timeout on 4 PR runs on 2026-11-18
-        # (#1335). Pull requests run the lock on Linux (fcntl, the same POSIX branch
-        # macOS takes) and Windows (msvcrt); pushes to develop/main add macOS.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["windows-latest", "ubuntu-latest"]') || fromJSON('["windows-latest", "macos-latest", "ubuntu-latest"]') }}
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -623,16 +620,6 @@ jobs:
         if: runner.os == 'Windows'
         run: uv run python scripts/ci/check_test_count.py pytest-winproc.xml 3
 
-      # #1787: Playwright seals a profile's cookies with the mock keychain on macOS;
-      # gflow's bare Chrome launch must read them back. Hermetic: local server, no account.
-      - name: macOS cookie keychain parity (#1787)
-        if: runner.os == 'macOS'
-        run: uv run python -m pytest tests/auth/test_real_chrome_macos_keychain.py -q -rA --junitxml=pytest-keychain.xml
-
-      - name: Test-count guard (keychain parity ran, not skipped)
-        if: runner.os == 'macOS'
-        run: uv run python scripts/ci/check_test_count.py pytest-keychain.xml 1
-
   # ── Browser-engine contract (#1319) ────────────────────────────────────────
   # patchright 1.61.2 counted 0 for `.last` on a single match, and no job saw it:
   # every other job installs only `--extra dev`, so the patchright case skipped.
@@ -661,11 +648,12 @@ jobs:
         run: uv sync --frozen --extra dev --extra patchright
 
       - name: Engine contract tests
-        run: uv run --no-sync python -m pytest -m engine_contract tests/api/test_engine_locator_contract.py tests/test_browser_manager.py -q -rs --junitxml=pytest-engine.xml
+        run: uv run --no-sync python -m pytest -m engine_contract tests/api/test_engine_locator_contract.py tests/test_browser_manager.py tests/api/transports/test_request_headers_real_engine.py -q -rs --junitxml=pytest-engine.xml
 
-      # 2 locator cases (one per engine) + the patchright bundle-parse pin (#1324).
+      # 2 locator cases (one per engine) + the patchright bundle-parse pin (#1324)
+      # + the patchright check that an error carries no request headers.
       - name: Test-count guard (every engine contract executed)
-        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-engine.xml 3
+        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-engine.xml 4
 
   # ── Storage container tests (S3 via RustFS, GCS via fake-gcs-server) ───────
   # Nothing ran `-m containers` before this job, so the pinned MinIO image was

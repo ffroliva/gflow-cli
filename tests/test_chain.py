@@ -204,6 +204,40 @@ async def test_chain_lists_completed_and_accepted_media(
         assert caught.value is error
 
 
+@pytest.mark.parametrize("finished_links", [0, 1])
+async def test_a_refused_finished_link_keeps_its_reason_and_is_not_generated_again(
+    tmp_path: Path, finished_links: int
+) -> None:
+    """#2279: the refused link is finished in Flow, so the chain continues from its file."""
+    from gflow_cli.api.transports._ui_common import refused_download
+
+    error = refused_download(
+        "https://evil.example/x",
+        detail="refusing 'evil.example'",
+        route="r",
+        item="clip",
+        media_id="m1",
+    )
+    attach_submit_evidence(error, quoted_credits=None, started_ids=["m1"])
+    done = [_ok_result("m0", tmp_path / "0.mp4")] * finished_links
+    client = MagicMock()
+    client.generate_video = AsyncMock(side_effect=[*done, error])
+    with pytest.raises(ChainPartialError) as caught:
+        await run_chain(
+            client=client,
+            links=_two_link_specs(),
+            out_dir=tmp_path,
+            model=VideoModel.VEO_3_1_LITE,
+            extractor=_fake_extractor([]),
+        )
+    assert exit_code_for(caught.value) == 21
+    assert caught.value.to_problem_details().get("reason") == "host-not-listed"
+    assert "evil.example" in caught.value.detail
+    assert "is in your Flow project" in caught.value.remediation
+    assert ".gflow-pending-<media_id>.mp4" in caught.value.remediation
+    assert "simpler prompt" not in caught.value.remediation
+
+
 @pytest.mark.parametrize(
     "error",
     [

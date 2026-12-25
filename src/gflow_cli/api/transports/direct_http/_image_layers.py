@@ -22,6 +22,7 @@ from gflow_cli.api.image_layers import (
 )
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
 from gflow_cli.api.transports._mc_refusal import _submit_refusal
+from gflow_cli.api.transports._ui_common import image_link_refusal, refused_download
 from gflow_cli.api.transports.batchexecute import (
     _as_list,
     _at,
@@ -44,6 +45,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.paths import extension_from_magic
+from gflow_cli.redaction import download_host
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -81,7 +83,6 @@ _SVG_SPEC = (
 )
 _CDN_HOST = "flow-content.google"
 _JPEG_MIME = "image/jpeg"
-_ALLOWED_HOSTS = (_CDN_HOST, ".google", "flow.google.com")
 _ENTITLEMENT_CODES = frozenset({7, 11})
 _PAID_PLAN_HINT = (
     "Flow's Nano Banana 3 layer/SVG tools require a paid Google AI plan (Pro/Ultra) "
@@ -94,16 +95,13 @@ def _str(value: object) -> str | None:
 
 
 def _validate_cdn_url(url: str) -> str:
-    from urllib.parse import urlsplit
-
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    if parts.scheme != "https" or not (
-        host == _ALLOWED_HOSTS[0] or host.endswith(_ALLOWED_HOSTS[1]) or host == _ALLOWED_HOSTS[2]
-    ):
-        raise WireFormatError(
-            detail=f"Refusing non-Google layer download URL host: {host!r}",
+    if (reason := image_link_refusal(url)) is not None:
+        raise refused_download(
+            url,
+            detail=f"Refusing non-Google layer download URL host: {download_host(url)!r}",
             route=_CDN_HOST,
+            item="result",
+            reason=reason,
         )  # charged stays "maybe": every URL checked here came back from the billed call
     return url
 

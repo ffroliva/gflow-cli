@@ -178,6 +178,17 @@ class TestExhaustedTransferIsTyped:
         assert "Signature=" not in rendered
         assert "KeyName=" not in rendered
 
+    async def test_the_engine_error_is_not_chained_to_the_raised_one(self) -> None:
+        """The worker logs the traceback, and the chained engine error quotes the link."""
+        import traceback
+
+        page = FakePage(PlaywrightError())
+        with pytest.raises(NetworkError) as caught:
+            await MigratedComposer.fetch_mp4(page, _record())  # pyright: ignore[reportArgumentType]
+        shown = "".join(traceback.format_exception(caught.value))
+        assert "Signature=" not in shown
+        assert caught.value.__cause__ is None
+
     async def test_it_tells_the_user_the_clip_survived(self) -> None:
         """The clip is generated and billed by the time this runs. An error that does not
         say so, with the id, sends the user to re-generate and pay twice."""
@@ -276,9 +287,10 @@ class TestWhatRetryMustNotChange:
         # The record is done, so Flow has billed it; the envelope must agree with the hint.
         assert caught.value.to_problem_details()["charged"] == "yes"
 
-    async def test_a_disallowed_host_names_the_free_recovery(self) -> None:
+    async def test_a_disallowed_host_sends_the_user_to_the_project(self) -> None:
         """#1159: a signed URL on a host outside the allow-list is the same billed-clip
-        case — refusing the download must not send the user to re-generate."""
+        case — refusing the download must not send the user to re-generate. Nor to
+        ``gflow data download``, which applies the same host list (#2279)."""
         page = FakePage()
         with pytest.raises(WireFormatError, match="not an allowed Google host") as caught:
             await MigratedComposer.fetch_mp4(
@@ -288,7 +300,8 @@ class TestWhatRetryMustNotChange:
         assert page.request.calls == []
         rendered = _rendered(caught.value)  # pyright: ignore[reportArgumentType]
         assert MEDIA_ID in rendered
-        assert "gflow data download" in rendered
+        assert "in your Flow project" in rendered
+        assert "gflow data download" not in rendered
         assert "simpler prompt" not in rendered
         # The record is done, so Flow has billed it; the envelope must agree with the hint.
         assert caught.value.to_problem_details()["charged"] == "yes"

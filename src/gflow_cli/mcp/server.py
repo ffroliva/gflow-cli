@@ -10,13 +10,14 @@ to always target stderr.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hmac
 import io
 import json
 import os
 import sys
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Literal, cast
 
 import structlog
@@ -482,6 +483,34 @@ async def _serve(app: Starlette, *, host: str, port: int) -> None:
     await uvicorn.Server(config).serve()
 
 
+class _ClientGoneError(Exception):
+    """The MCP client closed its end of the protocol pipe."""
+
+
+@contextmanager
+def _client_gone_on_disconnect() -> Generator[None, None, None]:
+    try:
+        yield
+    except OSError as exc:
+        # Windows reports a closed pipe as EINVAL, not as a broken pipe.
+        if isinstance(exc, BrokenPipeError | ConnectionResetError) or exc.errno == errno.EINVAL:
+            raise _ClientGoneError from exc
+        raise
+
+
+class _ProtocolStdout(io.TextIOWrapper):
+    """The JSON-RPC channel. A disconnect here means the client left; any other failed
+    write, and an ``OSError`` from anywhere else in the server, stays an error."""
+
+    def write(self, s: str, /) -> int:
+        with _client_gone_on_disconnect():
+            return super().write(s)
+
+    def flush(self) -> None:
+        with _client_gone_on_disconnect():
+            super().flush()
+
+
 async def run_stdio() -> None:
     """Run the MCP server over stdio transport (Claude Desktop, Cursor, etc.).
 
@@ -506,7 +535,7 @@ async def run_stdio() -> None:
     # real MCP client (which reads stdout) sees nothing. We wrap the original
     # stdout here, then redirect sys.stdout so stray print() calls still can't
     # corrupt the channel.
-    protocol_stdout = anyio.wrap_file(io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8"))
+    protocol_stdout = anyio.wrap_file(_ProtocolStdout(sys.stdout.buffer, encoding="utf-8"))
     _redirect_stdout_to_stderr()
 
     log.info("mcp.server.starting", transport="stdio", name=_SERVER_NAME)
@@ -524,6 +553,9 @@ async def run_stdio() -> None:
                 write_stream,
                 mcp_server.create_initialization_options(),
             )
+    except* _ClientGoneError:
+        # How a host app quits or restarts a server: the normal end of a session.
+        log.info("mcp.server.client_gone")
     finally:
         # Before asyncio.run cancels every task at once: that would cancel Playwright's
         # own connection too, so a wait=false job's browser could not close cleanly.

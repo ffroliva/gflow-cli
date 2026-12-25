@@ -220,7 +220,7 @@ class BearerTransport:
         Returns ``(token, expires_at, fingerprint)``.
         Raises ``AuthExpiredError`` if no Bearer is intercepted.
         """
-        from playwright.async_api import async_playwright  # lazy import
+        from gflow_cli.engine_guard import async_playwright  # lazy import
 
         captured_token: str | None = None
         captured_fp = BrowserFingerprint()

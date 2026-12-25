@@ -8,7 +8,7 @@ turn uploads off at any time.
 
 Counters are kept in `<GFLOW_CLI_HOME>/telemetry.db`, separately from the catalog database. They are
 grouped by ISO week and retained for 53 weeks. gflow counts command and flag names, outcomes, coarse
-duration buckets, command transitions, crash fingerprints made from exception and code names, and
+duration buckets, command transitions, crash fingerprints made from exception and code names, refused download links by fixed reason, and
 generation details read from the local catalog. It also records the storage service category and MCP
 client category, image transport, and, for runs that selected a browser engine, the engine and the Flow site that served them. Prompts, argument values and other free-form text are not used as counter keys.
 
@@ -34,7 +34,7 @@ counts.
 | `transport_models` | Model counts for API images, nested under `api`; unknown models become `other`. Sent only when API image rows exist. |
 | `transport_outcomes` | Outcome counts for API images, nested under `api`; unknown outcomes become `other`. Sent only when API image rows exist. |
 | `mcp_clients` | Known names from MCP `clientInfo`; unknown names become `other`. `openai-http` marks requests to `gflow serve`'s OpenAI-compatible image route, which carry no `clientInfo`. |
-| `crashes` | Counts of code-only crash fingerprints by surface. A fingerprint contains exception class names, up to three gflow-cli function names, and a third-party package marker where relevant. |
+| `crashes` | Counts of code-only crash fingerprints by surface. A fingerprint contains exception class names, up to three gflow-cli function names, and a third-party package marker where relevant. The field also holds one kind of handled refusal, `download-refused <reason>`: a run in which gflow refused the download link of a finished image or clip counts once, by its first refusal, under one of the fixed reasons in [ERRORS](ERRORS.md#refused-download-links). The link and its host are never sent. |
 | `engines` | Counts of generation, project and catalog commands and queued jobs that selected a browser engine, by engine: `playwright`, `patchright`, or `other`. A run is counted when the engine is selected, so a launch that then fails (a missing patchright install, a locked profile) still counts, which is what sizes an engine-specific failure. `gflow auth` commands and runs that launch no browser are not counted. |
 | `hosts` | For the same runs, the Flow site that served them, as observed from the page address when a generation is routed: `labs` (labs.google), `flow` (flow.google.com), or `unknown` when the run routed no generation (for example a credits, project or character read, or a run that failed first). It records which site served a run and says nothing about what that site supports. |
 | `transports` | Counts of runs that generated at least one image, by the transport that made it: `direct` (the experimental direct HTTP transport), `ui` (UI automation), or `api` (Gemini API); any other value counts as `other`. One run counts once, by its last image generation. A run that generated no image adds nothing. |

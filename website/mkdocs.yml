@@ -75,11 +75,19 @@ nav:
   - Getting started:
       - Introduction: index.md
       - Onboarding: onboarding.md
-      - 中文快速上手: QUICKSTART_ZH.md
+      - Google Flow 中文快速上手: QUICKSTART_ZH.md
+      - Google Flow 日本語クイックスタート: QUICKSTART_JA.md
       - Install the Google Flow CLI: installation.md
       - Authentication: AUTHENTICATION.md
       - Account safety: ACCOUNT_SAFETY.md
       - Browser modes: BROWSER_MODES.md
+  - Google Flow MCP server: GOOGLE_FLOW_MCP.md
+  - Google Flow in Claude Code: GOOGLE_FLOW_CLAUDE_CODE.md
+  - Google Flow in Codex: GOOGLE_FLOW_CODEX.md
+  - Google Flow MCP for Antigravity: GOOGLE_FLOW_ANTIGRAVITY.md
+  - Google Flow bulk image generator: GOOGLE_FLOW_BULK_IMAGE_GENERATOR.md
+  - Google Flow API: GOOGLE_FLOW_API.md
+  - Google Flow tools compared: COMPARISON.md
   - User Guide: USER_GUIDE.md
   - Google Flow CLI commands: USAGE.md
   - Features:
@@ -95,7 +103,7 @@ nav:
   - Agent-driven (MCP):
       - Let your assistant drive it: agents.md
       - Agent Overview: OVERVIEW.md
-      - Google Flow MCP server: MCP.md
+      - MCP server reference: MCP.md
       - Error envelope: ERRORS.md
       - Capabilities: CAPABILITIES.md
   - Reference & Internals:

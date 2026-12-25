@@ -325,3 +325,42 @@ class TestErrorPayload:
         assert uncharged_err["next_action"] == "none"
         assert uncharged_err["retryable"] is False
         assert uncharged_err["exit_code"] == 1
+
+    def test_unexpected_payload_reports_class_and_fingerprint_without_message_2279(self) -> None:
+        from gflow_cli.telemetry import crash_key
+
+        token = "ya29.secret_json_payload_token"
+        signed = "https://storage.googleapis.com/b/f.mp4?Signature=SecretSig&Expires=9999999999"
+        try:
+            raise KeyError(f"{token} {signed}")
+        except KeyError as exc:
+            expected_fp = crash_key(exc)
+            payload = json_output.unexpected_payload(exc=exc)
+
+        err = payload["error"]
+        assert err["class"] == "UnexpectedError"
+        assert err["exception_class"] == "KeyError"
+        assert err["fingerprint"] == expected_fp
+        assert "gflow feedback" not in err["remediation"]  # no bundle to draft from
+        assert "gflow-cli/issues" in err["remediation"]
+        assert "detail" not in err
+        assert "traceback" not in err
+        serialized = json_output.dumps(payload)
+        assert token not in serialized
+        assert signed not in serialized
+        assert "SecretSig" not in serialized
+
+    def test_unexpected_payload_survives_broken_crash_key_2279(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli import telemetry
+
+        monkeypatch.setattr(
+            telemetry, "crash_key", lambda _: (_ for _ in ()).throw(RuntimeError("broken"))
+        )
+        payload = json_output.unexpected_payload(exc=ValueError("secret_tok"))
+        err = payload["error"]
+        assert err["class"] == "UnexpectedError"
+        assert err["exception_class"] == "ValueError"
+        assert "fingerprint" not in err
+        assert "secret_tok" not in json_output.dumps(payload)

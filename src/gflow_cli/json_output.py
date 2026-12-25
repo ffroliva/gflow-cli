@@ -139,36 +139,70 @@ def preflight_payload(
     }
 
 
+def report_advice(incident_ref: Any | None) -> str:
+    """How to report an unexpected error: from its own bundle, or by hand when there is none."""
+    if incident_ref is not None and getattr(incident_ref, "path", None) is not None:
+        return (
+            f"Run `gflow feedback {incident_ref.id}` (MCP: `gflow_feedback`) to draft a bug report."
+        )
+    return "Report it, with the signature, at https://github.com/ffroliva/gflow-cli/issues."
+
+
+def unexpected_remediation(incident_ref: Any | None) -> str:
+    return (
+        f"{report_advice(incident_ref)} `GFLOW_CLI_DEBUG_TRACEBACK=1` shows the full error on a "
+        "new run, but running a generation again makes a new one and may charge again."
+    )
+
+
+def crash_signature(exc: BaseException) -> str | None:
+    """Compute ``telemetry.crash_key(exc)`` without ever failing an error handler."""
+    from gflow_cli import telemetry
+
+    try:
+        return telemetry.crash_key(exc)
+    except Exception:  # noqa: BLE001 - crash reporting must never replace the handled error
+        return None
+
+
 def unexpected_payload(
     debug: BaseException | None = None,
     *,
+    exc: BaseException | None = None,
     incident_ref: Any = None,
     warnings: list[dict[str, str]] | None = None,
     charged: Charged = "maybe",
 ) -> dict[str, Any]:
     """Privacy-safe payload for a non-:class:`GFlowError`, by default.
 
-    Mirrors ``_handle_unhandled_error``: never leaks the raw message or stack —
-    only the fact that an unclassified error occurred — unless ``debug`` is
-    passed (the caller has already confirmed GFLOW_CLI_DEBUG_TRACEBACK=1), in
-    which case ``detail``/``traceback`` carry the real exception. Always exit
-    code 1. ``incident_ref`` (an ``IncidentRef``, when capture staged a bundle
-    for the unexpected exception) surfaces the local bundle path — without it
-    the evidence would be written and never found. ``warnings`` (#1820) are the
+    Mirrors ``_handle_unhandled_error``: reports the exception class, the crash
+    signature from ``telemetry.crash_key``, and ``gflow feedback`` guidance,
+    never the raw message or stack — unless ``debug`` is passed (the caller has
+    already confirmed GFLOW_CLI_DEBUG_TRACEBACK=1), in which case
+    ``detail``/``traceback`` carry the real exception. Always exit code 1.
+    ``incident_ref`` (an ``IncidentRef``, when capture staged a bundle for the
+    unexpected exception) surfaces the local bundle path — without it the
+    evidence would be written and never found. ``warnings`` (#1820) are the
     command's result warnings, e.g. a project title Flow did not keep. ``charged``
     defaults to ``"maybe"`` and is ``"no"`` when a pre-submit or free-read region
     proved nothing was submitted (#1968); ``next_action`` stays ``"none"`` and
     ``retryable`` stays ``False``.
     """
+    source = exc if exc is not None else debug
     error: dict[str, Any] = {
         "class": "UnexpectedError",
         "title": "Unexpected error",
+        "remediation": unexpected_remediation(incident_ref),
         "exit_code": 1,
         "exit_code_legacy": 1,
         "docs": cli_docs_pointer("https://gflow-cli.dev/errors/unknown"),
         # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
         **outcome_members(charged, "none"),
     }
+    if source is not None:
+        error["exception_class"] = type(source).__name__
+        if (signature := crash_signature(source)) is not None:
+            error["fingerprint"] = signature
     if debug is not None:
         error["detail"] = str(debug)
         error["traceback"] = "".join(traceback.format_exception(debug))

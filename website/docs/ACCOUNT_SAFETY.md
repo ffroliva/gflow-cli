@@ -83,7 +83,9 @@ cookies or WAF heat.
 unavailable model (exit 23), tier refusal (exit 22). This matters for account
 safety, not just correctness: a tool that retries into a wall raises the profile's
 score every time. The tier-403 path documents this explicitly — **it must not
-auto-retry, because retrying only inflates per-profile heat.**
+auto-retry, because retrying only inflates per-profile heat.** The one exception
+is an unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal on `direct_http`, which is
+retried once from a fresh browser process as described below.
 
 ## What it deliberately does not do
 
@@ -120,15 +122,37 @@ pacing is defensible; a stealth feature that fails silently in six months is not
 
 ## Field data — what actually triggers a block
 
-Real measurements from a real account ([#241](https://github.com/ffroliva/gflow-cli/issues/241), 2026-07-05):
+None of the numbers below are limits Google Flow publishes; they are observations
+from individual profiles and vary by profile and session history.
+
+**One profile (labs.google, [#241](https://github.com/ffroliva/gflow-cli/issues/241), 2026-07-05):**
 
 - 3-prompt runs spread **30–60 min apart**: all passed.
 - A burst of **~14 image submissions in ~10 minutes**: ended in a 403.
-- After **~30 min cooldown**, individually paced calls (45–120 s apart) on the
+- After **~30 min cooldown**, individually paced calls (45–120 s apart) on that
   same profile and project: 4/4 passed.
 
-Flow's WAF reacts to **cumulative cadence**, not to any single request. Full
-guidance: [DEBUGGING § WAF cadence](DEBUGGING.md#waf-cadence).
+**One user-reported profile (`flow.google.com`, `gflow-cli 0.120.0`, text-to-image, [#2284](https://github.com/ffroliva/gflow-cli/issues/2284), 2026-12-20 to 2026-12-21):**
+
+- **Recovery took hours, not 30–60 minutes:** refused at 10:19:34 UTC
+  (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`, exit 10); still refused at 12:54:51 UTC
+  (**2 h 35** later); a single-prompt, single-image probe succeeded at 13:55:09 UTC
+  (**3 h 35** after the first refusal, 1 h after the second).
+- **The tolerated rate dropped after a refusal:** at ~340–350 s between submits
+  (about 5 per 30 min; the report calls it 4 per 30 min), 9 images passed (07:51–08:38 UTC), then 7 more passed before the
+  8th submit (5th inside a 30-min window) was refused at 10:30:24 UTC. After
+  a silence (reported as 3 h 33; the timestamps are 4 h 33 apart), one probe at
+  15:03:12 UTC passed; 3 images ~5 min 45 apart
+  passed (15:03, 15:09, 15:15 UTC), and the 4th at 15:20:33 UTC (4 images inside
+  17 min) was refused. A rate that passed before a refusal was refused after it.
+- **Working cadence reported since on that profile** (a single-profile data point,
+  not a published or guaranteed limit): at least 600 s between submits, at most
+  2 per 30 min, at most 4 per hour, and after a refusal at least 3 h 30 of silence
+  followed by one single-image probe.
+
+Flow's WAF reacts to **cumulative cadence**, not to any single request, and a
+profile's tolerance can stay lower after a refusal than before it. Full guidance:
+[DEBUGGING § WAF cadence](DEBUGGING.md#waf-cadence).
 
 ## When Google does push back
 
@@ -136,11 +160,20 @@ You will see `WafRejectionError` (exit 10) and `PUBLIC_ERROR_UNUSUAL_ACTIVITY`.
 It is **per profile, not per account** — the same code path on a different
 profile of the same account has succeeded the same day.
 
-gflow retries a refused submit **once**, from a new headless browser process: a page
-Flow has refused stayed refused for about 20 minutes in measurement, while a fresh
-browser process was accepted. A second refusal is final and not charged; its message
-points here. A `video upscale` with no scale given then tries the download menu at 720p or the
-270p GIF, never 1080p again, and keeps the refusal if neither is offered ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).
+On the default `direct_http` transport, gflow retries an unbilled
+`PUBLIC_ERROR_UNUSUAL_ACTIVITY` submit refusal **once**, from a new browser
+process (`headless` under `auto` or `headless`, `headed` under `headed`; direct
+`image upscale` under `auto` retries `headed`): a page Flow had refused stayed
+refused for about 20 minutes in measurement, while a fresh browser process was
+accepted. A second refusal is final (`charged: "no"`, `retryable: false`,
+`next_action: "wait"`), which means **each refused direct submit can be sent
+twice**. A run with several prompts continues after a refusal by default, so it can send two
+submits per refused prompt; `--fail-fast` stops at the first one. There is **no setting to disable this single
+refusal retry** while staying on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation`
+switches off direct HTTP altogether and drives Flow's UI instead, where a refused
+submit is not retried). A `video upscale` with no scale given then tries the
+download menu at 720p or the 270p GIF, never 1080p again, and keeps the refusal if
+neither is offered ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).
 
 A refused **video upscale** may not be a bot check at all: on one account whose download menu
 did not offer the scale, Flow refused every upscale request the same way, and waits of up to an
@@ -148,8 +181,12 @@ hour did not clear it. Check the clip's download options in Flow before waiting
 ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)).
 
 1. **Stop.** Each rejected request can raise the score further.
-2. **Cool down** 30–60 min, then probe with a single small generation before
-   batching again.
+2. **Wait for recovery, then send one small probe.** Recovery time varies — it was
+   ~30 min on one profile ([#241](https://github.com/ffroliva/gflow-cli/issues/241))
+   and between 2 h 35 and 3 h 35 on another user-reported profile
+   ([#2284](https://github.com/ffroliva/gflow-cli/issues/2284)) — so plan for
+   hours rather than a fixed 30–60 minutes. When you resume, send **one** small
+   probe first, and pace below the rate that triggered the refusal.
 3. **Use the account in real Chrome** in the meantime — genuine human interaction
    lowers the score.
 4. **Switch profile** if you need to keep working.

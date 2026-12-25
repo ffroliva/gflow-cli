@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import contextmanager
 from dataclasses import replace as _dataclass_replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -35,6 +36,7 @@ from gflow_cli.api.transports import EXPERIMENTAL_TRANSPORTS
 from gflow_cli.api.transports._common import (
     raise_if_migrated,
 )
+from gflow_cli.api.transports._ui_common import image_link_refusal, refused_download
 from gflow_cli.api.transports.base import (
     VideoCapableTransport,
     VideoEditCapableTransport,
@@ -50,6 +52,7 @@ from gflow_cli.errors import (
     ContentPolicyError,
     FlowApiError,
     FlowHostMigratedError,
+    GFlowError,
     ModelQuotaReachedError,
     NetworkError,
     TransportTimeoutError,
@@ -57,12 +60,13 @@ from gflow_cli.errors import (
 )
 from gflow_cli.paths import adjust_key_extension, ensure_output_parent, looks_like_video
 from gflow_cli.profile_store import PROFILE_DIR_PREFIX
+from gflow_cli.redaction import download_host
 from gflow_cli.services.image_usage import quota_reset_estimate
 from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, is_cloud_path, storage_path, write_asset_async
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Generator
     from pathlib import Path
 
     from _typeshed import DataclassInstance
@@ -86,7 +90,7 @@ from gflow_cli.api._flow_session import (
     _raise_for_non_retryable,  # pyright: ignore[reportPrivateUsage]
     _storage_key_from_path,  # pyright: ignore[reportPrivateUsage]
 )
-from gflow_cli.api._flow_workspace import _MIGRATED_FLOW_HOST, WorkspaceSurface  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.api._flow_workspace import WorkspaceSurface
 from gflow_cli.api.submit_policy import BrowserVisibility, VisibilitySetting
 
 logger = structlog.get_logger(__name__)
@@ -221,9 +225,6 @@ def _relay_remote_started(
     return _relay
 
 
-_LH3_HOST = "lh3.googleusercontent.com"
-
-
 def _strip_query(url: str) -> str:
     """Return ``url`` with its query string and fragment removed.
 
@@ -236,7 +237,7 @@ def _strip_query(url: str) -> str:
     parts = urlsplit(url)
     # An ``/asb/<token>`` path is itself the capability to fetch the image: keep it out too.
     path = "/asb/<redacted>" if parts.path.startswith("/asb/") else parts.path
-    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], path, "", ""))
 
 
 def _validate_fife_url(url: str) -> None:
@@ -250,29 +251,18 @@ def _validate_fife_url(url: str) -> None:
     constrain the redirect target host, so this up-front check is paired with
     :func:`_validate_fife_final_url` on the host the response ended on.
 
-    Allowlist: scheme must be ``https`` AND host must be ``flow-content.google``
-    or any subdomain of ``.google``. The captured samples (see
+    The allowed hosts are in ``_ui_common._is_image_host``. The captured samples (see
     ``samples/captured/06_batchGenerateImages.json``) only ever serve from
     ``flow-content.google``; the ``.google`` allowance is a small concession
     for any future CDN swap that stays inside Google's TLD.
     """
-    parts = urlsplit(url)
-    if parts.scheme != "https":
-        msg = f"Refusing non-HTTPS download URL: scheme={parts.scheme!r}"
-        raise ValueError(msg)
-    host = parts.hostname or ""
-    # flow.google.com: agent-only image tiles serve from an opaque /asb/ URL there (2026-10-04).
-    # Since 2026-12-10 some accounts get the image on an iFxMud status reply as
-    # ``lh3.googleusercontent.com/asb/<token>`` (#1954): that one host, that one path only.
-    lh3_asb = host == _LH3_HOST and parts.path.startswith("/asb/")
-    if not (
-        host == "flow-content.google"
-        or host.endswith(".google")
-        or host == _MIGRATED_FLOW_HOST
-        or lh3_asb
-    ):
-        msg = f"Refusing download from unexpected host: {host!r}"
-        raise ValueError(msg)
+    if (reason := image_link_refusal(url)) is None:
+        return
+    telemetry.note_refused_download(reason)  # here too: a character fetch drops the error
+    what = "a link with a backslash" if "\\" in url else "a link"
+    where = "unexpected host" if reason == "host-not-listed" else "host"
+    msg = f"Refusing to download {what} ({reason}) from {where} {download_host(url)!r}"
+    raise ValueError(msg)
 
 
 def _validate_fife_final_url(url: str) -> None:
@@ -290,9 +280,59 @@ def _validate_fife_final_url(url: str) -> None:
     try:
         _validate_fife_url(url)
     except ValueError:
-        parts = urlsplit(url)
-        msg = f"Refusing image download redirected to {parts.scheme}://{parts.hostname!r}"
+        msg = f"Refusing image download redirected to {download_host(url)!r}"
         raise ValueError(msg) from None
+
+
+_SAVE_FROM_PROJECT = (
+    "The image is in your Flow project; save it from there. Generating again makes a new one."
+)
+
+
+def _guard_image_download(check: Callable[[str], None], url: str, asset: str = "image") -> None:
+    """Run a host check on ``url``; its refusal becomes a typed error, because Flow has made
+    the image and only the copy failed."""
+    try:
+        check(url)
+    except ValueError as exc:
+        # No path: on an unknown host it can carry the token, and users post this error.
+        try:
+            parts = urlsplit(url.replace("\\", "/"))  # as the browser reads it
+            route = f"{parts.scheme}://{parts.hostname or ''}"
+        except ValueError:  # urlsplit's own message can quote credentials
+            route = ""
+        raise refused_download(
+            url,
+            detail=f"Flow made the {asset}, but gflow did not download it. {exc}",
+            route=route,
+            item=asset,
+            reason=image_link_refusal(url),
+        ) from None  # the cause can quote credentials, and the worker logs it
+
+
+@contextmanager
+def _image_already_made(route: str) -> Generator[None]:
+    """Any failure to download an image Flow has made says so: a re-run spends quota again
+    (#941, #2275). The class, the exit code and the detail of a typed error stay."""
+    try:
+        yield
+    except GFlowError as exc:
+        # Not mark_possibly_billed: it keeps `reauth`, and signing in does not recover the image.
+        exc.retryable = False
+        exc.charged = "maybe"
+        exc.next_action = "reconcile"
+        exc.remediation = _SAVE_FROM_PROJECT
+        raise
+    except retryable_engine_errors() as exc:
+        raise NetworkError(
+            detail=(
+                "Flow made the image, but the connection failed on every download attempt "
+                f"({type(exc).__name__})"
+            ),
+            route=route,
+            retryable=False,
+            remediation_hint=_SAVE_FROM_PROJECT,
+        ) from None  # the engine's message quotes the signed link, and the worker logs it
 
 
 def _keep_headless_fallback(
@@ -359,19 +399,23 @@ class GenerationSurface(WorkspaceSurface):
         finally:
             self._checkin_page(page)
 
-    async def download(
-        self, name_or_url: str, out_path: Path, *, check_final_host: bool = False
-    ) -> Path:
+    async def download(self, name_or_url: str, out_path: Path) -> Path:
         """Download an asset (image or video) to `out_path`. Returns out_path.
 
         Retries 5xx (transient CDN hiccups) via the tenacity layer. 429 from
         Google's CDN on signed URLs is rare-to-impossible in practice but the
         retry predicate handles it uniformly if it ever happens.
 
-        ``check_final_host`` refuses a response whose redirects ended off Google's
-        download hosts (SSRF guard, as in :meth:`download_image`), for a URL taken
-        from a server reply.
+        Raises:
+            WireFormatError: when the redirects ended off Google's download hosts
+                (SSRF guard, as in :meth:`download_image`).
+            NetworkError: when the connection fails on every attempt.
         """
+        # Lazy: this leaf's package imports the client.
+        from gflow_cli.api.transports._agent_only_download import (  # noqa: PLC0415 - cycle
+            is_video_cdn_url,
+        )
+
         url = (
             name_or_url
             if name_or_url.startswith("http")
@@ -387,9 +431,15 @@ class GenerationSurface(WorkspaceSurface):
             finally:
                 self._checkin_page(page)
 
-        resp = await self._run_with_retry(attempt, route=route)
-        if check_final_host:
-            _validate_fife_final_url(str(resp.url))
+        try:
+            resp = await self._run_with_retry(attempt, route=route)
+        except retryable_engine_errors() as exc:
+            raise NetworkError(
+                detail=f"The download failed on every attempt ({type(exc).__name__})",
+                route=route,
+            ) from None  # the engine's message quotes the signed link
+        if not is_video_cdn_url(str(resp.url)):
+            _guard_image_download(_validate_fife_final_url, str(resp.url), asset="file")
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
@@ -422,10 +472,11 @@ class GenerationSurface(WorkspaceSurface):
 
         Raises:
             FlowApiError: when the CDN responds with a 4xx/5xx status.
-            ValueError: when ``image.fife_url`` is not an HTTPS URL on a
-                trusted Google host (SSRF guard).
+            NetworkError: when the connection fails on every attempt.
+            WireFormatError: when ``image.fife_url``, or the URL it redirects to,
+                is not an HTTPS URL on a trusted Google host (SSRF guard).
         """
-        _validate_fife_url(image.fife_url)
+        _guard_image_download(_validate_fife_url, image.fife_url)
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
@@ -438,16 +489,13 @@ class GenerationSurface(WorkspaceSurface):
             finally:
                 self._checkin_page(page)
 
-        try:
+        with _image_already_made(route):
             resp = await self._run_with_retry(attempt, route=route)
-        except NetworkError as exc:
-            # The image exists and spent quota: a re-run spends it again (#941).
-            exc.retryable = False
-            raise
-        _validate_fife_final_url(str(resp.url))
-        if resp.status >= 400:
-            _raise_for_non_retryable(resp, await resp.text(), route=route)
-        body = await resp.body()
+        _guard_image_download(_validate_fife_final_url, str(resp.url))
+        with _image_already_made(route):
+            if resp.status >= 400:
+                _raise_for_non_retryable(resp, await resp.text(), route=route)
+            body = await resp.body()
 
         # Fail loud if an image request downloaded video content. The agentic
         # gflow_generate_image path has no explicit image-mode toggle — Flow's
