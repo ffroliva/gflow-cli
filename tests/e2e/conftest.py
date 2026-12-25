@@ -395,8 +395,8 @@ def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> No
 _PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
 
 
-#: The clips Flow can export at 1080p: its menu lists no 1080p item for a 360p clip (measured
-#: 2026-12-25), so a refusal on one says nothing about the product or the account's plan.
+#: Clips whose download menu says whether the account is offered 1080p: a 360p clip's menu lists
+#: no 1080p item at all (measured 2026-12-25), so a refusal on one cannot be told from a defect.
 #: Needs :func:`add_saved_short_side` on the connection.
 OMNI_AT_720P = "AND model = 'omni_1_2_flash' AND saved_short_side(assets.id) >= 720"
 

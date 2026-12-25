@@ -78,7 +78,7 @@ def _catalogued(
         ).fetchall()
     reset_settings()
     if not rows:
-        pytest.skip(f"no catalogued {kind} for profile {profile!r}")
+        pytest.skip(f"no catalogued {kind} matches {where or _CASES[kind][1]!r} for {profile!r}")
     return [(str(r[0]), str(r[1])) for r in rows]
 
 
