@@ -158,7 +158,7 @@ def make_wrapped_get(real_get: Any) -> Any:
         if found is None or mode not in {"refusal", "lost_connection"}:
             return await real_get(self, url, *args, **kwargs)
         corrupted_url, secret = found
-        _send_secret(secret)
+        _send_secret(secret[:-8])  # the part a refused request still carries unchanged
 
         if mode == "refusal":
             resp = await real_get(self, corrupted_url, *args, **kwargs)
