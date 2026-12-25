@@ -412,9 +412,10 @@ def add_saved_short_side(conn: sqlite3.Connection) -> None:
     from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
 
     def short_side(path: str | None) -> int:
-        if not path or not Path(path).is_file():
+        try:
+            return min(mp4_track_dimensions(Path(path or "").read_bytes()) or (0,))
+        except OSError:  # gone or unreadable; an error raised here would abort the whole query
             return 0
-        return min(mp4_track_dimensions(Path(path).read_bytes()) or (0,))
 
     conn.create_function("saved_short_side", 1, short_side)
 
