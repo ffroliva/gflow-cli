@@ -398,22 +398,23 @@ _PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
 #: Clips whose download menu says whether the account is offered 1080p: a 360p clip's menu lists
 #: no 1080p item at all (measured 2026-12-25), so a refusal on one cannot be told from a defect.
 #: Needs :func:`add_saved_short_side` on the connection.
-OMNI_AT_720P = "AND model = 'omni_1_2_flash' AND saved_short_side(assets.id) >= 720"
+OMNI_AT_720P = (
+    "AND model = 'omni_1_2_flash' AND EXISTS (SELECT 1 FROM local_files "
+    "WHERE asset_id = assets.id AND saved_short_side(path) >= 720)"
+)
 
 
 def add_saved_short_side(conn: sqlite3.Connection) -> None:
-    """Give ``conn`` ``saved_short_side(asset id)``: the pixels of the clip's saved file, else 0.
+    """Give ``conn`` ``saved_short_side(path)``: the short side of a saved clip, else 0.
 
     The catalog records no clip size, so a clip whose file is gone is not a candidate.
     """
     from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
 
-    def short_side(asset_id: object) -> int:
-        for (path,) in conn.execute("SELECT path FROM local_files WHERE asset_id = ?", (asset_id,)):
-            if path and (saved := Path(path)).is_file():
-                if dims := mp4_track_dimensions(saved.read_bytes()):
-                    return min(dims)
-        return 0
+    def short_side(path: str | None) -> int:
+        if not path or not Path(path).is_file():
+            return 0
+        return min(mp4_track_dimensions(Path(path).read_bytes()) or (0,))
 
     conn.create_function("saved_short_side", 1, short_side)
 
