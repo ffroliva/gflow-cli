@@ -614,20 +614,24 @@ def _check_log_secrets() -> list[Finding]:
             _finding(
                 _LOG_SECRETS,
                 "warn",
-                f"{len(holding)} MCP log(s) of Claude Desktop hold session cookies, tokens or "
+                f"{len(holding)} gflow log(s) of Claude Desktop hold session cookies, tokens or "
                 "signed links",
                 "close Claude Desktop, then run `gflow clean-logs --yes`; do not share these logs",
             )
         ]
     if unread := [r for r in results if r.error]:
         return [
-            _finding(_LOG_SECRETS, "info", f"{len(unread)} MCP log(s) could not be read"),
+            _finding(
+                _LOG_SECRETS,
+                "info",
+                f"{len(unread)} gflow log(s) of Claude Desktop could not be read",
+            ),
         ]
     return [
         _finding(
             _LOG_SECRETS,
             "pass",
-            f"no session values in {len(results)} MCP log(s) of Claude Desktop; "
+            f"no session values in {len(results)} gflow log(s) of Claude Desktop; "
             "check logs you saved elsewhere with `gflow clean-logs PATH`",
         )
     ]

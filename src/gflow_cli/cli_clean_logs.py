@@ -33,7 +33,7 @@ def clean_logs(
     """Find session cookies, tokens and signed links in saved logs, and remove them.
 
     \b
-      gflow clean-logs                    check Claude Desktop's MCP logs
+      gflow clean-logs                    check Claude Desktop's gflow logs
       gflow clean-logs run.log out/       check a file, and the logs in a folder
       gflow clean-logs run.log --yes      replace the values in place, no backup
 
@@ -75,7 +75,7 @@ def _render(results: list[LogScan], found: list[LogScan], *, named: bool) -> Non
         click.echo(f"{r.path}: {state}")
     click.echo(f"Checked {len(results)} file(s), {len(found)} to report.")
     if not named:
-        click.echo("Only Claude Desktop's MCP logs were checked. Name any other file you saved.")
+        click.echo("Only Claude Desktop's gflow logs were checked. Name any other file you saved.")
     if any(r.values and not r.cleaned for r in found):
         click.echo("Run it again with --yes to remove the values.")
     if found:

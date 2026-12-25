@@ -37,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow clean-logs`, and do not share them. Restart a running `gflow serve` or `gflow mcp run` after the update. If one was shared, remove that session
   at <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again
   ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
-- **`gflow clean-logs` finds and removes those values in saved logs.** Without a path it checks Claude Desktop's MCP
-  logs; `gflow doctor` does the same check (`env.saved_logs`) and names the command. It counts the values, never shows
+- **`gflow clean-logs` finds and removes those values in saved logs.** Without a path it checks the logs Claude
+  Desktop keeps of gflow; `gflow doctor` does the same check (`env.saved_logs`) and names the command. It counts the values, never shows
   them, and changes a file only with `--yes`. It has no MCP twin: it can rewrite the log of the client that calls it.
 - **A malformed ElevenLabs or Gemini speech key is no longer quoted in a logged traceback.**
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript

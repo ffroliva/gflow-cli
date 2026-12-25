@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -23,10 +27,17 @@ LEAKS = [
     f"wrapped tail __Secure-1PSID={SECRET}; HSID={SECRET}",
     f"GET https://flow-content.google/video/x?Expires=1&Signature={SECRET}",
     f"GET https://lh3.googleusercontent.com/asb/{SECRET}",
+    f'  - cookie: q="v"; x={SECRET}',
+    json.dumps({"error": f'lost\n  - cookie: q="v"; x={SECRET}\n  - accept: */*'}),
+    f'  - cookie: q=""; x={SECRET}',
+    json.dumps(json.dumps({"error": f'  - cookie: q="v"; x={SECRET}'})),
     json.dumps({"event": "x", "error": f"lost\n  - cookie: SID={SECRET}\n  - accept: */*"}),
 ]
 PLAIN = [
     "cookie: none sent",
+    "set-cookie: lang=en",
+    "authorization: Bearer token required",
+    '{"cookie": "none", "path": "a=b"}',
     "the Bearer token expired",
     "GET https://flow.google.com/project/9f0c1d2e?hl=en",
     '{"event": "saved", "path": "C:\\\\out\\\\a.jpg"}',
@@ -72,6 +83,32 @@ def test_a_log_redirected_by_windows_powershell_is_read(tmp_path: Path) -> None:
     assert "SID=" not in log.read_text(encoding="utf-16")
 
 
+def test_a_utf16_log_without_a_mark_is_reported_not_passed(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_bytes(LEAKS[0].encode("utf-16-le"))
+    result = _run(log, "--yes")
+    assert result.exit_code == 33
+    assert "not plain text" in result.output
+
+
+def test_a_long_hostile_line_is_read_in_time(tmp_path: Path) -> None:
+    line = "cookie: " * 16_000
+    started = time.perf_counter()
+    log_secrets.redact_line(line)
+    assert time.perf_counter() - started < 1.5
+
+
+def test_a_read_only_log_leaves_no_copy_behind(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(LEAKS[0], encoding="utf-8")
+    log.chmod(stat.S_IREAD)
+    try:
+        _run(log, "--yes")
+        assert os.listdir(tmp_path) == ["run.log"]
+    finally:
+        log.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
 def test_a_folder_is_read_for_log_files_only(tmp_path: Path) -> None:
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "a.LOG").write_text(LEAKS[0], encoding="utf-8")
@@ -81,6 +118,13 @@ def test_a_folder_is_read_for_log_files_only(tmp_path: Path) -> None:
     assert result.exit_code == 33
     assert payload["files_checked"] == 1
     assert [Path(f["path"]).name for f in payload["files"]] == ["a.LOG"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions are a Windows feature")
+def test_a_junction_is_not_followed(tmp_path: Path) -> None:
+    (tmp_path / "a.log").write_text(LEAKS[0], encoding="utf-8")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(tmp_path / "loop"), str(tmp_path)], check=True)
+    assert len(list(log_secrets.log_files([tmp_path]))) == 1
 
 
 def test_a_log_that_grows_during_the_clean_is_left_alone(
@@ -153,7 +197,7 @@ def test_the_client_folder_follows_the_mcp_config(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     logs = tmp_path / "Claude" / "logs"
     logs.mkdir(parents=True)
-    (logs / "mcp.log").touch()
-    (logs / "main.log").touch()
-    assert [p.name for p in log_secrets.client_logs()] == ["mcp.log"]
+    for name in ("mcp-server-gflow.log", "mcp-server-other.log", "mcp.log", "main.log"):
+        (logs / name).touch()
+    assert [p.name for p in log_secrets.client_logs()] == ["mcp-server-gflow.log"]
     get_settings.cache_clear()

@@ -21,12 +21,16 @@ from pathlib import Path
 from gflow_cli.data.redaction import SENSITIVE_QUERY_KEYS
 
 _GONE = "<redacted:secret>"
+_JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
 _LOG_SUFFIXES = {".log", ".txt", ".json", ".jsonl", ".ndjson", ".err", ".out"}
-# A value ends at a line end, also one a JSON log wrote as the two characters "\n", or a quote.
+# A value ends at a line end, also one a JSON log wrote as the two characters "\n", or at the quote
+# that closes the text. A cookie can hold quotes itself (`q="v"; x=1`): those are followed by more.
+# The least lengths keep prose ("Bearer token required") and harmless cookies ("lang=en") out.
 _SECRETS = re.compile(
-    r"""(?P<cookies>\b(?:set-)?cookie["']?\s*:\s*["']?)(?!<redacted)[^\r\n"'\\]*=[^\r\n"'\\]*"""
+    r"""(?P<cookies>\b(?:set-)?cookie["']?\s*:\s*["']?)(?!<redacted)[^\r\n"'\\=]{0,200}="""
+    r"""(?:[^\r\n"'\\]|(?:\\*["']){1,2}(?=[^\s,:}\])\\"'])){12,}"""
     r"""|(?P<header>\bauthorization["']?\s*:\s*["']?(?:Bearer|Basic|SAPISIDHASH)\s+)"""
-    r"""(?!<redacted)[^\r\n"'\\]+"""
+    r"""(?=[^\s"'\\]{15})(?!<redacted)[^\r\n"'\\]+"""
     r"""|(?P<auth>\b(?:Bearer|SAPISIDHASH)\s+)[A-Za-z0-9._~+/=-]{20,}"""
     r"""|(?P<pair>(?<![\w.])(?:__Secure-next-auth\.session-token|__Secure-[13]P[A-Z]{3,10}"""
     r"""|SAPISID|APISID|SSID|HSID|OSID|LSID|SIDCC|SID|NID)=)(?!<redacted)[^\s;,"'\\]{10,}"""
@@ -65,7 +69,7 @@ def redact_line(line: str) -> tuple[str, int]:
 
 
 def client_logs() -> list[Path]:
-    """The logs Claude Desktop keeps of its MCP servers' stderr, where gflow's log ends up."""
+    """The logs Claude Desktop keeps of gflow's stderr. Other servers' logs are not ours."""
     from gflow_cli.errors import ConfigurationError
     from gflow_cli.mcp.setup import config_path_for
 
@@ -76,7 +80,7 @@ def client_logs() -> list[Path]:
             folder = config_path_for("claude-desktop").parent / "logs"
         except ConfigurationError:
             return []
-    return sorted(p for p in folder.glob("mcp*.log") if p.is_file())
+    return sorted(p for p in folder.glob("mcp-server-*gflow*.log") if p.is_file())
 
 
 def log_files(paths: Iterable[Path]) -> Iterator[Path]:
@@ -85,11 +89,19 @@ def log_files(paths: Iterable[Path]) -> Iterator[Path]:
         if not path.is_dir():
             yield path
             continue
-        for folder, _, names in os.walk(path):
+        for folder, folders, names in os.walk(path):
+            folders[:] = [name for name in folders if not _is_junction(Path(folder, name))]
             for name in sorted(names):
                 file = Path(folder, name)
                 if file.suffix.lower() in _LOG_SUFFIXES and not file.is_symlink():
                     yield file
+
+
+def _is_junction(path: Path) -> bool:
+    # os.walk follows a Windows junction, and one can point back at its parent.
+    with contextlib.suppress(OSError):
+        return getattr(path.lstat(), "st_reparse_tag", 0) == _JUNCTION
+    return False
 
 
 def scan(path: Path, *, clean: bool = False) -> LogScan:
@@ -102,6 +114,8 @@ def scan(path: Path, *, clean: bool = False) -> LogScan:
         found = 0
         with path.open(encoding=encoding, errors=errors, newline="") as source:
             for line in source:
+                if "\0" in line:  # UTF-16 without a mark, for one: its values would be missed
+                    return LogScan(path, error="not plain text, delete it if you do not need it")
                 found += redact_line(line)[1]
         if not found or not clean:
             return LogScan(path, found)
@@ -122,6 +136,7 @@ def scan(path: Path, *, clean: bool = False) -> LogScan:
     except (OSError, UnicodeError) as exc:
         if temporary is not None:
             with contextlib.suppress(OSError):
+                temporary.chmod(0o600)  # Windows does not delete a read-only file
                 temporary.unlink(missing_ok=True)
         # The class only: a decoding error quotes the bytes it stopped at.
         return LogScan(path, error=type(exc).__name__)

@@ -3183,15 +3183,16 @@ no credits.
 ```bash
 gflow clean-logs [PATH...] [--yes] [--json]
 
-gflow clean-logs                    # check Claude Desktop's MCP logs
+gflow clean-logs                    # check the logs Claude Desktop keeps of gflow
 gflow clean-logs run.log out/       # check a file, and the logs in a folder
 gflow clean-logs run.log --yes      # replace the values in place, no backup
 ```
 
 - gflow writes its log to stderr and keeps no log file, so name the files you saved. In a folder, only files ending in
-  `.log`, `.txt`, `.json`, `.jsonl`, `.ndjson`, `.err` and `.out` are read; symbolic links in it are not followed.
+  `.log`, `.txt`, `.json`, `.jsonl`, `.ndjson`, `.err` and `.out` are read; links and junctions in it are not followed.
 - Without `--yes` nothing is changed. Values are counted, never shown.
-- Close the program that writes a log first. A log that changes during the clean is left as it is and reported.
+- Close the program that writes a log first. A log seen to change during the clean is left as it is
+  and reported, but a line written in the last moment before the file is replaced is lost.
 - A program that wraps long lines can cut a value in two, and a part that no longer looks like a cookie or a token is not
   recognised. Delete a log you do not need instead of cleaning it.
 - Cleaning a file does not end the session. If you shared one, remove that session at
@@ -3237,7 +3238,7 @@ Fifteen checks run on every invocation:
 | `env.unknown_keys` | A `GFLOW_*` or `FLOW_CLI_*` key in `<home>/.env` or `./.env` that nothing reads (a misspelling, a removed setting, or `GFLOW_CLI_HOME` inside `<home>/.env`, which has no effect because the home is resolved before that file is read); the finding names the key and file, never the value, and exits `33` | Correct or remove the key in that file (`gflow config unset`); `gflow config list --all` lists the keys gflow reads |
 | `env.browsers_missing` | Playwright Chromium is not installed, and no `CHROME_BINARY` is configured (only info when Gemini image generation needs no Flow profile) | `playwright install chromium` |
 | `env.browser_binary` | Reports `CHROME_BINARY`, the browser every launch drives: `info` with its path, `pass` when unset, `warn` when the value is not an executable file (exit `33`, like any warn) | Point it at a Chromium-based browser, e.g. `/usr/bin/helium-browser` ([CONFIGURATION](CONFIGURATION.md#chrome_binary)) |
-| `env.saved_logs` | Claude Desktop's MCP logs hold session cookies, tokens or signed links that gflow before v0.123.0 logged; the values are never shown | Close Claude Desktop, then `gflow clean-logs --yes` |
+| `env.saved_logs` | The logs Claude Desktop keeps of gflow hold session cookies, tokens or signed links that gflow before v0.123.0 logged; the values are never shown | Close Claude Desktop, then `gflow clean-logs --yes` |
 | `auth.files_present` | No auth profiles, or profiles without saved cookies. With `GFLOW_CLI_GEMINI_MEDIA_API_KEY` set and no profile, the finding is `info` only because Gemini image generation needs none | `gflow auth login` |
 | `env.gemini_api` | Reports, offline, whether `GFLOW_CLI_GEMINI_MEDIA_API_KEY` is set and whether Gemini interaction storage (`GFLOW_CLI_GEMINI_STORE`) is on; never the key, and never changes the exit code | [Images through the Gemini API](#images-through-the-gemini-api) |
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |
