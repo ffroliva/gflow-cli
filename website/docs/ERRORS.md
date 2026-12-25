@@ -26,7 +26,9 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `remediation_hint` | no | Deprecated alias of `remediation`, same value; removal planned for the next major release. In Python, `GFlowError.remediation_hint` is a property over `remediation` that warns when read; a subclass outside gflow that overrides that property is not consulted when the error is serialised or constructed |
 | `route` | no | Sanitized route name (never a full URL) |
 | `reason` | refused download links | Why gflow refused the link to a finished item ([values](#refused-download-links)) |
-| `class` | CLI `--json`, worker | The concrete error class name (the worker's `errors/unknown` gives the qualified name, such as `playwright._impl._errors.TimeoutError`) |
+| `class` | CLI `--json`, worker | The concrete error class name (`UnexpectedError` on CLI `--json` for unclassified failures; the worker's `errors/unknown` gives the qualified name, such as `playwright._impl._errors.TimeoutError`) |
+| `exception_class` | CLI `--json`, MCP (`errors/unknown`) | Concrete Python exception class name for an unclassified failure, without the exception message |
+| `fingerprint` | CLI `--json`, MCP (`errors/unknown`) | Present when it could be computed: privacy-safe crash signature from the exception class and gflow call frames, matching telemetry crash keys |
 | `exit_code` | CLI `--json`, worker | The process exit code (table below) |
 | `retryable` | yes | `true` when the identical request may simply be run again |
 | `charged` | yes | Whether Flow may have billed this operation: `no`, `maybe` or `yes` |
@@ -554,7 +556,7 @@ members. They have no exit code of their own.
 
 | `type` | Built by | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
-| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
+| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the raw message is never shared; MCP carries `exception_class`, the crash `fingerprint`, an opaque `incident` `{id, capture_status}` when captured, and points to `gflow_feedback` / `gflow feedback`; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
 | `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`); CLI `gflow video extend` and `gflow video chain` without `--yes` when stdin is not a terminal and a run would submit (exits 2 before any request, in the `{"status": "fail", "error": {...}}` envelope with `next_action`; without `--json` a one-line message on stderr) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
@@ -567,7 +569,7 @@ members. They have no exit code of their own.
 | `https://gflow-cli.dev/errors/daemon-recovery` | Worker, interrupted before any submit | — | `no` | `retry` |
 | `https://gflow-cli.dev/errors/cancelled` | Worker queue, a task cancelled before any submit: `gflow cancel` / MCP `tasks/cancel` (state `cancelled`), or a server shutdown that stopped it | — | `no` | `none` |
 
-An unclassified CLI failure (`UnexpectedError`) reads `maybe` / `none` by default, or `no` / `none` when raised inside a pre-submit or free-read region with no submit sent ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)). Every
+An unclassified CLI failure (`UnexpectedError`) names the exception class (`exception_class`), the crash signature (`fingerprint`), and the local incident bundle path when one was written, without printing the raw exception message (unless `GFLOW_CLI_DEBUG_TRACEBACK=1` is set). Its guidance points to `gflow feedback` rather than re-running a command that may spend quota again, and notes that re-running with `GFLOW_CLI_DEBUG_TRACEBACK=1` repeats the generation. It reads `maybe` / `none` by default, or `no` / `none` when raised inside a pre-submit or free-read region with no submit sent ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)). Every
 error `gflow_auth_status` returns reads `charged: no`, including its dead-session
 `auth-expired`. A task that ended without a recorded error reads `maybe` / `reconcile`.
 A task `gflow cancel` / `tasks/cancel` aborts after its submit is stored `abandoned` with

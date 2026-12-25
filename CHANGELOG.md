@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **An unexpected error names its class and a signature, and says how to report it.** The console and `--json`
+  only advised running the command again, which makes a new generation. They now show the class and signature,
+  never the message, and name `gflow feedback` with the incident when one was written. MCP replies, which already
+  named the class, add the signature and that advice (`exception_class`, `fingerprint`). `auth login` printed the
+  raw message of such an error and now follows the same rule; when its browser is not installed it exits 11 and
+  gives the install command (#2279).
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
   unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
   without HTTPS (#2276).

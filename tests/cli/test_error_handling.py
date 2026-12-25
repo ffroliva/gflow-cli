@@ -637,30 +637,70 @@ class TestAuthLoginErrors:
         assert "GFLOW_CLI_AUTH_BROWSER=chrome" not in result.output
         assert "Session saved" not in result.output
 
-    def test_untyped_exception_exits_1_and_keeps_bracketed_text(
+    def test_untyped_exception_exits_1_and_hides_raw_message(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """An error outside the GFlowError hierarchy still exits 1 with its text.
+        """#2279: `auth login` uses the same privacy-safe unexpected-error output."""
+        from gflow_cli.config import reset_settings
 
-        This is the last-resort arm: whatever Playwright, asyncio or a third
-        party throws lands here, so the message is the only thing the user gets.
-        Rich reads a lowercase ``[...]`` run as a style tag and drops it without
-        a word when the style will not parse — unescaped, an
-        "install gflow-cli[chain]" hint arrives as "install gflow-cli" and sends
-        the user to install nothing. ``escape()`` (#813) is what stops that;
-        reverting it at cli.py's broad-catch print turns this assert red.
-        """
-        monkeypatch.setenv("COLUMNS", "300")  # no soft wrap inside the token
+        monkeypatch.delenv("GFLOW_CLI_DEBUG_TRACEBACK", raising=False)
+        reset_settings()
+        monkeypatch.setenv("COLUMNS", "300")
+        token = "ya29.fake_login_token_2279"
+        signed = "https://storage.googleapis.com/bucket/clip.mp4?Signature=FakeSig2279&Expires=9999999999"
 
-        result = self._invoke_auth_login(
-            RuntimeError("chromium is missing: pip install gflow-cli[chain]")
-        )
+        result = self._invoke_auth_login(RuntimeError(f"failed with {token} at {signed}"))
 
         assert result.exit_code == 1, result.output
         plain = _plain(result.output)
-        assert "Unexpected error during login" in plain
-        assert "gflow-cli[chain]" in plain
+        assert "Unexpected error." in plain
+        assert "RuntimeError" in plain
+        assert "Signature:" in plain
+        assert "gflow feedback" not in plain  # no bundle was written
+        assert "gflow-cli/issues" in plain
+        assert token not in plain
+        assert signed not in plain
+        assert "FakeSig2279" not in plain
         assert "Session saved" not in plain
+
+    def test_music_login_untyped_exception_exits_1_and_hides_raw_message(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#2279: `auth login --music` uses the same privacy-safe unexpected-error output."""
+        from unittest.mock import patch
+
+        from gflow_cli.config import reset_settings
+
+        monkeypatch.delenv("GFLOW_CLI_DEBUG_TRACEBACK", raising=False)
+        reset_settings()
+        monkeypatch.setenv("COLUMNS", "300")
+        token = "ya29.fake_music_token_2279"
+        signed = "https://storage.googleapis.com/bucket/song.mp3?Signature=FakeMusicSig&Expires=9999999999"
+
+        def _raise_and_close(awaitable: object) -> None:
+            close = getattr(awaitable, "close", None)
+            if callable(close):
+                close()
+            raise RuntimeError(f"music failed with {token} at {signed}")
+
+        runner = CliRunner()
+        with patch("gflow_cli.cli.asyncio.run", side_effect=_raise_and_close):
+            result = runner.invoke(
+                main,
+                ["auth", "login", "--music", "--browser", "internal", "--profile", "test"],
+            )
+
+        assert result.exit_code == 1, result.output
+        plain = _plain(result.output)
+        assert "Unexpected error." in plain
+        assert "RuntimeError" in plain
+        assert "Signature:" in plain
+        assert "gflow feedback" not in plain  # no bundle was written
+        assert "gflow-cli/issues" in plain
+        assert token not in plain
+        assert signed not in plain
+        assert "FakeMusicSig" not in plain
+        assert "Flow Music session saved" not in plain
 
 
 def test_cli_json_unhandled_inside_nothing_submitted_reports_charged_no_1968(
@@ -745,3 +785,107 @@ def test_cli_json_unhandled_when_sent_or_unmarked_reports_charged_maybe_1968(
     assert payload["error"]["charged"] == "maybe"
     assert payload["error"]["next_action"] == "none"
     assert payload["error"]["retryable"] is False
+
+
+def test_cli_unexpected_error_reports_class_signature_bundle_and_hides_secrets_2279(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#2279: console unexpected error shows class, crash signature, bundle path,
+    and gflow feedback guidance — never the raw exception message."""
+    from gflow_cli.config import reset_settings
+    from gflow_cli.diagnostics import IncidentRef
+
+    monkeypatch.delenv("GFLOW_CLI_DEBUG_TRACEBACK", raising=False)
+    reset_settings()
+    monkeypatch.setenv("COLUMNS", "300")
+    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image")
+
+    token = "ya29.fake_secret_token_2279"
+    signed = (
+        "https://storage.googleapis.com/bucket/clip.mp4?Signature=FakeSig2279&Expires=9999999999"
+    )
+    bundle_dir = tmp_path / "incidents" / "2026-12-25" / "corr-fp"
+
+    async def _boom(*_args: Any, **_kwargs: Any) -> None:
+        err = RuntimeError(f"upstream failed: Bearer {token} link={signed}")
+        err.incident_ref = IncidentRef(  # type: ignore[attr-defined]
+            id="corr-fp",
+            capture_status="complete",
+            path=bundle_dir,
+            artifacts=("manifest.json",),
+        )
+        raise err
+
+    monkeypatch.setattr("gflow_cli.cli_image._run_t2i", _boom)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["image", "t2i", "test prompt"])
+
+    assert result.exit_code == 1
+    combined = result.output + getattr(result, "stderr", "")
+    assert token not in combined
+    assert signed not in combined
+    assert "FakeSig2279" not in combined
+    assert "RuntimeError" in result.output
+    assert "Signature: RuntimeError" in result.output
+    assert str(bundle_dir) in result.output
+    assert "gflow feedback" in result.output
+    assert "Re-run with GFLOW_CLI_DEBUG_TRACEBACK=1" not in result.output
+    assert "GFLOW_CLI_DEBUG_TRACEBACK=1" in result.output
+    assert "may charge again" in result.output.lower()
+
+
+def test_cli_json_unexpected_error_reports_class_signature_bundle_and_hides_secrets_2279(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#2279: --json unexpected error carries exception_class, fingerprint, incident path,
+    and gflow feedback guidance — never the raw exception message."""
+    import json as json_mod
+
+    from gflow_cli.config import reset_settings
+    from gflow_cli.diagnostics import IncidentRef
+
+    monkeypatch.delenv("GFLOW_CLI_DEBUG_TRACEBACK", raising=False)
+    reset_settings()
+    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image")
+
+    token = "ya29.fake_secret_token_json_2279"
+    signed = (
+        "https://storage.googleapis.com/bucket/img.png?Signature=FakeJsonSig&Expires=9999999999"
+    )
+    bundle_dir = tmp_path / "incidents" / "2026-12-25" / "corr-json"
+
+    async def _boom(*_args: Any, **_kwargs: Any) -> None:
+        err = RuntimeError(f"token={token} url={signed}")
+        err.incident_ref = IncidentRef(  # type: ignore[attr-defined]
+            id="corr-json",
+            capture_status="complete",
+            path=bundle_dir,
+            artifacts=("manifest.json",),
+        )
+        raise err
+
+    monkeypatch.setattr("gflow_cli.cli_image._run_t2i", _boom)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["image", "t2i", "test prompt", "--json"])
+
+    assert result.exit_code == 1
+    combined = result.output + getattr(result, "stderr", "")
+    assert token not in combined
+    assert signed not in combined
+    assert "FakeJsonSig" not in combined
+    payload = json_mod.loads(result.stdout)
+    err = payload["error"]
+    assert err["class"] == "UnexpectedError"
+    assert err["exception_class"] == "RuntimeError"
+    assert err["fingerprint"].startswith("RuntimeError")
+    assert err["incident"]["path"] == str(bundle_dir)
+    assert "gflow feedback" in err["remediation"]
+    assert "may charge again" in err["remediation"].lower()
+    assert "detail" not in err
+    assert "traceback" not in err

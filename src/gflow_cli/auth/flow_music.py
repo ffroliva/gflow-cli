@@ -37,6 +37,7 @@ from gflow_cli.browser_manager import (
     configured_browser_binary,
     ensure_profile_engine_compatible,
     is_playwright_chrome_channel_available,
+    raise_if_browser_missing,
     raise_if_sandbox_unavailable,
 )
 from gflow_cli.config import BrowserEngine, get_settings
@@ -467,6 +468,7 @@ async def login_flow_music(
             )
         except Exception as exc:
             raise_if_sandbox_unavailable(exc)
+            raise_if_browser_missing(exc)
             raise
         try:
             context.on("request", on_request)

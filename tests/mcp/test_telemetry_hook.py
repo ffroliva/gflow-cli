@@ -81,24 +81,35 @@ async def _gflow_error() -> dict[str, Any]:
 
 @tools._guarded
 async def _unexpected() -> dict[str, Any]:
-    raise _UNEXPECTED_EXCEPTION
+    raise _UNEXPECTED_EXCEPTION.with_traceback(None)  # each raise starts a new traceback
 
 
 _UNEXPECTED_EXCEPTION = RuntimeError("private details")
-_UNEXPECTED_RESULT = {
-    "status": "error",
-    "error": {
-        "type": "https://gflow-cli.dev/errors/unknown",
-        "title": "Unexpected Error",
-        "status": 500,
-        "detail": "Unexpected RuntimeError; details were logged server-side.",
-        "message": "Unexpected RuntimeError; details were logged server-side.",
-        "docs": "gflow://docs/debugging",
-        "retryable": False,
-        "charged": "maybe",
-        "next_action": "none",
-    },
-}
+
+
+def _unexpected_result() -> dict[str, Any]:
+    """The whole reply to ``_UNEXPECTED_EXCEPTION`` once raised; its message is not in it."""
+    signature = telemetry.crash_key(_UNEXPECTED_EXCEPTION)
+    detail = (
+        f"Unexpected RuntimeError ({signature}); details were logged server-side. "
+        "Report it, with the signature, at https://github.com/ffroliva/gflow-cli/issues."
+    )
+    return {
+        "status": "error",
+        "error": {
+            "type": "https://gflow-cli.dev/errors/unknown",
+            "title": "Unexpected Error",
+            "status": 500,
+            "detail": detail,
+            "message": detail,
+            "exception_class": "RuntimeError",
+            "fingerprint": signature,
+            "docs": "gflow://docs/debugging",
+            "retryable": False,
+            "charged": "maybe",
+            "next_action": "none",
+        },
+    }
 
 
 @pytest.mark.asyncio
@@ -142,7 +153,7 @@ async def test_unexpected_exception_records_1_and_envelope_unchanged(
 ) -> None:
     result = await _unexpected(ctx=_context())
     encoded = json.dumps(result, sort_keys=True).encode()
-    assert encoded == json.dumps(_UNEXPECTED_RESULT, sort_keys=True).encode()
+    assert encoded == json.dumps(_unexpected_result(), sort_keys=True).encode()
     assert any(row[1:4] == ("mcp", "exit", "_unexpected 1") for row in _rows(tmp_path))
     monkeypatch.setenv("GFLOW_CLI_TELEMETRY", "0")
     telemetry.killed.cache_clear()
@@ -169,7 +180,7 @@ async def test_record_failure_never_reaches_client(monkeypatch: pytest.MonkeyPat
     result = await _unexpected(ctx=_context())
     assert (
         json.dumps(result, sort_keys=True).encode()
-        == json.dumps(_UNEXPECTED_RESULT, sort_keys=True).encode()
+        == json.dumps(_unexpected_result(), sort_keys=True).encode()
     )
 
 
