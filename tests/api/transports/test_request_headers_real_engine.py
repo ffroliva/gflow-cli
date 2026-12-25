@@ -6,8 +6,8 @@ No browser, no Flow.
 
 from __future__ import annotations
 
+import ast
 import inspect
-import re
 import socket
 import threading
 import traceback
@@ -85,6 +85,7 @@ async def test_the_error_keeps_its_reason_and_drops_the_headers(dead_url: str, m
     assert "socket hang up" in str(error)
 
 
+@pytest.mark.engine_contract
 async def test_the_optional_engine_is_guarded_too(dead_url: str) -> None:
     pytest.importorskip("patchright")
     error = await _engine_error(dead_url, engine=BrowserEngine.PATCHRIGHT)
@@ -136,9 +137,20 @@ async def test_movie_run_progress_is_clean(dead_url: str, monkeypatch: pytest.Mo
 def test_only_the_guard_imports_the_engine_factory() -> None:
     """A module importing it from the engine could start an unguarded one."""
     src = Path(image_batch.__file__).parent
-    direct = re.compile(r"from (playwright|patchright)\.\w+ import [^\n]*\b(a?sync_playwright)\b")
-    found = [p.name for p in src.rglob("*.py") if direct.search(p.read_text(encoding="utf-8"))]
-    assert found == ["engine_guard.py"]
+    engines = ("playwright", "patchright")
+
+    def imports_factory(path: Path) -> bool:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                if any(alias.name.split(".")[0] in engines for alias in node.names):
+                    return True
+            elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in engines:
+                names = {alias.name for alias in node.names}
+                if names & {"async_playwright", "sync_playwright", "async_api", "sync_api"}:
+                    return True
+        return False
+
+    assert [p.name for p in src.rglob("*.py") if imports_factory(p)] == ["engine_guard.py"]
 
 
 def test_a_changed_engine_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
