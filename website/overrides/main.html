@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {% set share_title = (page.meta.title or page.title) ~ " - " ~ config.site_name if page else config.site_name %}
+  {% set share_text = page.meta.description if page and page.meta.description else config.site_description %}
+  {% set share_image = "https://ffroliva.github.io/gflow-cli/og-image.png" %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{{ share_title | striptags | e }}">
+  <meta property="og:description" content="{{ share_text | trim | e }}">
+  {% if page and page.canonical_url %}<meta property="og:url" content="{{ page.canonical_url }}">{% endif %}
+  <meta property="og:image" content="{{ share_image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="gflow-cli: Google Flow from your terminal and your AI agent. uv tool install gflow-cli">
+  <meta name="twitter:card" content="summary_large_image">
+{% endblock %}

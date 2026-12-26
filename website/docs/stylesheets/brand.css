@@ -30,6 +30,7 @@ body { background-image: linear-gradient(var(--st-grid) 1px, transparent 1px),
   linear-gradient(90deg, var(--st-grid) 1px, transparent 1px); background-size: 36px 36px; }
 ::selection { background: var(--st-yellow); color: #000; }
 :focus-visible { outline: 3px solid var(--st-ink); outline-offset: 2px; }
+.md-typeset table:not([class]) th a { color: #000; }  /* the header row is green in both schemes */
 .md-header :focus-visible { outline-color: #000; }
 
 /* header */
