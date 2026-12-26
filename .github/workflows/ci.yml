@@ -691,12 +691,6 @@ jobs:
           uv run --no-sync python scripts/ci/check_test_count.py
           shard-0/pytest-report.xml shard-1/pytest-report.xml shard-2/pytest-report.xml 2000
 
-      - name: TEMPORARY per-file timings
-        run: |
-          uv run --no-sync python scripts/ci/shard_tests.py shard-*/pytest-report.xml
-          cat tests/test_durations.json
-          git checkout -q tests/test_durations.json
-
       - name: Combine shard coverage
         run: |
           uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
