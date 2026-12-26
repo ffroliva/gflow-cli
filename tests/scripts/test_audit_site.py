@@ -1,9 +1,11 @@
 """The site audit's own rules; axe-core's are its own."""
 
 import importlib.util
+import io
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
@@ -38,8 +40,16 @@ def test_only_the_html_pages_of_a_sitemap_are_read() -> None:
     assert audit_site.page_paths(sitemap) == ["/a/", "/a/b.html"]
 
 
+def test_a_sitemap_without_pages_stops_the_audit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(audit_site, "urlopen", lambda *_a, **_k: io.BytesIO(b"<urlset/>"))
+    with pytest.raises(SystemExit, match="lists no page"):
+        audit_site._pages("http://127.0.0.1/x/")
+
+
 def test_the_site_is_audited_before_it_is_uploaded() -> None:
     workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    assert (
-        0 < workflow.index("scripts/site/audit_site.py") < workflow.index("upload-pages-artifact")
-    )
+    steps = yaml.safe_load(workflow)["jobs"]["build"]["steps"]
+    audit = next(i for i, s in enumerate(steps) if "scripts/site/audit_site.py" in s.get("run", ""))
+    upload = next(i for i, s in enumerate(steps) if "upload-pages-artifact" in s.get("uses", ""))
+    assert audit < upload
+    assert not {"if", "continue-on-error"} & steps[audit].keys()

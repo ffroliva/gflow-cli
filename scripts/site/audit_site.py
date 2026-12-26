@@ -3,8 +3,8 @@ with axe-core, and the basics of SEO.
 
     python scripts/site/audit_site.py http://127.0.0.1:8000/gflow-cli/ --axe axe.min.js
 
-Pages come from ``sitemap.xml`` and ``docs/sitemap.xml`` under the address. A page with a colour
-scheme switch is checked in both schemes. Exit 1 lists every problem. An automated check covers
+Pages come from ``sitemap.xml`` and ``docs/sitemap.xml`` under the address. Every page is
+checked in the light and the dark scheme. Exit 1 lists every problem. An automated check covers
 only part of WCAG: a clean run is not a conformance claim.
 """
 
@@ -12,10 +12,8 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from collections.abc import Iterator
 from pathlib import Path
-from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
@@ -35,9 +33,10 @@ _FACTS = """() => ({
   image: document.querySelector('meta[property="og:image"]')?.content ?? '',
   h1: document.querySelectorAll('h1').length,
 })"""
-_SCHEMES = "() => document.body.dataset.mdColorScheme ? ['default', 'slate'] : [null]"
+# The documentation theme names its scheme on the body; other pages follow the browser.
+_SCHEMES = {"light": "default", "dark": "slate"}
 _AXE = """async ([scheme, optIn]) => {
-  if (scheme) document.body.dataset.mdColorScheme = scheme;
+  if (document.body.dataset.mdColorScheme) document.body.dataset.mdColorScheme = scheme;
   await new Promise(done => setTimeout(done, 150));
   const rules = Object.fromEntries(optIn.map(id => [id, { enabled: true }]));
   const { violations } = await axe.run(document, { rules });
@@ -64,12 +63,11 @@ def page_paths(sitemap: str) -> list[str]:
 def _pages(base: str) -> list[str]:
     paths: set[str] = set()
     for name in SITEMAPS:
-        try:
-            with urlopen(urljoin(base, name), timeout=30) as answer:  # noqa: S310 - own site
-                paths.update(page_paths(answer.read().decode()))
-        except HTTPError as exc:
-            if exc.code != 404:
-                raise
+        with urlopen(urljoin(base, name), timeout=30) as answer:  # noqa: S310 - own site
+            found = page_paths(answer.read().decode())
+        if not found:
+            raise SystemExit(f"{name} lists no page")
+        paths.update(found)
     return [urljoin(base, path) for path in sorted(paths)]
 
 
@@ -87,9 +85,10 @@ def _audit(urls: list[str], axe: Path) -> Iterator[tuple[str, str]]:
             page.wait_for_timeout(300)  # the theme finishes the page after load
             yield from ((url, problem) for problem in seo_problems(page.evaluate(_FACTS)))
             page.add_script_tag(path=axe)
-            for scheme in page.evaluate(_SCHEMES):
-                for problem in page.evaluate(_AXE, [scheme, _OPT_IN]):
-                    yield url, f"{scheme or 'page'}: {problem}"
+            for browser_scheme, theme_scheme in _SCHEMES.items():
+                page.emulate_media(color_scheme=browser_scheme, reduced_motion="reduce")
+                for problem in page.evaluate(_AXE, [theme_scheme, _OPT_IN]):
+                    yield url, f"{browser_scheme}: {problem}"
         browser.close()
 
 
@@ -99,9 +98,6 @@ def main() -> int:
     parser.add_argument("--axe", type=Path, required=True, help="axe-core's axe.min.js.")
     args = parser.parse_args()
     urls = _pages(args.base)
-    if not urls:
-        print("no page found in the sitemaps", file=sys.stderr)
-        return 1
     problems = list(_audit(urls, args.axe))
     for url, problem in problems:
         print(f"{url}  {problem}")

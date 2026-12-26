@@ -17,6 +17,19 @@ on:
       - "docs/assets/social/og-image.png"
       - "website/**"
       - ".github/workflows/pages.yml"
+  # A pull request builds and audits the site; only develop publishes it.
+  pull_request:
+    paths:
+      - "index.html"
+      - "llms.txt"
+      - "README.md"
+      - "sitemap.xml"
+      - "cookbook/**"
+      - "scripts/site/**"
+      - "794d0aa51cfb039f0dcadd396703462a.txt"
+      - "docs/assets/social/og-image.png"
+      - "website/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 # Write scopes live at JOB level on the deploy job only (Scorecard
@@ -26,7 +39,7 @@ permissions:
 
 # Never cancel an in-progress deploy; queue instead.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -71,11 +84,13 @@ jobs:
           sleep 2
           uv run --locked python scripts/site/audit_site.py http://127.0.0.1:8000/gflow-cli/ --axe axe.min.js
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write # actual Pages deployment
