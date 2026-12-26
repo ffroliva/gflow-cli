@@ -691,22 +691,16 @@ jobs:
           uv run --no-sync python scripts/ci/check_test_count.py
           shard-0/pytest-report.xml shard-1/pytest-report.xml shard-2/pytest-report.xml 2000
 
+      - name: TEMPORARY per-file timings
+        run: |
+          uv run --no-sync python scripts/ci/shard_tests.py shard-*/pytest-report.xml
+          cat tests/test_durations.json
+          git checkout -q tests/test_durations.json
+
       - name: Combine shard coverage
         run: |
           uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
-          uv run --no-sync coverage xml -o coverage.xml
           uv run --no-sync coverage report --format=total --fail-under=90
-
-      # Upload coverage XML so the sonar job can consume it. It must come from the
-      # Chromium-installing 3.13 shards: the real-DOM fixture tests skip everywhere
-      # else, so a 3.11 upload counted every browser-tested module as uncovered
-      # (#989's agent_only_composer.py measured 39% new coverage with its tests green).
-      - name: Upload coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: coverage-xml
-          path: coverage.xml
-          retention-days: 1
 
       # Report-only (watch mode): `continue-on-error` and the brace group mean nothing
       # in this step can turn the job red. Reads the shard-*/pytest-report.xml already
@@ -847,7 +841,9 @@ jobs:
   sonar:
     name: SonarCloud analysis
     runs-on: ubuntu-latest
-    needs: test-313           # the combined coverage report; the other versions add none
+    # The shards, not the `test (3.13)` gate: waiting for the gate put the scan one job
+    # later for nothing but a file this job can combine itself.
+    needs: test-313-shard     # coverage comes from 3.13 only; the other versions add none
     permissions:
       contents: read
       pull-requests: read  # PR-context analysis / decoration lookups
@@ -869,11 +865,29 @@ jobs:
           persist-credentials: false
           fetch-depth: 0  # shallow clones break blame / new-code detection
 
-      - name: Download coverage report
+      # Coverage must come from the Chromium-installing 3.13 shards: the real-DOM
+      # fixture tests skip everywhere else, so a 3.11 upload counted every
+      # browser-tested module as uncovered (#989's agent_only_composer.py measured
+      # 39% new coverage with its tests green).
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Download shard coverage
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: coverage-xml
-        continue-on-error: true  # graceful if coverage upload was skipped
+          pattern: shard-*
+        continue-on-error: true  # graceful if a shard uploaded nothing
+
+      # All three or none: a partial report would show tested code as uncovered.
+      - name: Combine shard coverage
+        run: |
+          if [ -f shard-0/.coverage ] && [ -f shard-1/.coverage ] && [ -f shard-2/.coverage ]; then
+            uv sync --frozen --extra dev
+            uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
+            uv run --no-sync coverage xml -o coverage.xml
+          else
+            echo "::warning::a 3.13 shard left no coverage; scanning without it"
+          fi
 
       # SonarCloud is a third-party service; it does have outages (seen live
       # 2026-07-16, ~504s across its whole API including the unauthenticated
