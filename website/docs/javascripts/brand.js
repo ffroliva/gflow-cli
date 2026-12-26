@@ -3,6 +3,12 @@
 document$.subscribe(() => {
   // the theme's search dialog ships without an accessible name
   document.querySelector(".md-search")?.setAttribute("aria-label", "Search");
+  // the theme adds both after this event: a wide table must scroll by keyboard, and each code
+  // block's toolbar needs its own name
+  setTimeout(() => {
+    for (const table of document.querySelectorAll(".md-typeset__scrollwrap")) table.tabIndex = 0;
+    document.querySelectorAll(".md-code__nav").forEach((bar, i) => bar.setAttribute("aria-label", `Code block ${i + 1}`));
+  }, 0);
   for (const card of document.querySelectorAll(".md-sidebar__scrollwrap")) {
     const fit = () => card.style.height
       ? card.style.setProperty("--st-fit", card.style.height)

@@ -1,4 +1,5 @@
 ---
+title: "Google Flow MCP server and CLI docs"
 description: "gflow (gflow-cli) documentation: the open-source MCP server and CLI that generates Veo 3.1 and Omni video and Nano Banana images on Google Flow from any agent."
 ---
 

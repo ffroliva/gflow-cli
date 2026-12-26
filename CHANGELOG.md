@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The website passes automated WCAG 2.2 A to AAA checks, and a page that does not is no longer published.** Code
+  comments have more contrast, wide tables scroll by keyboard, and a line starting with an issue number is no longer
+  shown as a heading. Every documentation page has its own preview for shared links.
+
 ## [0.123.0] — 2026-12-25
 
 ### Changed
