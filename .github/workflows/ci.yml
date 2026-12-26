@@ -270,14 +270,14 @@ jobs:
           else
             uv run --no-sync python scripts/ci/check_size.py
           fi
-          uv run python scripts/ci/check_doc_links.py
-          uv run python scripts/ci/check_website_docs_pii.py
-          uv run python scripts/ci/generate_website_docs.py --check
-          uv run python scripts/ci/check_council_memory.py
-          uv run python scripts/ci/generate_plugin_skills.py --check
-          uv run ruff check src tests
-          uv run ruff format --check src tests
-          uv run pyright src
+          uv run --no-sync python scripts/ci/check_doc_links.py
+          uv run --no-sync python scripts/ci/check_website_docs_pii.py
+          uv run --no-sync python scripts/ci/generate_website_docs.py --check
+          uv run --no-sync python scripts/ci/check_council_memory.py
+          uv run --no-sync python scripts/ci/generate_plugin_skills.py --check
+          uv run --no-sync ruff check src tests
+          uv run --no-sync ruff format --check src tests
+          uv run --no-sync pyright src
 
       # e2e/live tests need a signed-in profile and may spend Flow credits; pyproject.toml
       # excludes both markers by default. -n auto: one xdist worker per runner vCPU.
@@ -300,6 +300,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: report-${{ env.PYTHON_VERSION }}-${{ strategy.job-index }}
+          overwrite: true  # a re-run of one shard uploads under the same name
           path: |
             pytest-report.xml
             sharpit-report.json
@@ -498,14 +499,14 @@ jobs:
         if: matrix.shard == '1/3'
         run: |
           uv run --no-sync python scripts/ci/check_repo_hygiene.py
-          uv run python scripts/ci/check_doc_links.py
-          uv run python scripts/ci/check_website_docs_pii.py
-          uv run python scripts/ci/generate_website_docs.py --check
-          uv run python scripts/ci/check_council_memory.py
-          uv run python scripts/ci/generate_plugin_skills.py --check
-          uv run ruff check src tests
-          uv run ruff format --check src tests
-          uv run pyright src
+          uv run --no-sync python scripts/ci/check_doc_links.py
+          uv run --no-sync python scripts/ci/check_website_docs_pii.py
+          uv run --no-sync python scripts/ci/generate_website_docs.py --check
+          uv run --no-sync python scripts/ci/check_council_memory.py
+          uv run --no-sync python scripts/ci/generate_plugin_skills.py --check
+          uv run --no-sync ruff check src tests
+          uv run --no-sync ruff format --check src tests
+          uv run --no-sync pyright src
 
       # The overlay-precondition tests (#593) drive the captured changelog markup in
       # a real headless Chromium — a mock cannot tell you whether
@@ -599,7 +600,7 @@ jobs:
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
-          uv run python -m pytest -q -m e2e -n auto --dist worksteal
+          uv run --no-sync python -m pytest -q -m e2e -n auto --dist worksteal
           tests/e2e/test_account_chooser_e2e.py
           tests/e2e/test_blocking_dialog_dismissal_bdd.py
           tests/e2e/test_click_attribution_bdd.py
@@ -636,6 +637,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: shard-${{ strategy.job-index }}
+          overwrite: true  # a re-run of one shard uploads under the same name
           path: |
             pytest-report.xml
             .coverage
@@ -717,7 +719,7 @@ jobs:
               && cat speed.md >> "$GITHUB_STEP_SUMMARY"; } || echo "speed check: not run" >> "$GITHUB_STEP_SUMMARY"
 
   # ── Focused OS matrix: ProfileLease cross-process contract (Task D2) ──────
-  # Everything else in this file runs Ubuntu-only (the `test` job above).
+  # Everything else in this file runs Ubuntu-only (the test shards above).
   # This job exists because ProfileLease's kernel lock is genuinely
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
