@@ -948,6 +948,73 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         """Restore a media item from Flow's Trash via pGCYOe."""
         return await self.set_archived_media(media_id, project_id, archived=False)
 
+    async def list_collections(self, project_id: str) -> tuple[list[Any], list[Any]]:
+        """List Flow collections and items in ``project_id`` via ``Zzl0ze``."""
+        from gflow_cli.api.transports import _collections_wire  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            return await _collections_wire.page_list_collections(page, project_id)
+        finally:
+            self._checkin_page(page)
+
+    async def create_collection(
+        self,
+        project_id: str,
+        title: str,
+        *,
+        parent_collection_id: str | None = None,
+    ) -> Any:
+        """Create a Flow collection via ``Uxbujd``."""
+        from gflow_cli.api.transports import _collections_wire  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            return await _collections_wire.page_create_collection(
+                page, project_id, title, parent_collection_id=parent_collection_id
+            )
+        finally:
+            self._checkin_page(page)
+
+    async def rename_collection(self, collection_id: str, project_id: str, title: str) -> Any:
+        """Rename a Flow collection via ``O2COMe``."""
+        from gflow_cli.api.transports import _collections_wire  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            return await _collections_wire.page_rename_collection(
+                page, collection_id, project_id, title
+            )
+        finally:
+            self._checkin_page(page)
+
+    async def delete_collection(self, collection_id: str, project_id: str) -> None:
+        """Delete a Flow collection via ``cz8Z4b``."""
+        from gflow_cli.api.transports import _collections_wire  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            await _collections_wire.page_delete_collection(page, collection_id, project_id)
+        finally:
+            self._checkin_page(page)
+
+    async def move_media_to_collection(
+        self,
+        item_ids: list[str],
+        project_id: str,
+        collection_id: str | None,
+    ) -> list[dict[str, Any]]:
+        """Move media items into ``collection_id`` (or root) via ``pGCYOe``."""
+        from gflow_cli.api.transports import _collections_wire  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            return await _collections_wire.page_move_to_collection(
+                page, item_ids, project_id, collection_id
+            )
+        finally:
+            self._checkin_page(page)
+
     async def health_check(self) -> bool:
         """Return True if the browser context is alive and on a Google domain.
 

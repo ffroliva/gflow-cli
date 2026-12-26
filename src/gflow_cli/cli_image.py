@@ -27,7 +27,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from gflow_cli import json_output
+from gflow_cli import cli_collections, json_output
 from gflow_cli._cli_helpers import (
     _FLOW_ID_RE,
     OutputFormat,
@@ -111,24 +111,12 @@ from gflow_cli.errors import (
     DataStoreError,
     GFlowError,
 )
-from gflow_cli.image_batch import (
-    ALLOWED_ASPECT_RATIOS as _ALLOWED_ASPECT_RATIOS,
-)
-from gflow_cli.image_batch import (
-    DEFAULT_ASPECT_RATIO as _DEFAULT_ASPECT_RATIO,
-)
-from gflow_cli.image_batch import (
-    DEFAULT_COUNT as _DEFAULT_COUNT,
-)
-from gflow_cli.image_batch import (
-    DEFAULT_MODEL as _DEFAULT_MODEL,
-)
-from gflow_cli.image_batch import (
-    MAX_BATCH_PROMPTS as _MAX_BATCH_PROMPTS,
-)
-from gflow_cli.image_batch import (
-    MAX_COUNT as _MAX_COUNT,
-)
+from gflow_cli.image_batch import ALLOWED_ASPECT_RATIOS as _ALLOWED_ASPECT_RATIOS
+from gflow_cli.image_batch import DEFAULT_ASPECT_RATIO as _DEFAULT_ASPECT_RATIO
+from gflow_cli.image_batch import DEFAULT_COUNT as _DEFAULT_COUNT
+from gflow_cli.image_batch import DEFAULT_MODEL as _DEFAULT_MODEL
+from gflow_cli.image_batch import MAX_BATCH_PROMPTS as _MAX_BATCH_PROMPTS
+from gflow_cli.image_batch import MAX_COUNT as _MAX_COUNT
 from gflow_cli.image_batch import (
     MAX_PROMPT_FILE_BYTES,
     BatchPromptItem,
@@ -144,9 +132,7 @@ from gflow_cli.image_batch import (
     run_image_batch,
     run_manifest_image_batch,
 )
-from gflow_cli.image_batch import (
-    MIN_COUNT as _MIN_COUNT,
-)
+from gflow_cli.image_batch import MIN_COUNT as _MIN_COUNT
 from gflow_cli.paths import image_output_path, numbered_path, resolve_batch_output_dir
 from gflow_cli.profile_store import account_locale_for
 from gflow_cli.refresh_resolver import (
@@ -222,6 +208,7 @@ def _project_and_entity_options(*, single_prompt: bool) -> Callable[[_CmdFn], _C
                 "The entity must live in the --project you target." + note
             ),
         )(func)
+        func = cli_collections.collection_option(func)
         func = click.option(
             "--project-name",
             "--project-title",
@@ -802,6 +789,7 @@ def t2i(  # NOSONAR
     transport: str | None,
     project_id: str | None,
     project_name: str | None,
+    collection: str | None,
     reference_entities: tuple[str, ...],
     reference_entity_names: tuple[str, ...],
     as_json: bool,
@@ -816,6 +804,7 @@ def t2i(  # NOSONAR
             profile=profile,
             project=project_id,
             project_name=project_name,
+            collection=collection,
             reference_entity=reference_entities,
             reference_entity_name=reference_entity_names,
             instruction=instructions,
@@ -856,6 +845,7 @@ def t2i(  # NOSONAR
         ui_mode=ui_mode,
         thinking_level=thinking_level,
         resolution=resolution,
+        collection=collection,
     )
     check_resolution_model(resolution, model)
 
@@ -895,6 +885,7 @@ def t2i(  # NOSONAR
                 transport=transport,
                 project_id=project_id,
                 project_name=project_name,
+                collection=collection,
                 as_json=as_json,
                 output_format=output_format,
                 tool_specs=tool_specs,
@@ -1265,6 +1256,7 @@ async def _run_t2i(
     transport: str | None = None,
     project_id: str | None = None,
     project_name: str | None = None,
+    collection: str | None = None,
     as_json: bool = False,
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
@@ -1324,6 +1316,9 @@ async def _run_t2i(
                 *project.title_warnings(),
                 *saved_images_warnings(req, images, saved_paths),
             ]
+            col_extra = await cli_collections.maybe_move_cli_images(
+                project.project_id, images, collection, profile_name, output_format
+            )
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
@@ -1338,11 +1333,13 @@ async def _run_t2i(
                         saved_paths=saved_paths,
                         requested=count,
                         warnings=checks,
-                    ),
+                    )
+                    | col_extra,
                 )
             else:
-                _print_t2i_summary(images, saved_paths)
+                _print_image_summary(_T2I_PROJECT_TITLE, images, saved_paths)
                 _print_missing_images_note(count, len(images), checks)
+                cli_collections.print_collection_move_note(col_extra, collection)
 
             _record_generated_images_safe(
                 recorder,
@@ -1384,9 +1381,9 @@ def _print_missing_images_note(requested: int, returned: int, warnings: list[Any
     print_result_warnings(console, warnings)
 
 
-def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
+def _print_image_summary(title: str, images: list[GeneratedImage], saved_paths: list[Path]) -> None:
     """Render a Rich table of generated images and where they landed."""
-    table = Table(title=_T2I_PROJECT_TITLE)
+    table = Table(title=title)
     table.add_column("media_name", overflow="fold")
     table.add_column("seed", justify="right")
     table.add_column("dimensions")
@@ -1684,6 +1681,7 @@ def i2i(  # NOSONAR
     transport: str | None,
     project_id: str | None,
     project_name: str | None,
+    collection: str | None,
     reference_entities: tuple[str, ...],
     reference_entity_names: tuple[str, ...],
     as_json: bool,
@@ -1722,6 +1720,7 @@ def i2i(  # NOSONAR
             profile=profile,
             project=project_id,
             project_name=project_name,
+            collection=collection,
             reference_entity=reference_entities,
             reference_entity_name=reference_entity_names,
             instruction=instructions,
@@ -1823,6 +1822,7 @@ async def _run_i2i(
     transport: str | None = None,
     project_id: str | None = None,
     project_name: str | None = None,
+    collection: str | None = None,
     as_json: bool = False,
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
@@ -1926,6 +1926,9 @@ async def _run_i2i(
                 *project.title_warnings(),
                 *saved_images_warnings(req, images, saved_paths, local_refs),
             ]
+            col_extra = await cli_collections.maybe_move_cli_images(
+                project.project_id, images, collection, profile_name, output_format
+            )
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
@@ -1941,11 +1944,13 @@ async def _run_i2i(
                         ref_count=n_refs,
                         requested=count,
                         warnings=checks,
-                    ),
+                    )
+                    | col_extra,
                 )
             else:
-                _print_i2i_summary(images, saved_paths)
+                _print_image_summary(I2I_PROJECT_TITLE, images, saved_paths)
                 _print_missing_images_note(count, len(images), checks)
+                cli_collections.print_collection_move_note(col_extra, collection)
 
             _record_generated_images_safe(
                 recorder,
@@ -1983,16 +1988,3 @@ async def _run_i2i(
         raise
     finally:
         recorder.close()
-
-
-def _print_i2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
-    """Render a Rich table of generated images and where they landed."""
-    table = Table(title=I2I_PROJECT_TITLE)
-    table.add_column("media_name", overflow="fold")
-    table.add_column("seed", justify="right")
-    table.add_column("dimensions")
-    table.add_column("output_path", overflow="fold")
-    for img, path in zip(images, saved_paths, strict=False):  # a prefix when partial (#1477)
-        w, h = img.dimensions
-        table.add_row(img.media_name, str(img.seed), f"{w}x{h}", safe_path_text(path))
-    console.print(table)

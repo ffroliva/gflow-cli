@@ -42,8 +42,10 @@ operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is
   `gflow_image_usage`, `gflow_doctor_composer`, `gflow_feedback` (an issue draft from a
   local incident bundle),
   `capabilities://self`.
-- **Characters, media & recovery (0 credits):** `gflow_character_list`,
+- **Characters, collections, media & recovery (0 credits):** `gflow_character_list`,
   `gflow_character_show`, `gflow_character_voices`, `gflow_character_create` (from local image),
+  `gflow_list_collections`, `gflow_create_collection`, `gflow_move_to_collection`,
+  `gflow_rename_collection`, `gflow_delete_collection`,
   `gflow_media_trash`, `gflow_media_restore`, `gflow_download_media`, `gflow_check_media`,
   `gflow_show_media` (the recorded prompts and tool steps), `gflow_reconcile_task` (settle a
   `wait=false` job whose outcome is unknown).
