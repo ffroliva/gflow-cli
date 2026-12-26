@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import tarfile
@@ -7,12 +8,25 @@ from pathlib import Path
 
 import pytest
 
+_GIT_ENV_OVERRIDES = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    }
+)
+
 
 def _copy_tracked_files(repo_root: Path, dest: Path) -> None:
     """Copy git-tracked files into an isolated directory for building."""
+    git_env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_OVERRIDES}
     raw = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=repo_root,
+        env=git_env,
         check=True,
         capture_output=True,
     ).stdout
@@ -38,6 +52,10 @@ def test_built_distributions_contain_sql_migrations(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[2]
     src_dir = tmp_path / "src"
     _copy_tracked_files(repo_root, src_dir)
+    for scratch_dir in ("tmp", "out"):
+        sentinel = src_dir / scratch_dir / "sentinel.txt"
+        sentinel.parent.mkdir(parents=True, exist_ok=True)
+        sentinel.write_text("scratch", encoding="utf-8")
     dist_dir = tmp_path / "dist"
     subprocess.run(
         ["uv", "build", "--wheel", "--sdist", "--out-dir", str(dist_dir)],
