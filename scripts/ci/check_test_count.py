@@ -9,7 +9,7 @@ minimum number of EXECUTED tests (collected minus skipped).
 Usage:
     python scripts/ci/check_test_count.py <junit-xml>... <min-executed>
 
-Several reports are summed against one floor: ci.yml shards the 3.13 suite, and
+Several reports are summed against one floor: ci.yml shards the suite, and
 the floor covers the whole suite, not each shard. A named report that is missing
 fails the gate rather than quietly dropping out of the sum.
 
