@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -100,54 +101,39 @@ async def _synthesize(
     return result.payload()
 
 
-@server.tool(name="gflow_voice_tts", description=_DESCRIPTION)
-@common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_voice_tts(
-    text: str,
-    *,
-    out_file: str,
-    provider: Literal["edge", "gemini", "elevenlabs"] = "edge",
-    voice: str | None = None,
-    rate: str = "+0%",
-    pitch: str = "+0Hz",
-    max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
-) -> dict[str, Any]:
-    """Create a narration file from text."""
-    return await _synthesize(
-        text=text,
-        out_file=out_file,
-        provider=provider,
-        voice=voice,
-        rate=rate,
-        pitch=pitch,
-        max_credits=max_credits,
-        tool_name="gflow_voice_tts",
-    )
+def _narration_tool(name: str, description: str) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Register one narration tool; the current and the deprecated name share this signature."""
+
+    async def tool(
+        text: str,
+        *,
+        out_file: str,
+        provider: Literal["edge", "gemini", "elevenlabs"] = "edge",
+        voice: str | None = None,
+        rate: str = "+0%",
+        pitch: str = "+0Hz",
+        max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
+    ) -> dict[str, Any]:
+        """Create a narration file from text."""
+        return await _synthesize(
+            text=text,
+            out_file=out_file,
+            provider=provider,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            max_credits=max_credits,
+            tool_name=name,
+        )
+
+    tool.__name__ = name  # the guard's log and telemetry, and the schema title, read it
+    guarded = common._guarded(tool)  # pyright: ignore[reportPrivateUsage]
+    server.tool(name=name, description=description)(guarded)
+    return guarded
 
 
-@server.tool(name="gflow_narrate", description="Deprecated: use gflow_voice_tts. " + _DESCRIPTION)
-@common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_narrate(
-    text: str,
-    *,
-    out_file: str,
-    provider: Literal["edge", "gemini", "elevenlabs"] = "edge",
-    voice: str | None = None,
-    rate: str = "+0%",
-    pitch: str = "+0Hz",
-    max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
-) -> dict[str, Any]:
-    """Create a narration file from text."""
-    return await _synthesize(
-        text=text,
-        out_file=out_file,
-        provider=provider,
-        voice=voice,
-        rate=rate,
-        pitch=pitch,
-        max_credits=max_credits,
-        tool_name="gflow_narrate",
-    )
+gflow_voice_tts = _narration_tool("gflow_voice_tts", _DESCRIPTION)
+gflow_narrate = _narration_tool("gflow_narrate", "Deprecated: use gflow_voice_tts. " + _DESCRIPTION)
 
 
 @server.tool(
