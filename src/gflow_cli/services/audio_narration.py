@@ -137,17 +137,17 @@ def narrate(
 
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
     _validate_output(out_file)
-    if expected is not None:
-        _log.info(
-            "voice.tts.expected_cost",
-            provider=provider,
-            expected_credits=expected,
-            unit="credits",
-        )
-        if on_expected_cost is not None:
-            on_expected_cost(expected)
     temporary, staging = _open_staging(out_file)
     try:
+        if expected is not None:
+            _log.info(
+                "voice.tts.expected_cost",
+                provider=provider,
+                expected_credits=expected,
+                unit="credits",
+            )
+            if on_expected_cost is not None:
+                on_expected_cost(expected)
         with staging:
             result = adapter.synthesize(SynthesisRequest(script, voice, rate, pitch))
             if not result.audio_bytes:
@@ -161,8 +161,7 @@ def narrate(
             with _output_errors(out_file, charged):
                 staging.write(result.audio_bytes)
                 staging.flush()
-        with _output_errors(out_file, charged):
-            publish_output(temporary, out_file)
+        _publish(temporary, out_file, charged)
         if expected is not None:
             return NarrationResult(
                 out_file,
@@ -182,6 +181,27 @@ def narrate(
                 path=str(temporary),
                 error=str(exc),
             )
+
+
+def _publish(temporary: Path, out_file: Path, charged: Charged) -> None:
+    """Publish the staged audio. Paid audio that cannot be published is kept, not deleted."""
+    try:
+        with _output_errors(out_file, charged):
+            publish_output(temporary, out_file)
+    except ConfigurationError as exc:
+        if charged == "no":
+            raise
+        kept = temporary.with_suffix(".unpublished")  # out of reach of the staging cleanup
+        try:
+            os.replace(temporary, kept)
+        except OSError:
+            raise exc from None
+        raise ConfigurationError(
+            exc.detail,
+            charged=charged,
+            remediation_hint=f"The audio is kept at {kept}; move it instead of "
+            "synthesizing (and paying) again.",
+        ) from exc
 
 
 def validate_narration(

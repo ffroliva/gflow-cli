@@ -68,6 +68,13 @@ async def _synthesize(
             max_credits=max_credits,
             settings=get_settings(),
         )
+        existing = Path(output)
+        if existing.is_file() and existing.stat().st_size:  # an empty one is a stale leftover
+            raise ConfigurationError(
+                f"Narration output already exists: {existing}",
+                charged="no",
+                remediation_hint="Choose an out_file that does not already exist.",
+            )
     if provider == "elevenlabs" and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool=tool_name)
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]

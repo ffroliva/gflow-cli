@@ -502,3 +502,25 @@ def test_no_expected_cost_notice_for_a_request_that_is_never_sent(tmp_path: Path
             on_expected_cost=shown.append,
         )
     assert shown == []
+
+
+def test_billed_audio_is_kept_when_it_cannot_be_published(tmp_path: Path) -> None:
+    out_file = tmp_path / "voice.mp3"
+
+    class Paid:
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            out_file.write_bytes(b"someone else got there first")
+            return SynthesisResult(b"billed-audio", "audio/mpeg")
+
+    with pytest.raises(ConfigurationError) as raised:
+        narrate(
+            text="hello",
+            out_file=out_file,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=Paid(),
+        )
+    [kept] = tmp_path.glob(".voice.mp3.*.unpublished")
+    assert kept.read_bytes() == b"billed-audio"
+    assert str(kept) in (raised.value.remediation or "")

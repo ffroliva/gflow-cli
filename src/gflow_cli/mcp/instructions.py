@@ -53,7 +53,8 @@ operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
   `gflow_video_captions`, `gflow_voice_tts` (`gflow_narrate` is its deprecated name),
   `gflow_svg_to_pptx` (SVG files to an editable deck; needs `pip install 'gflow-cli[pptx]'`),
-  `gflow_upscale_image`. The image upscale tool accepts
+  `gflow_upscale_image`. `gflow_voice_tts` with `provider='elevenlabs'` spends ElevenLabs credits
+  and is refused under `--no-spend`. The image upscale tool accepts
   `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, `gflow://docs/{topic}/{section}` for one `##` section of a topic, and

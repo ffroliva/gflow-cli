@@ -266,3 +266,10 @@ def test_unsendable_api_key_is_refused_before_the_request(key: str) -> None:
         adapter.synthesize(SynthesisRequest(_TEXT, _VOICE, "+0%", "+0Hz"))
     assert raised.value.charged == "no"
     assert key not in str(raised.value)
+
+
+def test_api_key_with_surrounding_space_is_a_configuration_error() -> None:
+    adapter = ElevenLabsTtsSynthesizer(api_key=f"{_SECRET_KEY} ")
+    with pytest.raises(ConfigurationError) as raised:
+        adapter.synthesize(SynthesisRequest(_TEXT, _VOICE))
+    assert raised.value.charged == "no"

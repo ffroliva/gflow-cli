@@ -496,3 +496,29 @@ async def test_mcp_elevenlabs_refusal_takes_no_rate_token_and_makes_no_folder(
     acquire.assert_not_awaited()
     assert not (tmp_path / "nested").exists()
     config.reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_mcp_elevenlabs_existing_output_takes_no_rate_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli import config
+    from gflow_cli.mcp import tools as common
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    config.reset_settings()
+    acquire = AsyncMock(return_value=True)
+    monkeypatch.setattr(common._rate_limiter, "acquire", acquire)
+    (tmp_path / "voice.mp3").write_bytes(b"already here")
+
+    response = await gflow_voice_tts(
+        text="hello", out_file="voice.mp3", provider="elevenlabs", voice="v1", max_credits=10
+    )
+
+    assert response["status"] == "error"
+    acquire.assert_not_awaited()
+    config.reset_settings()

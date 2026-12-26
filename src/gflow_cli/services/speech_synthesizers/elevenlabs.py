@@ -97,7 +97,10 @@ def validate_request(api_key: str | None, request: SynthesisRequest) -> str:
             remediation_hint=_VOICE_HINT,
         )
     # A key with other characters cannot be put in a header: httpx fails on it untyped.
-    if not api_key or not (api_key.isascii() and api_key.isprintable()):
+    sendable = (
+        api_key and api_key.isascii() and api_key.isprintable() and api_key == api_key.strip()
+    )
+    if not sendable:
         raise ConfigurationError(
             "ElevenLabs TTS requires ELEVENLABS_API_KEY.",
             charged="no",
@@ -118,7 +121,10 @@ def _check_response_status(response: httpx.Response) -> None:
         )
     reason = _detail_status(response)
     if reason == "quota_exceeded":
-        raise ProviderCreditsError(f"ElevenLabs refused the request (HTTP {status}, {reason}).")
+        raise ProviderCreditsError(
+            f"ElevenLabs refused the request (HTTP {status}, {reason}).",
+            remediation_hint="Top up the ElevenLabs account or wait for its quota to reset.",
+        )
     if status == 429:
         raise RateLimitError(
             "ElevenLabs rate limit reached.",
