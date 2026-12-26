@@ -557,7 +557,7 @@ unaffected and always opens where you can see it.
 
 **Measured (Windows 11, 2026-09-30):** off-screen and visible runs behaved the same.
 
-| | off-screen | visible |
+| Measurement | off-screen | visible |
 |---|---|---|
 | `gflow image t2i` | image saved, 34 s | image saved, 33 s |
 | `gflow video t2v` (`veo-lite`) | video saved, 53 s, no poll stalls | video saved, 65 s, no poll stalls |

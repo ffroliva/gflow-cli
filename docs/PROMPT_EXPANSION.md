@@ -235,7 +235,7 @@ The MCP server also exposes an older, now-**deprecated** **prompt template** nam
 ([`mcp/prompts.py`](../src/gflow_cli/mcp/prompts.py)). It predates the tools framework and overlaps
 functionally with `creative-director`, but they are **different surfaces**:
 
-| | `expand_prompt` (MCP prompt) | `creative-director` (tool) |
+| Aspect | `expand_prompt` (MCP prompt) | `creative-director` (tool) |
 |---|---|---|
 | Kind | MCP **prompt template** — returns text for the *client's* model to expand. | MCP **tool** / CLI `--tool` — runs server-side. |
 | API call | None (no Gemini call; the client model does the work). | Calls Gemini via `PromptExpander`. |

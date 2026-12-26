@@ -17,6 +17,19 @@ on:
       - "docs/assets/social/og-image.png"
       - "website/**"
       - ".github/workflows/pages.yml"
+  # A pull request builds and audits the site; only develop publishes it.
+  pull_request:
+    paths:
+      - "index.html"
+      - "llms.txt"
+      - "README.md"
+      - "sitemap.xml"
+      - "cookbook/**"
+      - "scripts/site/**"
+      - "794d0aa51cfb039f0dcadd396703462a.txt"
+      - "docs/assets/social/og-image.png"
+      - "website/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 # Write scopes live at JOB level on the deploy job only (Scorecard
@@ -26,7 +39,7 @@ permissions:
 
 # Never cancel an in-progress deploy; queue instead.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -60,12 +73,24 @@ jobs:
           cp 794d0aa51cfb039f0dcadd396703462a.txt _site/ # IndexNow key, public by design
           tail -n +1 README.md docs/USER_GUIDE.md docs/ERRORS.md > _site/llms-full.txt
           cp -r website/site _site/docs
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Audit every page (WCAG 2.2 A to AAA, SEO basics)
+        run: |
+          uv run --locked playwright install --with-deps --only-shell chromium
+          curl -fsSL --retry 3 -o axe.min.js https://cdn.jsdelivr.net/npm/axe-core@4.14.1/axe.min.js
+          echo "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c  axe.min.js" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/www" && ln -s "$PWD/_site" "$RUNNER_TEMP/www/gflow-cli"
+          python -m http.server 8000 --bind 127.0.0.1 --directory "$RUNNER_TEMP/www" >/dev/null 2>&1 &
+          sleep 2
+          uv run --locked python scripts/site/audit_site.py http://127.0.0.1:8000/gflow-cli/ --axe axe.min.js
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write # actual Pages deployment

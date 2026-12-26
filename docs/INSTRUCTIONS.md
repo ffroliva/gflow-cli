@@ -50,7 +50,7 @@ brief is what makes generations consistent across a project.
 
 ## Ephemeral `-i` vs persistent cards
 
-| | `-i "text"` | `gflow instructions` |
+| Aspect | `-i "text"` | `gflow instructions` |
 |---|---|---|
 | Scope | one generation | persists on the project brief |
 | Creates | a fresh enabled text-only card each call | managed cards you can toggle/remove/re-sync |
