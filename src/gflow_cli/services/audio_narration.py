@@ -136,7 +136,7 @@ def narrate(
         )
 
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
-    _validate_output(out_file)
+    validate_output(out_file)
     temporary, staging = _open_staging(out_file)
     try:
         if expected is not None:
@@ -191,7 +191,7 @@ def _publish(temporary: Path, out_file: Path, charged: Charged) -> None:
     except ConfigurationError as exc:
         if charged == "no":
             raise
-        kept = temporary.with_suffix(".unpublished")  # out of reach of the staging cleanup
+        kept = temporary.with_suffix(".bak")  # no longer than ".tmp"; the cleanup skips it
         try:
             os.replace(temporary, kept)
         except OSError:
@@ -291,7 +291,7 @@ def _read_script(text: str | None, text_file: Path | None) -> str:
     return text
 
 
-def _validate_output(path: Path) -> None:
+def validate_output(path: Path) -> None:
     if not path.parent.is_dir():
         raise ConfigurationError(
             f"Narration output parent does not exist: {path.parent}",

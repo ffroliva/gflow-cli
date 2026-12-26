@@ -548,6 +548,8 @@ expected cost to stderr before sending. It rejects custom rate or pitch and maps
 to exit 11, exhausted quota to exit 37, rate limits to exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`), and
 requests whose **estimated** cost exceeds `--max-credits` to exit 45 (the cap checks the estimate
 and does not guarantee the actual charge stays within it).
+The real charge depends on the plan and can be lower: one pay-as-you-go account was billed about
+0.23 credits per character (measured 2026-12-26).
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
 

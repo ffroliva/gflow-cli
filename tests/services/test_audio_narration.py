@@ -521,6 +521,27 @@ def test_billed_audio_is_kept_when_it_cannot_be_published(tmp_path: Path) -> Non
             max_credits=10,
             synthesizer=Paid(),
         )
-    [kept] = tmp_path.glob(".voice.mp3.*.unpublished")
+    [kept] = tmp_path.glob(".voice.mp3.*.bak")
     assert kept.read_bytes() == b"billed-audio"
     assert str(kept) in (raised.value.remediation or "")
+
+
+def test_billed_audio_is_kept_for_a_near_limit_file_name(tmp_path: Path) -> None:
+    out_file = tmp_path / ("a" * 228 + ".mp3")  # staging name is 254 bytes, the limit is 255
+
+    class Paid:
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            out_file.write_bytes(b"someone else got there first")
+            return SynthesisResult(b"billed-audio", "audio/mpeg")
+
+    with pytest.raises(ConfigurationError):
+        narrate(
+            text="hello",
+            out_file=out_file,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=Paid(),
+        )
+    [kept] = [p for p in tmp_path.iterdir() if p != out_file]
+    assert kept.read_bytes() == b"billed-audio"

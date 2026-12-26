@@ -15,7 +15,12 @@ from gflow_cli.errors import ConfigurationError, exit_code_for
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import network_input_is_refused
 from gflow_cli.mcp.server import no_spend_active, server
-from gflow_cli.services.audio_narration import narrate, preflight_elevenlabs, validate_narration
+from gflow_cli.services.audio_narration import (
+    narrate,
+    preflight_elevenlabs,
+    validate_narration,
+    validate_output,
+)
 from gflow_cli.services.sound_generation import (
     SoundReport,
     check_sound_plan,
@@ -69,13 +74,8 @@ async def _synthesize(
             max_credits=max_credits,
             settings=get_settings(),
         )
-        existing = Path(output)
-        if existing.is_file() and existing.stat().st_size:  # an empty one is a stale leftover
-            raise ConfigurationError(
-                f"Narration output already exists: {existing}",
-                charged="no",
-                remediation_hint="Choose an out_file that does not already exist.",
-            )
+        if Path(output).parent.is_dir():  # no folder yet means no file to collide with
+            validate_output(Path(output))
     if provider == "elevenlabs" and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool=tool_name)
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
