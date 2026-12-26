@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 SITEMAPS = ("sitemap.xml", "docs/sitemap.xml")
 # Published, but in no sitemap.
-UNLISTED = ("docs/onboarding-mockup.html",)
+UNLISTED = ("docs/404.html", "docs/onboarding-mockup.html")
 DESCRIPTION = range(50, 171)
 # axe leaves these off unless asked
 _OPT_IN = (
@@ -37,6 +37,14 @@ _FACTS = """() => ({
 })"""
 # The documentation theme names its scheme on an element; other pages follow the browser.
 _SCHEMES = {"light": "default", "dark": "slate"}
+# Some text is transparent until it is scrolled into view, and axe skips transparent text.
+_REVEAL = """async () => {
+  for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
+    scrollTo({ top: y, behavior: 'instant' });
+    await new Promise(done => setTimeout(done, 60));
+  }
+  await new Promise(done => setTimeout(done, 700));
+}"""
 _AXE = """async ([scheme, optIn]) => {
   const themed = document.querySelector('[data-md-color-scheme]');
   if (themed) themed.dataset.mdColorScheme = scheme;
@@ -86,7 +94,9 @@ def _audit(urls: list[str], axe: Path) -> Iterator[tuple[str, str]]:
                 yield url, "does not open"
                 continue
             page.wait_for_timeout(300)  # the theme finishes the page after load
-            yield from ((url, problem) for problem in seo_problems(page.evaluate(_FACTS)))
+            if not url.endswith("/404.html"):  # no search result shows an error page
+                yield from ((url, problem) for problem in seo_problems(page.evaluate(_FACTS)))
+            page.evaluate(_REVEAL)
             page.add_script_tag(path=axe)
             for browser_scheme, theme_scheme in _SCHEMES.items():
                 page.emulate_media(color_scheme=browser_scheme, reduced_motion="reduce")
