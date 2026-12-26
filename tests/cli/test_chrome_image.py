@@ -100,7 +100,7 @@ def test_image_check_never_submits(tmp_path: Path) -> None:
     page = SimpleNamespace(invoke=AsyncMock(), allow_detail=False)
 
     @asynccontextmanager
-    async def session():
+    async def session(browser_url=None):
         yield object()
 
     tree = {"role": "textbox", "name": "What do you want to create?", "id": "prompt"}
@@ -279,7 +279,7 @@ def test_full_image_cli_sequence_without_real_render(
         ref_options.extend(["--ref", str(ref)])
 
     @asynccontextmanager
-    async def session():
+    async def session(browser_url=None):
         yield object()
 
     async def signed_in(fake_page, account):
@@ -352,7 +352,7 @@ async def test_batch_quote_is_guarded_before_chrome_click(tmp_path: Path, quote:
     page.invoke = verify_record
 
     @asynccontextmanager
-    async def session():
+    async def session(browser_url=None):
         yield object()
 
     async def signed_in(fake_page, account):

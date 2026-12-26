@@ -224,7 +224,7 @@ class FlowFixture:
         self.quote = quote
         self.fail_submit = fail_submit
         self.account_matches = account_matches
-        self.state = "initial"
+        self.state = "composer"
         self.actions = []
         self.filename = ""
         self.prompt = ""
@@ -241,11 +241,6 @@ class FlowFixture:
         if name == "take_snapshot":
             e = self.element
             controls = {
-                "initial": [e("button", "Account details")],
-                "account": [
-                    e("staticText", "Owner owner@example.com"),
-                    e("button", "Close account panel"),
-                ],
                 "composer": [
                     e("textbox", "What do you want to create?"),
                     e("button", "Settings trigger"),
@@ -283,8 +278,6 @@ class FlowFixture:
             return {"snapshot": {"children": controls[self.state]}}
         if name == "click":
             transitions = {
-                ("initial", "Account details"): "account",
-                ("account", "Close account panel"): "composer",
                 ("composer", "Settings trigger"): "settings",
                 ("composer", "Start"): "picker",
                 ("attached", "Start generation"): "generated",
@@ -313,7 +306,11 @@ class FlowFixture:
             self.state = "uploaded"
         if name == "evaluate_script":
             assert arguments["dialogAction"] == "dismiss"
-            assert "close.closest('flow-account-panel')" in arguments["function"]
+            # Account is read structurally from the account button's aria-label, never a panel
+            # or a localized label.
+            assert "aria-label" in arguments["function"]
+            assert "flow-account-panel" not in arguments["function"]
+            assert "Account details" not in arguments["function"]
             result = "true" if self.account_matches else "false"
             return {"message": f"Script ran on page and returned:\n```json\n{result}\n```"}
         if name == "fill":
@@ -455,13 +452,13 @@ async def test_real_readiness_and_uncertain_submission(tmp_path: Path) -> None:
         await run_workflow(project, 7, "owner@example.com", check=True, **common)
         assert not any(name == "upload_file" for name, _ in fixture.actions)
         assert not any(args.get("uid") == "Start generation" for _, args in fixture.actions)
-        fixture.state = "initial"
+        fixture.state = "composer"
         with pytest.raises(ValueError, match="may have been charged"):
             await run_workflow(project, 7, "owner@example.com", check=False, **common)
 
 
 @pytest.mark.asyncio
-async def test_mismatched_account_stops_and_restores_panel(tmp_path: Path) -> None:
+async def test_mismatched_account_stops_before_generation(tmp_path: Path) -> None:
     project = "https://flow.google.com/project/11111111-1111-4111-8111-111111111111"
     fixture = FlowFixture(project, tmp_path, account_matches=False)
 

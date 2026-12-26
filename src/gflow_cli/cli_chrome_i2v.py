@@ -182,42 +182,38 @@ class FlowPage:
         await self.invoke("click", uid=unique_node(tree, role, name))
 
 
+#: Google's account control: the one link to the account's sign-out options. Its href is a
+#: Google endpoint, not a translated word, so it anchors the same in any language or layout.
+ACCOUNT_ANCHOR = 'a[href*="accounts.google.com/SignOutOptions"][aria-label]'
+
+
+def account_check_script(account: str) -> str:
+    """JS returning true only when the account control names exactly ``account``.
+
+    Scoped to the single account control so an address shown anywhere else on the page (a
+    shared project, a prompt) can never satisfy the check.
+    """
+    return (
+        f"() => {{ const links = document.querySelectorAll({json.dumps(ACCOUNT_ANCHOR)}); "
+        "if (links.length !== 1) return false; "
+        "const label = links[0].getAttribute('aria-label') || ''; "
+        "const found = [...new Set((label.match(/[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}/g) || [])"
+        ".map((e) => e.toLowerCase()))]; "
+        f"return found.length === 1 && found[0] === {json.dumps(account.lower())}; }}"
+    )
+
+
 async def signed_in(page: FlowPage, account: str) -> dict[str, Any]:
-    tree = await page.snapshot()
-    opened = False
-    try:
-        if not any(n.get("name") == "Close account panel" for n in nodes(tree)):
-            await page.click(tree, "button", "Account details")
-            opened = True
-            tree = await page.snapshot()
-        close_id = unique_node(tree, "button", "Close account panel")
-        # Flow's accessibility snapshot flattens this panel into the page root.
-        # Scope the identity read to the panel containing its own close button.
-        script = (
-            "(close) => { const panel = close.closest('flow-account-panel'); "
-            "if (!panel) return false; "
-            "const emails = (panel.innerText || '')"
-            ".match(/[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}/g) || []; "
-            "return emails.length === 1 && "
-            f"emails[0].toLowerCase() === {json.dumps(account.lower())}; "
-            "}"
-        )
-        result: object = await page.invoke(
-            "evaluate_script",
-            args=[close_id],
-            function=script,
-            dialogAction="dismiss",
-            waitForStableDom=False,
-        )
-        message = (
-            cast("dict[str, Any]", result).get("message") if isinstance(result, dict) else None
-        )
-        if not isinstance(message, str) or not re.search(r"```json\s*true\s*```", message):
-            raise ValueError("The visible Flow account does not match the requested account.")
-    finally:
-        if opened:
-            tree = await page.snapshot()
-            await page.click(tree, "button", "Close account panel")
+    # Verify the signed-in account without opening a panel or matching a localized label.
+    result: object = await page.invoke(
+        "evaluate_script",
+        function=account_check_script(account),
+        dialogAction="dismiss",
+        waitForStableDom=False,
+    )
+    message = cast("dict[str, Any]", result).get("message") if isinstance(result, dict) else None
+    if not isinstance(message, str) or not re.search(r"```json\s*true\s*```", message):
+        raise ValueError("The visible Flow account does not match the requested account.")
     return await page.snapshot()
 
 
@@ -565,6 +561,17 @@ async def run_workflow(  # noqa: PLR0913
 )
 @click.option("--account", required=True, help="Expected visible Flow account email.")
 @click.option(
+    "--endpoint",
+    help="User-approved Chrome HTTP debugging endpoint (e.g. an AdsPower profile's debug port).",
+)
+@click.option(
+    "--rpc",
+    is_flag=True,
+    help="Send Flow's own upload and video RPCs from inside the tab instead of driving its UI. "
+    "Requires --endpoint; Veo 3.1 Lite, portrait, default length.",
+)
+@click.option("--yes", is_flag=True, help="With --rpc: confirm the clip may spend Veo credits.")
+@click.option(
     "--check", is_flag=True, help="Check the selected tab without uploading or rendering."
 )
 @click.option("--initial-frame", type=click.Path(exists=True, dir_okay=False, path_type=Path))
@@ -588,12 +595,33 @@ def chrome_i2v(  # noqa: PLR0913
     model_label: str | None,
     aspect_label: str | None,
     max_credits: int | None,
+    endpoint: str | None = None,
+    rpc: bool = False,
+    yes: bool = False,
 ) -> None:
     """Render one start-frame video using the selected existing Chrome tab."""
     if not re.fullmatch(r"https://flow\.google\.com/project/[0-9a-fA-F-]{36}", project_url):
         raise click.UsageError("Project URL must be an exact flow.google.com project URL.")
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", account):
         raise click.UsageError("--account must be the exact Flow account email.")
+    if rpc or endpoint is not None:
+        from gflow_cli.chrome_rpc_video_cli import run_rpc_video  # noqa: PLC0415 - import cycle
+
+        run_rpc_video(
+            endpoint=endpoint,
+            rpc=rpc,
+            page_id=page_id,
+            project_url=project_url,
+            account=account,
+            check=check,
+            frame=initial_frame,
+            prompt=prompt,
+            out_file=out_file,
+            ui_only=(downloads_dir, model_label, aspect_label, max_credits),
+            yes=yes,
+            timeout=timeout,
+        )
+        return
     if not check and (
         not initial_frame
         or not prompt

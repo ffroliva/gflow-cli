@@ -313,16 +313,48 @@ With `--check`, the command neither uploads references nor starts generation.
 The command refuses an ambiguous tab, an account mismatch, a nonempty prompt, changed image
 settings, ambiguous results or downloads, and an existing destination. After submission,
 an error can mean Flow already generated the image and used quota; check Flow before retrying.
-The account check, image-mode controls, existing tile detection and download button were
-checked read-only on Chrome for macOS. The full generation and download sequence was tested
-with offline fixtures only; it has not been verified by generating an image on Flow.
+The account check reads the address on Google's account control (the single link to
+`accounts.google.com/SignOutOptions`), without opening a panel or matching a translated
+label, and requires exactly that one address. The image-mode controls, existing tile
+detection and download button were checked read-only on Chrome for macOS. The full UI
+generation and download sequence was tested with offline fixtures only; it has not been
+verified by generating an image on Flow.
 
 Alternatively, `gflow video chrome-check --endpoint
 http://127.0.0.1:PORT --project-url https://flow.google.com/project/PROJECT_ID` checks
 that exactly one tab has that project URL. Replace `PORT` with the port of a Chrome
-debugging endpoint the account owner has enabled and approved. Neither check verifies the
-account, uploads an image, or generates a video. Existing generation commands do not use
-this connection.
+debugging endpoint the account owner has enabled and approved; an anti-detect browser such
+as AdsPower reports one per open profile through its local API. That check does not verify
+the account.
+
+`image chrome-t2i` also takes `--endpoint` to attach to that exact browser instead of
+auto-connect. Adding `--rpc` sends Flow's own image request (`ogiZ0b`) from inside the
+tab instead of driving its UI, so a different Flow layout or language does not break it:
+the reCAPTCHA token, the request and the image download all leave from that browser, with
+the profile's own session, proxy and fingerprint. `--rpc` requires `--endpoint`, generates
+one image, and does not attach `--ref` images yet.
+
+`video chrome-i2v --rpc --endpoint` does the same for one image-to-video clip: the tab uploads
+`--initial-frame` (`maseQ`), submits once (`eb1hJf`), polls (`jwpduf`), reads the mp4's URL
+(`as29s`) and downloads it through the browser. It sends the one measured shape, Veo 3.1 Lite
+in portrait at the default length, and does not read Flow's quote, so it takes `--yes` instead
+of `--max-credits`. A failure after the submit says credits may be used and nothing is resent.
+
+```bash
+uv run gflow image chrome-t2i --rpc --endpoint http://127.0.0.1:PORT \
+  --project-url 'https://flow.google.com/project/PROJECT_ID' --account 'owner@example.com' \
+  --prompt 'A quiet forest at sunrise' --out-file ./forest.png --yes
+uv run gflow video chrome-i2v --rpc --endpoint http://127.0.0.1:PORT \
+  --project-url 'https://flow.google.com/project/PROJECT_ID' --account 'owner@example.com' \
+  --initial-frame ./forest.png --prompt 'Mist drifts between the trees' \
+  --out-file ./forest.mp4 --yes
+```
+
+Measured on 2026-12-26 on one AdsPower profile (macOS): `--rpc --check` accepted the
+signed-in account and refused another address; `chrome-t2i --rpc` saved a 768x1376 PNG; and
+`chrome-i2v --rpc` saved an 8-second 720x1280 mp4 from that image. A CAPTCHA-solver extension
+that wraps `grecaptcha.enterprise.execute` stops the token request: the command then ends
+before sending anything. Disable the extension and reload the Flow tab.
 
 **Shared Flow Manager queue (Mac 2.1+).** Run `gflow dispatch --check` to count connected
 profiles, available image accounts and waiting jobs without contacting Flow. The local

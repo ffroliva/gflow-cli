@@ -14,6 +14,8 @@ from typing import Any, cast
 import click
 
 from gflow_cli._cli_helpers import spends_credits
+from gflow_cli.api.image import Aspect
+from gflow_cli.api.transports.migrated_tab_image import AFTER_SEND
 from gflow_cli.chrome_batch_guard import CreditLimitError, RenderGuard, read_credit_quote
 from gflow_cli.chrome_devtools_mcp import chrome_session, run_chrome
 from gflow_cli.chrome_image_references import (
@@ -21,6 +23,7 @@ from gflow_cli.chrome_image_references import (
     attach_image_references,
     verify_image_references,
 )
+from gflow_cli.chrome_rpc_image import rpc_generate_image
 from gflow_cli.cli_chrome_i2v import (
     FlowPage,
     nodes,
@@ -29,9 +32,11 @@ from gflow_cli.cli_chrome_i2v import (
     signed_in,
     unique_node,
 )
+from gflow_cli.cli_existing_chrome import validate_endpoint
 
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 _CHECK_TIMEOUT_S = 30
+_RPC_ASPECTS = {"9:16": Aspect.PORTRAIT, "16:9": Aspect.LANDSCAPE}
 
 
 def image_downloads(directory: Path) -> dict[str, tuple[int, int]]:
@@ -266,11 +271,12 @@ async def run_image(  # noqa: PLR0913
     timeout: float,
     references: tuple[Path, ...] = (),
     guard: RenderGuard | None = None,
+    endpoint: str | None = None,
 ) -> None:
     failure: Exception | None = None
     submitted = False
     page: FlowPage | None = None
-    async with chrome_session() as session:
+    async with chrome_session(endpoint) as session:
         try:
             page = FlowPage(session, page_id, project_url)
             tree = await signed_in(page, account)
@@ -318,10 +324,92 @@ def validate_image_paths(out_file: Path, references: tuple[Path, ...]) -> None:
         raise click.UsageError("Output must be PNG, JPEG or WebP in an existing directory.")
 
 
+def _checked_endpoint(endpoint: str | None) -> str | None:
+    if endpoint is None:
+        return None
+    try:
+        return validate_endpoint(endpoint)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
+def _validate_rpc_args(  # noqa: PLR0913
+    endpoint: str | None,
+    page_id: int | None,
+    check: bool,
+    prompt: str | None,
+    references: tuple[Path, ...],
+    out_file: Path | None,
+    yes: bool,
+) -> str:
+    if endpoint is None:
+        raise click.UsageError("--rpc requires --endpoint.")
+    if page_id is not None:
+        raise click.UsageError(
+            "--rpc selects the tab by --project-url; keep one tab of that project open "
+            "instead of passing --page-id."
+        )
+    if references:
+        raise click.UsageError("--rpc does not attach reference images yet.")
+    if check:
+        return endpoint
+    if not prompt or not prompt.strip() or out_file is None:
+        raise click.UsageError("Rendering with --rpc requires --prompt and --out-file.")
+    if not yes:
+        raise click.UsageError("Rendering uses image quota; pass --yes to confirm.")
+    validate_image_paths(out_file, references)
+    return endpoint
+
+
+def _run_rpc_image(  # noqa: PLR0913
+    endpoint: str | None,
+    page_id: int | None,
+    project_url: str,
+    account: str,
+    check: bool,
+    prompt: str | None,
+    references: tuple[Path, ...],
+    out_file: Path | None,
+    yes: bool,
+    timeout: float,
+    aspect: str | None = None,
+) -> None:
+    endpoint = _validate_rpc_args(endpoint, page_id, check, prompt, references, out_file, yes)
+    limit = _CHECK_TIMEOUT_S if check else timeout
+    operation = rpc_generate_image(
+        endpoint=endpoint,
+        project_url=project_url,
+        account=account,
+        check=check,
+        prompt=prompt,
+        output=out_file,
+        aspect=_RPC_ASPECTS[aspect or "9:16"],
+    )
+    try:
+        asyncio.run(asyncio.wait_for(operation, timeout=limit))
+    except TimeoutError as exc:
+        after = "Nothing was generated." if check else AFTER_SEND
+        raise click.ClickException(f"Timed out after {limit:g}s. {after}") from exc
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo("Flow tab and account are reachable." if check else f"Saved image to {out_file}")
+
+
 @spends_credits(False)
 @click.command("chrome-t2i")
 @click.option("--project-url", required=True, help="Exact URL of the open Flow project.")
 @click.option("--page-id", type=click.IntRange(min=0), help="Explicit tab ID, if needed.")
+@click.option(
+    "--endpoint",
+    help="User-approved Chrome HTTP debugging endpoint (e.g. an AdsPower profile's debug port). "
+    "Omit to use owner-approved auto-connect.",
+)
+@click.option(
+    "--rpc",
+    is_flag=True,
+    help="Send Flow's own image RPC from inside the tab instead of driving its UI. "
+    "Requires --endpoint; independent of Flow's layout and language.",
+)
 @click.option("--account", required=True, help="Expected visible Flow account email.")
 @click.option("--check", is_flag=True, help="Check the tab and account without generating.")
 @click.option("--prompt", help="Image prompt.")
@@ -335,10 +423,17 @@ def validate_image_paths(out_file: Path, references: tuple[Path, ...]) -> None:
 @click.option("--downloads-dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option("--out-file", type=click.Path(dir_okay=False, path_type=Path))
 @click.option("--yes", is_flag=True, help="Confirm that generation may use the account's quota.")
+@click.option(
+    "--aspect",
+    type=click.Choice(sorted(_RPC_ASPECTS)),
+    help="With --rpc: image aspect ratio (default 9:16).",
+)
 @click.option("--timeout", type=click.FloatRange(min=1), default=600.0, show_default=True)
 def chrome_t2i(  # noqa: PLR0913
     project_url: str,
     page_id: int | None,
+    endpoint: str | None,
+    rpc: bool,
     account: str,
     check: bool,
     prompt: str | None,
@@ -347,12 +442,31 @@ def chrome_t2i(  # noqa: PLR0913
     out_file: Path | None,
     yes: bool,
     timeout: float,
+    aspect: str | None = None,
 ) -> None:
     """Generate one image using an existing signed-in Chrome project tab."""
     if not re.fullmatch(r"https://flow\.google\.com/project/[0-9a-fA-F-]{36}", project_url):
         raise click.UsageError("Project URL must be an exact flow.google.com project URL.")
+    endpoint = _checked_endpoint(endpoint)
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", account):
         raise click.UsageError("--account must be the exact Flow account email.")
+    if rpc:
+        _run_rpc_image(
+            endpoint,
+            page_id,
+            project_url,
+            account,
+            check,
+            prompt,
+            references,
+            out_file,
+            yes,
+            timeout,
+            aspect,
+        )
+        return
+    if aspect is not None:
+        raise click.UsageError("--aspect is only supported with --rpc.")
     if not check and (
         not prompt or not prompt.strip() or downloads_dir is None or out_file is None
     ):
@@ -372,6 +486,7 @@ def chrome_t2i(  # noqa: PLR0913
             output=out_file,
             timeout=timeout,
             references=references,
+            endpoint=endpoint,
         )
         run_chrome(asyncio.wait_for(operation, timeout=_CHECK_TIMEOUT_S) if check else operation)
     except TimeoutError as exc:

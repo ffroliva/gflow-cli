@@ -19,6 +19,12 @@ _loop: asyncio.AbstractEventLoop | None = None
 _T = TypeVar("_T")
 
 
+def _mcp_args(browser_url: str | None) -> list[str]:
+    """npx args: attach to a given debuggable Chrome (browser_url), else owner auto-connect."""
+    connect = ["--browserUrl", browser_url] if browser_url else ["--autoConnect"]
+    return ["--yes", "chrome-devtools-mcp@1.17.0", *connect, "--experimentalStructuredContent"]
+
+
 def run_chrome(operation: Coroutine[Any, Any, _T]) -> _T:
     """Run on the persistent session loop when called from its command thread."""
     if _loop is not None:
@@ -45,20 +51,22 @@ async def persistent_chrome_session() -> AsyncGenerator[None]:
 
 
 @asynccontextmanager
-async def chrome_session() -> AsyncGenerator[ClientSession]:
-    """Connect using the published package and Chrome's owner-approved auto-connect."""
+async def chrome_session(browser_url: str | None = None) -> AsyncGenerator[ClientSession]:
+    """Connect using the published package.
+
+    With ``browser_url`` (a user-approved loopback debugging endpoint, e.g. an AdsPower
+    profile's debug port) attach to that exact running Chrome; otherwise fall back to
+    Chrome's owner-approved auto-connect.
+    """
     if _session is not None:
+        if browser_url:
+            # The active session may be another browser; never act there in its place.
+            raise ValueError(
+                "--endpoint cannot be used inside an active Chrome session; exit it first."
+            )
         yield _session
         return
-    params = StdioServerParameters(
-        command="npx",
-        args=[
-            "--yes",
-            "chrome-devtools-mcp@1.17.0",
-            "--autoConnect",
-            "--experimentalStructuredContent",
-        ],
-    )
+    params = StdioServerParameters(command="npx", args=_mcp_args(browser_url))
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
