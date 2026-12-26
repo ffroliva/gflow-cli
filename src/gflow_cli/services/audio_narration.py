@@ -179,15 +179,15 @@ def narrate(
             )
         return NarrationResult(out_file, provider, result.media_type)
     finally:
-        try:
-            if not keep_staging:
-                temporary.unlink(missing_ok=True)
-        except OSError as exc:
-            _log.warning(
-                "could_not_remove_staging_file",
-                path=str(temporary),
-                error=str(exc),
-            )
+        if not keep_staging:
+            _remove_staging(temporary)
+
+
+def _remove_staging(temporary: Path) -> None:
+    try:
+        temporary.unlink(missing_ok=True)
+    except OSError as exc:
+        _log.warning("could_not_remove_staging_file", path=str(temporary), error=str(exc))
 
 
 def _publish(temporary: Path, out_file: Path, charged: Charged) -> None:
