@@ -305,7 +305,7 @@ jobs:
             pytest-report.xml
             sharpit-report.json
             sharpit-junit.xml
-          retention-days: 1
+          retention-days: 7  # "Re-run failed jobs" needs the other shards' reports
 
   # `if: always()` plus the result gate are both load-bearing: GitHub reports a SKIPPED
   # required check as passing.
@@ -643,7 +643,7 @@ jobs:
             .coverage
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7  # "Re-run failed jobs" needs the other shards' reports
 
   # The required check `test (3.13)` lives HERE, so the ruleset needs no edit.
   # `if: always()` plus the result gate are both load-bearing: GitHub reports a
