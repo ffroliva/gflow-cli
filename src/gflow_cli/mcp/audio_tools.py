@@ -14,7 +14,7 @@ from gflow_cli.errors import ConfigurationError, exit_code_for
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import network_input_is_refused
 from gflow_cli.mcp.server import no_spend_active, server
-from gflow_cli.services.audio_narration import narrate, validate_narration
+from gflow_cli.services.audio_narration import narrate, preflight_elevenlabs, validate_narration
 from gflow_cli.services.sound_generation import (
     SoundReport,
     check_sound_plan,
@@ -58,6 +58,16 @@ async def _synthesize(
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
         return output
+    if provider == "elevenlabs":
+        # Before the rate token and the folder: a refused call must cost neither.
+        preflight_elevenlabs(
+            text,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            max_credits=max_credits,
+            settings=get_settings(),
+        )
     if provider == "elevenlabs" and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool=tool_name)
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]

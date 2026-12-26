@@ -479,6 +479,33 @@ class TestInternalChromiumStrategy:
             await InternalChromiumStrategy().login(profile, headless=False)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("message", "hint"),
+        [
+            ("Executable doesn't exist at C:/x/chrome.exe", "playwright install chromium"),
+            ("Chromium distribution 'chrome' is not found at C:/x", "Install Google Chrome"),
+        ],
+    )
+    async def test_missing_browser_names_the_install_command(
+        self, tmp_path: Path, message: str, hint: str
+    ) -> None:
+        profile = tmp_path / "home" / "profile"
+        profile.mkdir(parents=True)
+        pw = MagicMock()
+        pw.chromium.launch_persistent_context = AsyncMock(side_effect=RuntimeError(message))
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=pw)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        with (
+            patch("gflow_cli.auth.internal_chromium.get_settings", **NO_PROXY) as settings,
+            patch("gflow_cli.auth.strategies.async_playwright", return_value=cm),
+            pytest.raises(ConfigurationError) as info,
+        ):
+            settings.return_value.home = tmp_path / "home"
+            await InternalChromiumStrategy().login(profile, headless=False)
+        assert hint in (info.value.remediation_hint or "")
+
+    @pytest.mark.asyncio
     async def test_sandbox_launch_failure_is_typed(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         profile = home / "profile"

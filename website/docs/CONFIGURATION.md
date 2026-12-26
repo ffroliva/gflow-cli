@@ -560,7 +560,7 @@ unaffected and always opens where you can see it.
 
 **Measured (Windows 11, 2026-09-30):** off-screen and visible runs behaved the same.
 
-| | off-screen | visible |
+| Measurement | off-screen | visible |
 |---|---|---|
 | `gflow image t2i` | image saved, 34 s | image saved, 33 s |
 | `gflow video t2v` (`veo-lite`) | video saved, 53 s, no poll stalls | video saved, 65 s, no poll stalls |
@@ -727,7 +727,7 @@ $env:GFLOW_CLI_HAR_PATH = "C:\gflow-debug\session.har"      # PowerShell
 
 ### `GFLOW_CLI_DEBUG_TRACEBACK`
 
-**What:** Prints the real exception message + full traceback for unhandled (non-typed) errors — to the console, and under `--json`, into the payload's `error.detail` / `error.traceback` fields — instead of the default generic "Unexpected error" placeholder. This CLI's structured telemetry event is always SHA-256-hashed regardless of this setting; this flag only changes what you see, not what's logged.
+**What:** Shows the real message and traceback of an unexpected error, on the console and in `error.detail` / `error.traceback` under `--json`, beside its class and signature. Run `gflow feedback` first: running a generation again makes a new one and may charge again. The structured telemetry event stays SHA-256-hashed whatever this is set to.
 **Values:** `true` | `false`
 **Default:** `false`
 **Override examples:**

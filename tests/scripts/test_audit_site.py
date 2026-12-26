@@ -1,0 +1,114 @@
+"""The site audit's own rules; axe-core's are its own."""
+
+import importlib.util
+import io
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location(
+    "audit_site", ROOT / "scripts" / "site" / "audit_site.py"
+)
+assert _spec is not None and _spec.loader is not None
+audit_site = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(audit_site)
+
+GOOD = {"title": "T", "description": "d" * 120, "canonical": "c", "image": "i", "h1": 1}
+
+
+@pytest.mark.parametrize(
+    ("change", "problems"),
+    [
+        ({}, []),
+        ({"title": ""}, ["no title"]),
+        ({"image": ""}, ["no image"]),
+        ({"description": "d" * 49}, ["description of 49 characters"]),
+        ({"description": "d" * 171}, ["description of 171 characters"]),
+        ({"h1": 8}, ["8 h1 headings"]),
+        ({"h1": 0}, ["0 h1 headings"]),
+    ],
+)
+def test_seo_problems(change: dict[str, str | int], problems: list[str]) -> None:
+    assert audit_site.seo_problems(GOOD | change) == problems
+
+
+def test_only_the_html_pages_of_a_sitemap_are_read() -> None:
+    locs = ("https://x.io/a/", "https://x.io/a/b.html", "https://x.io/a/llms.txt")
+    sitemap = "".join(f"<url><loc>{loc}</loc></url>" for loc in locs)
+    assert audit_site.page_paths(sitemap) == ["/a/", "/a/b.html"]
+
+
+def test_a_sitemap_without_pages_stops_the_audit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(audit_site, "urlopen", lambda *_a, **_k: io.BytesIO(b"<urlset/>"))
+    with pytest.raises(SystemExit, match="lists no page"):
+        audit_site._pages("http://127.0.0.1/x/")
+
+
+@pytest.mark.parametrize(("problems", "status"), [([], 0), ([("u", "no title")], 1)])
+def test_a_problem_is_a_failing_exit(
+    monkeypatch: pytest.MonkeyPatch, problems: list[tuple[str, str]], status: int
+) -> None:
+    monkeypatch.setattr("sys.argv", ["audit_site.py", "http://127.0.0.1/x/", "--axe", "axe.js"])
+    monkeypatch.setattr(audit_site, "_pages", lambda _base: ["u"])
+    monkeypatch.setattr(audit_site, "_audit", lambda _urls, _axe: iter(problems))
+    assert audit_site.main() == status
+
+
+class _Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+def test_each_scheme_is_checked_as_a_reader_sees_it(tmp_path: Path) -> None:
+    """The page behaves like the published ones: the theme answers a change of the browser's
+    scheme late, and a block is transparent until it is scrolled into view."""
+    api = pytest.importorskip("playwright.sync_api")
+    (tmp_path / "404.html").write_text(
+        """<!DOCTYPE html><html lang="en"><body data-md-color-scheme="default">
+        <div style="height: 3000px"></div><p style="opacity: 0">late</p><script>
+        matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =>
+          setTimeout(() => { document.body.dataset.mdColorScheme = 'stale'; }, 60));
+        new IntersectionObserver(([e]) => { if (e.isIntersecting) e.target.style.opacity = 1; })
+          .observe(document.querySelector('p'));
+        </script></body></html>""",
+        encoding="utf-8",
+    )
+    axe = tmp_path / "axe.js"
+    axe.write_text(
+        """window.axe = { run: async () => ({ violations: [{
+          id: [document.body.dataset.mdColorScheme,
+               matchMedia('(prefers-color-scheme: dark)').matches,
+               'opacity ' + getComputedStyle(document.querySelector('p')).opacity].join(' '),
+          nodes: [{ target: ['p'] }] }] }) };""",
+        encoding="utf-8",
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(tmp_path)))
+    Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/404.html"
+    try:
+        found = list(audit_site._audit([url], axe))
+    except api.Error as exc:
+        if "Executable doesn't exist" not in str(exc):
+            raise
+        pytest.skip("Playwright Chromium is not installed")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert found == [
+        (url, "light: default false opacity 1 x1: p"),
+        (url, "dark: slate true opacity 1 x1: p"),
+    ]
+
+
+def test_the_site_is_audited_before_it_is_uploaded() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    steps = yaml.safe_load(workflow)["jobs"]["build"]["steps"]
+    audit = next(i for i, s in enumerate(steps) if "scripts/site/audit_site.py" in s.get("run", ""))
+    upload = next(i for i, s in enumerate(steps) if "upload-pages-artifact" in s.get("uses", ""))
+    assert audit < upload
+    assert not {"if", "continue-on-error"} & steps[audit].keys()

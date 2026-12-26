@@ -56,7 +56,7 @@ class ElevenLabsTtsSynthesizer:
     transport: httpx.BaseTransport | None = field(default=None, repr=False)
 
     def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
-        voice_id = _validate_request(self.api_key, request)
+        voice_id = validate_request(self.api_key, request)
         try:
             with httpx.Client(
                 follow_redirects=False, timeout=_HTTP_TIMEOUT, transport=self.transport
@@ -82,7 +82,7 @@ class ElevenLabsTtsSynthesizer:
         return _parse_audio(response)
 
 
-def _validate_request(api_key: str | None, request: SynthesisRequest) -> str:
+def validate_request(api_key: str | None, request: SynthesisRequest) -> str:
     if request.rate != _DEFAULT_RATE or request.pitch != _DEFAULT_PITCH:
         raise ConfigurationError(
             "ElevenLabs TTS does not support custom rate or pitch; use the edge provider.",
@@ -96,7 +96,8 @@ def _validate_request(api_key: str | None, request: SynthesisRequest) -> str:
             charged="no",
             remediation_hint=_VOICE_HINT,
         )
-    if not api_key:
+    # A key with other characters cannot be put in a header: httpx fails on it untyped.
+    if not api_key or not (api_key.isascii() and api_key.isprintable()):
         raise ConfigurationError(
             "ElevenLabs TTS requires ELEVENLABS_API_KEY.",
             charged="no",

@@ -40,6 +40,7 @@ class MediaMixin:
         run downloaded that one — try the other URL before giving up."""
         from gflow_cli.api.transports.ui_automation import (  # noqa: PLC0415 - cycle
             _is_allowed_download_host,  # pyright: ignore[reportPrivateUsage]
+            refused_download,
         )
 
         seen: list[str] = []
@@ -47,16 +48,16 @@ class MediaMixin:
             if not url:
                 continue
             if not _is_allowed_download_host(url):
-                raise WireFormatError(
+                raise refused_download(
+                    url,
                     detail=(
                         "migrated host: refusing to download from "
                         f"{download_host(url)!r} (not an allowed Google host)"
                     ),
                     route="batchexecute:as29s",
-                    # #1159: the clip is finished and billed; the class default
-                    # ("retry with a simpler prompt") would bill it again.
-                    remediation_hint=recoverable_clip_hint(record.media_id),
-                    charged="yes",
+                    item="clip",
+                    media_id=record.media_id,
+                    charged="yes",  # #1159: the clip is finished and billed
                 )
             # No redirects: an open redirect on the CDN must not rebound the
             # request elsewhere (same posture as the labs image download).
@@ -128,16 +129,22 @@ class MediaMixin:
                 wait_s=migrated_recover.SIGNED_URL_WAIT_S if wait_s is None else wait_s,
             )
         except (GFlowError, TimeoutError, *retryable_engine_errors()) as exc:
-            raise MediaDownloadError(
+            refusal = exc if isinstance(exc, GFlowError) and exc.refusal_reason else None
+            error = MediaDownloadError(
                 media_id=record.media_id,
                 detail=(
                     "migrated host: the clip finished but could not be read from its own "
-                    f"route ({type(exc).__name__})"
+                    f"route ({refusal.detail if refusal else type(exc).__name__})"
                 ),
                 route="flow-content.google",
-                remediation_hint=recoverable_clip_hint(record.media_id),
+                # The free recovery applies the same host list, so it would refuse it too.
+                remediation_hint=(
+                    refusal.remediation if refusal else recoverable_clip_hint(record.media_id)
+                ),
                 retryable=False,
-            ) from exc
+            )
+            error.refusal_reason = refusal.refusal_reason if refusal else None
+            raise error from exc
         return body
 
     async def download(

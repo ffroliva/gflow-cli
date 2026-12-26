@@ -231,7 +231,7 @@ def test_transport_error_drops_cause_so_api_key_cannot_leak() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise httpx.LocalProtocolError(f"Illegal header value b'{bad_key}'")
 
-    adapter = ElevenLabsTtsSynthesizer(api_key=bad_key, transport=_client_transport(handler))
+    adapter = ElevenLabsTtsSynthesizer(api_key=_SECRET_KEY, transport=_client_transport(handler))
     with pytest.raises(NetworkError) as caught:
         adapter.synthesize(SynthesisRequest(_TEXT, _VOICE))
     assert caught.value.__cause__ is None
@@ -254,3 +254,15 @@ def test_non_audio_or_empty_reply_reports_maybe_charged(content_type: str, conte
     with pytest.raises(ConfigurationError, match="not audio") as caught:
         adapter.synthesize(SynthesisRequest(_TEXT, _VOICE))
     assert caught.value.charged == "maybe"
+
+
+@pytest.mark.parametrize("key", ["sk-é-not-ascii", "sk-with\nnewline"])
+def test_unsendable_api_key_is_refused_before_the_request(key: str) -> None:
+    def unreachable(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("must not send")
+
+    adapter = ElevenLabsTtsSynthesizer(api_key=key, transport=_client_transport(unreachable))
+    with pytest.raises(ConfigurationError) as raised:
+        adapter.synthesize(SynthesisRequest(_TEXT, _VOICE, "+0%", "+0Hz"))
+    assert raised.value.charged == "no"
+    assert key not in str(raised.value)

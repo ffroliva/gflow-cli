@@ -32,7 +32,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.122.0 中的浏览器模式 | 原因 |
+| 命令 | v0.123.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 在五种经典实测比例之一进行文生图（数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano3`，均不带 `--thinking-level`：已测量的图片请求形态（九种额外菜单比例通过有头的 Flow 界面处理） |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -65,7 +65,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.122.0 中的浏览器模式 | 原因 |
+| 命令 | v0.123.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `auth accept-upload-terms` | headed | 账户所有者在终端中为每个配置文件记录一次 Flow 的视频上传条款；无头模式下该值能否保留尚未测量 |
@@ -89,7 +89,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.122.0 中的浏览器模式 | 原因 |
+| 命令 | v0.123.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -442,7 +442,7 @@ gflow CLI / MCP server
 - 文生图，以及基于本地文件的图生图；
 - 单段 `video extend`。
 
-图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），以及比例菜单中的九种额外选项（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5；[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)）；没有该菜单的账号会以退出码 11 拒绝这九种比例；这些比例走 Flow 界面，来自其他项目、未收录或没有说明文字的图片 UUID 无法使用此路径（退出码 36）。数量为 1 到 4。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)）均会原地绑定，无需重复上传。
+图片生成支持 Nano Banana 2.1（`nano2`，[#958](https://github.com/ffroliva/gflow-cli/issues/958)）、2 Lite 和 3（`nano3`，[#1922](https://github.com/ffroliva/gflow-cli/issues/1922)），支持在该域名上测得的五种画面比例（16:9、4:3、1:1、3:4、9:16），以及比例菜单中的九种额外选项（8:1、4:1、21:9、3:2、5:4、1:8、1:4、2:3、4:5；[#1967](https://github.com/ffroliva/gflow-cli/issues/1967)）；没有该菜单的账号会以退出码 11 拒绝这九种比例；这些比例走 Flow 界面，来自其他项目、未收录或没有说明文字的图片 UUID 无法使用此路径（退出码 36）。数量为 1 到 4。传输层要求已有项目。图片可以用 `@Name` 引用角色；参考图生视频用 `--reference-entity` 和 `--reference-entity-name` 指定具名角色（[#723](https://github.com/ffroliva/gflow-cli/issues/723)）。被分配到**仅 Agent** 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)）的账号只能使用文生图和文生视频。当本地媒体库记录显示图片在同一个 `--project` 中且保存了 Flow 标题时，图片的 `--ref <uuid>`（[#995](https://github.com/ffroliva/gflow-cli/issues/995)）以及视频 `i2v` 的 `--initial-frame` / `--end-frame <uuid>`（[#1542](https://github.com/ffroliva/gflow-cli/issues/1542)；自 #2280 起标题可选）均会原地绑定，无需重复上传。
 
 在移植完成之前，以下功能继续使用 labs 驱动：其他 UUID 媒体引用、没有名称的实体 ID、指令卡，以及矩阵中的其余部分（`GFLOW_CLI_FLOW_HOST`，见 [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)）。
 

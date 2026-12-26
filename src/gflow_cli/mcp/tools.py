@@ -36,12 +36,12 @@ from mcp.server.mcpserver.context import Context
 from pydantic import Field
 
 from gflow_cli import auth as auth_mod
-from gflow_cli import telemetry, telemetry_upload
+from gflow_cli import json_output, telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.image import AgentInstruction, recorded_in_project
+from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid, is_video_file
 from gflow_cli.auth import verification
@@ -49,7 +49,7 @@ from gflow_cli.cli_data import collect_usage_stats
 from gflow_cli.cli_image import lookup_project_in_catalog
 from gflow_cli.cli_instructions import classify_refs, refuse_provider_refs
 from gflow_cli.config import UiMode, get_settings
-from gflow_cli.data.models import AssetKind, AssetLookup
+from gflow_cli.data.models import AssetKind
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
@@ -76,6 +76,8 @@ from gflow_cli.mcp.generation_params import browser_visibility as _browser_visib
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
 from gflow_cli.mcp.generation_params import profile_error as _profile_error
+from gflow_cli.mcp.generation_params import ref_meta_entry as _ref_meta_entry
+from gflow_cli.mcp.generation_params import resolve_i2v_frame_ref as _resolve_i2v_frame_ref
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
@@ -212,13 +214,18 @@ _UNKNOWN_ERROR_TYPE = "https://gflow-cli.dev/errors/unknown"
 
 
 def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
-    """RFC-9457 envelope for a non-GFlowError (#473); class name only, message stays in logs
-    (it can carry paths, profile names, or tokens)."""
-    detail = f"Unexpected {type(exc).__name__}; details were logged server-side."
-    return {
+    """RFC-9457 envelope for a non-GFlowError (#473, #2279); class name and crash
+    signature only — message stays in logs (it can carry paths, links, or tokens)."""
+    cls_name = type(exc).__name__
+    signature = json_output.crash_signature(exc)
+    head = f"Unexpected {cls_name} ({signature})" if signature else f"Unexpected {cls_name}"
+    ref = getattr(exc, "incident_ref", None)
+    detail = f"{head}; details were logged server-side. {json_output.report_advice(ref)}"
+    out: dict[str, Any] = {
         "type": _UNKNOWN_ERROR_TYPE,
         "title": "Unexpected Error",
         "status": 500,
+        "exception_class": cls_name,
         "detail": detail,
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
@@ -226,6 +233,11 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
         **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
+    if signature is not None:
+        out["fingerprint"] = signature
+    if ref is not None and isinstance(getattr(ref, "id", None), str):
+        out["incident"] = {"id": ref.id, "capture_status": ref.capture_status}
+    return out
 
 
 async def _record_tool_use(
@@ -803,56 +815,17 @@ def _enrich_image_refs(
     return None
 
 
-def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
-    """Build the ``display_name``/``local_path`` metadata entry for one catalog asset."""
-    entry: dict[str, str] = {}
-    name = asset.metadata_json.get("display_name")
-    if isinstance(name, str) and name:
-        entry["display_name"] = name
-    for local_file in asset.local_files:
-        if (path := verified_local_path(local_file)) is not None:
-            entry["local_path"] = str(path)
-            entry["local_sha256"] = local_file.sha256 or ""
-            break
-    return entry
-
-
 def _resolve_i2v_payload_refs(
     data_repo: DataRepository, profile: str, payload: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Enrich i2v UUID frames with catalog caption, local fallback, and project id (#1542)."""
     target_project = pid if isinstance(pid := payload.get("project_id"), str) else None
+    allow_by_id = get_settings().flow_host != "labs.google"  # labs needs a caption (#2280)
     for ref_key in ("start_image_ref", "end_image_ref"):
-        ref_id = payload.get(ref_key)
-        if ref_id is None:
-            continue
-        asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
-        if asset is None:
-            return _bad_param(
-                "Reference Not Found",
-                f"'{ref_id}' was not found in your asset catalog for profile "
-                f"{profile!r}. Generate the image first, or pass a local file path.",
-            )
-        if asset.kind is not AssetKind.IMAGE:
-            return _bad_param(
-                "Reference Not Usable",
-                f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
-            )
-        entry = _ref_meta_entry(asset)
-        by_id = get_settings().flow_host != "labs.google"  # labs needs a caption (#2280)
-        if not entry and not (by_id and recorded_in_project(asset.flow_project_id, target_project)):
-            return _bad_param(
-                "Reference Not Usable",
-                f"'{ref_id}' has neither a catalog display name nor a verified "
-                "local image fallback.",
-            )
-        if display_name := entry.get("display_name"):
-            payload[f"{ref_key}_display_name"] = display_name
-        if local_path := entry.get("local_path"):
-            payload[f"{ref_key}_local_path"] = local_path
-            payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
-        if asset.flow_project_id:
-            payload[f"{ref_key}_flow_project_id"] = asset.flow_project_id
+        if err := _resolve_i2v_frame_ref(
+            data_repo, profile, payload, ref_key, target_project, allow_by_id=allow_by_id
+        ):
+            return err
     return None
 
 

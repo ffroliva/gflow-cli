@@ -26,7 +26,7 @@ from gflow_cli.services.speech_synthesizers import (
     ElevenLabsTtsSynthesizer,
     GeminiTtsSynthesizer,
 )
-from gflow_cli.services.speech_synthesizers.elevenlabs import expected_tts_cost
+from gflow_cli.services.speech_synthesizers.elevenlabs import expected_tts_cost, validate_request
 from gflow_cli.services.video_assembly import clear_stale_reservation, publish_output
 
 Provider = Literal["edge", "gemini", "elevenlabs"]
@@ -83,6 +83,21 @@ def _check_elevenlabs_cap(script: str, max_credits: int | None) -> int:
     return expected
 
 
+def preflight_elevenlabs(
+    script: str,
+    *,
+    voice: str | None,
+    rate: str,
+    pitch: str,
+    max_credits: int | None,
+    settings: Settings,
+) -> int:
+    """Every refusal that needs no request, and the expected cost when there is none."""
+    expected = _check_elevenlabs_cap(script, max_credits)
+    validate_request(_elevenlabs_key(settings), SynthesisRequest(script, voice, rate, pitch))
+    return expected
+
+
 def narrate(
     *,
     out_file: Path,
@@ -99,7 +114,18 @@ def narrate(
 ) -> NarrationResult:
     script = _read_script(text, text_file)
     validate_narration(script, provider, rate, pitch, max_credits=max_credits)
-    expected = _check_elevenlabs_cap(script, max_credits) if provider == "elevenlabs" else None
+    expected: int | None = None
+    if provider == "elevenlabs" and synthesizer is not None:
+        expected = _check_elevenlabs_cap(script, max_credits)  # an injected adapter has its own key
+    elif provider == "elevenlabs":
+        expected = preflight_elevenlabs(
+            script,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            max_credits=max_credits,
+            settings=settings or get_settings(),
+        )
     if not out_file.parent.is_dir():
         raise ConfigurationError(
             f"Narration output parent does not exist: {out_file.parent}",
@@ -301,12 +327,14 @@ def _make_synthesizer(provider: Provider, settings: Settings) -> SpeechSynthesiz
     if provider == "edge":
         return EdgeTtsSynthesizer()
     if provider == "elevenlabs":
-        key = (
-            settings.elevenlabs_api_key.get_secret_value() if settings.elevenlabs_api_key else None
-        )
-        return ElevenLabsTtsSynthesizer(api_key=key)
+        return ElevenLabsTtsSynthesizer(api_key=_elevenlabs_key(settings))
     key = settings.gemini_tts_api_key.get_secret_value() if settings.gemini_tts_api_key else None
     return GeminiTtsSynthesizer(api_key=key)
+
+
+def _elevenlabs_key(settings: Settings) -> str | None:
+    key = settings.elevenlabs_api_key
+    return key.get_secret_value() if key else None
 
 
 def _valid_rate(rate: str) -> bool:

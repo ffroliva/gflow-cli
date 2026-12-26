@@ -6,6 +6,24 @@
 
 ## Current release
 
+**v0.123.0 — beta.** A security and fix release: a failed browser request no longer writes the Google session to the log, refused downloads say why, and errors stop advising a second paid generation.
+
+**Security.**
+- **The browser engine's errors no longer quote request headers and links**, so session cookies, the Bearer token and signed links stay out of the log and the output ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)). `gflow logs clean` finds and removes them in logs saved by earlier versions, and `gflow doctor` checks Claude Desktop's.
+
+**Changed.**
+- **`image i2i` with `nano3` sends 2 to 5 captioned references over direct HTTP** at 3:4, count 1 (#2142).
+- **An unexpected error names its class and a signature** and says how to report it (#2279).
+
+**Fixed.**
+- **A refused download link carries a `reason`**, and more of Google's image hosts are accepted (#2279).
+- **A refused or interrupted image download no longer advises generating again** (#2275), and a lost connection is a network error, exit 6 (#2271).
+- **Uncaptioned images of the same project work as `video i2v` frames** (#2280), and `media restore` restores a character's image (#2201).
+
+Full ledger: [LIVE_VERIFICATION_v0.123.0](LIVE_VERIFICATION_v0.123.0.md).
+
+<details><summary>v0.122.0 — retired models, reconcile and prompt history</summary>
+
 **v0.122.0 — beta.** The models Flow has retired are gone, `gflow reconcile` settles a job whose outcome was lost, `gflow serve` reads local files only from allowed directories, and prompt history can be read back.
 
 **Security.**
@@ -23,6 +41,8 @@
 - **Older images can be upscaled from Flow's download menu**, and `gflow update` stops before it breaks a Windows `uv tool` install in use (#2208).
 
 Full ledger: [LIVE_VERIFICATION_v0.122.0](LIVE_VERIFICATION_v0.122.0.md).
+
+</details>
 
 <details><summary>v0.121.0 — concurrency, download and local-write fixes</summary>
 
@@ -1468,6 +1488,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Security and fix release: request headers and links kept out of the browser engine's errors; refusal reasons for downloads; no advice to generate again after a refused download; uncaptioned `video i2v` frames; `nano3` with 2 to 5 references over direct HTTP | ✅ done (v0.123.0) |
 | Retired models refused with a replacement; `gflow reconcile`; `gflow serve` input directories; prompt history and `gflow_show_media`; `gflow request-key`; `--env-file`; Python 3.14 | ✅ done (v0.122.0) |
 | Fix release: concurrent first-run database creation; earlier downloads kept; confined queued `out_file`; `auth open` refused outside a terminal; agent-composer error row ends the wait; atomic local writes; `video extend --ref` upload wait; uncaptioned in-project `image i2i` | ✅ done (v0.121.0) |
 | `gflow mcp setup` for every supported client (Codex, Claude Code); Openverse and Flow Music sounds in `audio generate`; `--resolution`, 8K upscale and `image pptx`; MCP network-path refusals; project creation and rename on more flow.google.com layouts | ✅ done (v0.120.0) |

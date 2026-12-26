@@ -17,9 +17,11 @@ from pydantic import Field, ValidationError
 
 from gflow_cli._cli_helpers import image_upscale_route, resolve_tool_specs, upscale_route
 from gflow_cli.api.generation_route import Route
+from gflow_cli.api.image import recorded_in_project
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.config import UiMode
-from gflow_cli.data.models import AssetLookup
+from gflow_cli.data.models import AssetKind, AssetLookup
+from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.errors import NextAction, outcome_members
 from gflow_cli.mcp.out_file import checked_input
@@ -353,3 +355,60 @@ def _invalid_tools(detail: str, *, rule: str) -> dict[str, Any]:
         "status": "invalid_tools",
         "error": bad_param("Invalid Tools", detail, errors=[member])["error"],
     }
+
+
+def ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
+    """Build the ``display_name``/``local_path`` metadata entry for one catalog asset."""
+    entry: dict[str, str] = {}
+    name = asset.metadata_json.get("display_name")
+    if isinstance(name, str) and name:
+        entry["display_name"] = name
+    for local_file in asset.local_files:
+        if (path := verified_local_path(local_file)) is not None:
+            entry["local_path"] = str(path)
+            entry["local_sha256"] = local_file.sha256 or ""
+            break
+    return entry
+
+
+def resolve_i2v_frame_ref(
+    data_repo: DataRepository,
+    profile: str,
+    payload: dict[str, Any],
+    ref_key: str,
+    target_project: str | None,
+    *,
+    allow_by_id: bool,
+) -> dict[str, Any] | None:
+    """Resolve and enrich one i2v frame UUID (``start_image_ref`` or ``end_image_ref``)."""
+    ref_id = payload.get(ref_key)
+    if ref_id is None:
+        return None
+    asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
+    if asset is None:
+        return bad_param(
+            "Reference Not Found",
+            f"'{ref_id}' was not found in your asset catalog for profile "
+            f"{profile!r}. Generate the image first, or pass a local file path.",
+        )
+    if asset.kind is not AssetKind.IMAGE:
+        return bad_param(
+            "Reference Not Usable",
+            f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
+        )
+    entry = ref_meta_entry(asset)
+    if not entry and not (
+        allow_by_id and recorded_in_project(asset.flow_project_id, target_project)
+    ):
+        return bad_param(
+            "Reference Not Usable",
+            f"'{ref_id}' has neither a catalog display name nor a verified local image fallback.",
+        )
+    if display_name := entry.get("display_name"):
+        payload[f"{ref_key}_display_name"] = display_name
+    if local_path := entry.get("local_path"):
+        payload[f"{ref_key}_local_path"] = local_path
+        payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
+    if asset.flow_project_id:
+        payload[f"{ref_key}_flow_project_id"] = asset.flow_project_id
+    return None

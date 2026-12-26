@@ -1123,6 +1123,23 @@ class TestDownload:
         assert paths[0].read_bytes() == b"good"
 
     @pytest.mark.asyncio
+    async def test_a_failed_download_does_not_log_the_signed_link(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        url = "https://lh3.googleusercontent.com/a.png?Signature=FAKESIGNATURE"
+        client = MagicMock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.get = AsyncMock(side_effect=RuntimeError(f"403 for url {url}"))
+        with patch("httpx.AsyncClient", return_value=client), capture_logs() as logs:
+            await UiAutomationTransport._download([url, url + "&x"], tmp_path, cookies={})
+            await UiAutomationTransport._download(
+                ["https://evil.example/?Signature=FAKESIGNATURE"], tmp_path, cookies={}
+            )
+        assert len(logs) == 3
+        assert "FAKESIGNATURE" not in str(logs) + capsys.readouterr().err
+
+    @pytest.mark.asyncio
     async def test_empty_urls_returns_empty_paths(self, tmp_path: Path) -> None:
         client = _FakeHttpxClient()
         with patch("httpx.AsyncClient", return_value=client):

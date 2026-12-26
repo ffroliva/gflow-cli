@@ -488,3 +488,17 @@ def test_elevenlabs_narrate_reports_cost_and_write_failure_charged_maybe(
             synthesizer=adapter,
         )
     assert raised.value.charged == "maybe"
+
+
+def test_no_expected_cost_notice_for_a_request_that_is_never_sent(tmp_path: Path) -> None:
+    shown: list[int] = []
+    with pytest.raises(ConfigurationError):
+        narrate(
+            text="hello",
+            out_file=tmp_path / "voice.mp3",
+            provider="elevenlabs",
+            voice=None,
+            max_credits=10,
+            on_expected_cost=shown.append,
+        )
+    assert shown == []

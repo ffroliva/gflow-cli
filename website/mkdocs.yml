@@ -12,6 +12,7 @@ site_dir: site
 
 theme:
   name: material
+  custom_dir: overrides
   logo: assets/favicon.svg
   favicon: assets/favicon.svg
   language: en
@@ -50,6 +51,8 @@ extra_javascript:
   - javascripts/brand.js
 
 markdown_extensions:
+  # "#290 routes ..." at the start of a line is an issue number, not a heading
+  - pymdownx.saneheaders
   - admonition
   - attr_list
   - md_in_html

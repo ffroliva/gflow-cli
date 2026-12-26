@@ -433,6 +433,7 @@ async def test_mcp_elevenlabs_acquires_server_rate_limiter_before_mkdir(
     from gflow_cli.services.audio_narration import NarrationResult
 
     monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
     config.reset_settings()
     acquire = AsyncMock(return_value=False)
     monkeypatch.setattr(common._rate_limiter, "acquire", acquire)
@@ -457,4 +458,41 @@ async def test_mcp_elevenlabs_acquires_server_rate_limiter_before_mkdir(
     ok = await gflow_voice_tts(text="hello", out_file="edge.mp3", provider="edge")
     assert ok["status"] == "ok"
     assert acquire.await_count == 1
+    config.reset_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refused",
+    [
+        {"max_credits": None},
+        {"max_credits": 1},
+        {"voice": None},
+        {"rate": "+10%"},
+    ],
+    ids=["no-cap", "over-cap", "no-voice", "custom-rate"],
+)
+async def test_mcp_elevenlabs_refusal_takes_no_rate_token_and_makes_no_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, refused
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli import config
+    from gflow_cli.mcp import tools as common
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    config.reset_settings()
+    acquire = AsyncMock(return_value=True)
+    monkeypatch.setattr(common._rate_limiter, "acquire", acquire)
+
+    arguments = {"voice": "voice123", "max_credits": 10, **refused}
+    response = await gflow_voice_tts(
+        text="hello", out_file="nested/voice.mp3", provider="elevenlabs", **arguments
+    )
+
+    assert response["status"] == "error"
+    acquire.assert_not_awaited()
+    assert not (tmp_path / "nested").exists()
     config.reset_settings()

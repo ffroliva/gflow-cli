@@ -874,18 +874,34 @@ async def test_a_body_that_is_not_an_mp4_is_refused(tmp_path: Any) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("src", "resp"),
+    ("src", "resp", "reason"),
     [
-        ("https://evil.example/asb/x", None),
-        ("https://flow.google.com/asb/opaque", _Resp("https://evil.example/v.mp4", 200, MP4)),
-        ("https://flow.google.com/asb/opaque", _Resp("http://googlevideo.com/v", 200, MP4)),
-        ("https://flow.google.com/asb/opaque", _Resp("https://rr2.googlevideo.com/v", 403, b"")),
-        ("https://flow.google.com/asb/opaque", _Resp("https://rr2.googlevideo.com/v", 200, b"no")),
+        ("https://evil.example/asb/x", None, "host-not-listed"),
+        (
+            "https://flow.google.com/asb/opaque",
+            _Resp("https://evil.example/v.mp4", 200, MP4),
+            "host-not-listed",
+        ),
+        (
+            "https://flow.google.com/asb/opaque",
+            _Resp("http://googlevideo.com/v", 200, MP4),
+            "not-https",
+        ),
+        (
+            "https://flow.google.com/asb/opaque",
+            _Resp("https://rr2.googlevideo.com/v", 403, b""),
+            None,
+        ),
+        (
+            "https://flow.google.com/asb/opaque",
+            _Resp("https://rr2.googlevideo.com/v", 200, b"no"),
+            None,
+        ),
     ],
     ids=["refused-src", "off-google", "plain-http", "http-403", "not-an-mp4"],
 )
 async def test_a_refused_clip_says_it_is_paid_for_and_how_to_recover_it(
-    tmp_path: Any, src: str, resp: Any
+    tmp_path: Any, src: str, resp: Any, reason: str | None
 ) -> None:
     """The clip is finished and billed: advice to generate again would charge it twice (#2272)."""
     from gflow_cli.api.transports._common import recoverable_clip_hint
@@ -895,7 +911,11 @@ async def test_a_refused_clip_says_it_is_paid_for_and_how_to_recover_it(
         await aoc.download_video(_page_answering(resp), src, "u-1", _saver(tmp_path))
 
     assert refused.value.charged == "yes"
-    assert refused.value.remediation == recoverable_clip_hint("u-1")
+    assert refused.value.refusal_reason == reason
+    if reason is None:
+        assert refused.value.remediation == recoverable_clip_hint("u-1")
+    else:  # the free recovery applies the same host list (#2279)
+        assert "clip u-1 is in your Flow project" in refused.value.remediation
     assert not list(tmp_path.iterdir())
 
 

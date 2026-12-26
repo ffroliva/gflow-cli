@@ -14,6 +14,9 @@ if TYPE_CHECKING:
 
 #: Whether Flow may have billed the failed operation (#1201).
 Charged = Literal["no", "maybe", "yes"]
+#: Why gflow refused a download link (#2279). A stable set: it is in the problem details, the
+#: weekly totals and docs/ERRORS.md. ``other`` is a refusal ``download_refusal`` cannot name.
+DownloadRefusal = Literal["not-https", "host-not-listed", "malformed-link", "other"]
 #: What a caller should do next (#1201). See docs/ERRORS.md for each value's meaning.
 NextAction = Literal[
     "retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "consent", "none"
@@ -46,6 +49,7 @@ class ProblemDetails(TypedDict, total=False):
     remediation: str  # gflow extension
     remediation_hint: str  # deprecated alias
     route: str  # gflow extension — sanitized route name, NOT full URL
+    reason: DownloadRefusal  # gflow extension (#2279) — why a download link was refused
     incident: dict[str, str]  # gflow extension — remote-safe {id, capture_status} ONLY
     charged: Charged  # gflow extension (#1201) — always present
     next_action: NextAction  # gflow extension (#1201) — always present, agrees with retryable
@@ -81,6 +85,8 @@ class GFlowError(Exception):
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).
     incident_ref: IncidentRef | None = None
+    #: #2279: why gflow refused the link to a finished item; set by ``refused_download``.
+    refusal_reason: DownloadRefusal | None = None
     #: #1804: result warnings a command earned before it failed (a project Flow saved under
     #: another title). Set post-raise by the command; the CLI error output carries them.
     result_warnings: list[dict[str, str]] | None = None
@@ -189,23 +195,32 @@ class GFlowError(Exception):
             out["remediation_hint"] = self.remediation
         if self.route:
             out["route"] = self.route
+        if self.refusal_reason is not None:
+            out["reason"] = self.refusal_reason
         if (ref := self.incident_ref) is not None:
             out["incident"] = {"id": ref.id, "capture_status": ref.capture_status}
         out["charged"] = self.charged
         out["next_action"] = self.resolved_next_action()
         if self.operation_id:
             out["operation_id"] = self.operation_id
-        # The media a failed run already made, set on the instance by the raise site
-        # (a partial chain, a cap refusal, or Flow accepting the submit before the error).
-        # isinstance, not truthiness: a MagicMock answers every getattr with a truthy mock.
-        ids: object = getattr(self, "completed_media_ids", None)
-        if isinstance(ids, (list, tuple)) and ids:
-            out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
-        report: object = getattr(self, "sync_report", None)
-        if isinstance(report, dict) and report:  # set by `data sync` on a failed sweep
-            out["sync_report"] = cast("dict[str, Any]", report)
+        out.update(_run_evidence(self))
         out["docs"] = cli_docs_pointer(self.problem_type)
         return out
+
+
+def _run_evidence(error: GFlowError) -> ProblemDetails:
+    """What the failed run had already made or written."""
+    out: ProblemDetails = {}
+    # The media a failed run already made, set on the instance by the raise site
+    # (a partial chain, a cap refusal, or Flow accepting the submit before the error).
+    # isinstance, not truthiness: a MagicMock answers every getattr with a truthy mock.
+    ids: object = getattr(error, "completed_media_ids", None)
+    if isinstance(ids, (list, tuple)) and ids:
+        out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
+    report: object = getattr(error, "sync_report", None)
+    if isinstance(report, dict) and report:  # set by `data sync` on a failed sweep
+        out["sync_report"] = cast("dict[str, Any]", report)
+    return out
 
 
 _UNCHARGED_ATTR = "_gflow_uncharged"
@@ -281,7 +296,8 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
     ``maybe`` / ``reconcile`` is the truth. Other actions (``reauth``, ``fix_input``,
     ``retry_after``) are kept. Non-:class:`GFlowError` exceptions are stamped via
     :func:`mark_uncharged` so boundaries report ``charged="no"`` while keeping
-    ``next_action="none"`` and ``retryable=False`` (#1968). The exception always
+    ``next_action="none"`` and ``retryable=False`` (#1968). A refused download link is
+    never a retry: the same check refuses it again (#2279). The exception always
     propagates."""
 
     def __enter__(self) -> None:
@@ -295,7 +311,9 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
         # Resolve first: with charged "no", a site's retryable=False would resolve to "none".
         reconcile = exc.resolved_next_action() == "reconcile"
         exc.charged = "no"
-        if reconcile:
+        if exc.refusal_reason is not None:
+            exc.next_action = "none"
+        elif reconcile:
             exc.next_action = "retry"
             exc.retryable = True
             default = exc._default_remediation  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]

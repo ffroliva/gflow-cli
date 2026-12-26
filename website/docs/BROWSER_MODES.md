@@ -17,11 +17,11 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 ## Headless (direct HTTP, the browser only mints the token)
 
-| Command | Browser mode in v0.122.0 | Why |
+| Command | Browser mode in v0.123.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4), or `nano2-lite` / `nano3` at 9:16, count 1, no reference; no `--thinking-level` or `--resolution`: the measured image shapes (the 9 aspect-dropdown ratios route via Flow's headed UI; an explicit `--resolution` 1k/2k, `nano3` only, also takes the UI and runs headed under `auto`, because a direct request carrying it is not measured, #1985) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
-| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano3`, one image from another project or an uncaptioned one of this project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
+| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept), the same with `nano3` as 2 to 5 at 3:4; with `nano2-lite` / `nano3`, one image from another project or an uncaptioned one of this project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 or 16:9, count 1: the measured text-to-video key. With no `--model`, the key is built from the model selected in the account's Flow settings, and the command goes direct when that selection forms a measured key; an explicit `--duration` or `--resolution` that no measured key carries (for example `--resolution 720p`) takes the headed UI path from the start |
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
@@ -55,7 +55,7 @@ browser has been measured, so `auto` runs them headless.
 
 ## Headed (Flow's UI)
 
-| Command | Browser mode in v0.122.0 | Why |
+| Command | Browser mode in v0.123.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -87,7 +87,7 @@ These conditions also send a request that would otherwise go direct to the heade
 
 ## No browser
 
-| Command | Browser mode in v0.122.0 | Why |
+| Command | Browser mode in v0.123.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -123,12 +123,15 @@ local catalog.
 ## The retry rule
 
 When Flow refuses a direct submit as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, nothing was billed. gflow
-closes that browser process, starts a new headless one, mints a new token and sends the request
-**once** more, logging the `mint.retried` warning. A
+closes that browser process, starts a new one (`headless` under `auto` or `headless`, `headed`
+under `headed`; direct `image upscale` under `auto` retries `headed`), mints a new token and
+sends the request **once** more, logging the `mint.retried` warning. No setting disables this
+single retry on `direct_http` (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP
+altogether), so each refused direct submit can be sent twice. A
 second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `retryable: false`
-and `next_action: "wait"`. Wait out the cooldown in
-[ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back) before trying again, or run with
-`--browser-visibility headed`. For a video upscale, first check that the clip's download options
+and `next_action: "wait"`. Wait for recovery (which varies and has been measured to take hours;
+see [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back)) and send one small probe
+before resuming, or run with `--browser-visibility headed`. For a video upscale, first check that the clip's download options
 in Flow offer the scale ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)). With no scale given, a twice-refused video upscale continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start (exit 28 or 15), keeps the exit-10 refusal ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)). A failure after the request was sent is never resent: it reports
 `charged: "maybe"` and `next_action: "reconcile"`. If the new browser process cannot start,
 the run ends with `RelaunchFailed` (exit 15, `charged: "no"`), whose detail names the refusal. When a request that reached no Flow endpoint falls back

@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from gflow_cli.api.generation_route import (
-    DIRECT_MAX_IMAGE_REFS,
     IMAGE_WIRE_MODELS,
     MEASURED_VIDEO_KEYS,
     VIDEO_FAMILY_MODELS,
@@ -1089,16 +1088,49 @@ def test_an_in_project_ref_with_its_local_file_keeps_the_upload_path() -> None:
             ImageRef("uuid-1", in_project=True, display_name="a"),
             ImageRef("uuid-2", in_project=True, display_name="b"),
         ],
-        [
-            ImageRef(f"uuid-{i}", in_project=i % 2 == 0, display_name=f"c{i}")
-            for i in range(DIRECT_MAX_IMAGE_REFS)
-        ],
+        [ImageRef(f"uuid-{i}", in_project=i % 2 == 0, display_name=f"c{i}") for i in range(4)],
     ],
 )
 def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> None:
     """Measured with 2 and 4 references, from this project, another one and both (#1906)."""
     request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=refs)
     assert direct_can_serve(request) is True
+
+
+def _nano3_refs(total: int, **changes: Any) -> GenerateImageRequest:
+    request = GenerateImageRequest(
+        prompt="a cat",
+        model=ImageModel.BELUGA_THINKING_MED,
+        aspect=ImageAspect.PORTRAIT_THREE_FOUR,
+        refs=[ImageRef(f"u{i}", in_project=True, display_name=f"c{i}") for i in range(total)],
+    )
+    return replace(request, **changes)
+
+
+@pytest.mark.parametrize("count", [2, 3, 4, 5])
+def test_several_refs_go_direct_with_nano3_at_3_4(count: int) -> None:
+    """Measured with 2, 4 and 5 captioned references (#2142)."""
+    assert direct_can_serve(_nano3_refs(count)) is True
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        _nano3_refs(0),
+        _nano3_refs(1),
+        _nano3_refs(6),
+        _nano3_refs(2, count=2),
+        _nano3_refs(2, aspect=ImageAspect.PORTRAIT),
+        _nano3_refs(2, aspect=ImageAspect.LANDSCAPE),
+        _nano3_refs(2, reference_entities=("e1",), reference_entity_names=("Mia",)),
+        _nano3_refs(2, resolution="2k"),
+        _nano3_refs(5, model=ImageModel.NARWHAL),
+        _nano3_refs(2, model=ImageModel.NARWHAL),
+        _nano3_refs(2, model=ImageModel.GEM_PIX_2),
+    ],
+)
+def test_other_nano3_ref_shapes_stay_ui(request_: GenerateImageRequest) -> None:
+    assert direct_can_serve(request_) is False
 
 
 @pytest.mark.parametrize(
@@ -1108,7 +1140,7 @@ def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> 
         GenerateImageRequest(
             prompt="a cat",
             model=ImageModel.NARWHAL,
-            refs=[ImageRef(f"uuid-{i}") for i in range(DIRECT_MAX_IMAGE_REFS + 1)],
+            refs=[ImageRef(f"uuid-{i}") for i in range(5)],
         ),
         # several references with count 2: unmeasured
         GenerateImageRequest(
@@ -1177,8 +1209,8 @@ def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> 
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 only)"),
-        ({"model": ImageModel.BELUGA_THINKING_MED}, "with nano3 (nano2 only)"),
+        ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 or nano3 only)"),
+        ({"model": ImageModel.BELUGA_THINKING_MED}, "at 9:16 (3:4 only)"),
         ({"count": 2}, "count"),
         ({"aspect": ImageAspect.LANDSCAPE}, "at 16:9 (9:16 only)"),
         ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),

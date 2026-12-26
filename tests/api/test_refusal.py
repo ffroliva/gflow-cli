@@ -64,10 +64,12 @@ def test_a_reconcile_refusal_says_check_before_running_again() -> None:
 
 
 def test_a_free_refusal_says_nothing_was_charged_and_names_the_cooldown() -> None:
+    from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
+
     hint = upscale_refusal(rpcid="p0UkFb", code=7, scale="1080p").remediation_hint
 
     assert "nothing was charged" in hint
-    assert "30-60 minute cooldown" in hint
+    assert COOLDOWN_GUIDANCE in hint
     assert "docs/ACCOUNT_SAFETY.md" in hint
 
 
@@ -91,6 +93,7 @@ _UNUSUAL = "PUBLIC_ERROR_UNUSUAL_ACTIVITY"
 
 def test_a_refused_generation_submit_reads_not_charged_and_wait() -> None:
     """The hint already said nothing was charged; the fields now agree with it."""
+    from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
     from gflow_cli.api.transports._mc_refusal import _submit_refusal
 
     err = _submit_refusal(_refusal_reply("ogiZ0b"), ("ogiZ0b",))
@@ -99,7 +102,7 @@ def test_a_refused_generation_submit_reads_not_charged_and_wait() -> None:
     assert (err.charged, err.next_action, is_retryable(err)) == ("no", "wait", False)
     assert err.route == "batchexecute:ogiZ0b"
     assert "nothing was charged" in err.remediation_hint
-    assert "30-60 minute cooldown" in err.remediation_hint
+    assert COOLDOWN_GUIDANCE in err.remediation_hint
 
 
 def test_waf_refusal_final_reads_wait() -> None:
@@ -203,3 +206,112 @@ def test_upscale_cost_note_claims_no_cost_only_for_measured_scales() -> None:
     assert "not been measured" in upscale_cost_note("360p")
     assert "credit balance" in upscale_cost_note("4K")
     assert "8K upscale may spend credits" in upscale_cost_note("8k")
+
+
+# --- #2284: refusal hints share one phrase and never promise a 30-60 min cooldown ----
+
+
+def _all_refusal_hints() -> list[tuple[str, str]]:
+    from gflow_cli.api import _flow_media_edit, refusal
+    from gflow_cli.api.submit_policy import VisibilitySetting
+
+    reconcile_quota = unusual_activity_refusal(
+        "x", route="batchexecute:ogiZ0b", charged="maybe", next_action="reconcile"
+    )
+    refusal.quota_restate_hint(reconcile_quota)
+
+    restated = unusual_activity_refusal(
+        "x", route="batchexecute:ogiZ0b", charged="no", next_action="wait"
+    )
+    restated.charged = "maybe"
+    refusal.restate_hint(restated)
+
+    hints: list[tuple[str, str]] = [
+        (
+            "unusual_activity:no:wait",
+            unusual_activity_refusal(
+                "x", route="batchexecute:x", charged="no", next_action="wait"
+            ).remediation,
+        ),
+        (
+            "unusual_activity:maybe:wait",
+            unusual_activity_refusal(
+                "x", route="batchexecute:x", charged="maybe", next_action="wait"
+            ).remediation,
+        ),
+        (
+            "unusual_activity:maybe:reconcile",
+            unusual_activity_refusal(
+                "x", route="batchexecute:x", charged="maybe", next_action="reconcile"
+            ).remediation,
+        ),
+        ("quota_restate_hint", reconcile_quota.remediation),
+        ("restate_hint", restated.remediation),
+        (
+            "upscale_refusal:1080p",
+            upscale_refusal(rpcid="p0UkFb", code=7, scale="1080p").remediation,
+        ),
+        ("upscale_refusal:4k", upscale_refusal(rpcid="p0UkFb", code=7, scale="4k").remediation),
+        ("waf_refusal_final", refusal.waf_refusal_final().remediation),
+    ]
+    for setting in VisibilitySetting:
+        hints.append(
+            (f"_image_refusal_hint:{setting.value}", _flow_media_edit._image_refusal_hint(setting))
+        )
+        hints.append(
+            (
+                f"_video_refusal_hint:{setting.value}",
+                _flow_media_edit._video_refusal_hint(setting, "1080p"),
+            )
+        )
+    return hints
+
+
+def test_no_refusal_hint_promises_30_60_minute_cooldown() -> None:
+    import re
+
+    forbidden = re.compile(r"30\s*[-–]\s*60|30\s+to\s+60|\bminutes?\b", re.IGNORECASE)
+    for site, hint in _all_refusal_hints():
+        assert not forbidden.search(hint), f"{site} still promises fixed cooldown: {hint!r}"
+        lower = hint.lower()
+        assert "varies" in lower, f"{site} missing 'varies': {hint!r}"
+        assert "hours" in lower, f"{site} missing 'hours': {hint!r}"
+        assert "probe" in lower, f"{site} missing 'probe': {hint!r}"
+        assert "docs/ACCOUNT_SAFETY.md" in hint, f"{site} missing doc pointer: {hint!r}"
+
+
+def test_all_refusal_hint_sites_use_single_cooldown_guidance_phrase() -> None:
+    from gflow_cli.api import _flow_media_edit, refusal
+
+    phrase = getattr(refusal, "COOLDOWN_GUIDANCE", None)
+    assert isinstance(phrase, str) and phrase, "refusal.COOLDOWN_GUIDANCE must be defined"
+    assert getattr(_flow_media_edit, "COOLDOWN_GUIDANCE", None) is phrase
+    for site, hint in _all_refusal_hints():
+        assert phrase in hint, f"{site} does not include COOLDOWN_GUIDANCE: {hint!r}"
+
+
+def test_no_doc_or_skill_promises_30_60_minute_cooldown() -> None:
+    import re
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    globs = ("README.md", "KNOWN_ISSUES.md", "skills/**/SKILL.md", "docs/*.md")
+    paths = [
+        p
+        for g in globs
+        for p in sorted(repo.glob(g))
+        if not p.name.startswith("LIVE_VERIFICATION_")
+    ]
+    stale = re.compile(
+        r"30\s*[-–]\s*60\s+minute\s+cooldown"
+        r"|cool\s*down[^.\n]{0,40}30\s*[-–]\s*60"
+        r"|Wait\s+30\s*[-–]\s*60\s+min"
+        r"|Stop\s+for\s+30\s+to\s+60\s+minutes",
+        re.IGNORECASE,
+    )
+    hits = [
+        f"{p.relative_to(repo).as_posix()}: {m.group(0)!r}"
+        for p in paths
+        for m in stale.finditer(p.read_text(encoding="utf-8"))
+    ]
+    assert not hits, hits

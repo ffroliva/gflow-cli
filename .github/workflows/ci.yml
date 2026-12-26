@@ -648,11 +648,12 @@ jobs:
         run: uv sync --frozen --extra dev --extra patchright
 
       - name: Engine contract tests
-        run: uv run --no-sync python -m pytest -m engine_contract tests/api/test_engine_locator_contract.py tests/test_browser_manager.py -q -rs --junitxml=pytest-engine.xml
+        run: uv run --no-sync python -m pytest -m engine_contract tests/api/test_engine_locator_contract.py tests/test_browser_manager.py tests/api/transports/test_request_headers_real_engine.py -q -rs --junitxml=pytest-engine.xml
 
-      # 2 locator cases (one per engine) + the patchright bundle-parse pin (#1324).
+      # 2 locator cases (one per engine) + the patchright bundle-parse pin (#1324)
+      # + the patchright check that an error carries no request headers.
       - name: Test-count guard (every engine contract executed)
-        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-engine.xml 3
+        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-engine.xml 4
 
   # ── Storage container tests (S3 via RustFS, GCS via fake-gcs-server) ───────
   # Nothing ran `-m containers` before this job, so the pinned MinIO image was
