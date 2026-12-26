@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tarfile
 import zipfile
@@ -5,6 +6,25 @@ from importlib import resources
 from pathlib import Path
 
 import pytest
+
+
+def _copy_tracked_files(repo_root: Path, dest: Path) -> None:
+    """Copy git-tracked files into an isolated directory for building."""
+    raw = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+    ).stdout
+    for rel in raw.decode("utf-8").split("\0"):
+        if not rel:
+            continue
+        src = repo_root / rel
+        if not src.is_file():
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
 
 
 def test_migration_resource_is_discoverable() -> None:
@@ -15,9 +35,13 @@ def test_migration_resource_is_discoverable() -> None:
 @pytest.mark.integration
 @pytest.mark.needs_network  # `uv build` fetches the hatchling build backend
 def test_built_distributions_contain_sql_migrations(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    src_dir = tmp_path / "src"
+    _copy_tracked_files(repo_root, src_dir)
     dist_dir = tmp_path / "dist"
     subprocess.run(
         ["uv", "build", "--wheel", "--sdist", "--out-dir", str(dist_dir)],
+        cwd=src_dir,
         check=True,
     )
     wheel = next(dist_dir.glob("gflow_cli-*.whl"))
