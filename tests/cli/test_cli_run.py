@@ -26,6 +26,13 @@ from gflow_cli.cli_run import (
 from gflow_cli.errors import ConfigurationError, WafRejectionError
 from gflow_cli.paths import resolve_batch_output_dir
 
+
+@pytest.fixture(autouse=True)
+def _no_row_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The anti-bot pause between rows protects a live Flow account; there is none here."""
+    monkeypatch.setenv("GFLOW_CLI_JITTER_RANGE", "0")
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

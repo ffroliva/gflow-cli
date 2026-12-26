@@ -29,6 +29,13 @@ from gflow_cli.errors import (
 )
 from tests.fakes import AwaitableMock as MagicMock
 
+
+@pytest.fixture(autouse=True)
+def _fast_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake page changes per scrape, not with time, so the real 0.5 s only waits."""
+    monkeypatch.setattr(agentic_mod, "_POLL_INTERVAL_S", 0.01)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
