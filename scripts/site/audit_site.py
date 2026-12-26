@@ -1,4 +1,5 @@
-"""Audit every page of a built site: WCAG 2.2 A to AAA with axe-core, and the basics of SEO.
+"""Audit every page of a built site: WCAG 2.2 A to AAA and best practices
+with axe-core, and the basics of SEO.
 
     python scripts/site/audit_site.py http://127.0.0.1:8000/gflow-cli/ --axe axe.min.js
 
@@ -40,8 +41,7 @@ _AXE = """async ([scheme, optIn]) => {
   await new Promise(done => setTimeout(done, 150));
   const rules = Object.fromEntries(optIn.map(id => [id, { enabled: true }]));
   const { violations } = await axe.run(document, { rules });
-  return violations.filter(v => v.tags.some(tag => tag.startsWith('wcag')))
-    .map(v => `${v.id} x${v.nodes.length}: ${v.nodes[0].target.join(' ')}`);
+  return violations.map(v => `${v.id} x${v.nodes.length}: ${v.nodes[0].target.join(' ')}`);
 }"""
 
 

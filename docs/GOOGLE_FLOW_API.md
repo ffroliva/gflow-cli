@@ -7,7 +7,7 @@ is a tool of the second kind.
 
 ## Which one to use
 
-| | Gemini API (official) | Automating Flow (unofficial) |
+| Aspect | Gemini API (official) | Automating Flow (unofficial) |
 |---|---|---|
 | Provided by | Google | Third parties, such as gflow-cli |
 | Supported by Google | Yes | No; it can break when Flow changes |
