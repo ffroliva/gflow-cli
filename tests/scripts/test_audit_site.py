@@ -46,6 +46,16 @@ def test_a_sitemap_without_pages_stops_the_audit(monkeypatch: pytest.MonkeyPatch
         audit_site._pages("http://127.0.0.1/x/")
 
 
+@pytest.mark.parametrize(("problems", "status"), [([], 0), ([("u", "no title")], 1)])
+def test_a_problem_is_a_failing_exit(
+    monkeypatch: pytest.MonkeyPatch, problems: list[tuple[str, str]], status: int
+) -> None:
+    monkeypatch.setattr("sys.argv", ["audit_site.py", "http://127.0.0.1/x/", "--axe", "axe.js"])
+    monkeypatch.setattr(audit_site, "_pages", lambda _base: ["u"])
+    monkeypatch.setattr(audit_site, "_audit", lambda _urls, _axe: iter(problems))
+    assert audit_site.main() == status
+
+
 def test_the_site_is_audited_before_it_is_uploaded() -> None:
     workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     steps = yaml.safe_load(workflow)["jobs"]["build"]["steps"]
