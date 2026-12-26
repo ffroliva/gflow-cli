@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Flow project collections (folders) over the wire (`gflow collection` & MCP twins, 0 credits).**
+  Added `gflow collection list|create|move|rename|delete` and matching credit-free MCP tools
+  (`gflow_list_collections`, `gflow_create_collection`, `gflow_move_to_collection`,
+  `gflow_rename_collection`, `gflow_delete_collection`) backed by Flow's `batchexecute` RPCs
+  (`Zzl0ze`, `Uxbujd`, `O2COMe`, `cz8Z4b`, `pGCYOe` with `collection_id` mask), with automatic
+  headless page-evaluation fallback when direct HTTP is unavailable. `create` supports idempotent
+  nested slash paths (`World/Locs/Area/Assets`); `delete` requires `--yes` / `confirm=true`.
+- **Automatic collection routing on image generation (`--collection` / `collection`).**
+  Single-prompt `gflow image t2i`, `gflow image i2i`, `gflow image generate`, and MCP
+  `gflow_generate_image` accept an optional collection UUID or slash path and move all generated
+  images into that folder after completion (creating missing path segments automatically; refused
+  for `provider=gemini` and async `wait=false`).
+
 ## [0.123.0] — 2026-12-25
 
 ### Changed

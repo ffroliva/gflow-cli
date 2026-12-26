@@ -32,7 +32,9 @@ throttle window neither opens on it nor holds it back.
 
 Nothing here retries a 4xx, follows a redirect, keeps a cookie Flow sets, or executes
 unallowed RPCs outside the reads ``nzlxg``, ``HTrJv``, ``UpteDb``, ``Zzl0ze`` and the writes
-``pGCYOe``, ``jHPbke``. All state is per profile: one account's failure never affects another.
+``pGCYOe`` (media trash/restore and collection move), ``jHPbke`` (project create), and
+``Uxbujd`` / ``O2COMe`` / ``cz8Z4b`` (collection create/rename/delete). All state is per
+profile: one account's failure never affects another.
 """
 
 from __future__ import annotations
@@ -85,7 +87,7 @@ _UPSCALE_RPCIDS = frozenset({"as29s", "QZasKb", "jwpduf", "Zzl0ze"})
 # Zzl0ze is also the data sync's project contents read (#1815).
 _READ_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb"}) | _UPSCALE_RPCIDS
 # Never on _gateway.WRITE_RPCIDS: the gateway's sender has no reconcile rule for a lost reply.
-_WRITE_RPCIDS = frozenset({"pGCYOe", "jHPbke"})
+_WRITE_RPCIDS = frozenset({"pGCYOe", "jHPbke", "Uxbujd", "O2COMe", "cz8Z4b"})
 _ALLOWED_RPCIDS = _READ_RPCIDS | _WRITE_RPCIDS
 # The write's throttle names what was throttled: (route, remediation hint), per RPC.
 _WRITE_THROTTLE = {
@@ -97,6 +99,18 @@ _WRITE_THROTTLE = {
         "project_create_wire",
         "Flow is throttling project creation on this account; wait a minute, then create "
         "the project again.",
+    ),
+    "Uxbujd": (
+        "collections_wire",
+        "Flow rate-limited collection creation. Wait before retrying.",
+    ),
+    "O2COMe": (
+        "collections_wire",
+        "Flow rate-limited collection updates. Wait before retrying.",
+    ),
+    "cz8Z4b": (
+        "collections_wire",
+        "Flow rate-limited collection deletion. Wait before retrying.",
     ),
 }
 # The largest page UpteDb accepts: 200, 500 and 1000 are refused (code 3), #1799 spike.
@@ -713,6 +727,51 @@ async def read_text(profile_dir: Path, rpcid: str, payload: list[Any]) -> str:
     return response.text
 
 
+def _collection_create_outcome_unknown() -> RpcResponseUnavailableError:
+    return RpcResponseUnavailableError(
+        "Uxbujd reply unavailable",
+        route="collections.create_wire",
+        remediation_hint=(
+            "The collection create reached Flow but its reply was lost or unreadable, so the "
+            "folder may already exist. List project collections before retrying."
+        ),
+        charged="no",
+        next_action="reconcile",
+    )
+
+
+def _extract_write_frame(
+    response: httpx.Response,
+    profile_dir: Path,
+    rpcid: str,
+    *,
+    action: str,
+    log_prefix: str,
+    non_idempotent: bool = False,
+) -> object:
+    """Extract the first frame for a write RPC or raise a typed error / fallback signal."""
+    frames = [p for rid, p in parse_frames(response.text) if rid == rpcid]
+    if frames:
+        return frames[0]
+    _tokens.pop(profile_dir, None)
+    errors = rpc_errors(response.text)
+    codes = [e.code for e in errors if e.code is not None]
+    if codes:
+        log.info(f"{log_prefix}.{action}_wire_rpc_error", codes=codes)
+        if _RPC_THROTTLED in codes:
+            raise _write_throttled(rpcid, f"RPC status {_RPC_THROTTLED}", _THROTTLE_DEFAULT_S)
+        raise FlowApiError(
+            f"{rpcid} {action} rejected by Flow (code={codes[0]})",
+            status=response.status_code,
+            code=codes[0],
+            route=rpcid,
+            charged="no",
+        )
+    if non_idempotent:
+        raise _collection_create_outcome_unknown()
+    raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
+
+
 async def direct_set_archived_media(
     profile_dir: Path, media_id: str, project_id: str, *, archived: bool
 ) -> dict[str, Any]:
@@ -724,23 +783,9 @@ async def direct_set_archived_media(
 
     payload = build_mutation_payload(media_id, project_id, archived=archived)
     response, elapsed = await _execute_direct_rpc(profile_dir, "pGCYOe", payload=payload)
-    frames = [p for rpcid, p in parse_frames(response.text) if rpcid == "pGCYOe"]
     action = "trash" if archived else "restore"
-    if not frames:
-        _tokens.pop(profile_dir, None)
-        errors = rpc_errors(response.text)
-        if errors and any(e.code is not None for e in errors):
-            code = next(e.code for e in errors if e.code is not None)
-            log.info(f"media.{action}_wire_rpc_error", codes=[e.code for e in errors])
-            raise FlowApiError(
-                f"pGCYOe mutation rejected by Flow (code={code})",
-                status=response.status_code,
-                code=code,
-                route="pGCYOe",
-                charged="no",
-            )
-        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
-    result = parse_mutation_response(frames[0], expected_media_id=media_id, archived=archived)
+    frame = _extract_write_frame(response, profile_dir, "pGCYOe", action=action, log_prefix="media")
+    result = parse_mutation_response(frame, expected_media_id=media_id, archived=archived)
     _record_wire_host(profile_dir)
     log.info(f"media.{action}_wire", ms=round(elapsed * 1000), media_id=media_id)
     return result
@@ -754,6 +799,96 @@ async def direct_trash_media(profile_dir: Path, media_id: str, project_id: str) 
 async def direct_restore_media(profile_dir: Path, media_id: str, project_id: str) -> dict[str, Any]:
     """Restore a media item over the wire without a browser."""
     return await direct_set_archived_media(profile_dir, media_id, project_id, archived=False)
+
+
+async def _direct_collection_rpc(
+    profile_dir: Path,
+    rpcid: str,
+    payload: list[Any],
+    *,
+    action: str,
+    non_idempotent: bool = False,
+) -> object:
+    try:
+        response, elapsed = await _execute_direct_rpc(
+            profile_dir, rpcid, payload=payload, total_s=_WRITE_TOTAL_S
+        )
+    except WireReadUnavailable as exc:
+        if non_idempotent and exc.reason is WireFallbackReason.REPLY_LOST:
+            raise _collection_create_outcome_unknown() from None
+        raise
+    frame = _extract_write_frame(
+        response,
+        profile_dir,
+        rpcid,
+        action=action,
+        log_prefix="collections",
+        non_idempotent=non_idempotent,
+    )
+    _record_wire_host(profile_dir)
+    log.info(f"collections.{action}_wire", ms=round(elapsed * 1000))
+    return frame
+
+
+async def direct_create_collection(
+    profile_dir: Path,
+    project_id: str,
+    title: str,
+    *,
+    parent_collection_id: str | None = None,
+) -> Any:
+    """Create a Flow collection over the wire (``Uxbujd``) without a browser."""
+    from gflow_cli.api.transports._collections_wire import (
+        build_create_collection_payload,
+        parse_collection_record,
+    )
+
+    payload = build_create_collection_payload(
+        project_id, title, parent_collection_id=parent_collection_id
+    )
+    frame = await _direct_collection_rpc(
+        profile_dir, "Uxbujd", payload, action="create", non_idempotent=True
+    )
+    return parse_collection_record(frame, project_id)
+
+
+async def direct_rename_collection(
+    profile_dir: Path, collection_id: str, project_id: str, title: str
+) -> Any:
+    """Rename a Flow collection over the wire (``O2COMe``) without a browser."""
+    from gflow_cli.api.transports._collections_wire import (
+        build_rename_collection_payload,
+        parse_collection_record,
+    )
+
+    payload = build_rename_collection_payload(collection_id, project_id, title)
+    frame = await _direct_collection_rpc(profile_dir, "O2COMe", payload, action="rename")
+    return parse_collection_record(frame, project_id)
+
+
+async def direct_delete_collection(profile_dir: Path, collection_id: str, project_id: str) -> None:
+    """Delete a Flow collection over the wire (``cz8Z4b``) without a browser."""
+    from gflow_cli.api.transports._collections_wire import build_delete_collection_payload
+
+    payload = build_delete_collection_payload(collection_id, project_id)
+    await _direct_collection_rpc(profile_dir, "cz8Z4b", payload, action="delete")
+
+
+async def direct_move_to_collection(
+    profile_dir: Path,
+    item_ids: list[str],
+    project_id: str,
+    collection_id: str | None,
+) -> list[dict[str, Any]]:
+    """Assign media items to ``collection_id`` (or root) over the wire (``pGCYOe``)."""
+    from gflow_cli.api.transports._collections_wire import (
+        build_move_to_collection_payload,
+        parse_move_to_collection_response,
+    )
+
+    payload = build_move_to_collection_payload(item_ids, project_id, collection_id)
+    frame = await _direct_collection_rpc(profile_dir, "pGCYOe", payload, action="move")
+    return parse_move_to_collection_response(frame)
 
 
 _OUTCOME_UNKNOWN = (

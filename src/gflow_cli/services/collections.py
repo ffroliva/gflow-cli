@@ -1,0 +1,554 @@
+"""Domain service for Google Flow project collections (folders).
+
+Coordinates direct wire RPCs (``Zzl0ze``, ``Uxbujd``, ``O2COMe``, ``cz8Z4b``, ``pGCYOe``)
+with automatic headless browser page-evaluation fallback when direct HTTP is unavailable
+(e.g. when a system proxy is configured). Credit-free (0 credits).
+
+Idempotent reads/mutations (``Zzl0ze``, ``O2COMe``, ``cz8Z4b``, ``pGCYOe``) follow
+``settings.wire_reads`` (matching ``media_trash.py``); non-idempotent collection creation
+(``Uxbujd``) follows ``settings.wire_writes`` (matching ``jHPbke`` project creation) and
+never retries through the browser after a lost reply.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any, TypeVar
+
+import structlog
+
+from gflow_cli import profile_store
+from gflow_cli.api import flow_wire
+from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.flow_wire import WireReadUnavailable
+from gflow_cli.api.submit_policy import BrowserVisibility
+from gflow_cli.api.transports._collections_wire import (
+    CollectionItem,
+    CollectionRecord,
+    parse_collections_from_zzl0ze,
+    resolve_collection_target,
+    validate_collection_title,
+)
+from gflow_cli.api.video import is_media_uuid
+from gflow_cli.config import get_settings
+from gflow_cli.data.models import AssetKind
+from gflow_cli.data.repository import DataRepository
+from gflow_cli.data.store import DataStore
+from gflow_cli.errors import ConfigurationError
+
+log = structlog.get_logger(__name__)
+_T = TypeVar("_T")
+
+
+def _resolve_profile(profile: str | None) -> tuple[str, Path]:
+    settings = get_settings()
+    name = profile_store.resolve_profile(None if profile in (None, "default") else profile)
+    return name, settings.profile_subdir(name)
+
+
+def _require_project_uuid(project_id: str, *, route: str) -> str:
+    clean = project_id.strip()
+    if not is_media_uuid(clean):
+        raise ConfigurationError(
+            detail=f"Invalid Flow project UUID: {project_id!r}",
+            route=route,
+            charged="no",
+        )
+    return clean
+
+
+def _split_segments(raw: str, *, route: str) -> list[str]:
+    segments = [seg.strip() for seg in raw.split("/") if seg.strip()]
+    if not segments:
+        raise ConfigurationError(
+            detail="Collection name or path must contain at least one non-empty segment.",
+            route=route,
+            charged="no",
+        )
+    try:
+        return [validate_collection_title(seg, field="collection segment") for seg in segments]
+    except ValueError as exc:
+        raise ConfigurationError(detail=str(exc), route=route, charged="no") from None
+
+
+def _resolve_collection(cols: list[CollectionRecord], ref: str, *, route: str) -> CollectionRecord:
+    try:
+        return resolve_collection_target(cols, ref)
+    except (KeyError, ValueError) as exc:
+        raise ConfigurationError(detail=str(exc), route=route, charged="no") from None
+
+
+async def _run_write_with_fallback(
+    profile_dir: Path,
+    *,
+    wire_enabled: bool,
+    action: str,
+    wire_fn: Callable[[], Awaitable[_T]],
+    ui_fn: Callable[[FlowApiClient], Awaitable[_T]],
+) -> tuple[_T, str, str | None]:
+    """Try a direct wire write when enabled; fall back to headless page evaluation."""
+    if wire_enabled:
+        try:
+            return await wire_fn(), "direct", None
+        except WireReadUnavailable as exc:
+            log.info(f"collections.{action}_wire_fallback", reason=exc.reason.value)
+    async with FlowApiClient(
+        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
+    ) as client:
+        res = await ui_fn(client)
+    return res, "ui", BrowserVisibility.HEADLESS.value
+
+
+async def _fetch_collections_and_items(
+    profile_dir: Path, project_id: str, *, wire_reads: bool
+) -> tuple[list[CollectionRecord], list[CollectionItem], str, str | None]:
+    """Return ``(collections, items, route, visibility)`` via direct wire or headless fallback."""
+
+    async def _wire() -> tuple[list[CollectionRecord], list[CollectionItem]]:
+        frame = await flow_wire.read_project_contents(profile_dir, project_id)
+        return parse_collections_from_zzl0ze(frame, project_id)
+
+    (cols, items), route, visibility = await _run_write_with_fallback(
+        profile_dir,
+        wire_enabled=wire_reads,
+        action="list",
+        wire_fn=_wire,
+        ui_fn=lambda client: client.list_collections(project_id),
+    )
+    return cols, items, route, visibility
+
+
+def _resolve_local_wire_ids(
+    media_ids: list[str], profile_name: str, project_id: str, items: list[CollectionItem]
+) -> list[str]:
+    """Map user-supplied IDs (catalog id, flow_media_id, or flow_workflow_id) to Flow item_ids."""
+    item_id_set = {it.item_id.lower(): it.item_id for it in items}
+    primary_to_item = {
+        it.primary_media_id.lower(): it.item_id for it in items if it.primary_media_id
+    }
+
+    resolved: list[str] = []
+    unresolved_indices: list[tuple[int, str]] = []
+    for raw_id in media_ids:
+        clean = raw_id.strip()
+        if not clean:
+            continue
+        low = clean.lower()
+        if low in item_id_set:
+            resolved.append(item_id_set[low])
+        elif low in primary_to_item:
+            resolved.append(primary_to_item[low])
+        else:
+            unresolved_indices.append((len(resolved), clean))
+            resolved.append(clean)
+
+    if unresolved_indices:
+        settings = get_settings()
+        with DataStore.open(settings.resolved_db_path()) as store:
+            repo = DataRepository(store)
+            for idx, clean in unresolved_indices:
+                matches = repo.find_assets_by_any_id(clean, profile_name=profile_name)
+                if len(matches) > 1:
+                    matches = [m for m in matches if m.flow_project_id == project_id] or matches
+                if matches:
+                    asset = matches[0]
+                    if asset.kind is AssetKind.IMAGE and asset.flow_workflow_id:
+                        resolved[idx] = asset.flow_workflow_id
+                    else:
+                        resolved[idx] = asset.flow_media_id
+
+    return list(dict.fromkeys(resolved))
+
+
+def _with_full_path(
+    rec: CollectionRecord,
+    cols: list[CollectionRecord],
+    parent_id: str | None,
+    project_id: str,
+) -> CollectionRecord:
+    parent_path = (
+        next((c.path for c in cols if c.collection_id == parent_id), "") if parent_id else ""
+    )
+    full_path = f"{parent_path}/{rec.title}" if parent_path else rec.title
+    return CollectionRecord(
+        collection_id=rec.collection_id,
+        title=rec.title,
+        parent_collection_id=parent_id,
+        project_id=project_id,
+        path=full_path,
+    )
+
+
+def _walk_existing_segments(
+    cols: list[CollectionRecord],
+    segments: list[str],
+    parent_id: str | None,
+    *,
+    route_label: str,
+) -> tuple[str | None, CollectionRecord | None, list[str]]:
+    """Match leading existing path segments; return ``(cur_parent, last_match, remaining)``."""
+    cur_parent = parent_id
+    last_record: CollectionRecord | None = None
+    for idx, seg in enumerate(segments):
+        matches = [
+            c
+            for c in cols
+            if c.parent_collection_id == cur_parent and c.title.lower() == seg.lower()
+        ]
+        if len(matches) > 1:
+            ids = ", ".join(f"{c.path} ({c.collection_id})" for c in matches)
+            raise ConfigurationError(
+                detail=(
+                    f"Multiple sibling collections named {seg!r} exist under parent "
+                    f"{cur_parent or '(root)'}: {ids}. Pass collection_id to disambiguate."
+                ),
+                route=route_label,
+                charged="no",
+            )
+        if not matches:
+            return cur_parent, last_record, list(segments[idx:])
+        cur_parent = matches[0].collection_id
+        last_record = matches[0]
+    return cur_parent, last_record, []
+
+
+async def _ensure_collection_path(
+    profile_dir: Path,
+    project_id: str,
+    segments: list[str],
+    *,
+    parent_id: str | None,
+    existing: list[CollectionRecord],
+    wire_writes: bool,
+    route_label: str,
+) -> tuple[CollectionRecord, bool, str, str | None]:
+    """Walk ``segments`` under ``parent_id``, creating any missing collections idempotently."""
+    if not segments:
+        raise ConfigurationError(
+            detail="Collection path must contain at least one segment.",
+            route=route_label,
+            charged="no",
+        )
+
+    cols = list(existing)
+    cur_parent, last_record, remaining = _walk_existing_segments(
+        cols, segments, parent_id, route_label=route_label
+    )
+    if not remaining and last_record is not None:
+        return last_record, False, "direct", None
+
+    if wire_writes:
+        try:
+            while remaining:
+                rec = await flow_wire.direct_create_collection(
+                    profile_dir, project_id, remaining[0], parent_collection_id=cur_parent
+                )
+                rec = _with_full_path(rec, cols, cur_parent, project_id)
+                cols.append(rec)
+                cur_parent = rec.collection_id
+                last_record = rec
+                remaining.pop(0)
+            if last_record is not None:
+                return last_record, True, "direct", None
+        except WireReadUnavailable as exc:
+            log.info("collections.create_wire_fallback", reason=exc.reason.value)
+
+    async with FlowApiClient(
+        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
+    ) as client:
+        for title in remaining:
+            rec = await client.create_collection(project_id, title, parent_collection_id=cur_parent)
+            rec = _with_full_path(rec, cols, cur_parent, project_id)
+            cols.append(rec)
+            cur_parent = rec.collection_id
+            last_record = rec
+
+    if last_record is None:
+        raise ConfigurationError(
+            detail="Failed to create collection path.", route=route_label, charged="no"
+        )
+    return last_record, True, "ui", BrowserVisibility.HEADLESS.value
+
+
+async def list_collections_service(
+    project_id: str,
+    *,
+    profile: str | None = None,
+    include_items: bool = False,
+    collection: str | None = None,
+) -> dict[str, Any]:
+    """List Flow collections (and optionally items) in ``project_id``."""
+    clean_proj = _require_project_uuid(project_id, route="collections.list")
+    settings = get_settings()
+    profile_name, profile_dir = _resolve_profile(profile)
+    cols, items, route, visibility = await _fetch_collections_and_items(
+        profile_dir, clean_proj, wire_reads=settings.wire_reads
+    )
+    path_by_id = {c.collection_id: c.path for c in cols}
+
+    target_col: CollectionRecord | None = None
+    if collection is not None and collection.strip():
+        target_col = _resolve_collection(cols, collection, route="collections.list")
+
+    filtered_cols = (
+        [
+            c
+            for c in cols
+            if c.collection_id == target_col.collection_id
+            or c.path.lower().startswith(f"{target_col.path.lower()}/")
+        ]
+        if target_col is not None
+        else cols
+    )
+    result: dict[str, Any] = {
+        "status": "ok",
+        "project_id": clean_proj,
+        "profile": profile_name,
+        "collections": [c.as_dict() for c in filtered_cols],
+        "count": len(filtered_cols),
+        "charged": "no",
+        "route": route,
+        "visibility": visibility,
+    }
+    if include_items:
+        target_ids = {c.collection_id for c in filtered_cols} if target_col is not None else None
+        filtered_items = [
+            it
+            for it in items
+            if not it.archived and (target_ids is None or (it.collection_id in target_ids))
+        ]
+        result["items"] = [
+            it.as_dict(collection_path=path_by_id.get(it.collection_id or ""))
+            for it in filtered_items
+        ]
+        result["item_count"] = len(filtered_items)
+    return result
+
+
+async def create_collection_service(
+    project_id: str,
+    name: str,
+    *,
+    parent: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Create a collection (or nested slash path) in ``project_id`` idempotently."""
+    clean_proj = _require_project_uuid(project_id, route="collections.create")
+    segments = _split_segments(name, route="collections.create")
+    settings = get_settings()
+    profile_name, profile_dir = _resolve_profile(profile)
+    cols, _, list_route, list_vis = await _fetch_collections_and_items(
+        profile_dir, clean_proj, wire_reads=settings.wire_reads
+    )
+
+    parent_id: str | None = None
+    if parent is not None and parent.strip():
+        parent_id = _resolve_collection(cols, parent, route="collections.create").collection_id
+
+    rec, created, route, visibility = await _ensure_collection_path(
+        profile_dir,
+        clean_proj,
+        segments,
+        parent_id=parent_id,
+        existing=cols,
+        wire_writes=settings.wire_writes,
+        route_label="collections.create",
+    )
+    if not created:
+        route, visibility = list_route, list_vis
+    return {
+        "status": "ok",
+        "created": created,
+        "collection": rec.as_dict(),
+        "project_id": clean_proj,
+        "profile": profile_name,
+        "charged": "no",
+        "route": route,
+        "visibility": visibility,
+    }
+
+
+async def rename_collection_service(
+    project_id: str,
+    collection: str,
+    new_name: str,
+    *,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Rename an existing Flow collection."""
+    clean_proj = _require_project_uuid(project_id, route="collections.rename")
+    try:
+        clean_title = validate_collection_title(new_name, field="new_name")
+    except ValueError as exc:
+        raise ConfigurationError(
+            detail=str(exc), route="collections.rename", charged="no"
+        ) from None
+    settings = get_settings()
+    profile_name, profile_dir = _resolve_profile(profile)
+    cols, _, _, _ = await _fetch_collections_and_items(
+        profile_dir, clean_proj, wire_reads=settings.wire_reads
+    )
+    target = _resolve_collection(cols, collection, route="collections.rename")
+
+    rec, route, visibility = await _run_write_with_fallback(
+        profile_dir,
+        wire_enabled=settings.wire_reads,
+        action="rename",
+        wire_fn=lambda: flow_wire.direct_rename_collection(
+            profile_dir, target.collection_id, clean_proj, clean_title
+        ),
+        ui_fn=lambda client: client.rename_collection(
+            target.collection_id, clean_proj, clean_title
+        ),
+    )
+
+    parent_path = target.path.rsplit("/", 1)[0] if "/" in target.path else ""
+    new_path = f"{parent_path}/{rec.title}" if parent_path else rec.title
+    updated = CollectionRecord(
+        collection_id=rec.collection_id,
+        title=rec.title,
+        parent_collection_id=target.parent_collection_id,
+        project_id=clean_proj,
+        path=new_path,
+        item_count=target.item_count,
+    )
+    return {
+        "status": "ok",
+        "collection": updated.as_dict(),
+        "previous_path": target.path,
+        "project_id": clean_proj,
+        "profile": profile_name,
+        "charged": "no",
+        "route": route,
+        "visibility": visibility,
+    }
+
+
+async def delete_collection_service(
+    project_id: str,
+    collection: str,
+    *,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Delete a Flow collection (moves the collection and its items to Trash)."""
+    clean_proj = _require_project_uuid(project_id, route="collections.delete")
+    settings = get_settings()
+    profile_name, profile_dir = _resolve_profile(profile)
+    cols, _, _, _ = await _fetch_collections_and_items(
+        profile_dir, clean_proj, wire_reads=settings.wire_reads
+    )
+    target = _resolve_collection(cols, collection, route="collections.delete")
+
+    _, route, visibility = await _run_write_with_fallback(
+        profile_dir,
+        wire_enabled=settings.wire_reads,
+        action="delete",
+        wire_fn=lambda: flow_wire.direct_delete_collection(
+            profile_dir, target.collection_id, clean_proj
+        ),
+        ui_fn=lambda client: client.delete_collection(target.collection_id, clean_proj),
+    )
+
+    return {
+        "status": "ok",
+        "deleted": target.as_dict(),
+        "project_id": clean_proj,
+        "profile": profile_name,
+        "charged": "no",
+        "route": route,
+        "visibility": visibility,
+    }
+
+
+async def move_to_collection_service(
+    project_id: str,
+    media_ids: list[str],
+    collection: str | None = "",
+    *,
+    profile: str | None = None,
+    create_if_missing: bool = False,
+) -> dict[str, Any]:
+    """Move one or more items into ``collection`` (UUID/path) or project root (``""``)."""
+    clean_proj = _require_project_uuid(project_id, route="collections.move")
+    clean_ids = [m.strip() for m in media_ids if m and m.strip()]
+    if not clean_ids:
+        raise ConfigurationError(
+            detail="media_ids must contain at least one identifier.",
+            route="collections.move",
+            charged="no",
+        )
+    settings = get_settings()
+    profile_name, profile_dir = _resolve_profile(profile)
+    cols, items, _, _ = await _fetch_collections_and_items(
+        profile_dir, clean_proj, wire_reads=settings.wire_reads
+    )
+
+    target_id: str | None = None
+    target_path = ""
+    created_collection = False
+    if collection is not None and collection.strip():
+        clean_col = collection.strip()
+        try:
+            col_rec = resolve_collection_target(cols, clean_col)
+            target_id = col_rec.collection_id
+            target_path = col_rec.path
+        except KeyError:
+            if not create_if_missing or is_media_uuid(clean_col):
+                raise ConfigurationError(
+                    detail=f"Collection {collection!r} not found in project {clean_proj}.",
+                    route="collections.move",
+                    charged="no",
+                    remediation_hint=(
+                        "Call gflow_list_collections to inspect existing folders, or pass "
+                        "create_if_missing=True with a slash path."
+                    ),
+                ) from None
+            segments = _split_segments(clean_col, route="collections.move")
+            col_rec, created_collection, _, _ = await _ensure_collection_path(
+                profile_dir,
+                clean_proj,
+                segments,
+                parent_id=None,
+                existing=cols,
+                wire_writes=settings.wire_writes,
+                route_label="collections.move",
+            )
+            target_id = col_rec.collection_id
+            target_path = col_rec.path
+        except ValueError as exc:
+            raise ConfigurationError(
+                detail=str(exc), route="collections.move", charged="no"
+            ) from None
+
+    wire_ids = _resolve_local_wire_ids(clean_ids, profile_name, clean_proj, items)
+
+    moved, route, visibility = await _run_write_with_fallback(
+        profile_dir,
+        wire_enabled=settings.wire_reads,
+        action="move",
+        wire_fn=lambda: flow_wire.direct_move_to_collection(
+            profile_dir, wire_ids, clean_proj, target_id
+        ),
+        ui_fn=lambda client: client.move_media_to_collection(wire_ids, clean_proj, target_id),
+    )
+
+    moved_ids = {str(m.get("item_id", "")).lower() for m in moved}
+    missing_ids = [wid for wid in wire_ids if wid.lower() not in moved_ids]
+
+    res: dict[str, Any] = {
+        "status": "ok",
+        "project_id": clean_proj,
+        "profile": profile_name,
+        "collection_id": target_id,
+        "collection_path": target_path or "(root)",
+        "created_collection": created_collection,
+        "moved": moved,
+        "moved_count": len(moved),
+        "charged": "no",
+        "route": route,
+        "visibility": visibility,
+    }
+    if missing_ids:
+        res["missing_ids"] = missing_ids
+    return res

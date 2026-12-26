@@ -29,6 +29,36 @@ def _is_interactive() -> bool:
     return sys.stdin.isatty()
 
 
+def require_destructive_confirmation(
+    detail: str,
+    prompt: str,
+    *,
+    yes: bool,
+    is_json: bool,
+) -> None:
+    """Enforce ``--yes`` in non-interactive shells or prompt interactively."""
+    if yes:
+        return
+    if not _is_interactive():
+        if is_json:
+            problem_type = "https://gflow-cli.dev/errors/confirmation-required"
+            problem = ProblemDetails(
+                type=problem_type,
+                title="Confirmation required",
+                status=400,
+                detail=detail,
+                charged="no",
+                docs=cli_docs_pointer(problem_type),
+            )
+            json_output.emit(dict(problem))
+            sys.exit(2)
+        click.echo(f"Error: Invalid value for '--yes': {detail}", err=True)
+        sys.exit(2)
+    if not click.confirm(prompt, default=False):
+        click.echo("Aborted.")
+        sys.exit(0)
+
+
 @spends_credits(False)
 @click.group("media")
 def media() -> None:
@@ -105,33 +135,16 @@ def trash_subcommand(
             kind = asset.kind.value
             refuse_provider_asset(resolved_profile, media_id, route="media trash")
 
-        if not yes:
-            if not _is_interactive():
-                if is_json:
-                    problem_type = "https://gflow-cli.dev/errors/confirmation-required"
-                    problem = ProblemDetails(
-                        type=problem_type,
-                        title="Confirmation required",
-                        status=400,
-                        detail="--yes is required when running non-interactively to trash media.",
-                        charged="no",
-                        docs=cli_docs_pointer(problem_type),
-                    )
-                    json_output.emit(dict(problem))
-                    sys.exit(2)
-                click.echo(
-                    "Error: Invalid value for '--yes': "
-                    "--yes is required when running non-interactively to trash media.",
-                    err=True,
-                )
-                sys.exit(2)
-            prompt = (
-                f"Move {kind} {resolved_media_id} in project {resolved_project_id} "
-                f"(profile: {resolved_profile}) to Flow's Trash?"
-            )
-            if not click.confirm(prompt, default=False):
-                click.echo("Aborted.")
-                sys.exit(0)
+        prompt = (
+            f"Move {kind} {resolved_media_id} in project {resolved_project_id} "
+            f"(profile: {resolved_profile}) to Flow's Trash?"
+        )
+        require_destructive_confirmation(
+            "--yes is required when running non-interactively to trash media.",
+            prompt,
+            yes=yes,
+            is_json=is_json,
+        )
 
         result = await trash_media_service(
             media_id, profile=profile, project_id=project_id, route="media trash"

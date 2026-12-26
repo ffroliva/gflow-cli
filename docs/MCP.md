@@ -328,6 +328,16 @@ tools.
   **Writes are CLI-only.** `gflow config set` and `unset` have no MCP tool, so an agent cannot change the operator's spending caps, credentials or browser visibility through the protocol. This exemption is not a security boundary: an agent that has a shell can run `gflow config set` itself, or edit the `.env` files directly. Treat it as the absence of a convenient path, and restrict shell access where the settings must hold.
 * `capabilities://self` and `capabilities://self/{profile}`: What gflow can drive, as `yes`/`no`/`partial`/`unknown` per capability with a note on every `partial` — the same JSON document as `gflow capabilities --json` and `gflow capabilities --profile <name> --json` ([#1197](https://github.com/ffroliva/gflow-cli/issues/1197), [#1212](https://github.com/ffroliva/gflow-cli/issues/1212)), except on a no-spend server, where `generate.image`, `generate.video` and `submit.no_wait` are `no` (no generate tool is registered). Read it before planning: `cancel.server` and `idempotent_submit` are `no`, and `submit.no_wait`/`status`/`wait` are reached here through `wait=false` and `tasks/get`, which need a client with the SEP-2663 Tasks extension. Makes no call to Flow: `host` reports the `GFLOW_CLI_FLOW_HOST` setting, and `host_observed` reports the last Flow host recorded on disk for the active/default profile (`capabilities://self`) or named profile (`capabilities://self/{profile}`) as `{"host", "observed_at", "age_seconds"}` — or `null` when unobserved. `host_observed` is a dated observation only and never alters capability values. Key meanings: [CAPABILITIES.md](CAPABILITIES.md).
 
+## Collections (Folders) Tools
+
+Credit-free (0 credits) wire tools for managing Flow project collections (nested folders) with automatic headless page-evaluation fallback when direct HTTP is unavailable:
+
+* `gflow_list_collections(project, profile, include_items, collection)`: Lists nested project collections (`Zzl0ze`) with reconstructed slash paths (`World/Locs/Area/Assets`) and item counts; optional `include_items=true` returns non-archived items and `collection` filters to a subtree.
+* `gflow_create_collection(project, name, parent, profile)`: Idempotently creates a collection or nested slash path (`Uxbujd`; direct HTTP gated by `GFLOW_CLI_WIRE_WRITES=1`, otherwise headless page evaluation).
+* `gflow_move_to_collection(project, media_ids, collection, profile, create_if_missing)`: Moves one or more media items (`flow_media_id`, `flow_workflow_id`, or local catalog IDs) into a target collection UUID/slash path or back to project root (`collection=""`, `pGCYOe` with `collection_id` mask). `gflow_generate_image` also accepts optional `collection` (with `wait=true`, Flow provider only) to auto-move generated images after completion.
+* `gflow_rename_collection(project, collection, new_name, profile)`: Renames an existing collection in place (`O2COMe`).
+* `gflow_delete_collection(project, collection, profile, confirm)`: Moves a collection and its items to Flow's Trash (`cz8Z4b`). Requires explicit `confirm=true` (returns a 400 `confirmation-required` error otherwise).
+
 ---
 
 ## 3. The Dilemma: Why we need the MCP Server (vs. Pure Skill)

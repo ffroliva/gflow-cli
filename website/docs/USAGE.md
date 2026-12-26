@@ -51,6 +51,13 @@ Commands:
     trash                       Move a generated item to Flow's Trash (credit-free).
     restore                     Restore a trashed item to its project (credit-free).
 
+  collection Manage nested Flow project collections / folders (credit-free).
+    list                        List collections (and optionally items) in a project.
+    create                      Create a collection or nested slash path idempotently.
+    move                        Move media item(s) into a collection or project root.
+    rename                      Rename an existing collection in place.
+    delete                      Delete a collection and move its contents to Trash.
+
   scene     Compose Flow Scenes (Add Clip) — credit-free REST.
     create                      Compose ordered, trimmable clips into a scene (optional extended .mp4).
     show                        Read back a scene's clip order and trims.
@@ -134,6 +141,20 @@ quota; `--image` is free). Reads, local catalog work, local conversions (`image 
 `video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
+
+### `gflow collection`
+
+Manage nested Google Flow project folders over the wire (0 credits, automatic headless fallback under a proxy):
+
+```bash
+gflow collection list --project <PROJECT_ID> [--items] [--collection PATH_OR_ID] [--json]
+gflow collection create "World/Locs/Area/Assets" --project <PROJECT_ID> [--parent PATH_OR_ID] [--json]
+gflow collection move <MEDIA_ID...> --project <PROJECT_ID> [--collection PATH_OR_ID] [--create-if-missing] [--json]
+gflow collection rename "Old/Path" "NewName" --project <PROJECT_ID> [--json]
+gflow collection delete "Old/Path" --project <PROJECT_ID> --yes [--json]
+```
+
+Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image i2i`, or `gflow image generate` to auto-move generated images into a collection (creating missing path segments).
 
 ## `gflow docs`
 

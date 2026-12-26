@@ -1,0 +1,136 @@
+"""Live E2E: Flow project collections lifecycle (list, create, rename, delete — 0 credits).
+
+Needs ``GFLOW_CLI_E2E_PROFILE`` and ``GFLOW_CLI_E2E_PROJECT`` (an existing project of
+that profile). Creates a temporary nested collection, verifies idempotent re-create,
+renames the child, verifies listing, and deletes the temporary root in a ``finally``
+block so the project keeps no test folders.
+
+**Costs ZERO credits** and draws no image quota.
+
+    GFLOW_CLI_E2E_PROFILE=<profile-name> GFLOW_CLI_E2E_PROJECT=<project-uuid> \\
+        uv run pytest -m e2e_auth -v tests/e2e/test_collections_e2e.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+from click.testing import CliRunner
+
+from gflow_cli.cli import main
+from gflow_cli.config import reset_settings
+
+pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
+
+
+def _pinned_project() -> str:
+    pid = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    if not pid:
+        pytest.skip("GFLOW_CLI_E2E_PROJECT must name an existing Flow project id")
+    return pid
+
+
+def _invoke_json(runner: CliRunner, args: list[str]) -> dict[str, Any]:
+    res = runner.invoke(main, [*args, "--json"])
+    assert res.exit_code == 0, (
+        f"gflow {' '.join(args)} failed (exit {res.exit_code}):\n{res.output}"
+    )
+    return json.loads(res.output)
+
+
+def test_e2e_collections_roundtrip_zero_credits(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """List, create nested path, idempotent re-create, rename, and delete with cleanup."""
+    project_id = _pinned_project()
+    profile = e2e_profile_dir.name.removeprefix("profile_")
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(e2e_profile_dir.parent))
+    reset_settings()
+
+    runner = CliRunner()
+    suffix = uuid.uuid4().hex[:8]
+    root_name = f"gflow-e2e-{suffix}"
+    nested_path = f"{root_name}/child"
+    renamed_child = f"child-renamed-{suffix}"
+    created_root_id: str | None = None
+
+    try:
+        listed = _invoke_json(
+            runner, ["collection", "list", "--project", project_id, "--profile", profile]
+        )
+        assert listed["status"] == "ok"
+        assert listed["charged"] == "no"
+        assert isinstance(listed["collections"], list)
+
+        created = _invoke_json(
+            runner,
+            ["collection", "create", nested_path, "--project", project_id, "--profile", profile],
+        )
+        assert created["status"] == "ok"
+        assert created["created"] is True
+        assert created["collection"]["path"] == nested_path
+        child_id = created["collection"]["collection_id"]
+        created_root_id = created["collection"]["parent_collection_id"]
+        assert created_root_id
+
+        again = _invoke_json(
+            runner,
+            ["collection", "create", nested_path, "--project", project_id, "--profile", profile],
+        )
+        assert again["created"] is False
+        assert again["collection"]["collection_id"] == child_id
+
+        renamed = _invoke_json(
+            runner,
+            [
+                "collection",
+                "rename",
+                child_id,
+                renamed_child,
+                "--project",
+                project_id,
+                "--profile",
+                profile,
+            ],
+        )
+        assert renamed["collection"]["title"] == renamed_child
+        assert renamed["collection"]["path"] == f"{root_name}/{renamed_child}"
+
+        subtree = _invoke_json(
+            runner,
+            [
+                "collection",
+                "list",
+                "--project",
+                project_id,
+                "--profile",
+                profile,
+                "--collection",
+                root_name,
+            ],
+        )
+        paths = [c["path"] for c in subtree["collections"]]
+        assert root_name in paths
+        assert f"{root_name}/{renamed_child}" in paths
+    finally:
+        if created_root_id:
+            cleanup = runner.invoke(
+                main,
+                [
+                    "collection",
+                    "delete",
+                    created_root_id,
+                    "--project",
+                    project_id,
+                    "--profile",
+                    profile,
+                    "--yes",
+                    "--json",
+                ],
+            )
+            assert cleanup.exit_code == 0, f"Cleanup failed: {cleanup.output}"

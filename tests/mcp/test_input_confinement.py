@@ -100,11 +100,11 @@ LOCAL_INPUTS: dict[str, Args] = {
 
 #: Text parameters that name no local file to read. ``out_file`` and ``out_dir`` are written.
 NOT_A_LOCAL_INPUT = frozenset(
-    """aspect body_prompt browser_visibility card_id entity_id face_prompt incident_id
-    instructions language locale manifest_toml media_id mode model name out_dir out_file
-    personality pitch position profile project project_id project_name prompt provider rate
-    reference_entities reference_entity_names resolution run_id scale task_id text thinking_level
-    title tools ui_mode voice""".split()
+    """aspect body_prompt browser_visibility card_id collection entity_id face_prompt incident_id
+    instructions language locale manifest_toml media_id media_ids mode model name new_name out_dir
+    out_file parent personality pitch position profile project project_id project_name prompt
+    provider rate reference_entities reference_entity_names resolution run_id scale task_id text
+    thinking_level title tools ui_mode voice""".split()
 )
 
 
