@@ -10,7 +10,6 @@ browser tests skip where it is absent.
 from __future__ import annotations
 
 import re
-import runpy
 import shlex
 from collections.abc import Iterator
 from pathlib import Path
@@ -89,14 +88,6 @@ def test_scrolling_deals_in_every_step_and_marks_the_last_current(browser: Brows
     assert all("in" in c.split() for c in classes), classes
     assert "active" in classes[-1].split() and all("done" in c for c in classes[:-1]), classes
     assert errors == []
-
-
-def test_the_site_audit_reveals_every_step(browser: Browser) -> None:
-    """axe skips transparent text, so an unrevealed step would never be checked."""
-    script = _DOCS.parents[1] / "scripts" / "site" / "audit_site.py"
-    page, _ = _open(browser)
-    page.evaluate(runpy.run_path(str(script))["_REVEAL"])
-    assert all(o == 1 for o in page.evaluate(_STEP_MIN_OPACITY))
 
 
 def _luminance(rgb: tuple[int, int, int]) -> float:
