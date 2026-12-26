@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 SITEMAPS = ("sitemap.xml", "docs/sitemap.xml")
 # Published, but in no sitemap.
-UNLISTED = ("docs/onboarding-mockup.html",)
+UNLISTED = ("docs/404.html", "docs/onboarding-mockup.html")
 DESCRIPTION = range(50, 171)
 # axe leaves these off unless asked
 _OPT_IN = (
@@ -37,6 +37,15 @@ _FACTS = """() => ({
 })"""
 # The documentation theme names its scheme on an element; other pages follow the browser.
 _SCHEMES = {"light": "default", "dark": "slate"}
+# Some text is transparent until it is scrolled into view, and axe skips transparent text.
+_REVEAL = """async () => {
+  for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
+    scrollTo({ top: y, behavior: 'instant' });
+    await new Promise(done => setTimeout(done, 60));
+  }
+  await new Promise(done => setTimeout(done, 700));
+}"""
+_PLAIN = "*, *::before, *::after { background-image: none !important; }"
 _AXE = """async ([scheme, optIn]) => {
   const themed = document.querySelector('[data-md-color-scheme]');
   if (themed) themed.dataset.mdColorScheme = scheme;
@@ -79,19 +88,26 @@ def _audit(urls: list[str], axe: Path) -> Iterator[tuple[str, str]]:
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        page = browser.new_page(reduced_motion="reduce")
-        for url in urls:
-            answer = page.goto(url)
-            if answer is None or not answer.ok:
-                yield url, "does not open"
-                continue
-            page.wait_for_timeout(300)  # the theme finishes the page after load
-            yield from ((url, problem) for problem in seo_problems(page.evaluate(_FACTS)))
-            page.add_script_tag(path=axe)
-            for browser_scheme, theme_scheme in _SCHEMES.items():
-                page.emulate_media(color_scheme=browser_scheme, reduced_motion="reduce")
+        for browser_scheme, theme_scheme in _SCHEMES.items():
+            # A new page per scheme: the theme answers a later change by restoring its own.
+            page = browser.new_page(color_scheme=browser_scheme, reduced_motion="reduce")
+            for url in urls:
+                answer = page.goto(url)
+                if answer is None or not answer.ok:
+                    yield url, "does not open"
+                    continue
+                page.wait_for_timeout(300)  # the theme finishes the page after load
+                # No search result shows an error page.
+                if browser_scheme == "light" and not url.endswith("/404.html"):
+                    for problem in seo_problems(page.evaluate(_FACTS)):
+                        yield url, problem
+                page.evaluate(_REVEAL)
+                # axe cannot decide the contrast of text over a gradient or an image.
+                page.add_style_tag(content=_PLAIN)
+                page.add_script_tag(path=axe)
                 for problem in page.evaluate(_AXE, [theme_scheme, _OPT_IN]):
                     yield url, f"{browser_scheme}: {problem}"
+            page.close()
         browser.close()
 
 
