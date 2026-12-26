@@ -13,6 +13,7 @@ from gflow_cli.errors import (
     Charged,
     ConfigurationError,
     NetworkError,
+    NextAction,
     ProviderCreditsError,
     RateLimitError,
     TransportTimeoutError,
@@ -26,6 +27,9 @@ _DEFAULT_PITCH = "+0Hz"
 _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _KEY_HINT = "Set ELEVENLABS_API_KEY to a valid ElevenLabs API key."
 _VOICE_HINT = "Provide a valid ElevenLabs voice ID."
+_BILLED_HINT = (
+    "The request may already be billed: check the ElevenLabs usage history before running it again."
+)
 _HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
 _ALLOWED_DETAIL_STATUSES = frozenset(
     {
@@ -67,16 +71,24 @@ class ElevenLabsTtsSynthesizer:
                     json={"text": request.text, "model_id": self.model_id},
                 )
         except httpx.TimeoutException as exc:
+            charged = _charged_after(exc)
             raise TransportTimeoutError(
                 "ElevenLabs TTS timed out while generating audio.",
-                charged=_charged_after(exc),
-                remediation_hint="Check your network connection or try a shorter narration text.",
+                charged=charged,
+                next_action=_next_after(charged),
+                remediation_hint=_BILLED_HINT
+                if charged == "maybe"
+                else "Check your network connection and retry.",
             ) from None
         except httpx.HTTPError as exc:
+            charged = _charged_after(exc)
             raise NetworkError(
                 "ElevenLabs TTS could not be reached.",
-                charged=_charged_after(exc),
-                remediation_hint="Check connectivity to api.elevenlabs.io and retry.",
+                charged=charged,
+                next_action=_next_after(charged),
+                remediation_hint=_BILLED_HINT
+                if charged == "maybe"
+                else "Check connectivity to api.elevenlabs.io and retry.",
             ) from None
         _check_response_status(response)
         return _parse_audio(response)
@@ -135,7 +147,8 @@ def _check_response_status(response: httpx.Response) -> None:
         raise NetworkError(
             f"ElevenLabs failed (HTTP {status}).",
             charged="maybe",
-            remediation_hint="Retry after a moment or use the edge provider.",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
         )
     suffix = f", {reason}" if reason else ""
     if status in (401, 403):
@@ -173,7 +186,8 @@ def _parse_audio(response: httpx.Response) -> SynthesisResult:
         raise ConfigurationError(
             "ElevenLabs returned a reply that is not audio.",
             charged="maybe",
-            remediation_hint="Verify the voice ID and retry.",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
         )
     return SynthesisResult(response.content, media_type, cost=_cost(response))
 
@@ -184,6 +198,11 @@ def _cost(response: httpx.Response) -> int | None:
     except (KeyError, ValueError):
         return None
     return value if value >= 0 else None
+
+
+def _next_after(charged: Charged) -> NextAction | None:
+    """A possibly billed request is never "safe to retry"; otherwise the class default."""
+    return "reconcile" if charged == "maybe" else None
 
 
 def _charged_after(exc: httpx.HTTPError) -> Charged:

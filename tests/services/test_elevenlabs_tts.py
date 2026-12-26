@@ -10,10 +10,12 @@ import pytest
 
 from gflow_cli.errors import (
     ConfigurationError,
+    GFlowError,
     NetworkError,
     ProviderCreditsError,
     RateLimitError,
     TransportTimeoutError,
+    is_retryable,
 )
 from gflow_cli.services.speech_ports import SynthesisRequest
 from gflow_cli.services.speech_synthesizers.elevenlabs import (
@@ -273,3 +275,34 @@ def test_api_key_with_surrounding_space_is_a_configuration_error() -> None:
     with pytest.raises(ConfigurationError) as raised:
         adapter.synthesize(SynthesisRequest(_TEXT, _VOICE))
     assert raised.value.charged == "no"
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("slow")),
+        lambda request: (_ for _ in ()).throw(httpx.RemoteProtocolError("dropped")),
+        lambda request: httpx.Response(503),
+        lambda request: httpx.Response(200, headers={"content-type": "text/html"}, content=b"x"),
+    ],
+    ids=["read-timeout", "dropped-connection", "server-error", "not-audio"],
+)
+def test_a_possibly_billed_failure_is_never_marked_safe_to_retry(handler) -> None:
+    adapter = ElevenLabsTtsSynthesizer(api_key="k", transport=_client_transport(handler))
+    with pytest.raises(GFlowError) as caught:
+        adapter.synthesize(SynthesisRequest("hello", "voice123", "+0%", "+0Hz"))
+    payload = caught.value.to_problem_details()
+    assert payload["charged"] == "maybe"
+    assert payload["next_action"] == "reconcile"
+    assert is_retryable(caught.value) is False
+
+
+def test_a_request_that_never_left_stays_safe_to_retry() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("unreachable")
+
+    adapter = ElevenLabsTtsSynthesizer(api_key="k", transport=_client_transport(handler))
+    with pytest.raises(GFlowError) as caught:
+        adapter.synthesize(SynthesisRequest("hello", "voice123", "+0%", "+0Hz"))
+    payload = caught.value.to_problem_details()
+    assert (payload["charged"], payload["next_action"]) == ("no", "retry")

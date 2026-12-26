@@ -524,6 +524,36 @@ def test_billed_audio_is_kept_when_it_cannot_be_published(tmp_path: Path) -> Non
     [kept] = tmp_path.glob(".voice.mp3.*.bak")
     assert kept.read_bytes() == b"billed-audio"
     assert str(kept) in (raised.value.remediation or "")
+    assert raised.value.to_problem_details()["next_action"] == "reconcile"
+
+
+def test_billed_audio_is_kept_when_it_cannot_even_be_renamed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("rename refused")
+
+    monkeypatch.setattr("gflow_cli.services.audio_narration.os.replace", refuse)
+    out_file = tmp_path / "voice.mp3"
+
+    class Paid:
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            out_file.write_bytes(b"someone else got there first")
+            return SynthesisResult(b"billed-audio", "audio/mpeg")
+
+    with pytest.raises(ConfigurationError) as raised:
+        narrate(
+            text="hello",
+            out_file=out_file,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=Paid(),
+        )
+    [kept] = tmp_path.glob(".voice.mp3.*.tmp")
+    assert kept.read_bytes() == b"billed-audio"
+    assert str(kept) in (raised.value.remediation or "")
+    assert raised.value.to_problem_details()["next_action"] == "reconcile"
 
 
 def test_billed_audio_is_kept_for_a_near_limit_file_name(tmp_path: Path) -> None:

@@ -18,6 +18,7 @@ from gflow_cli.errors import (
     Charged,
     ConfigurationError,
     CreditCapExceededError,
+    NextAction,
     VideoAssemblyError,
 )
 from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest
@@ -138,6 +139,7 @@ def narrate(
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
     validate_output(out_file)
     temporary, staging = _open_staging(out_file)
+    keep_staging = False
     try:
         if expected is not None:
             _log.info(
@@ -161,7 +163,11 @@ def narrate(
             with _output_errors(out_file, charged):
                 staging.write(result.audio_bytes)
                 staging.flush()
-        _publish(temporary, out_file, charged)
+        try:
+            _publish(temporary, out_file, charged)
+        except ConfigurationError:
+            keep_staging = charged != "no"  # still there only if it could not be renamed
+            raise
         if expected is not None:
             return NarrationResult(
                 out_file,
@@ -174,7 +180,8 @@ def narrate(
         return NarrationResult(out_file, provider, result.media_type)
     finally:
         try:
-            temporary.unlink(missing_ok=True)
+            if not keep_staging:
+                temporary.unlink(missing_ok=True)
         except OSError as exc:
             _log.warning(
                 "could_not_remove_staging_file",
@@ -195,10 +202,11 @@ def _publish(temporary: Path, out_file: Path, charged: Charged) -> None:
         try:
             os.replace(temporary, kept)
         except OSError:
-            raise exc from None
+            kept = temporary
         raise ConfigurationError(
             exc.detail,
             charged=charged,
+            next_action="reconcile",
             remediation_hint=f"The audio is kept at {kept}; move it instead of "
             "synthesizing (and paying) again.",
         ) from exc
@@ -251,18 +259,21 @@ def validate_narration(
 @contextmanager
 def _output_errors(out_file: Path, charged: Charged) -> Generator[None, None, None]:
     """Map a failed write or publication of the output file to an actionable error."""
+    next_action: NextAction | None = None if charged == "no" else "reconcile"
     try:
         yield
     except VideoAssemblyError as exc:  # publish_output raises it only for an existing output
         raise ConfigurationError(
             f"Narration output already exists: {out_file}",
             charged=charged,
+            next_action=next_action,
             remediation_hint=_EXISTING_OUT_FILE_HINT,
         ) from exc
     except OSError as exc:
         raise ConfigurationError(
             f"Could not write narration output: {out_file}",
             charged=charged,
+            next_action=next_action,
             remediation_hint=_WRITABLE_OUT_FILE_HINT,
         ) from exc
 
