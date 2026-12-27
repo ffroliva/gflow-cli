@@ -11,7 +11,7 @@ Chrome extension, and useapi.net is a hosted, paid API.
 This page is maintained by the gflow-cli project. Facts about the other tools come from their own
 public pages, read on 22 December 2026, and may have changed since.
 
-| | gflow-cli | [flow-mcp](https://github.com/GTAI-1/flow-mcp) | [FlowKit](https://github.com/crisng95/flowkit) | [useapi.net](https://useapi.net/docs/api-google-flow-v1) |
+| Feature | gflow-cli | [flow-mcp](https://github.com/GTAI-1/flow-mcp) | [FlowKit](https://github.com/crisng95/flowkit) | [useapi.net](https://useapi.net/docs/api-google-flow-v1) |
 |---|---|---|---|---|
 | Form | Command line, MCP server, local HTTP server | MCP server and control panel | Chrome extension and local Python agent | Hosted REST API and MCP server |
 | How it reaches Flow | Direct requests with a headless browser for common jobs; a Chrome window for the rest | Clicks Flow's buttons in its own Chrome window | Sends requests from a signed-in Flow tab | Through its own servers |
