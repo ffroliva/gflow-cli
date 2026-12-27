@@ -7,8 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **ElevenLabs text-to-speech provider for `gflow voice tts` (`gflow_voice_tts`) (#2103).**
+  Select `--provider elevenlabs` (or `provider: "elevenlabs"` over MCP) with an explicit
+  `--voice ID` and `--max-credits N` spend limit using the existing `ELEVENLABS_API_KEY`.
+  The command logs and prints the expected credit cost (1 credit per character for
+  `eleven_multilingual_v2`) to stderr before sending, returns `expected_cost`, `cost`, and
+  `cost_unit` in `--json` output, and maps missing keys/voices/caps to exit 11, quota
+  exhaustion to exit 37, rate limits to exit 4 (or 40 with `GFLOW_CLI_EXIT_CODES=2`), and
+  over-cap requests to exit 45. Under
+  MCP `--no-spend`, `provider: "elevenlabs"` is refused with 403 (`charged: "no"`).
+  API keys and narration text are never included in logs or errors.
+
 ### Fixed
 
+- **Paid narration is not billed twice for one file.** A second `gflow voice tts` run with Gemini or ElevenLabs
+  for an output file that is still being narrated is refused before it is billed (exit 11). When the disk is full,
+  the error now says that the audio was not saved and may already be billed (#2103).
+- **Running out of ElevenLabs credits in `gflow audio generate` exits 37 for the current reply too.** gflow read
+  only a reply field that ElevenLabs no longer uses, so a 402 with `insufficient_credits` exited 11 (#2103).
 - **The website passes automated WCAG 2.2 A to AAA checks, and a page that does not is no longer published.** Code
   comments have more contrast, wide tables scroll by keyboard, and a line starting with an issue number is no longer
   shown as a heading. Every documentation page has its own preview for shared links.

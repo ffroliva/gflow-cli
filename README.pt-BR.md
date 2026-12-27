@@ -281,7 +281,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 | Campo `charged` em todo erro | Sim | — | — | — | — | — |
 | Limite de créditos por chamada | Sim (`--max-credits`, lido do próprio orçamento do Flow) | Sim (`max_credits`) | — | — | — | — |
 | Edição de vídeo para vídeo | Sim (`video edit`, flow.google.com; arquivo local com até 5 referências, ou um clipe) | Sim | Sim | — | — | — |
-| Áudio de narração | Sim (voice tts: vozes do edge-tts ou do Gemini) | Sim | — | — | — | Sim |
+| Áudio de narração | Sim (voice tts: vozes do edge-tts, Gemini ou ElevenLabs) | Sim | — | — | — | Sim |
 | Legendas | Sim (`video captions`, exportação `.srt`) | Sim | — | — | — | — |
 | Juntar clipes | Sim, no servidor (`scene create`) ou localmente com música e locução (`video assemble`) | Sim, com música e locução | — | — | Sim (cena) | Sim, com música e narração |
 | Lote de imagens em massa no modo agente | Planejado ([#1361](https://github.com/ffroliva/gflow-cli/issues/1361)) | Sim | — | — | — | — |

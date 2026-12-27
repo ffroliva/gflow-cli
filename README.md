@@ -294,7 +294,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | `charged` field on every error | Yes | — | — | — | — | — |
 | Per-call credit cap | Yes (`--max-credits`, read from Flow's own quote) | Yes (`max_credits`) | — | — | — | — |
 | Video-to-video edit | Yes (`video edit`, flow.google.com; local file with up to 5 references, or a clip) | Yes | Yes | — | — | — |
-| Narration audio | Yes (voice tts: edge-tts or Gemini voices) | Yes | — | — | — | Yes |
+| Narration audio | Yes (voice tts: edge-tts, Gemini or ElevenLabs voices) | Yes | — | — | — | Yes |
 | Captions | Yes (`video captions`, `.srt` export) | Yes | — | — | — | — |
 | Join clips | Yes, server-side (`scene create`) or local with music and voiceover (`video assemble`) | Yes, with music and voiceover | — | — | Yes (scene) | Yes, with music and narration |
 | Bulk agent-mode image batch | Planned ([#1361](https://github.com/ffroliva/gflow-cli/issues/1361)) | Yes | — | — | — | — |
