@@ -11,6 +11,7 @@ from mcp import Client
 from mcp.client.extension import ClientExtension, ResultClaim
 from mcp.shared.exceptions import MCPError
 from mcp.types import (
+    CLIENT_CAPABILITIES_META_KEY,
     METHOD_NOT_FOUND,
     MISSING_REQUIRED_CLIENT_CAPABILITY,
     CallToolResult,
@@ -365,6 +366,10 @@ async def test_wait_false_returns_create_task_result_only_for_modern_declaring_c
             assert seen[0].status == "working"
             assert seen[0].ttl_ms is None
             assert seen[0].created_at and seen[0].last_updated_at
+            # The reply other clients get, with the resolved profile, is not lost.
+            assert seen[0].meta is not None
+            original = seen[0].meta["gflow-cli.dev/reply"]
+            assert original["task_id"] == task_id and original["params"]["profile"] == "default"
             session = client._session  # pyright: ignore[reportPrivateUsage]
             assert session is not None
             got = await session.send_request(
@@ -374,7 +379,28 @@ async def test_wait_false_returns_create_task_result_only_for_modern_declaring_c
             assert got["taskId"] == task_id and got["status"] == "working"
         else:
             assert seen == []
+            told = [c.text for c in reply.content if c.type == "text" and "gflow cancel" in c.text]
+            assert len(told) == (0 if declare_tasks else 1)  # it cannot poll, so it is told
     reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_a_declaration_on_the_request_counts_on_a_handshake_connection(
+    served: DataStore,
+) -> None:
+    """The #2218 client shape: ``initialize`` without it, then capabilities on every call."""
+    from gflow_cli.mcp.server import server
+
+    _enqueue(served, "t")
+    meta = {CLIENT_CAPABILITIES_META_KEY: {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
+    async with Client(server, mode="legacy") as client:
+        session = client._session  # pyright: ignore[reportPrivateUsage]
+        assert session is not None
+        got = await session.send_request(
+            _Raw(method="tasks/get", params={"taskId": "t", "_meta": meta}),
+            TypeAdapter(dict[str, Any]),
+        )
+    assert got["status"] == "working"
 
 
 @pytest.mark.asyncio

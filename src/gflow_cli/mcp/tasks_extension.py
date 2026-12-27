@@ -21,15 +21,18 @@ from mcp.server.extension import Extension, MethodBinding
 from mcp.server.mcpserver.server import require_client_extension
 from mcp.shared.exceptions import MCPError
 from mcp.types import (
+    CLIENT_CAPABILITIES_META_KEY,
     INVALID_PARAMS,
     CallToolRequestParams,
     CallToolResult,
     CancelTaskRequestParams,
+    ClientCapabilities,
     GetTaskRequestParams,
     TaskStatus,
     TextContent,
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+from pydantic import ValidationError
 
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
@@ -37,6 +40,12 @@ from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker.queue import SETTLEABLE_TASKS, QueueRepository, QueueTask, abort_task
 
 log = structlog.get_logger()
+
+_CANNOT_POLL = (
+    "This client did not declare the MCP Tasks extension, so tasks/get and tasks/cancel refuse "
+    "it. The job runs in the background and saves its files to the output folder; "
+    "`gflow cancel {}` in a terminal stops it. Use wait=true to get the result in the reply."
+)
 
 # ``wait=false`` jobs running in this server's loop, by task id (#1097). The strong
 # reference is what keeps asyncio from collecting a task mid-run.
@@ -128,7 +137,20 @@ def _client_declares_extension(context: Any, identifier: str) -> bool:
     session = getattr(context, "session", None)
     caps = getattr(session, "client_capabilities", None)
     declared = getattr(caps, "extensions", None) if caps is not None else None
-    return bool(declared and identifier in declared)
+    if declared and identifier in declared:
+        return True
+    # A client may open with ``initialize`` and declare on each request instead (#2218).
+    meta = cast("dict[str, Any]", getattr(context, "meta", None) or {})
+    try:
+        stated = ClientCapabilities.model_validate(meta.get(CLIENT_CAPABILITIES_META_KEY) or {})
+    except ValidationError:
+        return False
+    return identifier in (stated.extensions or {})
+
+
+def _require_tasks(context: Any, identifier: str) -> None:
+    if context is not None and not _client_declares_extension(context, identifier):
+        require_client_extension(context, identifier)
 
 
 def _pending_task_id(result: object) -> str | None:
@@ -200,25 +222,28 @@ class TasksExtension(Extension):
         call_next: CallNext,
     ) -> HandlerResult:
         result = await call_next(ctx)
-        if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:
-            return result
-        if not _client_declares_extension(ctx, self.identifier):
-            return result
         task_id = _pending_task_id(result)
         if task_id is None:
             return result
+        reply = cast("CallToolResult", result)
+        if not _client_declares_extension(ctx, self.identifier):
+            reply.content.append(TextContent(type="text", text=_CANNOT_POLL.format(task_id)))
+            return reply
+        if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:
+            return reply
         try:
             queue_task = QueueRepository(self._get_store()).get_task(task_id)
             if queue_task is None:
                 return result
-            return cast("HandlerResult", {"resultType": "task", **_task_view(queue_task)})
+            meta = {"gflow-cli.dev/reply": reply.structured_content}
+            view = {"resultType": "task", **_task_view(queue_task), "_meta": meta}
+            return cast("HandlerResult", view)
         except Exception:  # noqa: BLE001 - task is already committed; never drop its handle
             log.warning("mcp.task.create_result_fallback", task_id=task_id, exc_info=True)
             return result
 
     async def _handle_get_task(self, context: Any, params: GetTaskRequestParams) -> dict[str, Any]:
-        if context is not None:
-            require_client_extension(context, self.identifier)
+        _require_tasks(context, self.identifier)
         queue_task = self._get_task(params.task_id)
         reply = _task_view(queue_task)
         if reply["status"] == "completed":
@@ -239,8 +264,7 @@ class TasksExtension(Extension):
     async def _handle_cancel_task(
         self, context: Any, params: CancelTaskRequestParams
     ) -> dict[str, Any]:
-        if context is not None:
-            require_client_extension(context, self.identifier)
+        _require_tasks(context, self.identifier)
         task_id = params.task_id
         # The same local abort as `gflow cancel` (#1198): one transaction, so a claim or a
         # submit cannot slip between its read and its write. It runs before a job of ours
