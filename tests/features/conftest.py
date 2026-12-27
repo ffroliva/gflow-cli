@@ -83,5 +83,5 @@ def _forbid_live_playwright(
             "shape, extend mock_flow_client in conftest.py — do not bypass it."
         )
 
-    monkeypatch.setattr("playwright.async_api.async_playwright", _explode)
+    monkeypatch.setattr("gflow_cli.engine_guard.async_playwright", _explode)
     yield

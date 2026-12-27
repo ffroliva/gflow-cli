@@ -1,8 +1,8 @@
 """Payload encoding, response parsing and page evaluation for media trash/restore (#1363).
 
 Flow mutations for media items use batchexecute RPC ``pGCYOe``. Moving to Trash sets the
-field mask ``metadata.archived`` with flag ``[null, null, 1]``. Restoring resets
-``metadata.archived`` and ``collection_id``. Both operations echo the media record in
+field mask ``metadata.archived`` with flag ``[null, null, 1]``. Restoring clears
+that field only. Both operations echo the media record in
 slot ``[0][0]``, with slot ``[0][0][3][2]`` indicating the archived state (``true`` for
 trashed, ``null`` for restored).
 """
@@ -26,7 +26,9 @@ log = structlog.get_logger(__name__)
 
 TRASH_RPC = "pGCYOe"
 TRASH_FIELD_MASK = "metadata.archived"
-RESTORE_FIELD_MASKS = ("metadata.archived", "collection_id")
+#: Flow's own page also clears ``collection_id``; Flow refuses that (code 3) for a character's
+#: image (measured 2026-12-25, #2201). Trashing sets ``metadata.archived`` only.
+RESTORE_FIELD_MASKS = ("metadata.archived",)
 
 SCRAPE_WIZ_JS = """
 () => {

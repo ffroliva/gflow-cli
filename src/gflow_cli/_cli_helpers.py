@@ -1313,6 +1313,7 @@ def _handle_unhandled_error(exc: BaseException, *, cli_command: str, stderr: boo
     """
     emit_unhandled_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    incident_ref = getattr(exc, "incident_ref", None)
     print_result_warnings(console, getattr(exc, "result_warnings", None) or [])  # #1820
     if get_settings().debug_traceback:
         console.print(
@@ -1321,12 +1322,11 @@ def _handle_unhandled_error(exc: BaseException, *, cli_command: str, stderr: boo
         )
         console.print("".join(traceback.format_exception(exc)), markup=False)
     else:
-        console.print(
-            "[red]Unexpected error.[/red] Re-run with GFLOW_CLI_DEBUG_TRACEBACK=1 "
-            "to see the real error. If this persists, file a bug at "
-            "https://github.com/ffroliva/gflow-cli/issues.",
-        )
-    _print_incident_ref(getattr(exc, "incident_ref", None), console=console)
+        console.print(f"[red]Unexpected error.[/red] ({escape(type(exc).__name__)})")
+        if (signature := json_output.crash_signature(exc)) is not None:
+            console.print(f"Signature: {signature}", markup=False)
+        console.print(json_output.unexpected_remediation(incident_ref), markup=False)
+    _print_incident_ref(incident_ref, console=console)
     return 1
 
 
@@ -1525,6 +1525,7 @@ def run_with_handlers(
             json_output.emit(
                 json_output.unexpected_payload(
                     debug=debug_exc,
+                    exc=e,
                     incident_ref=getattr(e, "incident_ref", None),
                     warnings=getattr(e, "result_warnings", None),
                     charged="no" if is_marked_uncharged(e) else "maybe",

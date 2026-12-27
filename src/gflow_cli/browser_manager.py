@@ -491,6 +491,20 @@ def raise_if_sandbox_unavailable(exc: BaseException) -> None:
         raise error from exc
 
 
+def raise_if_browser_missing(exc: BaseException) -> None:
+    """Name the install command when sign-in's browser is not on this machine (#2279)."""
+    # The engine's words for its bundled browser, then for a channel such as Google Chrome.
+    if "Executable doesn't exist" in str(exc):
+        hint = f"Run `{sys.executable} -m playwright install chromium`, then sign in again."
+    elif "is not found at" in str(exc):
+        hint = "Install Google Chrome, then sign in again."
+    else:
+        return
+    raise ConfigurationError(
+        detail="The browser that sign-in opens is not installed.", remediation_hint=hint
+    ) from exc
+
+
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 

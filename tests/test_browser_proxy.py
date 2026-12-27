@@ -185,7 +185,7 @@ async def _music_login(profile: Path, mp: pytest.MonkeyPatch) -> None:
     from gflow_cli.auth.flow_music import login_flow_music
 
     # It imports async_playwright inside the function: patch it at its source.
-    mp.setattr("playwright.async_api.async_playwright", _MUSIC_FAKE[0])
+    mp.setattr("gflow_cli.engine_guard.async_playwright", _MUSIC_FAKE[0])
     mp.setattr(
         "gflow_cli.auth.flow_music.ensure_profile_engine_compatible", lambda *_a, **_kw: None
     )

@@ -144,7 +144,7 @@ class EvaluateFetchTransport:
         # Own-context path: strategy owns the full Playwright lifecycle.
         # Lazy import: keeps module-level import cheap when other transports
         # are selected; only imported when S1 is actually used.
-        from playwright.async_api import async_playwright
+        from gflow_cli.engine_guard import async_playwright
 
         pw_cm = async_playwright()
         self._pw_cm = pw_cm

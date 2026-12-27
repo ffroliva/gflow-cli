@@ -385,11 +385,13 @@ async def test_twice_refused_upscale_points_to_the_download_options_and_headed(
     the hint keeps the headed retry and adds the download options."""
     err = await _twice_refused(tmp_path, monkeypatch, visibility, "1080p")
 
+    from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
+
     assert legacy_exit_code_for(err) == 10
     assert (err.charged, err.next_action, err.retryable) == ("no", "wait", False)
-    assert "download options in Google Flow offer 1080p;" in err.remediation_hint
+    assert "download options in Google Flow offer 1080p." in err.remediation_hint
     assert "--browser-visibility headed" in err.remediation_hint
-    assert "30-60 minute cooldown" in err.remediation_hint
+    assert COOLDOWN_GUIDANCE in err.remediation_hint
 
 
 @pytest.mark.asyncio
@@ -443,10 +445,12 @@ async def test_twice_refused_default_upscale_with_no_smaller_scale_keeps_the_ref
     with pytest.raises(WafRejectionError) as info:
         await _upscale(client, menu, tmp_path, scale=None)
 
+    from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
+
     err = info.value
     assert legacy_exit_code_for(err) == 10
     assert (err.charged, err.next_action) == ("no", "wait")
-    assert "30-60 minute cooldown" in err.remediation_hint
+    assert COOLDOWN_GUIDANCE in err.remediation_hint
     assert err.__cause__ is menu_err
     menu.assert_awaited_once()
 

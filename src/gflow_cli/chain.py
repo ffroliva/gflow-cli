@@ -396,6 +396,9 @@ async def _generate_link(
             _carry_accepted_evidence(partial, accepted)
         elif isinstance(exc, GFlowError):
             partial.incident_ref = exc.incident_ref
+            if exc.refusal_reason is not None:  # a finished clip whose link gflow refused
+                partial.refusal_reason = exc.refusal_reason
+                _carry_accepted_evidence(partial, exc)
         raise partial from exc
 
 

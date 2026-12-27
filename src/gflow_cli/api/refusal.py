@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from gflow_cli.errors import Charged, GFlowError, NextAction
 
 __all__ = [
+    "COOLDOWN_GUIDANCE",
     "UpscaleFailureOutcome",
     "unusual_activity_refusal",
     "upscale_cost_note",
@@ -29,7 +30,10 @@ __all__ = [
 
 log = structlog.get_logger(__name__)
 
-_COOLDOWN = "the 30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md"
+COOLDOWN_GUIDANCE = (
+    "Cooldown recovery time varies and has been measured to take hours "
+    "(see docs/ACCOUNT_SAFETY.md); wait, then send one small probe before resuming."
+)
 #: Upscales whose export was measured to spend no credits: 1080p video (2026-10-07,
 #: 2026-11-27), 720p video and the 270p GIF (2026-11-29, #1574), 2K image (e2e suite). Any
 #: other scale is ``maybe`` until measured.
@@ -46,16 +50,16 @@ def _hint(charged: Charged, next_action: NextAction) -> str:
         return (
             "Flow refused this request as unusual activity, but it may already have accepted "
             "and billed it. Check your Flow project and credit balance before running it "
-            f"again, and wait for {_COOLDOWN}."
+            f"again. {COOLDOWN_GUIDANCE}"
         )
     if charged == "no":
         return (
             "Flow's bot check refused this request as unusual activity; the input is not the "
-            f"cause and nothing was charged. Wait for {_COOLDOWN} before running it again."
+            f"cause and nothing was charged. {COOLDOWN_GUIDANCE}"
         )
     return (
         "Flow's bot check refused this request as unusual activity; whether this request "
-        f"spends credits has not been measured. Wait for {_COOLDOWN} before running it again."
+        f"spends credits has not been measured. {COOLDOWN_GUIDANCE}"
     )
 
 
@@ -71,7 +75,7 @@ def quota_restate_hint(error: GFlowError) -> None:
     if error.remediation == _hint("maybe", "reconcile"):
         error.remediation = (
             "Flow's bot check refused a step as unusual activity, so this attempt may have "
-            f"spent image quota (no credits). Wait for {_COOLDOWN} before running again."
+            f"spent image quota (no credits). {COOLDOWN_GUIDANCE}"
         )
 
 
@@ -161,13 +165,12 @@ def waf_refusal_final(*, reason: str = "UNUSUAL_ACTIVITY") -> WafRejectionError:
     Tells callers and agents not to retry into a refusal window (charged="no",
     retryable=False, next_action="wait"). The remediation notes that both attempts
     were refused and nothing was charged, names `--browser-visibility headed`, and
-    points to the 30-60 minute cooldown in docs/ACCOUNT_SAFETY.md. A relaunch that fails
+    uses ``COOLDOWN_GUIDANCE`` pointing to docs/ACCOUNT_SAFETY.md. A relaunch that fails
     between the attempts is ``RelaunchFailed``, not this error.
     """
     remediation = (
-        "Both attempts were refused and nothing was charged. "
-        "Wait for the 30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md "
-        "before trying again, or retry with --browser-visibility headed."
+        f"Both attempts were refused and nothing was charged. {COOLDOWN_GUIDANCE} "
+        "You can also retry with --browser-visibility headed."
     )
     detail = "Flow refused 2 submit attempts" + (f": {reason}" if reason else "")
     return WafRejectionError(

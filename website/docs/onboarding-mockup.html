@@ -3,42 +3,45 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>gflow-cli — Onboarding</title>
+  <title>Set up gflow-cli for Google Flow: onboarding</title>
+  <meta name="description" content="Install gflow-cli, sign in to Google Flow, connect your AI agent over MCP and make a first image, with the common errors and their fixes.">
+  <link rel="canonical" href="https://ffroliva.github.io/gflow-cli/docs/onboarding-mockup.html">
+  <meta property="og:image" content="https://ffroliva.github.io/gflow-cli/og-image.png">
   <style>
     /* ── Design tokens (from extra.css) ── */
     :root {
       --gf-mono: ui-monospace, "Cascadia Code", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
       --gf-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif;
       --gf-amber: #ffb03a;
-      --gf-amber-dim: rgba(255, 176, 58, .13);
+      --gf-amber-dim: rgba(255, 176, 58, .06);
       --gf-ink: #ecebe5;
-      --gf-muted: #8c939d;
-      --gf-faint: #7d848f;
+      --gf-muted: #a9b1bc;
+      --gf-faint: #a9b1bc;
       --gf-ground: #0e1014;
       --gf-surface: #161a21;
       --gf-hair: #262b34;
       --gf-code-bg: #0b0d12;
       --gf-green: #4ec9b0;
-      --gf-red: #f44747;
+      --gf-red: #ff8f8f;
       --gf-yellow: #dcdcaa;
       --gf-blue: #569cd6;
     }
 
     [data-md-color-scheme="default"] {
       --gf-ink: #1b1d22;
-      --gf-muted: #4a5058;
-      --gf-faint: #686e76;
+      --gf-muted: #43484f;
+      --gf-faint: #43484f;
       --gf-ground: #f6f3ec;
       --gf-surface: #fffefa;
       --gf-hair: #e3dfd5;
       --gf-code-bg: #0b0d12;
       --gf-amber-dim: rgba(143, 90, 11, .10);
-      /* Darker than the brand amber so amber text meets WCAG AA (4.5:1) on paper. */
-      --gf-amber: #8f5a0b;
-      --gf-green: #2d8b6f;
-      --gf-red: #c9302c;
-      --gf-yellow: #8a7024;
-      --gf-blue: #2563a8;
+      /* Darker than the brand colours so text meets WCAG AAA (7:1) on paper. */
+      --gf-amber: #664000;
+      --gf-green: #14503e;
+      --gf-red: #8c1d1a;
+      --gf-yellow: #594711;
+      --gf-blue: #1b4a80;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -51,6 +54,8 @@
       font-size: 15px;
       min-height: 100vh;
     }
+
+    p a, .error-card a { text-decoration: underline; }
 
     /* ── Theme toggle ── */
     .theme-toggle {
@@ -219,7 +224,7 @@
     .terminal-dot.green { background: var(--gf-green); }
     .terminal-title {
       font-size: .72rem;
-      color: #7a828d;
+      color: #a9b1bc;
       margin-left: 8px;
       letter-spacing: .04em;
     }
@@ -242,13 +247,13 @@
       font-size: .78rem;
       line-height: 1.6;
       padding: 12px 16px;
-      color: #7a828d;
+      color: #a9b1bc;
     }
     .output .success { color: #4ec9b0; }
-    .output .error { color: #f44747; }
+    .output .error { color: #ff8f8f; }
     .output-label {
       font-size: .72rem;
-      color: #7d848f;
+      color: #a9b1bc;
       letter-spacing: .06em;
       text-transform: uppercase;
       margin-bottom: 6px;
@@ -264,7 +269,7 @@
       border-radius: 6px;
       padding: 4px 8px;
       font-size: .7rem;
-      color: #7a828d;
+      color: #a9b1bc;
       cursor: pointer;
       font-family: var(--gf-mono);
       transition: color .2s, border-color .2s;
@@ -347,7 +352,7 @@
       border-radius: 6px;
       padding: 8px 14px;
       display: inline-block;
-      color: var(--gf-ink);
+      color: #d7dae0;
       margin-bottom: 12px;
     }
     .success-card .next-steps {
@@ -503,7 +508,7 @@
 
 <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">🌙</button>
 
-<div class="container">
+<main class="container">
 
   <!-- ── Hero ── -->
   <h1>Get started with gflow-cli</h1>
@@ -809,7 +814,7 @@
     Your credits, your account, your risk.
   </div>
 
-</div>
+</main>
 
 <script>
   function toggleTheme() {

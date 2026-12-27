@@ -17,14 +17,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `status`, `createdAt`, `lastUpdatedAt`, `ttlMs: null`); legacy and non-declaring clients keep
   receiving the normal `CallToolResult`.
 
+### Fixed
+
+- **The website passes automated WCAG 2.2 A to AAA checks, and a page that does not is no longer published.** Code
+  comments have more contrast, wide tables scroll by keyboard, and a line starting with an issue number is no longer
+  shown as a heading. Every documentation page has its own preview for shared links.
+
+## [0.123.0] — 2026-12-25
+
 ### Changed
 
+- **An unexpected error names its class and a signature, and says how to report it.** The console and `--json`
+  only advised running the command again, which makes a new generation. They now show the class and signature,
+  never the message, and name `gflow feedback` with the incident when one was written. MCP replies, which already
+  named the class, add the signature and that advice (`exception_class`, `fingerprint`). `auth login` printed the
+  raw message of such an error and now follows the same rule; when its browser is not installed it exits 11 and
+  says how to install it (#2279).
 - **A lost connection while downloading an agent-only composer clip exits 6, not retryable.** It was an
   unclassified error (exit 1). The same download now refuses a clip that a redirect ended on a video host
   without HTTPS (#2276).
+- **`image i2i` with `nano3` sends 2 to 5 captioned references over direct HTTP at 3:4, count 1
+  ([#2142](https://github.com/ffroliva/gflow-cli/pull/2142)).** References that go by media id, with no
+  local file kept, no longer need Flow's page, and images from another project are accepted in this
+  shape. Measured with 2, 3, 4 and 5 references; references from another project are not measured in this
+  shape. `nano2` keeps its limits (2 to 4 at 9:16), and every other `nano3` shape is routed as before.
 
 ### Security
 
+- **A lost connection no longer writes the Flow session to the log.** When a request made through the browser
+  engine failed, the engine's error carried the request's headers and address, so the session cookies, the Bearer
+  token and signed download links reached the local log, and the output of `video extend`, `image batch` and
+  `movie run`. The error now keeps its reason and drops that part. gflow writes
+  its log to stderr, so look in files you redirected it to, in the logs of your MCP client or service, and in saved
+  command output and MCP replies. Those from earlier versions can hold these values: delete them, or run
+  `gflow logs clean --file PATH --yes`, and do not share them. Restart a running `gflow serve` or `gflow mcp run` after the update. If one was shared, remove that session
+  at <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again
+  ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
+- **`gflow logs clean` finds and removes those values in saved logs.** Without a path it checks the logs Claude
+  Desktop keeps of gflow; `gflow doctor` does the same check (`env.saved_logs`) and names the command. It counts the values, never shows
+  them, and keeps the rest of the log. A dry run is the default; only `--yes` changes a file. It has no MCP twin: it can rewrite the log of the client that calls it.
+- **A malformed ElevenLabs or Gemini speech key is no longer quoted in a logged traceback.**
 - **CodeQL analyses every pull request and push to `develop` and `main`.** It covers Python, JavaScript/TypeScript
   and the workflows, and skips `tests/` and the one-off probes in `scripts/dev/spike_*.py`.
 - **Security fixes of dependencies are merged automatically.** A Dependabot pull request on the root `uv.lock`
@@ -36,6 +68,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused download link says why, and more of Google's image links are accepted.** When gflow refuses the link to
+  a finished image or clip, the error carries a `reason` (`not-https`, `host-not-listed`, `malformed-link` or
+  `other`) beside the host, and the weekly usage totals count it by reason, never by host. The first link of an
+  image may now name `lh3.google.com`, or `lh3.googleusercontent.com` with any path. The advice is to save the item
+  from the Flow project: it no longer names `gflow data download`, which refuses the same link. Which address
+  Flow sent in the refusals counted so far is not known (#2279).
 - **A character image or video whose download is redirected off Google's hosts is no longer saved.** The final
   address was checked for some downloads only; it is now always checked, and a refusal is a typed
   `WireFormatError`. A connection lost during these downloads is a `NetworkError` without the signed link. Flow has not
@@ -47,7 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A lost connection during a clip or character download no longer writes the signed link to the local log.**
   The log names only the class of the connection error, as for image downloads; the download error that a queued
   clip logs, with its traceback, no longer carries the engine's message.
-  Not measured against Flow: that needs a connection dropped during a real clip or character download (#2276).
+  Measured on Google's hosts for the log of a queued clip and of a character image (#2276).
 - **Uncaptioned same-project image UUIDs now work as `video i2v` frames on `flow.google.com`.**
   UI-routed image generations from `Z9cAtf`/`iFxMud` carry no catalog `display_name`, which caused
   CLI `video i2v` (and MCP `gflow_generate_video` when a local copy existed) to exit 36, and MCP
@@ -81,9 +119,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outside the hosts gflow downloads from, the run ended as an unclassified error (exit 1). It now ends with
   `WireFormatError` (exit 7, `charged: maybe`), names the host, and says the image is in the Flow project. The
   error carries the link's scheme and host only, not its path or query. A malformed link ends the same way.
-  The list of trusted hosts has not changed.
 - **A refused or interrupted clip download on the agent-only composer says that the clip is paid for.** The error reports
-  `charged: yes` and names `gflow data download`, which fetches the clip without a new generation. Not measured
+  `charged: yes`; after an interrupted download it names `gflow data download`, which fetches the clip without a new
+  generation. Not measured
   against Flow: no test account is served that composer (#2272).
 - **`gflow mcp run` survives a host application that drops one of its pipes.** A host that had closed the
   server's stderr stopped it as soon as anything was written there: a start-up note or warning, an update
@@ -93,6 +131,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it exited 1, which telemetry counted as a crash. Any other error still exits as before.
 - **Listings no longer sometimes show an older prompt for a clip.** When two operations on one clip were recorded
   in the same millisecond, `gflow data` and its MCP twins picked one of them at random; the one written last is now used.
+- **Unusual-activity refusal hints and safety docs no longer promise a 30–60 minute cooldown ([#2284](https://github.com/ffroliva/gflow-cli/issues/2284)).**
+  All `PUBLIC_ERROR_UNUSUAL_ACTIVITY` remediation hints now share one wording stating that recovery time varies
+  and has been measured to take hours, advising to wait and then send one small probe before resuming.
+  `docs/ACCOUNT_SAFETY.md` and `docs/DEBUGGING.md` record the user-reported single-profile measurements
+  (recovery between 2 h 35 and 3 h 35, lower tolerated cadence after a refusal) alongside the earlier ~30 min
+  profile observation, and document that each refused direct submit can be sent twice via the
+  single fresh-browser retry (which has no opt-out setting on `direct_http`). No runtime behaviour changed.
+- **`gflow media restore` restores a character's image ([#2201](https://github.com/ffroliva/gflow-cli/issues/2201)).**
+  The request also cleared the item's collection, which Flow refuses for such an image (`code=3`), so it stayed in Flow's
+  Trash. It now clears only the archived flag. The same holds for the MCP tool `gflow_media_restore`.
 
 ## [0.122.0] — 2026-12-23
 
@@ -9710,7 +9758,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...HEAD
+[0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/ffroliva/gflow-cli/compare/v0.119.0...v0.120.0

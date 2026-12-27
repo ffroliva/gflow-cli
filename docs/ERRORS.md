@@ -21,7 +21,10 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `remediation` | no | What a person should do, in prose |
 | `remediation_hint` | no | Deprecated alias of `remediation`, same value; removal planned for the next major release. In Python, `GFlowError.remediation_hint` is a property over `remediation` that warns when read; a subclass outside gflow that overrides that property is not consulted when the error is serialised or constructed |
 | `route` | no | Sanitized route name (never a full URL) |
-| `class` | CLI `--json`, worker | The concrete error class name (the worker's `errors/unknown` gives the qualified name, such as `playwright._impl._errors.TimeoutError`) |
+| `reason` | refused download links | Why gflow refused the link to a finished item ([values](#refused-download-links)) |
+| `class` | CLI `--json`, worker | The concrete error class name (`UnexpectedError` on CLI `--json` for unclassified failures; the worker's `errors/unknown` gives the qualified name, such as `playwright._impl._errors.TimeoutError`) |
+| `exception_class` | CLI `--json`, MCP (`errors/unknown`) | Concrete Python exception class name for an unclassified failure, without the exception message |
+| `fingerprint` | CLI `--json`, MCP (`errors/unknown`) | Present when it could be computed: privacy-safe crash signature from the exception class and gflow call frames, matching telemetry crash keys |
 | `exit_code` | CLI `--json`, worker | The process exit code (table below) |
 | `retryable` | yes | `true` when the identical request may simply be run again |
 | `charged` | yes | Whether Flow may have billed this operation: `no`, `maybe` or `yes` |
@@ -83,6 +86,28 @@ flow.google.com extend reads `maybe` / `reconcile`.
   image quota (no credits) and created the character.
 - `yes`: Flow made, and billed, the result. Re-running bills again.
 
+### Refused download links
+
+gflow downloads a finished item only from an HTTPS link on a Google host it lists. A refused link
+raises `WireFormatError` (exit 7; `ChainPartialError`, exit 21, from `video chain`) whose
+`reason` is one of a fixed set
+([#2279](https://github.com/ffroliva/gflow-cli/issues/2279)):
+
+| `reason` | The link |
+|---|---|
+| `not-https` | uses another scheme than `https` |
+| `host-not-listed` | is on a host gflow does not list |
+| `malformed-link` | cannot be read, names no host, or contains a backslash |
+| `other` | was refused for a reason gflow does not name |
+
+The item is finished and stays in the Flow project: save it from there. `detail` names the refused
+host, never the link. `charged` is `maybe`, or `yes` where gflow read
+that Flow had finished the clip, and `next_action` is `reconcile`; a free read such as `gflow data download`, which
+applies the same host list, reads `no` and `none`. A clip that finished but could not be read from
+its own page keeps `MediaDownloadError` (exit 6) and carries the `reason` too, and a refused clip of
+a multi-clip edit names it in `download_error`. The local record of a refused clip is the same as
+for a failed download: generated, not downloaded.
+
 ### `next_action`
 
 | Value | Do this | `retryable` |
@@ -130,13 +155,13 @@ place today:
   reads `charged: yes`, `next_action: reconcile`, with the clip's media id as
   `operation_id`. The same class raised by the free recovery (`gflow data download`,
   MCP `gflow_download_media`) keeps the default `no` / `retry`.
-- On flow.google.com, a finished clip whose signed URLs serve no MP4, or point outside
-  the allowed Google hosts, raises `WireFormatError` with `charged: yes` and a
-  remediation naming `gflow data download <media_id>`
+- On flow.google.com, a finished clip whose signed URLs serve no MP4 raises
+  `WireFormatError` with `charged: yes` and a remediation naming
+  `gflow data download <media_id>`
   ([#1159](https://github.com/ffroliva/gflow-cli/issues/1159)); the exit code is
   unchanged.
-- A finished image whose link is malformed, is not HTTPS, or points outside the allowed Google
-  hosts raises `WireFormatError` with `charged: maybe`; the image stays in the Flow project.
+- A finished image or clip whose link gflow refuses raises `WireFormatError` with a `reason`
+  ([Refused download links](#refused-download-links)).
 - A finished image whose download is refused or interrupted keeps the error class and exit code of the failure (for example
   exit 4 for HTTP 429, 10 for 403, 6 for 5xx or a lost connection) with `retryable: false`,
   `charged: maybe` and `next_action: reconcile`; the image stays in the Flow project
@@ -215,11 +240,16 @@ place today:
 - A queued run with `out_file` (MCP or `gflow serve`) that cannot deliver the file after generation
   (`ConfigurationError`) reads `yes` or `maybe` and `reconcile`: the result is in the Flow project.
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
-  no generation record) is not billed, and is retried once from a new headless browser process.
+  no generation record) is not billed, and is retried once from a new browser process
+  (`headless` under `auto` or `headless`, `headed` under `headed`; direct `image upscale` under
+  `auto` retries `headed`). No setting disables this single retry on `direct_http`
+  (`GFLOW_CLI_TRANSPORT=ui_automation` switches off direct HTTP altogether), so each refused direct submit can be sent twice.
   A second refusal is final (one exception follows): `WafRejectionError`
-  with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
-  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and, when the retry ran headless,
-  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). The one exception is `video upscale` with no scale given ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)): after two refused direct 1080p attempts it continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start, keeps the exit-10 refusal. A video
+  with `charged: no`, `retryable: false` and `next_action: wait`; its hint states that recovery
+  time varies and has been measured to take hours (pointing to
+  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md)), advises waiting and sending one small probe, and, when
+  the retry ran headless, names `--browser-visibility headed`
+  ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). The one exception is `video upscale` with no scale given ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)): after two refused direct 1080p attempts it continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start, keeps the exit-10 refusal. A video
   upscale's hint also asks the person to check that the clip's download options offer the
   scale ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
@@ -231,8 +261,9 @@ place today:
   [spike](superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
   4K (a 4K video bills on click; 4K and 8K image billing was measured once at 0 credits and is still treated
   the same), and a refusal on the `jwpduf` status poll, which
-  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
-  cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given:
+  recovery time varies and no fixed cooldown is promised. Any other refusal of those RPCs stays
+  `WireFormatError` (exit 7).
   A clip Flow has already rendered at the requested scale is served through `as29s` with no
   export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
   ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a
@@ -521,7 +552,7 @@ members. They have no exit code of their own.
 
 | `type` | Built by | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
-| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
+| `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the raw message is never shared; MCP carries `exception_class`, the crash `fingerprint`, an opaque `incident` `{id, capture_status}` when captured, and points to `gflow_feedback` / `gflow feedback`; the worker's `detail` is its SHA-256 and `class` names the exception class; reads `charged: no` when raised inside a pre-submit or free-read region with no submit sent, keeping `next_action: none`; once the worker records a `submit_attempted` checkpoint or cannot read its task checkpoint, it fails closed to `indeterminate` with `charged: maybe` and `next_action: reconcile` even if no submit was sent) | — | `maybe` | `none` |
 | `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`); CLI `gflow video extend` and `gflow video chain` without `--yes` when stdin is not a terminal and a run would submit (exits 2 before any request, in the `{"status": "fail", "error": {...}}` envelope with `next_action`; without `--json` a one-line message on stderr) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
@@ -534,7 +565,7 @@ members. They have no exit code of their own.
 | `https://gflow-cli.dev/errors/daemon-recovery` | Worker, interrupted before any submit | — | `no` | `retry` |
 | `https://gflow-cli.dev/errors/cancelled` | Worker queue, a task cancelled before any submit: `gflow cancel` / MCP `tasks/cancel` (state `cancelled`), or a server shutdown that stopped it | — | `no` | `none` |
 
-An unclassified CLI failure (`UnexpectedError`) reads `maybe` / `none` by default, or `no` / `none` when raised inside a pre-submit or free-read region with no submit sent ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)). Every
+An unclassified CLI failure (`UnexpectedError`) names the exception class (`exception_class`), the crash signature (`fingerprint`), and the local incident bundle path when one was written, without printing the raw exception message (unless `GFLOW_CLI_DEBUG_TRACEBACK=1` is set). Its guidance points to `gflow feedback` rather than re-running a command that may spend quota again, and notes that re-running with `GFLOW_CLI_DEBUG_TRACEBACK=1` repeats the generation. It reads `maybe` / `none` by default, or `no` / `none` when raised inside a pre-submit or free-read region with no submit sent ([#1968](https://github.com/ffroliva/gflow-cli/issues/1968)). Every
 error `gflow_auth_status` returns reads `charged: no`, including its dead-session
 `auth-expired`. A task that ended without a recorded error reads `maybe` / `reconcile`.
 A task `gflow cancel` / `tasks/cancel` aborts after its submit is stored `abandoned` with

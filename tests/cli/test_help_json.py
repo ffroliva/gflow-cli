@@ -74,6 +74,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "data errors export": False,
     "data errors prune": False,
     "data sync": False,
+    "logs clean": False,
     "doctor": False,
     "docs": False,
     "feedback": False,

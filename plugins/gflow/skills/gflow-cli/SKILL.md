@@ -120,7 +120,8 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
 # Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
 # --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
-# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano3 at
+# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several;
+# 2 to 5 with nano3, captioned, 3:4 and count 1; or one with nano2-lite/nano3 at
 # 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
 # a name, image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with
@@ -197,6 +198,7 @@ gflow docs overview                                       # the session-start br
 
 # Reporting a failure (0 credits, no account, sends nothing)
 gflow feedback [INCIDENT_ID] [--json]                     # issue draft + URL to the prefilled Bug report form from the newest incident bundle; allow-listed metadata only (flag names, never values); hand the URL to the user to review and file; MCP twin gflow_feedback
+gflow logs clean [--file PATH ...] [--yes]                 # find session cookies/tokens in saved logs (dry run); --yes removes them
 
 # Usage statistics and weekly telemetry (local counters; upload after interactive notice)
 gflow data usage [--profile NAME] [--json]  # images gflow made per daily limit + est. reset (not Flow's quota)
@@ -374,7 +376,7 @@ The `gflow-cli` supports a 3-layer pipeline for persistent generation context (A
 |---|---|---|
 | `No session for profile 'default'` | First run, no auth | `gflow auth login` |
 | `403 Forbidden` from upload / generate | Account doesn't have Flow access | Verify in [labs.google/fx/tools/flow](https://labs.google/fx/tools/flow) |
-| reCAPTCHA refuses to mint a token, or Flow refuses the submit (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) | Google bot-detection scored the page | A refused submit is not billed and is retried once from a new headless browser; if the retry is refused too, stop, wait out the 30–60 minute cooldown in `docs/ACCOUNT_SAFETY.md`, then retry (optionally with `--browser-visibility headed`). For a refused `video upscale`, first check that the clip's download options in Flow offer the scale: on one account whose menu did not, every attempt was refused and no wait cleared it. With no `--scale`, a twice-refused upscale continues in the download menu at 720p or the 270p GIF only and keeps the refusal when neither is offered (#1911). With `--json`, a mint failure has `type` `…/errors/recaptcha-mint` and exits 1; re-run only when `retryable` is true |
+| reCAPTCHA refuses to mint a token, or Flow refuses the submit (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) | Google bot-detection scored the page | A refused submit is not billed and is retried once from a new headless browser (no setting disables this single retry on `direct_http`, so each refused direct submit can be sent twice); if the retry is refused too, stop, wait for recovery (recovery time varies and has been measured to take hours; see `docs/ACCOUNT_SAFETY.md`), then send one small probe (optionally with `--browser-visibility headed`). For a refused `video upscale`, first check that the clip's download options in Flow offer the scale: on one account whose menu did not, every attempt was refused and no wait cleared it. With no `--scale`, a twice-refused upscale continues in the download menu at 720p or the 270p GIF only and keeps the refusal when neither is offered (#1911). With `--json`, a mint failure has `type` `…/errors/recaptcha-mint` and exits 1; re-run only when `retryable` is true |
 | `Playwright Executable doesn't exist` | Chromium not downloaded | `uvx --from gflow-cli playwright install chromium` |
 | Generations all fail with the same UUID | Stale Flow session | `gflow auth login` again to refresh cookies |
 | `model-quota-reached` (exit 47) | Flow's per-model daily quota pool is used up; Nano Banana 2.1 and 2 Lite share a pool, and Nano Banana 3 has separate 1K and 2K pools | Follow the error's `charged` and `next_action` (check completed work if it says `reconcile`), then wait for the relevant reset; this can affect image, video, layers, svg, and character generation |

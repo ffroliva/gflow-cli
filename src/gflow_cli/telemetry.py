@@ -37,6 +37,7 @@ from gflow_cli.errors import GFlowError
 from gflow_cli.observability import is_terminal
 
 if TYPE_CHECKING:
+    from gflow_cli.errors import DownloadRefusal
     from gflow_cli.tools.spec import ToolSpec
 
 log = structlog.get_logger(__name__)
@@ -501,6 +502,12 @@ def note_transport(kind: str) -> None:
     _facts()["transport"] = kind if kind in _TRANSPORTS else "other"
 
 
+def note_refused_download(reason: DownloadRefusal) -> None:
+    """Note that this run refused a download link (#2279): the fixed reason, never the link or
+    its host. A run counts once, by its first refusal."""
+    _facts().setdefault("refused_download", reason)
+
+
 def _take_run_facts() -> list[tuple[str, str]]:
     """The noted facts as counter keys, cleared so the next run starts empty."""
     facts = _facts()
@@ -512,6 +519,9 @@ def _take_run_facts() -> list[tuple[str, str]]:
         out.append(("host", noted.get("host", "unknown")))
     if "transport" in noted:
         out.append(("transport", noted["transport"]))
+    if "refused_download" in noted:
+        # The server refuses a report with a field it does not know, so this shares `crashes`.
+        out.append(("crash", f"download-refused {noted['refused_download']}"))
     return out
 
 

@@ -207,13 +207,12 @@ class SapisidhashTransport:
 
     async def _capture_fingerprint_via_playwright(self, profile_dir: Path) -> BrowserFingerprint:
         """One-shot Playwright launch to capture browser fingerprint headers."""
-        from playwright.async_api import async_playwright  # lazy import
-
         from gflow_cli.browser_manager import (
             disable_features_args,
             launch_browser_identity_async,
         )
         from gflow_cli.config import BrowserEngine
+        from gflow_cli.engine_guard import async_playwright  # lazy import
 
         # Own the profile for this momentary fingerprint-capture context (D3).
         # Lease is the OUTER context so it releases only after the driver stops.

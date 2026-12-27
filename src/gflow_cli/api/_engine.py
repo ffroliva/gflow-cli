@@ -178,6 +178,8 @@ def resolve_async_playwright(engine: BrowserEngine | str) -> Callable[[], Any]:
     with a pip remediation hint when the optional package is not installed. For
     the default ``playwright`` engine, returns playwright's own factory.
     """
+    from gflow_cli.engine_guard import async_playwright, guard_engine
+
     if engine == BrowserEngine.PATCHRIGHT:
         try:
             mod = importlib.import_module("patchright.async_api")
@@ -186,9 +188,8 @@ def resolve_async_playwright(engine: BrowserEngine | str) -> Callable[[], Any]:
                 detail="the 'patchright' package is not installed",
                 remediation_hint=_PATCHRIGHT_PIP_HINT,
             ) from exc
+        guard_engine("patchright", "_connection")
         return cast("Callable[[], Any]", mod.async_playwright)
-    from playwright.async_api import async_playwright
-
     return async_playwright
 
 

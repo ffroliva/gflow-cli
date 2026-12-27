@@ -203,6 +203,10 @@ _MCP_EXEMPT: dict[str, str] = {
         "interactive diagnostic; MCP tool deferred (#542). Its --composer probe has its own "
         "twin, gflow_doctor_composer (#1386), pinned by test_the_composer_probe_has_its_twin"
     ),
+    "logs clean": (
+        "rewrites local files in place, including the log of the MCP client that would call it; "
+        "a person runs it with that client closed"
+    ),
     "image batch": "batch pipelines — not yet ported",
     "image upload": (
         "the MCP generate tools take a local reference path and upload it in place into the "
