@@ -223,7 +223,10 @@ jobs:
         if: always()
         run: uv pip list
 
-  # ── Unit suite: three shards per Python version ──────────────────────────
+  # ── Unit suite: shards per Python version ────────────────────────────────
+  # The account runs 20 jobs at once (measured 2026-12-27: the repo peaked at exactly 20,
+  # and shards waited up to 393 s for a runner). 3.13 adds coverage and Chromium and feeds
+  # SonarCloud, so it gets four shards and the other versions two.
   # The required checks `test (3.11)`, `test (3.12)` and `sharpit` are the small gate
   # jobs below, so the ruleset needs no edit.
   test-311-shard:
@@ -232,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/2", "2/2"]
     env:
       GFLOW_TEST_SHARD: ${{ matrix.shard }}
       PYTHON_VERSION: "3.11"
@@ -257,7 +260,7 @@ jobs:
       # The repo gates run once per Python version, on its first shard.
       # --no-sync: `uv run` re-locks before running.
       - name: Repo gates (hygiene, size, docs, plugin skills, lint, format, types)
-        if: matrix.shard == '1/3'
+        if: matrix.shard == '1/2'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -336,8 +339,7 @@ jobs:
       - name: Test-count guard over every shard (a green build that ran nothing is not green)
         run: >
           python3 scripts/ci/check_test_count.py
-          report-3.11-0/pytest-report.xml report-3.11-1/pytest-report.xml
-          report-3.11-2/pytest-report.xml 2000
+          report-3.11-0/pytest-report.xml report-3.11-1/pytest-report.xml 2000
 
   test-312-shard:
     name: test 3.12 shard (${{ matrix.shard }})
@@ -345,7 +347,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/2", "2/2"]
     env:
       GFLOW_TEST_SHARD: ${{ matrix.shard }}
       PYTHON_VERSION: "3.12"
@@ -381,8 +383,7 @@ jobs:
       - name: Test-count guard over every shard (a green build that ran nothing is not green)
         run: >
           python3 scripts/ci/check_test_count.py
-          report-3.12-0/pytest-report.xml report-3.12-1/pytest-report.xml
-          report-3.12-2/pytest-report.xml 2000
+          report-3.12-0/pytest-report.xml report-3.12-1/pytest-report.xml 2000
 
   # `if: always()` plus the result gate are both load-bearing: GitHub reports a SKIPPED
   # required check as passing.
@@ -413,8 +414,7 @@ jobs:
       - name: Test-count guard over every shard (a green build that ran nothing is not green)
         run: >
           python3 scripts/ci/check_test_count.py
-          report-3.12-0/pytest-report.xml report-3.12-1/pytest-report.xml
-          report-3.12-2/pytest-report.xml 2000
+          report-3.12-0/pytest-report.xml report-3.12-1/pytest-report.xml 2000
 
   test-314-shard:
     name: test 3.14 shard (${{ matrix.shard }})
@@ -422,7 +422,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/2", "2/2"]
     env:
       GFLOW_TEST_SHARD: ${{ matrix.shard }}
       PYTHON_VERSION: "3.14"
@@ -458,10 +458,9 @@ jobs:
       - name: Test-count guard over every shard (a green build that ran nothing is not green)
         run: >
           python3 scripts/ci/check_test_count.py
-          report-3.14-0/pytest-report.xml report-3.14-1/pytest-report.xml
-          report-3.14-2/pytest-report.xml 2000
+          report-3.14-0/pytest-report.xml report-3.14-1/pytest-report.xml 2000
 
-  # ── 3.13: three unit shards + the hermetic e2e, in parallel ───────────────
+  # ── 3.13: four unit shards + the hermetic e2e, in parallel ────────────────
   # GFLOW_TEST_SHARD=k/N makes root conftest.py keep only shard k's files, split
   # by whole file and balanced on tests/test_durations.json
   # (scripts/ci/shard_tests.py). Every file runs in exactly one shard; the count
@@ -472,7 +471,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3", "e2e"]
+        shard: ["1/4", "2/4", "3/4", "4/4", "e2e"]
     env:
       SHARD: ${{ matrix.shard }}
       # Coverage through sys.monitoring (3.12+) instead of a trace function. Measured
@@ -496,7 +495,7 @@ jobs:
       # The repo gates are version-independent except pyright; 3.11, 3.12 and 3.14 run them
       # too. On 3.13 they ride on the first unit shard, the lightest after the split.
       - name: Repo gates (hygiene, docs, plugin skills, lint, format, types)
-        if: matrix.shard == '1/3'
+        if: matrix.shard == '1/4'
         run: |
           uv run --no-sync python scripts/ci/check_repo_hygiene.py
           uv run --no-sync python scripts/ci/check_doc_links.py
@@ -696,11 +695,12 @@ jobs:
         # (bad marker/-k filter, broken conftest, a lost shard), never routine deletions.
         run: >
           uv run --no-sync python scripts/ci/check_test_count.py
-          shard-0/pytest-report.xml shard-1/pytest-report.xml shard-2/pytest-report.xml 2000
+          shard-0/pytest-report.xml shard-1/pytest-report.xml shard-2/pytest-report.xml
+          shard-3/pytest-report.xml 2000
 
       - name: Combine shard coverage
         run: |
-          uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
+          uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage shard-3/.coverage
           uv run --no-sync coverage report --format=total --fail-under=90
 
       # Report-only (watch mode): `continue-on-error` and the brace group mean nothing
@@ -882,12 +882,13 @@ jobs:
           pattern: shard-*
         continue-on-error: true  # graceful if a shard uploaded nothing
 
-      # All three or none: a partial report would show tested code as uncovered.
+      # All four or none: a partial report would show tested code as uncovered.
       - name: Combine shard coverage
         run: |
-          if [ -f shard-0/.coverage ] && [ -f shard-1/.coverage ] && [ -f shard-2/.coverage ]; then
+          if [ -f shard-0/.coverage ] && [ -f shard-1/.coverage ] &&
+             [ -f shard-2/.coverage ] && [ -f shard-3/.coverage ]; then
             uv sync --frozen --extra dev --python 3.13
-            uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
+            uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage shard-3/.coverage
             uv run --no-sync coverage xml -o coverage.xml
           else
             echo "::warning::a 3.13 shard left no coverage; scanning without it"

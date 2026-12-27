@@ -99,7 +99,7 @@ untrusted PR code.
 
 ## CI Test Layout
 
-`ci.yml` runs the offline suite on four Pythons, each split into three shards. `develop`
+`ci.yml` runs the offline suite on four Pythons, split into two shards each, four on 3.13. `develop`
 requires the checks `test (3.11)`, `test (3.12)`, `test (3.13)` and `sharpit` (ruleset
 25428466), so those names must not change. `test (3.14)` is not in the ruleset, so it does not block a
 pull request merge, but a failure turns the whole `ci.yml` run red. The release skill checks
@@ -109,9 +109,9 @@ merge gate.
 
 | Job | What it runs |
 |---|---|
-| `test 3.11 shard`, `test 3.12 shard`, `test 3.14 shard` `(1/3 … 3/3)` | One third of the offline suite each. Shard 1/3 also runs the repo gates. The 3.12 shards run under `--sharpit`, so they are the sharpit run too. |
+| `test 3.11 shard`, `test 3.12 shard`, `test 3.14 shard` `(1/2, 2/2)` | One half of the offline suite each. Shard 1/2 also runs the repo gates. The 3.12 shards run under `--sharpit`, so they are the sharpit run too. |
 | `test (3.11)`, `test (3.12)`, `test (3.14)`, `sharpit` | Fail unless every shard of that version succeeded; the three `test` jobs also sum the shards' JUnit against the 2000-test floor. |
-| `test 3.13 (1/3)`, `(2/3)`, `(3/3)` | One third of the offline suite each, with coverage and Chromium for the real-DOM tests. `GFLOW_TEST_SHARD=k/N` makes root `conftest.py` keep only shard k's files. Shard 1/3 also runs the repo gates. |
+| `test 3.13 (1/4 … 4/4)` | One quarter of the offline suite each, with coverage and Chromium for the real-DOM tests. `GFLOW_TEST_SHARD=k/N` makes root `conftest.py` keep only shard k's files. Shard 1/4 also runs the repo gates. |
 | `test 3.13 (e2e)` | The hermetic e2e subset (route-intercepted, $0, no profile), floor 10 tests. |
 | `test (3.13)` | The required check. Fails unless every shard succeeded. Sums the shards' JUnit against the 2000-test floor, and enforces the combined coverage floor. SonarCloud runs beside it, after the same shards, and combines their coverage itself. |
 
@@ -121,8 +121,8 @@ stale record only unbalances the shards; every file still runs exactly once.
 Refresh the record from CI, not from a local run: Windows inflates some files
 far past their Linux time (`test_cleanup.py` measured 242 s locally against 3 s on
 CI), and a record taken there sent the slow shard 181 s of CI work against 86 s on
-the lightest. Download the three `shard-*` artifacts of a recent `develop` push run
-(kept one day) and pass their reports: `gh run download <run-id> -p 'shard-*' -D tmp/shards`
+the lightest. Download the four `shard-*` artifacts of a recent `develop` push run
+(kept seven days) and pass their reports: `gh run download <run-id> -p 'shard-*' -D tmp/shards`
 then `uv run python scripts/ci/shard_tests.py tmp/shards/shard-*/pytest-report.xml`.
 
 `test (3.13)` runs with `if: always()` and checks the shard result itself.
