@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MCP `--no-spend`, `provider: "elevenlabs"` is refused with 403 (`charged: "no"`).
   API keys and narration text are never included in logs or errors.
 
+### Changed
+
+- **MCP background jobs are SEP-2663 tasks for clients that declare the extension (#1105).** On
+  protocol `2026-07-28` a `wait=false` call answers with `resultType: "task"` and a `taskId` for a
+  client that declares `io.modelcontextprotocol/tasks`; every other client still gets the
+  `pending` reply. **Compatibility:** `tasks/get` and `tasks/cancel` now refuse a client that does
+  not declare the extension with error `-32021`, as the specification requires. Such a client
+  should use `wait=true`.
+
 ### Fixed
 
 - **Signed links and tokens are removed from more error messages and debug files.** This covers signed links,

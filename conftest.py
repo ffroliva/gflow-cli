@@ -7,7 +7,7 @@ Responsibilities:
 2. Auto-apply directory-based markers so tests in ``tests/e2e/`` and
    ``tests/smoke/`` are always tagged correctly even if a test author
    forgets the ``pytestmark`` declaration.
-3. ``GFLOW_TEST_SHARD=k/N``: keep only shard k's files (CI runs the 3.13 suite
+3. ``GFLOW_TEST_SHARD=k/N``: keep only shard k's files (CI runs every Python version
    as parallel shards; see ``scripts/ci/shard_tests.py``).
 
 The ``addopts`` and ``markers`` settings live in ``pyproject.toml`` so that

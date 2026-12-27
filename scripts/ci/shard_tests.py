@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Split the test suite into balanced CI shards, by whole file.
 
-ci.yml runs the 3.13 suite as parallel shards; root ``conftest.py`` reads
+ci.yml runs the suite as parallel shards on every Python version; root ``conftest.py`` reads
 ``GFLOW_TEST_SHARD=k/N`` and keeps only the files :func:`shard_owner` gives shard
 ``k``. Splitting by file keeps module fixtures in one process. The split is
 balanced on per-file seconds recorded in ``tests/test_durations.json``; a file
