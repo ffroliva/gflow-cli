@@ -719,7 +719,11 @@ def _without_secrets(value: Any) -> Any:
         return {k: _without_secrets(v) for k, v in cast("dict[str, Any]", value).items()}
     if isinstance(value, list):
         return [_without_secrets(v) for v in cast("list[Any]", value)]
-    return scrub_secrets(value) if isinstance(value, str) else value
+    if not isinstance(value, str):
+        return value
+    # Each link on its own first: the shared rule drops the whole word, and the markup in it.
+    links_clean = re.sub(r"https?://[^\s\"'<>]+", lambda link: scrub_secrets(link[0]), value)
+    return scrub_secrets(links_clean)
 
 
 def _dump_text(payload: dict[str, Any]) -> str:

@@ -74,7 +74,7 @@ async def test_an_unreadable_reply_is_quoted_without_secrets(
 @pytest.mark.parametrize("name", ["_capture_picker_dom_dump", "_write_project_menu_dump"])
 async def test_a_debug_dump_holds_no_signed_link(name: str, tmp_path: Path) -> None:
     async def evaluate(*_args: Any) -> dict[str, Any]:
-        return {"items": [f'<img src="{_LINK}">', "Harbour"]}
+        return {"items": [f'<img src="{_LINK}"><b role="option">Harbour</b>']}
 
     if name == "_capture_picker_dom_dump":
         page = SimpleNamespace(evaluate=evaluate)
@@ -83,7 +83,9 @@ async def test_a_debug_dump_holds_no_signed_link(name: str, tmp_path: Path) -> N
         path = _video_common._write_project_menu_dump(tmp_path, "p" * 36, await evaluate())
     assert path is not None
     text = path.read_text(encoding="utf-8")
-    assert "Harbour" in json.dumps(json.loads(text))
+    dump = json.loads(text)
+    items = dump.get("picker", dump)["items"]
+    assert items == ['<img src="<redacted:url>"><b role="option">Harbour</b>']
     assert _clean(text)
 
 
