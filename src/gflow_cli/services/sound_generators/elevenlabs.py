@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 import httpx
 
@@ -23,6 +23,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
+from gflow_cli.services.elevenlabs_refusal import out_of_credits, refusal_codes
 from gflow_cli.services.sound_plan import Cost, Provenance, Sound
 from gflow_cli.services.speech_ports import GeneratedSound
 
@@ -113,9 +114,10 @@ def _check_status(response: httpx.Response) -> None:
     status = response.status_code
     if status < 300:
         return
-    reason = _detail_status(response)
-    if reason == "quota_exceeded":
-        raise ProviderCreditsError(f"ElevenLabs refused the request (HTTP {status}, {reason}).")
+    codes = refusal_codes(response)
+    suffix = f", {codes[0]}" if codes else ""
+    if out_of_credits(status, codes):
+        raise ProviderCreditsError(f"ElevenLabs refused the request (HTTP {status}{suffix}).")
     if status == 429:
         raise RateLimitError(
             "ElevenLabs rate limit reached.",
@@ -134,7 +136,6 @@ def _check_status(response: httpx.Response) -> None:
             charged="no",
             remediation_hint="Check network proxies between this machine and api.elevenlabs.io.",
         )
-    suffix = f", {reason}" if reason else ""
     raise ConfigurationError(
         f"ElevenLabs refused the request (HTTP {status}{suffix}).",
         charged="no",
@@ -142,16 +143,6 @@ def _check_status(response: httpx.Response) -> None:
         if status in (401, 403)
         else "Check the sound's prompt, seconds and influence.",
     )
-
-
-def _detail_status(response: httpx.Response) -> str:
-    """ElevenLabs' ``detail.status`` refusal code, or empty when the body has none."""
-    try:
-        detail: Any = response.json().get("detail")
-    except (ValueError, AttributeError):
-        return ""
-    status: Any = cast(dict[str, Any], detail).get("status") if isinstance(detail, dict) else None
-    return status if isinstance(status, str) else ""
 
 
 def _cost(response: httpx.Response) -> int | None:

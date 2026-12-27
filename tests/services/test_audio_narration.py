@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import errno
+import io
 import os
 import stat
+import threading
 import time
 from pathlib import Path
 
@@ -11,6 +13,7 @@ import pytest
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.services import video_assembly
 from gflow_cli.services.audio_narration import narrate
+from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
 
 
@@ -388,3 +391,279 @@ def test_narrate_restore_failure_names_hidden_reservation_in_remediation_hint(
     stale_path = calls[0][1]
     assert exc_info.value.remediation_hint is not None
     assert str(stale_path) in exc_info.value.remediation_hint
+
+
+def test_elevenlabs_requires_max_credits_and_rejects_over_cap(tmp_path: Path) -> None:
+    from gflow_cli.errors import CreditCapExceededError
+
+    synthesizer = FakeSynthesizer(SynthesisResult(b"mp3", "audio/mpeg", cost=5))
+    target = tmp_path / "el.mp3"
+    with pytest.raises(ConfigurationError, match="requires a spend limit") as missing:
+        narrate(
+            text="hello",
+            out_file=target,
+            provider="elevenlabs",
+            voice="voice123",
+            synthesizer=synthesizer,
+        )
+    assert missing.value.charged == "no"
+    assert "--" not in (missing.value.remediation or "")
+
+    with pytest.raises(CreditCapExceededError, match="over the cap of 4") as capped:
+        narrate(
+            text="hello",
+            out_file=target,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=4,
+            synthesizer=synthesizer,
+        )
+    assert capped.value.charged == "no"
+    assert synthesizer.requests == []
+
+
+@pytest.mark.parametrize("provider", ["edge", "gemini"])
+def test_max_credits_rejected_for_other_providers(tmp_path: Path, provider: str) -> None:
+    synthesizer = FakeSynthesizer()
+    with pytest.raises(ConfigurationError, match="only to the elevenlabs provider"):
+        narrate(
+            text="hello",
+            out_file=tmp_path / "v.mp3",
+            provider=provider,  # pyright: ignore[reportArgumentType]
+            max_credits=10,
+            synthesizer=synthesizer,
+        )
+    assert synthesizer.requests == []
+
+
+def test_elevenlabs_narrate_reports_cost_and_write_failure_charged_maybe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from gflow_cli.services import audio_narration
+    from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
+
+    seen_costs: list[int] = []
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key="sk-test-key-123456",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                headers={"content-type": "audio/mpeg", "character-cost": "7"},
+                content=b"mp3data",
+            )
+        ),
+    )
+    target = tmp_path / "el.mp3"
+    result = narrate(
+        text="hello",
+        out_file=target,
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=5,
+        on_expected_cost=seen_costs.append,
+        synthesizer=adapter,
+    )
+    assert seen_costs == [5]
+    assert target.read_bytes() == b"mp3data"
+    assert result.payload() == {
+        "status": "ok",
+        "out_file": str(target),
+        "provider": "elevenlabs",
+        "media_type": "audio/mpeg",
+        "expected_cost": 5,
+        "cost": 7,
+        "cost_unit": "credits",
+    }
+
+    def denied(*_: object) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(audio_narration, "publish_output", denied)
+    with pytest.raises(ConfigurationError) as raised:
+        narrate(
+            text="hello",
+            out_file=tmp_path / "el2.mp3",
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=5,
+            synthesizer=adapter,
+        )
+    assert raised.value.charged == "maybe"
+
+
+def test_no_expected_cost_notice_for_a_request_that_is_never_sent(tmp_path: Path) -> None:
+    shown: list[int] = []
+    with pytest.raises(ConfigurationError):
+        narrate(
+            text="hello",
+            out_file=tmp_path / "voice.mp3",
+            provider="elevenlabs",
+            voice=None,
+            max_credits=10,
+            on_expected_cost=shown.append,
+        )
+    assert shown == []
+
+
+def test_billed_audio_is_kept_when_it_cannot_be_published(tmp_path: Path) -> None:
+    out_file = tmp_path / "voice.mp3"
+
+    class Paid:
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            out_file.write_bytes(b"someone else got there first")
+            return SynthesisResult(b"billed-audio", "audio/mpeg")
+
+    with pytest.raises(ConfigurationError) as raised:
+        narrate(
+            text="hello",
+            out_file=out_file,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=Paid(),
+        )
+    [kept] = tmp_path.glob(".voice.mp3.*.bak")
+    assert kept.read_bytes() == b"billed-audio"
+    assert str(kept) in (raised.value.remediation or "")
+    assert raised.value.to_problem_details()["next_action"] == "reconcile"
+
+
+def test_billed_audio_is_kept_when_it_cannot_even_be_renamed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("rename refused")
+
+    monkeypatch.setattr("gflow_cli.services.audio_narration.os.replace", refuse)
+    out_file = tmp_path / "voice.mp3"
+
+    class Paid:
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            out_file.write_bytes(b"someone else got there first")
+            return SynthesisResult(b"billed-audio", "audio/mpeg")
+
+    with pytest.raises(ConfigurationError) as raised:
+        narrate(
+            text="hello",
+            out_file=out_file,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=Paid(),
+        )
+    [kept] = tmp_path.glob(".voice.mp3.*.tmp")
+    assert kept.read_bytes() == b"billed-audio"
+    assert str(kept) in (raised.value.remediation or "")
+    assert raised.value.to_problem_details()["next_action"] == "reconcile"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the full path exceeds MAX_PATH")
+def test_billed_audio_is_kept_for_a_near_limit_file_name(tmp_path: Path) -> None:
+    out_file = tmp_path / ("a" * 228 + ".mp3")  # staging name is 254 bytes, the limit is 255
+
+    class Paid:
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            out_file.write_bytes(b"someone else got there first")
+            return SynthesisResult(b"billed-audio", "audio/mpeg")
+
+    with pytest.raises(ConfigurationError):
+        narrate(
+            text="hello",
+            out_file=out_file,
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=Paid(),
+        )
+    [kept] = [p for p in tmp_path.iterdir() if p != out_file and p.suffix != ".lock"]
+    assert kept.read_bytes() == b"billed-audio"
+
+
+def test_paid_audio_lost_to_a_full_disk_says_it_may_be_billed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FullDisk(io.RawIOBase):
+        def writable(self) -> bool:
+            return True
+
+        def write(self, data: object) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(
+        "gflow_cli.services.audio_narration._open_staging",
+        lambda path: (path.with_name("staging.tmp"), io.BufferedWriter(FullDisk())),
+    )
+    with pytest.raises(ConfigurationError) as raised:  # not the OSError of closing the file
+        narrate(
+            text="hello",
+            out_file=tmp_path / "voice.mp3",
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=FakeSynthesizer(),
+        )
+    assert raised.value.charged == "maybe"
+    assert raised.value.to_problem_details()["next_action"] == "reconcile"
+    assert "may already be billed" in raised.value.remediation
+
+
+def _narrate_paid(out_file: Path, synthesizer: object) -> object:
+    return narrate(
+        text="hello",
+        out_file=out_file,
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=10,
+        synthesizer=synthesizer,  # type: ignore[arg-type]
+    )
+
+
+def test_a_second_paid_run_for_the_same_file_is_refused_unpaid(tmp_path: Path) -> None:
+    out_file = tmp_path / "voice.mp3"
+    paying, release = threading.Event(), threading.Event()
+
+    class Slow(FakeSynthesizer):
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            paying.set()
+            assert release.wait(10)
+            return super().synthesize(request)
+
+    second = FakeSynthesizer()
+    first = threading.Thread(target=_narrate_paid, args=(out_file, Slow()))
+    first.start()
+    try:
+        assert paying.wait(10)
+        with pytest.raises(ConfigurationError, match="already running") as raised:
+            _narrate_paid(out_file, second)
+    finally:
+        release.set()
+        first.join(10)
+    assert raised.value.charged == "no"
+    assert second.requests == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".voice.mp3.lock", "voice.mp3"]
+
+
+def test_a_failed_paid_run_does_not_block_the_next_one(tmp_path: Path) -> None:
+    out_file = tmp_path / "voice.mp3"
+    with pytest.raises(RuntimeError):
+        _narrate_paid(out_file, FakeSynthesizer(RuntimeError("provider down")))
+    assert [p.name for p in tmp_path.iterdir()] == [".voice.mp3.lock"]
+    _narrate_paid(out_file, FakeSynthesizer())
+    assert out_file.read_bytes() == b"audio"
+
+
+@pytest.mark.parametrize("held_by", ["voice.wav", "voice.toml"])
+def test_another_file_with_the_same_stem_does_not_block_a_paid_run(
+    tmp_path: Path, held_by: str
+) -> None:
+    with run_lock(tmp_path / held_by, "other", label="Other"):
+        _narrate_paid(tmp_path / "voice.mp3", FakeSynthesizer())
+    assert (tmp_path / "voice.mp3").read_bytes() == b"audio"
+
+
+def test_the_lock_file_outlives_the_run(tmp_path: Path) -> None:
+    # Deleting it lets a run that already opened it and a newer run both hold "the lock".
+    _narrate_paid(tmp_path / "voice.mp3", FakeSynthesizer())
+    assert (tmp_path / ".voice.mp3.lock").is_file()
