@@ -548,7 +548,8 @@ The real charge depends on the plan and the voice. It can be lower: one pay-as-y
 about 0.23 credits per character (measured 2026-12-26). It can be higher, above `--max-credits` too, for a
 shared voice whose owner set a [custom rate](https://elevenlabs.io/docs/help-center/product/voices/voice-library/what-are-custom-rates-and-credit-multipliers):
 gflow does not read that rate. A second Gemini or ElevenLabs run for an output file that is still being
-narrated is refused with exit 11 before it is billed.
+narrated is refused with exit 11 before it is billed. A hidden `.<file name>.lock` stays beside the
+output; it is safe to delete when nothing is running.
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
 

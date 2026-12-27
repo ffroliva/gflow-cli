@@ -328,3 +328,12 @@ def test_a_request_that_never_left_stays_safe_to_retry() -> None:
         adapter.synthesize(SynthesisRequest("hello", "voice123", "+0%", "+0Hz"))
     payload = caught.value.to_problem_details()
     assert (payload["charged"], payload["next_action"]) == ("no", "retry")
+
+
+def test_voice_not_found_is_named_even_behind_a_generic_code() -> None:
+    body = {"detail": {"code": "invalid_request", "status": "voice_not_found"}}
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key="k", transport=_client_transport(lambda request: httpx.Response(400, json=body))
+    )
+    with pytest.raises(ConfigurationError, match="voice was not found"):
+        adapter.synthesize(SynthesisRequest("hello", "voice123", "+0%", "+0Hz"))

@@ -13,6 +13,7 @@ import pytest
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.services import video_assembly
 from gflow_cli.services.audio_narration import narrate
+from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
 
 
@@ -576,7 +577,7 @@ def test_billed_audio_is_kept_for_a_near_limit_file_name(tmp_path: Path) -> None
             max_credits=10,
             synthesizer=Paid(),
         )
-    [kept] = [p for p in tmp_path.iterdir() if p != out_file]
+    [kept] = [p for p in tmp_path.iterdir() if p != out_file and p.suffix != ".lock"]
     assert kept.read_bytes() == b"billed-audio"
 
 
@@ -641,13 +642,28 @@ def test_a_second_paid_run_for_the_same_file_is_refused_unpaid(tmp_path: Path) -
         first.join(10)
     assert raised.value.charged == "no"
     assert second.requests == []
-    assert [p.name for p in tmp_path.iterdir()] == ["voice.mp3"]  # no lock file is left behind
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".voice.mp3.lock", "voice.mp3"]
 
 
 def test_a_failed_paid_run_does_not_block_the_next_one(tmp_path: Path) -> None:
     out_file = tmp_path / "voice.mp3"
     with pytest.raises(RuntimeError):
         _narrate_paid(out_file, FakeSynthesizer(RuntimeError("provider down")))
-    assert list(tmp_path.iterdir()) == []
+    assert [p.name for p in tmp_path.iterdir()] == [".voice.mp3.lock"]
     _narrate_paid(out_file, FakeSynthesizer())
     assert out_file.read_bytes() == b"audio"
+
+
+@pytest.mark.parametrize("held_by", ["voice.wav", "voice.toml"])
+def test_another_file_with_the_same_stem_does_not_block_a_paid_run(
+    tmp_path: Path, held_by: str
+) -> None:
+    with run_lock(tmp_path / held_by, "other", label="Other"):
+        _narrate_paid(tmp_path / "voice.mp3", FakeSynthesizer())
+    assert (tmp_path / "voice.mp3").read_bytes() == b"audio"
+
+
+def test_the_lock_file_outlives_the_run(tmp_path: Path) -> None:
+    # Deleting it lets a run that already opened it and a newer run both hold "the lock".
+    _narrate_paid(tmp_path / "voice.mp3", FakeSynthesizer())
+    assert (tmp_path / ".voice.mp3.lock").is_file()

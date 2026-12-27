@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -21,7 +21,7 @@ from gflow_cli.errors import (
     NextAction,
     VideoAssemblyError,
 )
-from gflow_cli.services.run_lock import lock_file, run_lock
+from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest
 from gflow_cli.services.speech_synthesizers import (
     EdgeTtsSynthesizer,
@@ -150,16 +150,16 @@ def narrate(
 
 @contextmanager
 def _single_run(out_file: Path) -> Generator[None, None, None]:
-    """Refuse a second paid run for *out_file*: both would be billed and only one can be saved."""
+    """Refuse a second paid run for *out_file*: both would be billed and only one can be saved.
+
+    The lock is named after the whole file name, and is never deleted: a run that already
+    opened a deleted lock file would hold a lock that no later run can see.
+    """
+    key = out_file.with_name(f"{out_file.name}.narration")  # run_lock drops the last suffix
     with ExitStack() as held:
         with _output_errors(out_file, "no"):
-            held.enter_context(run_lock(out_file, f"pid {os.getpid()}", label="Narration"))
-        try:
-            yield
-        finally:
-            held.close()
-            with suppress(OSError):  # on Windows a run that has just started keeps it open
-                lock_file(out_file).unlink()
+            held.enter_context(run_lock(key, f"pid {os.getpid()}", label="Narration"))
+        yield
 
 
 def _produce(

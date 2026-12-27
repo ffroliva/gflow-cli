@@ -162,7 +162,7 @@ def _check_response_status(response: httpx.Response) -> None:
             charged="no",
             remediation_hint=_KEY_HINT,
         )
-    if status == 404 or reason == "voice_not_found":
+    if status == 404 or "voice_not_found" in codes:
         raise ConfigurationError(
             f"ElevenLabs voice was not found (HTTP {status}{suffix}).",
             charged="no",
