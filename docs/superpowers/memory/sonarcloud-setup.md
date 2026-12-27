@@ -3,7 +3,7 @@ name: sonarcloud-setup
 description: "How SonarCloud is wired for gflow-cli — project key, org, token location, hotspot-review API, quality-gate-wait + coverage-exclusion policy"
 ---
 
-SonarCloud project for gflow-cli: projectKey `ffroliva_gflow-cli`, organization `ffroliva-github` (see `sonar-project.properties`). CI analysis runs in `.github/workflows/ci.yml` — the `sonar` job (`needs: test`, `if: always()`), which consumes the `coverage.xml` artifact uploaded by the test job.
+SonarCloud project for gflow-cli: projectKey `ffroliva_gflow-cli`, organization `ffroliva-github` (see `sonar-project.properties`). CI analysis runs in `.github/workflows/ci.yml` — the `sonar` job (`needs: test-313-shard`, `if: always()`), which combines the `shard-*` coverage artifacts itself.
 
 For one-off API work, a SonarCloud user token lives in `.env.local` at the repo root as `SONAR_TOKEN=` (gitignored via `.gitignore:40`). The user is fine with API-driven operations; read the token inside a sandbox so it never lands in chat/logs.
 

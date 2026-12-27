@@ -113,7 +113,7 @@ merge gate.
 | `test (3.11)`, `test (3.12)`, `test (3.14)`, `sharpit` | Fail unless every shard of that version succeeded; the three `test` jobs also sum the shards' JUnit against the 2000-test floor. |
 | `test 3.13 (1/3)`, `(2/3)`, `(3/3)` | One third of the offline suite each, with coverage and Chromium for the real-DOM tests. `GFLOW_TEST_SHARD=k/N` makes root `conftest.py` keep only shard k's files. Shard 1/3 also runs the repo gates. |
 | `test 3.13 (e2e)` | The hermetic e2e subset (route-intercepted, $0, no profile), floor 10 tests. |
-| `test (3.13)` | The required check. Fails unless every shard succeeded. Sums the shards' JUnit against the 2000-test floor, runs `coverage combine`, and uploads `coverage-xml` for SonarCloud. |
+| `test (3.13)` | The required check. Fails unless every shard succeeded. Sums the shards' JUnit against the 2000-test floor, and enforces the combined coverage floor. SonarCloud runs beside it, after the same shards, and combines their coverage itself. |
 
 The split is by whole file, balanced on the per-file seconds in
 `tests/test_durations.json`. A file without a record counts as the average, so a
