@@ -630,6 +630,7 @@ jobs:
           tests/e2e/test_image_pptx_e2e.py
           tests/e2e/test_collapsed_sidenav_rename_bdd.py
           tests/e2e/test_agent_composer_error_row_bdd.py
+          tests/e2e/test_page_error_text_e2e.py
           tests/e2e/test_agent_channel_refusal_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 

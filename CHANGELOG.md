@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signed links and tokens are removed from more error messages and debug files.** This covers signed links,
+  Bearer tokens, Google session cookies and reCAPTCHA tokens (a secret in another format can remain) in the
+  page HTML that the browser engine quotes when a click fails, server replies quoted in an error,
+  Flow replies written to the log, and the asset picker's debug files. The sign-in data in a Google sign-in
+  address is removed too. A program that uses gflow as a library without choosing a traceback format no longer
+  gets local variables in tracebacks.
 - **A reCAPTCHA refusal on the agent-centric composer is typed as `WafRejectionError` (exit 10).** Flow
   states it as one frame on the `flowCreationAgent/streamCreationAgentChat` stream, which the page aborts
   on, so the run ended as a `TransportTimeoutError` (exit 9) and callers kept retrying. A single-result run now

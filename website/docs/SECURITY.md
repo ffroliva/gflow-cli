@@ -64,6 +64,9 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
   Run `gflow logs clean --file PATH` to find the values and add `--yes` to remove them, or delete the files, and do not share them. If one was shared, remove that session at
   <https://myaccount.google.com/device-activity> or change the Google password, then sign in to gflow again. Since v0.123.0 the engine's error keeps
   its reason and drops the part that quotes the request ([GHSA-55jr-fh48-3x3f](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-55jr-fh48-3x3f)).
+  Signed links, Bearer tokens, Google session cookies and reCAPTCHA tokens are also removed from the
+  page HTML quoted when a click fails, from server replies quoted in an error, and from the asset
+  picker's debug files. A secret in another format can remain, so read a debug file before you share it.
 - The structured `error_unhandled` telemetry event is **always** SHA-256-hashed, regardless of any debug flag below — this guarantee is unconditional.
 - **Google auth URLs are stripped before they reach a message** (v0.73.0). A typed
   `GFlowError`'s `detail` is printed raw to the console, shipped through structlog and
