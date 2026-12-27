@@ -54,6 +54,7 @@ from gflow_cli.errors import (
     FlowHostMigratedError,
     GFlowError,
     TransportTimeoutError,
+    WafRejectionError,
     WireFormatError,
 )
 
@@ -1404,7 +1405,14 @@ class VideoSubmitSession:
             ) as closed:
                 await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 log.info("migrated.submit_clicked")
-                first = await self._await_single(closed=closed, deadline=deadline)
+                try:
+                    first = await self._await_single(closed=closed, deadline=deadline)
+                except TransportTimeoutError as exc:
+                    # A lost reply hid it: no clip came, so what Flow stated is the outcome.
+                    stated = closed.result() if closed.done() else None
+                    if isinstance(stated, WafRejectionError):
+                        raise stated from exc
+                    raise
             return await self._finish_single(first=first, deadline=deadline)
         finally:
             self._consume_futures()

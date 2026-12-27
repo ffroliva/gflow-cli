@@ -265,7 +265,9 @@ place today:
   not watched, or the refusal states another reason, the channel is not typed. The wait then ends on the
   composer's error row or, when no usable result arrives, on the reply budget, as a `TransportTimeoutError`
   (exit 9, `maybe` / `reconcile`); a later result can still complete the run
-  ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)). A refusal from real Flow on this stream has not been measured; a local browser test covers the read.
+  ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)). One
+  refusal from real Flow was read this way, on macOS. `video chain` wraps it in `ChainPartialError` (exit 21) with
+  the same cooldown advice.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,

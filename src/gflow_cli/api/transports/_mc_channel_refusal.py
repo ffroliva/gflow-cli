@@ -12,7 +12,7 @@ import asyncio
 import base64
 import contextlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import structlog
@@ -27,6 +27,8 @@ log = structlog.get_logger(__name__)
 _ERROR_INFO = re.compile(r'"type\.googleapis\.com/google\.rpc\.ErrorInfo",\s*\[\s*"([A-Z0-9_]+)"')
 #: A refusal is one short frame at the head of the stream; later data is not read.
 _MAX_BUFFERED = 65536
+#: A page whose script never yields does not answer the detach; the run ends without it.
+_DETACH_LIMIT_S = 2.0
 
 
 def channel_refusal_reasons(chunk: str) -> tuple[str, ...]:
@@ -60,12 +62,12 @@ class ChannelRefusalWatch:
     """Reads this run's agent-channel chunks and sets ``ended`` to the typed refusal.
 
     Opened before gflow's click, so only chunks of this run are read. A page that cannot
-    open a CDP session (not Chromium) leaves the composer's error row as the only signal."""
+    open a CDP session (not Chromium) leaves the composer's error row as the only signal.
+    A refusal is stored after a lost reply too: the caller decides which one ends the run."""
 
-    def __init__(self, page: Any, lost: Callable[[], bool]) -> None:
+    def __init__(self, page: Any) -> None:
         self._page = page
         self.ended: asyncio.Future[Any] | None = None  # the caller binds it after opening
-        self._lost = lost
         self._session: Any = None
         self._buffers: dict[str, str] = {}
         self._tasks: set[asyncio.Task[None]] = set()
@@ -96,8 +98,9 @@ class ChannelRefusalWatch:
     async def _detach(self) -> None:
         session, self._session = self._session, None
         if session is not None:
-            with contextlib.suppress(Exception):
-                await asyncio.shield(session.detach())  # a cancelled wait still detaches
+            detach: asyncio.Future[Any] = asyncio.ensure_future(session.detach())
+            detach.add_done_callback(lambda done: done.cancelled() or done.exception())
+            await asyncio.wait({detach}, timeout=_DETACH_LIMIT_S)  # cancelled, it still detaches
 
     def _on_request(self, event: dict[str, Any]) -> None:
         if DIRECT_COMMAND_CHANNEL_FRAGMENT not in str(event.get("request", {}).get("url", "")):
@@ -133,6 +136,6 @@ class ChannelRefusalWatch:
         self._buffers[rid] = (text + held if early else held + text)[:_MAX_BUFFERED]
         reasons = channel_refusal_reasons(self._buffers[rid])
         refusal = channel_refusal(reasons)
-        if refusal is not None and not self._lost():
+        if refusal is not None:
             log.warning("migrated.channel_refusal", reasons=reasons)
             self.ended.set_result(refusal)

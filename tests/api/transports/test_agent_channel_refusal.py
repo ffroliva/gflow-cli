@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
+from gflow_cli.api.transports import _mc_channel_refusal as channel_module
 from gflow_cli.api.transports import _mc_submit_observe as observe
 from gflow_cli.api.transports._mc_channel_refusal import channel_refusal, channel_refusal_reasons
 from gflow_cli.errors import WafRejectionError, exit_code_for
@@ -138,21 +139,6 @@ async def test_another_request_is_not_read() -> None:
     assert session.sent == [("Network.enable", {})]
 
 
-async def test_a_reply_lost_before_the_frame_keeps_waiting() -> None:
-    session = _CdpSession()
-    lost = True
-    async with observe._closed_or_composer_error(  # pyright: ignore[reportPrivateUsage]
-        _Page(session),  # pyright: ignore[reportArgumentType]
-        lost=lambda: lost,
-    ) as closed:
-        session.emit("Network.requestWillBeSent", _channel_request("r1"))
-        await asyncio.sleep(0)
-        session.emit("Network.dataReceived", _data("r1", WIRE))
-        done, _ = await asyncio.wait({closed}, timeout=0.05)
-
-    assert not done  # that run may be billed, and a status reply can still deliver it
-
-
 async def test_a_page_without_cdp_leaves_the_composer_error_as_it_was() -> None:
     class _NoCdp(_Page):
         async def new_cdp_session(self, _page: Any) -> Any:
@@ -190,6 +176,22 @@ async def test_the_session_is_detached_when_the_wait_ends() -> None:
         pass
 
     assert session.detached
+
+
+async def test_a_page_that_never_answers_the_detach_does_not_hold_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Frozen(_CdpSession):
+        async def detach(self) -> None:
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(channel_module, "_DETACH_LIMIT_S", 0.01, raising=False)
+
+    async def run() -> None:
+        async with observe._closed_or_composer_error(_Page(_Frozen())):  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+            pass
+
+    await asyncio.wait_for(run(), timeout=2)
 
 
 async def test_chunks_received_before_streaming_was_enabled_come_first() -> None:
@@ -240,6 +242,6 @@ async def test_a_cancelled_entry_detaches_the_session_it_opened() -> None:
 
     session = _Cancelled()
     with pytest.raises(asyncio.CancelledError):
-        await ChannelRefusalWatch(_Page(session), lambda: False).__aenter__()  # pyright: ignore[reportArgumentType]
+        await ChannelRefusalWatch(_Page(session)).__aenter__()  # pyright: ignore[reportArgumentType]
 
     assert session.detached

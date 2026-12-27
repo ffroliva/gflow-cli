@@ -309,9 +309,7 @@ async def _closed_or_composer_error(
     with contextlib.suppress(Exception):  # a page that cannot be read is not the agent layout
         agent = bool(await page.evaluate(_AGENT_LAYOUT_JS))
     async with contextlib.AsyncExitStack() as stack:
-        channel = (
-            await stack.enter_async_context(ChannelRefusalWatch(page, lost)) if agent else None
-        )
+        channel = await stack.enter_async_context(ChannelRefusalWatch(page)) if agent else None
         with _closed_after_click(page, before_click) as closed:
             if channel is not None:
                 channel.ended = closed
