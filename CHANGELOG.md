@@ -7,15 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- **MCP SEP-2663 task creation and `-32021` capability enforcement (#1105).**
-  `tasks/get` and `tasks/cancel` now return `-32021` (`requiredCapabilities` naming
-  `io.modelcontextprotocol/tasks`) to clients that did not declare the extension, without reading
-  or mutating the queue. On `2026-07-28` connections that declare `io.modelcontextprotocol/tasks`,
-  durable `wait=false` tool calls return a `CreateTaskResult` (`resultType: "task"`, `taskId`,
-  `status`, `createdAt`, `lastUpdatedAt`, `ttlMs: null`); legacy and non-declaring clients keep
-  receiving the normal `CallToolResult`.
+- **MCP background jobs are SEP-2663 tasks for clients that declare the extension (#1105).** On
+  protocol `2026-07-28` a `wait=false` call answers with `resultType: "task"` and a `taskId` for a
+  client that declares `io.modelcontextprotocol/tasks`; every other client still gets the
+  `pending` reply. **Compatibility:** `tasks/get` and `tasks/cancel` now refuse a client that does
+  not declare the extension with error `-32021`, as the specification requires. Such a client
+  should use `wait=true`.
 
 ### Fixed
 
