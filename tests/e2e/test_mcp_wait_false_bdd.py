@@ -94,7 +94,7 @@ class _StdioClient:
             "initialize",
             {
                 "protocolVersion": "2025-06-18",
-                "capabilities": {},
+                "capabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}},
                 "clientInfo": {"name": "e2e-1097", "version": "0"},
             },
         )
