@@ -141,6 +141,12 @@ def test_the_current_refusal_code_is_read_too(code: str) -> None:
         _generator(lambda _r: reply, []).generate(_SOUND)
 
 
+def test_a_plan_restriction_is_not_a_credit_shortfall() -> None:
+    reply = httpx.Response(402, json={"detail": {"code": "paid_plan_required"}})
+    with pytest.raises(ConfigurationError, match="paid_plan_required"):
+        _generator(lambda _r: reply, []).generate(_SOUND)
+
+
 def test_a_rate_limit_is_a_rate_limit_error() -> None:
     with pytest.raises(RateLimitError) as caught:
         _generator(

@@ -337,3 +337,15 @@ def test_voice_not_found_is_named_even_behind_a_generic_code() -> None:
     )
     with pytest.raises(ConfigurationError, match="voice was not found"):
         adapter.synthesize(SynthesisRequest("hello", "voice123", "+0%", "+0Hz"))
+
+
+def test_a_voice_the_plan_does_not_include_is_not_a_credit_shortfall() -> None:
+    # Reported by free-plan users of Voice Library voices: credits are left, so waiting never helps.
+    body = {"detail": {"type": "payment_required", "code": "paid_plan_required"}}
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key="k", transport=_client_transport(lambda request: httpx.Response(402, json=body))
+    )
+    with pytest.raises(ConfigurationError, match="paid_plan_required") as caught:
+        adapter.synthesize(SynthesisRequest("hello", "voice123", "+0%", "+0Hz"))
+    assert "plan" in caught.value.remediation
+    assert caught.value.charged == "no"

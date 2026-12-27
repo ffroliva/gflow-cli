@@ -6,6 +6,7 @@ from typing import Any, cast
 
 import httpx
 
+PLAN_CODE = "paid_plan_required"
 _CREDIT_CODES = frozenset({"insufficient_credits", "payment_required", "quota_exceeded"})
 
 
@@ -23,4 +24,6 @@ def refusal_codes(response: httpx.Response) -> tuple[str, ...]:
 
 
 def out_of_credits(status: int, codes: tuple[str, ...]) -> bool:
+    if PLAN_CODE in codes:  # also a 402, with credits left
+        return False
     return status == 402 or not _CREDIT_CODES.isdisjoint(codes)

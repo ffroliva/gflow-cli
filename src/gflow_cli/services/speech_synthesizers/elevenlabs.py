@@ -18,7 +18,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
-from gflow_cli.services.elevenlabs_refusal import out_of_credits, refusal_codes
+from gflow_cli.services.elevenlabs_refusal import PLAN_CODE, out_of_credits, refusal_codes
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
 
 _BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
@@ -43,6 +43,7 @@ _ALLOWED_REFUSAL_CODES = frozenset(
         "missing_permissions",
         "model_deprecated_free_users",
         "payment_required",
+        PLAN_CODE,
         "quota_exceeded",
         "text_too_long",
         "too_many_requests",
@@ -142,6 +143,12 @@ def _check_response_status(response: httpx.Response) -> None:
         raise ProviderCreditsError(
             f"ElevenLabs refused the request (HTTP {status}{suffix}).",
             remediation_hint="Top up the ElevenLabs account or wait for its quota to reset.",
+        )
+    if PLAN_CODE in codes:
+        raise ConfigurationError(
+            f"ElevenLabs refused the request (HTTP {status}{suffix}).",
+            charged="no",
+            remediation_hint="This voice needs a paid ElevenLabs plan: choose a default voice.",
         )
     if status == 429:
         raise RateLimitError(
