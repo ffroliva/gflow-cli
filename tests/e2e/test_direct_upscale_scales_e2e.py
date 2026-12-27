@@ -17,9 +17,9 @@ no-submit path, which is still direct. 4K is never sent (it bills credits).
 On an account whose download menu does not offer 1080p, Flow refuses every ``p0UkFb`` as
 unusual activity (exit 10), or names the refusal (``MODEL_ACCESS_DENIED``, exit 22); the
 refusal tests assert that the final error points to the clip's download
-options (#1573), and skip on an account Flow accepts. The 1080p success cases skip when
-Flow names that refusal for the account's plan (exit 22); an exit-10 unusual-activity
-refusal alone still fails them.
+options (#1573), and skip on an account Flow accepts. The success cases skip when Flow
+names that refusal for the account's plan (exit 22), or refuses as unusual activity while
+the clip's download menu lists the scale disabled (#559); the refusal alone still fails them.
 
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
         tests/e2e/test_direct_upscale_scales_e2e.py -v
@@ -44,7 +44,12 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY
-from tests.e2e.conftest import OMNI_AT_720P, add_saved_short_side, skip_if_1080p_refused_on_plan
+from tests.e2e.conftest import (
+    OMNI_AT_720P,
+    add_saved_short_side,
+    skip_if_1080p_refused_on_plan,
+    skip_if_refused_and_scale_disabled,
+)
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
@@ -146,10 +151,10 @@ def _reason(proc: subprocess.CompletedProcess[str]) -> str:
         return (proc.stderr.strip().splitlines() or ["no output"])[-1]
 
 
-def _skip_if_refused_on_plan(proc: subprocess.CompletedProcess[str]) -> None:
-    """A failed ``--json`` run whose error is Flow's named 1080p plan refusal skips."""
-    if proc.returncode != 0 and proc.stdout.lstrip().startswith("{"):
-        skip_if_1080p_refused_on_plan(json.loads(proc.stdout).get("error"))
+def _skip_if_not_offered(error: object, env: RedactedEnv, row: tuple[Any, ...], scale: str) -> None:
+    """Skip a refusal Flow itself ties to the account: named, or its menu lists it disabled."""
+    skip_if_1080p_refused_on_plan(error)
+    skip_if_refused_and_scale_disabled(error, env, row[1], row[0], scale)
 
 
 def _balance(env: RedactedEnv) -> int:
@@ -185,8 +190,9 @@ def test_cli_upscale_goes_direct(
             *("video", "upscale", media_id, "--scale", scale, "--json"),
             *("--project", project_id, "--out", str(out_dir)),
         )
-        _skip_if_refused_on_plan(proc)
         if proc.returncode != 0:
+            if proc.stdout.lstrip().startswith("{"):
+                _skip_if_not_offered(json.loads(proc.stdout).get("error"), e2e_env, row, scale)
             failures.append(f"exit {proc.returncode}: {_reason(proc)}")
             continue
         result = json.loads(proc.stdout)
@@ -233,7 +239,7 @@ def test_mcp_upscale_goes_direct(
             )
         )
         if result.get("status") not in ("completed", "ok"):
-            skip_if_1080p_refused_on_plan(result.get("error"))
+            _skip_if_not_offered(result.get("error"), mcp_env, row, scale)
             title = result.get("title") or result.get("status")
             failures.append(f"{title}: {result.get('detail')}")
             continue
