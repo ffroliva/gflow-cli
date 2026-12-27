@@ -54,7 +54,6 @@ from gflow_cli.errors import (
     FlowHostMigratedError,
     GFlowError,
     TransportTimeoutError,
-    WafRejectionError,
     WireFormatError,
 )
 
@@ -1408,10 +1407,7 @@ class VideoSubmitSession:
                 try:
                     first = await self._await_single(closed=closed, deadline=deadline)
                 except TransportTimeoutError as exc:
-                    # A lost reply hid it: no clip came, so what Flow stated is the outcome.
-                    stated = closed.result() if closed.done() else None
-                    if isinstance(stated, WafRejectionError):
-                        raise stated from exc
+                    _obs._raise_stated_refusal(closed, exc)
                     raise
             return await self._finish_single(first=first, deadline=deadline)
         finally:

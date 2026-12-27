@@ -218,6 +218,18 @@ def _is_image_submit(url: str) -> bool:
     return IMAGE_SUBMIT_RPC in url_rpcids(url)
 
 
+def _raise_stated_refusal(closed: Ended, lost: Exception) -> None:
+    """A lost reply hid the refusal Flow stated; nothing came, so it is the outcome (#2226)."""
+    stated = closed.result() if closed.done() else None
+    if isinstance(stated, WafRejectionError):
+        raise stated from lost
+
+
+async def _raise_known_outcome(verdicts: Any, closed: Ended, lost: Exception) -> None:
+    await verdicts.raise_unguarded()
+    _raise_stated_refusal(closed, lost)
+
+
 def _composer_error() -> TransportTimeoutError:
     """Flow's agent composer showed its error row before a usable reply was seen (#2168).
 
@@ -1264,11 +1276,7 @@ class SubmitObserveMixin(MentionMixin):
                     try:
                         images = await _recover_images(page, request, baseline)
                     except Exception as exc:
-                        await verdicts.raise_unguarded()
-                        # No image came, so a refusal Flow stated is the outcome (#2226).
-                        stated = closed.result() if closed.done() else None
-                        if isinstance(stated, WafRejectionError):
-                            raise stated from exc
+                        await _raise_known_outcome(verdicts, closed, exc)
                         raise
                     await _raise_if_refused(
                         route_error, verdicts, submit_left, accepted=_image_ids(images)
