@@ -23,7 +23,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
-from gflow_cli.services.elevenlabs_refusal import out_of_credits, refusal_codes
+from gflow_cli.services.elevenlabs_refusal import PLAN_CODE, out_of_credits, refusal_codes
 from gflow_cli.services.sound_plan import Cost, Provenance, Sound
 from gflow_cli.services.speech_ports import GeneratedSound
 
@@ -118,6 +118,13 @@ def _check_status(response: httpx.Response) -> None:
     suffix = f", {codes[0]}" if codes else ""
     if out_of_credits(status, codes):
         raise ProviderCreditsError(f"ElevenLabs refused the request (HTTP {status}{suffix}).")
+    if PLAN_CODE in codes:
+        raise ConfigurationError(
+            f"ElevenLabs refused the request (HTTP {status}{suffix}).",
+            charged="no",
+            remediation_hint="The ElevenLabs plan does not allow this request: change the plan, "
+            "or use another sound source.",
+        )
     if status == 429:
         raise RateLimitError(
             "ElevenLabs rate limit reached.",

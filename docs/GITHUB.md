@@ -122,7 +122,7 @@ Refresh the record from CI, not from a local run: Windows inflates some files
 far past their Linux time (`test_cleanup.py` measured 242 s locally against 3 s on
 CI), and a record taken there sent the slow shard 181 s of CI work against 86 s on
 the lightest. Download the three `shard-*` artifacts of a recent `develop` push run
-(kept one day) and pass their reports: `gh run download <run-id> -p 'shard-*' -D tmp/shards`
+(kept seven days) and pass their reports: `gh run download <run-id> -p 'shard-*' -D tmp/shards`
 then `uv run python scripts/ci/shard_tests.py tmp/shards/shard-*/pytest-report.xml`.
 
 `test (3.13)` runs with `if: always()` and checks the shard result itself.
