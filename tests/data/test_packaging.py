@@ -52,8 +52,11 @@ def test_built_distributions_contain_sql_migrations(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[2]
     src_dir = tmp_path / "src"
     _copy_tracked_files(repo_root, src_dir)
-    # It hides the scratch dirs too, so with it the sdist exclude rule is never tested.
-    (src_dir / ".gitignore").unlink()
+    # .gitignore hides the scratch dirs too, so with those lines the sdist exclude rule is never
+    # tested. The rest stays: a pattern that drops the migrations must fail this test.
+    ignore = src_dir / ".gitignore"
+    kept = [x for x in ignore.read_text("utf-8").splitlines() if x not in ("tmp/", "out/")]
+    ignore.write_text("\n".join(kept), encoding="utf-8")
     for scratch_dir in ("tmp", "out"):
         sentinel = src_dir / scratch_dir / "sentinel.txt"
         sentinel.parent.mkdir(parents=True, exist_ok=True)
