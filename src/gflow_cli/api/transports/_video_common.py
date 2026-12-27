@@ -515,7 +515,7 @@ _PICKER_PROJECT_MENU_DUMP_JS = (
     "  hist[t] = (hist[t] || 0) + 1;"
     " });"
     " return { child_elements: els.length, tag_histogram: hist,"
-    "  inner_html: root.innerHTML.slice(0, 4000) };"
+    "  inner_html: root.innerHTML };"
     "}"
 )
 # Active-project probe on the CLOSED trigger: the trigger renders the active
@@ -603,11 +603,11 @@ _PICKER_DOM_DUMP_JS = (
     "\"[role='combobox'], button[aria-haspopup], [role='listbox']\"));"
     " return {"
     " tile_count: tiles.length,"
-    " tiles: tiles.slice(0, 3).map((el) => el.outerHTML.slice(0, 500)),"
+    " tiles: tiles.slice(0, 3).map((el) => el.outerHTML),"
     " container_attrs: root.getAttributeNames()"
     ".filter((n) => n === 'role' || n === 'id' || n.startsWith('aria-') || n.startsWith('data-'))"
     ".map((n) => n + '=' + root.getAttribute(n)),"
-    " project_selector_candidates: selectors.slice(0, 5).map((el) => el.outerHTML.slice(0, 500)),"
+    " project_selector_candidates: selectors.slice(0, 5).map((el) => el.outerHTML),"
     " target_project_in_dialog: projectId ? root.innerHTML.includes(projectId) : null,"
     " };"
     "}"
@@ -719,7 +719,8 @@ def _without_secrets(value: Any) -> Any:
         return {k: _without_secrets(v) for k, v in cast("dict[str, Any]", value).items()}
     if isinstance(value, list):
         return [_without_secrets(v) for v in cast("list[Any]", value)]
-    return scrub_secrets(value) if isinstance(value, str) else value
+    # Shortened after the redaction: a secret that is cut in two is not recognised.
+    return scrub_secrets(value)[:4000] if isinstance(value, str) else value
 
 
 def _dump_text(payload: dict[str, Any]) -> str:

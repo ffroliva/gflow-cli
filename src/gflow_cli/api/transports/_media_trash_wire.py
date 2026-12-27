@@ -106,7 +106,8 @@ def parse_mutation_response(
     media_id = str(item[0]) if item[0] is not None else ""
     if expected_media_id and media_id != expected_media_id:
         raise WireFormatError(
-            f"pGCYOe response media ID mismatch: expected {expected_media_id}, got {media_id}",
+            f"pGCYOe response media ID mismatch: expected {expected_media_id}, "
+            f"got {_shown(media_id)}",
             charged="no",
         )
 
@@ -116,12 +117,14 @@ def parse_mutation_response(
     if archived:
         if is_archived not in (True, 1):
             raise WireFormatError(
-                f"pGCYOe response did not set archived flag to True: {is_archived!r}", charged="no"
+                f"pGCYOe response did not set archived flag to True: {_shown(is_archived)}",
+                charged="no",
             )
     else:
         if is_archived not in (None, False, 0):
             raise WireFormatError(
-                f"pGCYOe response did not clear archived flag: {is_archived!r}", charged="no"
+                f"pGCYOe response did not clear archived flag: {_shown(is_archived)}",
+                charged="no",
             )
 
     project_id = str(item[4]) if len(item) > 4 and item[4] is not None else ""

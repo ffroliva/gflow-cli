@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -105,12 +106,23 @@ async def test_a_debug_dump_holds_no_signed_link(name: str, tmp_path: Path) -> N
         _LINK.replace("Signature=", "Signature\\u003d").replace("Expires=", "Expires\\u003d"),
         "https://x.example/?next=" + quote(_LINK, safe=""),
         f"https://accounts.google.com/v3/signin?TL={_SIGNATURE}&state={_SIGNATURE}",
+        f"https://accounts.google.com/v3/signin?at=x&TL={_SIGNATURE}&state={_SIGNATURE}",
     ],
 )
 def test_every_spelling_of_a_private_link_is_removed(written: str) -> None:
     text = scrub_secrets(f'<a href="{written}">Go</a>')
     assert _SIGNATURE not in text
     assert text.endswith('">Go</a>')
+    assert scrub_secrets(text) == text
+
+
+def test_many_sign_in_addresses_are_read_once() -> None:
+    text = (
+        "https://accounts.google.com/" * 20_000
+    )  # 560 KB: over a minute when each start rescans the rest
+    started = time.perf_counter()
+    scrub_secrets(text)
+    assert time.perf_counter() - started < 10
 
 
 def test_the_logged_prefix_of_a_json_reply_is_clean() -> None:
@@ -121,9 +133,18 @@ def test_the_logged_prefix_of_a_json_reply_is_clean() -> None:
     assert "error" in found["body_prefix_redacted"]
 
 
-def test_an_unexpected_trash_reply_is_quoted_without_the_link() -> None:
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [[[], _LINK]],
+        [[[_LINK]]],
+        [[["m", None, None, [None, None, _LINK]]]],
+    ],
+)
+@pytest.mark.parametrize("archived", [True, False])
+def test_an_unexpected_trash_reply_is_quoted_without_the_link(reply: Any, archived: bool) -> None:
     with pytest.raises(WireFormatError) as error:
-        parse_mutation_response([[[], _LINK]], archived=True)
+        parse_mutation_response(reply, "m", archived=archived)
     assert _clean(str(error.value))
 
 

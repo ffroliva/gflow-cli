@@ -21,6 +21,7 @@ from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[rep
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.submit_policy import note_finished as _note_finished
+from gflow_cli.api.transports._mc_channel_refusal import ChannelRefusalWatch
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,
     ABORTED_BEFORE_SEND,
@@ -73,6 +74,7 @@ from gflow_cli.errors import (
     GFlowError,
     TransportTimeoutError,
     UiSelectorDriftError,
+    WafRejectionError,
     WireFormatError,
     nothing_submitted,
 )
@@ -88,7 +90,7 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 
 #: Ends the reply wait early: ``None`` when the page closed, else the error to raise.
-Ended = asyncio.Future["TransportTimeoutError | None"]
+Ended = asyncio.Future[TransportTimeoutError | WafRejectionError | None]
 
 #: At most this many ``Zzl0ze`` reads recover one run whose status replies are lost
 #: (#1484), the last read at the poll deadline included; each opens a second tab.
@@ -216,6 +218,18 @@ def _is_image_submit(url: str) -> bool:
     return IMAGE_SUBMIT_RPC in url_rpcids(url)
 
 
+def _raise_stated_refusal(closed: Ended, lost: Exception) -> None:
+    """A lost reply hid the refusal Flow stated; nothing came, so it is the outcome (#2226)."""
+    stated = closed.result() if closed.done() else None
+    if isinstance(stated, WafRejectionError):
+        raise stated from lost
+
+
+async def _raise_known_outcome(verdicts: Any, closed: Ended, lost: Exception) -> None:
+    await verdicts.raise_unguarded()
+    _raise_stated_refusal(closed, lost)
+
+
 def _composer_error() -> TransportTimeoutError:
     """Flow's agent composer showed its error row before a usable reply was seen (#2168).
 
@@ -236,6 +250,10 @@ _COMPOSER_ERROR_ARM_JS = """sel => {
   const shown = [...document.querySelectorAll(sel)].some(e => e.checkVisibility());
   window.__gflowComposerErrorArmed = !shown;
 }"""
+
+#: True on the agent composer, whose card holds the error row and whose channel carries the
+#: refusal: a classic page gets no CDP session.
+_AGENT_LAYOUT_JS = "() => document.querySelector('flow-creative-agent-prompt-box') !== null"
 
 _NEW_COMPOSER_ERROR_JS = """sel => {
   const shown = [...document.querySelectorAll(sel)].some(e => e.checkVisibility());
@@ -273,7 +291,8 @@ async def _closed_or_composer_error(
     *,
     watch: bool = True,
 ) -> AsyncGenerator[Ended]:
-    """:func:`_closed_after_click`, whose future the composer's error row also sets (#2168).
+    """:func:`_closed_after_click`, whose future the composer's error row, or a refusal read
+    from the agent channel, also sets (#2168, #2226).
 
     Once ``lost()`` says a reply arrived with an unreadable body, the row is ignored: that
     run may be billed, and a status reply can still deliver it.
@@ -281,25 +300,37 @@ async def _closed_or_composer_error(
     ``watch=False`` leaves the row alone: a run of several images ends on its replies, as
     a run of several clips does, because one row does not say the others will not arrive.
 
-    The card is read before ``before_click`` runs, so nothing is awaited between it and
-    the click. If the card cannot be read, the reply wait runs unwatched, as before. The
-    watch task is awaited on exit."""
+    On the agent composer the channel's stream is read too (#2226): a stated reCAPTCHA refusal
+    ends the wait as the classic layout's ``WafRejectionError``. Only a single-result run is
+    watched, and a classic page opens no CDP session.
+
+    The card and the layout are read, and the CDP session is opened, before ``before_click``
+    runs, so nothing is awaited between it and the click. If the card cannot be read, the
+    reply wait runs unwatched, as before. The watch task is awaited on exit."""
+    agent = False
     if watch:
         try:
             await page.evaluate(_COMPOSER_ERROR_ARM_JS, AGENT_COMPOSER_ERROR)
         except Exception as exc:  # noqa: BLE001 - without a first read the wait runs unwatched
             log.debug("migrated.composer_error_watch_failed", error=type(exc).__name__)
             watch = False
-    with _closed_after_click(page, before_click) as closed:
-        if not watch:
+    if not watch:
+        with _closed_after_click(page, before_click) as closed:
             yield closed
-            return
-        poll = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed, lost))
-        try:
-            yield closed
-        finally:
-            poll.cancel()
-            await asyncio.wait({poll})
+        return
+    with contextlib.suppress(Exception):  # a page that cannot be read is not the agent layout
+        agent = bool(await page.evaluate(_AGENT_LAYOUT_JS))
+    async with contextlib.AsyncExitStack() as stack:
+        channel = await stack.enter_async_context(ChannelRefusalWatch(page)) if agent else None
+        with _closed_after_click(page, before_click) as closed:
+            if channel is not None:
+                channel.ended = closed
+            poll = asyncio.get_running_loop().create_task(_poll_composer_error(page, closed, lost))
+            try:
+                yield closed
+            finally:
+                poll.cancel()
+                await asyncio.wait({poll})
 
 
 @contextlib.contextmanager
@@ -308,8 +339,9 @@ def _closed_after_click(
 ) -> Generator[Ended]:
     """Report a closed page inside as :func:`_page_closed`; any other failure travels
     unchanged. Yields a future set by the page's ``close`` event (or, under
-    :func:`_closed_or_composer_error`, to the composer's error): a click that lands before the
-    page closes raises nothing, and the reply wait would sit out its budget.
+    :func:`_closed_or_composer_error`, to the composer's error or a channel refusal): a click
+    that lands before the page closes raises nothing, and the reply wait would sit out its
+    budget.
 
     ``before_click`` runs on entry, the last step before gflow's own submit click."""
     if before_click is not None:
@@ -1224,7 +1256,7 @@ class SubmitObserveMixin(MentionMixin):
             )
             # #1761: from here on, Flow may have accepted the submit.
             async with _closed_or_composer_error(
-                page, before_click, watch=request.count == 1
+                page, before_click, body_lost.done, watch=request.count == 1
             ) as closed:
                 await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 await _wait_for_outcome(
@@ -1243,8 +1275,8 @@ class SubmitObserveMixin(MentionMixin):
                 if body_lost.done():
                     try:
                         images = await _recover_images(page, request, baseline)
-                    except Exception:
-                        await verdicts.raise_unguarded()
+                    except Exception as exc:
+                        await _raise_known_outcome(verdicts, closed, exc)
                         raise
                     await _raise_if_refused(
                         route_error, verdicts, submit_left, accepted=_image_ids(images)

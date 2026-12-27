@@ -63,11 +63,6 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # batchexecute form/query fields (#1229): the page's `at` token and session id. No
     # spaces around "=" and stops at "&", so prose and the next field survive.
     (re.compile(r"(?<![\w.])(at|f\.sid)=[^&\s]+"), r"\1=<redacted:secret>"),
-    # A Google sign-in address: its query carries the sign-in state.
-    (
-        re.compile(r"(https?://accounts\.google\.com/[^\s\"'<>?]*)\?[^\s\"'<>]+", re.IGNORECASE),
-        r"\1?<redacted:secret>",
-    ),
     # Account addresses (chooser/login identity in error details and logs).
     # Kept distinct from <redacted:secret>: an address is correlatable PII,
     # not a credential, and operators triage chooser failures by cohort.
@@ -117,6 +112,14 @@ def _drop_signed_query_token(match: re.Match[str]) -> str:
     # "=" is also written \u003d in raw JSON text and %3D inside another address.
     lowered = token.lower().replace("\\u003d", "=").replace("%3d", "=")
     return _REDACTED_URL if any(marker in lowered for marker in SENSITIVE_QUERY_KEYS) else token
+
+
+def _drop_sign_in_query(match: re.Match[str]) -> str:
+    """The query of a Google sign-in address carries the sign-in state."""
+    link, _, query = match.group().partition("?")
+    if query and re.match(r"https?://accounts\.google\.com/", link, re.IGNORECASE):
+        return f"{link}?<redacted:secret>"
+    return match.group()
 
 
 @dataclass(frozen=True)
@@ -181,6 +184,8 @@ def scrub_secrets(text: str) -> str:
     """:func:`redact_error_detail` without the length cap, for a caller that runs its own
     rules after this one and trims the result itself (``batchexecute.discovery_head``).
     Trimming first can cut a token into fragments shorter than any pattern's floor."""
+    # Before the patterns: a placeholder in the query would end the link early.
+    text = _LINK.sub(_drop_sign_in_query, text)
     for pattern, replacement in _SECRET_TEXT_PATTERNS:
         text = pattern.sub(replacement, text)
     # Links first: a whole word also holds the markup or the JSON around a link.
