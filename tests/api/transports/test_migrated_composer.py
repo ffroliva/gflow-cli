@@ -6383,6 +6383,41 @@ async def test_unguarded_image_problem_during_grid_recovery_is_raised_1518() -> 
     assert NEW_TILE in ei.value.detail and "data download" not in ei.value.detail
 
 
+@pytest.mark.usefixtures("_fast_recovery")
+@pytest.mark.parametrize("recovered", [False, True])
+async def test_a_stated_refusal_survives_a_lost_image_reply_2226(
+    monkeypatch: pytest.MonkeyPatch, recovered: bool
+) -> None:
+    """No image came back after a lost body: the refusal Flow stated is the outcome."""
+    import contextlib
+    from collections.abc import AsyncIterator
+
+    from gflow_cli.api.transports import _mc_submit_observe as observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import WafRejectionError
+
+    @contextlib.asynccontextmanager
+    async def refused(*_args: Any, **_kwargs: Any) -> AsyncIterator[asyncio.Future[Any]]:
+        closed: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        closed.set_result(WafRejectionError(detail="Flow refused the token"))
+        yield closed
+
+    monkeypatch.setattr(observe, "_closed_or_composer_error", refused)
+    page = FakePage()
+    page.dom.prompt = "a blue cup"
+    old, new = _tile(OLD_TILE), _tile(NEW_TILE)
+    page.dom.grid_reads = [[old], [old, new] if recovered else [old]]
+    page.scripted_responses = [(_batch_url("ogiZ0b"), LOST_BODY)]
+
+    request = GenerateImageRequest(prompt="a blue cup")
+    submit = MigratedComposer().submit_images_and_observe(page, request)
+    if recovered:
+        assert [image.media_name for image in await submit] == [NEW_TILE]
+    else:
+        with pytest.raises(WafRejectionError, match="Flow refused the token"):
+            await submit
+
+
 async def test_guarded_abort_does_not_suppress_earlier_unguarded_verdict_1518() -> None:
     """#1518 review: aborting request B must only remove B's shadow, never A's unguarded verdict."""
     from gflow_cli.api.transports.migrated_composer import MigratedComposer

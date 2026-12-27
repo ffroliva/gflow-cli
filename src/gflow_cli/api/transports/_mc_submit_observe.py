@@ -1263,8 +1263,12 @@ class SubmitObserveMixin(MentionMixin):
                 if body_lost.done():
                     try:
                         images = await _recover_images(page, request, baseline)
-                    except Exception:
+                    except Exception as exc:
                         await verdicts.raise_unguarded()
+                        # No image came, so a refusal Flow stated is the outcome (#2226).
+                        stated = closed.result() if closed.done() else None
+                        if isinstance(stated, WafRejectionError):
+                            raise stated from exc
                         raise
                     await _raise_if_refused(
                         route_error, verdicts, submit_left, accepted=_image_ids(images)
