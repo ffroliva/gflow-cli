@@ -218,7 +218,9 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > not failed, and its `task_id` can still be read back later. With `wait=false` the tool returns `{"status": "pending", "task_id": ...}`
 > at once and runs the job in the background of the same server process, one job at a
 > time per profile within that server. Read it back with the SEP-2663 Tasks extension
-> (`io.modelcontextprotocol/tasks`): poll `tasks/get`. While the job runs it answers
+> (`io.modelcontextprotocol/tasks`): poll `tasks/get`. A client that does not declare it gets error
+> `-32021` and should use `wait=true`. On protocol `2026-07-28` a declaring client gets
+> `resultType: "task"` with a `taskId` in place of the `pending` reply. While the job runs it answers
 > `working`; once it has finished it answers `completed`, and its `result` field holds the
 > same reply `wait=true` returns (files, project id, seed). **A failed generation is
 > `completed` too, with `result.isError: true`** — SEP-2663 keeps `failed` for protocol
@@ -232,10 +234,8 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > stays `cancelled`, even if its generation finishes later. `tasks/get` reports the charge
 > only in `statusMessage`; the `charged`/`next_action` members are on the CLI's `--json`.
 > There is no
-> `tasks/result`: SEP-2663 removed it, and the server answers it `-32601`. Two limits:
-> `tools/call` returns gflow's own `{status, task_id}` handle, not a SEP-2663
-> `resultType: "task"`, so a client's built-in task support will not pick the job up;
-> and a task id is a bearer capability — any client that can reach the server and knows
+> `tasks/result`: SEP-2663 removed it, and the server answers it `-32601`.
+> A task id is a bearer capability: any client that can reach the server and knows
 > the id can read or cancel it. **The job lives only as long as the server**: when the
 > client closes a stdio server, or `gflow serve` stops, running jobs are stopped and stored
 > by how far they got: `failed` before the submit, `indeterminate` after it (a credit may
