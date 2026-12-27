@@ -556,6 +556,7 @@ def test_billed_audio_is_kept_when_it_cannot_even_be_renamed(
     assert raised.value.to_problem_details()["next_action"] == "reconcile"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the full path exceeds MAX_PATH")
 def test_billed_audio_is_kept_for_a_near_limit_file_name(tmp_path: Path) -> None:
     out_file = tmp_path / ("a" * 228 + ".mp3")  # staging name is 254 bytes, the limit is 255
 
