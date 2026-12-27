@@ -29,7 +29,7 @@ The user wants to:
 - Create a reusable, project-scoped Flow **Character** (a named subject with reference images, optional voice + personality) for consistent subjects across generations (`gflow character`)
 - Compose ordered clips into a **scene** and optionally render a credit-free server-side extended video (`gflow scene`)
 - Stitch a multi-clip story where each clip is seeded by the previous clip's last frame (`gflow video chain`)
-- Create a local narration track with Edge TTS or Gemini TTS (`gflow voice tts`)
+- Create a local narration track with Edge TTS, Gemini TTS or ElevenLabs (`gflow voice tts`; ElevenLabs spends the user's own credits, so ask before running it)
 - Use their Flow credits via script instead of clicking through the UI
 - Automate Flow inside a content pipeline, AI video production stack, or research project
 

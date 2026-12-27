@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -21,6 +21,7 @@ from gflow_cli.errors import (
     NextAction,
     VideoAssemblyError,
 )
+from gflow_cli.services.run_lock import lock_file, run_lock
 from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest
 from gflow_cli.services.speech_synthesizers import (
     EdgeTtsSynthesizer,
@@ -32,10 +33,15 @@ from gflow_cli.services.video_assembly import clear_stale_reservation, publish_o
 
 Provider = Literal["edge", "gemini", "elevenlabs"]
 _PROVIDERS = ("edge", "gemini", "elevenlabs")
+_PAID_PROVIDERS = ("gemini", "elevenlabs")
 
 _log = structlog.get_logger(__name__)
 
 _WRITABLE_OUT_FILE_HINT = "Choose an output file path inside a writable directory."
+_PAID_WRITE_HINT = (
+    "The audio was not saved and may already be billed: check the provider's usage history, then "
+    "free some disk space or choose a writable directory before you run it again."
+)
 _EXISTING_OUT_FILE_HINT = (
     "Choose an output file path that does not already exist, or remove the existing file."
 )
@@ -137,6 +143,33 @@ def narrate(
         )
 
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
+    request = SynthesisRequest(script, voice, rate, pitch)
+    with _single_run(out_file) if provider in _PAID_PROVIDERS else nullcontext():
+        return _produce(adapter, request, out_file, provider, expected, on_expected_cost)
+
+
+@contextmanager
+def _single_run(out_file: Path) -> Generator[None, None, None]:
+    """Refuse a second paid run for *out_file*: both would be billed and only one can be saved."""
+    with ExitStack() as held:
+        with _output_errors(out_file, "no"):
+            held.enter_context(run_lock(out_file, f"pid {os.getpid()}", label="Narration"))
+        try:
+            yield
+        finally:
+            held.close()
+            with suppress(OSError):  # on Windows a run that has just started keeps it open
+                lock_file(out_file).unlink()
+
+
+def _produce(
+    adapter: SpeechSynthesizer,
+    request: SynthesisRequest,
+    out_file: Path,
+    provider: Provider,
+    expected: int | None,
+    on_expected_cost: Callable[[int], None] | None,
+) -> NarrationResult:
     validate_output(out_file)
     temporary, staging = _open_staging(out_file)
     keep_staging = False
@@ -151,7 +184,7 @@ def narrate(
             if on_expected_cost is not None:
                 on_expected_cost(expected)
         with staging:
-            result = adapter.synthesize(SynthesisRequest(script, voice, rate, pitch))
+            result = adapter.synthesize(request)
             if not result.audio_bytes:
                 raise ConfigurationError(
                     "Speech provider returned empty audio.",
@@ -159,10 +192,9 @@ def narrate(
                     remediation_hint="Check that the input text contains speakable words.",
                 )
             # Paid providers bill a completed synthesis even when the local write then fails.
-            charged: Charged = "maybe" if provider in ("gemini", "elevenlabs") else "no"
-            with _output_errors(out_file, charged):
+            charged: Charged = "maybe" if provider in _PAID_PROVIDERS else "no"
+            with _output_errors(out_file, charged), staging:  # closing can fail like writing
                 staging.write(result.audio_bytes)
-                staging.flush()
         try:
             _publish(temporary, out_file, charged)
         except ConfigurationError:
@@ -274,7 +306,7 @@ def _output_errors(out_file: Path, charged: Charged) -> Generator[None, None, No
             f"Could not write narration output: {out_file}",
             charged=charged,
             next_action=next_action,
-            remediation_hint=_WRITABLE_OUT_FILE_HINT,
+            remediation_hint=_WRITABLE_OUT_FILE_HINT if charged == "no" else _PAID_WRITE_HINT,
         ) from exc
 
 

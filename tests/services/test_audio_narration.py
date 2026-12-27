@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import errno
+import io
 import os
 import stat
+import threading
 import time
 from pathlib import Path
 
@@ -576,3 +578,76 @@ def test_billed_audio_is_kept_for_a_near_limit_file_name(tmp_path: Path) -> None
         )
     [kept] = [p for p in tmp_path.iterdir() if p != out_file]
     assert kept.read_bytes() == b"billed-audio"
+
+
+def test_paid_audio_lost_to_a_full_disk_says_it_may_be_billed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FullDisk(io.RawIOBase):
+        def writable(self) -> bool:
+            return True
+
+        def write(self, data: object) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(
+        "gflow_cli.services.audio_narration._open_staging",
+        lambda path: (path.with_name("staging.tmp"), io.BufferedWriter(FullDisk())),
+    )
+    with pytest.raises(ConfigurationError) as raised:  # not the OSError of closing the file
+        narrate(
+            text="hello",
+            out_file=tmp_path / "voice.mp3",
+            provider="elevenlabs",
+            voice="voice123",
+            max_credits=10,
+            synthesizer=FakeSynthesizer(),
+        )
+    assert raised.value.charged == "maybe"
+    assert raised.value.to_problem_details()["next_action"] == "reconcile"
+    assert "may already be billed" in raised.value.remediation
+
+
+def _narrate_paid(out_file: Path, synthesizer: object) -> object:
+    return narrate(
+        text="hello",
+        out_file=out_file,
+        provider="elevenlabs",
+        voice="voice123",
+        max_credits=10,
+        synthesizer=synthesizer,  # type: ignore[arg-type]
+    )
+
+
+def test_a_second_paid_run_for_the_same_file_is_refused_unpaid(tmp_path: Path) -> None:
+    out_file = tmp_path / "voice.mp3"
+    paying, release = threading.Event(), threading.Event()
+
+    class Slow(FakeSynthesizer):
+        def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+            paying.set()
+            assert release.wait(10)
+            return super().synthesize(request)
+
+    second = FakeSynthesizer()
+    first = threading.Thread(target=_narrate_paid, args=(out_file, Slow()))
+    first.start()
+    try:
+        assert paying.wait(10)
+        with pytest.raises(ConfigurationError, match="already running") as raised:
+            _narrate_paid(out_file, second)
+    finally:
+        release.set()
+        first.join(10)
+    assert raised.value.charged == "no"
+    assert second.requests == []
+    assert [p.name for p in tmp_path.iterdir()] == ["voice.mp3"]  # no lock file is left behind
+
+
+def test_a_failed_paid_run_does_not_block_the_next_one(tmp_path: Path) -> None:
+    out_file = tmp_path / "voice.mp3"
+    with pytest.raises(RuntimeError):
+        _narrate_paid(out_file, FakeSynthesizer(RuntimeError("provider down")))
+    assert list(tmp_path.iterdir()) == []
+    _narrate_paid(out_file, FakeSynthesizer())
+    assert out_file.read_bytes() == b"audio"

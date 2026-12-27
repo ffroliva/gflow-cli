@@ -14,6 +14,10 @@ from gflow_cli.profile_lease import (
 )
 
 
+def lock_file(manifest_path: Path) -> Path:
+    return manifest_path.with_name(f".{manifest_path.stem}.lock")
+
+
 @contextmanager
 def run_lock(manifest_path: Path, owner: str, *, label: str = "Movie run") -> Generator[None]:
     """Hold the run lock of *manifest_path*, or raise ConfigurationError naming its holder.
@@ -23,8 +27,7 @@ def run_lock(manifest_path: Path, owner: str, *, label: str = "Movie run") -> Ge
     blocks a resume; the owner (a task id) is written after it for the refusal message.
     """
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = manifest_path.with_name(f".{manifest_path.stem}.lock")
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(lock_file(manifest_path), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
             _lock_nonblocking(fd)

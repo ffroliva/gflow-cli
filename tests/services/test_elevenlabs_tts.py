@@ -133,6 +133,28 @@ def test_pre_request_validation_refuses_without_sending(
             "quota_exceeded",
         ),
         (
+            402,
+            {"detail": {"type": "payment_required", "code": "insufficient_credits"}},
+            ProviderCreditsError,
+            "no",
+            "insufficient_credits",
+        ),
+        (
+            401,
+            {"detail": {"code": "unauthorized", "status": "quota_exceeded"}},
+            ProviderCreditsError,
+            "no",
+            "unauthorized",
+        ),
+        (402, None, ProviderCreditsError, "no", "HTTP 402"),
+        (
+            400,
+            {"detail": {"code": "text_too_long", "status": "invalid_request"}},
+            ConfigurationError,
+            "no",
+            "text_too_long",
+        ),
+        (
             404,
             {"detail": {"status": "voice_not_found"}},
             ConfigurationError,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import cast
 
 import httpx
 
@@ -18,6 +18,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
+from gflow_cli.services.elevenlabs_refusal import out_of_credits, refusal_codes
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
 
 _BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
@@ -30,17 +31,20 @@ _VOICE_HINT = "Provide a valid ElevenLabs voice ID."
 _BILLED_HINT = (
     "The request may already be billed: check the ElevenLabs usage history before running it again."
 )
-_HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
-_ALLOWED_DETAIL_STATUSES = frozenset(
+_HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
+_ALLOWED_REFUSAL_CODES = frozenset(
     {
         "detected_unusual_activity",
         "forbidden",
+        "insufficient_credits",
         "invalid_api_key",
         "invalid_request",
         "max_character_limit_exceeded",
         "missing_permissions",
         "model_deprecated_free_users",
+        "payment_required",
         "quota_exceeded",
+        "text_too_long",
         "too_many_requests",
         "unauthorized",
         "voice_not_found",
@@ -131,10 +135,12 @@ def _check_response_status(response: httpx.Response) -> None:
             charged="no",
             remediation_hint="Check network proxies between this machine and api.elevenlabs.io.",
         )
-    reason = _detail_status(response)
-    if reason == "quota_exceeded":
+    codes = refusal_codes(response)
+    reason = next((code for code in codes if code in _ALLOWED_REFUSAL_CODES), "")
+    suffix = f", {reason}" if reason else ""
+    if out_of_credits(status, codes):
         raise ProviderCreditsError(
-            f"ElevenLabs refused the request (HTTP {status}, {reason}).",
+            f"ElevenLabs refused the request (HTTP {status}{suffix}).",
             remediation_hint="Top up the ElevenLabs account or wait for its quota to reset.",
         )
     if status == 429:
@@ -150,7 +156,6 @@ def _check_response_status(response: httpx.Response) -> None:
             next_action="reconcile",
             remediation_hint=_BILLED_HINT,
         )
-    suffix = f", {reason}" if reason else ""
     if status in (401, 403):
         raise ConfigurationError(
             f"ElevenLabs refused the request (HTTP {status}{suffix}).",
@@ -168,16 +173,6 @@ def _check_response_status(response: httpx.Response) -> None:
         charged="no",
         remediation_hint="Check the narration text and ElevenLabs voice ID.",
     )
-
-
-def _detail_status(response: httpx.Response) -> str:
-    """Allowlisted ElevenLabs ``detail.status`` code, or empty for missing/unknown values."""
-    try:
-        detail: Any = response.json().get("detail")
-    except (ValueError, AttributeError):
-        return ""
-    status: Any = cast(dict[str, Any], detail).get("status") if isinstance(detail, dict) else None
-    return status if isinstance(status, str) and status in _ALLOWED_DETAIL_STATUSES else ""
 
 
 def _parse_audio(response: httpx.Response) -> SynthesisResult:

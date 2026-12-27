@@ -544,8 +544,11 @@ expected cost to stderr before sending. It rejects custom rate or pitch and maps
 to exit 11, exhausted quota to exit 37, rate limits to exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`), and
 requests whose **estimated** cost exceeds `--max-credits` to exit 45 (the cap checks the estimate
 and does not guarantee the actual charge stays within it).
-The real charge depends on the plan and can be lower: one pay-as-you-go account was billed about
-0.23 credits per character (measured 2026-12-26).
+The real charge depends on the plan and the voice. It can be lower: one pay-as-you-go account was billed
+about 0.23 credits per character (measured 2026-12-26). It can be higher, above `--max-credits` too, for a
+shared voice whose owner set a [custom rate](https://elevenlabs.io/docs/help-center/product/voices/voice-library/what-are-custom-rates-and-credit-multipliers):
+gflow does not read that rate. A second Gemini or ElevenLabs run for an output file that is still being
+narrated is refused with exit 11 before it is billed.
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
 
