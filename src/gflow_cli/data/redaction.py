@@ -102,14 +102,24 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # Token by token, not one pattern: an unanchored `\S*marker\S*` re-scanned the rest of a
 # long whitespace-free run from every position — quadratic (10k URL-like chars took ~2 s;
 # council D3, 2026-10-16, the #852 class).
+_LINK = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _WHITESPACE_TOKEN = re.compile(r"\S+")
 ERROR_DETAIL_MAX_CHARS = 500
 
 
 def _drop_signed_query_token(match: re.Match[str]) -> str:
     token = match.group()
-    lowered = token.lower()
+    # "=" is also written \u003d in raw JSON text and %3D inside another address.
+    lowered = token.lower().replace("\\u003d", "=").replace("%3d", "=")
     return _REDACTED_URL if any(marker in lowered for marker in SENSITIVE_QUERY_KEYS) else token
+
+
+def _drop_sign_in_query(match: re.Match[str]) -> str:
+    """The query of a Google sign-in address carries the sign-in state."""
+    link, _, query = match.group().partition("?")
+    if query and re.match(r"https?://accounts\.google\.com/", link, re.IGNORECASE):
+        return f"{link}?<redacted:secret>"
+    return match.group()
 
 
 @dataclass(frozen=True)
@@ -174,6 +184,10 @@ def scrub_secrets(text: str) -> str:
     """:func:`redact_error_detail` without the length cap, for a caller that runs its own
     rules after this one and trims the result itself (``batchexecute.discovery_head``).
     Trimming first can cut a token into fragments shorter than any pattern's floor."""
+    # Before the patterns: a placeholder in the query would end the link early.
+    text = _LINK.sub(_drop_sign_in_query, text)
     for pattern, replacement in _SECRET_TEXT_PATTERNS:
         text = pattern.sub(replacement, text)
+    # Links first: a whole word also holds the markup or the JSON around a link.
+    text = _LINK.sub(_drop_signed_query_token, text)
     return _WHITESPACE_TOKEN.sub(_drop_signed_query_token, text)

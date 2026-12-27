@@ -533,6 +533,34 @@ async def test_aborts_on_wire_format_error_preserving_partial_results(tmp_path: 
     assert partials[0] == good.local_path
 
 
+@pytest.mark.parametrize("completed", [0, 1])
+async def test_a_refused_link_keeps_the_cooldown_advice(tmp_path: Path, completed: int) -> None:
+    """The default hint says to resume at once: another submit on a profile Flow just flagged."""
+    from gflow_cli.api.refusal import COOLDOWN_GUIDANCE, unusual_activity_refusal
+
+    refusal = unusual_activity_refusal(
+        "refused", route="test", charged="maybe", next_action="reconcile"
+    )
+    good = _ok_result("m0", tmp_path / "link0.mp4")
+    assert good.local_path is not None
+    good.local_path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    client = MagicMock(name="FlowApiClient")
+    client.generate_video = AsyncMock(side_effect=[good][:completed] + [refusal])
+
+    with pytest.raises(ChainPartialError) as excinfo:
+        await run_chain(
+            client=client,
+            links=[ChainLinkSpec(prompt="p0"), ChainLinkSpec(prompt="p1")],
+            out_dir=tmp_path,
+            model=VideoModel.VEO_3_1_LITE,
+            extractor=_fake_extractor([]),
+        )
+
+    assert COOLDOWN_GUIDANCE in excinfo.value.remediation
+    assert excinfo.value.retryable is False
+    assert ("--resume-from" in excinfo.value.remediation) is bool(completed)
+
+
 @pytest.mark.parametrize("model", [VideoModel.OMNI_FLASH, VideoModel.OMNI_1_2_FLASH])
 async def test_rejects_non_interpolation_model_up_front(tmp_path: Path, model: VideoModel) -> None:
     """omni_flash is rejected for chains BEFORE any spend (single-clip

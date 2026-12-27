@@ -21,7 +21,7 @@ page is the operational one.
 
 They have different answers, so separate them:
 
-| | What it is | What it costs | How it shows up |
+| Risk | What it is | What it costs | How it shows up |
 |---|---|---|---|
 | **Rate limiting / quota** | Daily/per-minute model quota reached, or HTTP 429 throttling (including speech/transcription endpoints) | Nothing — you wait for the quota or throttle to reset (or switch models when a generation quota is hit) | Exit **4** (**40** with `GFLOW_CLI_EXIT_CODES=2`), `RateLimitError` |
 | **A WAF / reCAPTCHA block** | Google's bot-scoring decided a *profile* looks automated | Nothing directly, but that profile is unusable until the score decays | Exit **10**, `WafRejectionError`, `PUBLIC_ERROR_UNUSUAL_ACTIVITY` |
@@ -159,6 +159,13 @@ profile's tolerance can stay lower after a refusal than before it. Full guidance
 You will see `WafRejectionError` (exit 10) and `PUBLIC_ERROR_UNUSUAL_ACTIVITY`.
 It is **per profile, not per account** — the same code path on a different
 profile of the same account has succeeded the same day.
+
+With `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` a single-result run reports the same refusal as exit 10,
+read from the agent channel's stream when that read succeeds (if the browser session for it cannot open, the
+run can still end as exit 9), and asks to check the project and credit balance before running
+again (`next_action: reconcile`): whether a refused channel send bills is not measured. Do not retry it
+before the cooldown ends. The read was confirmed on one real refusal, on macOS; whether it changes how often
+Flow refuses is not measured.
 
 On the default `direct_http` transport, gflow retries an unbilled
 `PUBLIC_ERROR_UNUSUAL_ACTIVITY` submit refusal **once**, from a new browser

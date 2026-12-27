@@ -188,7 +188,7 @@ def resolve_async_playwright(engine: BrowserEngine | str) -> Callable[[], Any]:
                 detail="the 'patchright' package is not installed",
                 remediation_hint=_PATCHRIGHT_PIP_HINT,
             ) from exc
-        guard_engine("patchright", "_connection")
+        guard_engine("patchright", "_")
         return cast("Callable[[], Any]", mod.async_playwright)
     return async_playwright
 

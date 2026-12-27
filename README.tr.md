@@ -37,7 +37,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.123.0'daki tarayıcı kipi | Neden |
+| Komut | v0.124.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -70,7 +70,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.123.0'daki tarayıcı kipi | Neden |
+| Komut | v0.124.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -94,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.123.0'daki tarayıcı kipi | Neden |
+| Komut | v0.124.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |
@@ -283,7 +283,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 | Her hatada `charged` alanı | Evet | — | — | — | — | — |
 | Çağrı başına kredi sınırı | Evet (`--max-credits`, Flow'un kendi teklifinden okunur) | Evet (`max_credits`) | — | — | — | — |
 | Videodan videoya düzenleme | Evet (`video edit`, flow.google.com; 5 referansa kadar yerel dosya veya klip) | Evet | Evet | — | — | — |
-| Anlatım sesi | Evet (voice tts: edge-tts veya Gemini sesleri) | Evet | — | — | — | Evet |
+| Anlatım sesi | Evet (voice tts: edge-tts, Gemini veya ElevenLabs sesleri) | Evet | — | — | — | Evet |
 | Altyazılar | Evet (`video captions`, `.srt` dışa aktarma) | Evet | — | — | — | — |
 | Klipleri birleştirme | Evet, sunucu tarafında (`scene create`) veya müzik ve seslendirmeyle yerelde (`video assemble`) | Evet, müzik ve seslendirmeyle | — | — | Evet (scene) | Evet, müzik ve anlatımla |
 | Toplu ajan kipi görsel yığını | Planlandı ([#1361](https://github.com/ffroliva/gflow-cli/issues/1361)) | Evet | — | — | — | — |

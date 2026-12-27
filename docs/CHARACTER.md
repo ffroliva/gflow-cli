@@ -409,7 +409,7 @@ convenience later.
   **Bearer fixed the 401, not the reCAPTCHA wall.** No credit spent (403 before generation). **A retry won't
   help** — for *this route*, the token can't be made WAF-valid outside Flow's own JS.
 
-> #### ⚠️ Scope correction (2026-08-31) — the wall is route-specific, not universal
+> ### ⚠️ Scope correction (2026-08-31) — the wall is route-specific, not universal
 >
 > "Generation is never browser-free" was generalised from a single 403 on `batchGenerateImages`. It is not
 > true of every generative route, and reading it as a blanket rule has already cost real time — during the

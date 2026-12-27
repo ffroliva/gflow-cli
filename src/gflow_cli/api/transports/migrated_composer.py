@@ -1102,7 +1102,8 @@ async def create_project(
     project_id: object = reply[0] if reply else None
     if not isinstance(project_id, str) or not UUID_RE.fullmatch(project_id):
         raise WireFormatError(
-            detail=f"{CREATE_PROJECT_RPC} reply carried no project id: {str(payload)[:200]}",
+            detail=f"{CREATE_PROJECT_RPC} reply carried no project id: "
+            f"{redact_sensitive_text(str(payload))[:200]}",
             route=f"batchexecute:{CREATE_PROJECT_RPC}",
         )
     log.info("migrated.project_created", project_id=project_id)

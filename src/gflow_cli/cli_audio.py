@@ -65,7 +65,7 @@ def tts_options(fn: Callable[..., Any]) -> Callable[..., Any]:
         ),
         click.option(
             "--provider",
-            type=click.Choice(("edge", "gemini"), case_sensitive=False),
+            type=click.Choice(("edge", "gemini", "elevenlabs"), case_sensitive=False),
             default="edge",
             show_default=True,
             help=(
@@ -83,6 +83,15 @@ def tts_options(fn: Callable[..., Any]) -> Callable[..., Any]:
             show_default=True,
             help="Speech pitch adjustment (edge only).",
         ),
+        click.option(
+            "--max-credits",
+            type=click.IntRange(min=0),
+            default=None,
+            help=(
+                "Spend limit in ElevenLabs credits (required for --provider elevenlabs; "
+                "1 credit per character expected)."
+            ),
+        ),
         output_format_option(has_out_file=True),
     )
     for option in reversed(options):
@@ -99,6 +108,7 @@ def run_tts(
     voice: str | None,
     rate: str,
     pitch: str,
+    max_credits: int | None = None,
     as_json: bool,
     output_format: str,
     cli_command: str,
@@ -120,6 +130,10 @@ def run_tts(
             voice=voice,
             rate=rate,
             pitch=pitch,
+            max_credits=max_credits,
+            on_expected_cost=lambda n: click.echo(
+                f"Expected cost: {n} ElevenLabs credits.", err=True
+            ),
         )
         if output_format == OutputFormat.ID.value:
             click.echo(result.out_file)
@@ -133,7 +147,7 @@ def run_tts(
     )
 
 
-@spends_credits(False)
+@spends_credits(True)  # elevenlabs spends ElevenLabs credits; edge is free (#2103)
 @deprecated(("voice", "tts"))
 @audio.command("narrate", help="Deprecated: use 'gflow voice tts'. " + TTS_HELP)
 @tts_options
@@ -145,7 +159,8 @@ def narrate_command(
     voice: str | None,
     rate: str,
     pitch: str,
-    as_json: bool,
+    max_credits: int | None = None,
+    as_json: bool = False,
     output_format: str = "table",
 ) -> None:
     click.echo(_NOTICE, err=True)
@@ -157,6 +172,7 @@ def narrate_command(
         voice=voice,
         rate=rate,
         pitch=pitch,
+        max_credits=max_credits,
         as_json=as_json,
         output_format=output_format,
         cli_command="audio narrate",

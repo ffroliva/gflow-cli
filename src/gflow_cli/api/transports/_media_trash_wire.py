@@ -18,6 +18,7 @@ from gflow_cli.api.flow_wire import Tokens, build_rpc_request, extract_wiz_token
 from gflow_cli.api.transports._common import raise_if_known_landing
 from gflow_cli.api.transports.batchexecute import parse_frames, rpc_errors
 from gflow_cli.errors import AuthExpiredError, FlowApiError, WireFormatError
+from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -82,24 +83,31 @@ def build_restore_payload(media_id: str, project_id: str) -> list[Any]:
     return build_mutation_payload(media_id, project_id, archived=False)
 
 
+def _shown(reply: object) -> str:
+    return redact_sensitive_text(repr(reply))[:200]
+
+
 def parse_mutation_response(
     frame: object, expected_media_id: str | None = None, *, archived: bool
 ) -> dict[str, Any]:
     """Validate and extract trash/restore response from pGCYOe frame."""
     rows = _as_list(frame)
     if not rows or not rows[0]:
-        raise WireFormatError(f"Unexpected pGCYOe response frame: {frame!r}", charged="no")
+        raise WireFormatError(f"Unexpected pGCYOe response frame: {_shown(frame)}", charged="no")
     first_row = _as_list(rows[0])
     if not first_row or not first_row[0]:
-        raise WireFormatError(f"Unexpected pGCYOe response frame: {frame!r}", charged="no")
+        raise WireFormatError(f"Unexpected pGCYOe response frame: {_shown(frame)}", charged="no")
     item = _as_list(first_row[0])
     if not item or len(item) < 1:
-        raise WireFormatError(f"Unexpected pGCYOe item structure: {first_row[0]!r}", charged="no")
+        raise WireFormatError(
+            f"Unexpected pGCYOe item structure: {_shown(first_row[0])}", charged="no"
+        )
 
     media_id = str(item[0]) if item[0] is not None else ""
     if expected_media_id and media_id != expected_media_id:
         raise WireFormatError(
-            f"pGCYOe response media ID mismatch: expected {expected_media_id}, got {media_id}",
+            f"pGCYOe response media ID mismatch: expected {expected_media_id}, "
+            f"got {_shown(media_id)}",
             charged="no",
         )
 
@@ -109,12 +117,14 @@ def parse_mutation_response(
     if archived:
         if is_archived not in (True, 1):
             raise WireFormatError(
-                f"pGCYOe response did not set archived flag to True: {is_archived!r}", charged="no"
+                f"pGCYOe response did not set archived flag to True: {_shown(is_archived)}",
+                charged="no",
             )
     else:
         if is_archived not in (None, False, 0):
             raise WireFormatError(
-                f"pGCYOe response did not clear archived flag: {is_archived!r}", charged="no"
+                f"pGCYOe response did not clear archived flag: {_shown(is_archived)}",
+                charged="no",
             )
 
     project_id = str(item[4]) if len(item) > 4 and item[4] is not None else ""

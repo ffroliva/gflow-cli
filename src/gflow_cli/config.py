@@ -601,7 +601,8 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="ELEVENLABS_API_KEY",
         description=(
-            "ElevenLabs API key for `gflow audio generate` sound generation. Read from "
+            "ElevenLabs API key for `gflow audio generate` and "
+            "`gflow voice tts --provider elevenlabs`. Read from "
             "ELEVENLABS_API_KEY under that exact name; never logged or printed."
         ),
     )

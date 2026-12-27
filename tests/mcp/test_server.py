@@ -96,7 +96,8 @@ class TestMcpToolListing:
             name
             for path in (root / "src" / "gflow_cli" / "mcp").glob("*.py")
             for name in re.findall(
-                r'@server\.tool\(\s*name="(\w+)"', path.read_text(encoding="utf-8")
+                r'(?:@server\.tool\(\s*name=|_narration_tool\(\s*)"(\w+)"',
+                path.read_text(encoding="utf-8"),
             )
         }
         manifest = json.loads((root / "lhm.plugin.json").read_text(encoding="utf-8"))

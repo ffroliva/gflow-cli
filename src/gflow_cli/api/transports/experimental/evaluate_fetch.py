@@ -51,6 +51,7 @@ from gflow_cli.errors import (
     WafRejectionError,
 )
 from gflow_cli.profile_lease import ProfileLease
+from gflow_cli.redaction import redact_sensitive_text
 
 log = structlog.get_logger(__name__)
 
@@ -360,7 +361,8 @@ class EvaluateFetchTransport:
             )
 
         if status == 403:
-            msg = f"evaluate_fetch: HTTP 403 — WAF/fingerprint rejection: {body_text[:200]}"
+            shown = redact_sensitive_text(body_text)[:200]
+            msg = f"evaluate_fetch: HTTP 403 — WAF/fingerprint rejection: {shown}"
             raise WafRejectionError(
                 msg,
             )

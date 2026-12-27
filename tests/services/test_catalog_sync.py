@@ -55,6 +55,13 @@ from tests.fixtures.listing_payload import (
     workflow_item,
 )
 
+
+@pytest.fixture(autouse=True)
+def _no_project_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pause between projects paces real Flow requests; these are fakes."""
+    monkeypatch.setattr("gflow_cli.services.catalog_sync._sleep", lambda _seconds: None)
+
+
 # ---------------------------------------------------------------------------
 # Parser
 # ---------------------------------------------------------------------------

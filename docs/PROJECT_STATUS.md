@@ -6,6 +6,25 @@
 
 ## Current release
 
+**v0.124.0 — beta.** ElevenLabs text-to-speech, MCP tasks as the 2026 protocol defines them, and secrets removed from more diagnostic text.
+
+**Security.**
+- **Signed links and tokens are removed from more error messages, log lines and debug files.** A secret in a format gflow does not know can remain, so read a debug file before sharing it.
+
+**Added.**
+- **ElevenLabs in `gflow voice tts`** and MCP `gflow_voice_tts`, with a required credit limit and the expected cost shown before sending (#2103).
+
+**Changed.**
+- **MCP background jobs are tasks for clients that declare the Tasks extension** (#1105). `tasks/get` and `tasks/cancel` refuse other clients, which should use `wait=true`.
+
+**Fixed.**
+- **A reCAPTCHA refusal on the agent-centric composer exits 10** instead of ending as a timeout. Not measured on real Flow with the released code; #2226 stays open.
+- **Paid narration is not billed twice for one file**, and running out of ElevenLabs credits exits 37 (#2103).
+
+Full ledger: [LIVE_VERIFICATION_v0.124.0](LIVE_VERIFICATION_v0.124.0.md).
+
+<details><summary>v0.123.0 — request secrets kept out of the log, refused downloads explained</summary>
+
 **v0.123.0 — beta.** A security and fix release: a failed browser request no longer writes the Google session to the log, refused downloads say why, and errors stop advising a second paid generation.
 
 **Security.**
@@ -21,6 +40,8 @@
 - **Uncaptioned images of the same project work as `video i2v` frames** (#2280), and `media restore` restores a character's image (#2201).
 
 Full ledger: [LIVE_VERIFICATION_v0.123.0](LIVE_VERIFICATION_v0.123.0.md).
+
+</details>
 
 <details><summary>v0.122.0 — retired models, reconcile and prompt history</summary>
 
@@ -1488,6 +1509,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| ElevenLabs text-to-speech with a credit limit; MCP tasks for clients that declare the extension; signed links and tokens removed from more diagnostic text | ✅ done (v0.124.0) |
 | Security and fix release: request headers and links kept out of the browser engine's errors; refusal reasons for downloads; no advice to generate again after a refused download; uncaptioned `video i2v` frames; `nano3` with 2 to 5 references over direct HTTP | ✅ done (v0.123.0) |
 | Retired models refused with a replacement; `gflow reconcile`; `gflow serve` input directories; prompt history and `gflow_show_media`; `gflow request-key`; `--env-file`; Python 3.14 | ✅ done (v0.122.0) |
 | Fix release: concurrent first-run database creation; earlier downloads kept; confined queued `out_file`; `auth open` refused outside a terminal; agent-composer error row ends the wait; atomic local writes; `video extend --ref` upload wait; uncaptioned in-project `image i2i` | ✅ done (v0.121.0) |
