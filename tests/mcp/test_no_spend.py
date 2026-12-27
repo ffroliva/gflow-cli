@@ -78,6 +78,36 @@ def test_no_spend_removes_both_generate_tools(
 
 
 @pytest.mark.asyncio
+async def test_no_spend_refuses_elevenlabs_tts_before_filesystem(
+    registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    registered_server._apply_no_spend_policy()
+
+    server = registered_server.server
+    result = await server.call_tool(
+        "gflow_voice_tts",
+        {
+            "text": "hello",
+            "out_file": "nested/voice.mp3",
+            "provider": "elevenlabs",
+            "voice": "voice123",
+            "max_credits": 10,
+        },
+    )
+    assert result.is_error is True
+    assert result.structured_content["status"] == "error"
+    error = result.structured_content["error"]
+    assert error["status"] == 403
+    assert error["charged"] == "no"
+    assert not (tmp_path / "nested").exists()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("scale", ["4k", "4K", " 4K "])
 async def test_no_spend_refuses_4k_before_profile_client_or_queue(
     registered_server, monkeypatch: pytest.MonkeyPatch, scale: str

@@ -29,7 +29,7 @@ The user wants to:
 - Create a reusable, project-scoped Flow **Character** (a named subject with reference images, optional voice + personality) for consistent subjects across generations (`gflow character`)
 - Compose ordered clips into a **scene** and optionally render a credit-free server-side extended video (`gflow scene`)
 - Stitch a multi-clip story where each clip is seeded by the previous clip's last frame (`gflow video chain`)
-- Create a local narration track with Edge TTS or Gemini TTS (`gflow voice tts`)
+- Create a local narration track with Edge TTS, Gemini TTS or ElevenLabs (`gflow voice tts`; ElevenLabs spends the user's own credits, so ask before running it)
 - Use their Flow credits via script instead of clicking through the UI
 - Automate Flow inside a content pipeline, AI video production stack, or research project
 
@@ -157,10 +157,11 @@ gflow video chain <manifest.jsonl> [--out-dir DIR] [--dry-run] \
                   # --out-file out/clip.mp4 writes link i to out/clip_<i>.mp4 (#1293)
 
 # Audio narration (no Flow account/browser/credits; text is sent to the selected provider)
-gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID]                    # Edge: MP3
-gflow voice tts "A clear voice speaks." --out-file voice.wav --provider gemini [--voice ID]  # Gemini: WAV
-# Edge is keyless but requires `gflow-cli[tts]`; Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY.
-# Edge uses Microsoft's unofficial Read Aloud endpoint; Gemini rejects custom --rate/--pitch.
+gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID]                                      # Edge: MP3
+gflow voice tts "A clear voice speaks." --out-file voice.wav --provider gemini [--voice ID]                    # Gemini: WAV
+gflow voice tts "A clear voice speaks." --out-file voice.mp3 --provider elevenlabs --voice ID --max-credits N  # ElevenLabs: MP3
+# Edge is keyless (`gflow-cli[tts]`); Gemini needs GFLOW_CLI_GEMINI_TTS_API_KEY; ElevenLabs needs ELEVENLABS_API_KEY and --max-credits.
+# Edge uses Microsoft's unofficial Read Aloud endpoint; Gemini and ElevenLabs reject custom --rate/--pitch.
 
 # Characters (reusable, project-scoped subjects)
 gflow character create --project <id> --name "<name>" --face-prompt "<prompt>" \

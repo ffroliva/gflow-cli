@@ -283,7 +283,7 @@ Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro、Imagen 4 は
 | すべてのエラーに `charged` フィールド | あり | — | — | — | — | — |
 | 呼び出しごとのクレジット上限 | あり（`--max-credits`、Flow 自体の見積もりを参照） | あり（`max_credits`） | — | — | — | — |
 | 動画から動画への編集 | あり（`video edit`、flow.google.com。最大 5 つの参照を付けたローカルファイル、またはクリップ） | あり | あり | — | — | — |
-| ナレーション音声 | あり（voice tts：edge-tts または Gemini の音声） | あり | — | — | — | あり |
+| ナレーション音声 | あり（voice tts：edge-tts、Gemini、ElevenLabs の音声） | あり | — | — | — | あり |
 | 字幕 | あり（`video captions`、`.srt` 書き出し） | あり | — | — | — | — |
 | クリップの結合 | あり（サーバー側の `scene create`、または音楽とナレーションを付けたローカルの `video assemble`） | あり（音楽とナレーション付き） | — | — | あり（scene） | あり（音楽とナレーション付き） |
 | エージェントモードの画像一括生成 | 予定（[#1361](https://github.com/ffroliva/gflow-cli/issues/1361)） | あり | — | — | — | — |
