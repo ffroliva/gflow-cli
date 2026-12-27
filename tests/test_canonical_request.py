@@ -41,6 +41,7 @@ UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 UNSUPPORTED = frozenset(
     {
         "audio generate",
+        "audio narrate",
         "character create",
         "image batch",
         "image layers",
@@ -50,6 +51,7 @@ UNSUPPORTED = frozenset(
         "run",
         "video chain",
         "video upscale",
+        "voice tts",
     }
 )
 

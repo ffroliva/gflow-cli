@@ -19,7 +19,7 @@ def voice() -> None:
     """
 
 
-@spends_credits(False)
+@spends_credits(True)  # elevenlabs spends ElevenLabs credits; edge is free (#2103)
 @voice.command("tts", help=TTS_HELP)
 @tts_options
 def tts_command(
@@ -30,7 +30,8 @@ def tts_command(
     voice: str | None,
     rate: str,
     pitch: str,
-    as_json: bool,
+    max_credits: int | None = None,
+    as_json: bool = False,
     output_format: str = "table",
 ) -> None:
     run_tts(
@@ -41,6 +42,7 @@ def tts_command(
         voice=voice,
         rate=rate,
         pitch=pitch,
+        max_credits=max_credits,
         as_json=as_json,
         output_format=output_format,
         cli_command="voice tts",

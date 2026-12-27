@@ -212,7 +212,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
           },
@@ -454,7 +454,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
           },
@@ -590,7 +590,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
           },
@@ -754,7 +754,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
           }
@@ -1577,7 +1577,7 @@
     },
     {
       "name": "gflow_voice_tts",
-      "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "text": {
@@ -1592,7 +1592,8 @@
             "default": "edge",
             "enum": [
               "edge",
-              "gemini"
+              "gemini",
+              "elevenlabs"
             ],
             "title": "Provider",
             "type": "string"
@@ -1618,6 +1619,19 @@
             "default": "+0Hz",
             "title": "Pitch",
             "type": "string"
+          },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
           }
         },
         "required": [
@@ -1630,7 +1644,7 @@
     },
     {
       "name": "gflow_narrate",
-      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "text": {
@@ -1645,7 +1659,8 @@
             "default": "edge",
             "enum": [
               "edge",
-              "gemini"
+              "gemini",
+              "elevenlabs"
             ],
             "title": "Provider",
             "type": "string"
@@ -1671,6 +1686,19 @@
             "default": "+0Hz",
             "title": "Pitch",
             "type": "string"
+          },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
           }
         },
         "required": [
@@ -2125,7 +2153,7 @@
     },
     {
       "name": "gflow_movie_run",
-      "description": "Run a multi-scene movie manifest (the `gflow movie run` pipeline): one video generation per scene, so it SPENDS CREDITS for every scene it generates. Pass exactly one of manifest_path (a movie.toml under the output directory) or manifest_toml (the manifest as text, with a run_id). A repeated call with the same manifest or run_id resumes: scenes already delivered are skipped, and a scene Flow billed whose clip is not on disk is downloaded without a new generation. A scene whose prompt changed is generated (and billed) again and listed in `regenerated`. max_credits (or GFLOW_CLI_MAX_CREDITS) is required and caps what this call spends; a resumed call starts a new cap. Instruction cards replace the project's card set. While GFLOW_CLI_FLOW_HOST is not labs.google, manifests with instruction cards or face-prompt characters are refused: gflow cannot drive them on flow.google.com yet. A finished run is `completed`, with `partial` true when some scenes are not on disk, and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or call again), unconfirmed (sent, but Flow did not answer or refused it with PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER; never sent again automatically: check the Flow project and give the scene a new id), failed or not_started. One run holds the profile until it ends and takes minutes per scene: prefer wait=false and read it back with tasks/get. manifest_path, out_dir and the manifest's output_dir must be inside the configured output directory.",
+      "description": "Run a multi-scene movie manifest (the `gflow movie run` pipeline): one video generation per scene, so it SPENDS CREDITS for every scene it generates. Pass exactly one of manifest_path (a movie.toml under the output directory) or manifest_toml (the manifest as text, with a run_id). A repeated call with the same manifest or run_id resumes: scenes already delivered are skipped, and a scene Flow billed whose clip is not on disk is downloaded without a new generation. A scene whose prompt changed is generated (and billed) again and listed in `regenerated`. max_credits (or GFLOW_CLI_MAX_CREDITS) is required and caps what this call spends; a resumed call starts a new cap. Instruction cards replace the project's card set. While GFLOW_CLI_FLOW_HOST is not labs.google, manifests with instruction cards or face-prompt characters are refused: gflow cannot drive them on flow.google.com yet. A finished run is `completed`, with `partial` true when some scenes are not on disk, and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or call again), unconfirmed (sent, but Flow did not answer or refused it with PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER; never sent again automatically: check the Flow project and give the scene a new id), failed or not_started. One run holds the profile until it ends and takes minutes per scene: a client with the SEP-2663 Tasks extension should prefer wait=false and read it back with tasks/get. manifest_path, out_dir and the manifest's output_dir must be inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "manifest_path": {
@@ -2207,7 +2235,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
           },

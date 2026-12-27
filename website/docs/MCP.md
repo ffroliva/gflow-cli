@@ -124,12 +124,7 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_voice_tts(text, out_file, provider, voice, rate, pitch)` is the direct,
-credit-free twin of `gflow voice tts`; the Edge provider needs the `tts` extra
-([install](USAGE.md#gflow-voice-tts)). `gflow_narrate` is the deprecated name of the same tool,
-with the same input schema. Both stay registered under `--no-spend`. Narration text
-is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
-`GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits)` is the direct twin of `gflow voice tts` (Edge needs `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias (same schema). Both stay registered under `--no-spend`, where `provider: "elevenlabs"` returns 403 (`charged: "no"`). Text goes to Edge, Gemini (`GFLOW_CLI_GEMINI_TTS_API_KEY`), or ElevenLabs (`ELEVENLABS_API_KEY`, requires `voice` and `max_credits`; returns `expected_cost`, `cost`, `cost_unit`). Output stays in `GFLOW_CLI_OUTPUT_DIR`.
 
 `gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
@@ -223,7 +218,9 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > not failed, and its `task_id` can still be read back later. With `wait=false` the tool returns `{"status": "pending", "task_id": ...}`
 > at once and runs the job in the background of the same server process, one job at a
 > time per profile within that server. Read it back with the SEP-2663 Tasks extension
-> (`io.modelcontextprotocol/tasks`): poll `tasks/get`. While the job runs it answers
+> (`io.modelcontextprotocol/tasks`): poll `tasks/get`. A client that does not declare it gets error
+> `-32021` and should use `wait=true`. On protocol `2026-07-28` a declaring client gets
+> `resultType: "task"` with a `taskId` in place of the `pending` reply. While the job runs it answers
 > `working`; once it has finished it answers `completed`, and its `result` field holds the
 > same reply `wait=true` returns (files, project id, seed). **A failed generation is
 > `completed` too, with `result.isError: true`** — SEP-2663 keeps `failed` for protocol
@@ -237,10 +234,8 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > stays `cancelled`, even if its generation finishes later. `tasks/get` reports the charge
 > only in `statusMessage`; the `charged`/`next_action` members are on the CLI's `--json`.
 > There is no
-> `tasks/result`: SEP-2663 removed it, and the server answers it `-32601`. Two limits:
-> `tools/call` returns gflow's own `{status, task_id}` handle, not a SEP-2663
-> `resultType: "task"`, so a client's built-in task support will not pick the job up;
-> and a task id is a bearer capability — any client that can reach the server and knows
+> `tasks/result`: SEP-2663 removed it, and the server answers it `-32601`.
+> A task id is a bearer capability: any client that can reach the server and knows
 > the id can read or cancel it. **The job lives only as long as the server**: when the
 > client closes a stdio server, or `gflow serve` stops, running jobs are stopped and stored
 > by how far they got: `failed` before the submit, `indeterminate` after it (a credit may

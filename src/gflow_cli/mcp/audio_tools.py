@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import structlog
+from pydantic import Field
 
 from gflow_cli.config import get_settings
-from gflow_cli.errors import exit_code_for
+from gflow_cli.errors import ConfigurationError, exit_code_for
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import network_input_is_refused
-from gflow_cli.mcp.server import server
-from gflow_cli.services.audio_narration import narrate, validate_narration
+from gflow_cli.mcp.server import no_spend_active, server
+from gflow_cli.services.audio_narration import (
+    narrate,
+    preflight_elevenlabs,
+    validate_narration,
+    validate_output,
+)
 from gflow_cli.services.sound_generation import (
     SoundReport,
     check_sound_plan,
@@ -26,24 +33,52 @@ log = structlog.get_logger(__name__)
 
 _DESCRIPTION = (
     "Synthesize a local narration audio file. Narration text is sent to the selected "
-    "provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. "
-    "Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured "
-    "output directory."
+    "provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow "
+    "credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires "
+    "ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is "
+    "disabled under --no-spend. Output paths stay inside the configured output directory."
 )
 
 
 async def _synthesize(
     text: str,
     out_file: str,
-    provider: Literal["edge", "gemini"],
+    provider: Literal["edge", "gemini", "elevenlabs"],
     voice: str | None,
     rate: str,
     pitch: str,
+    max_credits: int | None,
+    tool_name: str,
 ) -> dict[str, Any]:
-    validate_narration(text, provider, rate, pitch)
+    if provider == "elevenlabs" and no_spend_active():
+        raise ConfigurationError(
+            "MCP no-spend mode disables paid ElevenLabs narration.",
+            status=403,
+            charged="no",
+            remediation_hint=(
+                "ElevenLabs TTS needs an MCP server started without --no-spend "
+                "(and without GFLOW_MCP_NO_SPEND); provider='edge' stays available here."
+            ),
+        )
+    validate_narration(text, provider, rate, pitch, max_credits=max_credits)
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
         return output
+    if provider == "elevenlabs":
+        # Before the rate token and the folder: a refused call must cost neither.
+        preflight_elevenlabs(
+            text,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            max_credits=max_credits,
+            settings=get_settings(),
+        )
+        if Path(output).parent.is_dir():  # no folder yet means no file to collide with
+            validate_output(Path(output))
+    if provider == "elevenlabs" and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        log.warning("mcp.tool.rate_limited", tool=tool_name)
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
     out_path = Path(output)
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,42 +96,44 @@ async def _synthesize(
         voice=voice,
         rate=rate,
         pitch=pitch,
+        max_credits=max_credits,
     )
     return result.payload()
 
 
-@server.tool(name="gflow_voice_tts", description=_DESCRIPTION)
-@common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_voice_tts(
-    text: str,
-    *,
-    out_file: str,
-    provider: Literal["edge", "gemini"] = "edge",
-    voice: str | None = None,
-    rate: str = "+0%",
-    pitch: str = "+0Hz",
-) -> dict[str, Any]:
-    """Create a narration file from text."""
-    return await _synthesize(
-        text=text, out_file=out_file, provider=provider, voice=voice, rate=rate, pitch=pitch
-    )
+def _narration_tool(name: str, description: str) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Register one narration tool; the current and the deprecated name share this signature."""
+
+    async def tool(
+        text: str,
+        *,
+        out_file: str,
+        provider: Literal["edge", "gemini", "elevenlabs"] = "edge",
+        voice: str | None = None,
+        rate: str = "+0%",
+        pitch: str = "+0Hz",
+        max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
+    ) -> dict[str, Any]:
+        """Create a narration file from text."""
+        return await _synthesize(
+            text=text,
+            out_file=out_file,
+            provider=provider,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            max_credits=max_credits,
+            tool_name=name,
+        )
+
+    tool.__name__ = name  # the guard's log and telemetry, and the schema title, read it
+    guarded = common._guarded(tool)  # pyright: ignore[reportPrivateUsage]
+    server.tool(name=name, description=description)(guarded)
+    return guarded
 
 
-@server.tool(name="gflow_narrate", description="Deprecated: use gflow_voice_tts. " + _DESCRIPTION)
-@common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_narrate(
-    text: str,
-    *,
-    out_file: str,
-    provider: Literal["edge", "gemini"] = "edge",
-    voice: str | None = None,
-    rate: str = "+0%",
-    pitch: str = "+0Hz",
-) -> dict[str, Any]:
-    """Create a narration file from text."""
-    return await _synthesize(
-        text=text, out_file=out_file, provider=provider, voice=voice, rate=rate, pitch=pitch
-    )
+gflow_voice_tts = _narration_tool("gflow_voice_tts", _DESCRIPTION)
+gflow_narrate = _narration_tool("gflow_narrate", "Deprecated: use gflow_voice_tts. " + _DESCRIPTION)
 
 
 @server.tool(
