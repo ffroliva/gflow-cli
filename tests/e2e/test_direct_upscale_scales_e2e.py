@@ -151,10 +151,10 @@ def _reason(proc: subprocess.CompletedProcess[str]) -> str:
         return (proc.stderr.strip().splitlines() or ["no output"])[-1]
 
 
-def _skip_if_not_offered(error: object, env: RedactedEnv, row: tuple[Any, ...], scale: str) -> None:
-    """Skip a refusal Flow itself ties to the account: named, or its menu lists it disabled."""
-    skip_if_1080p_refused_on_plan(error)
-    skip_if_refused_and_scale_disabled(error, env, row[1], row[0], scale)
+def _skip_if_refused_on_plan(proc: subprocess.CompletedProcess[str]) -> None:
+    """A failed ``--json`` run whose error is Flow's named 1080p plan refusal skips."""
+    if proc.returncode != 0 and proc.stdout.lstrip().startswith("{"):
+        skip_if_1080p_refused_on_plan(json.loads(proc.stdout).get("error"))
 
 
 def _balance(env: RedactedEnv) -> int:
@@ -190,9 +190,11 @@ def test_cli_upscale_goes_direct(
             *("video", "upscale", media_id, "--scale", scale, "--json"),
             *("--project", project_id, "--out", str(out_dir)),
         )
+        _skip_if_refused_on_plan(proc)
         if proc.returncode != 0:
             if proc.stdout.lstrip().startswith("{"):
-                _skip_if_not_offered(json.loads(proc.stdout).get("error"), e2e_env, row, scale)
+                error = json.loads(proc.stdout).get("error")
+                skip_if_refused_and_scale_disabled(error, e2e_env, project_id, media_id, scale)
             failures.append(f"exit {proc.returncode}: {_reason(proc)}")
             continue
         result = json.loads(proc.stdout)
@@ -239,7 +241,9 @@ def test_mcp_upscale_goes_direct(
             )
         )
         if result.get("status") not in ("completed", "ok"):
-            _skip_if_not_offered(result.get("error"), mcp_env, row, scale)
+            error = result.get("error")
+            skip_if_1080p_refused_on_plan(error)
+            skip_if_refused_and_scale_disabled(error, mcp_env, row[1], row[0], scale)
             title = result.get("title") or result.get("status")
             failures.append(f"{title}: {result.get('detail')}")
             continue
