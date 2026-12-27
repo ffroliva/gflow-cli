@@ -1256,7 +1256,7 @@ class SubmitObserveMixin(MentionMixin):
             )
             # #1761: from here on, Flow may have accepted the submit.
             async with _closed_or_composer_error(
-                page, before_click, watch=request.count == 1
+                page, before_click, body_lost.done, watch=request.count == 1
             ) as closed:
                 await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 await _wait_for_outcome(

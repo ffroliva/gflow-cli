@@ -6397,10 +6397,15 @@ async def test_a_stated_refusal_survives_a_lost_image_reply_2226(
     from gflow_cli.errors import WafRejectionError
 
     @contextlib.asynccontextmanager
-    async def refused(*_args: Any, **_kwargs: Any) -> AsyncIterator[asyncio.Future[Any]]:
+    async def refused(
+        _page: Any, _before: Any, lost: Any, **_kwargs: Any
+    ) -> AsyncIterator[asyncio.Future[Any]]:
         closed: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         closed.set_result(WafRejectionError(detail="Flow refused the token"))
-        yield closed
+        try:
+            yield closed
+        finally:
+            assert lost()  # so a composer error row cannot replace the refusal during recovery
 
     monkeypatch.setattr(observe, "_closed_or_composer_error", refused)
     page = FakePage()
