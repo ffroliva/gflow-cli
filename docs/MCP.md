@@ -120,12 +120,7 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_voice_tts(text, out_file, provider, voice, rate, pitch)` is the direct,
-credit-free twin of `gflow voice tts`; the Edge provider needs the `tts` extra
-([install](USAGE.md#gflow-voice-tts)). `gflow_narrate` is the deprecated name of the same tool,
-with the same input schema. Both stay registered under `--no-spend`. Narration text
-is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
-`GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits)` is the direct twin of `gflow voice tts` (Edge needs `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias (same schema). Both stay registered under `--no-spend`, where `provider: "elevenlabs"` returns 403 (`charged: "no"`). Text goes to Edge, Gemini (`GFLOW_CLI_GEMINI_TTS_API_KEY`), or ElevenLabs (`ELEVENLABS_API_KEY`, requires `voice` and `max_credits`; returns `expected_cost`, `cost`, `cost_unit`). Output stays in `GFLOW_CLI_OUTPUT_DIR`.
 
 `gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside

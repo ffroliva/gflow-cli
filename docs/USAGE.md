@@ -37,7 +37,7 @@ Commands:
     captions                    Burn captions into a local MP4 (credit-free).
 
   voice     Synthesize speech from text.
-    tts                         Create a narration track from text (Edge or Gemini TTS).
+    tts                         Create a narration track from text (Edge, Gemini or ElevenLabs TTS).
 
   audio     Sound effects (narration moved to `gflow voice tts`).
     narrate                     Deprecated: use 'gflow voice tts'.
@@ -518,16 +518,16 @@ file and published without replacing anything.
 
 ## `gflow voice tts`
 
-Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
+Create a local narration track from text with the keyless Edge provider, Gemini TTS or ElevenLabs. The
 narration text is sent to the selected provider; this opens no browser and uses no Flow credits.
 Provide exactly one of positional `TEXT` or `--text-file FILE` (UTF-8). Existing outputs are
 refused, except an empty leftover older than 60 s from an interrupted run, which is cleared.
-Parent directory must already exist. Edge writes MP3; Gemini writes WAV. Then pass that file to
-`gflow video assemble --voiceover`.
+Parent directory must already exist. Edge and ElevenLabs write MP3; Gemini writes WAV. Then pass
+that file to `gflow video assemble --voiceover`.
 
 ```text
-gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
-  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--json]
+gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini|elevenlabs]
+  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--json]
 ```
 
 Install Edge support with `pip install 'gflow-cli[tts]'`; it defaults to `en-US-AndrewNeural`.
@@ -537,6 +537,21 @@ LGPL/GPL license terms.
 Gemini defaults to the `Algieba` voice and requires the dedicated
 `GFLOW_CLI_GEMINI_TTS_API_KEY`; it does not reuse `GFLOW_CLI_LLM_API_KEY`. Gemini does not support
 custom rate or pitch. Provider errors are typed and do not expose the narration text or key.
+ElevenLabs (`--provider elevenlabs`) uses `ELEVENLABS_API_KEY` (the same key as `gflow audio generate`),
+requires an explicit `--voice ID` and `--max-credits N` (expected cost is 1 ElevenLabs credit per
+character for `eleven_multilingual_v2`, independent of `GFLOW_CLI_MAX_CREDITS`), and prints the
+expected cost to stderr before sending. It rejects custom rate or pitch and maps missing key/voice/cap
+to exit 11, exhausted quota to exit 37, rate limits to exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`), and
+requests whose **estimated** cost exceeds `--max-credits` to exit 45 (the cap checks the estimate
+and does not guarantee the actual charge stays within it).
+The real charge depends on the plan and the voice. It can be lower: one pay-as-you-go account was billed
+about 0.23 credits per character (measured 2026-12-26). It can be higher, above `--max-credits` too, for a
+shared voice whose owner set a [custom rate](https://elevenlabs.io/docs/help-center/product/voices/voice-library/what-are-custom-rates-and-credit-multipliers):
+gflow does not read that rate. A second Gemini or ElevenLabs run for an output file that is still being
+narrated is refused with exit 11 before it is billed. A hidden `.<file name>.lock` stays beside the
+output; it is safe to delete when nothing is running.
+The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
+`cost_unit` (`"credits"`).
 
 ## `gflow audio narrate`
 

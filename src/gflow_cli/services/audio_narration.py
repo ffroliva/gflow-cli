@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import re
 import secrets
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -14,16 +14,34 @@ from typing import BinaryIO, Literal
 import structlog
 
 from gflow_cli.config import Settings, get_settings
-from gflow_cli.errors import Charged, ConfigurationError, VideoAssemblyError
+from gflow_cli.errors import (
+    Charged,
+    ConfigurationError,
+    CreditCapExceededError,
+    NextAction,
+    VideoAssemblyError,
+)
+from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest
-from gflow_cli.services.speech_synthesizers import EdgeTtsSynthesizer, GeminiTtsSynthesizer
+from gflow_cli.services.speech_synthesizers import (
+    EdgeTtsSynthesizer,
+    ElevenLabsTtsSynthesizer,
+    GeminiTtsSynthesizer,
+)
+from gflow_cli.services.speech_synthesizers.elevenlabs import expected_tts_cost, validate_request
 from gflow_cli.services.video_assembly import clear_stale_reservation, publish_output
 
-Provider = Literal["edge", "gemini"]
+Provider = Literal["edge", "gemini", "elevenlabs"]
+_PROVIDERS = ("edge", "gemini", "elevenlabs")
+_PAID_PROVIDERS = ("gemini", "elevenlabs")
 
 _log = structlog.get_logger(__name__)
 
 _WRITABLE_OUT_FILE_HINT = "Choose an output file path inside a writable directory."
+_PAID_WRITE_HINT = (
+    "The audio was not saved and may already be billed: check the provider's usage history, then "
+    "free some disk space or choose a writable directory before you run it again."
+)
 _EXISTING_OUT_FILE_HINT = (
     "Choose an output file path that does not already exist, or remove the existing file."
 )
@@ -34,15 +52,57 @@ class NarrationResult:
     out_file: Path
     provider: Provider
     media_type: str
+    expected_cost: int | None = None
+    cost: int | None = None
+    cost_unit: str | None = None
 
-    def payload(self) -> dict[str, str]:
+    def payload(self) -> dict[str, str | int | None]:
         """The success payload shared by the CLI and the MCP tool."""
-        return {
+        data: dict[str, str | int | None] = {
             "status": "ok",
             "out_file": str(self.out_file),
             "provider": self.provider,
             "media_type": self.media_type,
         }
+        if self.expected_cost is not None:
+            data["expected_cost"] = self.expected_cost
+            data["cost"] = self.cost
+            data["cost_unit"] = self.cost_unit
+        return data
+
+
+def _check_elevenlabs_cap(script: str, max_credits: int | None) -> int:
+    expected = expected_tts_cost(script)
+    if max_credits is None:
+        raise ConfigurationError(
+            f"ElevenLabs TTS is expected to cost {expected} ElevenLabs credits "
+            "(1 credit per character) and requires a spend limit.",
+            charged="no",
+            remediation_hint=f"Pass a spend limit (max_credits) of at least {expected}.",
+        )
+    if expected > max_credits:
+        raise CreditCapExceededError(
+            f"Narration is expected to cost {expected} ElevenLabs credits, "
+            f"over the cap of {max_credits}.",
+            quoted=expected,
+            max_credits=max_credits,
+        )
+    return expected
+
+
+def preflight_elevenlabs(
+    script: str,
+    *,
+    voice: str | None,
+    rate: str,
+    pitch: str,
+    max_credits: int | None,
+    settings: Settings,
+) -> int:
+    """Every refusal that needs no request, and the expected cost when there is none."""
+    expected = _check_elevenlabs_cap(script, max_credits)
+    validate_request(_elevenlabs_key(settings), SynthesisRequest(script, voice, rate, pitch))
+    return expected
 
 
 def narrate(
@@ -54,11 +114,25 @@ def narrate(
     voice: str | None = None,
     rate: str = "+0%",
     pitch: str = "+0Hz",
+    max_credits: int | None = None,
+    on_expected_cost: Callable[[int], None] | None = None,
     synthesizer: SpeechSynthesizer | None = None,
     settings: Settings | None = None,
 ) -> NarrationResult:
     script = _read_script(text, text_file)
-    validate_narration(script, provider, rate, pitch)
+    validate_narration(script, provider, rate, pitch, max_credits=max_credits)
+    expected: int | None = None
+    if provider == "elevenlabs" and synthesizer is not None:
+        expected = _check_elevenlabs_cap(script, max_credits)  # an injected adapter has its own key
+    elif provider == "elevenlabs":
+        expected = preflight_elevenlabs(
+            script,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            max_credits=max_credits,
+            settings=settings or get_settings(),
+        )
     if not out_file.parent.is_dir():
         raise ConfigurationError(
             f"Narration output parent does not exist: {out_file.parent}",
@@ -69,37 +143,115 @@ def narrate(
         )
 
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
-    _validate_output(out_file)
+    request = SynthesisRequest(script, voice, rate, pitch)
+    with _single_run(out_file) if provider in _PAID_PROVIDERS else nullcontext():
+        return _produce(adapter, request, out_file, provider, expected, on_expected_cost)
+
+
+@contextmanager
+def _single_run(out_file: Path) -> Generator[None, None, None]:
+    """Refuse a second paid run for *out_file*: both would be billed and only one can be saved.
+
+    The lock is named after the whole file name, and is never deleted: a run that already
+    opened a deleted lock file would hold a lock that no later run can see.
+    """
+    key = out_file.with_name(f"{out_file.name}.narration")  # run_lock drops the last suffix
+    with ExitStack() as held:
+        with _output_errors(out_file, "no"):
+            held.enter_context(run_lock(key, f"pid {os.getpid()}", label="Narration"))
+        yield
+
+
+def _produce(
+    adapter: SpeechSynthesizer,
+    request: SynthesisRequest,
+    out_file: Path,
+    provider: Provider,
+    expected: int | None,
+    on_expected_cost: Callable[[int], None] | None,
+) -> NarrationResult:
+    validate_output(out_file)
     temporary, staging = _open_staging(out_file)
+    keep_staging = False
     try:
+        if expected is not None:
+            _log.info(
+                "voice.tts.expected_cost",
+                provider=provider,
+                expected_credits=expected,
+                unit="credits",
+            )
+            if on_expected_cost is not None:
+                on_expected_cost(expected)
         with staging:
-            result = adapter.synthesize(SynthesisRequest(script, voice, rate, pitch))
+            result = adapter.synthesize(request)
             if not result.audio_bytes:
                 raise ConfigurationError(
                     "Speech provider returned empty audio.",
                     charged="no",
                     remediation_hint="Check that the input text contains speakable words.",
                 )
-            # Gemini bills a completed synthesis even when the local write then fails.
-            charged: Charged = "maybe" if provider == "gemini" else "no"
-            with _output_errors(out_file, charged):
+            # Paid providers bill a completed synthesis even when the local write then fails.
+            charged: Charged = "maybe" if provider in _PAID_PROVIDERS else "no"
+            with _output_errors(out_file, charged), staging:  # closing can fail like writing
                 staging.write(result.audio_bytes)
-                staging.flush()
-        with _output_errors(out_file, charged):
-            publish_output(temporary, out_file)
+        try:
+            _publish(temporary, out_file, charged)
+        except ConfigurationError:
+            keep_staging = charged != "no"  # still there only if it could not be renamed
+            raise
+        if expected is not None:
+            return NarrationResult(
+                out_file,
+                provider,
+                result.media_type,
+                expected_cost=expected,
+                cost=result.cost,
+                cost_unit="credits",
+            )
         return NarrationResult(out_file, provider, result.media_type)
     finally:
+        if not keep_staging:
+            _remove_staging(temporary)
+
+
+def _remove_staging(temporary: Path) -> None:
+    try:
+        temporary.unlink(missing_ok=True)
+    except OSError as exc:
+        _log.warning("could_not_remove_staging_file", path=str(temporary), error=str(exc))
+
+
+def _publish(temporary: Path, out_file: Path, charged: Charged) -> None:
+    """Publish the staged audio. Paid audio that cannot be published is kept, not deleted."""
+    try:
+        with _output_errors(out_file, charged):
+            publish_output(temporary, out_file)
+    except ConfigurationError as exc:
+        if charged == "no":
+            raise
+        kept = temporary.with_suffix(".bak")  # no longer than ".tmp"; the cleanup skips it
         try:
-            temporary.unlink(missing_ok=True)
-        except OSError as exc:
-            _log.warning(
-                "could_not_remove_staging_file",
-                path=str(temporary),
-                error=str(exc),
-            )
+            os.replace(temporary, kept)
+        except OSError:
+            kept = temporary
+        raise ConfigurationError(
+            exc.detail,
+            charged=charged,
+            next_action="reconcile",
+            remediation_hint=f"The audio is kept at {kept}; move it instead of "
+            "synthesizing (and paying) again.",
+        ) from exc
 
 
-def validate_narration(text: str, provider: str, rate: str, pitch: str) -> None:
+def validate_narration(
+    text: str,
+    provider: str,
+    rate: str,
+    pitch: str,
+    *,
+    max_credits: int | None = None,
+) -> None:
     """Refuse bad input before any file, folder or provider call is made."""
     if not text.strip():
         raise ConfigurationError(
@@ -107,11 +259,11 @@ def validate_narration(text: str, provider: str, rate: str, pitch: str) -> None:
             charged="no",
             remediation_hint="Provide non-empty text to narrate.",
         )
-    if provider not in ("edge", "gemini"):
+    if provider not in _PROVIDERS:
         raise ConfigurationError(
-            "Provider must be edge or gemini.",
+            "Provider must be edge, gemini, or elevenlabs.",
             charged="no",
-            remediation_hint="Select a supported provider: edge or gemini.",
+            remediation_hint="Select a supported provider: edge, gemini, or elevenlabs.",
         )
     if not _valid_rate(rate) or not _valid_pitch(pitch):
         raise ConfigurationError(
@@ -121,24 +273,40 @@ def validate_narration(text: str, provider: str, rate: str, pitch: str) -> None:
                 "Use formats like +10% or -5% for rate, and +20Hz or -10Hz for pitch."
             ),
         )
+    if max_credits is not None:
+        if isinstance(max_credits, bool) or max_credits < 0:
+            raise ConfigurationError(
+                "max_credits must be a non-negative integer.",
+                charged="no",
+                remediation_hint="Pass a non-negative integer spend limit.",
+            )
+        if provider != "elevenlabs":
+            raise ConfigurationError(
+                "max_credits applies only to the elevenlabs provider.",
+                charged="no",
+                remediation_hint="Omit max_credits or select provider elevenlabs.",
+            )
 
 
 @contextmanager
 def _output_errors(out_file: Path, charged: Charged) -> Generator[None, None, None]:
     """Map a failed write or publication of the output file to an actionable error."""
+    next_action: NextAction | None = None if charged == "no" else "reconcile"
     try:
         yield
     except VideoAssemblyError as exc:  # publish_output raises it only for an existing output
         raise ConfigurationError(
             f"Narration output already exists: {out_file}",
             charged=charged,
+            next_action=next_action,
             remediation_hint=_EXISTING_OUT_FILE_HINT,
         ) from exc
     except OSError as exc:
         raise ConfigurationError(
             f"Could not write narration output: {out_file}",
             charged=charged,
-            remediation_hint=_WRITABLE_OUT_FILE_HINT,
+            next_action=next_action,
+            remediation_hint=_WRITABLE_OUT_FILE_HINT if charged == "no" else _PAID_WRITE_HINT,
         ) from exc
 
 
@@ -166,7 +334,7 @@ def _read_script(text: str | None, text_file: Path | None) -> str:
     return text
 
 
-def _validate_output(path: Path) -> None:
+def validate_output(path: Path) -> None:
     if not path.parent.is_dir():
         raise ConfigurationError(
             f"Narration output parent does not exist: {path.parent}",
@@ -221,8 +389,15 @@ def _open_staging(path: Path) -> tuple[Path, BinaryIO]:
 def _make_synthesizer(provider: Provider, settings: Settings) -> SpeechSynthesizer:
     if provider == "edge":
         return EdgeTtsSynthesizer()
+    if provider == "elevenlabs":
+        return ElevenLabsTtsSynthesizer(api_key=_elevenlabs_key(settings))
     key = settings.gemini_tts_api_key.get_secret_value() if settings.gemini_tts_api_key else None
     return GeminiTtsSynthesizer(api_key=key)
+
+
+def _elevenlabs_key(settings: Settings) -> str | None:
+    key = settings.elevenlabs_api_key
+    return key.get_secret_value() if key else None
 
 
 def _valid_rate(rate: str) -> bool:

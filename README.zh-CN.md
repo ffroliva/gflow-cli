@@ -325,7 +325,7 @@ Flow 已停用 Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro
 | 每个错误都带 `charged` 字段 | 是 | — | — | — | — | — |
 | 单次调用积分上限 | 是（`--max-credits`，读取 Flow 自己的报价） | 是（`max_credits`） | — | — | — | — |
 | 视频编辑（基于已有视频改绘） | 是（`video edit`，flow.google.com；支持上传本地视频并带最多 5 张参考图，或直接编辑已有片段） | 是 | 是 | — | — | — |
-| 旁白音频 | 是（`voice tts`：edge-tts 或 Gemini 语音） | 是 | — | — | — | 是 |
+| 旁白音频 | 是（`voice tts`：edge-tts、Gemini 或 ElevenLabs 语音） | 是 | — | — | — | 是 |
 | 字幕 | 是（`video captions`，导出 `.srt`） | 是 | — | — | — | — |
 | 拼接片段 | 是，服务器端（`scene create`）或本地加配乐和旁白（`video assemble`） | 是，可加配乐和旁白 | — | — | 是（scene） | 是，可加配乐和旁白 |
 | Agent Mode 批量生成图片 | 计划中（[#1361](https://github.com/ffroliva/gflow-cli/issues/1361)） | 是 | — | — | — | — |

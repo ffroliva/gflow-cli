@@ -283,7 +283,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 | Her hatada `charged` alanı | Evet | — | — | — | — | — |
 | Çağrı başına kredi sınırı | Evet (`--max-credits`, Flow'un kendi teklifinden okunur) | Evet (`max_credits`) | — | — | — | — |
 | Videodan videoya düzenleme | Evet (`video edit`, flow.google.com; 5 referansa kadar yerel dosya veya klip) | Evet | Evet | — | — | — |
-| Anlatım sesi | Evet (voice tts: edge-tts veya Gemini sesleri) | Evet | — | — | — | Evet |
+| Anlatım sesi | Evet (voice tts: edge-tts, Gemini veya ElevenLabs sesleri) | Evet | — | — | — | Evet |
 | Altyazılar | Evet (`video captions`, `.srt` dışa aktarma) | Evet | — | — | — | — |
 | Klipleri birleştirme | Evet, sunucu tarafında (`scene create`) veya müzik ve seslendirmeyle yerelde (`video assemble`) | Evet, müzik ve seslendirmeyle | — | — | Evet (scene) | Evet, müzik ve anlatımla |
 | Toplu ajan kipi görsel yığını | Planlandı ([#1361](https://github.com/ffroliva/gflow-cli/issues/1361)) | Evet | — | — | — | — |
