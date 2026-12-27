@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.124.0] — 2026-12-27
+
 ### Added
 
 - **ElevenLabs text-to-speech provider for `gflow voice tts` (`gflow_voice_tts`) (#2103).**
@@ -42,8 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on, so the run ended as a `TransportTimeoutError` (exit 9) and callers kept retrying. A single-result run now
   reads that frame while it waits and reports `PUBLIC_ERROR_UNUSUAL_ACTIVITY` as the classic layout does: not
   retryable, with a hint to check the project and wait out the cooldown (`charged: maybe`, `next_action:
-  reconcile`). When the read cannot start, the run still ends as exit 9. A user confirmed exit 10 on one real
-  refusal, on macOS. Not measured: whether a refused send is billed, and whether the browser session that reads
+  reconcile`). When the read cannot start, the run still ends as exit 9. A user saw exit 10 on one real
+  refusal, on macOS, with an earlier build of this change. Not measured: the released code on a real refusal, whether a refused send is billed, and whether the browser session that reads
   the stream changes how often Flow refuses ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)).
 - **Paid narration is not billed twice for one file.** A second `gflow voice tts` run with Gemini or ElevenLabs
   for an output file that is still being narrated is refused before it is billed (exit 11). When the disk is full,
@@ -9789,7 +9791,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.124.0...HEAD
+[0.124.0]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/ffroliva/gflow-cli/compare/v0.120.0...v0.121.0
