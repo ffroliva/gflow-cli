@@ -93,7 +93,7 @@ def _submit_failure(exc: GFlowError | ValueError, completed: list[str]) -> GFlow
         return error
     if isinstance(exc, WireFormatError):
         error = exc
-        error.remediation_hint = (
+        error.remediation = (
             "The extend response was malformed. Check the scene on Flow for any accepted "
             "segment before continuing."
             + (" Completed segments are already billed." if completed else "")
@@ -131,12 +131,12 @@ def _poll_failure(exc: Exception, *, segment: int, media_id: str) -> GFlowError:
         if error.charged != "yes":
             error.charged = "maybe"
         error.retryable = False
-        error.remediation_hint = f"{in_flight} {error.remediation_hint or ''}".strip()
+        error.remediation = f"{in_flight} {error.remediation or ''}".strip()
     elif action != "reconcile":
         error.charged = "maybe"
         error.next_action = "reconcile"
         error.retryable = False
-        error.remediation_hint = in_flight
+        error.remediation = in_flight
     return error
 
 

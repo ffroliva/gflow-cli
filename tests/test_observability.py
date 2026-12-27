@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sys
 import tomllib
 import warnings
 from io import StringIO
@@ -17,9 +19,12 @@ from packaging.requirements import Requirement
 from gflow_cli.config import LogFormat, LogLevel, Settings
 from gflow_cli.errors import AuthExpiredError, ContentPolicyError, WireFormatError
 from gflow_cli.observability import (
+    _DroppableStderr,
     configure_logging,
     emit_error_event,
     emit_unhandled_event,
+    is_terminal,
+    tolerate_a_dead_stderr,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -278,3 +283,47 @@ def test_colorama_is_a_declared_windows_runtime_dependency() -> None:
         f"colorama's marker {str(colorama.marker)!r} excludes win32, which is "
         "the only platform that needs it"
     )
+
+
+def test_a_failed_stderr_write_points_the_descriptor_at_the_null_device() -> None:
+    # A pipe of the test's own: the worker's stderr is never touched.
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    with _DroppableStderr(write_end, "w") as raw:
+        assert raw.write(b"lost") == 4
+        # The descriptor itself, so child processes and the original stream are covered.
+        assert os.write(write_end, b"also lost") == 9
+        # Windows calls the null device a terminal; the telemetry notice would count as shown.
+        assert not raw.isatty()
+
+
+def test_the_null_device_is_not_a_terminal() -> None:
+    """Windows reports ``NUL`` as one, so a notice sent there would count as shown."""
+    with open(os.devnull, "w", encoding="utf-8") as null:
+        assert not is_terminal(null)
+
+
+def test_the_process_stderr_keeps_receiving_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    log = tmp_path / "stderr.log"
+    with log.open("w", encoding="utf-8") as real:
+        monkeypatch.setattr(sys, "__stderr__", real)
+        monkeypatch.setattr(sys, "stderr", real)
+        tolerate_a_dead_stderr()
+        assert sys.stderr is not real
+        print("kept", file=sys.stderr)
+        assert log.read_text(encoding="utf-8") == "kept\n"
+
+
+@pytest.mark.parametrize("console", [True, False], ids=["console", "callers-stream"])
+def test_a_console_or_a_callers_stream_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch, console: bool
+) -> None:
+    stream = StringIO()
+    if console:
+        stream.isatty = lambda: True  # type: ignore[method-assign]
+        monkeypatch.setattr(sys, "__stderr__", stream)
+    monkeypatch.setattr(sys, "stderr", stream)
+    tolerate_a_dead_stderr()
+    assert sys.stderr is stream

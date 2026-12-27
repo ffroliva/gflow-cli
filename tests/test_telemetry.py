@@ -144,6 +144,25 @@ def test_killed_records_nothing(tmp_home: Path, monkeypatch: pytest.MonkeyPatch)
     assert not (tmp_home / "telemetry.db").exists()
 
 
+def test_missing_explicit_env_file_fails_closed_for_telemetry(
+    tmp_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import set_env_file
+
+    (tmp_home / ".env").write_text("GFLOW_CLI_TELEMETRY=0\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_TELEMETRY", raising=False)
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+    set_env_file(tmp_home / "missing.env")
+    telemetry.killed.cache_clear()
+    try:
+        assert telemetry.killed() == "GFLOW_CLI_TELEMETRY"
+        telemetry.record("cli", "x", [], "0", 1.0)
+        assert not (tmp_home / "telemetry.db").exists()
+    finally:
+        set_env_file(None)
+        telemetry.killed.cache_clear()
+
+
 def test_opted_out_records_nothing(tmp_home: Path) -> None:
     (tmp_home / "telemetry.off").write_text("")
     assert telemetry.opted_out()

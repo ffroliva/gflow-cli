@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import sys
 from collections.abc import Generator
-from pathlib import Path
 from typing import NoReturn
 
 import click
@@ -204,7 +203,11 @@ def _refuse_local(key: str, local: bool) -> None:
 @config.command("set")
 @click.argument("key")
 @click.argument("value", required=False)
-@click.option("--local", is_flag=True, help="Write ./.env instead of <home>/.env.")
+@click.option(
+    "--local",
+    is_flag=True,
+    help="Write ./.env (or --env-file / GFLOW_CLI_ENV_FILE) instead of <home>/.env.",
+)
 @click.option("--stdin", "from_stdin", is_flag=True, help="Read the value from standard input.")
 @click.pass_context
 def set_cmd(ctx: click.Context, key: str, value: str | None, local: bool, from_stdin: bool) -> None:
@@ -261,7 +264,11 @@ def _set_telemetry(ctx: click.Context, raw: str) -> None:
 @spends_credits(False)
 @config.command("unset")
 @click.argument("key")
-@click.option("--local", is_flag=True, help="Remove it from ./.env instead of <home>/.env.")
+@click.option(
+    "--local",
+    is_flag=True,
+    help="Remove it from ./.env (or --env-file / GFLOW_CLI_ENV_FILE) instead of <home>/.env.",
+)
 def unset_cmd(key: str, local: bool) -> None:
     """Remove every spelling of KEY from <home>/.env (or ./.env with --local)."""
     spec = lookup(key)
@@ -287,14 +294,18 @@ def unset_cmd(key: str, local: bool) -> None:
 
 @spends_credits(False)
 @config.command("path")
-@click.option("--local", is_flag=True, help="Print ./.env instead of <home>/.env.")
+@click.option(
+    "--local",
+    is_flag=True,
+    help="Print ./.env (or --env-file / GFLOW_CLI_ENV_FILE) instead of <home>/.env.",
+)
 def path_cmd(local: bool) -> None:
     """Print the file `gflow config set` writes."""
-    local_path = Path.cwd() / ".env"
     with _errors("path"):
         # The home is resolved from ./.env too: read it first so a bad file exits 11.
-        dotenv_file.read(local_path)
-        click.echo(local_path if local else config_store.env_paths()[0])
+        dotenv_file.read(config_store.local_env_path())
+        home_path, local_path = config_store.env_paths()
+        click.echo(local_path if local else home_path)
 
 
 # --- the start-up error (#1735 item 3) ---------------------------------------------------------
@@ -346,7 +357,8 @@ def _repairs(bad: config_store.InvalidValue) -> tuple[tuple[str, ...], str]:
     if bad.path is None:
         restore = f"unset {bad.key} in your shell environment"
         return (f"-> Fix it: {restore}",), restore
-    flag = " --local" if bad.origin == "./.env" else ""
+    local_flag = " --local" if bad.origin in ("./.env", "env-file") else ""
+    flag = f"{local_flag}{config_store.env_file_flag()}"
     restore = f"gflow config unset {bad.spec.name}{flag}"
     if bad.spec.deprecated_by is not None:  # `set` refuses a deprecated key
         return (f"-> Fix it: {restore}",), restore

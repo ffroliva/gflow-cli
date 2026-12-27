@@ -46,7 +46,7 @@ The three in-process gotchas this example codifies
 --------------------------------------------------
 1. ``Aspect`` / ``Model`` / ``VideoModel`` enum values are the WIRE
    format (``IMAGE_ASPECT_RATIO_PORTRAIT`` etc). To pass the friendly
-   CLI strings (``"9:16"``, ``"nano-pro"``, ``"omni-flash"``), use
+   CLI strings (``"9:16"``, ``"nano2"``, ``"veo-lite"``), use
    ``Aspect.from_cli(...)`` — the same translation the CLI does.
 2. ``client.download_image(image, target)`` **returns the actual saved
    path**. ``gflow_cli.paths.correct_image_extension()`` sniffs magic
@@ -92,13 +92,13 @@ from gflow_cli import profile_store
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import GenerateImageRequest, Model
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.video import Aspect as VideoAspect
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoModel
-from gflow_cli.api.submit_policy import BrowserVisibility
 
 # Default subject — a minimalist stickman waking at dawn. The motion
 # prompt explicitly anchors the 2D ink line-art style so Veo's
-# omni-flash interpolation doesn't drift into its preferred 3D
+# interpolation doesn't drift into its preferred 3D
 # photoreal aesthetic. If you change the subject, mirror the same
 # "Maintain exact <style> ... same characters as start/end frame"
 # anchoring pattern in --prompt-motion.
@@ -141,7 +141,7 @@ async def _run_chain(
     video_model_str: str,
 ) -> tuple[Path, Path, Path]:
     # Enum gotcha (#1): `from_cli` maps the friendly strings the CLI
-    # accepts ("9:16", "nano-pro", "omni-flash") onto the wire-format
+    # accepts ("9:16", "nano2", "veo-lite") onto the wire-format
     # enum values. The bare constructors take the wire format and would
     # raise ValueError on these inputs.
     image_aspect = ImageAspect.from_cli(aspect_str)
@@ -254,8 +254,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--image-model",
-        default="nano-pro",
-        help="Image model alias for t2i + i2i (default nano-pro).",
+        default="nano2",
+        help="Image model alias for t2i + i2i (default nano2).",
     )
     parser.add_argument(
         "--video-model",
@@ -264,7 +264,7 @@ def main() -> None:
             "Video model alias for i2v (default veo-lite). NOTE: omni-flash does "
             "NOT support i2v interpolation — it silently drops the start/end "
             "frames and produces a text-only video (gflow-cli issue #125) — so "
-            "use a veo-3.1 model here (veo-lite / veo-fast / veo-quality)."
+            "use veo-lite here."
         ),
     )
     parser.add_argument(

@@ -28,6 +28,7 @@ import gflow_cli.mcp.media_check_tools  # noqa: F401
 import gflow_cli.mcp.media_trash_tools  # noqa: F401
 import gflow_cli.mcp.movie_tools  # noqa: F401
 import gflow_cli.mcp.prompts
+import gflow_cli.mcp.reconcile_tools  # noqa: F401
 import gflow_cli.mcp.resources
 import gflow_cli.mcp.svg_pptx_tool  # noqa: F401
 import gflow_cli.mcp.tools  # noqa: F401
@@ -47,6 +48,12 @@ def _fresh_rate_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     tools = gflow_cli.mcp.tools
     monkeypatch.setattr(tools, "_rate_limiter", tools._TokenBucket())  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.fixture(autouse=True)
+def _no_http_server_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``build_app`` confines local inputs for the life of the process; undo it per test."""
+    monkeypatch.setattr("gflow_cli.mcp.out_file._http_server", False, raising=False)
 
 
 @pytest.fixture

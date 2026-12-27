@@ -53,6 +53,7 @@ neither a tool nor an entity leaves the column `NULL`:
 | Key | Shape | Written when |
 |---|---|---|
 | `tool` | `{name, version, model, params, config_hash}` (redacted mode: `{name, version, params_hash, config_hash}`) | `--tool` rewrote the prompt |
+| `tools` | the ordered `--tool` steps: the `tool` shape plus `outcome` (`applied` / `skipped` / `truncated`) and, in `store` mode, the `text` an applied step produced | `--tool` was requested, also when every tool failed |
 | `entity_ids` | `["entity-abc", …]` — Flow CHARACTER entity ids, in attach order | `--reference-entity` was used |
 | `entity_names` | `["Ana", …]` — character display names from prompt mentions or `--reference-entity-name` | For generation operations when names are supplied and prompt history is set to `store` |
 | `entity_id` / `name` | scalar id + display name of the entity being created | `character create` only |
@@ -441,7 +442,7 @@ reliability analysis — pruning is irreversible.
 ### `gflow data media <media_id>` — read a single asset
 
 ```
-gflow data media MEDIA_ID [--profile NAME]
+gflow data media MEDIA_ID [--profile NAME] [--json]
 ```
 
 Without `--profile`, the lookup spans **every profile** in the catalog (matching the cross-profile default of `gflow data list`). Pass `--profile NAME` to scope to a specific profile in the rare case where the same Flow `media_id` exists under multiple profiles — `data media` refuses to guess and prints the candidate profiles annotated with their `kind` (`image` / `video`) so you can disambiguate. See [#87](https://github.com/ffroliva/gflow-cli/issues/87).
@@ -457,6 +458,7 @@ gflow data media
 │ media_id       │ project.../media-abc-123        │
 │ project_id     │ project-xyz-456                 │
 │ kind           │ image                           │
+│ prompt         │ a red fox in snow               │
 │ local_path_1   │ C:\out\image.png                │
 └────────────────┴─────────────────────────────────┘
 ```
@@ -466,6 +468,8 @@ Cloud-backed rows use `cloud_uri_N` instead:
 ```
 │ cloud_uri_1    │ s3://gflow/out/image.jpg        │
 ```
+
+After `--tool`, the table adds `submitted_prompt` and one `tool_N` row per step. `--json` prints `media_id`, `profile`, `project_id`, `kind`, `prompt`, `submitted_prompt`, `tools` and `local_files`; the MCP twin is `gflow_show_media`. All three prompt fields come from one operation: the asset's latest output operation, passing over ones that never had a prompt and failed ones, unless only the download failed. `submitted_prompt` is null for a character's portraits: their stored `prompt` is the personality text.
 
 Exits with code 16 if the media ID is not in the DB or if multiple profiles claim it without `--profile` disambiguation. Exits 0 with the table if exactly one match is found.
 

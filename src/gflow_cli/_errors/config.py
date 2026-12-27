@@ -174,8 +174,8 @@ class ModelModeIncompatibilityError(ConfigurationError):
     title = "Model is incompatible with the requested generation mode"
     _default_remediation = (
         "The selected video model does not support this generation mode. "
-        "omni-flash is not accepted for `gflow video chain`: chains stay on a "
-        "Veo 3.1 model (veo-lite / veo-fast / veo-quality / veo-lite-lp). "
+        "Omni models are not accepted for `gflow video chain`: chains stay on a "
+        "Veo 3.1 model (veo-lite / veo-lite-lp). "
         "Single-clip i2v — including --end-frame — is unaffected. "
         "See issues #125 and #626."
     )

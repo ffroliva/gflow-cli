@@ -7,6 +7,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.transports.migrated_upscale import (
@@ -32,6 +33,8 @@ from tests.api._upscale_fakes import sprcad_body as _make_sprcad_body
 
 _PROJECT_ID = "00000000-0000-4000-8000-000000000001"
 _MEDIA_ID = "00000000-0000-4000-8000-000000000002"
+_PROJECT = f"https://flow.google.com/project/{_PROJECT_ID}"
+_EDITOR = f"{_PROJECT}/edit/{_MEDIA_ID}"
 _PNG_BYTES = png_bytes(2048, 2048)
 _PNG_B64 = base64.b64encode(_PNG_BYTES).decode("ascii")
 
@@ -78,6 +81,65 @@ def _replying_item(text: str, body: str, rpcid: str = "SPrCad") -> tuple[FakeIte
 )
 def test_menu_token_pattern_matches_whole_token(token: str, text: str, matches: bool) -> None:
     assert bool(menu_token_pattern(token).search(text)) is matches
+
+
+async def test_editor_can_upscale_an_image_absent_from_the_grid() -> None:
+    item, holder = _replying_item("2K", _make_sprcad_body(_PNG_B64))
+    page = fake_page([item], tile=False)
+    holder.append(page)
+    page.url = _EDITOR + "?view=detail#image"
+
+    assert await _run(page) == _PNG_BYTES
+    assert [c.args[0] for c in page.goto.await_args_list] == [_EDITOR]
+    page.reload.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure", ["redirect", "navigation", "missing_button", "wrong_media"])
+async def test_only_pre_submit_editor_failures_use_the_grid(failure: str) -> None:
+    item, holder = _replying_item("2K", _make_sprcad_body(_PNG_B64))
+    page = fake_page([item])
+    holder.append(page)
+
+    async def navigate(url: str, **_: object) -> None:
+        page.url = url
+        if url == _EDITOR:
+            if failure == "navigation":
+                raise PlaywrightError("navigation interrupted")
+            if failure == "redirect":
+                page.url = _PROJECT
+            if failure == "missing_button":
+                page.locator.side_effect = fake_page([], download=False).locator.side_effect
+        else:
+            page.locator.side_effect = fake_page([item]).locator.side_effect
+
+    async def settling(_ms: int) -> None:
+        if failure == "wrong_media" and page.url == _EDITOR:
+            page.url += "0"
+
+    page.goto.side_effect = navigate
+    page.wait_for_timeout.side_effect = settling
+    assert await _run(page) == _PNG_BYTES
+    assert [c.args[0] for c in page.goto.await_args_list] == [_EDITOR, _PROJECT]
+
+
+async def test_editor_disabled_item_does_not_retry_on_the_grid() -> None:
+    item = FakeItem("8K", disabled=True)
+    page = fake_page([item], tile=False)
+    page.url = _EDITOR
+    with pytest.raises(UpscaleUnavailableError):
+        await _run(page, TargetResolution.RES_8K)
+    assert not item.clicked
+    page.goto.assert_awaited_once()
+
+
+async def test_editor_does_not_fall_back_after_the_export_click() -> None:
+    item = FakeItem("4K")
+    page = fake_page([item], tile=False)
+    page.url = _EDITOR
+    with pytest.raises(TransportTimeoutError):
+        await _run(page, TargetResolution.RES_4K, timeout_s=0)
+    assert item.clicked
+    page.goto.assert_awaited_once()
 
 
 async def test_migrated_upscale_2k_happy_path() -> None:

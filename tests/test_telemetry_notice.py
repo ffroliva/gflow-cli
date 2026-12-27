@@ -26,7 +26,7 @@ def _tele_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]
     monkeypatch.setattr(update_check, "_in_ci", lambda: False)
     monkeypatch.setattr(update_check, "_installed_from_index", lambda: True)
     monkeypatch.setenv("TZ", "America/New_York")
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
     telemetry.killed.cache_clear()
     telemetry._NOTICE_SHOWN_THIS_RUN = False
     yield home
@@ -67,7 +67,7 @@ def test_nothing_is_sent_on_the_run_that_shows_the_notice(tmp_path: Path) -> Non
 def test_notice_goes_to_stderr_never_stdout(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
     assert telemetry.maybe_show_notice()
     output = capsys.readouterr()
     assert output.out == ""
@@ -237,7 +237,7 @@ def test_on_does_not_write_consent_outside_consent_region(
 def test_eu_notice_is_selected_and_mentions_explicit_consent(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
     monkeypatch.setattr(telemetry, "consent_region", lambda: True)
     assert telemetry.maybe_show_notice()
     output = capsys.readouterr()
@@ -308,7 +308,7 @@ def test_auth_login_shows_it_after_session_saved(
     real_notice = telemetry.maybe_show_notice
 
     def show_notice() -> bool:
-        monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+        monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
         return real_notice()
 
     monkeypatch.setattr(cli.telemetry, "maybe_show_notice", show_notice)
@@ -334,7 +334,7 @@ def test_mcp_setup_shows_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     real_notice = telemetry.maybe_show_notice
 
     def show_notice() -> bool:
-        monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+        monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
         return real_notice()
 
     monkeypatch.setattr(cli.telemetry, "maybe_show_notice", show_notice)
@@ -352,7 +352,7 @@ def test_notice_is_not_shown(case: str, monkeypatch: pytest.MonkeyPatch, tmp_pat
     if case == "ci":
         monkeypatch.setattr(update_check, "_in_ci", lambda: True)
     elif case == "stderr_piped":
-        monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+        monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: False)
     elif case == "killed":
         monkeypatch.setenv("GFLOW_CLI_TELEMETRY", "0")
         telemetry.killed.cache_clear()
@@ -385,7 +385,7 @@ def test_off_stops_counting_and_upload_and_persists(tmp_path: Path) -> None:
 
 
 def test_off_works_without_a_tty(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+    monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: False)
     result = CliRunner().invoke(main, ["telemetry", "off"])
     assert result.exit_code == 0, result.output
     assert "Usage telemetry is off." in result.output

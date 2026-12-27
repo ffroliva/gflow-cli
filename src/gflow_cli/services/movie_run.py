@@ -7,6 +7,7 @@ as the CLI. ``cli_movie`` keeps parsing, the dry-run plan and the Click command.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -40,6 +41,7 @@ from gflow_cli.api.credit_cap import (
 from gflow_cli.api.dto import GenerationCheckpoint, GenerationCheckpointObserver
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import AgentInstruction, describe_result_warning
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports.migrated_recover import recover_clip
@@ -65,6 +67,7 @@ from gflow_cli.config import Settings, get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import (
+    IMAGE_OUTPUT_IP_FILTER_REASON,
     RETRY_ACTIONS,
     ConfigurationError,
     ContentPolicyError,
@@ -85,8 +88,9 @@ from gflow_cli.movie_manifest import (
     MovieState,
     SceneState,
 )
-from gflow_cli.services.character_create import character_create
+from gflow_cli.services.character_create import character_create, pending_image_models
 from gflow_cli.services.media_recovery import record_local_file, resolve_asset
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.services.run_lock import run_lock
 from gflow_cli.storage import (
@@ -262,9 +266,9 @@ class MovieRunContext:
 @dataclass(frozen=True)
 class SceneOutcome:
     """One scene at the end of a run: ``ok`` (clip on disk), ``billed_not_downloaded``
-    (Flow billed it, the clip is only in Flow), ``unconfirmed`` (sent to Flow by a run that
-    stopped before Flow answered; never sent again automatically), ``failed``, or
-    ``not_started``."""
+    (Flow billed it, the clip is only in Flow), ``unconfirmed`` (sent to Flow, which did not
+    answer or refused it with the image IP-filter reason; never sent again automatically),
+    ``failed``, or ``not_started``."""
 
     id: str
     status: str
@@ -303,7 +307,7 @@ def scene_outcomes(manifest: MovieManifest, state: MovieState) -> tuple[SceneOut
         elif st.status in ("completed", "submitted") and st.media_id:
             outcomes.append(SceneOutcome(scene.id, "billed_not_downloaded", st.media_id, None))
         elif st.status == "submitting":
-            outcomes.append(SceneOutcome(scene.id, "unconfirmed", None, None))
+            outcomes.append(SceneOutcome(scene.id, "unconfirmed", st.media_id or None, None))
         else:
             outcomes.append(SceneOutcome(scene.id, "failed", st.media_id or None, None))
     return tuple(outcomes)
@@ -528,7 +532,7 @@ async def _fetch_one(
     context.state.save(context.state_path)
     if asset is not None:
         try:  # the local_files row, so `gflow data list` sees the copy
-            record_local_file(asset, clip.path, clip.bytes)
+            record_local_file(asset, clip.path, clip.bytes, workflow_id=clip.workflow_id)
         except (DataStoreError, OSError) as exc:
             log.warning("movie.refetch_not_catalogued", media_id=media_id, error=str(exc))
     _say(f"    saved: {clip.path}")
@@ -660,17 +664,40 @@ def _handle_scene_failure(
         context.state.scenes.get(scene.id), exc, scene_charged
     ):
         return
+    billing_unknown = _billing_unknown_refusal(exc, scene_charged)
+    if billing_unknown and isinstance(exc, GFlowError):
+        exc.remediation = (
+            f"{exc.remediation} Flow may have charged for scene {scene.id!r}, so a re-run does "
+            "not send it again: check the Flow project, then give the scene a new id to "
+            "generate it again."
+        )
+        exc.next_action = "reconcile"
     context.state.scenes[scene.id] = _failed_scene_state(
-        exc, prompt, scene_media_ids, degraded=bool(reference_entities)
+        exc,
+        prompt,
+        scene_media_ids,
+        degraded=bool(reference_entities),
+        billing_unknown=billing_unknown,
     )
     context.state.save(context.state_path)
+
+
+def _billing_unknown_refusal(exc: Exception, charged: str) -> bool:
+    """#2232: Flow filtered the output (#2215) and may have billed the attempt.
+
+    ``charged`` alone cannot decide: every content refusal reads ``maybe`` by class default,
+    and an ordinary safety refusal must stay retryable with a corrected prompt. The reason is
+    read from the text because a render Flow reports as failed is a plain ``FlowApiError``.
+    """
+    return charged != "no" and IMAGE_OUTPUT_IP_FILTER_REASON in str(exc)
 
 
 def _keeps_record(current: SceneState | None, exc: Exception, charged: str) -> bool:
     """A failure that carries no media id keeps the record the submit observer left: a
     delivered clip stays on record (a refused regeneration must not erase it), and a scene
     sent without an answer stays ``submitting``, so a resume never sends it twice, unless
-    the error proves Flow took nothing."""
+    the error proves Flow took nothing or is a content refusal (``_failed_scene_state``
+    decides that record)."""
     if current is None:
         return False
     if current.status == "completed":
@@ -683,17 +710,26 @@ def _keeps_record(current: SceneState | None, exc: Exception, charged: str) -> b
 
 
 def _failed_scene_state(
-    exc: Exception, prompt: str, scene_media_ids: list[str], *, degraded: bool
+    exc: Exception,
+    prompt: str,
+    scene_media_ids: list[str],
+    *,
+    degraded: bool,
+    billing_unknown: bool,
 ) -> SceneState:
     """The record a failed scene leaves. A content-safety refusal rendered nothing; other
     billed failures (a failed download, a timeout) may have a clip in Flow, so the scene
-    stays fetchable (#1717)."""
+    stays fetchable (#1717). A refusal whose billing is unknown has no clip to fetch and
+    stays ``submitting``, so a resume never sends it twice (#2232)."""
     fetchable = bool(scene_media_ids) and not isinstance(exc, ContentPolicyError)
+    status = "completed" if fetchable else "failed"
+    # A render Flow returned as refused names its clip only here; it proves no charge.
+    refused_id = getattr(exc, "operation_id", "") if billing_unknown else ""
     return SceneState(
-        media_id=scene_media_ids[0] if scene_media_ids else "",
+        media_id=scene_media_ids[0] if scene_media_ids else refused_id,
         flow_operation_id=None,
         local_path=None,
-        status="completed" if fetchable else "failed",
+        status="submitting" if billing_unknown else status,
         prompt=prompt,
         consistency_method="degraded" if degraded and isinstance(exc, WireFormatError) else "text",
         style_hash=resume_hash(prompt),
@@ -863,27 +899,28 @@ async def _run_movie(
         plain = _plain_movie(manifest) and settings.flow_host != "labs.google"
         if plain:
             visibility = ui_surface_visibility(settings, _COMMAND)
+        context = MovieRunContext(
+            manifest=manifest,
+            state=state,
+            state_path=state_path,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            out_dir=out_dir,
+            # One memo for the whole run so scenes sharing a brief sync it once.
+            brief_cache=_BriefSyncCache(),
+            budget=budget,
+            errors=errors,
+            run_media_ids=run_media_ids,
+            regenerated=regenerated,
+            on_checkpoint=on_checkpoint,
+        )
+        await _refuse_retired_models(context, recorder, visibility)
         async with FlowApiClient(
             profile_dir=profile_dir,
             out_dir=out_dir,
             visibility=visibility,
             measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
-            context = MovieRunContext(
-                manifest=manifest,
-                state=state,
-                state_path=state_path,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                out_dir=out_dir,
-                # One memo for the whole run so scenes sharing a brief sync it once.
-                brief_cache=_BriefSyncCache(),
-                budget=budget,
-                errors=errors,
-                run_media_ids=run_media_ids,
-                regenerated=regenerated,
-                on_checkpoint=on_checkpoint,
-            )
             if _manifest_needs_instruction_sync(manifest, state):
                 await _refuse_instructions_and_recover_billed(client, context, settings.flow_host)
             # ------------------------------------------------------------------
@@ -953,7 +990,7 @@ def _mark_possibly_billed_run(exc: BaseException) -> None:
                 exc.retryable = False
             # A cancel's own hint says nothing was charged, which is no longer claimed.
             if was_retryable or isinstance(exc, TaskCancelledError):
-                exc.remediation_hint = (
+                exc.remediation = (
                     "Another scene in this run may have been billed by Flow; "
                     "check Flow before re-running."
                 )
@@ -1051,7 +1088,7 @@ async def _fetch_billed_clips(
 
 def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunContext) -> bool:
     """True when an earlier run already settled this scene (delivered, to be fetched, or sent
-    without an answer); False when it must be generated, including a changed prompt."""
+    and possibly billed); False when it must be generated, including a changed prompt."""
     if not _scene_settled(context.manifest, scene, scene_state):
         if scene_state.status == "completed":
             _say(f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating.")
@@ -1059,8 +1096,8 @@ def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunCont
         return False
     if scene_state.status == "submitting":
         _say(
-            f"  [yellow]Scene {scene.id!r} — sent to Flow in a run that stopped before Flow "
-            "answered; not sent again.[/yellow] Check the Flow project; give the scene a "
+            f"  [yellow]Scene {scene.id!r} — sent to Flow by an earlier run, and Flow may have "
+            "charged for it; not sent again.[/yellow] Check the Flow project; give the scene a "
             "new id to generate it again."
         )
     elif scene_state.status == "completed" and not needs_fetch(scene_state):
@@ -1070,8 +1107,8 @@ def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunCont
 
 def _scene_settled(manifest: MovieManifest, scene: Scene, scene_state: SceneState | None) -> bool:
     """True when an earlier run settled the scene, so this run never generates it: Flow
-    accepted it (``submitted``), it was sent without an answer (``submitting``, never sent
-    again), or it completed with an unchanged prompt."""
+    accepted it (``submitted``), it was sent and may have been billed (``submitting``, never
+    sent again), or it completed with an unchanged prompt."""
     if scene_state is None:
         return False
     if scene_state.status in ("submitted", "submitting"):
@@ -1123,11 +1160,7 @@ async def _create_movie_characters(
     profile_name: str,
     profile_dir: Path,
 ) -> None:
-    entity_chars = [
-        char
-        for char in manifest.characters.values()
-        if char.identity == "entity" and char.name not in state.characters
-    ]
+    entity_chars = _pending_characters(manifest, state)
     if entity_chars:
         _say("\n[bold]Characters[/bold]")
     for char in entity_chars:
@@ -1142,6 +1175,64 @@ async def _create_movie_characters(
             state=state,
             state_path=state_path,
         )
+
+
+def _pending_characters(manifest: MovieManifest, state: MovieState) -> list[Character]:
+    """Entity-identity characters no earlier run finished creating."""
+    return [
+        char
+        for char in manifest.characters.values()
+        if char.identity == "entity" and char.name not in state.characters
+    ]
+
+
+async def _refuse_retired_models(
+    context: MovieRunContext, recorder: OperationRecorder, visibility: BrowserVisibility
+) -> None:
+    """#2068: refuse before the run creates or bills anything, so a retired model on a later
+    scene never stops a run that already billed an earlier one. Clips an earlier run billed are
+    still fetched."""
+    manifest, state = context.manifest, context.state
+    models: list[VideoModel | ImageModel | None] = []
+    for scene in _pending_scenes(manifest, state):
+        with contextlib.suppress(ValueError):  # an invalid scene fails on its own when it runs
+            models.append(VideoModel.from_cli(scene.model))
+    for char in _pending_characters(manifest, state):
+        prior = recorder.repository.find_incomplete_character(manifest.project, char.name.strip())
+        models += pending_image_models(prior, *_character_requests(char))
+    try:
+        check_request_models(context.profile_dir, models)
+    except ConfigurationError:
+        if to_fetch := _billed_clips_to_fetch(context):
+            try:
+                async with FlowApiClient(
+                    profile_dir=context.profile_dir, out_dir=context.out_dir, visibility=visibility
+                ) as client:
+                    await _fetch_billed_after_stop(client, to_fetch, context)
+            except Exception as start_exc:  # noqa: BLE001 - the refusal is the one to report
+                log.warning("movie.refetch_after_stop_failed", error_class=type(start_exc).__name__)
+        raise
+
+
+def _character_requests(
+    char: Character,
+) -> tuple[CharacterImageRequest, CharacterImageRequest | None]:
+    """The face (slot 0) and optional body (slot 1) image requests of ``char``."""
+    # identity == "entity" guarantees a face_prompt (validated in the manifest
+    # parser), so this is never None for the characters we create here.
+    face = CharacterImageRequest(
+        prompt=char.face_prompt or "",
+        model=char.model,
+        image_reference_index=0,
+    )
+    body: CharacterImageRequest | None = None
+    if char.body_prompt:
+        body = CharacterImageRequest(
+            prompt=char.body_prompt,
+            model=char.model,
+            image_reference_index=1,
+        )
+    return face, body
 
 
 async def _create_character(
@@ -1164,21 +1255,7 @@ async def _create_character(
     ``entity_id`` + downloaded image paths to the crash-recoverable run state
     immediately (persist-before-spend discipline).
     """
-    # identity == "entity" guarantees a face_prompt (validated in the manifest
-    # parser), so this is never None for the characters we create here.
-    face = CharacterImageRequest(
-        prompt=char.face_prompt or "",
-        model=char.model,
-        image_reference_index=0,
-    )
-    body: CharacterImageRequest | None = None
-    if char.body_prompt:
-        body = CharacterImageRequest(
-            prompt=char.body_prompt,
-            model=char.model,
-            image_reference_index=1,
-        )
-
+    face, body = _character_requests(char)
     result = await character_create(
         client,
         recorder,

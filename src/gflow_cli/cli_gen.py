@@ -27,6 +27,10 @@ def resolve_image_mode(*, refs: bool) -> tuple[click.Command, str]:
     return (i2i, "--ref was given") if refs else (t2i, "no --ref")
 
 
+def _route_image(values: dict[str, Any]) -> tuple[click.Command, str]:
+    return resolve_image_mode(refs=bool(values["refs"]))
+
+
 @spends_credits(True)  # resolves to t2i/i2i, both spend the image quota
 @click.command(
     "generate",
@@ -52,13 +56,14 @@ def resolve_image_mode(*, refs: bool) -> tuple[click.Command, str]:
 )
 @click.argument("prompts", nargs=-1, required=False)
 @click.pass_context
-def image_gen(ctx: click.Context, positionals: tuple[str, ...], **values: Any) -> None:
+def image_gen(ctx: click.Context, **values: Any) -> None:
     """Route to `image t2i` or `image i2i` (#1193)."""
     with json_usage_errors(_wants_json(values)):
-        mode, why = resolve_image_mode(refs=bool(values["refs"]))
+        mode, why = _route_image(values)
     run_bridged(ctx, mode, why)
 
 
+image_gen.route = _route_image
 bridge_params(
     image_gen,
     t2i,
@@ -127,6 +132,16 @@ def _refuse_an_image_as_the_prompt(positionals: tuple[str, ...]) -> None:
             raise click.UsageError(msg)
 
 
+def _route_video(values: dict[str, Any]) -> tuple[click.Command, str]:
+    _refuse_an_image_as_the_prompt(values["positionals"])
+    return resolve_video_mode(
+        initial=values["initial_frame"] is not None,
+        end=values["end_frame"] is not None,
+        refs=bool(values["refs"]),
+        entities=bool(values["reference_entities"]),
+    )
+
+
 @spends_credits(True)  # resolves to t2v/i2v/r2v, all spend Veo credits
 @click.command(
     "generate",
@@ -155,19 +170,14 @@ def _refuse_an_image_as_the_prompt(positionals: tuple[str, ...]) -> None:
 )
 @click.argument("prompt")
 @click.pass_context
-def video_gen(ctx: click.Context, positionals: tuple[str, ...], **values: Any) -> None:
+def video_gen(ctx: click.Context, **values: Any) -> None:
     """Route to `video t2v`, `video i2v` or `video r2v` (#1193)."""
     with json_usage_errors(_wants_json(values)):
-        _refuse_an_image_as_the_prompt(positionals)
-        mode, why = resolve_video_mode(
-            initial=values["initial_frame"] is not None,
-            end=values["end_frame"] is not None,
-            refs=bool(values["refs"]),
-            entities=bool(values["reference_entities"]),
-        )
+        mode, why = _route_video(values)
     run_bridged(ctx, mode, why)
 
 
+video_gen.route = _route_video
 bridge_params(
     video_gen,
     t2v,

@@ -5,7 +5,12 @@ from __future__ import annotations
 
 from typing import Any
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+# Minimal valid 1x1 RGB PNG so decode checks accept happy-path fixtures.
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00"
+    b"\x00\x04\x00\x01\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 class FakeTool:

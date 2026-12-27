@@ -27,7 +27,7 @@ from mcp.types import (
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
-from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task
+from gflow_cli.worker.queue import SETTLEABLE_TASKS, QueueRepository, QueueTask, abort_task
 
 log = structlog.get_logger()
 
@@ -70,6 +70,14 @@ async def drain_detached() -> None:
         await asyncio.wait(tasks, timeout=_CANCEL_WAIT_S)
 
 
+def _check_advice(task: QueueTask) -> str:
+    if task.profile_name == GEMINI_PROFILE:
+        return GEMINI_RECONCILE
+    if task.task_type in SETTLEABLE_TASKS:
+        return "Check the Flow project, or call gflow_reconcile_task with this task id."
+    return "Check the Flow project."
+
+
 def _mcp_status(task: QueueTask) -> TaskStatus:
     # SEP-2663 keeps ``failed`` for JSON-RPC errors. A generation that failed is a tool
     # result with ``isError``, which the spec files under ``completed``.
@@ -88,16 +96,21 @@ def _status_message(task: QueueTask) -> str | None:
         from gflow_cli.services.movie_run import movie_progress_message  # noqa: PLC0415
 
         return movie_progress_message(task.payload)
+    error = task.error or {}
+    if (outcome := error.get("reconciled")) is not None:
+        return (
+            f"Cancelled after a gflow worker had submitted it. Flow then {outcome} the "
+            f"generation (charged: {error.get('charged')})."
+        )
     gemini = task.profile_name == GEMINI_PROFILE
     if task.status == "indeterminate":
-        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
+        check = _check_advice(task)
         return f"Stopped or failed after submit; a credit may have been spent. {check}"
     if task.status == "abandoned":
         service = "the request cannot be recalled" if gemini else "Flow cannot cancel it"
-        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
         return (
             f"Cancelled after a gflow worker had submitted it: {service}, so it "
-            f"may still run and be charged (a credit may have been spent). {check}"
+            f"may still run and be charged (a credit may have been spent). {_check_advice(task)}"
         )
     if task.status == "cancelled":
         return "Cancelled before it was submitted to Flow; nothing was charged."

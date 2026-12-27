@@ -104,6 +104,9 @@ from gflow_cli.api.transports._ui_common import (
 from gflow_cli.api.transports._ui_common import (
     aspect_cli_from_enum as aspect_cli_from_enum,
 )
+from gflow_cli.api.transports._ui_common import (
+    refused_download as refused_download,
+)
 from gflow_cli.api.transports._ui_image import ImageGenerationMixin
 from gflow_cli.api.transports.ui_automation_entities import (
     entity_ids_from_request_body as _entity_ids_from_request_body,  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -125,7 +128,7 @@ if TYPE_CHECKING:
 # Lazy-imported at call time so ``import gflow_cli`` doesn't pay the
 # Playwright import cost when another transport is selected.
 try:  # pragma: no cover — re-bound at module import in production
-    from playwright.async_api import async_playwright
+    from gflow_cli.engine_guard import async_playwright
 except ImportError:  # pragma: no cover — Playwright is an install dependency
     async_playwright = None  # type: ignore[assignment]
 

@@ -198,7 +198,7 @@ class FlowMusicSoundGenerator:
         except GFlowError as exc:
             if exc.charged != "no":
                 mark_possibly_billed(exc)
-                exc.remediation_hint = _ACCEPTED_HINT
+                exc.remediation = _ACCEPTED_HINT
             raise
 
     def _post_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
@@ -368,7 +368,7 @@ def _after_submit(job_id: str, clip_urls: list[str]) -> Generator[None]:
         if clip_urls:
             error.charged = "yes"
         mark_possibly_billed(error)
-        error.remediation_hint = _ACCEPTED_HINT
+        error.remediation = _ACCEPTED_HINT
         vars(error)["accepted_job"] = job_id  # the run records it as a paid attempt
         where = f" at {clip_urls[0]}" if clip_urls else ""
         error.detail = (

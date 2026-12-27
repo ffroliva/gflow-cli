@@ -6,6 +6,7 @@ name, so the tool module does not grow.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -16,13 +17,17 @@ from pydantic import Field, ValidationError
 
 from gflow_cli._cli_helpers import image_upscale_route, resolve_tool_specs, upscale_route
 from gflow_cli.api.generation_route import Route
+from gflow_cli.api.image import recorded_in_project
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.config import UiMode
-from gflow_cli.data.models import AssetLookup
+from gflow_cli.data.models import AssetKind, AssetLookup
+from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.errors import NextAction, outcome_members
+from gflow_cli.mcp.out_file import checked_input
 from gflow_cli.tools.invocation import ToolInvocation
 from gflow_cli.tools.registry import tool_names
+from gflow_cli.tools.runtime import names_media_file
 
 log = structlog.get_logger()
 
@@ -244,6 +249,7 @@ def build_video_payload(inputs: VideoPayloadInputs) -> dict[str, Any]:
                 ("output_file", i.output),
                 ("max_credits", i.max_credits),
                 ("tool_specs", list(i.tool_specs) if i.tool_specs else None),
+                ("prompt_files", checked_prompt_files(i.prompt, i.tool_specs)[0] or None),
                 ("reference_entities", refs),
                 ("reference_entity_names", names),
             )
@@ -266,9 +272,11 @@ def upscale_route_for(
 
 
 def adapt_tools(
-    tools: list[dict[str, Any]] | None, *, category: Literal["image", "video"]
+    tools: list[dict[str, Any]] | None, *, category: Literal["image", "video"], prompt: str
 ) -> tuple[str, ...] | dict[str, Any]:
-    """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
+    """Validate + adapt MCP ``tools`` items to CLI specs, and check the file a prompt names.
+
+    Never echoes a ``tools`` item."""
     if not tools:
         return ()
     tool_names()  # a broken user tool file is a configuration error even if an item is misshapen
@@ -296,7 +304,23 @@ def adapt_tools(
             )
             msg = f"Item {index} in 'tools' is invalid: {reason}"
             return _invalid_tools(msg, rule="schema")
-    return tuple(specs)
+    return checked_prompt_files(prompt, specs)[1] or tuple(specs)
+
+
+def checked_prompt_files(
+    prompt: str, tool_specs: Iterable[str]
+) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """``({prompt: path}, None)`` for the file a ``reverse-engineer`` prompt names, or a refusal.
+
+    The worker opens only what this returns (``tools.runtime.prompt_files``).
+    """
+    named = any(spec.partition(":")[0] == "reverse-engineer" for spec in tool_specs)
+    if not named or not names_media_file(prompt):
+        return {}, None
+    path, refusal = checked_input(prompt)
+    if not refusal and not names_media_file(path):  # the worker would take the name for text
+        refusal = f"'{prompt}' links to a file without an image or video extension; use a copy."
+    return ({}, bad_param("Invalid Input", refusal)) if refusal else ({prompt: path}, None)
 
 
 def _checkpoint_media_ids(cp: dict[str, Any]) -> list[str]:
@@ -331,3 +355,60 @@ def _invalid_tools(detail: str, *, rule: str) -> dict[str, Any]:
         "status": "invalid_tools",
         "error": bad_param("Invalid Tools", detail, errors=[member])["error"],
     }
+
+
+def ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
+    """Build the ``display_name``/``local_path`` metadata entry for one catalog asset."""
+    entry: dict[str, str] = {}
+    name = asset.metadata_json.get("display_name")
+    if isinstance(name, str) and name:
+        entry["display_name"] = name
+    for local_file in asset.local_files:
+        if (path := verified_local_path(local_file)) is not None:
+            entry["local_path"] = str(path)
+            entry["local_sha256"] = local_file.sha256 or ""
+            break
+    return entry
+
+
+def resolve_i2v_frame_ref(
+    data_repo: DataRepository,
+    profile: str,
+    payload: dict[str, Any],
+    ref_key: str,
+    target_project: str | None,
+    *,
+    allow_by_id: bool,
+) -> dict[str, Any] | None:
+    """Resolve and enrich one i2v frame UUID (``start_image_ref`` or ``end_image_ref``)."""
+    ref_id = payload.get(ref_key)
+    if ref_id is None:
+        return None
+    asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
+    if asset is None:
+        return bad_param(
+            "Reference Not Found",
+            f"'{ref_id}' was not found in your asset catalog for profile "
+            f"{profile!r}. Generate the image first, or pass a local file path.",
+        )
+    if asset.kind is not AssetKind.IMAGE:
+        return bad_param(
+            "Reference Not Usable",
+            f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
+        )
+    entry = ref_meta_entry(asset)
+    if not entry and not (
+        allow_by_id and recorded_in_project(asset.flow_project_id, target_project)
+    ):
+        return bad_param(
+            "Reference Not Usable",
+            f"'{ref_id}' has neither a catalog display name nor a verified local image fallback.",
+        )
+    if display_name := entry.get("display_name"):
+        payload[f"{ref_key}_display_name"] = display_name
+    if local_path := entry.get("local_path"):
+        payload[f"{ref_key}_local_path"] = local_path
+        payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
+    if asset.flow_project_id:
+        payload[f"{ref_key}_flow_project_id"] = asset.flow_project_id
+    return None

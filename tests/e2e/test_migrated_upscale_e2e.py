@@ -24,6 +24,8 @@ from PIL import Image
 from gflow_cli._cli_helpers import upscale_visibility
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image_upscale import TargetResolution
+from gflow_cli.api.transports._mc_common import promo_dismissed
+from gflow_cli.api.transports.migrated_upscale import _image_menu_item
 from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_images, list_videos
@@ -115,6 +117,30 @@ def menu_path(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_settings()
 
 
+@pytest.mark.e2e_auth
+@pytest.mark.asyncio
+async def test_image_menu_without_grid_e2e(
+    e2e_profile_dir: Path, menu_path: None, install_log_capture: structlog.testing.LogCapture
+) -> None:
+    """Inspect an older image still available in the editor. Never click a scale."""
+    project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    media = os.environ.get("GFLOW_CLI_E2E_UPSCALE_IMAGE", "").strip()
+    if not project or not media:
+        pytest.skip(
+            "set GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_UPSCALE_IMAGE to an existing image"
+        )
+    visibility = upscale_visibility(get_settings(), e2e_profile_dir, media, "2k", kind="image")
+    async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=visibility) as client:
+        page = await client._checkout_page()  # noqa: SLF001 - observe the menu without exporting
+        try:
+            async with promo_dismissed(page):
+                item = await _image_menu_item(page, project, media, "2K")
+                assert await item.is_visible()
+        finally:
+            client._checkin_page(page)  # noqa: SLF001
+    assert "migrated_upscale.image_editor_ready" in _events(install_log_capture)
+
+
 @pytest.mark.e2e_image
 @pytest.mark.asyncio
 async def test_migrated_image_upscale_2k_e2e(
@@ -174,7 +200,11 @@ async def test_migrated_image_upscale_2k_e2e(
         )
     # flow.google.com was the host driven: the migrated transport ran end to end.
     seen = _events(install_log_capture)
-    for required in ("migrated_upscale.navigate", "migrated_upscale.completed"):
+    for required in (
+        "migrated_upscale.navigate",
+        "migrated_upscale.image_editor_ready",  # not the grid fallback
+        "migrated_upscale.completed",
+    ):
         assert required in seen, f"{required} missing; events: {seen}"
 
 

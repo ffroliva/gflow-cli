@@ -838,7 +838,7 @@ class SceneState:
     flow_operation_id: str | None
     local_path: str | None
     # "completed" | "failed" | "submitted" (accepted by Flow, not yet finished) |
-    # "submitting" (sent, no answer from Flow yet)
+    # "submitting" (sent; no answer from Flow yet, or an IP-filter refusal)
     status: str
     prompt: str | None = None  # composed Veo prompt (for handoff projection)
     consistency_method: str = "text"  # "text" | "entity" | "degraded" (P2)

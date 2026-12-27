@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -38,10 +38,9 @@ import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.model_catalog import warn_if_retiring
 from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
-from gflow_cli.services.model_catalog import resolve_local_catalog
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.storage import is_cloud_path
 
 if TYPE_CHECKING:
@@ -327,17 +326,18 @@ def _partial_slot_timestamps(
     return out
 
 
-def _warn_retiring_models(profile_dir: Path, *requests: CharacterImageRequest | None) -> None:
-    """#2048: one warning per distinct model; an unknown alias is the picker's to refuse."""
-    models: dict[ImageModel, None] = {}
-    for request in requests:
+def pending_image_models(
+    prior: dict[str, object] | None, *slots: CharacterImageRequest | None
+) -> list[ImageModel]:
+    """The models of the face and body images still to generate: a resumed run keeps the ones
+    ``prior`` recorded. An unknown alias is the picker's to refuse."""
+    done = len(cast(_ObjectList, prior.get("workflow_ids") or [])) if prior else 0
+    models: list[ImageModel] = []
+    for request in slots[done:]:
         if request is not None:
             with contextlib.suppress(ValueError):
-                models[ImageModel.from_cli(request.model)] = None
-    if models:
-        resolution = resolve_local_catalog(profile_dir)
-        for model in models:
-            warn_if_retiring(model, today=date.today(), resolution=resolution)
+                models.append(ImageModel.from_cli(request.model))
+    return models
 
 
 async def character_create(
@@ -394,13 +394,13 @@ async def character_create(
     CharacterCreateResult
     """
     name = check_name(name, field="name")
-    _warn_retiring_models(profile_dir, face, body)
     repo = recorder.repository
 
     # ------------------------------------------------------------------
     # Step 1: resume check — find an incomplete prior attempt
     # ------------------------------------------------------------------
     prior = repo.find_incomplete_character(project_id, name)
+    check_request_models(profile_dir, pending_image_models(prior, face, body), warn=True)
 
     if prior is not None:
         entity_id: str = cast(str, prior["entity_id"])

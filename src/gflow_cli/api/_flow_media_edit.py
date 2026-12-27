@@ -37,6 +37,7 @@ from gflow_cli.api.image_upscale import (
     UpsampleImageRequest,
     build_upsample_image_body,
 )
+from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
 from gflow_cli.api.submit_policy import VisibilitySetting, mark_possibly_billed
 from gflow_cli.api.transports._common import raise_if_migrated
 from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
@@ -196,13 +197,10 @@ _AFTER_REFUSAL_SCALES = ("720p", "270p")
 def _image_refusal_hint(setting: VisibilitySetting) -> str:
     """Both direct image upscale attempts refused: image upscale has no visibility flag, and
     under ``auto`` the second attempt already ran headed."""
-    hint = (
-        "Both attempts were refused and nothing was charged. Wait for the 30-60 minute "
-        "cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
-    )
+    hint = f"Both attempts were refused and nothing was charged. {COOLDOWN_GUIDANCE}"
     if setting is VisibilitySetting.HEADLESS:
-        return f"{hint}, or set GFLOW_CLI_BROWSER_VISIBILITY=headed."
-    return f"{hint}; the second attempt already ran in a headed browser."
+        return f"{hint} You can also set GFLOW_CLI_BROWSER_VISIBILITY=headed."
+    return f"{hint} The second attempt already ran in a headed browser."
 
 
 def _video_refusal_hint(setting: VisibilitySetting, exported: str) -> str:
@@ -217,12 +215,15 @@ def _video_refusal_hint(setting: VisibilitySetting, exported: str) -> str:
     hint = (
         "Both attempts were refused and nothing was charged. On one account whose download "
         "menu did not offer the scale, Flow refused every upscale request this way. Check that "
-        f"the clip's download options in Google Flow offer {exported}; if they do, wait for the "
-        "30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
+        f"the clip's download options in Google Flow offer {exported}. If they "
+        f"do, wait and retry. {COOLDOWN_GUIDANCE}"
     )
     if setting is VisibilitySetting.HEADED:
-        return f"{hint}; the second attempt already ran in a headed browser."
-    return f"{hint}, or retry with --browser-visibility headed (MCP browser_visibility='headed')."
+        return f"{hint} The second attempt already ran in a headed browser."
+    return (
+        f"{hint} You can also retry with --browser-visibility headed "
+        "(MCP browser_visibility='headed')."
+    )
 
 
 class MediaEditSurface(GenerationSurface):
@@ -570,7 +571,7 @@ class MediaEditSurface(GenerationSurface):
             return await menu()
         except WafRejectionError as exc:
             if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
-                exc.remediation_hint = _image_refusal_hint(setting)
+                exc.remediation = _image_refusal_hint(setting)
             raise
 
     async def _relaunch_for_ui(self, setting: VisibilitySetting) -> None:
@@ -771,7 +772,7 @@ class MediaEditSurface(GenerationSurface):
         except WafRejectionError as exc:
             # A post-accept refusal reads reconcile; a refused menu keeps its own hint.
             if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
-                exc.remediation_hint = _video_refusal_hint(setting, source.scale)
+                exc.remediation = _video_refusal_hint(setting, source.scale)
             raise
 
     def _menu_setting(self, scale: str | None) -> VisibilitySetting:
@@ -884,7 +885,7 @@ class MediaEditSurface(GenerationSurface):
             if isinstance(exc, WafRejectionError) and self.headless:
                 # #1554: never retried here (the page may have sent a billed submit), but a
                 # headless page may score lower than a headed one, so say how to try that.
-                exc.remediation_hint += (
+                exc.remediation += (
                     " This run used a headless browser; a headed one may score higher: "
                     "retry with --browser-visibility headed (MCP browser_visibility='headed')."
                 )

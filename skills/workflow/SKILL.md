@@ -30,6 +30,9 @@ copy them here — a second copy of a checklist drifts.
 - **Hexagonal boundaries.** Domain logic stays free of Playwright, HTTP and file I/O;
   Flow, the browser and the filesystem stay behind adapters. YAGNI is a review
   dimension (D14 in [pr-council-review](../pr-council-review/SKILL.md)), not a taste.
+- **Not measured means not done.** A behaviour is done when it is measured and the result is on
+  record, never when it is argued; the statement of done in [AGENTS.md](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)
+  governs every phase and every hand-off.
 - **The two laws hold unchanged:** the Iron Law and MCP parity, as
   [AGENTS.md § Working discipline](../../AGENTS.md#working-discipline--verify-before-you-act)
   states them.
@@ -287,7 +290,11 @@ ends at (original or takeover) with the merge gate's outcome, in the run log.
 
 In order:
 
-1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews.
+1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews. Do not
+   promote a draft that fails the Iron Law line in step 3: its e2e run is blocked, unrecorded, or
+   recorded on a commit after which the measured path changed. Unless the
+   request or a maintainer's PR comment records the decision to proceed unmeasured, it stays a draft and the gate
+   ends here as **blocked**: bots skip drafts, so step 2 would wait for reviews that never come.
 2. **Settle.** Wait until every required check has finished and the bot reviews have
    posted. Triage every bot comment as [pr-council-review](../pr-council-review/SKILL.md)
    does; a fix is a commit, so the council runs again on the new head and the gate
@@ -298,8 +305,12 @@ In order:
    - The council verdict on `REVIEWED_SHA` is GREEN, and the PR head is still `REVIEWED_SHA`.
    - Every required check passed, and SonarCloud is green (≥ 90% coverage floor,
      95% target), or skipped only on a fork PR that R6 admits.
-   - The Iron Law holds: the e2e run **passed**, or its external blocker is named in the PR,
-     or feature-lane step 8 was skipped by its Runs-when column (the reason in the PR).
+   - The Iron Law holds: the e2e run **passed** on `REVIEWED_SHA` (or on a commit that left the
+     measured path unchanged, said so in the PR) and its command and result are in the PR, or
+     feature-lane step 8 was skipped by its Runs-when column (the reason in the PR). A named
+     external blocker fails this line, because the change is not measured: the run ends
+     **blocked** unless the request or a maintainer's PR comment records the decision to merge it unmeasured, and
+     the PR then lists it as `not measured` with what would settle it.
    - The PR targets `develop` and is not a release PR (release PRs follow
      [release](../release/SKILL.md) and are never squashed).
    - The latest CI run on `develop` succeeded, its SonarCloud scan included: that scan can fail a

@@ -529,16 +529,34 @@ def test_manifest_batch_download_failure_keeps_the_generation(tmp_path: Path) ->
     )
     with DataStore.open(tmp_path / "manifest.db") as store:
         recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        outcomes = asyncio.run(
+            _download_results(
+                client=client,
+                prompts=(item,),
+                results=[result],
+                output_dir=tmp_path / "out",
+                profile_name="default",
+                profile_dir=tmp_path,
+                recorder=recorder,
+            )
+        )
+        assert [o.status for o in outcomes] == ["fail"]
+        assert "scripted download failure" in (outcomes[0].error or "")
+        _assert_one_failed_op_holding(store, ["media-a"])
+
+    with DataStore.open(tmp_path / "manifest_fail_fast.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
         with pytest.raises(ValueError, match="scripted download failure"):
             asyncio.run(
                 _download_results(
                     client=client,
                     prompts=(item,),
                     results=[result],
-                    output_dir=tmp_path / "out",
+                    output_dir=tmp_path / "out_ff",
                     profile_name="default",
                     profile_dir=tmp_path,
                     recorder=recorder,
+                    continue_on_error=False,
                 )
             )
         _assert_one_failed_op_holding(store, ["media-a"])

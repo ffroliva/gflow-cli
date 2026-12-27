@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from gflow_cli.api.refusal import COOLDOWN_GUIDANCE
 from gflow_cli.api.transports import _mc_submit_observe as observe
 from gflow_cli.api.transports._mc_channel_refusal import channel_refusal, channel_refusal_reasons
 from gflow_cli.errors import WafRejectionError, exit_code_for
@@ -49,8 +50,7 @@ def test_unusual_activity_is_the_classic_waf_refusal() -> None:
     assert isinstance(err, WafRejectionError)
     assert exit_code_for(err) == 10
     assert (err.charged, err.next_action, err.retryable) == ("maybe", "reconcile", False)
-    assert "cooldown" in (err.remediation_hint or "")
-    assert "ACCOUNT_SAFETY" in (err.remediation_hint or "")
+    assert COOLDOWN_GUIDANCE in err.remediation
 
 
 def test_another_reason_keeps_the_composer_error() -> None:

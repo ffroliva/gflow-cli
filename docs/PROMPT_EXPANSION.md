@@ -203,15 +203,22 @@ When a tool rewrites a prompt, the generation is recorded with full provenance
 
 - **`prompt`** column = the user's **original** prompt.
 - **`expanded_prompt`** column = the **submitted** (rewritten) prompt.
-- **`operations.metadata_json.tool`** = the applied tool descriptor.
+- **`operations.metadata_json.tools`** = every `--tool` step in the order it ran, each with its
+  `outcome` (`applied`, `skipped` or `truncated`) and, when applied, the `text` it produced. A tool
+  that failed is recorded even when no tool rewrote the prompt.
+- **`operations.metadata_json.tool`** = the descriptor of the last tool that rewrote the prompt.
 
 This is **redaction-aware**, gated on `GFLOW_CLI_HISTORY_PROMPTS`
 (see [CONFIGURATION.md](CONFIGURATION.md) and [DATA_LAYER.md](DATA_LAYER.md)):
 
-| Mode | `expanded_prompt` | `metadata_json.tool` |
-|---|---|---|
-| `store` (default) | stored | `{name, version, model, params, config_hash}` |
-| `redacted` | withheld | `{name, version, params_hash, config_hash}` |
+| Mode | `expanded_prompt` | `metadata_json.tool` | added per `tools` step |
+|---|---|---|---|
+| `store` (default) | stored | `{name, version, model, params, config_hash}` | `outcome`, `text` |
+| `redacted` | withheld | `{name, version, params_hash, config_hash}` | `outcome` |
+
+Read it back with `gflow data media ID`, `gflow data list images|videos --json` (`prompt`,
+`submitted_prompt`, `tools`) or the MCP tool `gflow_show_media`. Generations recorded before the
+`tools` key existed show their single recorded tool as one applied step.
 
 In `redacted` mode the recorder builds the minimal descriptor **itself** — it does not dump the
 full `tool` dict and lean on key-name redaction, because a free-text option (e.g.
@@ -228,7 +235,7 @@ The MCP server also exposes an older, now-**deprecated** **prompt template** nam
 ([`mcp/prompts.py`](../src/gflow_cli/mcp/prompts.py)). It predates the tools framework and overlaps
 functionally with `creative-director`, but they are **different surfaces**:
 
-| | `expand_prompt` (MCP prompt) | `creative-director` (tool) |
+| Aspect | `expand_prompt` (MCP prompt) | `creative-director` (tool) |
 |---|---|---|
 | Kind | MCP **prompt template** — returns text for the *client's* model to expand. | MCP **tool** / CLI `--tool` — runs server-side. |
 | API call | None (no Gemini call; the client model does the work). | Calls Gemini via `PromptExpander`. |

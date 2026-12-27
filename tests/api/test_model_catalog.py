@@ -202,6 +202,16 @@ def test_a_retiring_family_dropped_before_its_grace_is_a_break() -> None:
     ]
 
 
+def test_upsampler_e_is_ignored_not_added() -> None:
+    """#2068: an upscaler family gflow does not select by key."""
+    from gflow_cli.api.model_catalog import IGNORED_FAMILIES
+
+    assert "upscale" in IGNORED_FAMILIES["upsampler_e"]
+    assert ("added", "added family upsampler_e (upsampler_e): not mapped in gflow") not in (
+        _classify([*_baseline(), _family("upsampler_e")])
+    )
+
+
 def test_an_ignored_family_dropped_or_renamed_is_an_ignored_change() -> None:
     families = [
         _family("gemini_tts_2") if f.key == "gemini_tts" else f
@@ -360,7 +370,9 @@ def test_catalog_snapshot_round_trips_and_resolves_per_model_dates() -> None:
     )
 
     observed = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
-    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=observed)
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_recorded()), observed_at=observed, listed=frozenset()
+    )
     reloaded = CatalogSnapshot.from_dict(snap.to_dict())
     assert reloaded == snap
 

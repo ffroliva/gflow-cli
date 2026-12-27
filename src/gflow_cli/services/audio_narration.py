@@ -183,8 +183,8 @@ def _validate_output(path: Path) -> None:
             detail = "output " + detail[7:]
         elif detail.startswith("Could not "):
             detail = "could not " + detail[10:]
-        if exc.remediation_hint and ".gflow-stale-" in exc.remediation_hint:
-            hint = exc.remediation_hint
+        if exc.remediation and ".gflow-stale-" in exc.remediation:
+            hint = exc.remediation
         elif "could not" in detail.lower():
             hint = _WRITABLE_OUT_FILE_HINT
         else:

@@ -652,3 +652,25 @@ async def test_an_image_in_an_unrecognised_format_is_still_returned() -> None:
     body = _image_block(data=base64.b64encode(other).decode(), mime_type="image/avif")
     result = await _provider(_reply(200, body)).generate(_CALL)
     assert result.data == other
+
+
+async def test_adapter_does_not_decode_image_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#2074: the adapter picks by magic bytes only and never decodes or raises from decoding."""
+    from PIL import Image as PilImage
+
+    from tests.mcp.openai_fakes import PNG
+
+    def forbid_decode(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("adapter must not decode")
+
+    monkeypatch.setattr(PilImage, "open", forbid_decode)
+    body = _image_block(data=base64.b64encode(PNG).decode(), mime_type="image/png")
+    result = await _provider(_reply(200, body)).generate(_CALL)
+    assert result.data == PNG
+
+    body2 = _image_block(data=base64.b64encode(_IMAGE).decode(), mime_type="image/jpeg")
+    body2["steps"][1]["content"].append(
+        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(PNG).decode()}
+    )
+    result2 = await _provider(_reply(200, body2)).generate(_CALL)
+    assert result2.data == _IMAGE

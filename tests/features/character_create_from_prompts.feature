@@ -30,7 +30,7 @@ Feature: Generate a character from prompts on flow.google.com (#1587, #691)
     Then the tool returns 2 images
     And listing the project shows "Prompted" with voice "Aoede", 2 images and personality "warm, direct"
 
-  Scenario: An option the editor does not drive is refused before anything is created
+  Scenario: A retired model is refused before anything is created
     Given a throwaway project
     When the CLI generates "Refused" from a face prompt with --model nanopro
-    Then it exits 36 and the project holds no character
+    Then it exits 11 and the project holds no character

@@ -257,7 +257,9 @@ def _hand_built_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> li
     missing_db = tmp_path / "missing_task.db"
     with DataStore.open(missing_db):
         pass
-    invalid = tools._adapt_tools([{"options": {}}], category="image")  # pyright: ignore[reportPrivateUsage]
+    invalid = tools._adapt_tools(  # pyright: ignore[reportPrivateUsage]
+        [{"options": {}}], category="image", prompt="x"
+    )
     assert isinstance(invalid, dict)
     out: list[dict[str, Any]] = [
         tools._masked_unexpected_dict(RuntimeError("x")),  # pyright: ignore[reportPrivateUsage]

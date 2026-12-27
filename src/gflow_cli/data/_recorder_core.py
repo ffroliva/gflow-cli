@@ -208,9 +208,15 @@ class RecorderCore:
         )
         return pf, expanded
 
-    def _tool_metadata(self, tool: AppliedTool | None) -> dict[str, object] | None:
-        """Build the redaction-aware ``metadata_json.tool`` payload for a
-        generation operation, or ``None`` when no tool was applied.
+    def _tool_step_metadata(self, step: AppliedTool) -> dict[str, object]:
+        """One ``metadata_json.tools`` entry; its text follows the prompt's privacy rule."""
+        entry = {**self._tool_metadata(step), "outcome": step.outcome}
+        if step.text is not None and self.prompt_mode == "store":
+            entry["text"] = step.text
+        return entry
+
+    def _tool_metadata(self, tool: AppliedTool) -> dict[str, object]:
+        """Build the redaction-aware ``metadata_json.tool`` payload for one tool.
 
         ``redact_metadata`` only redacts by key-name / sensitive-URL markers, so
         a free-text option (e.g. ``params.style``) would pass through verbatim.
@@ -219,8 +225,6 @@ class RecorderCore:
         ``model``/``params`` — reusing :func:`prompt_fields`' sha256 for the
         params digest (council D7).
         """
-        if tool is None:
-            return None
         params = tool.params_dict()
         if self.prompt_mode == "redacted":
             params_blob = json.dumps(params, sort_keys=True)
@@ -259,9 +263,12 @@ class RecorderCore:
         privacy rule (#1661). The ids are opaque Flow handles and keep provenance.
         """
         metadata: dict[str, object] = {}
-        tool_meta = self._tool_metadata(request.tool)
-        if tool_meta is not None:
-            metadata["tool"] = tool_meta
+        if request.tool is not None:
+            steps = request.tool.steps()
+            # `tool` predates `tools` and still means "the last tool that rewrote the prompt".
+            if applied := [step for step in steps if step.outcome == "applied"]:
+                metadata["tool"] = self._tool_metadata(applied[-1])
+            metadata["tools"] = [self._tool_step_metadata(step) for step in steps]
         entity_ids = getattr(request, "reference_entities", ())
         if entity_ids:
             metadata["entity_ids"] = list(entity_ids)

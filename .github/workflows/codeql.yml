@@ -1,0 +1,45 @@
+name: CodeQL
+
+# GitHub's static analysis (CWE / OWASP), free for public repositories. A workflow file
+# replaces the repository setting ("default setup") because only a file can skip paths here:
+# test assertions such as `"flow.google.com" in hint` and one-off probes under
+# scripts/dev/spike_*.py match the URL-sanitising rules without handling untrusted input,
+# and each one would open a "high" alert. Everything else, src/ included, is analysed.
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  schedule:
+    - cron: "41 5 * * 3" # weekly, Wednesday 05:41 UTC: new queries reach unchanged code
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload the findings
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            paths-ignore:
+              - "tests/**"
+              - "scripts/dev/spike_*.py"
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: "/language:${{ matrix.language }}"

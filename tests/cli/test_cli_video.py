@@ -210,6 +210,7 @@ def test_t2v_records_started_then_completed(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("no_retired_models")
 def test_a_retirement_warning_reaches_stderr_and_leaves_json_stdout_clean(
     tmp_path: Path,
 ) -> None:
@@ -598,29 +599,29 @@ def test_r2v_accepts_seven_refs_for_omni_flash(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_i2v_model_choice_includes_omni_flash() -> None:
-    """omni-flash is a selectable --model for i2v (start-only; the 2026-08-03
+def test_i2v_model_choice_includes_omni() -> None:
+    """omni-1.2-flash is a selectable --model for i2v (start-only; the 2026-08-03
     wire re-capture resolved the #125 exclusion), and 10 is a valid duration."""
     import click
 
     i2v_cmd = video.commands["i2v"]
     model_param = next(p for p in i2v_cmd.params if p.name == "model")
     assert isinstance(model_param.type, click.Choice)
-    assert "omni-flash" in list(model_param.type.choices)
+    assert "omni-1.2-flash" in list(model_param.type.choices)
     duration_param = next(p for p in i2v_cmd.params if p.name == "duration")
     assert isinstance(duration_param.type, click.Choice)
     assert "10" in list(duration_param.type.choices)
     assert "veo-lite" in list(model_param.type.choices)
 
-    # t2v likewise keeps omni-flash as a valid choice.
+    # t2v likewise keeps omni-1.2-flash as a valid choice.
     t2v_cmd = video.commands["t2v"]
     t2v_model = next(p for p in t2v_cmd.params if p.name == "model")
     assert isinstance(t2v_model.type, click.Choice)
-    assert "omni-flash" in list(t2v_model.type.choices)
+    assert "omni-1.2-flash" in list(t2v_model.type.choices)
 
 
-def test_i2v_accepts_omni_flash_end_frame_via_cli(tmp_path: Path) -> None:
-    """`--model omni-flash --end-frame` runs through the real Click surface (#626).
+def test_i2v_accepts_omni_end_frame_via_cli(tmp_path: Path) -> None:
+    """`--model omni-1.2-flash --end-frame` runs through the real Click surface (#626).
 
     The unit-level test above drives `_run_i2v` directly; this one goes through
     argument parsing so a Click `Choice` or option-level guard reintroducing the
@@ -650,14 +651,14 @@ def test_i2v_accepts_omni_flash_end_frame_via_cli(tmp_path: Path) -> None:
                 str(start),
                 "rise up",
                 "--model",
-                "omni-flash",
+                "omni-1.2-flash",
                 "--end-frame",
                 str(end),
             ],
         )
     assert result.exit_code == 0, result.output
     request = captured["request"]
-    assert request.model is VideoModel.OMNI_FLASH  # type: ignore[attr-defined]
+    assert request.model is VideoModel.OMNI_1_2_FLASH  # type: ignore[attr-defined]
     assert request.end_image == end  # type: ignore[attr-defined]
 
 
@@ -1393,6 +1394,88 @@ def test_i2v_uuid_frame_marks_in_project_from_catalog(tmp_path: Path) -> None:
     assert req.end_image_ref_in_project is False  # type: ignore[attr-defined]
 
 
+def test_i2v_uncaptioned_uuid_frames_cli_routing_same_vs_cross_project(tmp_path: Path) -> None:
+    """#2280: CLI allows uncaptioned same-project UUIDs (start/end/mixed/same) and refuses cross."""
+    from gflow_cli.api.transports._mc_common import _unported_form, migrated_can_serve
+
+    start_uuid = "11111111-1111-4111-8111-111111111111"
+    end_uuid = "22222222-2222-4222-8222-222222222222"
+    cap_uuid = "33333333-3333-4333-8333-333333333333"
+    target_project = "f6caf027-aaaa-4111-8111-111111111111"
+    other_project = "99999999-bbbb-4111-8111-111111111111"
+    runner = CliRunner()
+
+    def _invoke_i2v(
+        args: list[str],
+        display_names: dict[str, str],
+        project_ids: dict[str, str],
+    ) -> Any:
+        captured: dict[str, Any] = {}
+
+        async def _capture(request: Any, **_kwargs: Any) -> None:
+            captured["request"] = request
+
+        with (
+            patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+            patch("gflow_cli.cli_video._generate_and_report", new=_capture),
+            patch(
+                "gflow_cli.cli_video._media_picker_metadata",
+                return_value=(display_names, {}, project_ids),
+            ),
+        ):
+            result = runner.invoke(video, ["i2v", *args])
+        assert result.exit_code == 0, result.output
+        return captured["request"]
+
+    proj_map = {start_uuid: target_project, end_uuid: target_project, cap_uuid: target_project}
+    cap_map = {cap_uuid: "Warm lamp"}
+
+    # Start+End both uncaptioned, mixed captioned/uncaptioned (both orders), and same UUID twice.
+    for start_arg, end_arg in (
+        (start_uuid, end_uuid),
+        (start_uuid, cap_uuid),
+        (cap_uuid, start_uuid),
+        (start_uuid, start_uuid),
+    ):
+        req = _invoke_i2v(
+            [
+                "--initial-frame",
+                start_arg,
+                "--end-frame",
+                end_arg,
+                "pan",
+                "--project",
+                target_project,
+            ],
+            cap_map,
+            proj_map,
+        )
+        assert req.start_image_ref_in_project is True
+        assert req.end_image_ref_in_project is True
+        assert _unported_form(req) is None
+        assert migrated_can_serve(req, target_project) is True
+
+    # Cross-project or uncatalogued UUID is still refused (exit 36).
+    cross_req = _invoke_i2v(
+        ["--initial-frame", start_uuid, "pan", "--project", target_project],
+        {},
+        {start_uuid: other_project},
+    )
+    assert cross_req.start_image_ref_in_project is False
+    assert migrated_can_serve(cross_req, target_project) is False
+    assert "not record in this --project" in (_unported_form(cross_req) or "")
+
+    uncatalogued_req = _invoke_i2v(
+        ["--initial-frame", start_uuid, "pan", "--project", target_project],
+        {},
+        {},
+    )
+    assert uncatalogued_req.start_image_ref_in_project is False
+    assert migrated_can_serve(uncatalogued_req, target_project) is False
+    assert "not record in this --project" in (_unported_form(uncatalogued_req) or "")
+
+
 def test_i2v_no_image_raises_usage_error(tmp_path: Path) -> None:
     """Omitting both the positional IMAGE and --initial-frame is a usage error."""
     runner = CliRunner()
@@ -1577,7 +1660,7 @@ def test_r2v_run_threads_tool_provenance(tmp_path: Path) -> None:
                 refs=(str(ref),),
                 aspect="9:16",
                 out_dir=None,
-                model="omni-flash",
+                model="omni-1.2-flash",
                 original_prompt="cat",
                 tool=tool,  # type: ignore[arg-type]
             )
@@ -2011,7 +2094,7 @@ class TestDurationCapabilityGuard:
         )
         assert result.exit_code == 2, result.output
         assert "caps at 8s" in result.output
-        assert "duration 10 is only available for omni_flash" in result.output
+        assert "duration 10 is only available for omni_1_2_flash" in result.output
         assert "Unexpected error" not in result.output
         assert model in result.output
 
@@ -2023,7 +2106,7 @@ class TestDurationCapabilityGuard:
         )
         assert result.exit_code == 2, result.output
         assert "caps at 8s" in result.output
-        assert "duration 10 is only available for omni_flash" in result.output
+        assert "duration 10 is only available for omni_1_2_flash" in result.output
         assert "Unexpected error" not in result.output
 
     @pytest.mark.parametrize("duration", [4, 6, 8])

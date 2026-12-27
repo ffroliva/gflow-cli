@@ -16,7 +16,10 @@ from structlog.testing import capture_logs
 
 from gflow_cli.api.video import VideoModel
 from gflow_cli.cli_models import build_catalog
-from tests._catalog_costs import recorded_families
+from tests._catalog_costs import LIVE_KEYS, recorded_families
+
+#: These dated models stand for one that is still leaving (#2068).
+pytestmark = pytest.mark.usefixtures("no_retired_models")
 
 scenarios("model_retirement.feature")
 
@@ -69,6 +72,58 @@ def _select(world: dict[str, Any], label: str) -> None:
         except Exception as exc:  # noqa: BLE001 - the scenario asserts there is none
             world["error"] = exc
     world["logs"] = logs
+
+
+@given("this profile's fresh catalog lists the live families")
+def _live_catalog(world: dict[str, Any]) -> None:
+    _fresh_catalog(world)
+
+
+@given(
+    parsers.parse("this profile's fresh catalog lists the live families and {extra}"),
+)
+def _fresh_catalog(world: dict[str, Any], extra: str | None = None) -> None:
+    from datetime import UTC, datetime
+
+    from gflow_cli.api.model_catalog import (
+        FAMILY_KEY,
+        CatalogResolution,
+        CatalogSnapshot,
+        CatalogSource,
+        ModelFamily,
+        retires_on,
+    )
+
+    keys = [*LIVE_KEYS, extra] if extra else [*LIVE_KEYS]
+    observed = datetime(2026, 12, 22, 15, 50, tzinfo=UTC)
+    by_key = {key: retires_on(model) for model, key in FAMILY_KEY.items()}  # Flow's dates
+    families = [ModelFamily(key, key, True, by_key.get(key)) for key in keys]
+    snapshot = CatalogSnapshot.from_families(families, observed_at=observed, listed=frozenset(keys))
+    world["resolution"] = CatalogResolution(CatalogSource.LIVE, observed, snapshot)
+
+
+@when(parsers.parse("a generation request selects {label} on that profile"))
+def _select_on_profile(world: dict[str, Any], label: str) -> None:
+    from gflow_cli.api.model_catalog import check_retirement
+
+    world["error"] = None
+    with capture_logs() as logs:
+        try:
+            check_retirement(_BY_LABEL[label], today=world["today"], resolution=world["resolution"])
+            world["notice"] = True
+        except Exception as exc:  # noqa: BLE001 - the scenario asserts which, if any
+            world["error"] = exc
+    world["logs"] = logs
+
+
+@then(parsers.parse("the request is refused before submit, charged nothing, naming {replacement}"))
+def _refused(world: dict[str, Any], replacement: str) -> None:
+    from gflow_cli.errors import ConfigurationError
+
+    error = world["error"]
+    assert isinstance(error, ConfigurationError), error
+    assert error.charged == "no"
+    assert replacement in error.remediation
 
 
 @then(parsers.parse('a "model.retiring" warning names {model} and {day}'))

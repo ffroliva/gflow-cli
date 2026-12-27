@@ -23,6 +23,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli._cli_helpers import (
     OutputFormat,
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
+    _handle_unhandled_error,  # pyright: ignore[reportPrivateUsage]
     command_tree,
     help_json_path,
     output_format_option,
@@ -47,10 +48,13 @@ from gflow_cli.cli_gen import video_gen as _video_gen_command
 from gflow_cli.cli_image import image as _image_group
 from gflow_cli.cli_image_pptx import pptx as _image_pptx_command
 from gflow_cli.cli_instructions import instructions as _instructions_group
+from gflow_cli.cli_logs import logs as _logs_group
 from gflow_cli.cli_media import media as _media_group
 from gflow_cli.cli_models import models as _models_command
 from gflow_cli.cli_movie import movie as _movie_group
 from gflow_cli.cli_project import project as _project_group
+from gflow_cli.cli_reconcile import reconcile as _reconcile_command
+from gflow_cli.cli_request_key import request_key as _request_key_command
 from gflow_cli.cli_run import run as _run_command
 from gflow_cli.cli_scene import scene as _scene_group
 from gflow_cli.cli_telemetry import telemetry as _telemetry_group
@@ -58,8 +62,18 @@ from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
 from gflow_cli.cli_video import video as _video_group
 from gflow_cli.cli_voice import voice as _voice_group
-from gflow_cli.config import get_settings, warn_if_removed_gemini_key_set
-from gflow_cli.observability import DEBUG_LEVEL, configure_logging
+from gflow_cli.config import (
+    env_file_override,
+    get_settings,
+    set_env_file,
+    warn_if_removed_gemini_key_set,
+)
+from gflow_cli.errors import ConfigurationError, exit_code_for
+from gflow_cli.observability import (
+    DEBUG_LEVEL,
+    configure_logging,
+    tolerate_a_dead_stderr,
+)
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
 
 logger = structlog.get_logger(__name__)
@@ -71,6 +85,17 @@ def _stderr_is_terminal() -> bool:
     # `is_terminal` says True under FORCE_COLOR even when piped, which would
     # put a 6-line panel into a `2>&1 | jq` stream.
     return sys.stderr.isatty()
+
+
+def _start_telemetry(subcommand: str | None) -> None:
+    """Show the one-time notice and start the weekly upload, where the command allows it."""
+    if not subcommand or subcommand in ("telemetry", "config"):
+        return
+    if sys.argv[1:3] not in (["auth", "login"], ["mcp", "setup"]):
+        telemetry.maybe_show_notice()
+    # The detached uploader runs this install's python.exe, which `update` refuses on.
+    if subcommand != "update":
+        telemetry_upload.maybe_upload()
 
 
 def _print_update_notice(notice: UpdateNotice) -> None:
@@ -161,18 +186,98 @@ def _render_profiles_table(profiles: list[profile_store.ProfileMeta]) -> None:
     )
 
 
+def _takes_value(option: click.Option) -> bool:
+    return not option.is_flag and not option.count and bool(option.nargs)
+
+
+def _option_width(cmd: click.Command, arg: str) -> int:
+    """How many tokens the option *arg* takes on *cmd*, itself included."""
+    options = [p for p in cmd.params if isinstance(p, click.Option)]
+    name = arg.split("=", 1)[0]
+    exact = next((o for o in options if name in (*o.opts, *o.secondary_opts)), None)
+    if exact is not None:
+        return exact.nargs + 1 if _takes_value(exact) and "=" not in arg else 1
+    return 1 if name.startswith("--") else _cluster_width(options, arg)
+
+
+def _cluster_width(options: list[click.Option], arg: str) -> int:
+    """The width of joined short options: only a last letter that takes a value reads on."""
+    for pos, letter in enumerate(arg[1:], start=2):
+        option = next((o for o in options if f"-{letter}" in o.opts), None)
+        if option is not None and _takes_value(option):
+            return 1 if arg[pos:] else option.nargs + 1
+    return 1
+
+
+def _global_width(root: click.Group, current: click.Command, args: list[str], i: int) -> int:
+    """How many tokens the global option at *i* takes, or 0 when it is not one."""
+    arg = args[i]
+    if arg == "--env-file":
+        if i + 1 >= len(args):  # in front, it would take the command's name as its path
+            raise click.BadOptionUsage(arg, "Option '--env-file' requires an argument.")
+        return 2
+    if arg.startswith("--env-file="):
+        return 1
+    if arg not in ("-v", "--verbose"):
+        return 0
+    own = any({"-v", "--verbose"} & {*p.opts} for p in current.params)
+    return 1 if current is root or not own else 0
+
+
+def hoist_global_options(root: click.Group, args: list[str]) -> list[str]:
+    """Accept global options before or after subcommands, respecting option widths (#2084)."""
+    end = args.index("--") if "--" in args else len(args)
+    head, tail = args[:end], args[end:]
+    hoisted: list[str] = []
+    rest: list[str] = []
+    current: click.Command = root
+    i = 0
+    while i < end:
+        arg = head[i]
+        width = _global_width(root, current, head, i)
+        target = hoisted if width else rest
+        if not width:
+            width = _option_width(current, arg) if arg.startswith("-") else 1
+            if isinstance(current, click.Group):
+                current = current.commands.get(arg, current)
+        target.extend(head[i : i + width])
+        i += width
+    return [*hoisted, *rest, *tail]
+
+
 class _RootGroup(telemetry.CountingGroup):
     """Answers ``--help --json`` anywhere in the tree before Click's eager --help prints."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
-        path = None if ctx.resilient_parsing else help_json_path(self, args)
+        if ctx.resilient_parsing:
+            return super().parse_args(ctx, args)
+        hoisted = hoist_global_options(self, list(args))
+        path = help_json_path(self, hoisted)
         if path is not None:
             tree = command_tree(self, path)
             if tree["commands"]:  # a hidden-only prefix falls through to Click's usage error
                 json_output.emit(tree)
                 ctx.exit(0)
-        return super().parse_args(ctx, args)
+        return super().parse_args(ctx, hoisted)
+
+    def invoke(self, ctx: click.Context) -> object:
+        previous = env_file_override()
+        try:
+            return super().invoke(ctx)
+        finally:
+            if env_file_override() != previous:
+                set_env_file(previous)
+                telemetry.killed.cache_clear()
+
+
+def _exit_on_config_error(ctx: click.Context, exc: ConfigurationError) -> NoReturn:
+    """Emit a start-up ``ConfigurationError`` (e.g. bad ``--env-file``) and exit 11."""
+    args = ctx.meta.get(telemetry.ARGV_META, [])
+    if wants_json_output(main, args):
+        json_output.emit(json_output.error_payload(exc))
+        sys.exit(exit_code_for(exc))
+    sys.exit(_handle_gflow_error(exc, cli_command=telemetry.command_name(main, args), stderr=True))
 
 
 def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
@@ -185,11 +290,50 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
     )
 
 
+def _apply_env_file_option(ctx: click.Context, env_file: str | None) -> None:
+    if env_file is None:
+        return
+    if not env_file.strip():
+        _exit_on_config_error(
+            ctx,
+            ConfigurationError(
+                "Env file path cannot be empty.",
+                remediation_hint="Pass a readable .env file path to --env-file.",
+            ),
+        )
+    set_env_file(env_file)
+    telemetry.killed.cache_clear()
+
+
+def _bootstrap_settings_and_logging(ctx: click.Context) -> None:
+    try:
+        settings = get_settings()
+        configure_logging(settings.log_format, settings.log_level)
+    except ConfigurationError as exc:
+        configure_logging()
+        _exit_on_config_error(ctx, exc)
+    except (PydanticValidationError, UnicodeDecodeError) as exc:
+        # `gflow config` reads the files itself, so it can show and repair the value
+        # that stops every other command; it runs with the default logging.
+        if ctx.invoked_subcommand != "config":
+            if isinstance(exc, UnicodeDecodeError):
+                raise
+            _exit_on_invalid_settings(ctx, exc)
+        configure_logging()
+
+
 @click.group(cls=_RootGroup)
 @click.version_option(__version__, "-V", "--version")
 @click.option("--verbose", "-v", is_flag=True, help="Verbose logging.")
+@click.option(
+    "--env-file",
+    "env_file",
+    type=str,
+    default=None,
+    help="Load this .env file instead of ./.env (overrides GFLOW_CLI_ENV_FILE).",
+)
 @click.pass_context
-def main(ctx: click.Context, verbose: bool) -> None:
+def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
     # 1. bind_contextvars() attaches process-scoped fields that flow through
@@ -203,17 +347,11 @@ def main(ctx: click.Context, verbose: bool) -> None:
         cli_version=__version__,
         correlation_id=str(uuid.uuid4()),
     )
-    try:
-        settings = get_settings()
-        configure_logging(settings.log_format, settings.log_level)
-    except (PydanticValidationError, UnicodeDecodeError) as exc:
-        # `gflow config` reads the files itself, so it can show and repair the value
-        # that stops every other command; it runs with the default logging.
-        if ctx.invoked_subcommand != "config":
-            if isinstance(exc, UnicodeDecodeError):
-                raise
-            _exit_on_invalid_settings(ctx, exc)
-        configure_logging()
+    # An MCP host can close its end of stderr. Before anything writes to it.
+    if ctx.invoked_subcommand == "mcp":
+        tolerate_a_dead_stderr()
+    _apply_env_file_option(ctx, env_file)
+    _bootstrap_settings_and_logging(ctx)
     if verbose:
         # Lower the structlog filter to DEBUG. We DO NOT call
         # `logging.basicConfig` — structlog owns logging in v0.4+. The
@@ -246,11 +384,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
         update_notice = maybe_notify_update()
         if update_notice:
             _print_update_notice(update_notice)
-    if ctx.invoked_subcommand and ctx.invoked_subcommand not in ("telemetry", "config"):
-        notice_at_command = sys.argv[1:3]
-        if notice_at_command not in (["auth", "login"], ["mcp", "setup"]):
-            telemetry.maybe_show_notice()
-        telemetry_upload.maybe_upload()
+    _start_telemetry(ctx.invoked_subcommand)
     ctx.ensure_object(dict)
 
 
@@ -407,12 +541,11 @@ def auth_login(
         # Escape: Rich silently drops an unrecognised `[...]` tag, which would
         # eat the extra out of any "install gflow-cli[extra]" hint (#813).
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
-        console.print(f"[red]Unexpected error during login: {escape(str(e))}[/red]")
-        sys.exit(1)
+        sys.exit(_handle_unhandled_error(e, cli_command="auth login"))
     console.print(f"[green]Session saved.[/green] Profile dir: {pdir}")
     telemetry.maybe_show_notice()
 
@@ -455,12 +588,11 @@ def _run_music_login(name: str, selected_browser: str) -> None:
         pdir = asyncio.run(auth_mod.login_flow_music(name, browser=selected_browser))
     except GFlowError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
-        console.print(f"[red]Unexpected error during Flow Music login: {escape(str(e))}[/red]")
-        sys.exit(1)
+        sys.exit(_handle_unhandled_error(e, cli_command="auth login"))
     console.print(f"[green]Flow Music session saved.[/green] Profile dir: {pdir}")
     telemetry.maybe_show_notice()
 
@@ -508,8 +640,8 @@ def auth_open(profile: str | None, browser: str, url: str | None) -> None:
         sys.exit(130)
     except GFlowError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
-        if e.remediation_hint:
-            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        if e.remediation:
+            console.print(f"[dim]{escape(e.remediation)}[/dim]")
         sys.exit(exit_code_for(e))
     except Exception as e:
         from gflow_cli.data.redaction import scrub_secrets
@@ -760,7 +892,7 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         pdir = auth_mod.profile_dir(name)
         if (required := profile_store.read_account_mismatch(pdir)) is not None:  # #773
             row["result"] = "account_mismatch"
-            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation_hint
+            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation
             continue
         if not (as_json or output_format == OutputFormat.ID.value):
             console.print(f"[dim]Renewing {escape(name)}...[/dim]")
@@ -771,12 +903,12 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
             continue
         except ProfileEngineDowngradeError as exc:
             row["result"] = "engine_downgrade"
-            row["hint"] = exc.remediation_hint
+            row["hint"] = exc.remediation
             continue
         except ConfigurationError as exc:
             # Like a launch error: this profile's row, and the other profiles still renew.
             row["result"] = "configuration_error"
-            row["hint"] = " ".join(p for p in (exc.detail, exc.remediation_hint) if p)
+            row["hint"] = " ".join(p for p in (exc.detail, exc.remediation) if p)
             continue
         except PlaywrightError as exc:
             # The browser never started: the user's own Chrome holds the profile, or
@@ -892,6 +1024,7 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
 
 auth.add_command(_accept_upload_terms)
 main.add_command(_cancel_command)
+main.add_command(_reconcile_command)
 main.add_command(_audio_group)
 main.add_command(_voice_group)
 main.add_command(_capabilities_command)
@@ -910,10 +1043,12 @@ main.add_command(_video_group)
 main.add_command(_image_group)
 _image_group.add_command(_image_pptx_command)
 main.add_command(_media_group)
+main.add_command(_logs_group)
 for _name in ("generate", "gen"):  # bridge verbs (#1193), kept in cli_gen; `gen` is an alias
     _video_group.add_command(_video_gen_command, name=_name)
     _image_group.add_command(_image_gen_command, name=_name)
 main.add_command(_instructions_group)
+main.add_command(_request_key_command)
 main.add_command(_run_command)
 main.add_command(_models_command)
 main.add_command(_scene_group)

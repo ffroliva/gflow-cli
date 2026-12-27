@@ -283,7 +283,7 @@ def test_apply_tool_option_warns_and_falls_back_when_expansion_fails(monkeypatch
 
     assert sent == "story premise"
     assert original is None
-    assert applied is None
+    assert applied is not None and applied.outcome == "skipped"  # on record, not applied (#2237)
     assert warnings[0]["type"] == "prompt_tool_fallback"
     assert "expansion failed" in warnings[0]["message"]
 
@@ -604,7 +604,7 @@ def test_apply_tool_option_warns_specifically_when_reply_is_truncated(
 
     assert sent == "story premise"
     assert original is None
-    assert applied is None
+    assert applied is not None and applied.outcome == "truncated"  # on record, not applied (#2237)
     assert warnings[0]["type"] == "prompt_tool_fallback"
     assert "token limit" in warnings[0]["message"]
     assert "finish_reason=length" in warnings[0]["message"]
@@ -866,3 +866,78 @@ def test_video_chain_dry_run_refuses_bad_tool_while_parsing(
     assert res.exit_code == 2, res.output
     assert "unknown tool 'nosuch'" in res.output
     assert "Configuration error:" not in res.output
+
+
+def _tool_replies(monkeypatch: pytest.MonkeyPatch, *replies: tuple[str | None, str | None]) -> None:
+    """Make each ``--tool`` call answer in turn: ``(new text or None, failure reason)``."""
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    queue = iter(replies)
+
+    def apply(spec: object, prompt: str, options: object, **_kwargs: object) -> ExpansionResult:
+        text, reason = next(queue)
+        return ExpansionResult(prompt, text or prompt, text is not None, reason)
+
+    monkeypatch.setattr(_cli_helpers, "apply_tool", apply)
+
+
+@pytest.mark.parametrize(
+    ("replies", "sent", "original", "steps"),
+    [
+        (
+            [("first", None), ("second", None)],
+            "second",
+            "cat",
+            [("applied", "first"), ("applied", "second")],
+        ),
+        (
+            [("first", None), (None, "timeout")],
+            "first",
+            "cat",
+            [("applied", "first"), ("skipped", None)],
+        ),
+        (
+            [(None, "timeout"), ("second", None)],
+            "second",
+            "cat",
+            [("skipped", None), ("applied", "second")],
+        ),
+        ([(None, "timeout"), (None, "timeout")], "cat", None, [("skipped", None)] * 2),
+    ],
+)
+def test_apply_tool_option_keeps_every_step_in_order(
+    monkeypatch: pytest.MonkeyPatch,
+    replies: list[tuple[str | None, str | None]],
+    sent: str,
+    original: str | None,
+    steps: list[tuple[str, str | None]],
+) -> None:
+    """A chain keeps each step's text, and a tool that failed is still on record (#2237)."""
+    from gflow_cli import _cli_helpers
+
+    _tool_replies(monkeypatch, *replies)
+    got_sent, got_original, tool = _cli_helpers.apply_tool_option(
+        "cat",
+        ("creative-director:style=cinema", "creative-director:style=product"),
+        category="image",
+        quiet=True,
+    )
+
+    assert (got_sent, got_original) == (sent, original)
+    assert tool is not None
+    assert [(s.outcome, s.text) for s in tool.steps()] == steps
+    assert [s.params_dict() for s in tool.steps()] == [{"style": "cinema"}, {"style": "product"}]
+
+
+def test_apply_tool_option_records_a_truncated_reply_as_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT
+
+    _tool_replies(monkeypatch, (None, TRUNCATED_OUTPUT))
+    _, _, tool = _cli_helpers.apply_tool_option(
+        "cat", ("creative-director",), category="image", quiet=True
+    )
+    assert tool is not None and [s.outcome for s in tool.steps()] == ["truncated"]

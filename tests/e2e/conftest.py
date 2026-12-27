@@ -42,6 +42,7 @@ import functools
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -56,7 +57,7 @@ import pytest
 
 from gflow_cli import paths
 from gflow_cli.api.image import Model
-from gflow_cli.api.model_catalog import retires_on
+from gflow_cli.api.model_catalog import RETIRED, retires_on
 from gflow_cli.api.video import VideoModel
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.errors import FlowHostMigratedError, WireFormatError
@@ -328,11 +329,12 @@ def until_retired(model: VideoModel | Model) -> pytest.MarkDecorator:
 
     From the day Flow listed it as leaving, it skips with a reason naming that date, so a
     test that needs the model never fails, or bills, against its absence. The date is
-    static: if Flow postpones, update ``model_catalog.RETIRES_ON`` and the tests resume.
+    static: if Flow postpones, update ``model_catalog.RETIRES_ON`` and the tests resume. A
+    model in ``model_catalog.RETIRED`` is refused by gflow itself, so its tests always skip.
     """
     when = retires_on(model)
     return pytest.mark.skipif(
-        when is not None and date.today() >= when,
+        model in RETIRED or (when is not None and date.today() >= when),
         reason=f"#1375: Flow listed {model.value} as leaving on {when}; this test depends on it",
     )
 
@@ -391,6 +393,31 @@ def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> No
 #: Flow naming its refusal of 1080p video export on the account's plan (2026-12-10): the
 #: direct ``p0UkFb`` reply's gRPC 7, and the download menu's disabled 1080p item.
 _PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
+
+
+#: Clips whose download menu says whether the account is offered 1080p: a 360p clip's menu lists
+#: no 1080p item at all (measured 2026-12-25), so a refusal on one cannot be told from a defect.
+#: Needs :func:`add_saved_short_side` on the connection.
+OMNI_AT_720P = (
+    "AND model = 'omni_1_2_flash' AND EXISTS (SELECT 1 FROM local_files "
+    "WHERE asset_id = assets.id AND saved_short_side(path) >= 720)"
+)
+
+
+def add_saved_short_side(conn: sqlite3.Connection) -> None:
+    """Give ``conn`` ``saved_short_side(path)``: the short side of a saved clip, else 0.
+
+    The catalog records no clip size, so a clip whose file is gone is not a candidate.
+    """
+    from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
+
+    def short_side(path: str | None) -> int:
+        try:
+            return min(mp4_track_dimensions(Path(path or "").read_bytes()) or (0,))
+        except OSError:  # gone or unreadable; an error raised here would abort the whole query
+            return 0
+
+    conn.create_function("saved_short_side", 1, short_side)
 
 
 def skip_if_1080p_refused_on_plan(error: object) -> None:

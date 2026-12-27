@@ -36,7 +36,7 @@ from mcp.server.mcpserver.context import Context
 from pydantic import Field
 
 from gflow_cli import auth as auth_mod
-from gflow_cli import telemetry, telemetry_upload
+from gflow_cli import json_output, telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api._flow_workspace import require_labs_instructions
@@ -49,7 +49,7 @@ from gflow_cli.cli_data import collect_usage_stats
 from gflow_cli.cli_image import lookup_project_in_catalog
 from gflow_cli.cli_instructions import classify_refs, refuse_provider_refs
 from gflow_cli.config import UiMode, get_settings
-from gflow_cli.data.models import AssetKind, AssetLookup
+from gflow_cli.data.models import AssetKind
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
@@ -66,17 +66,22 @@ from gflow_cli.errors import (
 )
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
-from gflow_cli.mcp.generation_params import BrowserVisibilityParam, VideoPayloadInputs
+from gflow_cli.mcp.generation_params import (
+    BrowserVisibilityParam,
+    VideoPayloadInputs,
+)
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
 from gflow_cli.mcp.generation_params import profile_error as _profile_error
+from gflow_cli.mcp.generation_params import ref_meta_entry as _ref_meta_entry
+from gflow_cli.mcp.generation_params import resolve_i2v_frame_ref as _resolve_i2v_frame_ref
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
-from gflow_cli.mcp.out_file import OutFileParam, confine_to_output_dir, network_input_is_refused
+from gflow_cli.mcp.out_file import OutFileParam, checked_input, checked_refs, confine_to_output_dir
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.mcp.tasks_extension import detach
@@ -209,13 +214,18 @@ _UNKNOWN_ERROR_TYPE = "https://gflow-cli.dev/errors/unknown"
 
 
 def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
-    """RFC-9457 envelope for a non-GFlowError (#473); class name only, message stays in logs
-    (it can carry paths, profile names, or tokens)."""
-    detail = f"Unexpected {type(exc).__name__}; details were logged server-side."
-    return {
+    """RFC-9457 envelope for a non-GFlowError (#473, #2279); class name and crash
+    signature only — message stays in logs (it can carry paths, links, or tokens)."""
+    cls_name = type(exc).__name__
+    signature = json_output.crash_signature(exc)
+    head = f"Unexpected {cls_name} ({signature})" if signature else f"Unexpected {cls_name}"
+    ref = getattr(exc, "incident_ref", None)
+    detail = f"{head}; details were logged server-side. {json_output.report_advice(ref)}"
+    out: dict[str, Any] = {
         "type": _UNKNOWN_ERROR_TYPE,
         "title": "Unexpected Error",
         "status": 500,
+        "exception_class": cls_name,
         "detail": detail,
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
@@ -223,6 +233,11 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         # #1201/#1968: "no" when a pre-submit or free-read region proved nothing left.
         **outcome_members("no" if is_marked_uncharged(exc) else "maybe", "none"),
     }
+    if signature is not None:
+        out["fingerprint"] = signature
+    if ref is not None and isinstance(getattr(ref, "id", None), str):
+        out["incident"] = {"id": ref.id, "capture_status": ref.capture_status}
+    return out
 
 
 async def _record_tool_use(
@@ -800,54 +815,17 @@ def _enrich_image_refs(
     return None
 
 
-def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
-    """Build the ``display_name``/``local_path`` metadata entry for one catalog asset."""
-    entry: dict[str, str] = {}
-    name = asset.metadata_json.get("display_name")
-    if isinstance(name, str) and name:
-        entry["display_name"] = name
-    for local_file in asset.local_files:
-        if (path := verified_local_path(local_file)) is not None:
-            entry["local_path"] = str(path)
-            entry["local_sha256"] = local_file.sha256 or ""
-            break
-    return entry
-
-
 def _resolve_i2v_payload_refs(
     data_repo: DataRepository, profile: str, payload: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Enrich i2v UUID frames with catalog caption, local fallback, and project id (#1542)."""
+    target_project = pid if isinstance(pid := payload.get("project_id"), str) else None
+    allow_by_id = get_settings().flow_host != "labs.google"  # labs needs a caption (#2280)
     for ref_key in ("start_image_ref", "end_image_ref"):
-        ref_id = payload.get(ref_key)
-        if ref_id is None:
-            continue
-        asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
-        if asset is None:
-            return _bad_param(
-                "Reference Not Found",
-                f"'{ref_id}' was not found in your asset catalog for profile "
-                f"{profile!r}. Generate the image first, or pass a local file path.",
-            )
-        if asset.kind is not AssetKind.IMAGE:
-            return _bad_param(
-                "Reference Not Usable",
-                f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
-            )
-        entry = _ref_meta_entry(asset)
-        if not entry:
-            return _bad_param(
-                "Reference Not Usable",
-                f"'{ref_id}' has neither a catalog display name nor a verified "
-                "local image fallback.",
-            )
-        if display_name := entry.get("display_name"):
-            payload[f"{ref_key}_display_name"] = display_name
-        if local_path := entry.get("local_path"):
-            payload[f"{ref_key}_local_path"] = local_path
-            payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
-        if asset.flow_project_id:
-            payload[f"{ref_key}_flow_project_id"] = asset.flow_project_id
+        if err := _resolve_i2v_frame_ref(
+            data_repo, profile, payload, ref_key, target_project, allow_by_id=allow_by_id
+        ):
+            return err
     return None
 
 
@@ -894,13 +872,13 @@ def _resolve_image_path(
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Resolve a user-supplied image path.
 
-    Returns ``(resolved_path, None)`` when ``raw`` is an existing file, or
-    ``(None, error_dict)`` with an RFC 9457 bad-parameter error otherwise.
-    Shared by the image and video tools so the validation message stays uniform.
+    Returns ``(resolved_path, None)`` when ``raw`` is an existing file the caller may read,
+    or ``(None, error_dict)`` with an RFC 9457 bad-parameter error otherwise.
     """
-    if network_input_is_refused(raw, get_settings().output_dir):
-        return None, _bad_param(title, f"{label} '{raw}' is a network path; use a local file.")
-    path = Path(raw).resolve()
+    allowed, refusal = checked_input(raw)
+    if refusal:
+        return None, _bad_param(title, f"{label} {refusal}")
+    path = Path(allowed).resolve()
     if not path.is_file():
         return None, _bad_param(title, f"{label} '{raw}' does not exist or is not a file.")
     return str(path), None
@@ -1001,7 +979,7 @@ def _build_video_media_inputs(
         "Generate a video using Google Flow's Veo model. "
         "Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). "
         "Aspects: 9:16, 16:9. "
-        "Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), "
+        "Optional model (veo_lite/omni_1_2_flash), "
         "duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), "
         "and count select the Veo model, clip length, and batch size (CLI parity). "
         "Tag a saved project character by name with @CharacterName (referenceEntities). "
@@ -1025,9 +1003,9 @@ def _build_video_media_inputs(
         "videos open a visible one; browser_visibility overrides. The result names route, "
         "visibility and retried. "
         "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
-        "catalog records in project with a caption; it is bound on the UI path with no upload, "
-        "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
-        "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
+        "catalog records in project (without a caption: only a recent image); it is bound on the "
+        "UI path with no upload, while a cross-project UUID returns the exit-36 envelope and an "
+        "uncatalogued/unusable UUID returns 400. "
         "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),
 )
@@ -1070,12 +1048,11 @@ async def gflow_generate_video(  # NOSONAR
         initial_frame: Path or in-project Flow media UUID for the start frame (required
             for i2v). On flow.google.com, a local file at the measured key goes over
             direct HTTP, otherwise uploads on the UI path under a run-unique name (#792);
-            captioned image UUIDs catalogued in ``project`` bind in place on the UI path
-            with zero upload (#1542). Cross-project UUIDs (or un-captioned UUIDs with a
-            verified local fallback) return the exit-36-equivalent envelope, while
-            uncatalogued/unusable UUIDs and non-path strings such as ``@Name`` return 400
-            before dispatch.
-        end_frame: Optional end frame (local file or in-project captioned image UUID on
+            image UUIDs catalogued in ``project`` bind in place on the UI path with zero upload
+            (#1542; caption optional since #2280). Cross-project UUIDs return the exit-36
+            envelope, while uncatalogued/unusable UUIDs and non-path strings such as ``@Name``
+            return 400 before dispatch.
+        end_frame: Optional end frame (local file or in-project image UUID on
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
         reference_images: Local image paths or catalog UUIDs with verified local files.
             For r2v, supply these or reference_entities even if the prompt contains a mention.
@@ -1088,23 +1065,19 @@ async def gflow_generate_video(  # NOSONAR
         reference_entity_names: Display names paired positionally with
             ``reference_entities`` (mirrors ``--reference-entity-name``). A matching
             prompt mention can fill a missing name on flow.google.com.
-        model: Optional Veo model — 'veo_lite', 'veo_fast', 'veo_quality',
-            'omni_flash', 'omni_1_2_flash' (aliases accepted, mirrors the CLI ``--model``). When
+        model: Optional Veo model — 'veo_lite' or 'omni_1_2_flash'
+            (aliases accepted, mirrors the CLI ``--model``). When
             omitted, Flow's UI default applies EXCEPT for i2v with frames,
             where the transport defaults to veo-lite. Every model supports i2v
-            with a start frame and with an end frame; 'omni_flash' was the last
-            exception and its end-frame route was wire-verified 2026-09-02
-            (refs #125, #626).
+            with a start frame and with an end frame (refs #125, #626).
         duration: Optional clip length in seconds (mirrors the CLI ``--duration``):
             Every integer 3–15 on explicit ``omni_1_2_flash`` (11–15 needs a Google AI
-            plan; with an ``end_frame`` at most 10, #1178), 4/6/8 on Veo 3.1, 4/6/8/10
-            on ``omni_flash``; whether the account's cohort renders the control is
-            decided pre-submit at zero cost.
+            plan; with an ``end_frame`` at most 10, #1178), 4/6/8 on Veo 3.1;
+            whether the account's cohort renders the control is decided pre-submit at zero cost.
             When omitted, Flow's per-model default applies. On the migrated
-            flow.google.com host an 'r2v' request with explicit omni_flash accepts
-            4/6/8/10, and explicit ``omni_1_2_flash`` every integer 3-15 through its
-            duration slider. Veo or an unspecified model accepts only 8: measured
-            shorter Veo requests dropped references and billed text-to-video instead.
+            flow.google.com host an 'r2v' request with explicit ``omni_1_2_flash`` accepts every
+            integer 3-15 through its duration slider. Veo or an unspecified model accepts only 8:
+            measured shorter Veo requests dropped references and billed text-to-video instead.
             Omitted r2v duration still pins 8 to avoid inherited editor settings.
         resolution: Optional video resolution — '360p' or '720p' (Omni models only,
             mirrors the CLI ``--resolution``). When omitted, Flow's default applies. On any
@@ -1130,12 +1103,12 @@ async def gflow_generate_video(  # NOSONAR
             not; otherwise a fresh project is created (titled ``project_name`` when
             given) on labs.google or flow.google.com, whichever serves the
             account. On flow.google.com (``GFLOW_CLI_FLOW_HOST``), ported modes are
-            't2v'; 'i2v' with local frames or captioned image UUIDs catalogued in
-            ``project`` (#1542); and 'r2v' with local ``reference_images`` and/or named
-            ``reference_entities`` (#723). Cross-project UUID frames (or un-captioned UUIDs
-            with a verified local fallback), r2v ``ref_names``, and ``reference_entities``
-            on 't2v' or missing a name from either the names list or a matching prompt mention
-            return exit 36 equivalents. Agent-only composers (#799) take 't2v' only.
+            't2v'; 'i2v' with local frames or image UUIDs catalogued in ``project``
+            (#1542, caption optional since #2280); and 'r2v' with local ``reference_images``
+            and/or named ``reference_entities`` (#723). Cross-project UUID frames, r2v
+            ``ref_names``, and ``reference_entities`` on 't2v' or missing a name from either
+            the names list or a matching prompt mention return exit 36 equivalents.
+            Agent-only composers (#799) take 't2v' only.
         ui_mode: Required Flow UI arm (mirrors the CLI ``--ui-mode`` on
             ``video t2v``/``i2v``; applies to every mode of this tool,
             including 'r2v'; the direct path has no editor to verify). Labs video only
@@ -1230,7 +1203,7 @@ async def gflow_generate_video(  # NOSONAR
             return _bad_param("Unsupported duration for model", str(exc))
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
-    adapted = _adapt_tools(tools, category="video")
+    adapted = _adapt_tools(tools, category="video", prompt=prompt)
     if isinstance(adapted, dict):
         return adapted
     tool_specs = adapted
@@ -2013,17 +1986,17 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
     if error is None:
         from gflow_cli.errors import AuthExpiredError
 
+        login = (
+            f"Run 'gflow auth login --profile {resolved}' in your local "
+            "terminal (interactive; not available through MCP)."
+        )
         error = {
-            **_gflow_error_dict(AuthExpiredError(status.detail)),
+            **_gflow_error_dict(AuthExpiredError(status.detail, remediation=login)),
             # AuthExpiredError only carries an HTTP status when built from a
             # real response; a dead/missing session is semantically a 401.
             "status": 401,
             # #1201: a credit-free probe; AuthExpiredError's default "maybe" covers polls.
             "charged": "no",
-            "remediation_hint": (
-                f"Run 'gflow auth login --profile {resolved}' in your local "
-                "terminal (interactive; not available through MCP)."
-            ),
         }
     return {
         "status": status.outcome.value,
@@ -2070,8 +2043,8 @@ def _format_mcp_error(exc: GFlowError) -> str:
     """
     error_class = type(exc).__name__
     main_msg = exc.detail if exc.detail else exc.title
-    if exc.remediation_hint:
-        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation_hint})"
+    if exc.remediation:
+        return f"[{error_class}] {main_msg} (Remediation: {exc.remediation})"
     return f"[{error_class}] {main_msg}"
 
 
@@ -2217,14 +2190,14 @@ async def gflow_instructions_add(
     Returns:
         Dict with 'status', 'project_id', and the created 'card'.
     """
-
     await asyncio.to_thread(refuse_provider_refs, refs)
-    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in refs or ()):
-        return _bad_param("Invalid Input", "Instruction ref is a network path; use a local file.")
+    checked, refusal = checked_refs(refs or ())
+    if refusal:
+        return _bad_param("Invalid Input", f"Instruction ref {refusal}")
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         brief = await client.get_agent_info(project)
-        image_ids, char_ids = await classify_refs(client, project, tuple(refs or ()))
+        image_ids, char_ids = await classify_refs(client, project, tuple(refs or ()), checked)
         card = AgentInstruction(
             text=text,
             enabled=enabled,
@@ -2390,11 +2363,11 @@ async def gflow_instructions_apply(
     Returns:
         Dict with 'status', 'project_id', and the applied 'cards'.
     """
-
     await asyncio.to_thread(refuse_provider_refs, *(card.get("ref") for card in cards))
     card_refs = [str(r) for c in cards if isinstance(c.get("ref"), list) for r in c["ref"]]
-    if any(network_input_is_refused(ref, get_settings().output_dir) for ref in card_refs):
-        return _bad_param("Invalid Input", "Instruction ref is a network path; use a local file.")
+    checked, refusal = checked_refs(card_refs)
+    if refusal:
+        return _bad_param("Invalid Input", f"Instruction ref {refusal}")
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
         require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
@@ -2405,7 +2378,7 @@ async def gflow_instructions_apply(
                 msg = "each card's 'ref' must be a list of strings."
                 raise ValueError(msg)
             refs = tuple(str(r) for r in cast("list[Any]", raw_refs))
-            image_ids, char_ids = await classify_refs(client, project, refs)
+            image_ids, char_ids = await classify_refs(client, project, refs, checked)
             built.append(
                 AgentInstruction(
                     text=str(entry.get("text", "")),

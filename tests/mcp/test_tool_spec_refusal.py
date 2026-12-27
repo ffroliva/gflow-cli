@@ -88,7 +88,9 @@ async def test_edit_video_refuses_a_bad_tool_before_queueing(
 
 def test_a_known_tool_still_adapts_to_its_spec() -> None:
     specs = common._adapt_tools(  # pyright: ignore[reportPrivateUsage]
-        [{"name": "creative-director", "options": {"style": "cinema"}}], category="image"
+        [{"name": "creative-director", "options": {"style": "cinema"}}],
+        category="image",
+        prompt="x",
     )
     assert specs == ("creative-director:style=cinema",)
 

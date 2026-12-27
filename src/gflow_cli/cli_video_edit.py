@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import click
@@ -43,6 +44,7 @@ from gflow_cli.api.video import (
     VideoStarted,
     is_media_uuid,
 )
+from gflow_cli.cli_models import ModelChoice
 from gflow_cli.cli_video_extend import refuse_unported_extend, resolve_extend_project
 from gflow_cli.cli_video_reporting import (
     _emit_video_result,
@@ -53,6 +55,7 @@ from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import ConfigurationError, DataStoreError, FlowHostMigratedError
 from gflow_cli.paths import validate_output_target
+from gflow_cli.services.model_catalog import check_request_models
 from gflow_cli.services.provider_media import refuse_provider_media
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
@@ -186,7 +189,7 @@ async def _edit_and_report(
     "--model",
     default="omni-1.2",
     show_default=True,
-    type=click.Choice(["omni-1.2", "omni-1.2-flash", "omni-flash"]),
+    type=ModelChoice(("omni-1.2", "omni-1.2-flash"), ("omni-flash",)),
     help="Video edit model (Omni models only; default omni-1.2).",
 )
 @click.option(
@@ -293,6 +296,14 @@ def edit(  # noqa: PLR0913
         refuse_unported_extend(exc, is_json, output_format, cli_command="video edit")
         return
     quiet_output = is_json or output_format == OutputFormat.ID.value
+    provider_dir = _make_provider_dir(profile_name)
+    edit_model = VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL
+    run_with_handlers(
+        lambda: asyncio.to_thread(check_request_models, provider_dir, [edit_model]),
+        cli_command="video edit",
+        as_json=is_json,
+        output_format=output_format,
+    )
     prompt_to_send, original_prompt, applied_tool = apply_tool_option(
         prompt, tool_specs, category="video", quiet=quiet_output
     )
@@ -303,7 +314,7 @@ def edit(  # noqa: PLR0913
         source_video=source_video,
         source_media_id=source_media_id,
         reference_images=tuple(p.resolve() for p in refs),
-        model=VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL,
+        model=edit_model,
         aspect=Aspect.from_cli(aspect) if aspect is not None else None,
         resolution=resolution.lower() if resolution is not None else None,
         count=count,
@@ -311,7 +322,6 @@ def edit(  # noqa: PLR0913
         original_prompt=original_prompt,
         tool=applied_tool,
     )
-    provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _edit_and_report(
             request,

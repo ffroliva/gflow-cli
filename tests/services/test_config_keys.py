@@ -65,6 +65,7 @@ def test_every_secret_field_is_sensitive() -> None:
 def test_environment_only_set_is_exactly_the_documented_one() -> None:
     env_only = {s.name for s in set(REGISTRY.values()) if not s.file_effective}
     assert env_only == {
+        "GFLOW_CLI_ENV_FILE",
         "GFLOW_CLI_EXPERIMENTAL_TRANSPORTS",
         "GFLOW_CLI_PROJECT_NAME",
         "GFLOW_CLI_AUTH_BROWSER",
@@ -117,6 +118,7 @@ def test_every_key_that_can_hold_a_url_hides_its_credentials() -> None:
 def test_keys_outside_settings_and_their_flags() -> None:
     outside = {s.name for s in REGISTRY.values() if s.field is None}
     assert outside == {
+        "GFLOW_CLI_ENV_FILE",
         "GFLOW_CLI_PROJECT_NAME",
         "GFLOW_CLI_AUTH_BROWSER",
         "GFLOW_CLI_LOG_REQUEST_HEADERS",

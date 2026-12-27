@@ -81,7 +81,7 @@ class ElevenLabsSoundGenerator:
                 "ElevenLabs could not be reached.",
                 charged=_charged_after(exc),
                 remediation_hint="Check connectivity to api.elevenlabs.io and run the plan again.",
-            ) from exc
+            ) from None  # httpx quotes a malformed key in its message
         _check_status(response)
         if not response.content or not response.headers.get("content-type", "").startswith(
             "audio/"

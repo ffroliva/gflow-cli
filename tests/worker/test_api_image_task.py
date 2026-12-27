@@ -810,3 +810,41 @@ def test_cloud_storage_uris_appear_in_mcp_files() -> None:
 
     _ok, unverified = codec.partition_output_files([delivered, missing], None, requested=2)
     assert unverified == ["gs://bucket/a.png", "gs://bucket/b.png"]
+
+
+@pytest.mark.asyncio
+async def test_partial_corrupt_image_delivers_good_file_and_reports_exit_80(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2074: a corrupt second image preserves its bytes and returns a partial exit-80 result."""
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (10, 20, 30)).save(buf, format="PNG")
+    good = buf.getvalue()
+    truncated = good[: len(good) // 2]
+
+    provider, row = await _run_with(
+        tmp_path,
+        monkeypatch,
+        [
+            ImageResult(good, "image/png", "interaction-1", {}),
+            ImageResult(truncated, "image/png", "interaction-2", {}),
+        ],
+        count=2,
+    )
+    assert provider.calls == 2
+    assert row is not None and row.status == "failed"
+    assert row.error is not None
+    assert row.error["exit_code"] == 80
+    assert row.error["partial"] is True
+    assert row.error["requested"] == 2
+    assert row.error["returned"] == 1
+    assert (row.error["charged"], row.error["next_action"]) == ("yes", "reconcile")
+    assert len(row.error["files"]) == 1
+    assert Path(row.error["files"][0]).read_bytes() == good
+    saved_files = list((tmp_path / "out").rglob("*.png"))
+    assert len(saved_files) == 2
+    assert any(p.read_bytes() == truncated for p in saved_files)

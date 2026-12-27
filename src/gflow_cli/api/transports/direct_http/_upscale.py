@@ -396,7 +396,7 @@ def _throttled_or_transient(ended: DirectAttemptEnded, source: UpscaleSource) ->
     if not transient or source.scale == "4k" or ended.error is None:
         return None
     ended.error.charged, ended.error.next_action, ended.error.retryable = "no", "retry", True
-    ended.error.remediation_hint = (
+    ended.error.remediation = (
         f"Flow failed transiently; a {source.scale} upscale spends no credits, so rerun it."
     )
     return ended.error

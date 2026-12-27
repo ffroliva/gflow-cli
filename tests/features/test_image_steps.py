@@ -191,11 +191,11 @@ def _run_t2i_wire_fail(runner: CliRunner, cli_result_holder: dict[str, Any]) -> 
     cli_result_holder["result"] = runner.invoke(main, ["image", "t2i", "wire-fail"])
 
 
-@when('I run "gflow image t2i p1 p2 p3 --aspect 16:9 --model image4"')
+@when('I run "gflow image t2i p1 p2 p3 --aspect 16:9 --model nano2-lite"')
 def _run_t2i_multi_positional(runner: CliRunner, cli_result_holder: dict[str, Any]) -> None:
     cli_result_holder["result"] = runner.invoke(
         main,
-        ["image", "t2i", "p1", "p2", "p3", "--aspect", "16:9", "--model", "image4"],
+        ["image", "t2i", "p1", "p2", "p3", "--aspect", "16:9", "--model", "nano2-lite"],
     )
 
 

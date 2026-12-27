@@ -28,8 +28,10 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.errors import TaskNotFoundError
 from gflow_cli.services.image_ports import GEMINI_PROFILE, GEMINI_RECONCILE
 from gflow_cli.worker.queue import (
+    SETTLEABLE_TASKS,
     AbortOutcome,
     QueueRepository,
+    QueueTask,
     abandon_error,
     abort_task,
 )
@@ -54,8 +56,8 @@ def cancel(task_id: str, as_json: bool, output_format: str = "table") -> None:
 
     async def _run() -> None:
         # The queue write blocks on SQLite's lock (BEGIN IMMEDIATE), so it runs off the loop.
-        outcome, gemini = await asyncio.to_thread(_abort, task_id)
-        _report(task_id, outcome, is_json, output_format, gemini=gemini)
+        outcome, task = await asyncio.to_thread(_abort, task_id)
+        _report(task_id, outcome, is_json, output_format, task=task)
 
     run_with_handlers(
         _run,
@@ -65,13 +67,12 @@ def cancel(task_id: str, as_json: bool, output_format: str = "table") -> None:
     )
 
 
-def _abort(task_id: str) -> tuple[AbortOutcome | None, bool]:
-    """The outcome, and whether the job belongs to the Gemini API provider."""
+def _abort(task_id: str) -> tuple[AbortOutcome | None, QueueTask | None]:
+    """The outcome, and the job as it now reads."""
     with DataStore.open(get_settings().resolved_db_path()) as store:
         repo = QueueRepository(store)
         outcome = abort_task(repo, task_id)
-        task = repo.get_task(task_id)
-        return outcome, task is not None and task.profile_name == GEMINI_PROFILE
+        return outcome, repo.get_task(task_id)
 
 
 def _report(
@@ -80,12 +81,14 @@ def _report(
     as_json: bool,
     output_format: str,
     *,
-    gemini: bool,
+    task: QueueTask | None,
 ) -> None:
-    if outcome is None:
+    if outcome is None or task is None:
         raise TaskNotFoundError(detail=f"No queued job with id {task_id!r}.")
-    if outcome.state == "abandoned":
-        _abandoned(task_id, outcome.previous, as_json, output_format, gemini=gemini)
+    if (task.error or {}).get("reconciled"):
+        _reconciled(task, outcome.previous, as_json, output_format)
+    elif outcome.state == "abandoned":
+        _abandoned(task_id, outcome.previous, as_json, output_format, task=task)
     else:
         _settled(task_id, outcome.state, outcome.previous, as_json, output_format)
 
@@ -96,9 +99,10 @@ def _abandoned(
     as_json: bool,
     output_format: str,
     *,
-    gemini: bool,
+    task: QueueTask,
 ) -> None:
-    exc = abandon_error(f"job {task_id}", task_id, gemini=gemini)
+    gemini = task.profile_name == GEMINI_PROFILE
+    exc = abandon_error(f"job {task_id}", task_id, gemini=gemini, task_type=task.task_type)
     if as_json:
         json_output.emit(
             {
@@ -115,13 +119,43 @@ def _abandoned(
         c = Console(stderr=True) if output_format == OutputFormat.ID.value else _console
         c.print(f"[yellow]Marked {escape(task_id)} abandoned.[/yellow]")
         stop = "the request cannot be recalled" if gemini else "Flow cannot be told to stop it"
-        check = GEMINI_RECONCILE if gemini else "Check the Flow project."
+        if gemini:
+            check = GEMINI_RECONCILE
+        elif task.task_type in SETTLEABLE_TASKS:
+            check = f"Settle it later with `gflow reconcile {task_id}`."
+        else:
+            check = "Check the Flow project."
         c.print(
             f"A gflow worker had already submitted it, and {stop}: it may keep running and "
             f"may still be charged. A worker still running it records the result. {check}",
             markup=False,
         )
     sys.exit(json_output.exit_code_for(exc))
+
+
+def _reconciled(task: QueueTask, previous: str, as_json: bool, output_format: str) -> None:
+    """A cancelled job whose outcome `gflow reconcile` recorded since (#1199)."""
+    error = task.error or {}
+    if as_json:
+        json_output.emit(
+            {
+                "status": "ok",
+                "task_id": task.task_id,
+                "state": task.status,
+                "previous_state": previous,
+                "outcome": error["reconciled"],
+                "charged": error.get("charged"),
+                "next_action": error.get("next_action"),
+            }
+        )
+    elif output_format == OutputFormat.ID.value:
+        click.echo(task.task_id)
+    else:
+        _console.print(
+            f"{task.task_id} is {task.status}. gflow reconcile found it {error['reconciled']} "
+            f"in Flow; charged: {error.get('charged')}. Nothing changed.",
+            markup=False,
+        )
 
 
 def _settled(task_id: str, state: str, previous: str, as_json: bool, output_format: str) -> None:

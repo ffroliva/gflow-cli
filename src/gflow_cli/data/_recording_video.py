@@ -30,7 +30,7 @@ from gflow_cli.data.redaction import (
     redact_error_detail,
 )
 from gflow_cli.data.repository import DataRepository
-from gflow_cli.errors import MediaDownloadError
+from gflow_cli.errors import GFlowError, MediaDownloadError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -88,18 +88,57 @@ def _is_in_place_edit(request: object, flow_media_id: str) -> bool:
     return isinstance(request, EditVideoRequest) and request.source_media_id == flow_media_id
 
 
+def _undelivered_clip_id(exc: BaseException) -> str | None:
+    """The clip Flow finished whose download failed (empty when the error names none) or was
+    refused (#2279); ``None`` for any other error."""
+    if isinstance(exc, MediaDownloadError):
+        return exc.media_id
+    if isinstance(exc, GFlowError) and exc.refusal_reason is not None:
+        return exc.operation_id or None  # a refused image names no clip
+    return None
+
+
+def _link_finished_edit(
+    repo: DataRepository, op_id: str, profile_name: str, request: object, exc: BaseException
+) -> None:
+    """Flow finished this in-place edit, so the clip is its output though delivery failed."""
+    media_ids: list[str] = []
+    if undelivered := _undelivered_clip_id(exc):
+        media_ids.append(undelivered)
+    elif getattr(exc, "clip_on_disk", False):
+        media_ids.extend(
+            str(mid)
+            for mid in dict.fromkeys(getattr(exc, "completed_media_ids", None) or ())
+            if mid
+        )
+    for media_id in media_ids:
+        asset = repo.get_asset_by_flow_media_id(profile_name, media_id)
+        if asset is not None and _is_in_place_edit(request, media_id):
+            repo.link_operation_asset(op_id, asset.id, OperationAssetRole.OUTPUT, 0)
+            _mark_clip_on_disk(repo, op_id, exc)
+
+
+def _mark_clip_on_disk(repo: DataRepository, op_id: str, exc: BaseException) -> None:
+    """Say on a failed edit's row that its clip is the edited one: the prompt history reads it."""
+    if getattr(exc, "clip_on_disk", False):
+        metadata = repo.get_operation_metadata(op_id)
+        repo.set_operation_metadata(op_id, {**metadata, "clip_on_disk": True})
+
+
 def _mark_completed_download_assets(
     repo: DataRepository, profile_name: str, exc: BaseException
 ) -> None:
     # completed_media_ids alone can mean "accepted" only, so other errors need proof (#1948).
-    if not isinstance(exc, MediaDownloadError) and not getattr(exc, "clip_on_disk", False):
+    media_id = _undelivered_clip_id(exc)
+    if media_id is None and not getattr(exc, "clip_on_disk", False):
         return
     completed_ids: list[str] = [
         str(mid) for mid in (getattr(exc, "completed_media_ids", None) or ()) if mid
     ]
-    media_id = getattr(exc, "media_id", None)
     if media_id and media_id not in completed_ids:
         completed_ids.append(media_id)
+    if media_id and not isinstance(exc, MediaDownloadError):
+        completed_ids = [media_id]  # a refusal proves only its own clip finished (#2279)
     for media_id in completed_ids:
         # #896 / #1948: Flow said DONE and billed; only the transfer failed. Without this the asset
         # reads "pending" forever and nothing distinguishes it from a failed generation. Same
@@ -711,6 +750,7 @@ class VideoRecordingMixin(RecorderCore):
         cloud_storage_info: CloudStorageInfo | None = None,
         model: str | None = None,
         aspect_ratio: str | None = None,
+        record_operation: bool = True,
     ) -> None:
         # VideoResult carries status.media_id (the flow_media_id) and local_path
         repo = self.repository
@@ -727,7 +767,7 @@ class VideoRecordingMixin(RecorderCore):
             aspect_ratio=aspect_ratio,
         )
 
-        if request is not None:
+        if request is not None and record_operation:
             self._persist_completed_video_operation(
                 repo=repo,
                 profile_name=profile_name,
@@ -737,8 +777,8 @@ class VideoRecordingMixin(RecorderCore):
                 asset_id=asset_id,
             )
 
+        in_place_edit = request is not None and _is_in_place_edit(request, flow_media_id)
         if result.local_path is not None or cloud_storage_info is not None:
-            in_place_edit = request is not None and _is_in_place_edit(request, flow_media_id)
             self._persist_completed_video_file(
                 repo=repo,
                 profile_name=profile_name,
@@ -748,6 +788,8 @@ class VideoRecordingMixin(RecorderCore):
                 supersede_existing=in_place_edit,
                 asset_id=asset_id,
             )
+        elif in_place_edit and result.status.succeeded:
+            repo.supersede_local_files(profile_name, asset_id)
 
     def record_failed_operation(
         self,
@@ -785,6 +827,8 @@ class VideoRecordingMixin(RecorderCore):
         never mask the generation error.
         """
         error_type, error_detail = _classify_failure(exc, mode=self.prompt_mode)
+        if _undelivered_clip_id(exc):
+            error_type = "media-download"  # a refused link too: the clip queries read this
         completed_at = _now_utc_iso()
         repo = self.repository
         repo.upsert_profile(profile_name, profile_dir)
@@ -797,6 +841,8 @@ class VideoRecordingMixin(RecorderCore):
                 repo.update_operation_status(
                     op.id, OperationStatus.FAILED, completed_at, error_type, error_detail
                 )
+                if _is_in_place_edit(request, media_id):
+                    _mark_clip_on_disk(repo, op.id, exc)
                 recorded = True
             elif op.status == OperationStatus.FAILED and not _is_in_place_edit(request, media_id):
                 # Already terminal — do not duplicate. An in-place edit's FAILED row may be
@@ -843,3 +889,4 @@ class VideoRecordingMixin(RecorderCore):
         metadata = self._generation_metadata(request) if request is not None else {}
         if metadata:
             repo.set_operation_metadata(op_id, metadata)
+        _link_finished_edit(repo, op_id, profile_name, request, exc)

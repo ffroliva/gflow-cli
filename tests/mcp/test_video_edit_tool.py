@@ -440,8 +440,9 @@ async def test_worker_refuses_references_on_an_existing_clip_before_a_project(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["raised", "returned"])
 async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     from gflow_cli.errors import TransportTimeoutError
 
@@ -468,6 +469,12 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             return None
 
         async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            if route == "returned":
+                return VideoResult(
+                    status=VideoStatus(media_id=_MID, status="MEDIA_GENERATION_STATUS_FAILED"),
+                    local_path=None,
+                    project_id=_PID,
+                )
             raise TransportTimeoutError(detail="no reply")
 
     try:
@@ -491,12 +498,16 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             assert task is not None
             with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
                 await worker.process_task(task)
-            row = worker.db.conn.execute(
+            rows = worker.db.conn.execute(
                 "SELECT prompt, expanded_prompt FROM operations WHERE mode = 'edit'"
-            ).fetchone()
-            assert row is not None
-            # As a success records it: the user's prompt, and what the tool sent.
-            assert tuple(row) == ("glow", "rewritten: glow")
+            ).fetchall()
+            # As a success records it: the user's prompt, and what the tool sent. One edit
+            # is one row, whether Flow raised or reported the failure (#2066).
+            assert [tuple(row) for row in rows] == [("glow", "rewritten: glow")]
+            if route == "returned":  # the clip Flow named is not left pending
+                asset = DataRepository(worker.db).get_asset_by_flow_media_id("p1", _MID)
+                assert asset is not None
+                assert asset.status == "MEDIA_GENERATION_STATUS_FAILED"
         finally:
             worker.close()
     finally:

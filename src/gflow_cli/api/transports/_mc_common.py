@@ -616,25 +616,18 @@ def _unported_i2v_form(request: GenerateVideoRequest) -> str | None:
             "an end frame",
             request.end_image_ref_id,
             request.end_image_ref_in_project,
-            request.end_image_ref_display_name,
             request.end_image_ref_name,
         ),
         (
             "a frame",
             request.start_image_ref_id,
             request.start_image_ref_in_project,
-            request.start_image_ref_display_name,
             request.start_image_ref_name,
         ),
     )
-    for noun, ref_id, in_project, display_name, ref_name in slots:
-        if ref_id:
-            if not in_project:
-                return (
-                    f"{noun} given by Flow media UUID the catalog does not record in this --project"
-                )
-            if not display_name.strip():
-                return f"{noun} given by Flow media UUID without a catalog caption"
+    for noun, ref_id, in_project, ref_name in slots:
+        if ref_id and not in_project:
+            return f"{noun} given by Flow media UUID the catalog does not record in this --project"
         if ref_name:
             return f"{noun} given by @Name"
     if not isinstance(request.start_image, Path) and not request.start_image_ref_id:
@@ -649,8 +642,10 @@ def _missing_character_name(ids: tuple[str, ...], names: tuple[str, ...]) -> boo
 def _unported_form(request: GenerateVideoRequest) -> str | None:
     """The noun for what this request asks of the new host that is not driven yet,
     or ``None`` when the composer takes it. i2v is ported for local start/end frames
-    AND for image UUIDs the catalog records in the target ``--project`` with a Flow
-    caption (#1542), matching the ``image i2i`` contract (#913/#995)."""
+    AND for image UUIDs the catalog records in the target ``--project`` (#1542; a
+    catalog caption speeds picker search when present, but is optional since #2280 —
+    ``migrated_existing_frames`` falls back to the unfiltered picker matched by grid
+    ``/asb/<token>``)."""
     # Character entities are a different attach surface (a chip with an entity_id, in a
     # different wire slot), ported for r2v only. This check is MODE-INDEPENDENT and must stay
     # ahead of every early return (#716): it used to live inside the R2V branch, so a
@@ -692,11 +687,12 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
 
 
 def migrated_can_serve(request: GenerateVideoRequest, project_id: str | None) -> bool:
-    """Can the migrated composer take this request as it stands? Text-to-video, or
-    image-to-video / reference-to-video from **local** files (start and end frames
-    alike), in an existing project, with a model the new host offers (or none).
-    Everything else — a frame or reference by UUID or ``@Name``, character
-    references, a model this host has not been observed to offer — is not ported
+    """Can the migrated composer take this request as it stands? Text-to-video,
+    image-to-video from local start/end frames or image UUIDs the catalog records in
+    this project (#1542; caption optional since #2280), or reference-to-video from
+    **local** files, in an existing project, with a model the new host offers (or none).
+    Everything else — a cross-project frame UUID, an r2v reference by UUID, ``@Name``,
+    character references, a model this host has not been observed to offer — is not ported
     yet, so an account still served labs.google keeps the labs driver for it. A
     request with no project is not decided here: ``FlowApiClient.generate_video``
     creates one before any route is chosen (#864).
@@ -1824,16 +1820,15 @@ class SubmitWatch:
         self._rpcs = rpcs
         self._seen = False
         self._agent_sent = False
+        self._agent_request_seen = False
         self._batch_sent = False
         self._listening = False
 
     def _on_request(self, request: Any) -> None:
-        if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in str(
-            getattr(request, "url", "")
-        ):
-            self._seen = True
-            if str(getattr(request, "method", "POST")).upper() != "GET":
-                self._agent_sent = True
+        url = str(getattr(request, "url", ""))
+        if DIRECT_COMMAND_SUBMIT_RPC in self._rpcs and DIRECT_COMMAND_CHANNEL_FRAGMENT in url:
+            self._seen = self._agent_request_seen = True
+            self._agent_sent |= str(getattr(request, "method", "POST")).upper() != "GET"
         elif not self._batch_sent and carries_rpc(request, self._rpcs):
             self._seen = True
             # A classic page fetches records with bOKtO too: it withholds `no`, never refuses.
@@ -1845,6 +1840,9 @@ class SubmitWatch:
 
     def seen(self) -> bool:
         return self._seen
+
+    def seen_submit_or_agent_request(self) -> bool:
+        return self._agent_request_seen or self._batch_sent  # not a lone bOKtO record fetch
 
     def __enter__(self) -> SubmitWatch:
         """Listen. Entering again resumes: what was already seen stays seen."""

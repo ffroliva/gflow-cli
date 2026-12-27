@@ -33,6 +33,7 @@ from gflow_cli._cli_helpers import (
     browser_visibility_option,
     default_project,
     print_result_warnings,
+    run_with_handlers,
     spends_credits,
 )
 from gflow_cli.api.client import FlowApiClient, validate_image_file
@@ -51,6 +52,7 @@ from gflow_cli.image_batch import (
     batch_parent,
     order_batch_rows,
     parse_batch_item_dict,
+    refuse_retired_rows,
     render_image_batch_summary,
     resolve_exit_code,
     run_image_batch,
@@ -453,6 +455,10 @@ def run(
         resumed = _resumed_rows(cfg.prompts, output_dir, project_id, profile_name)
         console.print(f"  resume: [dim]{len(resumed)} row(s) already made[/dim]")
 
+    run_with_handlers(
+        lambda: asyncio.to_thread(refuse_retired_rows, provider_dir, cfg.prompts, resumed),
+        cli_command="run",
+    )
     recorder = OperationRecorder.open(settings)
     title_warnings: list[dict[str, str]] = []  # #1804
     try:

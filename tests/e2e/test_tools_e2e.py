@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -229,3 +230,80 @@ def test_t2v_with_tool_records_provenance(e2e_env: RedactedEnv) -> None:
         _assert_tool_metadata(op["metadata_json"])
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# prompt history — every step of a chain, read back (#2237)
+# ---------------------------------------------------------------------------
+
+#: Two rewriting tools: the second receives the first one's text.
+_CHAIN = ("creative-director", "creative-director:style=cinema")
+
+
+def _assert_chain_history(record: dict[str, Any], prompt: str) -> None:
+    """The original, both step texts in order, and the last one as what Flow received."""
+    steps = record["tools"]
+    assert [(s["name"], s["outcome"]) for s in steps] == [(_TOOL, "applied")] * 2, steps
+    assert record["prompt"] == prompt
+    assert steps[0]["text"] and steps[0]["text"] != prompt
+    assert steps[1]["text"] and steps[1]["text"] != steps[0]["text"]
+    assert record["submitted_prompt"] == steps[1]["text"]
+    assert steps[1]["params"] == {"style": "cinema"}
+
+
+@pytest.mark.e2e_image
+@pytest.mark.e2e_data
+def test_t2i_tool_chain_history_reads_back(e2e_env: RedactedEnv) -> None:
+    """Two `--tool` steps on one live image; `data media` and `data list` show the chain."""
+    _require_llm_endpoint()
+    result = _run_gflow(
+        [
+            *("image", "t2i", _IMAGE_PROMPT, "--aspect", "1:1"),
+            *("--tool", _CHAIN[0], "--tool", _CHAIN[1]),
+            *("--profile", e2e_env["GFLOW_CLI_PROFILE"]),
+        ],
+        env=e2e_env,
+        timeout=_IMAGE_TIMEOUT_S,
+    )
+    assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+
+    listed = _run_gflow(["data", "list", "images", "--json"], env=e2e_env, timeout=60)
+    row = json.loads(listed.stdout.splitlines()[0])
+    _assert_chain_history(row, _IMAGE_PROMPT)
+
+    shown = _run_gflow(["data", "media", row["media_id"], "--json"], env=e2e_env, timeout=60)
+    assert shown.returncode == 0, shown.stderr
+    record = json.loads(shown.stdout)
+    _assert_chain_history(record, _IMAGE_PROMPT)
+    assert record["tools"] == row["tools"]
+
+
+@pytest.mark.e2e_image
+@pytest.mark.e2e_data
+async def test_mcp_queued_image_tool_chain_history_reads_back(
+    e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The queued worker path records the same steps, read back with `gflow_show_media`."""
+    from gflow_cli.config import get_settings
+    from gflow_cli.mcp import image_tools
+    from gflow_cli.mcp.media_check_tools import gflow_show_media
+
+    _require_llm_endpoint()
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "e2e.db"))
+    monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", "store")
+    get_settings.cache_clear()
+
+    result: dict[str, Any] = await image_tools.gflow_generate_image(
+        prompt=_IMAGE_PROMPT,
+        aspect="1:1",
+        tools=[{"name": _TOOL}, {"name": _TOOL, "options": {"style": "cinema"}}],
+        profile=os.environ["GFLOW_CLI_E2E_PROFILE"],
+        wait=True,
+    )
+    assert result.get("status") == "completed", f"MCP image generation failed: {result}"
+
+    from gflow_cli.data.queries import list_images
+
+    row = list_images(db_path=tmp_path / "e2e.db", profile=None, limit=1, offset=0)[0]
+    _assert_chain_history(await gflow_show_media(media_id=row.media_id), _IMAGE_PROMPT)

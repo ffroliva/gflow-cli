@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from gflow_cli import __version__, telemetry
-from gflow_cli.config import _resolve_home  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.config import (
+    _resolve_home,  # pyright: ignore[reportPrivateUsage]
+    explicit_env_file,
+)
 
 _ENDPOINT = "https://gflow-telemetry.ffroliva.workers.dev/v1/report"
 _WEEK_SECONDS = 7 * 24 * 60 * 60
@@ -150,6 +153,8 @@ def _spawn_sender(home: Path) -> None:
     command = [sys.executable, "-P", "-m", "gflow_cli.telemetry_upload"]
     env = os.environ.copy()
     env["GFLOW_CLI_HOME"] = str(home.resolve())
+    if (named := explicit_env_file()) is not None:  # --env-file lives in this process only
+        env["GFLOW_CLI_ENV_FILE"] = str(named.absolute())
     kwargs: dict[str, Any] = (
         {"creationflags": (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)}
         if sys.platform == "win32"

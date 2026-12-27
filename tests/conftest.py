@@ -194,7 +194,7 @@ def _isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     ``tests/test_config.py::TestDefaults`` use the ``clean_env`` fixture which
     strips all ``GFLOW_CLI_*`` vars and already covers this case.
     """
-    from gflow_cli.config import reset_settings
+    from gflow_cli.config import reset_settings, set_env_file
     from gflow_cli.telemetry import killed
 
     monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "gflow_home"))
@@ -214,11 +214,14 @@ def _isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     # lease-contention test into a 180 s wait.
     monkeypatch.setenv("GFLOW_CLI_LEASE_WAIT_SECONDS", "0")
     monkeypatch.delenv("GFLOW_CLI_LEASE_WAIT_SECONDS")
+    monkeypatch.delenv("GFLOW_CLI_ENV_FILE", raising=False)
+    set_env_file(None)
     reset_settings()
     # `killed()` is process-cached: a test that ran with telemetry on would leave every
     # later test on the same worker counting, which adds thread hops to MCP tool calls.
     killed.cache_clear()
     yield
+    set_env_file(None)
     reset_settings()
     killed.cache_clear()
 
@@ -369,3 +372,11 @@ def fresh_wire(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(flow_wire, "_native_os_proxies", dict)
     yield
     flow_wire.reset_state()
+
+
+@pytest.fixture
+def no_retired_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat every dated model as still offered, to test what gflow does while one is leaving."""
+    from gflow_cli.api import model_catalog
+
+    monkeypatch.setattr(model_catalog, "RETIRED", frozenset())

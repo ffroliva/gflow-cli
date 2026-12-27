@@ -181,6 +181,8 @@ async def _via_run_video_edit(
         def seen(self) -> bool:
             return False
 
+        seen_submit_or_agent_request = seen
+
         def __enter__(self) -> Any:
             return self
 

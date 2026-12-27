@@ -1642,6 +1642,31 @@ class TestFormatSceneLine:
         assert "\\[r2v]" in line2
         assert "refs=\\[Hero]" in line2
 
+    def test_dry_run_never_calls_an_unconfirmed_scene_done(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A scene Flow refused with the IP filter has no clip (#2232)."""
+        from gflow_cli.cli_movie import _print_plan
+        from gflow_cli.composition import Scene, StyleSpec
+        from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
+
+        manifest = MovieManifest(
+            title="T",
+            project="p",
+            style=StyleSpec(),
+            characters={},
+            scenes=(Scene(id="s1", action="A"),),
+        )
+        state = MovieState(title="T", project="p")
+        state.scenes["s1"] = SceneState(
+            media_id="", flow_operation_id=None, local_path=None, status="submitting"
+        )
+
+        _print_plan(manifest, state)
+
+        out = capsys.readouterr().out
+        assert "unconfirmed" in out and "(done)" not in out
+
 
 class TestMovieInstructionsSync:
     @pytest.mark.asyncio

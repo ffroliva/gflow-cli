@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
@@ -20,8 +20,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class AppliedTool:
-    """Provenance of one tool applied to a prompt — recorded in
-    ``operations.metadata_json.tool``.
+    """Provenance of one ``--tool`` step — recorded in ``operations.metadata_json.tools``.
+
+    A request carries the last step; ``earlier`` holds the ones before it (#2237).
 
     ``params`` is a sorted tuple of ``(key, value)`` option pairs (hashable, so
     this dataclass stays frozen/hashable). ``config_hash`` is a tamper-evidence
@@ -35,9 +36,18 @@ class AppliedTool:
     model: str | None
     config_hash: str
     params: tuple[tuple[str, str], ...] = ()
+    #: ``skipped`` and ``truncated`` steps left the prompt as it was.
+    outcome: Literal["applied", "skipped", "truncated"] = "applied"
+    #: The prompt an applied step produced.
+    text: str | None = None
+    earlier: tuple[AppliedTool, ...] = ()
 
     def params_dict(self) -> dict[str, str]:
         return dict(self.params)
+
+    def steps(self) -> tuple[AppliedTool, ...]:
+        """Every step of the chain, in the order the tools ran."""
+        return (*self.earlier, self)
 
 
 def config_hash(config: ToolConfig) -> str:

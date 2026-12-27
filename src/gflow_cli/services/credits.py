@@ -144,7 +144,7 @@ def _failure(meta: profile_store.ProfileMeta, exc: BaseException) -> dict[str, A
         # failed"). Without the hint, `credits list` and the all_profiles MCP call are
         # the one surface that still cannot tell the user why, or that re-login will not
         # help — the exact gap the single-profile path was just fixed for.
-        remediation = exc.remediation_hint or None
+        remediation = exc.remediation or None
     else:
         error_type = type(exc).__name__
         error = f"Unexpected {error_type}"
@@ -157,6 +157,7 @@ def _failure(meta: profile_store.ProfileMeta, exc: BaseException) -> dict[str, A
         **{field.name: None for field in fields(CreditsInfo)},
         "error": error,
         "error_type": error_type,
+        "remediation": remediation,
         "remediation_hint": remediation,
     }
 

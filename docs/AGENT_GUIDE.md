@@ -40,6 +40,7 @@ The `gflow` CLI exposes these command groups (full reference in [docs/USAGE.md](
 - **Touching auth, reCAPTCHA, browser flow, or anything previously flagged?** Run `/gflow:known-issues` first.
 - **Cutting a release?** Run `/gflow:release` — it sequences `/gflow:changelog`, `/gflow:check`, `/gflow:doc-review`.
 - **Before any commit:** Run `/gflow:check` (or the Impeccable Routine in AGENTS.md), including the documentation link gate.
+- **Before saying anything is done, fixed or working:** measure it and record the command and result. Not measured means not done ([AGENTS.md § Statement of done](../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 
 ## Production-ready checklist
 

@@ -26,6 +26,7 @@ from gflow_cli.data.queries import (
     _LIST_IMAGES_SQL,
     _LIST_VIDEOS_ALL_COPIES_SQL,
     _LIST_VIDEOS_SQL,
+    ImageRow,
     UsageRow,
     get_asset_prompt,
     list_images,
@@ -1016,3 +1017,156 @@ def test_usage_stats_unreadable_db_raises_datastore_error(tmp_path: Path) -> Non
     bad.write_bytes(b"not a valid sqlite database header")
     with pytest.raises(DataStoreError):
         usage_stats(db_path=bad, weeks=4)
+
+
+# ---------------------------------------------------------------------------
+# prompt history — original prompt, submitted prompt and tool steps (#2237)
+# ---------------------------------------------------------------------------
+
+
+def _add_output_operation(  # noqa: PLR0913
+    db: Path,
+    media_id: str,
+    *,
+    op_id: str,
+    started_at: str,
+    prompt: str | None,
+    expanded: str | None,
+    metadata: str | None,
+) -> None:
+    with sqlite3.connect(db) as conn:
+        asset_id, profile = conn.execute(
+            "SELECT id, profile_name FROM assets WHERE flow_media_id = ?", (media_id,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO operations (id, profile_name, mode, status, started_at, prompt,"
+            " expanded_prompt, metadata_json) VALUES (?, ?, 't2i', 'succeeded', ?, ?, ?, ?)",
+            (op_id, profile, started_at, prompt, expanded, metadata),
+        )
+        conn.execute(
+            "INSERT INTO operation_assets (operation_id, asset_id, role) VALUES (?, ?, 'output')",
+            (op_id, asset_id),
+        )
+
+
+_IMAGE = "img-media-alice-1-1"
+
+
+def _image(db: Path, *, all_copies: bool = False) -> ImageRow:
+    rows = list_images(db_path=db, profile=None, limit=50, offset=0, all_copies=all_copies)
+    return next(r for r in rows if r.media_id == _IMAGE)
+
+
+@pytest.mark.parametrize("all_copies", [False, True])
+def test_listing_takes_both_prompts_and_the_tools_from_one_operation(
+    seeded: Path, all_copies: bool
+) -> None:
+    """The older run sorts higher as text, so a MAX() per column would mix the two runs."""
+    _add_output_operation(
+        seeded,
+        _IMAGE,
+        op_id="old",
+        started_at="2098-01-01T00:00:00Z",
+        prompt="zzz old",
+        expanded="zzz old expanded",
+        metadata=None,
+    )
+    _add_output_operation(
+        seeded,
+        _IMAGE,
+        op_id="new",
+        started_at="2099-01-01T00:00:00Z",
+        prompt="aaa new",
+        expanded="aaa new expanded",
+        metadata='{"tools": [{"name": "t", "outcome": "applied", "text": "aaa new expanded"}]}',
+    )
+    row = _image(seeded, all_copies=all_copies)
+    assert (row.prompt, row.submitted_prompt) == ("aaa new", "aaa new expanded")
+    assert [step["name"] for step in row.tools] == ["t"]
+
+
+def test_without_a_tool_the_submitted_prompt_is_the_prompt(seeded: Path) -> None:
+    row = _image(seeded)
+    assert row.prompt is not None
+    assert row.submitted_prompt == row.prompt
+    assert row.tools == []
+    video = list_videos(db_path=seeded, profile=None, limit=1, offset=0)[0]
+    assert (video.submitted_prompt, video.tools) == (video.prompt, [])
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        (
+            '{"tool": {"name": "old-tool", "version": "1"}}',
+            [{"name": "old-tool", "version": "1", "outcome": "applied", "text": "sent"}],
+        ),
+        ("{not json", []),
+        ('{"tools": "x"}', []),
+        ('{"tools": [1]}', []),
+        ("[]", []),
+    ],
+)
+def test_records_of_earlier_versions_and_damaged_metadata_still_list(
+    seeded: Path, metadata: str, expected: list[dict[str, object]]
+) -> None:
+    _add_output_operation(
+        seeded,
+        _IMAGE,
+        op_id="x",
+        started_at="2099-01-01T00:00:00Z",
+        prompt="cat",
+        expanded="sent",
+        metadata=metadata,
+    )
+    assert _image(seeded).tools == expected
+
+
+def _rerun(db: Path, op_id: str, year: int, prompt: str | None, **columns: object) -> None:
+    _add_output_operation(
+        db,
+        _IMAGE,
+        op_id=op_id,
+        started_at=f"{year}-01-01T00:00:00Z",
+        prompt=prompt,
+        expanded=None,
+        metadata=None,
+    )
+    with sqlite3.connect(db) as conn:
+        for column, value in columns.items():
+            conn.execute(f"UPDATE operations SET {column} = ? WHERE id = ?", (value, op_id))
+
+
+def test_a_failed_edit_does_not_replace_the_prompt_that_made_the_media(seeded: Path) -> None:
+    """A refused in-place edit leaves the clip as it was, and is linked to it all the same."""
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "snow", 2099, "snow", status="failed")
+    assert _image(seeded).submitted_prompt == "rain"
+
+
+def test_a_redacted_run_is_not_answered_with_an_older_prompt(seeded: Path) -> None:
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "secret", 2099, None, prompt_hash="ab" * 32, prompt_redacted=1)
+    row = _image(seeded)
+    assert (row.prompt, row.submitted_prompt) == (None, None)
+
+
+def test_an_operation_that_never_had_a_prompt_is_passed_over(seeded: Path) -> None:
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "upscale", 2099, None)
+    assert _image(seeded).prompt == "rain"
+
+
+def test_an_edit_flow_finished_but_gflow_could_not_download_is_the_current_one(
+    seeded: Path,
+) -> None:
+    _rerun(seeded, "rain", 2098, "rain")
+    _rerun(seeded, "snow", 2099, "snow", status="failed", error_type="media-download")
+    assert _image(seeded).submitted_prompt == "snow"
+
+
+def test_a_character_portrait_has_no_submitted_prompt(seeded: Path) -> None:
+    """The stored text is the personality, which Flow's image model never received."""
+    _rerun(seeded, "sailor", 2099, "a grumpy sailor", mode="character")
+    row = _image(seeded)
+    assert (row.prompt, row.submitted_prompt) == ("a grumpy sailor", None)

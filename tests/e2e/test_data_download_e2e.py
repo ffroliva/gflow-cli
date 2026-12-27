@@ -62,9 +62,11 @@ def catalog_copy(real_catalog: None, tmp_path: Path, monkeypatch: pytest.MonkeyP
     from gflow_cli.config import reset_settings
 
     test_db = tmp_path / "catalog.db"
-    with sqlite3.connect(get_settings().resolved_db_path()) as source:
-        with sqlite3.connect(test_db) as target:
-            source.backup(target)
+    with (
+        contextlib.closing(sqlite3.connect(get_settings().resolved_db_path())) as source,
+        contextlib.closing(sqlite3.connect(test_db)) as target,
+    ):
+        source.backup(target)
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(test_db))
     reset_settings()
     return test_db
@@ -299,9 +301,11 @@ async def test_download_preserves_earlier_version_2060(
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
     row = _catalog_video(profile)
     test_db = tmp_path / "catalog.db"
-    with sqlite3.connect(get_settings().resolved_db_path()) as source:
-        with sqlite3.connect(test_db) as target:
-            source.backup(target)
+    with (
+        contextlib.closing(sqlite3.connect(get_settings().resolved_db_path())) as source,
+        contextlib.closing(sqlite3.connect(test_db)) as target,
+    ):
+        source.backup(target)
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(test_db))
     reset_settings()
     earlier = tmp_path / f"{row.media_id}.mp4"

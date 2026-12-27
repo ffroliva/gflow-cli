@@ -12,6 +12,7 @@ from gflow_cli.cli import main
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import EXIT_CODE_MAP, ServerCancelUnavailableError
+from gflow_cli.mcp.tasks_extension import _status_message
 from gflow_cli.worker.queue import QueueRepository
 from tests.worker.queue_helpers import claim_and_release_task
 
@@ -98,6 +99,34 @@ def test_a_submitted_job_in_plain_output_never_claims_flow_stopped(db: Path) -> 
     text = " ".join(result.output.split())
     assert "may still be charged" in text
     assert "cancelled" not in text.lower()
+
+
+@pytest.mark.parametrize(
+    ("task_type", "advice"),
+    [("t2v", "`gflow reconcile r`"), ("movie", "Check the Flow project."), ("edit", "Check the")],
+)
+def test_the_advice_names_reconcile_only_for_a_job_it_can_settle(
+    db: Path, task_type: str, advice: str
+) -> None:
+    with DataStore.open(db) as store, store.transaction():
+        store.conn.execute(
+            "UPDATE generation_queue SET task_type = ? WHERE task_id = 'r'", (task_type,)
+        )
+
+    result = CliRunner().invoke(main, ["cancel", "r"])
+
+    text = " ".join(result.output.split())
+    assert advice in text
+    assert ("gflow reconcile" in text) == (task_type == "t2v")
+
+    _, doc = _run("r")  # the stored record and the JSON say the same
+    assert ("gflow reconcile" in json.dumps(doc)) == (task_type == "t2v")
+    with DataStore.open(db) as store:
+        task = QueueRepository(store).get_task("r")
+    assert task is not None
+    message = _status_message(task)
+    assert message is not None
+    assert ("gflow_reconcile_task" in message) == (task_type == "t2v")
 
 
 def test_a_second_cancel_of_an_abandoned_job_still_says_it_may_be_charged(db: Path) -> None:

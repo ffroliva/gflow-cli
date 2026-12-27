@@ -44,7 +44,7 @@ from gflow_cli.errors import free_read
 from gflow_cli.services.provider_media import refuse_provider_media
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from gflow_cli.api.image import ProjectBrief
 
@@ -143,7 +143,10 @@ def build_card(
 
 
 async def classify_refs(
-    client: FlowApiClient, project_id: str, refs: tuple[str, ...]
+    client: FlowApiClient,
+    project_id: str,
+    refs: tuple[str, ...],
+    checked: Mapping[str, str | None] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Route each ``--ref`` value to (image_media_ids, character_ids).
 
@@ -157,6 +160,9 @@ async def classify_refs(
     A UUID is checked first so a generated-asset id is never mistaken for a
     character. Non-path, non-UUID strings (e.g. ``hero-character``) fall through
     to the character bucket without touching the filesystem.
+
+    ``checked`` (the MCP server's input confinement) maps each ref to the path to look up, or
+    to None for a name that must not be looked up on disk.
     """
     image_ids: list[str] = []
     char_ids: list[str] = []
@@ -165,8 +171,12 @@ async def classify_refs(
             refuse_provider_media([ref], route="instructions")
             image_ids.append(ref)
             continue
+        path = ref if checked is None else checked[ref]
+        if path is None:
+            char_ids.append(ref)
+            continue
         try:
-            resolved = Path(ref).resolve(strict=True)
+            resolved = Path(path).resolve(strict=True)
         except (OSError, ValueError):
             # Not a resolvable path (missing file, or an id/name with characters
             # illegal in a path) -> treat as a character reference.

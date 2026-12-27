@@ -675,7 +675,7 @@ class CharacterSurface(MediaEditSurface):
         host, and the host its redirects end on, must be one of Google's download hosts.
         """
         _validate_fife_final_url(url)
-        path = await self.download(_full_size_media_url(url), out_path, check_final_host=True)
+        path = await self.download(_full_size_media_url(url), out_path)
         # A redirect can end on a 200 page that is not the image (a sign-in page).
         if extension_from_magic(_read_magic_header(path)) is None:
             path.unlink(missing_ok=True)
@@ -769,12 +769,13 @@ class CharacterSurface(MediaEditSurface):
                     reason="migrated_media_url_missing",
                 )
                 return None
-        except Exception:  # noqa: BLE001 - a missing file never loses the ids
+        except Exception as exc:  # noqa: BLE001 - a missing file never loses the ids
+            # The class only: the engine's message quotes the signed link.
             logger.warning(
                 "character.result_read_back_download_failed",
                 entity_id=entity_id,
                 slot=slot,
-                exc_info=True,
+                error_type=type(exc).__name__,
             )
             return None
 

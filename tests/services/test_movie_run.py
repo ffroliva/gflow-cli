@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,7 +23,13 @@ from gflow_cli.composition import (
     resume_hash,
 )
 from gflow_cli.config import Settings
-from gflow_cli.errors import CreditCapExceededError, FlowHostMigratedError, UiSelectorDriftError
+from gflow_cli.errors import (
+    ContentPolicyError,
+    CreditCapExceededError,
+    FlowApiError,
+    FlowHostMigratedError,
+    UiSelectorDriftError,
+)
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.observability import configure_logging
 from gflow_cli.services import movie_run
@@ -78,13 +86,36 @@ class _Client:
 
     @staticmethod
     def _sent(outcome: tuple[str, Any], on_started: Any, on_checkpoint: Any) -> VideoResult:
-        """Sent, then: no answer (raise), a refusal Flow did not charge, or a render Flow
-        accepted and failed."""
+        """Sent, then: no answer (raise), a refusal Flow did not charge, an error after Flow
+        accepted it, or a render Flow accepted and failed (naming a reason, or none)."""
         kind, value = outcome
         if kind == "refused":
             on_checkpoint(GenerationCheckpoint(phase="submit_refused"))
         if kind in ("unanswered", "refused"):
             raise value
+        if kind == "accepted_then_raised":
+            on_started(VideoStarted(media_id="m-refused"))
+            raise value
+        if kind == "render_refused_text":  # flow.google.com's shape: text, no reason list
+            on_started(VideoStarted(media_id="m-refused"))
+            return VideoResult(
+                status=VideoStatus(
+                    media_id="m-refused",
+                    status="MEDIA_GENERATION_STATUS_FAILED",
+                    error_message=f"Flow failed the generation (code 3): {value}",
+                ),
+                local_path=None,
+            )
+        if kind == "render_refused":
+            on_started(VideoStarted(media_id="m-refused"))
+            return VideoResult(
+                status=VideoStatus(
+                    media_id="m-refused",
+                    status="MEDIA_GENERATION_STATUS_FAILED",
+                    failure_reasons=(value,),
+                ),
+                local_path=None,
+            )
         on_started(VideoStarted(media_id=value))
         return VideoResult(
             status=VideoStatus(media_id=value, status="MEDIA_GENERATION_STATUS_FAILED"),
@@ -976,3 +1007,115 @@ async def test_an_untyped_presubmit_error_after_the_checkpoint_frees_the_scene_1
         await _run(tmp_path, _manifest("s1"), state, _Client([("unanswered", unsent)]))
 
     assert state.scenes["s1"].status == "failed"
+
+
+_IP_FILTER = "PUBLIC_ERROR_IMAGE_OUTPUT_IP_FILTER"
+_UNSAFE = "PUBLIC_ERROR_UNSAFE_GENERATION"
+
+
+def _refusal(source: str, reason: str) -> Exception:
+    """The error gflow's own classifiers build for a refusal naming *reason*."""
+    from gflow_cli.api.submit_policy import classify_reply
+    from gflow_cli.api.transports._common import generation_error
+    from gflow_cli.api.transports._mc_refusal import _submit_refusal
+
+    if source == "http_400":
+        body = {"error": {"code": 400, "details": [{"reason": reason}]}}
+        return generation_error(status=400, route="video:generate", body=body)
+    frames = [["wrb.fr", "Z9cAtf", None, None, None, [7, None, [["t", [reason]]]]]]
+    reply = ")]}'\n\n1234\n" + json.dumps(frames)
+    if source == "composer":
+        refusal = _submit_refusal(reply, ("Z9cAtf",))
+        assert refusal is not None
+        return refusal
+    with pytest.raises(ContentPolicyError) as caught:
+        classify_reply("Z9cAtf", 200, reply)
+    return caught.value
+
+
+def _refused_scene(route: str, reason: str) -> tuple[str, Any]:
+    """One scene outcome per route a refusal takes to the movie run."""
+    if route.startswith("render_refused"):
+        return route, reason  # returned as a failed status, not raised
+    if route == "accepted_then_raised":
+        return route, ContentPolicyError(f"video generation failed: {reason}")
+    return "unanswered", _refusal(route, reason)
+
+
+_REFUSAL_ROUTES = [
+    "http_400",
+    "composer",
+    "direct",
+    "accepted_then_raised",
+    "render_refused",
+    "render_refused_text",
+]
+
+
+@pytest.mark.parametrize("fail_fast", [False, True])
+@pytest.mark.parametrize("route", _REFUSAL_ROUTES)
+async def test_a_refusal_of_unmeasured_billing_is_not_sent_again_on_resume_2232(
+    tmp_path: Path, route: str, fail_fast: bool
+) -> None:
+    """Whether Flow bills an IP-filtered attempt is not measured, so a resume, even with a
+    corrected prompt, must not send the scene a second time."""
+    manifest = _manifest("s1")
+    state = MovieState(title="T", project="p")
+    with pytest.raises(FlowApiError) as refused:
+        await _run(
+            tmp_path,
+            manifest,
+            state,
+            _Client([_refused_scene(route, _IP_FILTER)]),
+            continue_on_error=not fail_fast,
+        )
+
+    lines: list[str] = []
+    saved = MovieState.load(tmp_path / "m-state.json", title="T", project="p")
+    corrected = replace(manifest, scenes=(Scene(id="s1", action="another subject"),))
+    again = _Client(["m-twice"])
+    result = await _run(tmp_path, corrected, saved, again, progress=lines.append)
+
+    assert again.submits == 0
+    assert result.scenes[0].status == "unconfirmed"
+    assert any("not sent again" in line and "new id" in line for line in lines)
+    assert "new id" in refused.value.remediation  # the failed run already says so
+    # A new prompt under the same id would not be sent, so `fix_input` would mislead a caller.
+    assert refused.value.resolved_next_action() == "reconcile"
+    named = "m-refused" if route.startswith(("accepted", "render")) else None
+    assert result.scenes[0].media_id == named
+    if route.startswith("render"):  # a clip Flow refused is not a proven charge
+        assert refused.value.charged == "maybe"
+
+
+@pytest.mark.parametrize("route", _REFUSAL_ROUTES)
+async def test_an_ordinary_safety_refusal_is_sent_again_on_resume(
+    tmp_path: Path, route: str
+) -> None:
+    """The existing rule: the scene is `failed`, so a corrected prompt is generated."""
+    state = MovieState(title="T", project="p")
+    with pytest.raises(FlowApiError) as refused:
+        await _run(tmp_path, _manifest("s1"), state, _Client([_refused_scene(route, _UNSAFE)]))
+    assert state.scenes["s1"].status == "failed"
+    assert "new id" not in refused.value.remediation
+
+    again = _Client(["m1"])
+    await _run(tmp_path, _manifest("s1"), state, again)
+
+    assert again.submits == 1
+
+
+async def test_an_ip_refusal_that_proves_no_charge_is_sent_again_after_a_billed_scene(
+    tmp_path: Path,
+) -> None:
+    """The scene's own `charged` decides, not the run-wide one an earlier clip turns to yes."""
+    refusal = ContentPolicyError(f"Flow refused the upload: {_IP_FILTER}", charged="no")
+    state = MovieState(title="T", project="p")
+
+    await _run(tmp_path, _manifest("s1", "s2"), state, _Client(["m1", ("unanswered", refusal)]))
+
+    assert refusal.charged == "yes"  # the run billed s1
+    assert state.scenes["s2"].status == "failed"
+    again = _Client(["m2"])
+    await _run(tmp_path, _manifest("s1", "s2"), state, again)
+    assert again.submits == 1

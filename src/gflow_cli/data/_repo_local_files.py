@@ -106,21 +106,31 @@ class LocalFilesRepo(RepositoryBase):
                     ),
                 )
                 if supersede_existing:
-                    self._store.conn.execute(
-                        """
-                        UPDATE local_files
-                        SET superseded_at = ?
-                        WHERE profile_name = ?
-                          AND asset_id = ?
-                          AND id != ?
-                          AND superseded_at IS NULL
-                          AND (sha256 IS NULL OR sha256 IS NOT ?)
-                        """,
-                        (now, record.profile_name, record.asset_id, record.id, record.sha256),
-                    )
+                    self._supersede(record.profile_name, record.asset_id, now, record)
         except sqlite3.IntegrityError as exc:
             raise DataIntegrityError(detail=str(exc), route="data.upsert_local_file") from exc
         return cast("LocalFileRecord", dataclasses.replace(record, created_at=created_at))  # pyright: ignore[reportUnnecessaryCast]
+
+    def supersede_local_files(self, profile_name: str, asset_id: str) -> None:
+        """Retire every copy of an asset whose content changed, when no new copy is known."""
+        with self._store.transaction(immediate=True):
+            self._supersede(profile_name, asset_id, _utc_now(), None)
+
+    def _supersede(
+        self, profile_name: str, asset_id: str, now: str, keep: LocalFileRecord | None
+    ) -> None:
+        self._store.conn.execute(
+            """
+            UPDATE local_files
+            SET superseded_at = ?
+            WHERE profile_name = ?
+              AND asset_id = ?
+              AND id IS NOT ?
+              AND superseded_at IS NULL
+              AND (sha256 IS NULL OR sha256 IS NOT ?)
+            """,
+            (now, profile_name, asset_id, keep and keep.id, keep and keep.sha256),
+        )
 
     def resolve_seed_image(self, profile_name: str, flow_media_id: str) -> SeedImage | None:
         row = self._store.conn.execute(

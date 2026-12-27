@@ -10,7 +10,7 @@ from pydantic import BeforeValidator, Field
 
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import OutFileParam, network_input_is_refused
+from gflow_cli.mcp.out_file import OutFileParam, checked_input
 from gflow_cli.mcp.server import server
 from gflow_cli.services.video_captions import (
     DEFAULT_CAPTION_STYLE,
@@ -65,10 +65,10 @@ async def gflow_video_transcribe(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Transcribe FILE and return the SRT path and timed segments."""
-    if network_input_is_refused(file, common.get_settings().output_dir):
-        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Input", f"Input '{file}' is a network path; use a local file."
-        )
+    if not is_media_uuid(file):
+        file, refusal = checked_input(file)
+        if refusal:
+            return common._bad_param("Invalid Input", f"Input {refusal}")  # pyright: ignore[reportPrivateUsage]
     resolved_profile = _profile(file, profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
@@ -107,11 +107,13 @@ async def gflow_video_captions(
     ),
 ) -> dict[str, Any]:
     """Burn SRT captions into FILE, optionally transcribing first."""
-    for value in (file, srt):
-        if value is not None and network_input_is_refused(value, common.get_settings().output_dir):
-            return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-                "Invalid Input", f"Input '{value}' is a network path; use a local file."
-            )
+    refusal: str | None = None
+    if not is_media_uuid(file):
+        file, refusal = checked_input(file)
+    if srt and not refusal:
+        srt, refusal = checked_input(srt)
+    if refusal:
+        return common._bad_param("Invalid Input", f"Input {refusal}")  # pyright: ignore[reportPrivateUsage]
     resolved_profile = _profile(file, profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile

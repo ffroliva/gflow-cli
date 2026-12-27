@@ -31,14 +31,23 @@ def _with_costs(node: Any) -> Any:
 #: Dates Flow set after the 2026-12-04 recording (#2048: Nano Banana Pro, read 2026-12-13).
 _LATER_DATES = {"nano_banana_pro": [2026, 12, 22]}
 
+#: Families Flow added after it (#2068). Only the key is known, so the usage entry repeats it.
+_LATER_FAMILIES: list[Any] = [["upsampler_e", [["upsampler_e"]], True, "upsampler_e"]]
+
 
 def recorded_families() -> list[Any]:
-    """The fixture's family entries, each tracked usage entry carrying gflow's cost slot, and
-    each family dated since the recording carrying its date slot."""
+    """The fixture's family entries, each tracked usage entry carrying gflow's cost slot, each
+    family dated since the recording its date slot, and the families Flow added since."""
     families: list[Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))["families"]
     # Only where the entry has no date slot, so a re-recorded date is still compared.
     dated = [
         [*f, None, None, _LATER_DATES[f[3]]] if f[3] in _LATER_DATES and len(f) == 4 else f
         for f in families
     ]
-    return _with_costs(dated)
+    return _with_costs(dated + _LATER_FAMILIES)
+
+
+#: Every mapped family Flow is not retiring: a full listing once the retiring ones are gone.
+LIVE_VIDEO = ("macaron_cookie", "veo_3_1_lite", "veo_3_1_lite_low_priority")
+LIVE_IMAGE = ("beluga_display", "harbor_seal", "paper_volcano")
+LIVE_KEYS = (*LIVE_VIDEO, *LIVE_IMAGE)

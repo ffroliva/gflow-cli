@@ -78,5 +78,6 @@ def auth_status_error(status: FlowSessionStatus) -> dict[str, Any] | None:
         "message": status.detail,
         "docs": mcp_docs_pointer(problem_type),
         **outcome_members("no", next_action),
+        "remediation": hint,
         "remediation_hint": hint,
     }

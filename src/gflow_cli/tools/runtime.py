@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 import subprocess
 import sys
 from collections.abc import Mapping
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -28,6 +31,10 @@ log = structlog.get_logger(__name__)
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".wmv"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 DEFAULT_CLAUDE_VIDEO_DIR = "C:/development/github/claude-video"
+#: ``{prompt: path}`` of the local files a queued job's prompt may name, as the MCP server checked
+#: them. ``None``, the CLI's value, allows any file. Set where the job runs, so a prompt that only
+#: becomes a path later (a mention, an earlier tool) or that another process runs opens nothing.
+prompt_files: ContextVar[Mapping[str, str] | None] = ContextVar("gflow_prompt_files", default=None)
 MIN_PANELS = 1
 MAX_PANELS = 20
 
@@ -47,8 +54,16 @@ def parse_panels_option(value: object) -> int:
 def _is_url(s: str) -> bool:
     if s.startswith("-"):
         return False
-    parsed = urlparse(s)
+    try:
+        parsed = urlparse(s)
+    except ValueError:  # "http://[draft" is text, not an address
+        return False
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def names_media_file(s: str) -> bool:
+    """Whether *s* is spelled like a local image or video path; the disk is not read."""
+    return not _is_url(s) and Path(s).suffix.lower() in VIDEO_EXTS | IMAGE_EXTS
 
 
 def _is_video_file(s: str) -> bool:
@@ -68,15 +83,17 @@ def _is_image_file(s: str) -> bool:
 
 
 def _get_clean_name(prompt: str) -> str:
+    """Name a video's directory. The hash keeps two videos from sharing one and, in front,
+    keeps the name from being one Windows reserves (`NUL.part`)."""
     if _is_url(prompt):
         parsed = urlparse(prompt)
         path_parts = [p for p in parsed.path.split("/") if p]
-        if path_parts:
-            # e.g., for /reel/Dag0kcwMrX0/, return Dag0kcwMrX0
-            return path_parts[-1]
-        return "url_video"
+        raw = path_parts[-1] if path_parts else "url_video"
     else:
-        return Path(prompt).stem
+        raw = Path(prompt).stem
+    readable = re.sub(r"[^\w.-]+", "_", raw)[:40].strip("._-") or "video"
+    digest = hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return f"{digest}-{readable}"
 
 
 # Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides
@@ -123,10 +140,14 @@ def _collect_frames(prompt: str) -> list[str]:
         return []
 
     clean_name = _get_clean_name(prompt)
-    out_dir = Path("tmp/watch") / clean_name
+    base_dir = Path("tmp/watch").resolve()
+    out_dir = (base_dir / clean_name).resolve()
+    if not out_dir.is_relative_to(base_dir):
+        log.warning("watch_invalid_out_dir", clean_name=clean_name)
+        return []
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    cmd = [sys.executable, str(watch_py), prompt, "--no-whisper", "--out-dir", str(out_dir)]
+    cmd = [sys.executable, str(watch_py), "--no-whisper", "--out-dir", str(out_dir), "--", prompt]
     log.info("running_watch_py", cmd=cmd)
     log.info("saving_collateral_under", path=str(out_dir))
 
@@ -212,10 +233,12 @@ def _apply_tool(
         )
 
     # 1. Attempt multimodal reverse engineering for qualifying inputs
+    allowed = prompt_files.get()
+    source = prompt if allowed is None or _is_url(prompt) else allowed.get(prompt, "")
     if spec.name == "reverse-engineer" and (
-        _is_url(prompt) or _is_video_file(prompt) or _is_image_file(prompt)
+        _is_url(source) or _is_video_file(source) or _is_image_file(source)
     ):
-        result = _apply_multimodal_reverse_engineering(spec, prompt, expander)
+        result = _apply_multimodal_reverse_engineering(spec, source, expander)
         if result is not None:
             return result
         # Do NOT fall through to text expansion here: `prompt` is a URL or a

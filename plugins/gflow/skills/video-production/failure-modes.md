@@ -9,7 +9,7 @@ Find your symptom in the left column first. Several of these present as somethin
 | Symptom | Real cause | Fix |
 |---|---|---|
 | Exit 2 naming the model | `--duration` passed with no `--model`. An omitted model is not "no model": it binds `veo-lite`, which renders no duration control **[CONSTRAINT]** | name the model explicitly whenever length matters; `omni-1.2` for 10 s or more |
-| A reference is rejected or ignored | `--model veo-quality` accepts **zero** references **[CONSTRAINT]** | use omni-1.2 (7) or veo-lite (3) |
+| A reference is rejected or ignored | more references than the model's cap **[CONSTRAINT]** | omni-1.2 takes 7, veo-lite 3 |
 | A reference silently stops applying | model selected *after* attaching **[CONSTRAINT]** | choose model, then attach — never the reverse |
 | HTTP 400 as `WireFormatError`, advice says "simplify the prompt" | two face-bearing references in one generation, **or** an age word in the prose **[CONSTRAINT]** | keep one face reference and carry others as role nouns; strip every age phrase |
 | The same refusal repeats no matter how the prose is rewritten | the diagnosis is wrong, not the wording **[CALIBRATED]** | after two identical failures stop rewriting and look one step upstream — the references, the casting, the beat itself |
@@ -88,7 +88,7 @@ where the defect is plainly visible. Only watching the clip caught it.
 | Everything after an inserted row re-billed | scene ids shifted, so the content hashes moved | keep scene ids stable and slot-shaped |
 | Two runs collided | concurrent generations on one profile take a lease | one profile, one run |
 | A placeholder generation burned to obtain a project id | `gflow project create --name <x> --json` exists **[CONSTRAINT]** | redirect its output to a file; piping through `head` truncates the process before the JSON prints |
-| An image daily cap hit early | `nano-pro` used for bulk plate work | `nano2` for volume |
+| An image daily cap hit early | `nano3` used for bulk plate work | `nano2` for volume |
 
 ## Two habits that prevent most of the above
 

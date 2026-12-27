@@ -127,14 +127,15 @@ the display name for an explicit id. `video r2v` still needs a `--ref` image or 
   `image i2i --ref <uuid>` (and an MCP image task's `refs`) and `video i2v --initial-frame` /
   `--end-frame <uuid>` (and MCP `gflow_generate_video(mode="i2v", ...)`) bind in place, with
   no upload, when the local catalog records that image in the `--project` being generated in
-  and kept its Flow caption (the default `GFLOW_CLI_HISTORY_PROMPTS=store`). The catalog only
+  (for `image i2i`, it must also have kept its Flow caption, the default `GFLOW_CLI_HISTORY_PROMPTS=store`;
+  for `video i2v`, the caption is optional since #2280). The catalog only
   routes it: the tile must still be in the page's project grid (matched by `/asb/<token>`),
   so a stale row fails with exit 32 instead of attaching something else. A UUID from another
-  project, or one without a recorded caption, can only go by media id over direct HTTP where its
+  project, or an uncaptioned `image i2i` UUID, can only go by media id over direct HTTP where its
   shape is measured (#933, #1906); dropdown aspects and other UI-only shapes exit 36. Because nothing is uploaded,
   this path never meets Flow's one-time upload-terms dialog. On `video i2v`, mixed local +
-  UUID pairs are supported, and if a stored caption was renamed in Flow the Frames picker
-  clears the search box to match the exact `/asb/<token>` in the unfiltered project list.
+  UUID pairs are supported, and if a stored caption is absent or was renamed in Flow the Frames picker
+  skips or clears the search box to match the exact `/asb/<token>` in the unfiltered project list.
   **Behaviour change:** a same-project image since deleted in Flow (or not rendered in the
   project grid) used to exit 36 at once; it now spends up to ~90 s (`EXISTING_REF_WAIT_S`,
   plus at most one reload cycle) reloading the grid, then exits 32.

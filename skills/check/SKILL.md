@@ -175,7 +175,7 @@ uv run python -m pytest -q --cov=gflow_cli --cov-fail-under=90
 - **Step 4 verify result — `ruff check` + `ruff format --check` both clean (this is the CI gate; a non-zero here is a blocking finding, not a warning)**
 - All pyright errors with `file:line` references
 - Pytest summary line and coverage percentage
-- Final verdict: all gates pass / which gates failed
+- Final verdict: all gates pass / which gates failed. Green gates are a precondition, not a statement of done: a command, feature or Flow-surface change is done only when its e2e run is measured and recorded ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done))
 
 ## Pipeline Continuation (Next Step Handoff)
 

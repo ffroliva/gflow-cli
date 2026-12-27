@@ -13,6 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from gflow_cli.api.image import Model
+from gflow_cli.api.model_catalog import RETIRED
 from gflow_cli.mcp.server import build_app
 
 BASE_URL = "http://127.0.0.1:8000"
@@ -42,14 +43,14 @@ def test_lists_one_entry_per_flow_image_model_in_openai_shape(client: TestClient
         assert entry["object"] == "model"
         assert isinstance(entry["created"], int)
         assert entry["owned_by"] == "google-flow"
-    # Every id is a model the image route accepts, and every Flow image model is listed once.
-    assert sorted(Model.from_cli(e["id"]) for e in body["data"]) == sorted(Model)
+    # Every id is a model the image route accepts, and every image model Flow offers is listed once.
+    assert sorted(Model.from_cli(e["id"]) for e in body["data"]) == sorted(set(Model) - RETIRED)
 
 
 def test_listed_ids_are_the_documented_names(client: TestClient) -> None:
     ids = [e["id"] for e in client.get(PATH).json()["data"]]
 
-    assert ids == ["nano2", "nano-pro", "nano2-lite", "nano3", "image4"]
+    assert ids == ["nano2", "nano2-lite", "nano3"]
 
 
 def test_token_is_required_when_configured() -> None:

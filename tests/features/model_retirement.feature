@@ -2,7 +2,9 @@ Feature: models Flow lists as leaving are flagged before they go (#1375)
   Flow labels Omni 1.1 Flash, Veo 3.1 - Fast and Veo 3.1 - Quality as leaving and
   carries the date in its model catalog (HTrJv). gflow shows the date, warns when one of
   these models is selected, and never refuses a request on the date alone: Flow's own menu
-  decides whether a model is still offered.
+  decides whether a model is still offered. From that date, once the profile's fresh
+  catalog snapshot no longer lists the model, the request is refused before submit, naming
+  what to use instead; gflow never switches models itself (#2068).
 
   Scenario: the model catalog shows when a model leaves
     When the model catalog is built
@@ -18,6 +20,19 @@ Feature: models Flow lists as leaving are flagged before they go (#1375)
   Scenario: a model past its date still is not refused on the date alone
     Given today is 2026-12-08
     When a generation request selects Veo 3.1 Fast
+    Then a "model.retiring" warning names veo_3_1_fast and 2026-12-07
+    And the request is not refused
+
+  Scenario: a model past its date that Flow's catalog no longer lists is refused
+    Given today is 2026-12-23
+    And this profile's fresh catalog lists the live families
+    When a generation request selects Veo 3.1 Fast on that profile
+    Then the request is refused before submit, charged nothing, naming veo-lite
+
+  Scenario: a model past its date that Flow's catalog still lists only warns
+    Given today is 2026-12-23
+    And this profile's fresh catalog lists the live families and veo_3_1_fast
+    When a generation request selects Veo 3.1 Fast on that profile
     Then a "model.retiring" warning names veo_3_1_fast and 2026-12-07
     And the request is not refused
 

@@ -21,7 +21,7 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.out_file import OutFileParam, network_input_is_refused
+from gflow_cli.mcp.out_file import OutFileParam, checked_input
 from gflow_cli.mcp.server import server
 from gflow_cli.services.provider_media import refuse_provider_media
 
@@ -31,11 +31,10 @@ log = structlog.get_logger()
 def _validate_extend_source(source: str) -> tuple[dict[str, str] | None, dict[str, Any] | None]:
     if is_media_uuid(source):
         return {"source_media_id": source}, None
-    if network_input_is_refused(source, get_settings().output_dir):
-        return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Video Source", f"Source '{source}' is a network path; use a local file."
-        )
-    path = Path(source).expanduser().resolve()
+    allowed, refusal = checked_input(source)
+    if refusal:
+        return None, common._bad_param("Invalid Video Source", f"Source {refusal}")  # pyright: ignore[reportPrivateUsage]
+    path = Path(allowed).expanduser().resolve()
     if not path.is_file():
         return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Source Video",

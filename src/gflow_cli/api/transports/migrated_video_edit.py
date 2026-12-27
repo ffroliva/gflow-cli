@@ -671,11 +671,27 @@ async def _stable_quote(read: Callable[[], Awaitable[int | None]]) -> int | None
         await asyncio.sleep(0.25)
 
 
+#: Each label's text, and whether it is on screen.
+_LABEL_TEXTS_JS = """labels => labels.map(e => {
+  const box = e.getBoundingClientRect();
+  return [e.innerText, box.width > 0 && box.height > 0
+    && getComputedStyle(e).visibility === 'visible'];
+})"""
+
+
 async def _read_label(page: Page, selector: str) -> int | None:
+    """The one price the visible labels agree on; two prices, or one unreadable, is ``None``."""
+    locator = page.locator(selector)
     try:
-        return parse_credit_quote(await page.locator(selector).first.inner_text(timeout=2000))
+        first_text = await locator.first.inner_text(timeout=2000)
+        # One snapshot: a closing tooltip must not vanish between two reads of its label.
+        labels: list[tuple[str, bool]] = await locator.evaluate_all(_LABEL_TEXTS_JS)
     except retryable_engine_errors():
         return None
+    if len(labels) <= 1:
+        return parse_credit_quote(first_text)
+    quotes = {parse_credit_quote(text) for text, visible in labels if visible}
+    return next(iter(quotes)) if len(quotes) == 1 else None
 
 
 async def _read_clip_editor_quote(page: Page) -> int | None:
@@ -1153,15 +1169,18 @@ async def run_video_edit(  # noqa: PLR0913
     # One watch from before the early-submit hold until the click (before_click closes it).
     with (
         SubmitWatch(page, rpcs=_EDIT_SUBMIT_WATCH_RPCS) as watch,
-        overruled_by_stray_submit(watch.seen),
+        # Opening a clip fetches records with bOKtO; a local edit has not been seen to (#2250).
+        overruled_by_stray_submit(
+            sent := watch.seen_submit_or_agent_request if clip_editor else watch.seen
+        ),
     ):
         async with holding_early_submits(page, rpcs=_EDIT_HELD_RPCS, noun="video edit"):
-            with nothing_submitted(sent=watch.seen):
+            with nothing_submitted(sent=sent):
                 try:
                     prepared = await prepare(composer, page, request, project_id=project_id)
                 except retryable_engine_errors() as exc:  # incl. a click or wait that timed out
                     status_note = (
-                        "a submit request was observed" if watch.seen() else "nothing was submitted"
+                        "a submit request was observed" if sent() else "nothing was submitted"
                     )
                     drift = UiSelectorDriftError(
                         detail=(
@@ -1169,12 +1188,12 @@ async def run_video_edit(  # noqa: PLR0913
                             f"({type(exc).__name__}) — {status_note} (host=migrated)"
                         ),
                     )
-                    if watch.seen():
+                    if sent():
                         mark_possibly_billed(drift)
                     raise drift from exc
                 except GFlowError as exc:
                     # A submit that already left may bill, whatever stopped preparation.
-                    if watch.seen():
+                    if sent():
                         mark_possibly_billed(exc)
                     raise
         return await _submit_edit_and_finish(

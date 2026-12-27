@@ -26,10 +26,10 @@ Feature: Image generation
 
   Scenario: Shell multi-prompt positional batch
     Given the mocked t2i batch runner writes one image per prompt
-    When I run "gflow image t2i p1 p2 p3 --aspect 16:9 --model image4"
+    When I run "gflow image t2i p1 p2 p3 --aspect 16:9 --model nano2-lite"
     Then the exit code is 0
     And 3 image files are created
-    And every batch prompt used aspect "16:9" and model "image4"
+    And every batch prompt used aspect "16:9" and model "nano2-lite"
 
   Scenario: Prompt file skips blanks and comments
     Given a prompt file with 3 valid prompts, 1 blank line, and 1 comment

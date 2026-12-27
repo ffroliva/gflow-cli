@@ -14,17 +14,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
-from gflow_cli.api._engine import engine_timeout_errors
+from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.refusal import upscale_cost_note, upscale_failure_outcome, upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
-from gflow_cli.api.transports._mc_common import promo_dismissed, url_rpcids
+from gflow_cli.api.transports._mc_common import is_at, promo_dismissed, url_rpcids
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     parse_frames,
     rpc_errors,
 )
 from gflow_cli.api.transports.migrated_composer import MIGRATED_PROJECT_URL
+from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL
 from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
@@ -485,6 +486,46 @@ def settle_exception(future: asyncio.Future[Any], exc: BaseException) -> None:
         future.set_exception(exc)
 
 
+async def _image_menu_item(page: Page, project_id: str, media_id: str, scale: str) -> Locator:
+    """Find the requested scale before any export can have been sent.
+
+    The grid may never list an older image. A cold editor can also redirect
+    or fail to load, so keep the grid as a bounded, pre-submit fallback.
+    """
+    editor = MIGRATED_CLIP_URL.format(project_id=project_id, media_id=media_id)
+    route = "image_upscale"
+    scales = ("2K", "4K", "8K")
+
+    def check_editor() -> None:
+        if not is_at(page.url, editor):
+            raise UiSelectorDriftError(detail="Flow left the requested image editor", route=route)
+
+    try:
+        async with asyncio.timeout(20):
+            await page.goto(editor, wait_until="domcontentloaded", timeout=12_000)
+            check_editor()
+            await click_download_button(page, media_id=media_id, prefix="image editor", route=route)
+            check_editor()
+            item = await find_download_menu_item(page, scale, route=route, accepted=scales)
+            check_editor()
+            log.info("migrated_upscale.image_editor_ready")
+            return item
+    except (TimeoutError, UiSelectorDriftError, *retryable_engine_errors()) as exc:
+        log.info("migrated_upscale.image_editor_fallback", error_class=type(exc).__name__)
+
+    await open_tile_download_menu(
+        page,
+        project_id=project_id,
+        media_id=media_id,
+        tile_selector=f'img[data-media-id="{media_id}"]',
+        tile_timeout_ms=30_000,
+        kind="image",
+        prefix="migrated upscale",
+        route=route,
+    )
+    return await find_download_menu_item(page, scale, route=route, accepted=scales)
+
+
 async def upscale_image_migrated(
     page: Page,
     *,
@@ -493,34 +534,12 @@ async def upscale_image_migrated(
     target_resolution: TargetResolution,
     timeout_s: float = _DEFAULT_TIMEOUT_S,
 ) -> bytes:
-    """Upscale an image on the migrated ``flow.google.com`` frontend.
-
-    Navigates to the project, selects the image tile by ``data-media-id``, opens
-    the download menu, checks whether the requested scale is available on the
-    current account tier, triggers the upscale, and decodes the resulting
-    ``SPrCad`` payload into raw image bytes.
-
-    Returns:
-        Raw decoded JPEG/PNG bytes.
-    """
+    """Export the requested scale from the image's download menu as JPEG/PNG bytes."""
     async with promo_dismissed(page):  # #1557: the promo can cover the menu
         with nothing_submitted():  # #1320: the menu click below is the first send
             log.info("migrated_upscale.navigate", project_id=project_id, media_id=media_id)
-            await open_tile_download_menu(
-                page,
-                project_id=project_id,
-                media_id=media_id,
-                tile_selector=f'img[data-media-id="{media_id}"]',
-                tile_timeout_ms=30_000,
-                kind="image",
-                prefix="migrated upscale",
-                route="image_upscale",
-            )
-
             scale_label = target_resolution.label
-            btn_target = await find_download_menu_item(
-                page, scale_label, route="image_upscale", accepted=("2K", "4K", "8K")
-            )
+            btn_target = await _image_menu_item(page, project_id, media_id, scale_label)
             if await is_menu_item_disabled(btn_target):
                 raise _unavailable_error(target_resolution)
 

@@ -257,7 +257,7 @@ def test_process_that_shows_notice_can_upload_a_later_eligible_week(
 ) -> None:
     from gflow_cli import telemetry_upload
 
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(telemetry, "is_terminal", lambda _stream: True)
     assert telemetry.maybe_show_notice()
     monkeypatch.setattr(telemetry, "uploads_enabled", lambda: True)
     start = _week_start(3)
@@ -777,3 +777,18 @@ def test_recent_attempt_does_not_execute_begin_immediate(
     monkeypatch.setattr(telemetry, "_connect", spy_connect)
     telemetry_upload.maybe_upload()
     assert not any("BEGIN IMMEDIATE" in stmt.upper() for stmt in executed)
+
+
+def test_sender_reads_the_env_file_the_command_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import telemetry_upload
+    from gflow_cli.config import set_env_file
+
+    popen = Mock()
+    monkeypatch.setattr(telemetry_upload.subprocess, "Popen", popen)
+    telemetry_upload._spawn_sender(tmp_path)
+    assert "GFLOW_CLI_ENV_FILE" not in popen.call_args.kwargs["env"]
+    set_env_file(tmp_path / "named.env")
+    telemetry_upload._spawn_sender(tmp_path)
+    assert popen.call_args.kwargs["env"]["GFLOW_CLI_ENV_FILE"] == str(tmp_path / "named.env")

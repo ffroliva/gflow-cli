@@ -45,6 +45,7 @@ class FlowApiError(GFlowError):
                 instance=kwargs.pop("instance", None),
                 route=route_kw,
                 remediation_hint=kwargs.pop("remediation_hint", None),
+                remediation=kwargs.pop("remediation", None),
                 # Forwarded like its siblings above. This branch pops named kwargs one
                 # by one, so an unlisted one is dropped in silence — and since
                 # `retryable` moved onto the base it now LOOKS accepted here while

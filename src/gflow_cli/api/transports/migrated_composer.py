@@ -563,10 +563,10 @@ async def run_video(
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
 
     t2v, i2v from local start/end frames (uploaded through the editor and bound
-    on the Start/End chips by run-unique file name) or captioned image UUIDs
-    catalogued in the same ``--project`` (#1542, bound in place by grid
-    ``/asb/<token>`` with zero upload), and r2v from local ``--ref`` files and/or
-    named characters. Cross-project or un-captioned frame UUIDs and unported
+    on the Start/End chips by run-unique file name) or image UUIDs catalogued in
+    the same ``--project`` (#1542, bound in place by grid ``/asb/<token>`` with
+    zero upload; caption optional since #2280), and r2v from local ``--ref`` files
+    and/or named characters. Cross-project frame UUIDs and unported
     reference forms exit 36 before submit. The project is created by
     ``FlowApiClient`` before this runs (#864), so reaching here without one means
     a caller bypassed the client.
@@ -1162,7 +1162,7 @@ def _post_create_rename_reconcile(
             f"Flow created project {project_id}, then hit {what} during rename "
             f"({type(exc).__name__}: {exc.detail})."
         )
-        extra_hint = getattr(exc, "remediation_hint", "")
+        extra_hint = exc.remediation
         hint = f"{reuse_hint} {extra_hint}".strip() if extra_hint else reuse_hint
     else:
         detail = (

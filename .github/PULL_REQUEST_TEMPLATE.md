@@ -1,6 +1,14 @@
 ## Summary
 
-<!-- What changed and why? Link issues with "Fixes #123" when applicable. -->
+<!-- What changed and why? Link issues with "Fixes #123" only when the change is measured (see Measured below); otherwise use "Refs #123". -->
+
+## Measured
+
+<!-- Not measured means not done. For each behaviour this PR changes, give the command you ran and its
+     result (no account identifiers or tokens), or write `not measured` with what would settle it. -->
+
+- Measured: <command> → <result>
+- Not measured: <behaviour> — <what would settle it>
 
 ## Lifecycle
 

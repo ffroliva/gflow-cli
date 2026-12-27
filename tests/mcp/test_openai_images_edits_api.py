@@ -154,12 +154,12 @@ def test_form_strings_for_n_and_stream_are_read_as_their_types(
         [("image", ("in.png", _png(8, 8), "image/png"))],
         n="2",
         stream="false",
-        model="nano-pro",
+        model="nano2-lite",
     )
 
     assert resp.status_code == 200, resp.text
     assert fake_tool.calls[0]["count"] == 2
-    assert fake_tool.calls[0]["model"] == "nano-pro"
+    assert fake_tool.calls[0]["model"] == "nano2-lite"
 
 
 def test_mask_is_400_because_flow_has_no_inpainting(
@@ -370,7 +370,7 @@ def test_edit_forwards_retiring_model_warning_and_omits_when_absent(
 
     warning = {"type": "model_retiring", "model": "GEM_PIX_2", "retires_on": "2026-12-22"}
     set_image_tool({"status": "completed", "files": png_files[:1], "warnings": [warning]})
-    warned = _edit(client, files, model="nano-pro")
+    warned = _edit(client, files, model="nano2-lite")
     assert warned.status_code == 200, warned.text
     assert set(warned.json()) == {"created", "data", "warnings"}
     assert warned.json()["warnings"] == [warning]

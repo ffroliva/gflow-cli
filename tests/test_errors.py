@@ -1207,7 +1207,7 @@ def test_waf_refusal_final_is_not_retryable_and_not_charged() -> None:
 
 
 def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
-    from gflow_cli.api.refusal import waf_refusal_final
+    from gflow_cli.api.refusal import COOLDOWN_GUIDANCE, waf_refusal_final
 
     err = waf_refusal_final(reason="UNUSUAL_ACTIVITY")
 
@@ -1215,9 +1215,11 @@ def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
     assert "docs/ACCOUNT_SAFETY.md" in err.remediation_hint
     assert "cooldown" in err.remediation_hint.lower()
     assert "Both attempts were refused" in err.remediation_hint
-    assert "30" in err.remediation_hint
-    assert "60" in err.remediation_hint
-    assert "minute" in err.remediation_hint.lower()
+    assert COOLDOWN_GUIDANCE in err.remediation_hint
+    assert "30-60" not in err.remediation_hint
+    assert "minute" not in err.remediation_hint.lower()
+    assert "hours" in err.remediation_hint.lower()
+    assert "probe" in err.remediation_hint.lower()
     assert "nothing" in err.remediation_hint.lower() and "charged" in err.remediation_hint.lower()
 
 

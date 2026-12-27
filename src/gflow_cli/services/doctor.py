@@ -59,7 +59,7 @@ from gflow_cli.errors import (
     SecurityError,
 )
 from gflow_cli.redaction import redact_sensitive_text
-from gflow_cli.services import config_store
+from gflow_cli.services import config_store, log_secrets
 from gflow_cli.services import model_catalog as model_catalog_svc
 from gflow_cli.services.image_ports import GEMINI_PROFILE
 
@@ -77,6 +77,7 @@ _WIRE_READ = "auth.wire_read"
 _MODEL_CATALOG = "models.catalog_drift"
 _BROWSER_BINARY = "env.browser_binary"
 _UNKNOWN_KEYS = "env.unknown_keys"
+_LOG_SECRETS = "env.saved_logs"
 
 #: Frozen v1 check inventory — mirrored by tests/fixtures/doctor_env.py.
 CHECK_IDS: tuple[str, ...] = (
@@ -576,13 +577,15 @@ def _check_unknown_keys() -> list[Finding]:
     """Flag gflow-looking keys in either .env file that nothing reads (#1726), plus
     ``GFLOW_CLI_HOME`` in ``<home>/.env`` (#1746); names only."""
     local = config_store.env_paths()[1]
+    flag = config_store.env_file_flag()
     findings = [
         _finding(
             _UNKNOWN_KEYS,
             "warn",
             f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
             f"correct its spelling (`gflow config list --all` lists the keys) or remove it: "
-            f"gflow config unset {shlex.quote(key)}{' --local' if Path(path) == local else ''}",
+            f"gflow config unset {shlex.quote(key)}"
+            f"{' --local' if Path(path) == local else ''}{flag}",
         )
         for key, path in config_store.unknown_keys()
     ]
@@ -594,11 +597,44 @@ def _check_unknown_keys() -> list[Finding]:
                 "warn",
                 f"GFLOW_CLI_HOME in {_cli_helpers.safe_path_text(home_env)} has no effect"
                 " (the home is resolved before that file is read)",
-                "remove it with `gflow config unset GFLOW_CLI_HOME`; set GFLOW_CLI_HOME"
-                " in the environment or ./.env (--local) instead",
+                f"remove it with `gflow config unset GFLOW_CLI_HOME{flag}`; set GFLOW_CLI_HOME"
+                f" in the environment or {'the --env-file file' if flag else './.env'}"
+                " (--local) instead",
             )
         )
     return findings
+
+
+def _check_log_secrets() -> list[Finding]:
+    """Session values that gflow before v0.123.0 left in Claude Desktop's MCP logs."""
+    results = [log_secrets.scan(path) for path in log_secrets.client_logs()]
+    holding = [r for r in results if r.values]
+    if holding:
+        return [
+            _finding(
+                _LOG_SECRETS,
+                "warn",
+                f"{len(holding)} gflow log(s) of Claude Desktop hold session cookies, tokens or "
+                "signed links",
+                "close Claude Desktop, then run `gflow logs clean --yes`; do not share these logs",
+            )
+        ]
+    if unread := [r for r in results if r.error]:
+        return [
+            _finding(
+                _LOG_SECRETS,
+                "info",
+                f"{len(unread)} gflow log(s) of Claude Desktop could not be read",
+            ),
+        ]
+    return [
+        _finding(
+            _LOG_SECRETS,
+            "pass",
+            f"no session values in {len(results)} gflow log(s) of Claude Desktop; "
+            "check logs you saved elsewhere with `gflow logs clean --file PATH`",
+        )
+    ]
 
 
 def _check_auth_files_present(settings: Settings) -> list[Finding]:
@@ -728,7 +764,9 @@ def check_model_catalog(
         log.warning("doctor.catalog_read_unexpected", error_type=type(exc).__name__)
         return [_finding(_MODEL_CATALOG, "info", "skipped: catalog read unexpected")]
     families = model_catalog.parse_htrjv_families(payload)
-    model_catalog_svc.record_families(profile_dir, families)
+    model_catalog_svc.record_families(
+        profile_dir, families, listed=model_catalog.listed_keys(payload)
+    )
     diffs = model_catalog.classify_catalog(families, today=today or date.today())
     if not diffs:
         return [_finding(_MODEL_CATALOG, "pass", f"{len(families)} families, all mapped")]
@@ -809,7 +847,7 @@ def check_composer(
         # A typed refusal (a missing project, a signed-out session, a locked profile, no
         # display) names its own cause and remedy; "could not run, file an issue" would not.
         summary = f"{exc.title}: {redact_sensitive_text(exc.detail or '')[:300]}"
-        return [_finding(_COMPOSER, "fail", summary, exc.remediation_hint or "")]
+        return [_finding(_COMPOSER, "fail", summary, exc.remediation or "")]
     severity, note = _COMPOSER_NOTES[verdict]
     return [_finding(_COMPOSER, severity, f"composer={verdict} (project {project_id})", note)]
 
@@ -899,6 +937,7 @@ def run_all(
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
             ("env.gemini_api", lambda: _check_gemini_api(settings)),
             (_UNKNOWN_KEYS, _check_unknown_keys),
+            (_LOG_SECRETS, _check_log_secrets),
             ("auth.files_present", lambda: _check_auth_files_present(settings)),
             (_WIRE_READ, lambda: _check_wire_read(settings)),
             (_MODEL_CATALOG, lambda: check_model_catalog(settings)),

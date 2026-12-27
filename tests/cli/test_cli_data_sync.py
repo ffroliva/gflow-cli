@@ -563,8 +563,10 @@ def test_a_labs_wire_format_failure_under_auto_hints_at_recording_the_host(
     result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
 
     assert result.exit_code == 7, result.output
-    hint = json.loads(result.stdout)["error"]["remediation_hint"]
+    error = json.loads(result.stdout)["error"]
+    hint = error["remediation_hint"]
     assert "gflow credits user --profile default" in hint  # bare `gflow credits` only shows help
+    assert error["remediation"] == hint  # #2140: both members on the CLI's --json error
 
 
 def test_a_labs_auth_failure_under_auto_hints_at_recording_the_host(

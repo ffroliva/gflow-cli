@@ -598,7 +598,7 @@ def test_create_aspect_option_removed() -> None:
 
 
 def test_create_model_choice_rejects_invalid() -> None:
-    """--model only accepts nano2 / nanopro; anything else is exit 2."""
+    """An unknown --model is exit 2."""
     runner = CliRunner()
     r = runner.invoke(
         character,
@@ -935,23 +935,15 @@ def test_the_default_model_named_explicitly_is_accepted(tmp_path: Path) -> None:
     prompts_saga.assert_awaited_once()
 
 
-@pytest.mark.parametrize(
-    ("extra", "named"),
-    [
-        (("--model", "nanopro"), "--model nanopro"),
-    ],
-)
-def test_unavailable_model_exits_36_before_anything_is_created(
-    tmp_path: Path, extra: tuple[str, ...], named: str
-) -> None:
-    out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, *extra, "--json")
-    assert out.exit_code == 36, out.output  # type: ignore[attr-defined]
+def test_a_retired_model_exits_11_before_anything_is_created(tmp_path: Path) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, "--model", "nanopro", "--json")
+    assert out.exit_code == 11, out.output  # type: ignore[attr-defined]
     prompts_saga.assert_not_awaited()
     labs_saga.assert_not_awaited()
     text: str = out.stdout  # type: ignore[attr-defined]
     error = json.loads(text[text.index("{\n") :])["error"]  # a structlog line comes first
-    assert named in error["detail"]
-    assert "choose a model offered" in error["remediation_hint"]
+    assert "retired" in error["detail"]
+    assert "nano2 for a character" in error["remediation_hint"]
     assert error["charged"] == "no"
 
 

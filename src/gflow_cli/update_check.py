@@ -22,6 +22,7 @@ import gc
 import importlib
 import importlib.util
 import json
+import ntpath
 import operator
 import os
 import platform
@@ -39,7 +40,7 @@ from typing import cast
 
 import structlog
 
-from gflow_cli import __version__
+from gflow_cli import __version__, _win_processes
 from gflow_cli.config import get_settings
 
 log = structlog.get_logger(__name__)
@@ -617,6 +618,10 @@ def _require_runnable(inst: Installer, shown: str) -> None:
 _WINERROR_IN_USE = 32  # ERROR_SHARING_VIOLATION
 
 
+#: What reading RECORD raises when it is missing, unreadable or malformed.
+_RECORD_ERRORS = (OSError, ValueError, csv.Error, PackageNotFoundError)
+
+
 def _record_launchers() -> list[Path]:
     """Every ``.exe`` launcher gflow-cli's RECORD lists, present on disk or not.
 
@@ -738,13 +743,84 @@ def _sweep_set_aside() -> None:
         return
     try:
         launchers = _record_launchers()
-    except PackageNotFoundError:
+    except _RECORD_ERRORS:
         return
     for p in launchers:
         if p.is_file():
             for old in p.parent.glob(f"{p.name}.gflow-update-*.old"):
                 with contextlib.suppress(OSError):
                     os.remove(old)
+
+
+def _image_key(p: Path | str) -> str:
+    """A path as Windows compares it: case folded, with the directory resolved.
+
+    Resolving the directory makes a junction or an 8.3 short name equal its target. The file
+    itself is not resolved: a venv ``python.exe`` that links to the base interpreter must not
+    make every process of that interpreter look like this install."""
+    parent, name = os.path.split(os.path.abspath(p))
+    return ntpath.normcase(os.path.join(os.path.realpath(parent), name))
+
+
+def _running_processes(
+    table: list[tuple[int, int, str]], names: set[str]
+) -> list[tuple[int, Path]]:
+    """``(pid, executable)`` of the processes in ``table`` named in ``names`` (lower case)
+    whose image can be opened; the others are never opened."""
+    images = (
+        (pid, _win_processes.image_path(pid)) for pid, _, exe in table if exe.lower() in names
+    )
+    return [(pid, exe) for pid, exe in images if exe is not None]
+
+
+def _own_process_chain(table: list[tuple[int, int, str]], ours: set[int]) -> set[int]:
+    """This process and the parents that started it from this install (``ours``).
+
+    Stops at the first parent outside the install: past it, Windows may have reused the
+    recorded parent id, and a gflow server that started the shell does hold the install."""
+    parents = {pid: ppid for pid, ppid, _ in table}
+    chain: set[int] = set()
+    pid = os.getpid()
+    while pid not in chain:
+        chain.add(pid)
+        parent = parents.get(pid)
+        if parent not in ours:
+            break
+        pid = parent
+    return chain
+
+
+def _require_no_other_holder(inst: Installer) -> None:
+    """Raise ConfigurationError (exit 11) when another process runs this uv-tool install (#2208).
+
+    On Windows another process running this install's launcher or interpreter makes
+    ``uv tool upgrade`` fail partway and leave the install unusable. Only the image
+    counts: this process always maps the install's native modules, which is no lock (#848).
+    A process whose image cannot be opened (elevated, or another user's) is not counted."""
+    if inst.name != "uv" or sys.platform != "win32":
+        return
+    from gflow_cli.errors import ConfigurationError
+
+    try:  # no listing, or an unreadable RECORD, is no reason to block: as in `_move_aside`
+        mine = {_image_key(p) for p in (*_record_launchers(), sys.executable)}
+        table = _win_processes.snapshot()
+        running = _running_processes(table, {ntpath.basename(k) for k in mine})
+        ours = {pid: exe for pid, exe in running if _image_key(exe) in mine}
+        skip = _own_process_chain(table, set(ours))
+    except _RECORD_ERRORS as exc:
+        log.warning("update.process_listing_failed", error=str(exc))
+        return
+    holders = [(pid, exe) for pid, exe in ours.items() if pid not in skip]
+    if holders:
+        named = ", ".join(f"{exe.name} (pid {pid})" for pid, exe in holders)
+        raise ConfigurationError(
+            "Another process runs this gflow-cli install, so `gflow update` changed nothing "
+            f"({named})",
+            remediation_hint=(
+                "Close the processes named above and every program that may be running gflow "
+                "(an MCP server, `gflow serve`, another terminal), then run `gflow update` again."
+            ),
+        )
 
 
 def run_update(
@@ -773,7 +849,6 @@ def run_update(
                 "checkout. `gflow update` only manages index installs (uv tool / pipx / pip)."
             ),
         )
-    _sweep_set_aside()
     log.info("update.installer_detected", installer=inst.name)
     latest = fetch_latest(_COMMAND_FETCH_TIMEOUT_SECONDS)
     available = _is_newer(latest, __version__) if latest is not None else None
@@ -795,10 +870,13 @@ def run_update(
         reinstall_command=reinstall,
     )
     if check or available is False:
+        _sweep_set_aside()
         return report
 
     shown = shown_command(inst.command)
     _require_runnable(inst, shown)
+    _require_no_other_holder(inst)
+    _sweep_set_aside()  # after the refusals, which say nothing changed
     playwright_before = _version_in_venv("playwright")
     if status_callback is not None:
         target = f"{__version__} -> {latest}" if latest else __version__

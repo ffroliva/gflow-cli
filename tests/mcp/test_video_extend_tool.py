@@ -858,14 +858,22 @@ async def test_mcp_extend_relocation_oserror_catalogs_staged_clip(
         claimed = claim_and_release_task(q, "ext-oserr", "test")
         assert claimed is not None
 
-    def _boom_relocate(*_a: Any, **_kw: Any) -> Any:
-        raise OSError("disk full")
+    import errno
+
+    from gflow_cli import paths
+
+    real_replace = paths.os.replace
+
+    def _boom_replace(src: object, dst: object) -> None:
+        if staged_paths and Path(str(src)) == staged_paths[0]:
+            raise OSError(errno.ENOSPC, "disk full")
+        real_replace(src, dst)  # type: ignore[arg-type]
 
     worker = FlowWorker("default", str(db_path))
     try:
         with (
             patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_Client()),
-            patch("gflow_cli.worker.daemon.relocate_video_output", side_effect=_boom_relocate),
+            patch.object(paths.os, "replace", side_effect=_boom_replace),
         ):
             await worker.process_task(claimed)
         failed = worker.repo.get_task("ext-oserr")
@@ -945,25 +953,40 @@ async def test_mcp_extend_refuses_symlinked_staging_videos_dir_before_submit(
         worker.close()
 
 
-def test_relocate_extend_output_oserror_marks_completed_media_and_clip_on_disk(
-    tmp_path: Path,
+def test_relocate_extend_output_real_move_failure_returns_billed_delivery_error_2066(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2066: bare OSError on relocation still marks completed_media_ids and clip_on_disk."""
+    """#2066: a real failing move on an extend clip returns the billed delivery error."""
+    import errno
+
+    from gflow_cli import paths
     from gflow_cli.worker.daemon import _relocate_extend_output
 
     staged = tmp_path / "staged.mp4"
     staged.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
-    with patch("gflow_cli.worker.daemon.relocate_video_output", side_effect=OSError("full")):
-        kept, err = _relocate_extend_output(
-            staged,
-            tmp_path / "dest.mp4",
-            media_id="ext-123",
-            output_root=tmp_path,
-        )
+    target = tmp_path / "dest.mp4"
+    target.write_bytes(b"old")
+
+    def fail_move(_src: object, _dst: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(paths.os, "replace", fail_move)
+
+    kept, err = _relocate_extend_output(
+        staged,
+        target,
+        media_id="ext-123",
+        output_root=tmp_path,
+    )
     assert kept == staged
     assert err is not None
+    assert err.charged == "yes"
+    assert err.next_action == "reconcile"
+    assert err.retryable is False
     assert err.completed_media_ids == ["ext-123"]
     assert err.clip_on_disk is True
+    assert str(staged) in err.detail
+    assert staged.read_bytes() == b"\x00\x00\x00\x18ftypmp42\x00\x00"
 
 
 @pytest.mark.asyncio
