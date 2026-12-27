@@ -9,13 +9,19 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from playwright._impl import connection as engine_connection
+from playwright._impl import page as engine_page
+from playwright._impl import waiter as engine_waiter
 
 import gflow_cli.engine_guard  # noqa: F401
+from gflow_cli.api import _flow_session
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import _video_common
+from gflow_cli.api.transports._media_trash_wire import parse_mutation_response
+from gflow_cli.data.redaction import scrub_secrets
 from gflow_cli.errors import FlowApiError, WireFormatError
 
 _SIGNATURE = "FAKESIGNATURE12345"
@@ -32,7 +38,11 @@ def test_the_engine_does_not_quote_a_link_from_the_page() -> None:
     """Page HTML is in the message or in the log; each engine passes the error in its own shape."""
     html = f'<img src="{_LINK}"> intercepts pointer events'
     log = engine_connection.format_call_log([html])
-    enveloped = str(engine_connection.parse_error({"error": {"message": html}}))
+    error = engine_connection.parse_error({"error": {"message": html, "stack": html}})
+    enveloped = str(error)
+    assert _clean(error.stack or "")
+    assert engine_page.parse_error is engine_connection.parse_error
+    assert _clean(engine_waiter.format_log_recording([f'navigated to "{_LINK}"']))
     assert "intercepts pointer events" in log
     assert "intercepts pointer events" in enveloped
     assert _clean(log)
@@ -89,9 +99,40 @@ async def test_a_debug_dump_holds_no_signed_link(name: str, tmp_path: Path) -> N
     assert _clean(text)
 
 
-def test_a_library_caller_without_log_setup_gets_no_frame_locals() -> None:
+@pytest.mark.parametrize(
+    "written",
+    [
+        _LINK.replace("Signature=", "Signature\\u003d").replace("Expires=", "Expires\\u003d"),
+        "https://x.example/?next=" + quote(_LINK, safe=""),
+        f"https://accounts.google.com/v3/signin?TL={_SIGNATURE}&state={_SIGNATURE}",
+    ],
+)
+def test_every_spelling_of_a_private_link_is_removed(written: str) -> None:
+    text = scrub_secrets(f'<a href="{written}">Go</a>')
+    assert _SIGNATURE not in text
+    assert text.endswith('">Go</a>')
+
+
+def test_the_logged_prefix_of_a_json_reply_is_clean() -> None:
+    reply: Any = SimpleNamespace(status=404, headers={"content-type": "application/json"})
+    body = json.dumps({"error": {"message": "x"}, "url": _LINK})
+    found = _flow_session._build_wire_format_discovery(reply, body, "r")
+    assert _clean(json.dumps(found))
+    assert "error" in found["body_prefix_redacted"]
+
+
+def test_an_unexpected_trash_reply_is_quoted_without_the_link() -> None:
+    with pytest.raises(WireFormatError) as error:
+        parse_mutation_response([[[], _LINK]], archived=True)
+    assert _clean(str(error.value))
+
+
+@pytest.mark.parametrize(
+    "setup", ["", "structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(20))\n"]
+)
+def test_a_library_caller_without_a_traceback_format_gets_no_frame_locals(setup: str) -> None:
     code = (
-        "import gflow_cli, structlog\n"
+        "import structlog\n" + setup + "import gflow_cli\n"
         "def send():\n"
         f"    header = 'Bearer {_TOKEN}'\n"
         "    raise RuntimeError('lost')\n"
@@ -99,7 +140,6 @@ def test_a_library_caller_without_log_setup_gets_no_frame_locals() -> None:
         "    send()\n"
         "except RuntimeError:\n"
         "    structlog.get_logger().warning('failed', exc_info=True)\n"
-        "assert not structlog.is_configured()\n"
     )
     # a file, so the traceback shows no source line with the value in it
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)

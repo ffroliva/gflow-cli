@@ -63,6 +63,11 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # batchexecute form/query fields (#1229): the page's `at` token and session id. No
     # spaces around "=" and stops at "&", so prose and the next field survive.
     (re.compile(r"(?<![\w.])(at|f\.sid)=[^&\s]+"), r"\1=<redacted:secret>"),
+    # A Google sign-in address: its query carries the sign-in state.
+    (
+        re.compile(r"(https?://accounts\.google\.com/[^\s\"'<>?]*)\?[^\s\"'<>]+", re.IGNORECASE),
+        r"\1?<redacted:secret>",
+    ),
     # Account addresses (chooser/login identity in error details and logs).
     # Kept distinct from <redacted:secret>: an address is correlatable PII,
     # not a credential, and operators triage chooser failures by cohort.
@@ -102,13 +107,15 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # Token by token, not one pattern: an unanchored `\S*marker\S*` re-scanned the rest of a
 # long whitespace-free run from every position — quadratic (10k URL-like chars took ~2 s;
 # council D3, 2026-10-16, the #852 class).
+_LINK = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _WHITESPACE_TOKEN = re.compile(r"\S+")
 ERROR_DETAIL_MAX_CHARS = 500
 
 
 def _drop_signed_query_token(match: re.Match[str]) -> str:
     token = match.group()
-    lowered = token.lower()
+    # "=" is also written \u003d in raw JSON text and %3D inside another address.
+    lowered = token.lower().replace("\\u003d", "=").replace("%3d", "=")
     return _REDACTED_URL if any(marker in lowered for marker in SENSITIVE_QUERY_KEYS) else token
 
 
@@ -176,4 +183,6 @@ def scrub_secrets(text: str) -> str:
     Trimming first can cut a token into fragments shorter than any pattern's floor."""
     for pattern, replacement in _SECRET_TEXT_PATTERNS:
         text = pattern.sub(replacement, text)
+    # Links first: a whole word also holds the markup or the JSON around a link.
+    text = _LINK.sub(_drop_signed_query_token, text)
     return _WHITESPACE_TOKEN.sub(_drop_signed_query_token, text)

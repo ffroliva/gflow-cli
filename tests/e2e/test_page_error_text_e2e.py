@@ -29,8 +29,15 @@ async def test_a_covered_button_does_not_quote_the_link_over_it() -> None:
         await page.set_content(page_html * 2, wait_until="commit")
         with pytest.raises(Exception) as ambiguous:
             await page.locator("img").click(timeout=1500)
+        await page.unroute("**/*")
+        await page.route("**/*", lambda route: route.fulfill(body="<p>Opened</p>"))
+        with pytest.raises(Exception) as elsewhere:
+            async with page.expect_navigation(url="**/never", timeout=1500):
+                await page.goto(_LINK)
         await browser.close()
     assert "intercepts pointer events" in str(covered.value)
     assert "strict mode violation" in str(ambiguous.value)
     assert _SIGNATURE not in str(covered.value)
     assert _SIGNATURE not in str(ambiguous.value)
+    assert "navigated to" in str(elsewhere.value)
+    assert _SIGNATURE not in str(elsewhere.value)

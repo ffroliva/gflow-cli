@@ -180,7 +180,7 @@ def _build_wire_format_discovery(resp: Any, body_text: str, route: str) -> JsonO
         "http_status": resp.status,
         "content_type": content_type,
         "top_level_keys": top_keys,
-        "body_prefix_redacted": _redact_for_log(body_text)[:200],
+        "body_prefix_redacted": redact_sensitive_text(_redact_for_log(body_text))[:200],
     }
 
 
