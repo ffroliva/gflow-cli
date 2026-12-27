@@ -1108,8 +1108,9 @@ class VideoSubmitSession:
             )
         await self._finalize_pending_aborts()
         if self.lost and not self.submitted.done() and closed.done() and closed.result():
-            # #2168: the body was lost after the composer's error row was stored. The run may
-            # be billed, as when the watch sees the loss first: wait again without the row.
+            # #2168, #2226: the body was lost after the composer's error row, or a refusal
+            # read from the channel, was stored. The run may be billed, as when the watch sees
+            # the loss first: wait again without it.
             # shortcut: the second pass reads the listing again, may end up to one reply
             # budget past the deadline, and does not see a page that closed before it;
             # pass those in if a late loss is ever measured.
@@ -1403,7 +1404,11 @@ class VideoSubmitSession:
             ) as closed:
                 await composer._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
                 log.info("migrated.submit_clicked")
-                first = await self._await_single(closed=closed, deadline=deadline)
+                try:
+                    first = await self._await_single(closed=closed, deadline=deadline)
+                except TransportTimeoutError as exc:
+                    _obs._raise_stated_refusal(closed, exc)
+                    raise
             return await self._finish_single(first=first, deadline=deadline)
         finally:
             self._consume_futures()

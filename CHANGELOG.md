@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A reCAPTCHA refusal on the agent-centric composer is typed as `WafRejectionError` (exit 10).** Flow
+  states it as one frame on the `flowCreationAgent/streamCreationAgentChat` stream, which the page aborts
+  on, so the run ended as a `TransportTimeoutError` (exit 9) and callers kept retrying. A single-result run now
+  reads that frame while it waits and reports `PUBLIC_ERROR_UNUSUAL_ACTIVITY` as the classic layout does: not
+  retryable, with a hint to check the project and wait out the cooldown (`charged: maybe`, `next_action:
+  reconcile`). When the read cannot start, the run still ends as exit 9. A user confirmed exit 10 on one real
+  refusal, on macOS. Not measured: whether a refused send is billed, and whether the browser session that reads
+  the stream changes how often Flow refuses ([#2226](https://github.com/ffroliva/gflow-cli/issues/2226)).
 - **Paid narration is not billed twice for one file.** A second `gflow voice tts` run with Gemini or ElevenLabs
   for an output file that is still being narrated is refused before it is billed (exit 11). When the disk is full,
   the error now says that the audio was not saved and may already be billed (#2103).
