@@ -8,6 +8,12 @@ from gflow_cli.cli_movie import movie
 from gflow_cli.composition import Scene
 
 
+@pytest.fixture(autouse=True)
+def _no_scene_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As in tests/cli/test_cli_movie.py: no Flow to pace between scenes."""
+    monkeypatch.setattr("gflow_cli.services.movie_run._SCENE_COOLDOWN_S", 0.0)
+
+
 def test_movie_run_exposes_max_credits() -> None:
     command = movie.commands["run"]
     assert any("--max-credits" in option.opts for option in command.params)
