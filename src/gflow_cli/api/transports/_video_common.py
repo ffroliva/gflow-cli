@@ -17,6 +17,7 @@ from gflow_cli.api.video import (
     Aspect,
     VideoModel,
 )
+from gflow_cli.data.redaction import scrub_secrets
 
 log = structlog.get_logger(__name__)
 
@@ -713,6 +714,19 @@ async def capture_ui_diagnostics(page: Any, out_dir: Path | None, name: str) -> 
     return json_path
 
 
+def _without_secrets(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_secrets(v) for k, v in cast("dict[str, Any]", value).items()}
+    if isinstance(value, list):
+        return [_without_secrets(v) for v in cast("list[Any]", value)]
+    return scrub_secrets(value) if isinstance(value, str) else value
+
+
+def _dump_text(payload: dict[str, Any]) -> str:
+    """The JSON of a debug dump: page HTML in it can hold signed links, which are redacted."""
+    return json.dumps(_without_secrets(payload), indent=2, ensure_ascii=False)
+
+
 async def _capture_picker_dom_dump(
     page: Any, out_dir: Path | None, media_id: str, project_id: str | None
 ) -> Path | None:
@@ -728,11 +742,7 @@ async def _capture_picker_dom_dump(
         out_dir.mkdir(parents=True, exist_ok=True)
         dump_path = out_dir / f"debug_picker_dom_{media_id[:8]}.json"
         dump_path.write_text(
-            json.dumps(
-                {"media_id": media_id, "project_id": project_id, "picker": picker_state},
-                indent=2,
-                ensure_ascii=False,
-            ),
+            _dump_text({"media_id": media_id, "project_id": project_id, "picker": picker_state}),
             encoding="utf-8",
         )
     except Exception as e:  # noqa: BLE001 - diagnosis capture must never mask the miss
@@ -754,7 +764,7 @@ def _write_project_menu_dump(
         out_dir.mkdir(parents=True, exist_ok=True)
         dump_path = out_dir / f"debug_picker_project_menu_{project_id[:8]}.json"
         dump_path.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False),
+            _dump_text(payload),
             encoding="utf-8",
         )
     except Exception as e:  # noqa: BLE001 - diagnosis capture must never mask the miss

@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signed links and tokens are removed from more error messages and debug files.** This covers the
+  page HTML that the browser engine quotes when a click fails, server replies quoted in an error,
+  and the asset picker's debug files. A program that uses gflow as a library without setting up
+  logging no longer gets local variables in tracebacks.
 - **Paid narration is not billed twice for one file.** A second `gflow voice tts` run with Gemini or ElevenLabs
   for an output file that is still being narrated is refused before it is billed (exit 11). When the disk is full,
   the error now says that the audio was not saved and may already be billed (#2103).
