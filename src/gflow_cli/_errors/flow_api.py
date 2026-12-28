@@ -36,11 +36,14 @@ class FlowApiError(GFlowError):
         # the new-style path (and surfaces as a TypeError downstream) instead of
         # silently being treated as legacy with status=1.
         if args and isinstance(args[0], int) and not isinstance(args[0], bool):
+            # Not at module level: gflow_cli.redaction imports the data layer, which imports this.
+            from gflow_cli.redaction import redact_sensitive_text
+
             status = args[0]
             body = args[1] if len(args) > 1 else ""
             route_kw = kwargs.pop("route", "")
             super().__init__(
-                f"HTTP {status}: {body[:200]}",
+                f"HTTP {status}: {redact_sensitive_text(body)[:200]}",
                 status=status,
                 instance=kwargs.pop("instance", None),
                 route=route_kw,

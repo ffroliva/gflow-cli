@@ -29,6 +29,13 @@ from gflow_cli.errors import (
 )
 from tests.fakes import AwaitableMock as MagicMock
 
+
+@pytest.fixture(autouse=True)
+def _fast_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake page changes per scrape, not with time, so the real 0.5 s only waits."""
+    monkeypatch.setattr(agentic_mod, "_POLL_INTERVAL_S", 0.01)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -938,7 +945,7 @@ async def test_await_images_timeout_with_partial_raises_typed_error() -> None:
     with (
         patch(
             "gflow_cli.api.transports.drivers.agentic._AWAIT_TIMEOUT_S",
-            0.6,  # enough time for ~1 poll cycle to find UUID_A, not 3
+            0.2,  # many polls of UUID_A alone, never the 3 requested
         ),
         pytest.raises(TransportTimeoutError) as exc_info,
     ):
@@ -1255,6 +1262,9 @@ async def test_await_images_deadline_exit_returns_last_exact_count_unconfirmed(
     better a last-second success than a spurious timeout."""
     from gflow_cli.api.transports.drivers import agentic as mod
 
+    # This one is about the deadline landing between polls, so it keeps the real interval:
+    # a few milliseconds of stall would otherwise end the wait before the first poll.
+    monkeypatch.setattr(mod, "_POLL_INTERVAL_S", 0.5)
     monkeypatch.setattr(mod, "_AWAIT_TIMEOUT_S", mod._POLL_INTERVAL_S * 3.5)
     # never stable: each poll alternates, deadline lands while set == {A}
     page = _fake_page_poll_sequence([[], [_SRC_A]])

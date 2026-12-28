@@ -269,7 +269,8 @@ def _apply_no_spend_policy() -> None:
     error. Tools bind via import-time decorators, so the policy runs as a
     post-registration removal rather than an ``if`` around each decorator.
 
-    Two tools stay registered and refuse per call instead: ``gflow_upscale_image``,
+    Some tools stay registered and refuse per call instead: ``gflow_voice_tts`` and
+    ``gflow_narrate`` refuse the paid ``elevenlabs`` provider (#2103); ``gflow_upscale_image``,
     whose 2K scale draws only from the image quota, refuses other scales (#1688); and
     ``gflow_character_create``, whose ``image`` source generates nothing, refuses
     ``face_prompt`` (#1587).

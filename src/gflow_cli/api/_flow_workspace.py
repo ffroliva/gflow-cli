@@ -41,6 +41,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WireFormatError,
 )
+from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
@@ -767,7 +768,7 @@ class WorkspaceSurface(FlowSession):
             parsed = json.loads(text)
         except json.JSONDecodeError as e:
             raise WireFormatError(
-                detail=f"non-JSON projectInitialData response: {text[:200]}",
+                detail=f"non-JSON projectInitialData response: {redact_sensitive_text(text)[:200]}",
                 status=resp.status,
                 instance=_make_instance(),
                 route=route,

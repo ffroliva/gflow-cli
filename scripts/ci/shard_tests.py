@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Split the test suite into balanced CI shards, by whole file.
 
-ci.yml runs the 3.13 suite as parallel shards; root ``conftest.py`` reads
+ci.yml runs the suite as parallel shards on every Python version; root ``conftest.py`` reads
 ``GFLOW_TEST_SHARD=k/N`` and keeps only the files :func:`shard_owner` gives shard
 ``k``. Splitting by file keeps module fixtures in one process. The split is
 balanced on per-file seconds recorded in ``tests/test_durations.json``; a file
@@ -10,7 +10,7 @@ with no record (a new one) counts as the average, so it never lands at random.
 Refresh the record from CI's shard reports, never a local run: Windows inflates
 some files far past their Linux time (test_cleanup.py: 242 s locally, 3 s on CI),
 which unbalances the Linux shards. From a recent develop push run (artifacts are
-kept one day):
+kept seven days):
 
     gh run download <run-id> -p 'shard-*' -D tmp/shards
     uv run python scripts/ci/shard_tests.py tmp/shards/shard-*/pytest-report.xml

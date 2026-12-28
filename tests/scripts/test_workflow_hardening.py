@@ -650,3 +650,31 @@ def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
 
 def test_formal_docs_rule_is_project_policy() -> None:
     assert "## Documentation language" in _text("CONTRIBUTING.md")
+
+
+def test_every_ci_shard_report_is_named_by_the_jobs_that_sum_it() -> None:
+    """A shard the count guard or the coverage step does not name is silently left out of it."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    consumers = {
+        "test-311-shard": {"test-311": "report-3.11-{}/"},
+        "test-312-shard": {"test-312": "report-3.12-{}/", "sharpit": "report-3.12-{}/"},
+        "test-314-shard": {"test-314": "report-3.14-{}/"},
+        "test-313-shard": {"test-313": "shard-{}/", "sonar": "shard-{}/"},
+    }
+    assert set(consumers) == {name for name in jobs if name.endswith("-shard")}
+    for producer, readers in consumers.items():
+        specs = [s for s in jobs[producer]["strategy"]["matrix"]["shard"] if s != "e2e"]
+        assert specs == [f"{k}/{len(specs)}" for k in range(1, len(specs) + 1)]
+        for reader, path in readers.items():
+            script = "\n".join(step.get("run", "") for step in jobs[reader]["steps"])
+            pattern = re.escape(path).replace(r"\{\}", r"(\d+)")
+            # Each command on its own: the count guard must not vouch for the coverage step.
+            commands = [
+                line
+                for line in re.sub(r"(&&|\\)\s*\n", r"\1 ", script).splitlines()
+                if re.search(pattern, line)
+            ]
+            assert commands, f"{reader} reads no shard report"
+            for command in commands:
+                named = {int(k) for k in re.findall(pattern, command)}
+                assert named == set(range(len(specs))), f"{reader} drops a shard in: {command}"

@@ -396,6 +396,10 @@ async def _generate_link(
             _carry_accepted_evidence(partial, accepted)
         elif isinstance(exc, GFlowError):
             partial.incident_ref = exc.incident_ref
+            if isinstance(exc, WafRejectionError):  # the default hint resumes at once
+                partial.retryable = False
+                resume = " Then continue with --resume-from." if completed_paths else ""
+                partial.remediation = f"{exc.remediation}{resume}"
             if exc.refusal_reason is not None:  # a finished clip whose link gflow refused
                 partial.refusal_reason = exc.refusal_reason
                 _carry_accepted_evidence(partial, exc)

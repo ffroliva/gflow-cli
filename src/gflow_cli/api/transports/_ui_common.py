@@ -29,6 +29,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
+from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -773,7 +774,7 @@ def _images_from_responses(
         if status == 403:
             log.warning(
                 "ui_automation.batch_403_body",
-                body_prefix=str(body)[:200],
+                body_prefix=redact_sensitive_text(str(body))[:200],
                 route=route_str,
             )
             raise WafRejectionError(
@@ -788,7 +789,7 @@ def _images_from_responses(
             retry_after = parse_retry_after(response)
             log.warning(
                 "ui_automation.batch_429_body",
-                body_prefix=str(body)[:200],
+                body_prefix=redact_sensitive_text(str(body))[:200],
                 route=route_str,
                 retry_after=retry_after,
             )
@@ -808,7 +809,7 @@ def _images_from_responses(
                 # the 403 branch above so the next occurrence settles it.
                 log.warning(
                     "ui_automation.batch_400_body",
-                    body_prefix=str(body)[:200],
+                    body_prefix=redact_sensitive_text(str(body))[:200],
                     route=route_str,
                 )
             if first_error_status is None:

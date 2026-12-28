@@ -2336,6 +2336,96 @@ async def test_a_reply_lost_after_the_composer_error_row_keeps_waiting_2168(
     )
 
 
+@pytest.mark.parametrize(
+    ("adopt_ids", "clip_arrives", "lost_first"),
+    [
+        ((MEDIA_UP,), False, True),
+        ((MEDIA_UP,), False, False),
+        ((MEDIA_UP,), True, True),
+        ((MEDIA_UP,), True, False),
+        ((), False, False),  # with nothing to adopt, a reply lost first ends the run at once
+    ],
+)
+async def test_a_stated_channel_refusal_survives_a_lost_reply_2226(
+    monkeypatch: pytest.MonkeyPatch,
+    adopt_ids: tuple[str, ...],
+    clip_arrives: bool,
+    lost_first: bool,
+) -> None:
+    """A lost body does not hide the refusal Flow stated, and a clip that still arrives wins."""
+    from types import SimpleNamespace
+
+    from gflow_cli.api.transports import _mc_submit_observe as observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import WafRejectionError
+    from tests.api.transports.test_agent_channel_refusal import (
+        WIRE,
+        _CdpSession,
+        _channel_request,
+        _data,
+    )
+
+    monkeypatch.setattr(observe, "AGENT_COMPOSER_ERROR_POLL_S", 0.01)
+    monkeypatch.setattr(observe, "LISTING_READ_BUDGET_S", 0.05)
+    session = _CdpSession()
+    page = FakePage()
+    page.dom.prompt = "a crane"
+    page.scripted_responses = []
+
+    async def new_session(_page: Any) -> _CdpSession:
+        return session
+
+    async def new_page() -> ListingTab:
+        return ListingTab(None)
+
+    page.context = SimpleNamespace(new_cdp_session=new_session, new_page=new_page)  # type: ignore[attr-defined]
+    evaluate = FakePage.evaluate
+    clip = FakeResponse(_batch_url("as29s"), _frame("as29s", _ours(3, VIDEO_URL)))
+    events: list[str] = []
+
+    def lose() -> None:
+        page._fire_response(FakeResponse(_batch_url("YhhmEf"), LOST_BODY))  # pyright: ignore[reportPrivateUsage]
+
+    def refuse() -> None:
+        session.emit("Network.requestWillBeSent", _channel_request("r1"))
+        session.emit("Network.dataReceived", _data("r1", WIRE))
+
+    async def scripted(self: FakePage, expression: str, argument: Any = None) -> Any:
+        if expression == observe._AGENT_LAYOUT_JS:  # pyright: ignore[reportPrivateUsage]
+            return True
+        if expression == observe._NEW_COMPOSER_ERROR_JS:  # pyright: ignore[reportPrivateUsage]
+            if not events:
+                events.append("fired")
+                if lost_first:
+                    lose()
+                    asyncio.get_running_loop().call_later(0.05, refuse)
+                else:  # nothing is awaited in between, so the refusal is stored first
+                    refuse()
+                    lose()
+                if clip_arrives:
+                    asyncio.get_running_loop().call_later(
+                        0.3,
+                        page._fire_response,  # pyright: ignore[reportPrivateUsage]
+                        clip,
+                    )
+            return False
+        return await evaluate(self, expression, argument)
+
+    monkeypatch.setattr(FakePage, "evaluate", scripted)
+
+    async def run() -> Any:
+        return await MigratedComposer().submit_and_observe(
+            page, poll_timeout_s=0.8, on_started=None, project_id=PROJ, adopt_ids=adopt_ids
+        )
+
+    if clip_arrives:
+        assert (await run()).workflow_id == WF_OURS
+        return
+    with pytest.raises(WafRejectionError) as ei:
+        await run()
+    assert ei.value.charged == "maybe"
+
+
 async def test_with_no_status_match_the_listing_in_a_second_tab_adopts_1112(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6291,6 +6381,46 @@ async def test_unguarded_image_problem_during_grid_recovery_is_raised_1518() -> 
     # The recovered image is named; `gflow data download` refuses images, so no hint.
     assert getattr(ei.value, "completed_media_ids", None) == [NEW_TILE]
     assert NEW_TILE in ei.value.detail and "data download" not in ei.value.detail
+
+
+@pytest.mark.usefixtures("_fast_recovery")
+@pytest.mark.parametrize("recovered", [False, True])
+async def test_a_stated_refusal_survives_a_lost_image_reply_2226(
+    monkeypatch: pytest.MonkeyPatch, recovered: bool
+) -> None:
+    """No image came back after a lost body: the refusal Flow stated is the outcome."""
+    import contextlib
+    from collections.abc import AsyncIterator
+
+    from gflow_cli.api.transports import _mc_submit_observe as observe
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import WafRejectionError
+
+    @contextlib.asynccontextmanager
+    async def refused(
+        _page: Any, _before: Any, lost: Any, **_kwargs: Any
+    ) -> AsyncIterator[asyncio.Future[Any]]:
+        closed: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        closed.set_result(WafRejectionError(detail="Flow refused the token"))
+        try:
+            yield closed
+        finally:
+            assert lost()  # so a composer error row cannot replace the refusal during recovery
+
+    monkeypatch.setattr(observe, "_closed_or_composer_error", refused)
+    page = FakePage()
+    page.dom.prompt = "a blue cup"
+    old, new = _tile(OLD_TILE), _tile(NEW_TILE)
+    page.dom.grid_reads = [[old], [old, new] if recovered else [old]]
+    page.scripted_responses = [(_batch_url("ogiZ0b"), LOST_BODY)]
+
+    request = GenerateImageRequest(prompt="a blue cup")
+    submit = MigratedComposer().submit_images_and_observe(page, request)
+    if recovered:
+        assert [image.media_name for image in await submit] == [NEW_TILE]
+    else:
+        with pytest.raises(WafRejectionError, match="Flow refused the token"):
+            await submit
 
 
 async def test_guarded_abort_does_not_suppress_earlier_unguarded_verdict_1518() -> None:
