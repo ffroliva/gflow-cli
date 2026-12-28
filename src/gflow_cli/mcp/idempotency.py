@@ -71,6 +71,17 @@ async def _run_orphan(profile: str, task_id: str, db_path: Path) -> None:
         log.error("mcp.task.detached_failed", task_id=task_id, error_class=type(exc).__name__)
 
 
+def pending_if_unfinished(reply: dict[str, Any], *, task_type: str) -> dict[str, Any]:
+    """``reply``, or a handle when the job is still queued or running.
+
+    Either caller of a shared key can find the job claimed by the other one's process. That job
+    has not failed.
+    """
+    if "task_status" not in reply:
+        return reply
+    return {"status": "pending", "task_id": reply["task_id"], "task_type": task_type}
+
+
 async def replay(
     profile: str, task_id: str, sha256: str, db_path: Path, *, wait: bool
 ) -> dict[str, Any] | None:
@@ -97,9 +108,9 @@ async def replay(
         await tools._execute_claimed(profile, task_id, db_path)  # pyright: ignore[reportPrivateUsage]
     elif task.status == "pending" and task_id not in DETACHED:
         detach(task_id, _run_orphan(profile, task_id, db_path), lambda: None)
-    reply = tools.task_payload(profile, task_id, db_path)
-    if "task_status" in reply:  # unfinished here or in another process
-        reply = {"status": "pending", "task_id": task_id, "task_type": task.task_type}
+    reply = pending_if_unfinished(
+        tools.task_payload(profile, task_id, db_path), task_type=task.task_type
+    )
     log.info("mcp.tool.idempotent_replay", task_id=task_id, status=reply["status"])
     return reply | {"idempotent_replay": True}
 

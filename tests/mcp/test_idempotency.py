@@ -266,6 +266,25 @@ async def test_every_keyed_tool_passes_its_key_on(tmp_path: Path) -> None:
     assert seen == ["a", "b", "c", "d", "e"], (extended, edited)
 
 
+async def test_the_first_caller_is_not_told_failed_when_a_repeat_took_its_job(
+    jobs: _Jobs, tmp_path: Path
+) -> None:
+    """Another process repeats the call after this one queued the row and before it claimed it."""
+
+    async def claimed_elsewhere(_profile: str, task_id: str, db_path: Path) -> None:
+        with DataStore.open(db_path) as store:
+            store.conn.execute(
+                "UPDATE generation_queue SET status = 'processing' WHERE task_id = ?", (task_id,)
+            )
+            store.conn.commit()
+
+    with patch.object(tools, "_execute_claimed", claimed_elsewhere):
+        reply = await _image()
+    assert (reply["status"], reply["task_id"]) == ("pending", task_id_for(KEY))
+    assert "error" not in reply
+    assert jobs.ran == []
+
+
 # --- real processes ---------------------------------------------------------------------------
 
 _CHILD = """\

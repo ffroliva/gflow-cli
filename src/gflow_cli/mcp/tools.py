@@ -85,6 +85,7 @@ from gflow_cli.mcp.idempotency import (
     IdempotencyKeyParam,
     enqueue_or_replay,
     is_new_task,
+    pending_if_unfinished,
     task_id_for,
 )
 from gflow_cli.mcp.out_file import OutFileParam, checked_input, checked_refs, confine_to_output_dir
@@ -669,7 +670,11 @@ async def _run_generation_task(
         if not is_new_task(handle):
             return handle
         await _execute_claimed(profile, task_id, db_path)
-        return task_payload(profile, task_id, db_path)
+        reply = task_payload(profile, task_id, db_path)
+        # A repeat of a keyed call, in another process, may have claimed the row first.
+        return (
+            reply if idempotency_key is None else pending_if_unfinished(reply, task_type=task_type)
+        )
 
     except GFlowError as exc:
         log.error("mcp.tool.gflow_error", task_id=task_id, error=str(exc))
