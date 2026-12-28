@@ -83,7 +83,7 @@ async def test_gemini_refusal_names_the_mcp_parameters_passed(
     assert result["error"]["detail"] == f"The Gemini API provider does not support {named}."
 
 
-def test_gemini_i2i_is_queued_without_flow_reference_resolution(
+async def test_gemini_i2i_is_queued_without_flow_reference_resolution(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = Settings(
@@ -99,10 +99,11 @@ def test_gemini_i2i_is_queued_without_flow_reference_resolution(
         lambda *_: (_ for _ in ()).throw(AssertionError("Flow reference resolver called")),
     )
 
-    result = tools._enqueue_generation_task(
+    result = await tools._enqueue_generation_task(
         profile=GEMINI_PROFILE,
         task_type="i2i",
         payload={"provider": "gemini", "prompt": "make it blue", "refs": ["catalog-media-id"]},
+        task_id="queued",
     )
 
     assert result["status"] == "pending"

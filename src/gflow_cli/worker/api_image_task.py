@@ -16,6 +16,7 @@ from gflow_cli.services.image_generators.gemini import gemini_image_provider
 from gflow_cli.services.movie_run import monotonic_observer
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import error_payload_for
+from gflow_cli.worker.input_integrity import refuse_changed_inputs
 
 if TYPE_CHECKING:
     from gflow_cli.worker.daemon import FlowWorker
@@ -53,6 +54,7 @@ async def _run_leased(worker: FlowWorker, task: QueueTask) -> None:
     save_checkpoint("claimed", may_have_spent=False)
     settings = get_settings()
     try:
+        await asyncio.to_thread(refuse_changed_inputs, task.payload)
         request = codec.build_image_request(task.payload)
         # The typed order of the references; `refs` and `ref_paths` cannot carry it.
         order = task.payload.get("references")

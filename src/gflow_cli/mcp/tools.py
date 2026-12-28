@@ -99,6 +99,7 @@ from gflow_cli.services.provider_media import refuse_provider_media, validate_pa
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, with_browser_visibility
+from gflow_cli.worker.input_integrity import input_digests
 from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
 
 log = structlog.get_logger()
@@ -414,30 +415,33 @@ def _resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
     return resolved
 
 
-def _enqueue_generation_task(
+async def _enqueue_generation_task(
     *,
     profile: str,
     task_type: str,
     payload: dict[str, Any],
+    task_id: str,
 ) -> dict[str, Any]:
-    """Enqueue a generation task into generation_queue and return task handle immediately."""
+    """Enqueue a generation task into generation_queue and return its handle, or the 400."""
     settings = get_settings()
     db_path = settings.resolved_db_path()
-    task_id = str(uuid.uuid4())
 
+    # Short-lived connections, closed before the worker opens its own (one WAL writer).
     with DataStore.open(db_path) as store:
         data_repo = DataRepository(store)
-        profile_dir = settings.profile_subdir(profile)
-        data_repo.upsert_profile(profile, profile_dir)
-
+        # The profile FK must exist before the queue row.
+        data_repo.upsert_profile(profile, settings.profile_subdir(profile))
+        # Flow refs are resolved here; Gemini ids belong to its image use case.
         if payload.get("provider") != "gemini" and (
             ref_err := _resolve_payload_refs(data_repo, profile, payload, task_type)
         ):
             return ref_err
 
-        versioned_payload = dict(payload)
-        versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
+    versioned_payload = dict(payload)
+    versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
+    versioned_payload["input_sha256"] = await asyncio.to_thread(input_digests, payload)
 
+    with DataStore.open(db_path) as store:
         QueueRepository(store).enqueue_task(
             task_id=task_id,
             profile_name=profile,
@@ -445,7 +449,7 @@ def _enqueue_generation_task(
             payload=versioned_payload,
         )
 
-    log.info("mcp.tool.task_enqueued", task_id=task_id, task_type=task_type)
+    log.info("mcp.tool.task_enqueued", task_id=task_id, task_type=task_type, profile=profile)
     return {
         "status": "pending",
         "task_id": task_id,
@@ -621,15 +625,18 @@ async def _run_generation_task(
         return visibility
     if visibility is not None:
         payload["browser_visibility"] = visibility
+    db_path = get_settings().resolved_db_path()
+    task_id = str(uuid.uuid4())
+    enqueue = functools.partial(
+        _enqueue_generation_task,
+        profile=profile,
+        task_type=task_type,
+        payload=payload,
+        task_id=task_id,
+    )
     if not wait:
-        handle = _enqueue_generation_task(
-            profile=profile,
-            task_type=task_type,
-            payload=payload,
-        )
+        handle = await enqueue()
         if handle.get("status") == "pending":
-            db_path = get_settings().resolved_db_path()
-            task_id = handle["task_id"]
             detach(
                 task_id,
                 _run_detached(profile, task_id, db_path),
@@ -637,49 +644,10 @@ async def _run_generation_task(
             )
         return handle
 
-    settings = get_settings()
-    db_path = settings.resolved_db_path()
-
-    task_id = str(uuid.uuid4())
-
     try:
-        # 1. Enqueue the task (short-lived connection, closed before the worker
-        #    opens its own — WAL allows a single writer at a time).
-        with DataStore.open(db_path) as store:
-            data_repo = DataRepository(store)
-
-            # Ensure the profile FK exists before inserting the queue row.
-            profile_dir = settings.profile_subdir(profile)
-            data_repo.upsert_profile(profile, profile_dir)
-
-            # Flow refs are resolved here; Gemini ids belong to its image use case.
-            if payload.get("provider") != "gemini" and (
-                ref_err := _resolve_payload_refs(data_repo, profile, payload, task_type)
-            ):
-                return ref_err
-
-            # Task C2: stamp the current queue schema version onto every
-            # freshly built payload at the enqueue site (additive, top-level —
-            # setdefault so it never overwrites a version already present).
-            # Encoding is centralized here; decoding is centralized at
-            # claim/execution.
-            versioned_payload = dict(payload)
-            versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
-
-            QueueRepository(store).enqueue_task(
-                task_id=task_id,
-                profile_name=profile,
-                task_type=task_type,
-                payload=versioned_payload,
-            )
-
-        log.info(
-            "mcp.tool.task_enqueued",
-            task_id=task_id,
-            task_type=task_type,
-            profile=profile,
-        )
-
+        handle = await enqueue()
+        if handle.get("status") != "pending":
+            return handle
         await _execute_claimed(profile, task_id, db_path)
         return task_payload(profile, task_id, db_path)
 

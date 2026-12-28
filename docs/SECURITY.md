@@ -300,8 +300,11 @@ user on their own machine and applies the same rule only when that setting is se
 - A prompt counts as an input when the `reverse-engineer` prompt tool is requested and the prompt
   names an image or video file: the same rule applies, and the queued job opens no other file.
   Network paths outside those directories are refused on stdio too, as for every other file input.
-- The check runs when the tool is called. A local user who can write inside a listed directory can
-  still replace a checked file before the queued job opens it.
+- The check runs when the tool is called. The job then records a SHA-256 of each local file it
+  names, and the worker refuses it (exit 11, `charged: no`) before opening a browser or calling a
+  provider if a file changed or disappeared while the job waited. Two gaps remain for a local user
+  who can write inside a listed directory: a file replaced after that check, while the job is
+  already running, and the images a movie manifest names (only the manifest itself is covered).
 - Set `GFLOW_CLI_DAEMON_TOKEN` as well: confinement limits what a caller can read, not who may call.
 
 ## TLS / network

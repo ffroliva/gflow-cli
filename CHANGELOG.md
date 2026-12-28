@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   look for the words `BEGIN SSH SIGNATURE`, which any key, or no valid signature at all, satisfied:
   59 of the 160 existing `v*` tags, all v0.48.0 or older, do not verify. It now checks the signature
   against `.github/allowed_signers`, read from `develop`. Published packages are unchanged.
+- **An MCP job refuses a local file that was replaced while it waited.** The file was checked when
+  the tool was called and opened later, so another program could swap it in between. The job now
+  carries the SHA-256 of each file and fails with exit 11, `charged: no`, before any browser or
+  provider call. Jobs queued by an older version still run.
 
 ### Fixed
 
