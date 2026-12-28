@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import itertools
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
@@ -458,14 +459,12 @@ def _folder(cols: list[CollectionRecord], record: CollectionRecord) -> str:
     )
     if len(rivals) < 2 or (exact and exact[0].collection_id == record.collection_id):
         return plain
-    # A sibling's own title may be the suffixed name, so lengthen the suffix until it is free.
+    # A sibling's own title may be the suffixed name, so try suffixes until one is free.
     taken = {n.casefold() for cid, n in names.items() if cid != record.collection_id}
-    full = len(record.collection_id)
-    for size in (4, 8, full):
-        folder = collection_mirror.clash_folder_name(record.title, record.collection_id, size)
-        if folder.casefold() not in taken:
-            break
-    return folder
+    cid = record.collection_id
+    tags = itertools.chain((cid[:4], cid[:8], cid), (f"{cid}-{n}" for n in itertools.count(2)))
+    folders = (collection_mirror.clash_folder_name(record.title, tag) for tag in tags)
+    return next(folder for folder in folders if folder.casefold() not in taken)
 
 
 def _folders(

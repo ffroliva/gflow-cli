@@ -834,6 +834,11 @@ def _records(*specs: tuple[str, str, str | None]) -> list[object]:
         ([("aaaa1111", "Props", None), ("bbbb2222", "Props", None),
           ("cccc3333", "Props~BBBB", None)],
          {"aaaa1111": "Props", "bbbb2222": "Props~bbbb2222", "cccc3333": "Props~BBBB"}),
+        # Every id suffix is some sibling's title: a counter settles it.
+        ([("aaaa1111", "Props", None), ("bbbb2222-x", "Props", None),
+          ("c1", "Props~bbbb", None), ("c2", "Props~bbbb2222", None),
+          ("c3", "Props~bbbb2222-x", None)],
+         {"bbbb2222-x": "Props~bbbb2222-x-2"}),
         # Different parents do not clash.
         ([("aaaa1111", "A", None), ("bbbb2222", "A", "aaaa1111")],
          {"aaaa1111": "A", "bbbb2222": "A"}),
