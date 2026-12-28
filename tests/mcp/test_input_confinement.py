@@ -96,6 +96,7 @@ LOCAL_INPUTS: dict[str, Args] = {
     # Always inside the output directory, on every transport: their results land beside them.
     "gflow_generate_audio.plan": lambda p: {"plan": p, "dry_run": True},
     "gflow_movie_run.manifest_path": lambda p: {"manifest_path": p, "max_credits": 0},
+    "gflow_upload_image.path": lambda p: {"path": p},
 }
 
 #: Text parameters that name no local file to read. ``out_file`` and ``out_dir`` are written.

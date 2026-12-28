@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+from gflow_cli.api._flow_workspace import validate_image_file
+from gflow_cli.cli_image_upload import _run_upload  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.config import get_settings
 from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.mcp import tools as common
+from gflow_cli.mcp.out_file import checked_input
 from gflow_cli.mcp.server import server
 from gflow_cli.services.collections import (
     create_collection_service,
@@ -216,4 +221,43 @@ async def gflow_delete_collection(
             project,
             collection,
             profile=lock_profile,
+        )
+
+
+@server.tool(
+    name="gflow_upload_image",
+    description=(
+        "Upload one local image (PNG/JPEG/WebP/GIF, up to 20 MB) into a Google Flow project "
+        "(0 credits) and return its media_id. Optional collection (UUID or slash path, created "
+        "if missing) files it. Uploading a file flagged out of sync clears the flag. Without "
+        "project a new project is created."
+    ),
+)
+@common._guarded  # pyright: ignore[reportPrivateUsage]
+async def gflow_upload_image(
+    path: str,
+    project: str | None = None,
+    collection: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Upload a local image into a Flow project."""
+    checked, refusal = checked_input(path)
+    if refusal:
+        return common._bad_param("Invalid Path", refusal)  # pyright: ignore[reportPrivateUsage]
+    image = Path(checked).expanduser().resolve()
+    try:
+        await validate_image_file(image)
+    except (OSError, ValueError) as exc:
+        return common._bad_param("Invalid Image", str(exc))  # pyright: ignore[reportPrivateUsage]
+    lock_profile, err = _resolve_lock_profile(profile)
+    if err is not None or lock_profile is None:
+        return err or {}
+    async with common._profile_lock(lock_profile):  # pyright: ignore[reportPrivateUsage]
+        return await _run_upload(
+            profile_name=lock_profile,
+            profile_dir=get_settings().profile_subdir(lock_profile),
+            image_path=image,
+            project_id=project.strip() if project and project.strip() else None,
+            collection=collection,
+            quiet=True,
         )

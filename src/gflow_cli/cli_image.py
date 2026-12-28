@@ -1316,8 +1316,26 @@ async def _run_t2i(
                 *project.title_warnings(),
                 *saved_images_warnings(req, images, saved_paths),
             ]
+            _record_generated_images_safe(
+                recorder,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                project=project,
+                project_created=project_created,
+                request=req,
+                images=images,
+                saved_paths=saved_paths,
+                input_media_ids=[],
+                operation_kind="t2i",
+            )
             col_extra = await cli_collections.maybe_move_cli_images(
-                project.project_id, images, collection, profile_name, output_format, client=client
+                project.project_id,
+                images,
+                collection,
+                profile_name,
+                output_format,
+                client=client,
+                saved_paths=None if out or output_file else saved_paths,
             )
 
             if output_format == OutputFormat.ID.value:
@@ -1341,18 +1359,6 @@ async def _run_t2i(
                 _print_missing_images_note(count, len(images), checks)
                 cli_collections.print_collection_move_note(col_extra, collection)
 
-            _record_generated_images_safe(
-                recorder,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                project=project,
-                project_created=project_created,
-                request=req,
-                images=images,
-                saved_paths=saved_paths,
-                input_media_ids=[],
-                operation_kind="t2i",
-            )
             exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. A failed download already
@@ -1927,8 +1933,28 @@ async def _run_i2i(
                 *project.title_warnings(),
                 *saved_images_warnings(req, images, saved_paths, local_refs),
             ]
+            _record_generated_images_safe(
+                recorder,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                project=project,
+                project_created=project_created,
+                request=req,
+                images=images,
+                saved_paths=saved_paths,
+                # Only uploaded UUID refs have a flow_media_id to persist as INPUT; the
+                # recorder skips the rest.
+                input_media_ids=[ref.name for ref in req.refs],
+                operation_kind="i2i",
+            )
             col_extra = await cli_collections.maybe_move_cli_images(
-                project.project_id, images, collection, profile_name, output_format, client=client
+                project.project_id,
+                images,
+                collection,
+                profile_name,
+                output_format,
+                client=client,
+                saved_paths=None if out or output_file else saved_paths,
             )
 
             if output_format == OutputFormat.ID.value:
@@ -1953,23 +1979,6 @@ async def _run_i2i(
                 _print_missing_images_note(count, len(images), checks)
                 cli_collections.print_collection_move_note(col_extra, collection)
 
-            _record_generated_images_safe(
-                recorder,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                project=project,
-                project_created=project_created,
-                request=req,
-                images=images,
-                saved_paths=saved_paths,
-                # Only already-uploaded UUID refs have a flow_media_id we
-                # can persist as INPUT. Local files attached via the media
-                # dialog don't surface a media_id at this layer; the recorder
-                # will skip them silently (record_generated_images guards on
-                # repo.get_asset_by_flow_media_id returning None).
-                input_media_ids=[ref.name for ref in req.refs],
-                operation_kind="i2i",
-            )
             exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. ``req`` is None when the

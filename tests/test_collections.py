@@ -459,6 +459,10 @@ class _DummySettings:
     wire_reads: bool = True
     wire_writes: bool = True
 
+    @property
+    def output_dir(self) -> Path:
+        return self.root / "out"
+
     def profile_subdir(self, name: str) -> Path:
         return self.root / f"profile_{name}"
 

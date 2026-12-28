@@ -112,6 +112,7 @@ CLI_TO_MCP: dict[str, str] = {
     "reconcile": "gflow_reconcile_task",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
+    "image upload": "gflow_upload_image",
     "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
 }
 
@@ -213,12 +214,6 @@ _MCP_EXEMPT: dict[str, str] = {
         "a person runs it with that client closed"
     ),
     "image batch": "batch pipelines — not yet ported",
-    "image upload": (
-        "the MCP generate tools take a local reference path and upload it in place into the "
-        "generation's own project (#772 reuses a catalogued upload), which is the only "
-        "project where flow.google.com accepts the id; a standalone upload tool would add "
-        "a second door to the same maseQ write (#1200)"
-    ),
     "video chain": "chain pipeline — not yet ported",
     "movie template": (
         "writes a starter movie.toml locally; an MCP caller reads the manifest format at "

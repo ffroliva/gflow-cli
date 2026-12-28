@@ -336,6 +336,9 @@ Credit-free (0 credits) wire tools for managing Flow project collections (nested
 * `gflow_move_to_collection(project, media_ids, collection, profile, create_if_missing)`: Moves one or more media items (`flow_media_id`, `flow_workflow_id`, or local catalog IDs) into a target collection UUID/slash path or back to project root (`collection=""`, `pGCYOe` with `collection_id` mask). `gflow_generate_image` also accepts optional `collection` (with `wait=true`, Flow provider only) to auto-move generated images after completion.
 * `gflow_rename_collection(project, collection, new_name, profile)`: Renames an existing collection in place (`O2COMe`).
 * `gflow_delete_collection(project, collection, profile, confirm)`: Moves a collection and its items to Flow's Trash (`cz8Z4b`). Requires explicit `confirm=true` (returns a 400 `confirmation-required` error otherwise).
+* `gflow_upload_image(path, project, collection, profile)`: Uploads one local image and returns its `media_id`; optional `collection` files it. Uploading a file flagged out of sync clears the flag.
+
+Local folders follow collections: files generated with `collection` are saved under `<output dir>/<collection path>/` and move with `gflow_move_to_collection` and `gflow_rename_collection` (reported in `local_files`; an explicit `output_file` is never moved). Items deleted in Flow keep their local files and are flagged: `out_of_sync` in `gflow_list_collections`, `out_of_sync_at` in `gflow_show_media`.
 
 ---
 

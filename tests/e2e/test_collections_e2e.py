@@ -148,3 +148,42 @@ def test_e2e_collections_roundtrip_zero_credits(
                 ],
             )
             assert cleanup.exit_code == 0, f"Cleanup failed: {cleanup.output}"
+
+
+@pytest.mark.e2e_image
+def test_e2e_local_folders_follow_the_collection(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Generate into a collection, rename it, delete it: the file follows, then is flagged.
+
+    Costs no credits and draws one image of the daily quota.
+    """
+    project_id = _pinned_project()
+    profile = e2e_profile_dir.name.removeprefix("profile_")
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(e2e_profile_dir.parent))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    runner = CliRunner()
+    scope = ["--project", project_id, "--profile", profile]
+    name = f"gflow-e2e-{uuid.uuid4().hex[:8]}"
+    collection_id: str | None = None
+    try:
+        image = _invoke_json(
+            runner, ["image", "t2i", "a plain red cube", *scope, "--collection", name]
+        )
+        collection_id = image["collection"]["collection_id"]
+        saved = list((tmp_path / name).iterdir())
+        assert len(saved) == 1
+
+        _invoke_json(runner, ["collection", "rename", collection_id, f"{name}-b", *scope])
+        renamed = tmp_path / f"{name}-b" / saved[0].name
+        assert renamed.is_file() and not saved[0].exists()
+
+        _invoke_json(runner, ["collection", "delete", collection_id, *scope, "--yes"])
+        collection_id = None
+        listed = _invoke_json(runner, ["collection", "list", *scope])
+        assert str(renamed) in [e["local_path"] for e in listed["out_of_sync"]]
+        assert renamed.is_file()
+    finally:
+        if collection_id:
+            runner.invoke(main, ["collection", "delete", collection_id, *scope, "--yes"])

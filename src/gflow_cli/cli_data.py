@@ -178,6 +178,7 @@ def _emit_images_table(rows: list[ImageRow]) -> None:
         "CREATED",
         "COPIES",
         "LOCAL_PATH",
+        "OUT_OF_SYNC",
     ):
         tbl.add_column(col)
     for r in rows:
@@ -191,6 +192,7 @@ def _emit_images_table(rows: list[ImageRow]) -> None:
             r.created_at.strftime("%Y-%m-%d %H:%M"),
             str(r.copy_count),
             r.local_path or "",
+            (r.out_of_sync_at or "")[:10],
         )
     Console().print(tbl)
 
@@ -209,6 +211,7 @@ def _emit_videos_table(rows: list[VideoRow]) -> None:
         "STATUS",
         "COPIES",
         "LOCAL_PATH",
+        "OUT_OF_SYNC",
     ):
         tbl.add_column(col)
     for r in rows:
@@ -224,6 +227,7 @@ def _emit_videos_table(rows: list[VideoRow]) -> None:
             escape(r.status or ""),
             str(r.copy_count),
             r.local_path or "",
+            (r.out_of_sync_at or "")[:10],
         )
     Console().print(tbl)
 
@@ -445,6 +449,8 @@ async def _run_media(
             table.add_row(f"local_path_{idx}", safe_path_text(local_file.path))
         else:
             table.add_row(f"cloud_uri_{idx}", local_file.cloud_uri or "")
+    if history.get("out_of_sync_at"):
+        table.add_row("out_of_sync", f"gone from Flow, still local ({history['out_of_sync_at']})")
     console.print(table)
 
 

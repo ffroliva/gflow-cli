@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, cast
 
 import click
 import structlog
@@ -142,6 +143,7 @@ async def _maybe_move_to_collection(
     project: str | None,
     profile: str,
     wait: bool,
+    explicit_output: bool = False,
 ) -> None:
     """Move completed image(s) into ``collection`` without hiding generated files on failure."""
     if not (collection and collection.strip() and wait and result.get("status") == "completed"):
@@ -160,6 +162,9 @@ async def _maybe_move_to_collection(
                 collection=collection,
                 profile=profile,
                 create_if_missing=True,
+                adopt=[]
+                if explicit_output
+                else [Path(str(f)) for f in cast("list[object]", result.get("files") or [])],
             )
         result["collection"] = {
             "collection_id": move_res.get("collection_id"),
@@ -169,6 +174,14 @@ async def _maybe_move_to_collection(
         }
         if missing := move_res.get("missing_ids"):
             result["collection"]["missing_ids"] = missing
+        if local := move_res.get("local_files"):
+            result["collection"]["local_files"] = local
+            moved = {Path(m["from"]).resolve(): m["to"] for m in local["moved"]}
+            for key, value in result.items():
+                if key == "files":
+                    result[key] = [moved.get(Path(f).resolve(), f) for f in value]
+                elif isinstance(value, str) and key != "status" and value:
+                    result[key] = moved.get(Path(value).resolve(), value)
         saved = len(result.get("files") or [])
         if len(target_ids) < saved:
             result["collection_move_error"] = (
@@ -455,6 +468,7 @@ async def gflow_generate_image(
         project=project,
         profile=resolved_profile,
         wait=wait,
+        explicit_output=bool(output),
     )
 
     # Annotate the result with the original request parameters for context.

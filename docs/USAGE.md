@@ -154,6 +154,32 @@ Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image 
 If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
 was not moved (`missing_ids` or `collection_move_error` in `--json`).
 
+### Local folders follow collections
+
+Images generated with `--collection "World/Props"` (CLI or MCP) are saved in
+`<output dir>/World/Props/`. `collection move` and `collection rename` move those files with their
+collection and update the catalog.
+
+- Only files gflow put in a collection folder are moved. Files saved with `--out` or an output
+  file stay where you asked for them.
+- Folder names are made safe for the file system (`..`, separators, reserved Windows names), nothing
+  is written outside the output directory, and no file is overwritten (`name_2.png`).
+- Folders are shared by projects that use the same collection names.
+- If Flow succeeds and the local move fails, the file stays where it was and the command says so
+  (`local_files.errors` in `--json`).
+
+### Out of sync: gone from Flow, still local
+
+When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
+deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
+Deletions made in the browser are noticed only when gflow reads the project again:
+`collection list` and `data sync`. A failed or partial read flags nothing.
+
+The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
+the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
+it: `gflow image upload <file> --project <id> --collection <path>` (MCP `gflow_upload_image`).
+A successful upload clears the flag. Videos cannot be uploaded this way.
+
 ## `gflow docs`
 
 The documentation, from the terminal. Read-only, offline, no account, no credits — the
@@ -314,8 +340,11 @@ Options:
   --project ID              Upload into this existing project (default: GFLOW_CLI_PROJECT, else a new one).
   --profile NAME            Profile name (overrides default).
   --transport NAME          Override the transport strategy.
+  --collection PATH_OR_ID   Put the image into this collection (slash paths are created if missing).
   -o, --output json|table   Output format; --json is an alias for -o json.
 ```
+
+With `--collection`, a failed move leaves the upload in place and reports `collection_move_error`.
 
 The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) and the **20 MB size cap** before any browser starts; anything else exits 2 and nothing is sent. An upload Flow refuses exits 27 (`MediaUploadRejectedError`). With `--project` the browser runs headless under `GFLOW_CLI_BROWSER_VISIBILITY=auto`, as for `image i2i --ref`; creating a new project keeps it headed ([BROWSER_MODES.md](BROWSER_MODES.md)).
 

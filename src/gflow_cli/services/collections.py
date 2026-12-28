@@ -12,7 +12,8 @@ never retries through the browser after a lost reply.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import dataclasses
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -36,6 +37,8 @@ from gflow_cli.data.models import AssetKind
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import ConfigurationError
+from gflow_cli.services import collection_mirror
+from gflow_cli.services.catalog_sync import parse_project_contents
 
 log = structlog.get_logger(__name__)
 _T = TypeVar("_T")
@@ -111,17 +114,42 @@ async def _unused_wire() -> None:
     """The ``wire_fn`` of a write that has already given up on the wire."""
 
 
+def _reconcile(
+    db_path: Path,
+    profile_name: str,
+    project_id: str,
+    frame: object,
+    items: list[CollectionItem],
+) -> None:
+    """Note deletions made in the browser; an unreadable listing changes nothing."""
+    try:
+        listing = parse_project_contents(frame)
+    except ValueError:
+        return
+    collection_mirror.apply_listing(
+        db_path,
+        profile_name,
+        project_id,
+        present=listing.present,
+        archived=[i for it in items if it.archived for i in _ids(it)],
+        complete=listing.complete,
+    )
+
+
 async def _fetch_collections_and_items(
     profile_dir: Path,
     project_id: str,
     *,
     wire_reads: bool,
     client: FlowApiClient | None = None,
+    frames: list[object] | None = None,
 ) -> tuple[list[CollectionRecord], list[CollectionItem], str, str | None]:
     """Return ``(collections, items, route, visibility)`` via direct wire or headless fallback."""
 
     async def _wire() -> tuple[list[CollectionRecord], list[CollectionItem]]:
         frame = await flow_wire.read_project_contents(profile_dir, project_id)
+        if frames is not None:
+            frames.append(frame)
         return parse_collections_from_zzl0ze(frame, project_id)
 
     (cols, items), route, visibility = await _run_write_with_fallback(
@@ -296,6 +324,24 @@ async def _ensure_collection_path(
     return last_record, True, route, visibility
 
 
+def _segments(cols: list[CollectionRecord], collection_id: str, path: str) -> list[str]:
+    """Folder names from the root: by parent id, since a title may itself hold ``/``."""
+    by_id = {c.collection_id: c for c in cols}
+    titles: list[str] = []
+    current = by_id.get(collection_id)
+    seen: set[str] = set()
+    while current and current.collection_id not in seen:
+        seen.add(current.collection_id)
+        titles.append(current.title)
+        current = by_id.get(current.parent_collection_id or "")
+    return titles[::-1] or [s for s in path.split("/") if s]
+
+
+def _ids(item: CollectionItem) -> tuple[str, str]:
+    """The ids the catalog may know a Flow item by (empty strings are ignored downstream)."""
+    return item.item_id, item.primary_media_id or item.item_id
+
+
 def _subtree(cols: list[CollectionRecord], root_id: str) -> list[CollectionRecord]:
     """``root_id`` and its descendants, by parent id: two folders may share a display path."""
     ids = {root_id}
@@ -315,9 +361,12 @@ async def list_collections_service(
     clean_proj = _require_project_uuid(project_id, route="collections.list")
     settings = get_settings()
     profile_name, profile_dir = _resolve_profile(profile)
+    frames: list[object] = []
     cols, items, route, visibility = await _fetch_collections_and_items(
-        profile_dir, clean_proj, wire_reads=settings.wire_reads
+        profile_dir, clean_proj, wire_reads=settings.wire_reads, frames=frames
     )
+    if frames:
+        _reconcile(settings.resolved_db_path(), profile_name, clean_proj, frames[-1], items)
     path_by_id = {c.collection_id: c.path for c in cols}
 
     target_col: CollectionRecord | None = None
@@ -335,6 +384,10 @@ async def list_collections_service(
         "route": route,
         "visibility": visibility,
     }
+    if gone := collection_mirror.list_out_of_sync(
+        settings.resolved_db_path(), profile_name, clean_proj
+    ):
+        result["out_of_sync"] = gone
     if include_items:
         target_ids = {c.collection_id for c in filtered_cols} if target_col is not None else None
         filtered_items = [
@@ -410,7 +463,7 @@ async def rename_collection_service(
         ) from None
     settings = get_settings()
     profile_name, profile_dir = _resolve_profile(profile)
-    cols, _, _, _ = await _fetch_collections_and_items(
+    cols, items, _, _ = await _fetch_collections_and_items(
         profile_dir, clean_proj, wire_reads=settings.wire_reads
     )
     target = _resolve_collection(cols, collection, route="collections.rename")
@@ -437,7 +490,25 @@ async def rename_collection_service(
         path=new_path,
         item_count=target.item_count,
     )
+    renamed = [
+        dataclasses.replace(c, title=rec.title) if c.collection_id == target.collection_id else c
+        for c in cols
+    ]
+    local: dict[str, Any] = {"moved": [], "errors": []}
+    for folder in _subtree(cols, target.collection_id):
+        report = collection_mirror.move_local_files(
+            settings.resolved_db_path(),
+            settings.output_dir,
+            profile_name,
+            clean_proj,
+            [i for it in items if it.collection_id == folder.collection_id for i in _ids(it)],
+            _segments(renamed, folder.collection_id, folder.path),
+        )
+        local["moved"] += report["moved"]
+        local["errors"] += report["errors"]
+
     return {
+        **({"local_files": local} if local["moved"] or local["errors"] else {}),
         "status": "ok",
         "collection": updated.as_dict(),
         "previous_path": target.path,
@@ -459,10 +530,11 @@ async def delete_collection_service(
     clean_proj = _require_project_uuid(project_id, route="collections.delete")
     settings = get_settings()
     profile_name, profile_dir = _resolve_profile(profile)
-    cols, _, _, _ = await _fetch_collections_and_items(
+    cols, items, _, _ = await _fetch_collections_and_items(
         profile_dir, clean_proj, wire_reads=settings.wire_reads
     )
     target = _resolve_collection(cols, collection, route="collections.delete")
+    doomed = {c.collection_id for c in _subtree(cols, target.collection_id)}
 
     _, route, visibility = await _run_write_with_fallback(
         profile_dir,
@@ -472,6 +544,11 @@ async def delete_collection_service(
             profile_dir, target.collection_id, clean_proj
         ),
         ui_fn=lambda client: client.delete_collection(target.collection_id, clean_proj),
+    )
+    collection_mirror.mark_out_of_sync(
+        settings.resolved_db_path(),
+        profile_name,
+        [i for it in items if it.collection_id in doomed for i in _ids(it)],
     )
 
     return {
@@ -493,6 +570,7 @@ async def move_to_collection_service(
     profile: str | None = None,
     create_if_missing: bool = False,
     client: FlowApiClient | None = None,
+    adopt: Sequence[Path] = (),
 ) -> dict[str, Any]:
     """Move one or more items into ``collection`` (UUID/path) or project root (``""``)."""
     clean_proj = _require_project_uuid(project_id, route="collections.move")
@@ -562,6 +640,15 @@ async def move_to_collection_service(
 
     moved_ids = {str(m.get("item_id", "")).lower() for m in moved}
     missing_ids = [wid for wid in wire_ids if wid.lower() not in moved_ids]
+    local = collection_mirror.move_local_files(
+        settings.resolved_db_path(),
+        settings.output_dir,
+        profile_name,
+        clean_proj,
+        [*moved_ids, *(it.primary_media_id for it in items if it.item_id.lower() in moved_ids)],
+        _segments(cols, target_id or "", target_path),
+        adopt=adopt,
+    )
 
     res: dict[str, Any] = {
         "status": "ok",
@@ -578,4 +665,6 @@ async def move_to_collection_service(
     }
     if missing_ids:
         res["missing_ids"] = missing_ids
+    if local["moved"] or local["errors"]:
+        res["local_files"] = local
     return res

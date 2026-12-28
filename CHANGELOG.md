@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow_generate_image` accept an optional collection UUID or slash path and move all generated
   images into that folder after completion (creating missing path segments automatically; refused
   for `provider=gemini` and async `wait=false`).
+- **Local folders follow collections.** Images generated with `--collection` / `collection` are saved
+  under `<output dir>/<collection path>/`, and `collection move` / `rename` move them and update the
+  catalog. Explicit output paths win, nothing is overwritten or written outside the output
+  directory.
+- **Out-of-sync flag.** An item deleted in Flow keeps its local file and is flagged, shown by
+  `collection list`, `data list images|videos`, `data media`, `gflow_list_collections` and
+  `gflow_show_media`. Browser deletions are noticed by `collection list` and `data sync`, which now
+  also reads projects with downloaded files. Nothing is deleted.
+- **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
+  collection; uploading a flagged file again clears its flag.
 
 ### Fixed
 

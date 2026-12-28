@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -92,6 +93,7 @@ async def maybe_move_cli_images(
     profile_name: str,
     output_format: str = "table",
     client: FlowApiClient | None = None,
+    saved_paths: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Post-move generated CLI images into ``collection`` without hiding saved files on error."""
     if not collection or not collection.strip() or not images:
@@ -113,6 +115,7 @@ async def maybe_move_cli_images(
             profile=profile_name,
             create_if_missing=True,
             client=client,
+            adopt=saved_paths or (),
         )
         summary: dict[str, Any] = {
             "collection_id": res.get("collection_id"),
@@ -124,6 +127,13 @@ async def maybe_move_cli_images(
             summary["missing_ids"] = missing
             if output_format == OutputFormat.ID.value:
                 click.echo(_missing_ids_warning(missing), err=True)
+        if local := res.get("local_files"):
+            summary["local_files"] = local
+            if saved_paths is not None:
+                moved = {Path(m["from"]).resolve(): Path(m["to"]) for m in local["moved"]}
+                saved_paths[:] = [moved.get(p.resolve(), p) for p in saved_paths]
+            for error in local["errors"]:
+                click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
         return {"collection": summary}
     except Exception as exc:  # noqa: BLE001 - never hide generated files on post-move failure
         logger.warning("cli.image.collection_move_failed", collection=collection, error=str(exc))
@@ -133,6 +143,16 @@ async def maybe_move_cli_images(
                 err=True,
             )
         return {"collection_move_error": str(exc)}
+
+
+def _local_notes(local: dict[str, Any] | None) -> None:
+    """What happened to local files; on stderr, so id and table output stay as they are."""
+    if not local:
+        return
+    for item in local["moved"]:
+        click.echo(f"Local file moved: {item['from']} -> {item['to']}", err=True)
+    for error in local["errors"]:
+        click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
 
 
 def _emit_list_result(result: dict[str, Any], output_format: str, is_json: bool) -> None:
@@ -151,6 +171,13 @@ def _emit_list_result(result: dict[str, Any], output_format: str, is_json: bool)
     for c in cols:
         table.add_row(escape(str(c["path"])), str(c["collection_id"]), str(c["item_count"]))
     console.print(table)
+    if gone := result.get("out_of_sync"):
+        gone_table = Table(title="Out of sync (gone from Flow, still local)")
+        gone_table.add_column("Media ID", overflow="fold")
+        gone_table.add_column("Local file", overflow="fold")
+        for entry in gone:
+            gone_table.add_row(str(entry["media_id"]), escape(str(entry["local_path"])))
+        console.print(gone_table)
     if "items" in result:
         item_table = Table(title=f"Items ({result['item_count']})")
         item_table.add_column("Collection")
@@ -321,6 +348,7 @@ def move_subcommand(
         if not (is_json or output_format == OutputFormat.JSON.value):
             if missing := result.get("missing_ids"):
                 click.echo(_missing_ids_warning(missing), err=True)
+            _local_notes(result.get("local_files"))
 
     run_with_handlers(
         _run, cli_command="collection move", as_json=is_json, output_format=output_format
@@ -353,6 +381,8 @@ def rename_subcommand(
 
     async def _run() -> None:
         result = await rename_collection_service(project_id, collection, new_name, profile=profile)
+        if not is_json:
+            _local_notes(result.get("local_files"))
         if is_json or output_format == OutputFormat.JSON.value:
             json_output.emit(result)
         elif output_format == OutputFormat.ID.value:
