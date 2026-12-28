@@ -449,19 +449,23 @@ def _folder(cols: list[CollectionRecord], record: CollectionRecord) -> str:
     get an id suffix.
     """
     plain = collection_mirror.safe_folder_name(record.title)
-    rivals = [
-        c
-        for c in cols
-        if c.parent_collection_id == record.parent_collection_id
-        and collection_mirror.safe_folder_name(c.title).casefold() == plain.casefold()
-    ]
+    siblings = [c for c in cols if c.parent_collection_id == record.parent_collection_id]
+    names = {c.collection_id: collection_mirror.safe_folder_name(c.title) for c in siblings}
+    rivals = [c for c in siblings if names[c.collection_id].casefold() == plain.casefold()]
     exact = sorted(
         (c for c in rivals if collection_mirror.safe_folder_name(c.title) == c.title),
         key=lambda c: (c.title, c.collection_id),
     )
     if len(rivals) < 2 or (exact and exact[0].collection_id == record.collection_id):
         return plain
-    return collection_mirror.clash_folder_name(record.title, record.collection_id)
+    # A sibling's own title may be the suffixed name, so lengthen the suffix until it is free.
+    taken = {n.casefold() for cid, n in names.items() if cid != record.collection_id}
+    full = len(record.collection_id)
+    for size in (4, 8, full):
+        folder = collection_mirror.clash_folder_name(record.title, record.collection_id, size)
+        if folder.casefold() not in taken:
+            break
+    return folder
 
 
 def _folders(

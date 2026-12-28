@@ -53,9 +53,9 @@ def safe_folder_name(title: str) -> str:
     return _capped(f"{stem}_{dot}{rest}", _MAX_NAME_BYTES)
 
 
-def clash_folder_name(title: str, collection_id: str) -> str:
+def clash_folder_name(title: str, collection_id: str, size: int = 4) -> str:
     """The folder of a collection whose plain name belongs to a sibling."""
-    suffix = f"~{collection_id[:4]}"
+    suffix = f"~{collection_id[:size]}"
     return _capped(safe_folder_name(title), _MAX_NAME_BYTES - len(suffix)) + suffix
 
 

@@ -830,6 +830,10 @@ def _records(*specs: tuple[str, str, str | None]) -> list[object]:
         # The same title twice.
         ([("bbbb2222", "Props", None), ("aaaa1111", "Props", None)],
          {"aaaa1111": "Props", "bbbb2222": "Props~bbbb"}),
+        # A sibling already holds the suffixed name: the suffix grows.
+        ([("aaaa1111", "Props", None), ("bbbb2222", "Props", None),
+          ("cccc3333", "Props~BBBB", None)],
+         {"aaaa1111": "Props", "bbbb2222": "Props~bbbb2222", "cccc3333": "Props~BBBB"}),
         # Different parents do not clash.
         ([("aaaa1111", "A", None), ("bbbb2222", "A", "aaaa1111")],
          {"aaaa1111": "A", "bbbb2222": "A"}),
