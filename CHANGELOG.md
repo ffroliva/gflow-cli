@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Supported natively by Edge (`boundary="WordBoundary"`) and ElevenLabs (`/with-timestamps`);
   audio-only providers (such as `gemini`) still save the audio and return a typed
   `ConfigurationError` until forced alignment is added. An existing sidecar is refused before
-  synthesis.
+  synthesis (except an empty file older than 60 s, cleared like `--out-file`).
 
 ### Changed
 

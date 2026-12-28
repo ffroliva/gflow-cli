@@ -722,3 +722,26 @@ def test_provider_without_native_timings_still_saves_audio(tmp_path: Path) -> No
     assert target.read_bytes() == b"wav"
     assert raised.value.charged == "yes"
     assert not (tmp_path / "voice.wav.words.json").exists()
+
+
+def test_free_provider_invalid_timings_keeps_charged_no_and_saved_audio(tmp_path: Path) -> None:
+    from gflow_cli.errors import WireFormatError
+    from gflow_cli.services.word_timings import WordTiming
+
+    target = tmp_path / "voice.mp3"
+    synth = FakeSynthesizer(
+        SynthesisResult(
+            b"mp3",
+            "audio/mpeg",
+            words=(WordTiming("late", 500, 600), WordTiming("early", 100, 200)),
+            timing_source="native",
+            language="en",
+        )
+    )
+    with pytest.raises(WireFormatError, match="audio was saved") as raised:
+        narrate(
+            text="late early", out_file=target, provider="edge", timings=True, synthesizer=synth
+        )
+    assert raised.value.charged == "no"
+    assert target.read_bytes() == b"mp3"
+    assert str(target) in str(raised.value)

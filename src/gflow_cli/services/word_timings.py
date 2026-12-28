@@ -79,17 +79,30 @@ def validate_word_timings(words: Sequence[WordTiming], duration_ms: int) -> None
 
 
 def _to_ms(value: object, idx: int, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise WireFormatError(
             detail=f"Alignment {field} at index {idx} is not a finite number.",
             route=_TIMINGS_ROUTE,
         )
-    if value < 0:
+    try:
+        seconds = float(value)
+        scaled = seconds * 1000
+    except OverflowError:
+        raise WireFormatError(
+            detail=f"Alignment {field} at index {idx} overflows millisecond range.",
+            route=_TIMINGS_ROUTE,
+        ) from None
+    if not (math.isfinite(seconds) and math.isfinite(scaled)):
+        raise WireFormatError(
+            detail=f"Alignment {field} at index {idx} is not a finite number.",
+            route=_TIMINGS_ROUTE,
+        )
+    if seconds < 0:
         raise WireFormatError(
             detail=f"Alignment {field} at index {idx} is negative.",
             route=_TIMINGS_ROUTE,
         )
-    return round(float(value) * 1000)
+    return round(scaled)
 
 
 def words_from_character_alignment(
@@ -196,10 +209,16 @@ def build_sidecar_document(
     }
 
 
-def write_sidecar_atomic(path: Path, document: dict[str, Any], *, charged: Charged = "no") -> None:
+def write_sidecar_atomic(
+    path: Path,
+    document: dict[str, Any],
+    *,
+    charged: Charged = "no",
+    saved_audio: Path | None = None,
+) -> None:
     """Write the ``words/1`` sidecar atomically without overwriting an existing file."""
     payload = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    temporary = path.with_name(f".words-{secrets.token_hex(8)}.tmp")
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     try:
         with os.fdopen(os.open(temporary, flags, 0o666), "wb") as handle:
@@ -208,11 +227,20 @@ def write_sidecar_atomic(path: Path, document: dict[str, Any], *, charged: Charg
             os.fsync(handle.fileno())
         publish_output(temporary, path)
     except (OSError, VideoAssemblyError) as exc:
-        temporary.unlink(missing_ok=True)
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        saved_note = f" (audio was saved to {saved_audio})" if saved_audio is not None else ""
+        hint = (
+            "Ensure the output directory is writable and no existing timings file blocks it; "
+            f"the audio at {saved_audio} was kept, so remove or rename it before re-running."
+            if saved_audio is not None
+            else "Ensure the output directory is writable and no existing timings file blocks it."
+        )
         raise ConfigurationError(
-            f"Could not write word-timings sidecar: {path}",
+            f"Could not write word-timings sidecar: {path}{saved_note}",
             charged=charged,
-            remediation_hint=(
-                "Ensure the output directory is writable and no existing timings file blocks it."
-            ),
+            next_action="reconcile" if charged != "no" else None,
+            remediation_hint=hint,
         ) from exc

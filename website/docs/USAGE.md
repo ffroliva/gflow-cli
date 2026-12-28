@@ -611,7 +611,8 @@ file and add `timings_path` to the `--json` output (omitted without `--timings`)
 with integer milliseconds (`start_ms >= 0`, `end_ms >= start_ms`, non-decreasing `start_ms`);
 providers without native timings (such as `gemini`) still write the audio file and exit with a
 typed `ConfigurationError` (no forced-alignment extra is shipped in this build). An existing
-sidecar is refused before synthesis so paid providers are not charged needlessly.
+sidecar is refused before synthesis (except an empty file older than 60 s, which is cleared like
+`--out-file`) so paid providers are not charged needlessly.
 
 ## `gflow audio narrate`
 

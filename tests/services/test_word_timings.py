@@ -93,6 +93,8 @@ def test_words_from_character_alignment_groups_tokens_and_punctuation() -> None:
         (["a", "b"], [0.0], [0.1], "mismatched"),
         (["a"], [-0.1], [0.1], "negative"),
         (["a"], [float("nan")], [0.1], "finite"),
+        (["a"], [1e308], [1e308], "finite"),
+        (["a"], [10**400], [10**400], "overflow"),
         (["a"], [True], [0.1], "finite"),  # type: ignore[list-item]
         (["a"], [0.5], [0.2], "precedes"),
         ([" ", " "], [0.0, 0.1], [0.1, 0.2], "no spoken word"),
@@ -154,8 +156,9 @@ def test_build_and_write_sidecar_document_atomically(tmp_path: Path) -> None:
     sidecar = sidecar_path_for(out_file)
     write_sidecar_atomic(sidecar, doc)
     assert json.loads(sidecar.read_text(encoding="utf-8")) == doc
-    with pytest.raises(ConfigurationError, match="Could not write word-timings sidecar"):
-        write_sidecar_atomic(sidecar, doc)
+    with pytest.raises(ConfigurationError, match="audio was saved") as caught:
+        write_sidecar_atomic(sidecar, doc, saved_audio=out_file)
+    assert str(out_file) in str(caught.value)
 
 
 def _install_fake_edge_tts(

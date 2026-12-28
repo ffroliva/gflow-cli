@@ -20,6 +20,7 @@ from gflow_cli.errors import (
     CreditCapExceededError,
     NextAction,
     VideoAssemblyError,
+    WireFormatError,
 )
 from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest, SynthesisResult
@@ -255,16 +256,27 @@ def _write_timings_sidecar(
     duration_ms = audio_duration_ms(
         result.audio_bytes, result.media_type, fallback_end_ms=fallback_end
     )
-    doc = build_sidecar_document(
-        out_file=out_file,
-        audio_bytes=result.audio_bytes,
-        duration_ms=duration_ms,
-        language=result.language or infer_language(request.voice, provider),
-        provider=provider,
-        source=result.timing_source,
-        words=result.words,
-    )
-    write_sidecar_atomic(sidecar, doc, charged=paid)
+    try:
+        doc = build_sidecar_document(
+            out_file=out_file,
+            audio_bytes=result.audio_bytes,
+            duration_ms=duration_ms,
+            language=result.language or infer_language(request.voice, provider),
+            provider=provider,
+            source=result.timing_source,
+            words=result.words,
+        )
+    except WireFormatError as exc:
+        raise WireFormatError(
+            detail=f"{exc.detail} (audio was saved to {out_file})",
+            route="voice.tts.timings",
+            charged=paid,
+            next_action="reconcile" if paid == "yes" else None,
+            remediation_hint=(
+                f"The audio was kept at {out_file}, but the provider returned invalid word timings."
+            ),
+        ) from None
+    write_sidecar_atomic(sidecar, doc, charged=paid, saved_audio=out_file)
     return sidecar
 
 
