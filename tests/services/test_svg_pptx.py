@@ -1063,10 +1063,13 @@ def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     scaled, rotated = deck.slides[0]._element.findall(".//a:outerShdw", ns)
     scale = deck.slide_width / 1600
+    import math
+
     assert int(scaled.get("dist")) == round(10 * scale)
     assert int(scaled.get("blurRad")) == round(20 * scale)
     assert int(rotated.get("dist")) == round(5 * scale)
-    assert int(rotated.get("dir")) != int(scaled.get("dir"))
+    expected_dir = round((math.degrees(math.atan2(3, -4)) % 360) * 60000) % 21_600_000
+    assert int(rotated.get("dir")) == expected_dir
 
 
 def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: Path) -> None:
@@ -1208,6 +1211,19 @@ def test_single_drop_shadow_applies_css_flood_paint(tmp_path: Path) -> None:
         '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
         '<feOffset in="b" dx="abc" dy="0" result="o"/>'
         '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feOffset in="b" dx="1_0" dy="0" result="o"/>'
+        '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" flood-opacity="0.25garbage" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="1_0" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
     ],
     ids=[
         "morphology",
@@ -1229,6 +1245,9 @@ def test_single_drop_shadow_applies_css_flood_paint(tmp_path: Path) -> None:
         "blur-mean-overflow",
         "offset-above-drawingml-max",
         "offset-malformed",
+        "offset-underscore",
+        "flood-opacity-garbage",
+        "blur-underscore",
     ],
 )
 def test_non_shadow_or_invalid_filters_stay_degraded(tmp_path: Path, filter_body: str) -> None:

@@ -11,7 +11,7 @@ from gflow_cli.services.svg_pptx.color import color, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.parse import SVG, XLINK_HREF, local
 from gflow_cli.services.svg_pptx.result import SvgPptxResult
 from gflow_cli.services.svg_pptx.style import parse_css_classes, style_map
-from gflow_cli.services.svg_pptx.units import length, to_float
+from gflow_cli.services.svg_pptx.units import NUMBER, length, to_float
 
 
 @dataclass
@@ -43,6 +43,16 @@ _COMPOSITE_SHADOW_TAGS = frozenset(
 )
 
 
+def _valid_opacity(raw: str | None) -> bool:
+    if raw is None or not raw.strip():
+        return True
+    s = raw.strip()
+    num = s[:-1].strip() if s.endswith("%") else s
+    if not NUMBER.fullmatch(num):
+        return False
+    return math.isfinite(float(num))
+
+
 def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple[str, float] | None:
     resolved: dict[str, str] = {}
     for prop in ("flood-color", "flood-opacity"):
@@ -53,8 +63,11 @@ def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple
     for cls in (flood.get("class") or "").split():
         resolved.update(classes.get(f".{cls}", {}))
     resolved.update(style_map(flood))
+    raw_opacity = resolved.get("flood-opacity")
+    if not _valid_opacity(raw_opacity):
+        return None
     raw_color = resolved.get("flood-color", "#000000")
-    alpha = opacity(resolved.get("flood-opacity")) * rgba_alpha(raw_color)
+    alpha = opacity(raw_opacity) * rgba_alpha(raw_color)
     rgb = color(raw_color)
     if rgb is None and raw_color.strip().lower() == "transparent":
         return "000000", 0.0
@@ -69,6 +82,8 @@ def _blur_std(blur: ET.Element) -> float | None:
         return None
     parts = re.split(r"[\s,]+", raw)
     if len(parts) not in (1, 2):
+        return None
+    if any(not NUMBER.fullmatch(p) for p in parts):
         return None
     try:
         vals = [float(p) for p in parts]
@@ -117,8 +132,11 @@ def _shadow_root(children: list[ET.Element]) -> int | None:
 def _parse_coord(raw: str | None) -> float | None:
     if raw is None or not raw.strip():
         return 0.0
+    text = raw.strip()
+    if not NUMBER.fullmatch(text):
+        return None
     try:
-        val = float(raw.strip())
+        val = float(text)
     except ValueError:
         return None
     return val if math.isfinite(val) else None
