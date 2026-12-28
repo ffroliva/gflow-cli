@@ -442,29 +442,33 @@ async def _create_missing_segments(
     return last_record, True, route, visibility
 
 
-def _folder(cols: list[CollectionRecord], record: CollectionRecord) -> str:
-    """One collection's folder name, told apart from siblings that would share it.
+def _sibling_folders(siblings: list[CollectionRecord]) -> dict[str, str]:
+    """A distinct folder name for each of these siblings, by collection id.
 
-    Among siblings that collide (also by case only, as macOS and Windows see it), the one
-    whose title is already the folder name keeps it; identical titles go by id. The others
-    get an id suffix.
+    Names collide also by case only, as macOS and Windows see it. Of a colliding group, the
+    collection whose title is already the folder name keeps it (identical titles go by id);
+    the others, in id order, take the first id suffix nothing else holds.
     """
-    plain = collection_mirror.safe_folder_name(record.title)
-    siblings = [c for c in cols if c.parent_collection_id == record.parent_collection_id]
-    names = {c.collection_id: collection_mirror.safe_folder_name(c.title) for c in siblings}
-    rivals = [c for c in siblings if names[c.collection_id].casefold() == plain.casefold()]
-    exact = sorted(
-        (c for c in rivals if collection_mirror.safe_folder_name(c.title) == c.title),
-        key=lambda c: (c.title, c.collection_id),
-    )
-    if len(rivals) < 2 or (exact and exact[0].collection_id == record.collection_id):
-        return plain
-    # A sibling's own title may be the suffixed name, so try suffixes until one is free.
-    taken = {n.casefold() for cid, n in names.items() if cid != record.collection_id}
-    cid = record.collection_id
-    tags = itertools.chain((cid[:4], cid[:8], cid), (f"{cid}-{n}" for n in itertools.count(2)))
-    folders = (collection_mirror.clash_folder_name(record.title, tag) for tag in tags)
-    return next(folder for folder in folders if folder.casefold() not in taken)
+    plain = {c.collection_id: collection_mirror.safe_folder_name(c.title) for c in siblings}
+    taken = {name.casefold() for name in plain.values()}
+    groups: dict[str, list[CollectionRecord]] = {}
+    for c in sorted(siblings, key=lambda c: (c.title, c.collection_id)):
+        groups.setdefault(plain[c.collection_id].casefold(), []).append(c)
+    folders: dict[str, str] = {}
+    others: list[CollectionRecord] = []
+    for group in groups.values():
+        exact = [c for c in group if plain[c.collection_id] == c.title]
+        keeper = group[0] if len(group) == 1 else exact[0] if exact else None
+        if keeper:
+            folders[keeper.collection_id] = plain[keeper.collection_id]
+        others += [c for c in group if c is not keeper]
+    for c in sorted(others, key=lambda c: c.collection_id):
+        cid = c.collection_id
+        tags = itertools.chain((cid[:4], cid[:8], cid), (f"{cid}-{n}" for n in itertools.count(2)))
+        names = (collection_mirror.clash_folder_name(c.title, tag) for tag in tags)
+        folders[cid] = next(name for name in names if name.casefold() not in taken)
+        taken.add(folders[cid].casefold())
+    return folders
 
 
 def _folders(
@@ -487,7 +491,8 @@ def _folders(
     folders: list[str] = []
     notes: list[str] = []
     for record in reversed(chain):
-        folder = _folder(cols, record)
+        siblings = [c for c in cols if c.parent_collection_id == record.parent_collection_id]
+        folder = _sibling_folders(siblings)[record.collection_id]
         folders.append(folder)
         if folder != record.title:
             notes.append(f"Collection {record.title!r} is saved in folder {folder!r}.")

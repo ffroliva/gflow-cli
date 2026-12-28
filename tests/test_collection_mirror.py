@@ -839,6 +839,9 @@ def _records(*specs: tuple[str, str, str | None]) -> list[object]:
           ("c1", "Props~bbbb", None), ("c2", "Props~bbbb2222", None),
           ("c3", "Props~bbbb2222-x", None)],
          {"bbbb2222-x": "Props~bbbb2222-x-2"}),
+        # Ids that start alike still get different suffixes.
+        ([("bbbb2222", "What*", None), ("bbbb1111", "What?", None)],
+         {"bbbb1111": "What_~bbbb", "bbbb2222": "What_~bbbb2222"}),
         # Different parents do not clash.
         ([("aaaa1111", "A", None), ("bbbb2222", "A", "aaaa1111")],
          {"aaaa1111": "A", "bbbb2222": "A"}),
