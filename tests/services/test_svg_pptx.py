@@ -1140,6 +1140,35 @@ def test_single_drop_shadow_applies_css_flood_paint(tmp_path: Path) -> None:
     assert shadow.find("a:srgbClr/a:alpha", ns).get("val") == "25000"
 
 
+def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="5" result="b"/>'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<rect x="0" y="0" width="20" height="20" fill="#fff" '
+        'transform="scale(2)" filter="url(#drop)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadow = deck.slides[0]._element.find(".//a:outerShdw", ns)
+    assert shadow is not None
+    scale = deck.slide_width / 1600
+    assert int(shadow.get("dist")) == round(10 * scale)
+    assert int(shadow.get("blurRad")) == round(20 * scale)
+
+
 @pytest.mark.parametrize(
     "filter_body",
     [

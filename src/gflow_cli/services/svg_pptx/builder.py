@@ -271,7 +271,7 @@ class SlideBuilder:
             name=_name(el),
             fill_xml=fill,
             line_xml=line,
-            effect_xml=effect_xml(self.ctx, style),
+            effect_xml=effect_xml(self.ctx, style, m),
             geometry_xml=geom,
             corner_ratio=corner_ratio,
         )
