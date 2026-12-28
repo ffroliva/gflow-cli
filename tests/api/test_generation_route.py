@@ -746,7 +746,7 @@ def test_auto_ui_route_launches_headed() -> None:
         route = choose_upscale_route(scale, square, flow_host="", proxy_configured=False)
         assert plan_visibility(VisibilitySetting.AUTO, [route]) == BrowserVisibility.HEADED
 
-    # Local --ref I2I (ref_paths or catalogued local path ref)
+    # Local --ref I2I, not uploaded yet
     local_ref_req = GenerateImageRequest(
         prompt="p",
         model=ImageModel.NARWHAL,
@@ -756,26 +756,6 @@ def test_auto_ui_route_launches_headed() -> None:
         plan_visibility(
             VisibilitySetting.AUTO,
             [choose_image_route(local_ref_req, flow_host="", proxy_configured=False)],
-        )
-        == BrowserVisibility.HEADED
-    )
-    local_ref_obj_req = GenerateImageRequest(
-        prompt="p",
-        model=ImageModel.NARWHAL,
-        refs=[
-            ImageRef(
-                "ref-uuid",
-                display_name="r",
-                local_path="local.png",
-                local_sha256="sha256abc",
-                in_project=True,
-            )
-        ],
-    )
-    assert (
-        plan_visibility(
-            VisibilitySetting.AUTO,
-            [choose_image_route(local_ref_obj_req, flow_host="", proxy_configured=False)],
         )
         == BrowserVisibility.HEADED
     )
@@ -940,7 +920,7 @@ def test_direct_can_serve_rules() -> None:
     assert direct_can_serve(req_beluga_ref) is True
 
     # Harbor Seal and Beluga Thinking Med (Nano Banana 3): portrait count 1, no refs -> True;
-    # landscape, count 2, or in-project ref -> False
+    # landscape or count 2 -> False
     for non_narwhal in (ImageModel.HARBOR_SEAL, ImageModel.BELUGA_THINKING_MED):
         req_m = GenerateImageRequest(
             prompt="a cat",
@@ -954,7 +934,10 @@ def test_direct_can_serve_rules() -> None:
         req_m_ref = replace(req_m, refs=[ImageRef("uuid-1")])
         assert direct_can_serve(req_m_ref) is True
         in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
-        assert direct_can_serve(replace(req_m_ref, refs=in_project)) is False
+        assert direct_can_serve(replace(req_m_ref, refs=in_project)) is True  # #2332
+        # nano-pro is unmeasured: a captioned image of this project keeps the composer.
+        pro = replace(req_m_ref, refs=in_project, model=ImageModel.GEM_PIX_2)
+        assert direct_can_serve(pro) is False
         assert direct_can_serve(replace(req_m_ref, count=2)) is False
 
     # Agentic UI mode -> False
@@ -1071,13 +1054,14 @@ def test_a_run_batch_child_of_an_uncaptioned_parent_goes_direct_only() -> None:
     assert direct_can_serve(replace(lite, count=2)) is False
 
 
-def test_an_in_project_ref_with_its_local_file_keeps_the_upload_path() -> None:
-    """An in-project ref holding its local file goes through the upload rules (#772)."""
+def test_an_in_project_ref_with_its_local_file_goes_direct() -> None:
+    """Flow takes the media id wherever the image is; the composer's picker finds only the
+    images outside every collection (#2332)."""
     ref = ImageRef(
         "uuid-1", in_project=True, display_name="i", local_path="a", local_sha256="0" * 64
     )
     request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
-    assert direct_can_serve(request) is False
+    assert direct_can_serve(request) is True
 
 
 @pytest.mark.parametrize(
@@ -1412,6 +1396,19 @@ def _local_sha() -> str:
         # Headless was measured with one local file and nano2 only (#1554).
         ({"ref_paths": (Path("a.jpg"), Path("b.jpg"))}, False),
         ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.GEM_PIX_2}, False),
+        *(
+            (
+                {
+                    "ref_paths": (Path("a.jpg"),),
+                    "model": model,
+                    "aspect": ImageAspect.PORTRAIT,
+                    "count": 1,
+                },
+                False,
+            )
+            for model in ImageModel
+            if model is not ImageModel.NARWHAL
+        ),
         (
             {
                 "ref_paths": (Path("a.jpg"),),

@@ -178,6 +178,7 @@ def _emit_images_table(rows: list[ImageRow]) -> None:
         "CREATED",
         "COPIES",
         "LOCAL_PATH",
+        "OUT_OF_SYNC",
     ):
         tbl.add_column(col)
     for r in rows:
@@ -191,6 +192,7 @@ def _emit_images_table(rows: list[ImageRow]) -> None:
             r.created_at.strftime("%Y-%m-%d %H:%M"),
             str(r.copy_count),
             r.local_path or "",
+            (r.out_of_sync_at or "")[:10],
         )
     Console().print(tbl)
 
@@ -209,6 +211,7 @@ def _emit_videos_table(rows: list[VideoRow]) -> None:
         "STATUS",
         "COPIES",
         "LOCAL_PATH",
+        "OUT_OF_SYNC",
     ):
         tbl.add_column(col)
     for r in rows:
@@ -224,6 +227,7 @@ def _emit_videos_table(rows: list[VideoRow]) -> None:
             escape(r.status or ""),
             str(r.copy_count),
             r.local_path or "",
+            (r.out_of_sync_at or "")[:10],
         )
     Console().print(tbl)
 
@@ -445,6 +449,8 @@ async def _run_media(
             table.add_row(f"local_path_{idx}", safe_path_text(local_file.path))
         else:
             table.add_row(f"cloud_uri_{idx}", local_file.cloud_uri or "")
+    if history.get("out_of_sync_at"):
+        table.add_row("out_of_sync", f"gone from Flow, still local ({history['out_of_sync_at']})")
     console.print(table)
 
 
@@ -1153,6 +1159,7 @@ def _sync_payload(summary: Any, *, dry_run: bool) -> dict[str, Any]:
         "ghosts_marked": summary.ghosts_marked,
         "ghosts_cleared": summary.ghosts_cleared,
         "rows_still_nameless": summary.rows_still_nameless,
+        "downloaded_projects_unchecked": getattr(summary, "downloaded_unchecked", 0),
         "failures": [
             {"project_id": pid, "error": type(err).__name__} for pid, err in summary.failures
         ],
@@ -1294,6 +1301,11 @@ def _media_sync_warnings(summary: Any) -> list[str]:
             f"{incomplete} project(s) returned a listing gflow cannot prove complete; their "
             "captions were written but no ghost marks were set."
         )
+    if unchecked := getattr(summary, "downloaded_unchecked", 0):
+        warnings.append(
+            f"{unchecked} project(s) with downloaded files were not checked for deletions; "
+            "raise --max-projects or --limit to include them."
+        )
     return warnings
 
 
@@ -1375,6 +1387,8 @@ async def _run_data_sync(
     if as_json:
         json_output.emit(_sync_payload(summary, dry_run=dry_run))
     else:
+        for warning in _media_sync_warnings(summary):
+            click.echo(f"Warning: {warning}", err=True)
         _echo_sync_summary(summary, dry_run=dry_run)
 
 
@@ -1402,8 +1416,8 @@ async def _run_data_sync(
     "--limit",
     type=click.IntRange(1),
     default=None,
-    help="Visit at most N nameless projects (newest first). On flow.google.com it bounds the "
-    "caption sweep, not the title sync.",
+    help="Visit at most N projects: nameless ones first, then downloaded ones. On "
+    "flow.google.com it bounds the caption sweep, not the title sync.",
 )
 @click.option(
     "--since",

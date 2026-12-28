@@ -150,7 +150,8 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     image outside the project, #933/#1906) or one named character (count 1-4), or
     several distinct ones (:func:`multi_ref_limit`).
     HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait, count 1, with at
-    most one reference, from another project or uncaptioned (#1906, #1922, #2111).
+    most one reference (#1906, #1922, #2111, #2332); with GEM_PIX_2 it is from another
+    project or uncaptioned.
     BELUGA_THINKING_MED also takes several references (:func:`multi_ref_limit`, #2142).
     """
     return (
@@ -178,10 +179,12 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
     return (
         request.aspect is ImageAspect.PORTRAIT
         and request.count == 1
-        # One image from another project (#1906) or an uncaptioned one of this project
-        # (measured with nano2-lite and nano3, #2111); a captioned one keeps the composer.
-        # nano-pro is unmeasured: the composer refuses that ref, so direct is its only route.
-        and not any(ref.in_project and ref.display_name for ref in request.refs)
+        # nano2-lite and nano3 are measured with any single image. nano-pro is not: a
+        # captioned one of this project keeps the composer, which refuses every other.
+        and not (
+            request.model is ImageModel.GEM_PIX_2
+            and any(ref.in_project and ref.display_name for ref in request.refs)
+        )
         and not request.reference_entities
         and not request.reference_entity_names
     )
@@ -214,14 +217,11 @@ def multi_ref_limit(request: GenerateImageRequest) -> str | None:
 
 
 def _references_measured(request: GenerateImageRequest) -> bool:
-    if multi_ref_limit(request) is not None:
-        return False
     # Flow's ogiZ0b references an image of another project, or one gflow never catalogued,
     # by its media id alone (#933); the UI picker cannot. An uncaptioned in-project one gets
-    # the stand-in chip caption, whether or not its downloaded file is kept (#1906): the UI
-    # refuses it. A captioned in-project one holding its local file goes through the upload
-    # rules (#772).
-    return not any(r.in_project and r.local_path and r.display_name for r in request.refs)
+    # the stand-in chip caption (#1906): the UI refuses it. One in a project collection is
+    # accepted too, where the picker lists only the images outside every collection (#2332).
+    return multi_ref_limit(request) is None
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:

@@ -113,6 +113,26 @@ async def test_the_key_of_another_request_is_refused(jobs: _Jobs, changed: dict[
     assert len(jobs.ran) == 1
 
 
+async def test_the_collection_is_part_of_the_request(jobs: _Jobs) -> None:
+    """The images move after the job, so the same key must not move them somewhere else."""
+    moves: list[str] = []
+
+    async def move(*_: Any, collection: str, **__: Any) -> dict[str, Any]:
+        moves.append(collection)
+        return {}
+
+    project = "9f0c1d2e-3b4a-4c5d-8e7f-001122334455"
+    with patch("gflow_cli.services.collections.move_to_collection_service", move):
+        await _image(idempotency_key=KEY, project=project, collection="A")
+        refused = await _image(idempotency_key=KEY, project=project, collection="B")
+        # The first call may have died between the job and the move: a repeat finishes it.
+        repeated = await _image(idempotency_key=KEY, project=project, collection="A")
+    assert refused["error"]["title"] == "Idempotency Key Reused"
+    assert repeated["idempotent_replay"] is True
+    assert moves == ["A", "A"]
+    assert len(jobs.ran) == 1
+
+
 async def test_a_reference_with_new_content_is_another_request(jobs: _Jobs, tmp_path: Path) -> None:
     ref = tmp_path / "ref.png"
     ref.write_bytes(b"first")

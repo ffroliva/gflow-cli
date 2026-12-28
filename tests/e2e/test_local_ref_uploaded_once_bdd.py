@@ -4,16 +4,16 @@ Binds ``tests/features/local_ref_uploaded_once.feature``. Selected by ``-m e2e_i
 see ``docs/E2E_TESTING.md`` § BDD-bound e2e.
 
 **Why an e2e.** Offline tests prove the catalog lookup and the retry with a fake client.
-Only a live run proves the recorded caption is the one Flow's ``@`` picker finds in a
-later process, and that the submit carries the recorded media id.
+Only a live run proves that Flow takes the recorded media id in a later process, and that
+its answer for an id it does not hold starts a new upload.
 
 **Host-aware.** On labs the transport has no in-place upload and the editor's own dialog
 dedups by file name (#314), so this contract is flow.google.com's; a labs-served run is
 skipped with that reason rather than asserted against the wrong contract.
 
 **A recorded image the project no longer holds** (deleted since) is staged by pointing
-the catalog row at an id the project does not hold: the composer sees the same thing, no
-tile in the grid. The run waits out the in-place search (up to 90 s), then re-uploads.
+the catalog row at an id Flow does not hold: the direct request is answered NOT_FOUND with
+no image made, then the file is uploaded again.
 
 **Cost.** Two images of daily quota per scenario, zero Veo credits.
 """
@@ -39,9 +39,20 @@ from .test_image_uuid_ref_e2e import _json_payload, _run_gflow
 
 scenarios("../features/local_ref_uploaded_once.feature")
 
-_UPLOADED = "migrated.reference_uploaded"
+_UPLOADED = "direct.upload"
 _REUSED = "reference_uploads.reused"
-_ATTACHED_IN_PLACE = "migrated.existing_references_attached"
+_SENT = "direct.frame_built"
+
+
+def _recorded_uploads(env: RedactedEnv) -> list[str]:
+    """Media ids of the catalogued uploads, oldest first."""
+    with sqlite3.connect(env["GFLOW_CLI_DB_PATH"]) as conn:
+        rows = conn.execute(
+            "SELECT a.flow_media_id FROM operations o"
+            " JOIN operation_assets oa ON oa.operation_id = o.id AND oa.role = 'output'"
+            " JOIN assets a ON a.id = oa.asset_id WHERE o.mode = 'upload_image' ORDER BY o.rowid"
+        ).fetchall()
+    return [str(row[0]) for row in rows]
 
 
 def _info(env: RedactedEnv) -> RedactedEnv:
@@ -82,7 +93,7 @@ def _first(e2e_env: RedactedEnv, tmp_path: Path) -> dict[str, Any]:
         "ref": ref,
         "out": out,
         "project_id": str(payload["project_id"]),
-        "media_id": str(uploaded[0]["media_id"]),
+        "media_id": _recorded_uploads(e2e_env)[-1],
     }
 
 
@@ -152,11 +163,8 @@ def _in_place(world: dict[str, Any]) -> None:
     assert _UPLOADED not in names, f"the file was uploaded again: {sorted(set(names))}"
     reused = [e for e in events if e.get("event") == _REUSED]
     assert reused and reused[-1].get("media_id") == world["media_id"], sorted(set(names))
-    attached = [e for e in events if e.get("event") == _ATTACHED_IN_PLACE]
-    assert attached, f"no {_ATTACHED_IN_PLACE}; observed: {sorted(set(names))}"
-    assert list(attached[-1].get("media_ids") or []) == [world["media_id"]], attached[-1]
-    guarded = [e for e in events if e.get("event") == "migrated.image_submit_guarded"]
-    assert guarded and guarded[-1].get("outcome") == "passed", guarded
+    sent = [e for e in events if e.get("event") == _SENT]
+    assert sent and sent[-1].get("body_media") == 1, sorted(set(names))
 
 
 _GONE = "00000000-0000-4000-8000-000000000772"
@@ -181,9 +189,29 @@ def _reuploaded(world: dict[str, Any]) -> None:
     assert "reference_uploads.recorded_image_gone" in names, sorted(set(names))
     uploaded = [e for e in events if e.get("event") == _UPLOADED]
     assert len(uploaded) == 1, sorted(set(names))
-    fresh = str(uploaded[0]["media_id"])
-    guarded = [e for e in events if e.get("event") == "migrated.image_submit_guarded"]
-    assert guarded and guarded[-1].get("outcome") == "passed", guarded
-    with sqlite3.connect(world["env"]["GFLOW_CLI_DB_PATH"]) as conn:
-        rows = conn.execute("SELECT 1 FROM assets WHERE flow_media_id = ?", (fresh,)).fetchall()
-    assert rows, f"the new upload {fresh} was not recorded"
+    fresh = _recorded_uploads(world["env"])[-1]
+    assert fresh not in (_GONE, world["media_id"]), "the new upload was not recorded"
+
+
+@pytest.mark.e2e
+@pytest.mark.e2e_image
+def test_only_the_gone_image_of_two_is_uploaded_again(e2e_env: RedactedEnv, tmp_path: Path) -> None:
+    """Flow does not say which of two references it misses; the project listing does (#2332)."""
+    files = [
+        _tiny_png(tmp_path / "a.png", color=(200, 120, 40)),
+        _tiny_png(tmp_path / "b.png", color=(40, 120, 200)),
+    ]
+    base = ["image", "i2i", "both tiles side by side", "--ref", str(files[0])]
+    base += ["--ref", str(files[1]), "--model", "nano2", "--out", str(tmp_path / "o"), "--json"]
+    first = _run_gflow([*base, "--project-name", "e2e-2332"], _info(e2e_env))
+    assert first.returncode == 0, f"stderr tail: {first.stderr[-800:]!r}"
+    kept, gone = _recorded_uploads(e2e_env)[-2:]
+    with sqlite3.connect(e2e_env["GFLOW_CLI_DB_PATH"]) as conn:
+        conn.execute("UPDATE assets SET flow_media_id = ? WHERE flow_media_id = ?", (_GONE, gone))
+
+    project = str(_json_payload(first.stdout)["project_id"])
+    again = _run_gflow([*base, "--project", project], _info(e2e_env))
+    assert again.returncode == 0, f"stderr tail: {again.stderr[-800:]!r}"
+    uploads = [e for e in _event_records(again.stderr) if e.get("event") == _UPLOADED]
+    assert len(uploads) == 1, "only the gone image is uploaded again"
+    assert kept in _recorded_uploads(e2e_env)

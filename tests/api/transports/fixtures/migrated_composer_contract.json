@@ -52,7 +52,7 @@
     "attach_existing_references": "function (self, page: 'Page', refs: 'tuple[ImageRef, ...]', tokens: 'dict[str, str]') -> 'tuple[str, ...]' sha=e83f5f7bf7efbe9a",
     "attach_references": "function (self, page: 'Page', project_id: 'str', paths: 'tuple[Path, ...]') -> 'tuple[str, ...]' sha=5c3a84f95c4b589c",
     "attach_start_frame": "function (self, page: 'Page', project_id: 'str', image_path: 'Path') -> 'str' sha=571cc3d19f2f3eab",
-    "await_existing_references": "function (self, page: 'Page', refs: 'tuple[ImageRef, ...]') -> 'dict[str, str]' sha=602b147b5946c684",
+    "await_existing_references": "function (self, page: 'Page', refs: 'tuple[ImageRef, ...]') -> 'dict[str, str]' sha=6fce5b283ffe3827",
     "clear_composer": "function (self, page: 'Page') -> 'None' sha=6bce2f102346f575",
     "clip_bytes": "staticmethod (page: 'Page', record: 'GenerationRecord', *, wait_s: 'float | None' = None) -> 'bytes' sha=49fff6cf462f5412",
     "download": "function (self, page: 'Page', record: 'GenerationRecord', save: 'ClipSaver') -> 'Path | None' sha=5965d8b562d8e8d0",

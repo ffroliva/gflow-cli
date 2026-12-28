@@ -23,6 +23,7 @@ from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError, WireFormatError
+from gflow_cli.services import collection_mirror
 from gflow_cli.services.provider_media import refuse_provider_matches, refuse_provider_media
 
 log = structlog.get_logger(__name__)
@@ -302,6 +303,9 @@ async def set_archived_media_service(
         final_archived = True
     else:
         final_archived = bool(res_archived) if res_archived is not None else False
+
+    mark = collection_mirror.mark_out_of_sync if archived else collection_mirror.clear_out_of_sync
+    mark(settings.resolved_db_path(), profile_name, [media_id, wire_id])
 
     restore_hint = None
     if archived:
