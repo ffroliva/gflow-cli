@@ -21,6 +21,7 @@ from gflow_cli.api.video import (
 )
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.generation_params import checked_prompt_files
+from gflow_cli.mcp.idempotency import IdempotencyKeyParam
 from gflow_cli.mcp.out_file import OutFileParam, checked_input
 from gflow_cli.mcp.server import server
 
@@ -200,6 +201,7 @@ async def gflow_edit_video(  # noqa: PLR0913
     project_name: str | None = None,
     out_file: OutFileParam = None,
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
+    idempotency_key: IdempotencyKeyParam = None,
 ) -> dict[str, Any]:
     """Edit a local video file or Flow clip UUID via Flow's V2V edit surface.
 
@@ -260,7 +262,11 @@ async def gflow_edit_video(  # noqa: PLR0913
         return payload_err
     assert payload is not None
     result = await common._run_generation_task(  # pyright: ignore[reportPrivateUsage]
-        profile=resolved_profile, task_type="edit", payload=payload, wait=wait
+        profile=resolved_profile,
+        task_type="edit",
+        payload=payload,
+        wait=wait,
+        idempotency_key=idempotency_key,
     )
     result["params"] = {
         "source": source,

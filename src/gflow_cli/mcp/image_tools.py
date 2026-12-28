@@ -18,6 +18,7 @@ from gflow_cli.mcp.generation_params import BrowserVisibilityParam, checked_prom
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import validate_image_options as _validate_image_options
+from gflow_cli.mcp.idempotency import IdempotencyKeyParam
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.server import server
 
@@ -157,6 +158,7 @@ async def gflow_generate_image(
     out_file: OutFileParam = None,
     wait: _WaitParam = True,
     browser_visibility: BrowserVisibilityParam = None,
+    idempotency_key: IdempotencyKeyParam = None,
 ) -> dict[str, Any]:
     """Generate an image via Google Flow's Imagen.
 
@@ -274,6 +276,7 @@ async def gflow_generate_image(
             browser_visibility=browser_visibility,
             output_file=output,
             wait=wait,
+            idempotency_key=idempotency_key,
             rate_limited=_rate_limited,
         )
 
@@ -343,6 +346,7 @@ async def gflow_generate_image(
         task_type=task_type,
         payload=payload,
         wait=wait,
+        idempotency_key=idempotency_key,
     )
 
     # Annotate the result with the original request parameters for context.

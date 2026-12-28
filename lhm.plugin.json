@@ -228,6 +228,18 @@
             "default": null,
             "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your own unique text for this one intended generation (a UUID, for example). Repeat the call with the same key and the same arguments after a lost reply: it returns the recorded outcome, a failure included, with idempotent_replay true, and submits nothing new. The same key with other arguments is a 400. Use a new key for a new take, or to try again after a failure."
           }
         },
         "required": [
@@ -470,6 +482,18 @@
             "default": null,
             "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your own unique text for this one intended generation (a UUID, for example). Repeat the call with the same key and the same arguments after a lost reply: it returns the recorded outcome, a failure included, with idempotent_replay true, and submits nothing new. The same key with other arguments is a 400. Use a new key for a new take, or to try again after a failure."
           }
         },
         "required": [
@@ -606,6 +630,18 @@
             "default": null,
             "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your own unique text for this one intended generation (a UUID, for example). Repeat the call with the same key and the same arguments after a lost reply: it returns the recorded outcome, a failure included, with idempotent_replay true, and submits nothing new. The same key with other arguments is a 400. Use a new key for a new take, or to try again after a failure."
           }
         },
         "required": [
@@ -757,6 +793,18 @@
             "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your own unique text for this one intended generation (a UUID, for example). Repeat the call with the same key and the same arguments after a lost reply: it returns the recorded outcome, a failure included, with idempotent_replay true, and submits nothing new. The same key with other arguments is a 400. Use a new key for a new take, or to try again after a failure."
           }
         },
         "required": [

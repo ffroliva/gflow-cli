@@ -410,6 +410,7 @@ async def test_mcp_generate_image_validates_and_forwards_thinking_level() -> Non
         task_type: str,
         payload: dict[str, object],
         wait: bool,
+        **_: object,
     ) -> dict[str, object]:
         captured["payload"] = dict(payload)
         return {"status": "completed", "files": []}

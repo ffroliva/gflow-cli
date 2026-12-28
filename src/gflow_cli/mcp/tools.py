@@ -81,6 +81,12 @@ from gflow_cli.mcp.generation_params import resolve_i2v_frame_ref as _resolve_i2
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
+from gflow_cli.mcp.idempotency import (
+    IdempotencyKeyParam,
+    enqueue_or_replay,
+    is_new_task,
+    task_id_for,
+)
 from gflow_cli.mcp.out_file import OutFileParam, checked_input, checked_refs, confine_to_output_dir
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
@@ -421,8 +427,13 @@ async def _enqueue_generation_task(
     task_type: str,
     payload: dict[str, Any],
     task_id: str,
+    sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Enqueue a generation task into generation_queue and return its handle, or the 400."""
+    """Enqueue a generation task into generation_queue and return its handle, or the 400.
+
+    ``sha256`` marks a caller-keyed task: when another call queued it first, ``status`` is
+    ``exists`` and nothing is written.
+    """
     settings = get_settings()
     db_path = settings.resolved_db_path()
 
@@ -442,12 +453,13 @@ async def _enqueue_generation_task(
     versioned_payload["input_sha256"] = await asyncio.to_thread(input_digests, payload)
 
     with DataStore.open(db_path) as store:
-        QueueRepository(store).enqueue_task(
-            task_id=task_id,
-            profile_name=profile,
-            task_type=task_type,
-            payload=versioned_payload,
-        )
+        repo = QueueRepository(store)
+        if sha256 is None:
+            repo.enqueue_task(task_id, profile, task_type, versioned_payload)
+        elif not repo.enqueue_once(
+            task_id, profile, task_type, versioned_payload | {"request_sha256": sha256}
+        ):
+            return {"status": "exists"}
 
     log.info("mcp.tool.task_enqueued", task_id=task_id, task_type=task_type, profile=profile)
     return {
@@ -618,15 +630,19 @@ async def _run_generation_task(
     task_type: str,
     payload: dict[str, Any],
     wait: bool = True,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """Enqueue a generation task and either return handle immediately or wait for completion."""
+    """Enqueue a generation task and either return handle immediately or wait for completion.
+
+    With ``idempotency_key``, an earlier call with the same key decides instead (#2238).
+    """
     visibility = _browser_visibility(payload.pop("browser_visibility", None))
     if isinstance(visibility, dict):
         return visibility
     if visibility is not None:
         payload["browser_visibility"] = visibility
     db_path = get_settings().resolved_db_path()
-    task_id = str(uuid.uuid4())
+    task_id = str(uuid.uuid4()) if idempotency_key is None else task_id_for(idempotency_key)
     enqueue = functools.partial(
         _enqueue_generation_task,
         profile=profile,
@@ -634,9 +650,13 @@ async def _run_generation_task(
         payload=payload,
         task_id=task_id,
     )
+    if idempotency_key is not None:
+        enqueue = functools.partial(
+            enqueue_or_replay, enqueue, idempotency_key, db_path=db_path, wait=wait
+        )
     if not wait:
         handle = await enqueue()
-        if handle.get("status") == "pending":
+        if is_new_task(handle):
             detach(
                 task_id,
                 _run_detached(profile, task_id, db_path),
@@ -646,7 +666,7 @@ async def _run_generation_task(
 
     try:
         handle = await enqueue()
-        if handle.get("status") != "pending":
+        if not is_new_task(handle):
             return handle
         await _execute_claimed(profile, task_id, db_path)
         return task_payload(profile, task_id, db_path)
@@ -1002,6 +1022,7 @@ async def gflow_generate_video(  # NOSONAR
     out_file: OutFileParam = None,
     wait: _WaitParam = True,
     browser_visibility: BrowserVisibilityParam = None,
+    idempotency_key: IdempotencyKeyParam = None,
 ) -> dict[str, Any]:
     """Generate a video via Google Flow's Veo.
 
@@ -1096,6 +1117,8 @@ async def gflow_generate_video(  # NOSONAR
         browser_visibility: Browser window policy for this job (mirrors the CLI
             ``--browser-visibility``; overrides ``GFLOW_CLI_BROWSER_VISIBILITY``): 'auto',
             'headless' or 'headed', case-insensitive; any other value is a 400.
+        idempotency_key: Your unique text for this one generation; repeating the call with it
+            never starts a second one (see the tool schema).
         **kwargs: Additional optional keyword arguments such as ``project_name``.
 
     Returns:
@@ -1235,7 +1258,11 @@ async def gflow_generate_video(  # NOSONAR
 
     # task_type matches the mode ("t2v", "i2v", "r2v")
     result = await _run_generation_task(
-        profile=resolved_profile, task_type=mode, payload=payload, wait=wait
+        profile=resolved_profile,
+        task_type=mode,
+        payload=payload,
+        wait=wait,
+        idempotency_key=idempotency_key,
     )
 
     # Annotate the result with the original request parameters for context.

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`idempotency_key` on the MCP generation tools (#2238).** A client that repeats
+  `gflow_generate_image`, `gflow_generate_video`, `gflow_extend_video` or `gflow_edit_video` with the
+  same key gets the recorded outcome and `idempotent_replay: true`, and no second generation is
+  submitted. The same key with other arguments is refused. It holds across processes that share one
+  `GFLOW_CLI_HOME`, and a job whose process died after its submit is never sent again. The parameter
+  is optional and calls without it behave as before; the CLI has no equivalent yet. Measured offline
+  with real processes; not measured against Flow.
+
 ### Security
 
 - **A release is published only from a tag signed by a listed key.** The release workflow used to

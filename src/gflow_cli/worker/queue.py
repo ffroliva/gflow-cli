@@ -182,6 +182,24 @@ class QueueRepository:
             updated_at=now,
         )
 
+    def enqueue_once(
+        self, task_id: str, profile_name: str, task_type: str, payload: dict[str, Any]
+    ) -> bool:
+        """Insert the row unless ``task_id`` already has one; whether this call inserted it."""
+        now = _utc_now()
+        with self._store.transaction(immediate=True):
+            cursor = self._store.conn.execute(
+                """
+                INSERT INTO generation_queue(
+                    task_id, profile_name, task_type, payload_json, status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, 'pending', ?, ?)
+                ON CONFLICT(task_id) DO NOTHING
+                """,
+                (task_id, profile_name, task_type, json.dumps(payload), now, now),
+            )
+        return cursor.rowcount == 1
+
     def get_task(self, task_id: str) -> QueueTask | None:
         row = self._store.conn.execute(
             f"SELECT {_TASK_COLUMNS} FROM generation_queue WHERE task_id = ?",  # noqa: S608 - constants and ? placeholders only, values stay bound
