@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the tool was called and opened later, so another program could swap it in between. The job now
   carries the SHA-256 of each file and fails with exit 11, `charged: no`, before any browser or
   provider call. Jobs queued by an older version still run.
+- **Logs are scrubbed of credentials as a last step, whichever part of gflow wrote them.** Until now
+  each call site had to do it. The rules also gained bare Google access and refresh tokens, Basic
+  authorization, OpenAI-style, ElevenLabs and AWS keys, JWTs, cookie-jar entries and values named
+  `token`, `api_key`, `password` or `secret`; they apply to saved error details too.
 
 ### Fixed
 

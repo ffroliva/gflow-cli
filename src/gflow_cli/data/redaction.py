@@ -53,8 +53,8 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # or on the batchexecute `f.sid=` field, which has its own rule below.
     (
         re.compile(
-            r"(?<![\w.])(?:__Secure-(?:next-auth\.session-token|[13]PSID[A-Z]*|[13]PAPISID)"
-            r"|SAPISIDHASH|SAPISID|APISID|SSID|HSID|OSID|LSID|SIDCC|SID|NID|AEC)"
+            r"(?<![\w.])(?:__Secure-(?:next-auth\.session-token(?:\.\d+)?|[13]PSID[A-Z]*|[13]PAPISID)"
+            r"|SAPISIDHASH|SAPISID|APISID|SSID|HSID|OSID|LSID|SIDCC|SID|NID|AEC|COMPASS)"
             r"\s*=\s*\S+",
             re.IGNORECASE,
         ),
@@ -91,6 +91,37 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # in two.
     # Matches both 0cAF (modern) and 03AF (v3/legacy) enterprise token prefixes.
     (re.compile(r"(?:0cAF|03AF)[A-Za-z0-9_-]{100,}"), _REDACTED_TOKEN),
+    # A cookie jar entry, as JSON or as a Python repr: the name and the value are apart.
+    (
+        re.compile(
+            r"""(["']name["']\s*:\s*["'](?:__Secure-[\w.-]+|(?:S?S|H|O|L|N)ID|S?APISID|SIDCC|AEC"""
+            r"""|COMPASS)["']\s*,\s*["']value["']\s*:\s*["'])[^"']*""",
+            re.IGNORECASE,
+        ),
+        r"\1<redacted:secret>",
+    ),
+    # A credential named in a header, a setting, a query or a JSON body. The value has to hold a
+    # digit and 8 characters, so that "token: missing" and "API_KEY: it is" survive.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9])(authorization|token|api[-_]?key|secret|password|credential)"
+            r"""(\\?["']?\s*[:=]\s*\\?["']?)(?:(?:Basic|Digest|Token)\s+)?"""
+            r"""(?=[^\s"'&,;<>\\]{0,512}\d)[^\s"'&,;<>\\]{8,}""",
+            re.IGNORECASE,
+        ),
+        r"\1\2<redacted:secret>",
+    ),
+    # Credentials recognisable by shape alone: Google OAuth access and refresh tokens, an
+    # OpenAI-style or ElevenLabs key, an AWS access key id, a JWT or JWE. Each may start only
+    # where a token run starts, so a long run is scanned once.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9_-])(?:ya29\.[A-Za-z0-9._-]{10,}|1//0[A-Za-z0-9_-]{20,}"
+            r"|sk[-_](?=[A-Za-z_-]{0,64}\d)[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])"
+            r"|eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){2,4})"
+        ),
+        "<redacted:secret>",
+    ),
     # A Google API key (the Gemini key): "AIza" and 35 key characters. No word boundary:
     # a URL-encoded query ("key%3DAIza…") puts a letter right before it.
     # Last: a Bearer or reCAPTCHA token can contain these 39 characters.
@@ -122,6 +153,33 @@ def _drop_sign_in_query(match: re.Match[str]) -> str:
     return match.group()
 
 
+# Field names whose value is a credential, compared without case, "-" and "_".
+_CREDENTIAL_KEYS = frozenset(
+    {
+        "authorization",
+        "proxyauthorization",
+        "cookie",
+        "setcookie",
+        "accesstoken",
+        "refreshtoken",
+        "idtoken",
+        "daemontoken",
+        "apikey",
+        "xapikey",
+        "xgoogapikey",
+        "xiapikey",
+        "clientsecret",
+        "password",
+    }
+)
+
+
+def _is_credential_field(key: object, value: object) -> bool:
+    name = str(key).lower().replace("-", "").replace("_", "")
+    # ``cookies`` is also a count.
+    return name in _CREDENTIAL_KEYS or (name == "cookies" and not isinstance(value, int))
+
+
 @dataclass(frozen=True)
 class PromptFields:
     prompt: str | None
@@ -150,7 +208,7 @@ def redact_metadata(value: Any) -> Any:
             # any logged body or diagnostics bundle.
             if lowered in {"token", "recaptchatoken", "sessionid", "session_id"}:
                 out[key] = _REDACTED_TOKEN
-            elif lowered in {"authorization", "cookie", "set-cookie"}:
+            elif _is_credential_field(key, item):
                 out[key] = "<redacted:secret>"
             elif lowered in SENSITIVE_URL_KEYS and isinstance(item, str):
                 out[key] = _REDACTED_URL
@@ -191,3 +249,26 @@ def scrub_secrets(text: str) -> str:
     # Links first: a whole word also holds the markup or the JSON around a link.
     text = _LINK.sub(_drop_signed_query_token, text)
     return _WHITESPACE_TOKEN.sub(_drop_signed_query_token, text)
+
+
+def scrub_value(value: Any) -> Any:
+    """:func:`scrub_secrets` over a log field of any shape; other values come back as they are.
+
+    An object a renderer would print with ``repr`` is replaced only when its ``repr`` holds a
+    secret.
+    """
+    if isinstance(value, str):
+        return scrub_secrets(value)
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, dict):
+        fields = cast("dict[Any, Any]", value)
+        return {
+            key: "<redacted:secret>" if _is_credential_field(key, item) else scrub_value(item)
+            for key, item in fields.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [scrub_value(item) for item in cast("list[Any]", value)]
+    text = repr(value)
+    scrubbed = scrub_secrets(text)
+    return value if scrubbed == text else scrubbed

@@ -25,6 +25,8 @@ _TIMEOUT_S = 300
 _CHILD = r"""
 import asyncio, json, os, sqlite3, sys
 from pathlib import Path
+import structlog
+from gflow_cli import observability
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import migrated_recover
 from gflow_cli.config import LogFormat, LogLevel
@@ -54,6 +56,10 @@ async def legacy_get(page, url, **kwargs):
 
 async def main():
     configure_logging(LogFormat.JSON, LogLevel.INFO)  # as the CLI does: the log is stderr
+    # Without the last-step scrub, which would hide a call site that leaks: both controls
+    # measure the call site.
+    structlog.configure(processors=[
+        p for p in structlog.get_config()["processors"] if p is not observability._scrub_event])
     if control == "positive":
         migrated_recover.get_signed_media = legacy_get
     if kind == "worker":

@@ -79,7 +79,13 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 - **Note the asymmetry this creates.** An *unhandled* exception is hashed (above); a
   **typed** one is not. Retyping a raise site therefore moves its text from hashed
   telemetry into plain output, so any DOM- or URL-derived content added to a `detail` must
-  be an allowlist at the raise site — nothing downstream will catch it.
+  be an allowlist at the raise site. The log scrub below is a backstop for known formats only,
+  and it does not cover the console message or `--json`.
+- **Every log event is scrubbed as the last step before it is written**, text and JSON alike:
+  Google session cookies and OAuth tokens, Bearer and Basic authorization, reCAPTCHA tokens, signed
+  links, common provider API keys, AWS key ids, JWTs, and values named `token`, `api_key`,
+  `password` or `secret`. The same rules clean the error text saved in the local catalog. A secret
+  in a format no rule knows still passes, so read a log before you share it.
 
 ### Automatic incident bundles (`GFLOW_CLI_INCIDENT_CAPTURE`, default on)
 
