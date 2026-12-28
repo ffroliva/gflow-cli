@@ -2971,8 +2971,8 @@ Deletions made in the browser are noticed only when gflow reads the project agai
 partial one flags only items it names as trashed, and a file saved in the last 10 minutes is not
 flagged for being absent. `data sync` visits projects with nameless assets first, then projects
 with downloads (newest first), and counts those `--max-projects` left out
-(`downloaded_projects_unchecked` in `--json`). `--limit` caps them too, and with `--since` the
-projects with downloads are not checked at all.
+(`downloaded_projects_unchecked` in `--json`). `--limit` caps them too. With `--since`, a project
+is checked only if it has nameless assets in that range, not merely because it has downloads.
 
 The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
 the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
