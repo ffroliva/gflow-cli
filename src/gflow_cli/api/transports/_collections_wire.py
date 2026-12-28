@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from gflow_cli.api.transports._media_trash_wire import page_exec_batchexecute
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import FlowApiError, RpcResponseUnavailableError, WireFormatError
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -83,6 +83,34 @@ def _as_list(val: object) -> list[object] | None:
 def _normalize_path(raw: str) -> str:
     parts = [p.strip() for p in raw.split("/") if p.strip()]
     return "/".join(parts)
+
+
+def create_outcome_unknown() -> RpcResponseUnavailableError:
+    """``Uxbujd`` is not idempotent: a retry without looking can make a second folder."""
+    return RpcResponseUnavailableError(
+        "Uxbujd reply unavailable",
+        route="collections.create_wire",
+        remediation_hint=(
+            "The collection create reached Flow but its reply was lost or unreadable, so the "
+            "folder may already exist. List project collections before retrying."
+        ),
+        charged="no",
+        next_action="reconcile",
+    )
+
+
+def require_delete_ack(frame: object) -> None:
+    """``cz8Z4b`` acknowledges with ``[]``; anything else does not confirm the delete."""
+    if frame != []:
+        raise RpcResponseUnavailableError(
+            "cz8Z4b acknowledgement unreadable",
+            route="collections.delete",
+            remediation_hint=(
+                "Flow did not confirm the delete. List project collections before retrying."
+            ),
+            charged="no",
+            next_action="reconcile",
+        )
 
 
 def validate_collection_title(title: str, *, field: str = "title") -> str:
@@ -286,7 +314,7 @@ def build_create_collection_payload(
 def parse_collection_record(frame: object, project_id: str) -> CollectionRecord:
     """Parse ``Uxbujd`` or ``O2COMe`` response frame into a :class:`CollectionRecord`."""
     row = _as_list(frame)
-    if not row or not isinstance(row[0], str):
+    if not row or not isinstance(row[0], str) or not row[0].strip():
         raise WireFormatError(f"Unexpected collection response frame: {frame!r}", charged="no")
     cid = row[0]
     parent_id = row[1] if len(row) > 1 and isinstance(row[1], str) and row[1].strip() else None
@@ -380,10 +408,18 @@ async def page_create_collection(
     payload = build_create_collection_payload(
         project_id, title, parent_collection_id=parent_collection_id
     )
-    frame = await page_exec_batchexecute(
-        page, CREATE_COLLECTION_RPC, payload, at_label="migrated.collections.create"
-    )
-    return parse_collection_record(frame, project_id)
+    try:
+        frame = await page_exec_batchexecute(
+            page, CREATE_COLLECTION_RPC, payload, at_label="migrated.collections.create"
+        )
+        return parse_collection_record(frame, project_id)
+    except WireFormatError:
+        raise create_outcome_unknown() from None
+    except FlowApiError as exc:
+        # An RPC code or a 4xx says Flow refused it; anything else may have run.
+        if exc.code is None and (exc.status == 200 or (exc.status or 500) >= 500):
+            raise create_outcome_unknown() from None
+        raise
 
 
 async def page_rename_collection(
@@ -400,9 +436,10 @@ async def page_rename_collection(
 async def page_delete_collection(page: Page, collection_id: str, project_id: str) -> None:
     """Delete a Flow collection via ``cz8Z4b`` inside Playwright page context."""
     payload = build_delete_collection_payload(collection_id, project_id)
-    await page_exec_batchexecute(
+    frame = await page_exec_batchexecute(
         page, DELETE_COLLECTION_RPC, payload, at_label="migrated.collections.delete"
     )
+    require_delete_ack(frame)
 
 
 async def page_move_to_collection(

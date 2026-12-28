@@ -15,10 +15,12 @@ from gflow_cli.api import flow_wire
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import _collections_wire as wire
 from gflow_cli.api.transports import _media_trash_wire as trash_wire
 from gflow_cli.cli import main as cli_main
 from gflow_cli.cli_collections import maybe_move_cli_images, print_collection_move_note
+from gflow_cli.config import reset_settings
 from gflow_cli.data.models import AssetKind, AssetRecord
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
@@ -1252,3 +1254,272 @@ async def test_maybe_move_cli_images_success_empty_and_error(
     assert "boom" in err_res["collection_move_error"]
     print_collection_move_note(err_res, "World/Assets")
     print_collection_move_note({}, "World/Assets")
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: routing, profile selection, unknown outcomes, reporting
+# ---------------------------------------------------------------------------
+
+
+def _image() -> GeneratedImage:
+    return GeneratedImage(
+        media_name=ITEM_MEDIA_1,
+        workflow_id=ITEM_WF_1,
+        fife_url="https://x",
+        seed=1,
+        prompt="p",
+        model_name_type="NANO3",
+        aspect_ratio="1:1",
+        dimensions=(512, 512),
+    )
+
+
+@pytest.mark.unit
+def test_i2i_passes_collection_to_the_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gflow_cli import cli_image
+
+    seen: dict[str, Any] = {}
+
+    async def _fake_run(**kwargs: Any) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(cli_image, "_run_i2i", _fake_run)
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "tester")
+    (tmp_path / "profile_tester").mkdir()
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    reset_settings()
+
+    res = CliRunner().invoke(
+        cli_main,
+        ["image", "i2i", "a prompt", "--ref", str(ref), "--collection", "World/Assets"],
+    )
+
+    assert res.exit_code == 0, res.output
+    assert seen["collection"] == "World/Assets"
+
+
+@pytest.mark.unit
+async def test_move_reuses_an_open_client_and_opens_no_second_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A second client on a held profile is refused by ProfileLease."""
+    monkeypatch.setattr(svc, "get_settings", lambda: _DummySettings(tmp_path, wire_writes=False))
+    monkeypatch.setattr(svc.profile_store, "resolve_profile", lambda p: p or "tester")
+
+    def _no_second_client(*_a: Any, **_kw: Any) -> None:
+        raise AssertionError("opened a second client")
+
+    monkeypatch.setattr(svc, "FlowApiClient", _no_second_client)
+
+    async def _no_wire(*_a: Any, **_kw: Any) -> None:
+        raise AssertionError("direct wire used beside an open client")
+
+    for name in ("read_project_contents", "direct_move_to_collection", "direct_create_collection"):
+        monkeypatch.setattr(svc.flow_wire, name, _no_wire)
+
+    class _OpenClient:
+        visibility = BrowserVisibility.HEADED
+
+        async def list_collections(self, project_id: str) -> Any:
+            return wire.parse_collections_from_zzl0ze(_sample_zzl0ze_frame(), project_id)
+
+        async def create_collection(
+            self, project_id: str, title: str, *, parent_collection_id: str | None = None
+        ) -> wire.CollectionRecord:
+            return wire.CollectionRecord(
+                COL_OTHER_ASSETS, title, parent_collection_id, project_id, title
+            )
+
+        async def move_media_to_collection(
+            self, item_ids: list[str], project_id: str, collection_id: str | None
+        ) -> list[dict[str, Any]]:
+            return [{"item_id": i, "collection_id": collection_id} for i in item_ids]
+
+    res = await maybe_move_cli_images(
+        PROJECT_ID, [_image()], "World/New", "tester", client=_OpenClient()
+    )
+
+    assert res["collection"]["moved_count"] == 1
+    assert res["collection"]["created_collection"] is True
+
+
+@pytest.mark.unit
+def test_explicit_default_profile_is_not_replaced_by_the_env_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(svc, "get_settings", lambda: _DummySettings(tmp_path))
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "work")
+
+    assert svc._resolve_profile("default")[0] == "default"
+    assert svc._resolve_profile(None)[0] == "work"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("status", [202, 204, 302, 500])
+def test_create_status_after_send_is_an_unknown_outcome(tmp_path: Path, status: int) -> None:
+    """Falling back to the browser would send a second create with a new UUID."""
+    with pytest.raises(WireReadUnavailable) as caught:
+        flow_wire._check(httpx.Response(status), tmp_path, rpcid="Uxbujd")
+
+    assert caught.value.reason is WireFallbackReason.REPLY_LOST
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_blank_collection_id_in_a_reply_is_refused(blank: str) -> None:
+    """A blank id would later move items to the project root and report success."""
+    with pytest.raises(WireFormatError):
+        wire.parse_collection_record([blank, None, ["World"], PROJECT_ID], PROJECT_ID)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "failure",
+    [
+        FlowApiError("Uxbujd rejected by Flow (code=None)", status=200, code=None),
+        FlowApiError("HTTP 500 from Flow page evaluation (Uxbujd)", status=500),
+        WireFormatError("Unexpected collection response frame: None"),
+    ],
+)
+async def test_browser_create_with_no_readable_reply_is_unknown(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    async def _exec(*_a: Any, **_kw: Any) -> object:
+        raise failure
+
+    monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
+
+    with pytest.raises(RpcResponseUnavailableError):
+        await wire.page_create_collection(None, PROJECT_ID, "World")  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+async def test_browser_create_explicit_refusal_stays_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _exec(*_a: Any, **_kw: Any) -> object:
+        raise FlowApiError("Uxbujd rejected by Flow (code=7)", status=200, code=7)
+
+    monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
+
+    with pytest.raises(FlowApiError) as caught:
+        await wire.page_create_collection(None, PROJECT_ID, "World")  # type: ignore[arg-type]
+
+    assert not isinstance(caught.value, RpcResponseUnavailableError)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ack", [None, "x", [1]])
+async def test_unreadable_delete_ack_is_not_reported_as_deleted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ack: object
+) -> None:
+    async def _exec(*_a: Any, **_kw: Any) -> object:
+        return ack
+
+    monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
+    with pytest.raises(RpcResponseUnavailableError):
+        await wire.page_delete_collection(None, COL_ASSETS, PROJECT_ID)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(flow_wire, "_direct_collection_rpc", _exec)
+    with pytest.raises(RpcResponseUnavailableError):
+        await flow_wire.direct_delete_collection(tmp_path, COL_ASSETS, PROJECT_ID)
+
+
+@pytest.mark.unit
+def test_move_note_prints_bracketed_names_literally(capsys: pytest.CaptureFixture[str]) -> None:
+    print_collection_move_note(
+        {"collection": {"moved_count": 1, "collection_path": "World/[/bold]"}}, "World/[/bold]"
+    )
+    print_collection_move_note({"collection_move_error": "bad [/] name"}, "[/]")
+
+    out = capsys.readouterr().out
+    assert "World/[/bold]" in out
+    assert "[/]" in out
+
+
+@pytest.mark.unit
+async def test_partial_move_is_reported_on_stderr_in_id_mode(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from gflow_cli import cli_collections
+
+    async def _partial(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        return {"moved_count": 1, "collection_path": "World", "missing_ids": [ITEM_WF_2]}
+
+    monkeypatch.setattr(cli_collections, "move_to_collection_service", _partial)
+
+    res = await maybe_move_cli_images(PROJECT_ID, [_image()], "World", "tester", "id")
+
+    assert res["collection"]["missing_ids"] == [ITEM_WF_2]
+    captured = capsys.readouterr()
+    assert ITEM_WF_2 in captured.err
+    assert captured.out == ""
+
+
+@pytest.mark.unit
+def test_delete_without_yes_says_how_to_recover() -> None:
+    res = CliRunner().invoke(
+        cli_main, ["collection", "delete", COL_ASSETS, "--project", PROJECT_ID, "--json"]
+    )
+
+    assert res.exit_code == 2
+    assert json.loads(res.output)["next_action"] == "fix_input"
+
+
+@pytest.mark.unit
+async def test_subtree_listing_follows_ids_not_display_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(svc, "get_settings", lambda: _DummySettings(tmp_path))
+    monkeypatch.setattr(svc.profile_store, "resolve_profile", lambda p: p or "tester")
+    frame = [
+        [
+            [COL_ROOT, None, ["World"], PROJECT_ID],
+            [COL_LOCS, None, ["World"], PROJECT_ID],
+            [COL_AREA, COL_LOCS, ["Props"], PROJECT_ID],
+        ],
+        [[ITEM_WF_1, COL_AREA, None, ["c", None, False, None, ITEM_MEDIA_1], PROJECT_ID]],
+    ]
+
+    async def _read(*_a: Any) -> Any:
+        return frame
+
+    monkeypatch.setattr(svc.flow_wire, "read_project_contents", _read)
+
+    res = await svc.list_collections_service(PROJECT_ID, include_items=True, collection=COL_ROOT)
+
+    assert [c["collection_id"] for c in res["collections"]] == [COL_ROOT]
+    assert res["items"] == []
+
+
+@pytest.mark.unit
+async def test_mcp_move_holds_the_profile_lock_and_reports_unidentified_images(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    locked: list[bool] = []
+
+    async def _move(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        locked.append(mcp_common._profile_lock("tester").locked())
+        return {"moved_count": 1, "collection_path": "World"}
+
+    monkeypatch.setattr(svc, "move_to_collection_service", _move)
+    monkeypatch.setattr(image_tools, "_db_collection_target_ids", lambda *_a: [])
+    result: dict[str, Any] = {
+        "status": "completed",
+        "task_id": "t",
+        "flow_project_id": PROJECT_ID,
+        "flow_media_id": ITEM_MEDIA_1,
+        "flow_workflow_id": ITEM_WF_1,
+        "files": ["a.png", "b.png"],
+    }
+
+    await image_tools._maybe_move_to_collection(
+        result, collection="World", project=None, profile="tester", wait=True
+    )
+
+    assert locked == [True]
+    assert "1 of 2" in result["collection_move_error"]

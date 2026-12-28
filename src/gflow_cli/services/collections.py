@@ -43,7 +43,7 @@ _T = TypeVar("_T")
 
 def _resolve_profile(profile: str | None) -> tuple[str, Path]:
     settings = get_settings()
-    name = profile_store.resolve_profile(None if profile in (None, "default") else profile)
+    name = profile_store.resolve_profile(profile)
     return name, settings.profile_subdir(name)
 
 
@@ -86,8 +86,15 @@ async def _run_write_with_fallback(
     action: str,
     wire_fn: Callable[[], Awaitable[_T]],
     ui_fn: Callable[[FlowApiClient], Awaitable[_T]],
+    client: FlowApiClient | None = None,
 ) -> tuple[_T, str, str | None]:
-    """Try a direct wire write when enabled; fall back to headless page evaluation."""
+    """Try a direct wire write when enabled; fall back to headless page evaluation.
+
+    ``client`` is one the caller already holds open on this profile: it is used as it is,
+    because ``ProfileLease`` refuses a second holder in the same process.
+    """
+    if client is not None:
+        return await ui_fn(client), "ui", client.visibility.value
     if wire_enabled:
         try:
             return await wire_fn(), "direct", None
@@ -100,8 +107,16 @@ async def _run_write_with_fallback(
     return res, "ui", BrowserVisibility.HEADLESS.value
 
 
+async def _unused_wire() -> None:
+    """The ``wire_fn`` of a write that has already given up on the wire."""
+
+
 async def _fetch_collections_and_items(
-    profile_dir: Path, project_id: str, *, wire_reads: bool
+    profile_dir: Path,
+    project_id: str,
+    *,
+    wire_reads: bool,
+    client: FlowApiClient | None = None,
 ) -> tuple[list[CollectionRecord], list[CollectionItem], str, str | None]:
     """Return ``(collections, items, route, visibility)`` via direct wire or headless fallback."""
 
@@ -114,7 +129,8 @@ async def _fetch_collections_and_items(
         wire_enabled=wire_reads,
         action="list",
         wire_fn=_wire,
-        ui_fn=lambda client: client.list_collections(project_id),
+        ui_fn=lambda ui: ui.list_collections(project_id),
+        client=client,
     )
     return cols, items, route, visibility
 
@@ -222,6 +238,7 @@ async def _ensure_collection_path(
     existing: list[CollectionRecord],
     wire_writes: bool,
     route_label: str,
+    client: FlowApiClient | None = None,
 ) -> tuple[CollectionRecord, bool, str, str | None]:
     """Walk ``segments`` under ``parent_id``, creating any missing collections idempotently."""
     if not segments:
@@ -238,7 +255,7 @@ async def _ensure_collection_path(
     if not remaining and last_record is not None:
         return last_record, False, "direct", None
 
-    if wire_writes:
+    if wire_writes and client is None:
         try:
             while remaining:
                 rec = await flow_wire.direct_create_collection(
@@ -254,21 +271,37 @@ async def _ensure_collection_path(
         except WireReadUnavailable as exc:
             log.info("collections.create_wire_fallback", reason=exc.reason.value)
 
-    async with FlowApiClient(
-        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
-    ) as client:
+    async def _create(ui: FlowApiClient) -> None:
+        nonlocal cur_parent, last_record
         for title in remaining:
-            rec = await client.create_collection(project_id, title, parent_collection_id=cur_parent)
+            rec = await ui.create_collection(project_id, title, parent_collection_id=cur_parent)
             rec = _with_full_path(rec, cols, cur_parent, project_id)
             cols.append(rec)
             cur_parent = rec.collection_id
             last_record = rec
 
+    _, route, visibility = await _run_write_with_fallback(
+        profile_dir,
+        wire_enabled=False,
+        action="create",
+        wire_fn=_unused_wire,
+        ui_fn=_create,
+        client=client,
+    )
+
     if last_record is None:
         raise ConfigurationError(
             detail="Failed to create collection path.", route=route_label, charged="no"
         )
-    return last_record, True, "ui", BrowserVisibility.HEADLESS.value
+    return last_record, True, route, visibility
+
+
+def _subtree(cols: list[CollectionRecord], root_id: str) -> list[CollectionRecord]:
+    """``root_id`` and its descendants, by parent id: two folders may share a display path."""
+    ids = {root_id}
+    while children := {c.collection_id for c in cols if c.parent_collection_id in ids} - ids:
+        ids |= children
+    return [c for c in cols if c.collection_id in ids]
 
 
 async def list_collections_service(
@@ -291,16 +324,7 @@ async def list_collections_service(
     if collection is not None and collection.strip():
         target_col = _resolve_collection(cols, collection, route="collections.list")
 
-    filtered_cols = (
-        [
-            c
-            for c in cols
-            if c.collection_id == target_col.collection_id
-            or c.path.lower().startswith(f"{target_col.path.lower()}/")
-        ]
-        if target_col is not None
-        else cols
-    )
+    filtered_cols = _subtree(cols, target_col.collection_id) if target_col is not None else cols
     result: dict[str, Any] = {
         "status": "ok",
         "project_id": clean_proj,
@@ -468,6 +492,7 @@ async def move_to_collection_service(
     *,
     profile: str | None = None,
     create_if_missing: bool = False,
+    client: FlowApiClient | None = None,
 ) -> dict[str, Any]:
     """Move one or more items into ``collection`` (UUID/path) or project root (``""``)."""
     clean_proj = _require_project_uuid(project_id, route="collections.move")
@@ -481,7 +506,7 @@ async def move_to_collection_service(
     settings = get_settings()
     profile_name, profile_dir = _resolve_profile(profile)
     cols, items, _, _ = await _fetch_collections_and_items(
-        profile_dir, clean_proj, wire_reads=settings.wire_reads
+        profile_dir, clean_proj, wire_reads=settings.wire_reads, client=client
     )
 
     target_id: str | None = None
@@ -513,6 +538,7 @@ async def move_to_collection_service(
                 existing=cols,
                 wire_writes=settings.wire_writes,
                 route_label="collections.move",
+                client=client,
             )
             target_id = col_rec.collection_id
             target_path = col_rec.path
@@ -530,7 +556,8 @@ async def move_to_collection_service(
         wire_fn=lambda: flow_wire.direct_move_to_collection(
             profile_dir, wire_ids, clean_proj, target_id
         ),
-        ui_fn=lambda client: client.move_media_to_collection(wire_ids, clean_proj, target_id),
+        ui_fn=lambda ui: ui.move_media_to_collection(wire_ids, clean_proj, target_id),
+        client=client,
     )
 
     moved_ids = {str(m.get("item_id", "")).lower() for m in moved}

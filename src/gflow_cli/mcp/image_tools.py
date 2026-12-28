@@ -153,19 +153,28 @@ async def _maybe_move_to_collection(
     try:
         from gflow_cli.services.collections import move_to_collection_service
 
-        move_res = await move_to_collection_service(
-            str(move_project),
-            target_ids,
-            collection=collection,
-            profile=profile,
-            create_if_missing=True,
-        )
+        async with common._profile_lock(profile):  # pyright: ignore[reportPrivateUsage]
+            move_res = await move_to_collection_service(
+                str(move_project),
+                target_ids,
+                collection=collection,
+                profile=profile,
+                create_if_missing=True,
+            )
         result["collection"] = {
             "collection_id": move_res.get("collection_id"),
             "collection_path": move_res.get("collection_path"),
             "created_collection": move_res.get("created_collection", False),
             "moved_count": move_res.get("moved_count", 0),
         }
+        if missing := move_res.get("missing_ids"):
+            result["collection"]["missing_ids"] = missing
+        saved = len(result.get("files") or [])
+        if len(target_ids) < saved:
+            result["collection_move_error"] = (
+                f"Only {len(target_ids)} of {saved} images could be identified for the move; "
+                "the others are still outside the collection."
+            )
     except Exception as exc:  # noqa: BLE001 - never hide generated files on post-move failure
         log.warning(
             "mcp.tool.generate_image_collection_move_failed",

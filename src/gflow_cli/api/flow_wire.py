@@ -71,6 +71,7 @@ from gflow_cli.errors import (
     RateLimitError,
     RpcResponseUnavailableError,
     SecurityError,
+    WireFormatError,
 )
 from gflow_cli.profile_store import ACCOUNT_MISMATCH_FILE, write_observed_host
 
@@ -355,8 +356,8 @@ def _check(
     if status == 200:
         return
     _tokens.pop(profile_dir, None)  # a stale `at` must not stick in a long-lived process
-    if rpcid == "jHPbke" and status != 401:
-        raise _create_status_error(response, posted=posted)
+    if rpcid in ("jHPbke", "Uxbujd") and status != 401:  # neither create is idempotent
+        raise _create_status_error(response, posted=posted, rpcid=rpcid)
     if 300 <= status < 400:
         raise WireReadUnavailable(WireFallbackReason.REDIRECT)
     if status == 401:
@@ -376,14 +377,14 @@ def _check(
 
 
 def _create_status_error(
-    response: httpx.Response, *, posted: bool
+    response: httpx.Response, *, posted: bool, rpcid: str
 ) -> RateLimitError | WireReadUnavailable:
     """A create's non-200, non-401 status: a 429 throttles (nothing was processed); before the
     send anything else falls back; after it, a 4xx is a refusal and the rest outcome unknown."""
     status = response.status_code
     if status == 429:
         window = parse_retry_after(response) or _THROTTLE_DEFAULT_S
-        return _write_throttled("jHPbke", f"HTTP {status}", window, status=status)
+        return _write_throttled(rpcid, f"HTTP {status}", window, status=status)
     if posted and not 400 <= status < 500:  # a 5xx, a 202/204, a 3xx: the write may have run
         return WireReadUnavailable(WireFallbackReason.REPLY_LOST)
     if 300 <= status < 400:
@@ -727,17 +728,10 @@ async def read_text(profile_dir: Path, rpcid: str, payload: list[Any]) -> str:
     return response.text
 
 
-def _collection_create_outcome_unknown() -> RpcResponseUnavailableError:
-    return RpcResponseUnavailableError(
-        "Uxbujd reply unavailable",
-        route="collections.create_wire",
-        remediation_hint=(
-            "The collection create reached Flow but its reply was lost or unreadable, so the "
-            "folder may already exist. List project collections before retrying."
-        ),
-        charged="no",
-        next_action="reconcile",
-    )
+def _collection_outcome_unknown() -> RpcResponseUnavailableError:
+    from gflow_cli.api.transports._collections_wire import create_outcome_unknown
+
+    return create_outcome_unknown()
 
 
 def _extract_write_frame(
@@ -768,7 +762,7 @@ def _extract_write_frame(
             charged="no",
         )
     if non_idempotent:
-        raise _collection_create_outcome_unknown()
+        raise _collection_outcome_unknown()
     raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
 
 
@@ -815,7 +809,7 @@ async def _direct_collection_rpc(
         )
     except WireReadUnavailable as exc:
         if non_idempotent and exc.reason is WireFallbackReason.REPLY_LOST:
-            raise _collection_create_outcome_unknown() from None
+            raise _collection_outcome_unknown() from None
         raise
     frame = _extract_write_frame(
         response,
@@ -849,7 +843,10 @@ async def direct_create_collection(
     frame = await _direct_collection_rpc(
         profile_dir, "Uxbujd", payload, action="create", non_idempotent=True
     )
-    return parse_collection_record(frame, project_id)
+    try:
+        return parse_collection_record(frame, project_id)
+    except WireFormatError:
+        raise _collection_outcome_unknown() from None
 
 
 async def direct_rename_collection(
@@ -868,10 +865,14 @@ async def direct_rename_collection(
 
 async def direct_delete_collection(profile_dir: Path, collection_id: str, project_id: str) -> None:
     """Delete a Flow collection over the wire (``cz8Z4b``) without a browser."""
-    from gflow_cli.api.transports._collections_wire import build_delete_collection_payload
+    from gflow_cli.api.transports._collections_wire import (
+        build_delete_collection_payload,
+        require_delete_ack,
+    )
 
     payload = build_delete_collection_payload(collection_id, project_id)
-    await _direct_collection_rpc(profile_dir, "cz8Z4b", payload, action="delete")
+    frame = await _direct_collection_rpc(profile_dir, "cz8Z4b", payload, action="delete")
+    require_delete_ack(frame)
 
 
 async def direct_move_to_collection(

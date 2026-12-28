@@ -118,6 +118,20 @@ def test_e2e_collections_roundtrip_zero_credits(
         assert root_name in paths
         assert f"{root_name}/{renamed_child}" in paths
     finally:
+        if not created_root_id:  # a create can fail after the root was saved
+            found = runner.invoke(
+                main,
+                ["collection", "list", "--project", project_id, "--profile", profile, "--json"],
+            )
+            if found.exit_code == 0:
+                created_root_id = next(
+                    (
+                        c["collection_id"]
+                        for c in json.loads(found.output)["collections"]
+                        if c["path"] == root_name
+                    ),
+                    None,
+                )
         if created_root_id:
             cleanup = runner.invoke(
                 main,

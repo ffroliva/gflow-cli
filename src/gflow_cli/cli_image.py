@@ -1317,7 +1317,7 @@ async def _run_t2i(
                 *saved_images_warnings(req, images, saved_paths),
             ]
             col_extra = await cli_collections.maybe_move_cli_images(
-                project.project_id, images, collection, profile_name, output_format
+                project.project_id, images, collection, profile_name, output_format, client=client
             )
 
             if output_format == OutputFormat.ID.value:
@@ -1782,6 +1782,7 @@ def i2i(  # NOSONAR
             transport=transport,
             project_id=project_id,
             project_name=project_name,
+            collection=collection,
             as_json=as_json,
             output_format=output_format,
             tool_specs=tool_specs,
@@ -1927,7 +1928,7 @@ async def _run_i2i(
                 *saved_images_warnings(req, images, saved_paths, local_refs),
             ]
             col_extra = await cli_collections.maybe_move_cli_images(
-                project.project_id, images, collection, profile_name, output_format
+                project.project_id, images, collection, profile_name, output_format, client=client
             )
 
             if output_format == OutputFormat.ID.value:

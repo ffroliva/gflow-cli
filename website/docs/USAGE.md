@@ -155,6 +155,8 @@ gflow collection delete "Old/Path" --project <PROJECT_ID> --yes [--json]
 ```
 
 Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image i2i`, or `gflow image generate` to auto-move generated images into a collection (creating missing path segments).
+If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
+was not moved (`missing_ids` or `collection_move_error` in `--json`).
 
 ## `gflow docs`
 

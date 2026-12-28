@@ -35,6 +35,7 @@ def require_destructive_confirmation(
     *,
     yes: bool,
     is_json: bool,
+    next_action: str | None = None,
 ) -> None:
     """Enforce ``--yes`` in non-interactive shells or prompt interactively."""
     if yes:
@@ -50,7 +51,8 @@ def require_destructive_confirmation(
                 charged="no",
                 docs=cli_docs_pointer(problem_type),
             )
-            json_output.emit(dict(problem))
+            extra = {"next_action": next_action} if next_action else {}
+            json_output.emit({**problem, **extra})
             sys.exit(2)
         click.echo(f"Error: Invalid value for '--yes': {detail}", err=True)
         sys.exit(2)

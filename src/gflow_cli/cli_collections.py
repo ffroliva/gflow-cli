@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import click
 import structlog
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from gflow_cli import json_output
@@ -28,6 +29,7 @@ from gflow_cli.services.collections import (
 )
 
 if TYPE_CHECKING:
+    from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.dto import GeneratedImage
 
 console = Console()
@@ -56,7 +58,12 @@ def _require_confirmation(
         ),
         yes=yes,
         is_json=is_json,
+        next_action="fix_input",
     )
+
+
+def _missing_ids_warning(missing: Sequence[str]) -> str:
+    return f"Warning: Flow did not confirm the move of {len(missing)} item(s): {', '.join(missing)}"
 
 
 def print_collection_move_note(col_extra: dict[str, Any], collection: str | None) -> None:
@@ -67,12 +74,14 @@ def print_collection_move_note(col_extra: dict[str, Any], collection: str | None
         summary = col_extra["collection"]
         console.print(
             f"  Moved {summary['moved_count']} image(s) to collection "
-            f"[bold]{summary['collection_path']}[/bold]."
+            f"[bold]{escape(str(summary['collection_path']))}[/bold]."
         )
+        if missing := summary.get("missing_ids"):
+            console.print(f"[yellow]{escape(_missing_ids_warning(missing))}[/yellow]")
     elif "collection_move_error" in col_extra:
         console.print(
-            f"[yellow]Images were saved, but moving to collection {collection!r} failed: "
-            f"{col_extra['collection_move_error']}[/yellow]"
+            f"[yellow]Images were saved, but moving to collection {escape(repr(collection))} "
+            f"failed: {escape(str(col_extra['collection_move_error']))}[/yellow]"
         )
 
 
@@ -82,6 +91,7 @@ async def maybe_move_cli_images(
     collection: str | None,
     profile_name: str,
     output_format: str = "table",
+    client: FlowApiClient | None = None,
 ) -> dict[str, Any]:
     """Post-move generated CLI images into ``collection`` without hiding saved files on error."""
     if not collection or not collection.strip() or not images:
@@ -102,15 +112,19 @@ async def maybe_move_cli_images(
             collection=collection,
             profile=profile_name,
             create_if_missing=True,
+            client=client,
         )
-        return {
-            "collection": {
-                "collection_id": res.get("collection_id"),
-                "collection_path": res.get("collection_path"),
-                "created_collection": res.get("created_collection", False),
-                "moved_count": res.get("moved_count", 0),
-            }
+        summary: dict[str, Any] = {
+            "collection_id": res.get("collection_id"),
+            "collection_path": res.get("collection_path"),
+            "created_collection": res.get("created_collection", False),
+            "moved_count": res.get("moved_count", 0),
         }
+        if missing := res.get("missing_ids"):
+            summary["missing_ids"] = missing
+            if output_format == OutputFormat.ID.value:
+                click.echo(_missing_ids_warning(missing), err=True)
+        return {"collection": summary}
     except Exception as exc:  # noqa: BLE001 - never hide generated files on post-move failure
         logger.warning("cli.image.collection_move_failed", collection=collection, error=str(exc))
         if output_format == OutputFormat.ID.value:
@@ -135,7 +149,7 @@ def _emit_list_result(result: dict[str, Any], output_format: str, is_json: bool)
     table.add_column("Collection ID", overflow="fold")
     table.add_column("Items", justify="right")
     for c in cols:
-        table.add_row(str(c["path"]), str(c["collection_id"]), str(c["item_count"]))
+        table.add_row(escape(str(c["path"])), str(c["collection_id"]), str(c["item_count"]))
     console.print(table)
     if "items" in result:
         item_table = Table(title=f"Items ({result['item_count']})")
@@ -145,10 +159,10 @@ def _emit_list_result(result: dict[str, Any], output_format: str, is_json: bool)
         item_table.add_column("Caption", overflow="fold")
         for it in result["items"]:
             item_table.add_row(
-                str(it.get("collection_path") or "(root)"),
+                escape(str(it.get("collection_path") or "(root)")),
                 str(it["item_id"]),
                 str(it.get("primary_media_id") or ""),
-                str(it.get("caption") or "")[:60],
+                escape(str(it.get("caption") or "")[:60]),
             )
         console.print(item_table)
 
@@ -304,6 +318,9 @@ def move_subcommand(
                 f"Moved {result['moved_count']} item(s) to {result['collection_path']} "
                 f"(project: {result['project_id']})."
             )
+        if not (is_json or output_format == OutputFormat.JSON.value):
+            if missing := result.get("missing_ids"):
+                click.echo(_missing_ids_warning(missing), err=True)
 
     run_with_handlers(
         _run, cli_command="collection move", as_json=is_json, output_format=output_format

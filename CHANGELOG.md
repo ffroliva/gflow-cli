@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow_rename_collection`, `gflow_delete_collection`) backed by Flow's `batchexecute` RPCs
   (`Zzl0ze`, `Uxbujd`, `O2COMe`, `cz8Z4b`, `pGCYOe` with `collection_id` mask), with automatic
   headless page-evaluation fallback when direct HTTP is unavailable. `create` supports idempotent
-  nested slash paths (`World/Locs/Area/Assets`); `delete` requires `--yes` / `confirm=true`.
+  nested slash paths (`World/Locs/Area/Assets`). `delete` asks for confirmation in a terminal,
+  requires `--yes` otherwise, and requires `confirm=true` over MCP.
 - **Automatic collection routing on image generation (`--collection` / `collection`).**
   Single-prompt `gflow image t2i`, `gflow image i2i`, `gflow image generate`, and MCP
   `gflow_generate_image` accept an optional collection UUID or slash path and move all generated
