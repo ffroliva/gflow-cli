@@ -22,7 +22,7 @@ from gflow_cli.errors import (
     VideoAssemblyError,
 )
 from gflow_cli.services.run_lock import run_lock
-from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest
+from gflow_cli.services.speech_ports import SpeechSynthesizer, SynthesisRequest, SynthesisResult
 from gflow_cli.services.speech_synthesizers import (
     EdgeTtsSynthesizer,
     ElevenLabsTtsSynthesizer,
@@ -30,6 +30,13 @@ from gflow_cli.services.speech_synthesizers import (
 )
 from gflow_cli.services.speech_synthesizers.elevenlabs import expected_tts_cost, validate_request
 from gflow_cli.services.video_assembly import clear_stale_reservation, publish_output
+from gflow_cli.services.word_timings import (
+    audio_duration_ms,
+    build_sidecar_document,
+    infer_language,
+    sidecar_path_for,
+    write_sidecar_atomic,
+)
 
 Provider = Literal["edge", "gemini", "elevenlabs"]
 _PROVIDERS = ("edge", "gemini", "elevenlabs")
@@ -55,6 +62,7 @@ class NarrationResult:
     expected_cost: int | None = None
     cost: int | None = None
     cost_unit: str | None = None
+    timings_path: Path | None = None
 
     def payload(self) -> dict[str, str | int | None]:
         """The success payload shared by the CLI and the MCP tool."""
@@ -68,6 +76,8 @@ class NarrationResult:
             data["expected_cost"] = self.expected_cost
             data["cost"] = self.cost
             data["cost_unit"] = self.cost_unit
+        if self.timings_path is not None:
+            data["timings_path"] = str(self.timings_path)
         return data
 
 
@@ -115,6 +125,7 @@ def narrate(
     rate: str = "+0%",
     pitch: str = "+0Hz",
     max_credits: int | None = None,
+    timings: bool = False,
     on_expected_cost: Callable[[int], None] | None = None,
     synthesizer: SpeechSynthesizer | None = None,
     settings: Settings | None = None,
@@ -143,7 +154,7 @@ def narrate(
         )
 
     adapter = synthesizer or _make_synthesizer(provider, settings or get_settings())
-    request = SynthesisRequest(script, voice, rate, pitch)
+    request = SynthesisRequest(script, voice, rate, pitch, timings=timings)
     with _single_run(out_file) if provider in _PAID_PROVIDERS else nullcontext():
         return _produce(adapter, request, out_file, provider, expected, on_expected_cost)
 
@@ -171,6 +182,9 @@ def _produce(
     on_expected_cost: Callable[[int], None] | None,
 ) -> NarrationResult:
     validate_output(out_file)
+    sidecar = sidecar_path_for(out_file) if request.timings else None
+    if sidecar is not None:
+        validate_output(sidecar)
     temporary, staging = _open_staging(out_file)
     keep_staging = False
     try:
@@ -200,6 +214,9 @@ def _produce(
         except ConfigurationError:
             keep_staging = charged != "no"  # still there only if it could not be renamed
             raise
+        timings_path: Path | None = None
+        if sidecar is not None:
+            timings_path = _write_timings_sidecar(sidecar, out_file, request, result, provider)
         if expected is not None:
             return NarrationResult(
                 out_file,
@@ -208,11 +225,47 @@ def _produce(
                 expected_cost=expected,
                 cost=result.cost,
                 cost_unit="credits",
+                timings_path=timings_path,
             )
-        return NarrationResult(out_file, provider, result.media_type)
+        return NarrationResult(out_file, provider, result.media_type, timings_path=timings_path)
     finally:
         if not keep_staging:
             _remove_staging(temporary)
+
+
+def _write_timings_sidecar(
+    sidecar: Path,
+    out_file: Path,
+    request: SynthesisRequest,
+    result: SynthesisResult,
+    provider: Provider,
+) -> Path:
+    paid: Charged = "yes" if provider in _PAID_PROVIDERS else "no"
+    if result.words is None or result.timing_source is None:
+        raise ConfigurationError(
+            f"Provider {provider!r} did not return word-level timings "
+            f"(audio was saved to {out_file}).",
+            charged=paid,
+            remediation_hint=(
+                "Use provider 'edge' or 'elevenlabs' for native word timings; forced alignment "
+                "for audio-only providers is not available in this build."
+            ),
+        )
+    fallback_end = result.words[-1].end_ms if result.words else 0
+    duration_ms = audio_duration_ms(
+        result.audio_bytes, result.media_type, fallback_end_ms=fallback_end
+    )
+    doc = build_sidecar_document(
+        out_file=out_file,
+        audio_bytes=result.audio_bytes,
+        duration_ms=duration_ms,
+        language=result.language or infer_language(request.voice, provider),
+        provider=provider,
+        source=result.timing_source,
+        words=result.words,
+    )
+    write_sidecar_atomic(sidecar, doc, charged=paid)
+    return sidecar
 
 
 def _remove_staging(temporary: Path) -> None:

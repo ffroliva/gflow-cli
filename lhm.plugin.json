@@ -1643,6 +1643,11 @@
             ],
             "default": null,
             "title": "Max Credits"
+          },
+          "timings": {
+            "default": false,
+            "title": "Timings",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1710,6 +1715,11 @@
             ],
             "default": null,
             "title": "Max Credits"
+          },
+          "timings": {
+            "default": false,
+            "title": "Timings",
+            "type": "boolean"
           }
         },
         "required": [

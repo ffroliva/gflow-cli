@@ -321,3 +321,16 @@ def test_elevenlabs_cli_key_and_quota_errors(
     if api_key:
         assert api_key not in response.stdout + response.stderr
     reset_settings()
+
+
+def test_tts_timings_flag_forwarded_and_emitted_in_json(tmp_path: Path) -> None:
+    out = tmp_path / "voice.mp3"
+    sidecar = tmp_path / "voice.mp3.words.json"
+    res = NarrationResult(out, "edge", "audio/mpeg", timings_path=sidecar)
+    with patch("gflow_cli.cli_audio.narrate", return_value=res) as handler:
+        response = CliRunner().invoke(
+            main, ["voice", "tts", "hi", "--out-file", str(out), "--timings", "--json"]
+        )
+    assert response.exit_code == 0, response.output
+    assert handler.call_args.kwargs["timings"] is True
+    assert json.loads(response.stdout)["timings_path"] == str(sidecar)

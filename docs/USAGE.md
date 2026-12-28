@@ -575,7 +575,7 @@ that file to `gflow video assemble --voiceover`.
 
 ```text
 gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini|elevenlabs]
-  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--json]
+  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--timings] [--json]
 ```
 
 Install Edge support with `pip install 'gflow-cli[tts]'`; it defaults to `en-US-AndrewNeural`.
@@ -600,6 +600,14 @@ narrated is refused with exit 11 before it is billed. A hidden `.<file name>.loc
 output; it is safe to delete when nothing is running.
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
+
+Pass `--timings` to also write a `words/1` sidecar at `<out-file>.words.json` beside the audio
+file and add `timings_path` to the `--json` output (omitted without `--timings`). Edge
+(`boundary="WordBoundary"`) and ElevenLabs (`/with-timestamps`) report `source: "native"` timings
+with integer milliseconds (`start_ms >= 0`, `end_ms >= start_ms`, non-decreasing `start_ms`);
+providers without native timings (such as `gemini`) still write the audio file and exit with a
+typed `ConfigurationError` (no forced-alignment extra is shipped in this build). An existing
+sidecar is refused before synthesis so paid providers are not charged needlessly.
 
 ## `gflow audio narrate`
 

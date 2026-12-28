@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also reads projects with downloaded files. Nothing is deleted.
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
+- **Opt-in `--timings` word-level sidecar (`words/1`) for `gflow voice tts` (`gflow_voice_tts`) (#2102).**
+  Writes `<out-file>.words.json` alongside the audio and adds `timings_path` to `--json` output.
+  Supported natively by Edge (`boundary="WordBoundary"`) and ElevenLabs (`/with-timestamps`);
+  audio-only providers (such as `gemini`) still save the audio and return a typed
+  `ConfigurationError` until forced alignment is added. An existing sidecar is refused before
+  synthesis.
 
 ### Changed
 

@@ -667,3 +667,58 @@ def test_the_lock_file_outlives_the_run(tmp_path: Path) -> None:
     # Deleting it lets a run that already opened it and a newer run both hold "the lock".
     _narrate_paid(tmp_path / "voice.mp3", FakeSynthesizer())
     assert (tmp_path / ".voice.mp3.lock").is_file()
+
+
+def test_timings_writes_sidecar_and_populates_payload(tmp_path: Path) -> None:
+    import json
+
+    from gflow_cli.services.word_timings import WordTiming
+
+    target = tmp_path / "voice.mp3"
+    synth = FakeSynthesizer(
+        SynthesisResult(
+            b"mp3",
+            "audio/mpeg",
+            words=(WordTiming("Hello", 0, 200), WordTiming("world", 200, 450)),
+            timing_source="native",
+            language="en",
+        )
+    )
+    result = narrate(text="Hello world", out_file=target, timings=True, synthesizer=synth)
+    expected_sidecar = tmp_path / "voice.mp3.words.json"
+    assert result.timings_path == expected_sidecar
+    assert result.payload()["timings_path"] == str(expected_sidecar)
+    doc = json.loads(expected_sidecar.read_text(encoding="utf-8"))
+    assert doc["schema"] == "words/1"
+    assert doc["source"] == "native"
+    assert doc["audio"]["file"] == "voice.mp3"
+    assert doc["words"] == [
+        {"text": "Hello", "start_ms": 0, "end_ms": 200},
+        {"text": "world", "start_ms": 200, "end_ms": 450},
+    ]
+
+
+def test_existing_sidecar_fails_before_synthesis(tmp_path: Path) -> None:
+    target = tmp_path / "voice.mp3"
+    sidecar = tmp_path / "voice.mp3.words.json"
+    sidecar.write_text("{}", encoding="utf-8")
+    synth = FakeSynthesizer()
+    with pytest.raises(ConfigurationError, match="already exists"):
+        narrate(text="hello", out_file=target, timings=True, synthesizer=synth)
+    assert synth.requests == []
+    assert not target.exists()
+
+
+def test_provider_without_native_timings_still_saves_audio(tmp_path: Path) -> None:
+    target = tmp_path / "voice.wav"
+    with pytest.raises(ConfigurationError, match="did not return word-level timings") as raised:
+        narrate(
+            text="hello",
+            out_file=target,
+            provider="gemini",
+            timings=True,
+            synthesizer=FakeSynthesizer(SynthesisResult(b"wav", "audio/wav")),
+        )
+    assert target.read_bytes() == b"wav"
+    assert raised.value.charged == "yes"
+    assert not (tmp_path / "voice.wav.words.json").exists()
