@@ -15,6 +15,7 @@ Guides for gflow-cli, the MCP server and CLI for Google Flow: install and sign i
 | [docs/GOVERNANCE_BENCHMARK.md](GOVERNANCE_BENCHMARK.md) | How the advisory materiality gate is measured (false-positive / coverage backtest) and calibrated | You're changing `MATERIAL_PATHS` or auditing whether the governance gate earns its friction |
 | [CLAUDE.md](../CLAUDE.md) | Claude Code's session memory hub (Claude-Code-specific protocol; delegates universal rules to AGENTS.md) | First time Claude Code opens the repo |
 | [PLAN.md](../PLAN.md) | Implementation plan (DDD / CQRS / phases / ADRs) | You want the architectural intent and roadmap |
+| [docs/assessments/2026-12-28-production-readiness.json](assessments/2026-12-28-production-readiness.json) | Machine-readable production-readiness assessment of `develop` at 9d98050f: ten findings, remediation status, test and scan results, what is not measured | Judging whether a deployment is ready, or picking up an open finding |
 | [RELEASE.md](../RELEASE.md) | Release checklist, prerelease policy, PyPI/GitHub publishing protocol | Cutting or auditing a release |
 | [ROADMAP.md](../ROADMAP.md) | Current themes, each with its tracking issue (generation lifecycle, flow.google.com parity, reliability, MCP, onboarding) | You want a multi-release view of where the project is heading |
 | [CHANGELOG](../CHANGELOG.md) | Version-by-version user-visible changes | Upgrading or auditing what shipped |
