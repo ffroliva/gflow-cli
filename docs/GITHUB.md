@@ -97,6 +97,19 @@ This is intentional. Do not switch the normal PR workflow to
 repository privileges and can expose secrets if it checks out or executes
 untrusted PR code.
 
+## Release Tag Protection
+
+`release.yml` publishes to PyPI when a `v*` tag is pushed. It refuses a tag that no key in
+`.github/allowed_signers` signed, and it reads that list from `develop`, so a tagged commit
+cannot supply its own. That check catches an unlisted key, a broken signature and a re-pointed
+tag. It does **not** stop someone who can push both a tag and a changed workflow, because a tag
+push runs the workflow of the tagged commit. Two repository settings close that gap:
+
+- **A tag ruleset on `refs/tags/v*`** that restricts creation, update and deletion to the
+  maintainers. On 2026-12-28 the repository had no tag ruleset.
+- **Required reviewers on the `pypi` environment**, so publication waits for an approval. The
+  audit of 2026-12-28 could not read this setting.
+
 ## CI Test Layout
 
 `ci.yml` runs the offline suite on four Pythons, split into two shards each, four on 3.13. `develop`

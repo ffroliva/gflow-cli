@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A release is published only from a tag signed by a listed key.** The release workflow used to
+  look for the words `BEGIN SSH SIGNATURE`, which any key, or no valid signature at all, satisfied:
+  59 of the 160 existing `v*` tags, all v0.48.0 or older, do not verify. It now checks the signature
+  against `.github/allowed_signers`, read from `develop`. Published packages are unchanged.
+
 ### Fixed
 
 - **`gflow audio generate` points at the plan on a `paid_plan_required` refusal.** The hint said to
