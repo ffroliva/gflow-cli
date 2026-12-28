@@ -547,3 +547,60 @@ async def test_mcp_generate_reports_the_mirrored_path(
     new = flow.output_dir / "World" / "a.png"
     assert result["files"] == [str(old if explicit else new)]
     assert new.exists() is not explicit
+
+
+def test_cli_prints_local_moves_and_the_out_of_sync_table(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from gflow_cli import cli_collections
+
+    cli_collections._local_notes(None)
+    cli_collections._local_notes({"moved": [{"from": "a", "to": "b"}], "errors": ["c: busy"]})
+    cli_collections._emit_list_result(
+        {
+            "project_id": PROJECT,
+            "collections": [],
+            "out_of_sync": [{"media_id": MEDIA, "local_path": "kept.png"}],
+        },
+        "table",
+        False,
+    )
+    captured = capsys.readouterr()
+    assert "a -> b" in captured.err and "c: busy" in captured.err
+    assert "kept.png" in captured.out
+
+
+@pytest.mark.parametrize("error", [None, "no move"])
+def test_upload_report_names_the_collection_or_the_failure(
+    capsys: pytest.CaptureFixture[str], error: str | None
+) -> None:
+    from gflow_cli import cli_image_upload as upload
+    from gflow_cli.api.dto import AssetInfo, ProjectInfo
+
+    asset = AssetInfo(
+        name=MEDIA, project_id=PROJECT, workflow_id="", display_name="a", width=1, height=1
+    )
+    extra = (
+        {"collection_move_error": error} if error else {"collection": {"collection_path": "World"}}
+    )
+    upload._report(asset, ProjectInfo(project_id=PROJECT, title="t"), extra, as_json=False)
+    assert (error or "World") in capsys.readouterr().out
+
+
+async def test_mcp_upload_runs_under_the_resolved_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp import collection_tools
+
+    seen: dict[str, object] = {}
+
+    async def _run(**kwargs: object) -> dict[str, object]:
+        seen.update(kwargs)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(collection_tools, "_run_upload", _run)
+    monkeypatch.setattr(collection_tools, "_resolve_lock_profile", lambda _p: (PROFILE, None))
+    image = _file(tmp_path / "a.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    res = await collection_tools.gflow_upload_image(str(image), project=PROJECT, collection="W")
+    assert res["status"] == "ok"
+    assert (seen["collection"], seen["quiet"], seen["project_id"]) == ("W", True, PROJECT)
