@@ -36,7 +36,12 @@ def test_release_command(
         bash = shutil.which("bash")
         if not bash:
             pytest.skip("Unix Bash")
-        args = [bash, "-c", "curl() { cat install.sh; }; " + command]
+        args = [
+            bash,
+            "-c",
+            "curl() { cat install.sh; }; "
+            "if command -v sha256sum >/dev/null; then shasum() { return 127; }; fi; " + command,
+        ]
     else:
         monkeypatch.delenv("PSModulePath", raising=False)
         shell = shutil.which("powershell") or shutil.which("pwsh")

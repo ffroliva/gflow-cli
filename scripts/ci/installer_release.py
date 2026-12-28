@@ -22,7 +22,8 @@ def main(tag: str) -> None:
     unix = (
         '(d=$(mktemp -d) || exit 1; trap \'rm -f "$d/install.sh"; rmdir "$d"\' EXIT; '
         f'curl -fsSL --proto "=https" --max-time 60 {base}/install.sh > "$d/install.sh" && '
-        f'echo "{hashes["install.sh"]}  $d/install.sh" | shasum -a 256 -c - && '
+        f'echo "{hashes["install.sh"]}  $d/install.sh" | '
+        "if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi && "
         'bash "$d/install.sh")'
     )
     windows = (
@@ -42,7 +43,7 @@ def main(tag: str) -> None:
         "Review the installer assets before running. These commands verify the script, "
         "then install the current stable gflow-cli from PyPI using uv. "
         "Sign-in and assistant changes require consent.\n\n"
-        f"## macOS and Linux (Bash with curl and shasum)\n\n```bash\n{unix}\n```\n\n"
+        f"## macOS and Linux (Bash, curl and sha256sum or shasum)\n\n```bash\n{unix}\n```\n\n"
         f"## Windows PowerShell\n\n```powershell\n{windows}\n```\n\n"
         "If scripts are restricted, use `uv tool install gflow-cli` and `gflow setup`. "
         "Exit 33 means installation succeeded with diagnostic findings.\n",

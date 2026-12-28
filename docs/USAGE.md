@@ -10,6 +10,9 @@ CLI command reference. For environment variables see [CONFIGURATION](CONFIGURATI
 gflow [OPTIONS] COMMAND [ARGS]...
 
 Commands:
+  setup     Guide sign-in and MCP client selection, then run diagnostics.
+    --non-interactive           Run diagnostics only, without prompts.
+
   docs      Browse gflow's own documentation (offline, read-only).
     (no args)                   List every topic and what it covers.
     TOPIC                       Print one page as raw Markdown (pipes cleanly).

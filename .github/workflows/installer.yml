@@ -6,6 +6,8 @@ on:
     paths:
       - "install.sh"
       - "install.ps1"
+      - "scripts/ci/installer_release.py"
+      - "tests/scripts/test_installer_release.py"
       - "src/gflow_cli/cli_setup.py"
       - "src/gflow_cli/cli.py"
       - "src/gflow_cli/mcp/setup.py"
@@ -21,6 +23,8 @@ on:
     paths:
       - "install.sh"
       - "install.ps1"
+      - "scripts/ci/installer_release.py"
+      - "tests/scripts/test_installer_release.py"
       - "src/gflow_cli/cli_setup.py"
       - "src/gflow_cli/cli.py"
       - "src/gflow_cli/mcp/setup.py"
