@@ -78,16 +78,31 @@ async def generate_reusing_uploads(
     except ReferenceNotFoundError as exc:
         # Only a miss that names an image this run reused; any other (a character, a
         # chip out of order) would fail the same way again after a needless upload.
-        if not any(media_id in str(exc.detail) for media_id in reused):
+        named = {ref.name for ref in request.refs if ref.name in str(exc.detail)}
+        gone = named & reused.keys()
+        if gone and len(named) > 1:  # a direct request's error cannot tell which one
+            gone -= await _still_in_project(client, project.project_id, otherwise=gone)
+        if not gone:
             raise
-    log.info("reference_uploads.recorded_image_gone", count=len(reused), issue_ref="#772")
+    log.info("reference_uploads.recorded_image_gone", count=len(gone), issue_ref="#772")
     fresh: list[ImageRef] = []
     for ref in request.refs:
-        path = reused.get(ref.name)
-        new = await upload(path) if path is not None else None
+        new = await upload(reused[ref.name]) if ref.name in gone else None
         fresh.append(new or ref)
     request = dataclasses.replace(request, refs=tuple(fresh))
     return await generate(request), request
+
+
+async def _still_in_project(
+    client: FlowApiClient, project_id: str, *, otherwise: set[str]
+) -> set[str]:
+    """Media ids Flow lists in the project; ``otherwise`` when the listing cannot be read."""
+    try:
+        _, items = await client.list_collections(project_id)
+    except Exception as exc:  # noqa: BLE001 - the caller reports the miss it already has
+        log.warning("reference_uploads.listing_failed", error=str(exc)[:120])
+        return otherwise
+    return {item.primary_media_id for item in items if not item.archived}
 
 
 def _recorded_upload(

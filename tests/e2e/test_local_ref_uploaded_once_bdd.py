@@ -191,3 +191,27 @@ def _reuploaded(world: dict[str, Any]) -> None:
     assert len(uploaded) == 1, sorted(set(names))
     fresh = _recorded_uploads(world["env"])[-1]
     assert fresh not in (_GONE, world["media_id"]), "the new upload was not recorded"
+
+
+@pytest.mark.e2e
+@pytest.mark.e2e_image
+def test_only_the_gone_image_of_two_is_uploaded_again(e2e_env: RedactedEnv, tmp_path: Path) -> None:
+    """Flow does not say which of two references it misses; the project listing does (#2332)."""
+    files = [
+        _tiny_png(tmp_path / "a.png", color=(200, 120, 40)),
+        _tiny_png(tmp_path / "b.png", color=(40, 120, 200)),
+    ]
+    base = ["image", "i2i", "both tiles side by side", "--ref", str(files[0])]
+    base += ["--ref", str(files[1]), "--model", "nano2", "--out", str(tmp_path / "o"), "--json"]
+    first = _run_gflow([*base, "--project-name", "e2e-2332"], _info(e2e_env))
+    assert first.returncode == 0, f"stderr tail: {first.stderr[-800:]!r}"
+    kept, gone = _recorded_uploads(e2e_env)[-2:]
+    with sqlite3.connect(e2e_env["GFLOW_CLI_DB_PATH"]) as conn:
+        conn.execute("UPDATE assets SET flow_media_id = ? WHERE flow_media_id = ?", (_GONE, gone))
+
+    project = str(_json_payload(first.stdout)["project_id"])
+    again = _run_gflow([*base, "--project", project], _info(e2e_env))
+    assert again.returncode == 0, f"stderr tail: {again.stderr[-800:]!r}"
+    uploads = [e for e in _event_records(again.stderr) if e.get("event") == _UPLOADED]
+    assert len(uploads) == 1, "only the gone image is uploaded again"
+    assert kept in _recorded_uploads(e2e_env)

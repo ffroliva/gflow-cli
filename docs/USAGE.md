@@ -2971,7 +2971,8 @@ deletes it. `collection delete` and `media trash` flag at once (`media restore` 
 Deletions made in the browser are noticed only when gflow reads the project again:
 `collection list` and `data sync`. A failed read flags nothing. An empty listing flags nothing, a
 partial one flags only items it names as trashed, and a file saved in the last 10 minutes is not
-flagged for being absent. `data sync` visits projects with nameless assets first, then projects
+flagged for being absent. Only generated images and videos and uploaded images are: Flow's list
+can leave out a character image, and edited or extended clips are not measured. `data sync` visits projects with nameless assets first, then projects
 with downloads (newest first), and counts those `--max-projects` left out
 (`downloaded_projects_unchecked` in `--json`). `--limit` caps them too. With `--since`, a project
 is checked only if it has nameless assets in that range, not merely because it has downloads.

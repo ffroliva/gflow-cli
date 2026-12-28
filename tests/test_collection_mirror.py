@@ -12,6 +12,9 @@ from gflow_cli.data.models import (
     AssetKind,
     AssetRecord,
     LocalFileRecord,
+    OperationAssetRole,
+    OperationKind,
+    OperationRecord,
     ProjectRecord,
 )
 from gflow_cli.data.repository import DataRepository
@@ -24,7 +27,14 @@ MEDIA = "22222222-2222-4222-8222-222222222222"
 WORKFLOW = "33333333-3333-4333-8333-333333333333"
 
 
-def _catalog(db: Path, path: Path, *, media: str = MEDIA, workflow: str = WORKFLOW) -> None:
+def _catalog(
+    db: Path,
+    path: Path,
+    *,
+    media: str = MEDIA,
+    workflow: str = WORKFLOW,
+    mode: str | None = "t2i",
+) -> None:
     with DataStore.open(db) as store:
         repo = DataRepository(store)
         repo.upsert_profile(PROFILE, db.parent / "profile")
@@ -68,6 +78,17 @@ def _catalog(db: Path, path: Path, *, media: str = MEDIA, workflow: str = WORKFL
                 sha256=None,
             )
         )
+        if mode is not None:
+            op = str(uuid.uuid4())
+            repo.insert_operation(
+                OperationRecord.minimal(
+                    id=op,
+                    profile_name=PROFILE,
+                    flow_project_id=PROJECT,
+                    mode=OperationKind(mode),
+                )
+            )
+            repo.link_operation_asset(op, asset_id, OperationAssetRole.OUTPUT, 0)
 
 
 @pytest.fixture(autouse=True)
@@ -959,33 +980,15 @@ async def _never_settles(*_a: object, **_kw: object) -> bool:
     return False
 
 
-@pytest.mark.sharpit(allow_n_plus_one=True)  # re-reads the file after each listing
-def test_a_character_image_missing_from_the_listing_is_not_called_gone(tmp_path: Path) -> None:
-    """Flow's listing leaves out some character images that still exist."""
-    from gflow_cli.data.models import OperationAssetRole, OperationKind, OperationRecord
-
+@pytest.mark.parametrize(("mode", "gone"), [("t2i", True), ("character", False), (None, False)])
+def test_only_a_kind_the_listing_is_known_to_hold_is_called_gone(
+    tmp_path: Path, mode: str | None, gone: bool
+) -> None:
+    """Flow's listing leaves out some character images that still exist. A clip extended
+    into a new one is unmeasured, and the catalog records no operation for it."""
     db = tmp_path / "g.db"
-    _catalog(db, _file(tmp_path / "a.png"))
-
-    def absent() -> str | None:
-        mirror.apply_listing(db, PROFILE, PROJECT, present=["other"], archived=[], complete=True)
-        with DataStore.open(db) as store:
-            return DataRepository(store).current_files(PROFILE)[0].out_of_sync_at
-
+    _catalog(db, _file(tmp_path / "a.png"), mode=mode)
+    mirror.apply_listing(db, PROFILE, PROJECT, present=["other"], archived=[], complete=True)
     with DataStore.open(db) as store:
-        repo = DataRepository(store)
-        repo.insert_operation(
-            OperationRecord.minimal(
-                id="op",
-                profile_name=PROFILE,
-                flow_project_id=PROJECT,
-                mode=OperationKind.CHARACTER,
-            )
-        )
-        asset = repo.current_files(PROFILE)[0].asset_id
-        repo.link_operation_asset("op", asset, OperationAssetRole.OUTPUT, 0)
-    assert absent() is None
-
-    with DataStore.open(db) as store, store.transaction():
-        store.conn.execute("UPDATE operations SET mode = 't2i'")
-    assert absent()
+        flagged = DataRepository(store).current_files(PROFILE)[0].out_of_sync_at
+    assert (flagged is not None) is gone

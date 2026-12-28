@@ -1396,6 +1396,19 @@ def _local_sha() -> str:
         # Headless was measured with one local file and nano2 only (#1554).
         ({"ref_paths": (Path("a.jpg"), Path("b.jpg"))}, False),
         ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.GEM_PIX_2}, False),
+        *(
+            (
+                {
+                    "ref_paths": (Path("a.jpg"),),
+                    "model": model,
+                    "aspect": ImageAspect.PORTRAIT,
+                    "count": 1,
+                },
+                False,
+            )
+            for model in ImageModel
+            if model is not ImageModel.NARWHAL
+        ),
         (
             {
                 "ref_paths": (Path("a.jpg"),),

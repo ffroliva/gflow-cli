@@ -14,9 +14,10 @@ import pytest
 
 from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.image import GenerateImageRequest, ImageRef
+from gflow_cli.api.transports._collections_wire import CollectionItem
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
-from gflow_cli.errors import ReferenceNotFoundError
+from gflow_cli.errors import FlowApiError, ReferenceNotFoundError
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -30,6 +31,15 @@ class _Client:
     def __init__(self, *, in_place: bool = True) -> None:
         self.in_place = in_place
         self.uploads: list[Path] = []
+        self.listed: list[str] | None = None  # media ids the project holds; None: unreadable
+
+    async def list_collections(self, project_id: str) -> tuple[list[Any], list[Any]]:
+        if self.listed is None:
+            raise FlowApiError("no listing", route="Zzl0ze")
+        return [], [
+            CollectionItem(f"item-{n}", media, None, "", False, project_id)
+            for n, media in enumerate(self.listed)
+        ]
 
     async def upload_reference_in_place(self, project_id: str, path: Path) -> ImageRef | None:
         if not self.in_place:
@@ -153,6 +163,56 @@ async def test_a_miss_on_a_fresh_upload_is_not_retried(ref: Path) -> None:
     with pytest.raises(ReferenceNotFoundError):
         await _run(client, ref, generate=_generate)
     assert len(client.uploads) == 1
+
+
+@pytest.mark.parametrize(
+    ("held", "again"),
+    [((0,), [1]), ((0, 1), []), (None, [])],
+    ids=["one-gone", "none-gone", "listing-unreadable"],
+)
+async def test_a_miss_that_names_several_images_uploads_only_the_gone_one(
+    tmp_path: Path, held: tuple[int, ...] | None, again: list[int]
+) -> None:
+    """Flow does not say which image of a direct request it misses, so the error names all."""
+    files = [tmp_path / "a.png", tmp_path / "b.png"]
+    for n, file in enumerate(files):
+        file.write_bytes(_PNG + bytes([n]))
+    client = _Client()
+    recorder = OperationRecorder.open(get_settings())
+    sent: list[GenerateImageRequest] = []
+
+    async def _generate(req: GenerateImageRequest) -> str:
+        sent.append(req)
+        if len(sent) == 2:  # noqa: PLR2004 - the second run is the one with a miss
+            names = ", ".join(r.name for r in req.refs)
+            raise ReferenceNotFoundError(detail=f"Flow does not find one of {names}")
+        return "ok"
+
+    async def _go() -> None:
+        await generate_reusing_uploads(
+            client,  # type: ignore[arg-type]
+            GenerateImageRequest(prompt="a cup", ref_paths=tuple(files)),
+            recorder=recorder,
+            profile_name="p1",
+            profile_dir=Path("profile_p1"),
+            project=_PROJECT,
+            generate=_generate,
+        )
+
+    try:
+        await _go()
+        ids = [r.name for r in sent[0].refs]
+        client.listed = None if held is None else [ids[n] for n in held]
+        client.uploads.clear()
+        if again:
+            await _go()
+            assert sent[2].refs[0].name == ids[0]
+        else:
+            with pytest.raises(ReferenceNotFoundError):
+                await _go()
+    finally:
+        recorder.close()
+    assert client.uploads == [files[n] for n in again]
 
 
 async def test_an_unrelated_miss_is_not_retried_with_a_new_upload(ref: Path) -> None:

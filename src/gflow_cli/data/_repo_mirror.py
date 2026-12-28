@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 class CatalogFile:
     """A current local file of one asset.
 
-    ``listed_kind`` is false for outputs Flow's project listing is not known to hold: some
-    character images are missing from it, extended clips and scenes are unmeasured.
+    ``listed_kind`` is true for the kinds measured to be in Flow's project listing. Some
+    character images are missing from it; an edit, an extended clip and a scene are unmeasured.
     """
 
     file_id: str
@@ -45,10 +45,10 @@ class MirrorRepo(RepositoryBase):
             SELECT lf.id AS file_id, a.id AS asset_id, a.flow_media_id, a.flow_workflow_id,
                    a.flow_project_id, lf.path, lf.sha256, lf.created_at, lf.mirrored,
                    a.out_of_sync_at,
-                   NOT EXISTS (
+                   EXISTS (
                        SELECT 1 FROM operation_assets oa JOIN operations o ON o.id = oa.operation_id
                         WHERE oa.asset_id = a.id AND oa.role = 'output'
-                          AND o.mode IN ('character', 'extend', 'scene_create')
+                          AND o.mode IN ('upload_image', 't2i', 'i2i', 't2v', 'i2v', 'r2v')
                    ) AS listed_kind
               FROM local_files lf
               JOIN assets a ON a.id = lf.asset_id
