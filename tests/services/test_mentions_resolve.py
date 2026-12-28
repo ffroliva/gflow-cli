@@ -665,8 +665,15 @@ async def test_migrated_catalog_navigation_error_falls_back_for_images_only(
 
 
 def test_resolve_mentions_guards_case_folding_length_expansion() -> None:
-    # "\u0130".lower() == "i\u0307" (len 1 -> len 2): must not raise IndexError at boundary check.
-    index = AssetIndex(media_assets=[{"media_id": "m1", "display_name": "i\u0307"}])
-    tokens = parse_mentions("@\u0130")
-    with pytest.raises(ConfigurationError, match="Unknown mention"):
-        resolve_mentions(tokens, index, path="image", model="nano2", prompt="@\u0130")
+    # "\u0130".lower() == "i\u0307" (len 1 -> len 2): preserve exact match and following text.
+    index = AssetIndex(
+        media_assets=[
+            {"media_id": "m_dotted", "display_name": "i\u0307"},
+            {"media_id": "m_plain", "display_name": "i"},
+        ]
+    )
+    prompt = "@\u0130 walks"
+    tokens = parse_mentions(prompt)
+    res = resolve_mentions(tokens, index, path="image", model="nano2", prompt=prompt)
+    assert [m.id for m in res.mentions] == ["m_dotted"]
+    assert res.de_tagged_prompt == "i\u0307 walks"

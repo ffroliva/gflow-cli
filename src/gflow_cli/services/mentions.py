@@ -222,47 +222,54 @@ def _is_me_mention(cand: str) -> bool:
     )
 
 
-def _match_longest_entry(cand: str, index: AssetIndex) -> tuple[IndexEntry | None, str | None]:
-    matches = [
-        entry
-        for entry in index.entries
-        if cand.lower().startswith(entry.name.lower())
-        and (
-            len(cand) == len(entry.name)
-            or (
-                len(cand) > len(entry.name)
-                and not re.match(r"\w", cand[len(entry.name)], re.UNICODE)
-            )
-        )
-    ]
+def _matched_prefix_len(cand: str, target_lower: str) -> int | None:
+    """Return the matched span length in *cand* when its lowercased prefix equals *target_lower*."""
+    if not target_lower:
+        return 0
+    acc = ""
+    for i, ch in enumerate(cand):
+        acc += ch.lower()
+        if acc == target_lower:
+            return i + 1
+        if not target_lower.startswith(acc):
+            return None
+    return None
+
+
+def _match_longest_entry(cand: str, index: AssetIndex) -> tuple[IndexEntry | None, int, str | None]:
+    matches: list[tuple[IndexEntry, int]] = []
+    for entry in index.entries:
+        span = _matched_prefix_len(cand, entry.name.lower())
+        if span is not None and (span == len(cand) or not re.match(r"\w", cand[span], re.UNICODE)):
+            matches.append((entry, span))
     if not matches:
-        return None, None
-    matches.sort(key=lambda m: len(m.name), reverse=True)
-    max_len = len(matches[0].name)
-    best = [m for m in matches if len(m.name) == max_len]
-    entities = [m for m in best if m.kind == "entity"]
-    media = [m for m in best if m.kind == "media"]
+        return None, 0, None
+    matches.sort(key=lambda pair: len(pair[0].name), reverse=True)
+    max_len = len(matches[0][0].name)
+    best = [pair for pair in matches if len(pair[0].name) == max_len]
+    entities = [(e, s) for e, s in best if e.kind == "entity"]
+    media = [(e, s) for e, s in best if e.kind == "media"]
     if entities:
         if len(entities) > 1:
-            log.info("mention_unresolved", name=entities[0].name)
-            ids_str = ", ".join(ent.id for ent in entities)
+            log.info("mention_unresolved", name=entities[0][0].name)
+            ids_str = ", ".join(ent.id for ent, _ in entities)
             raise ConfigurationError(
                 detail=(
-                    f"Ambiguous mention of '{entities[0].name}': "
+                    f"Ambiguous mention of '{entities[0][0].name}': "
                     f"multiple entity assets found with ids: {ids_str}"
                 )
             )
-        return entities[0], (media[0].id if media else None)
+        return entities[0][0], entities[0][1], (media[0][0].id if media else None)
     if len(media) > 1:
-        log.info("mention_unresolved", name=media[0].name)
-        ids_str = ", ".join(ent.id for ent in media)
+        log.info("mention_unresolved", name=media[0][0].name)
+        ids_str = ", ".join(ent.id for ent, _ in media)
         raise ConfigurationError(
             detail=(
-                f"Ambiguous mention of '{media[0].name}': "
+                f"Ambiguous mention of '{media[0][0].name}': "
                 f"multiple media assets found with ids: {ids_str}"
             )
         )
-    return media[0], None
+    return media[0][0], media[0][1], None
 
 
 def _resolve_by_name_fallback(
@@ -327,9 +334,10 @@ def _apply_replacements(prompt: str, replacements: list[tuple[int, int, str]]) -
     return current.replace("@@", "@")
 
 
-def _record_matched_entry(
+def _record_matched_entry(  # noqa: PLR0913
     tok: MentionToken,
     entry: IndexEntry,
+    matched_len: int,
     shadowed_id: str | None,
     seen_mention_ids: set[str],
     resolved_list: list[ResolvedMention],
@@ -355,7 +363,7 @@ def _record_matched_entry(
                 shadowed=shadowed_id,
             )
         )
-    replacements.append((tok.start_idx, tok.start_idx + 1 + len(entry.name), entry.name))
+    replacements.append((tok.start_idx, tok.start_idx + 1 + matched_len, entry.name))
 
 
 def resolve_mentions(
@@ -384,7 +392,7 @@ def resolve_mentions(
                 detail="avatar likeness is region-gated / not supported yet",
                 remediation_hint="likeness:checkEligibility returned REGION for our accounts.",
             )
-        matched_entry, shadowed_id = _match_longest_entry(tok.candidate_text, index)
+        matched_entry, matched_len, shadowed_id = _match_longest_entry(tok.candidate_text, index)
         if (
             matched_entry is None
             and index.characters_unavailable
@@ -398,7 +406,13 @@ def resolve_mentions(
             raise _unknown_mention(tok.candidate_text, index)
         _validate_matched_entry(matched_entry, path)
         _record_matched_entry(
-            tok, matched_entry, shadowed_id, seen_mention_ids, resolved_list, replacements
+            tok,
+            matched_entry,
+            matched_len,
+            shadowed_id,
+            seen_mention_ids,
+            resolved_list,
+            replacements,
         )
 
     total_refs = len(existing_set | seen_mention_ids)
