@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -626,7 +627,7 @@ async def test_ensure_collection_path_bugs_midpath_fallback_repeated_segment_and
     monkeypatch.setattr(svc.flow_wire, "direct_create_collection", _wire_fail_second)
     monkeypatch.setattr(svc, "FlowApiClient", _FakeClient)
 
-    rec, created, route, vis = await svc._ensure_collection_path(
+    rec, created, route, vis, _ = await svc._ensure_collection_path(
         tmp_path,
         PROJECT_ID,
         ["A", "B"],
@@ -648,7 +649,7 @@ async def test_ensure_collection_path_bugs_midpath_fallback_repeated_segment_and
         wire.CollectionRecord("id-a", "A", None, PROJECT_ID, "A"),
         wire.CollectionRecord("id-b", "B", "id-a", PROJECT_ID, "A/B"),
     ]
-    rec2, created2, _, _ = await svc._ensure_collection_path(
+    rec2, created2, _, _, _ = await svc._ensure_collection_path(
         tmp_path,
         PROJECT_ID,
         ["A", "B", "A", "C"],
@@ -1661,3 +1662,90 @@ async def test_deleting_a_root_name_twice_never_reaches_a_nested_one(
         await svc.delete_collection_service(PROJECT_ID, "Props")
     paths = [c["path"] for c in (await svc.list_collections_service(PROJECT_ID))["collections"]]
     assert paths == ["World", "World/Props"]
+
+
+@pytest.mark.unit
+async def test_a_retry_after_a_failed_move_reuses_the_new_folder(
+    lagging: _LaggingFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _refuse(*_a: Any) -> None:
+        raise FlowApiError("pGCYOe rejected by Flow (code=5)", status=200, code=5)
+
+    monkeypatch.setattr(svc.flow_wire, "direct_move_to_collection", _refuse)
+    for _ in range(2):
+        with pytest.raises(FlowApiError):
+            await svc.move_to_collection_service(
+                PROJECT_ID, [ITEM_WF_1], "New", create_if_missing=True
+            )
+    assert len(lagging.cols) == 1
+
+
+@pytest.mark.unit
+async def test_a_stalled_listing_does_not_hold_the_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _hang(*_a: Any) -> Any:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 0.05)
+    monkeypatch.setattr(svc.flow_wire, "read_project_contents", _hang)
+    async with asyncio.timeout(3):
+        assert not await svc._settled(Path(), PROJECT_ID, lambda _c, _i: True, wire_reads=True)
+
+
+@pytest.mark.unit
+async def test_a_generation_waits_so_a_following_rename_finds_its_file(
+    lagging: _LaggingFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Open:
+        visibility = BrowserVisibility.HEADLESS
+
+        async def list_collections(self, project_id: str, *, frames: Any = None) -> Any:
+            return wire.parse_collections_from_zzl0ze(await lagging.read(Path(), ""), project_id)
+
+        async def move_media_to_collection(self, ids: list[str], proj: str, col: Any) -> Any:
+            return await lagging.move(Path(), ids, proj, col)
+
+    await svc.create_collection_service(PROJECT_ID, "World")
+    res = await svc.move_to_collection_service(
+        PROJECT_ID, [ITEM_WF_1], "World", client=cast(Any, _Open())
+    )
+    assert res["moved_count"] == 1
+    listed = await svc.list_collections_service(PROJECT_ID, include_items=True)
+    assert [i["collection_path"] for i in listed["items"]] == ["World"]
+
+
+@pytest.mark.unit
+async def test_renaming_a_title_with_a_slash_reports_the_real_path(
+    lagging: _LaggingFlow,
+) -> None:
+    rec = await lagging.create(Path(), PROJECT_ID, "A/B")
+    lagging.reads = lagging.lag
+    res = await svc.rename_collection_service(PROJECT_ID, rec.collection_id, "C")
+    assert res["collection"]["path"] == "C"
+
+
+@pytest.mark.unit
+def test_a_pending_listing_is_said_in_every_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import cli_collections
+
+    async def _create(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        col = {"path": "New", "collection_id": COL_ROOT}
+        return {"created": True, "collection": col, "listing_pending": True}
+
+    monkeypatch.setattr(cli_collections, "create_collection_service", _create)
+    args = ["collection", "create", "New", "--project", PROJECT_ID]
+    table = CliRunner().invoke(cli_main, args)
+    assert "does not list this change yet" in table.stderr
+    as_json = CliRunner().invoke(cli_main, [*args, "--json"])
+    assert json.loads(as_json.stdout)["listing_pending"] is True
+
+
+@pytest.mark.unit
+async def test_mcp_upload_refuses_a_malformed_project(tmp_path: Path) -> None:
+    from gflow_cli.mcp import collection_tools
+
+    res = await collection_tools.gflow_upload_image(str(tmp_path / "a.png"), project="nope")
+    assert res["status"] != "ok"

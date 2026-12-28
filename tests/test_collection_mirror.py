@@ -720,8 +720,10 @@ def test_cli_prints_local_moves_and_the_out_of_sync_table(
 ) -> None:
     from gflow_cli import cli_collections
 
-    cli_collections._local_notes(None)
-    cli_collections._local_notes({"moved": [{"from": "a", "to": "b"}], "errors": ["c: busy"]})
+    cli_collections._result_notes({})
+    cli_collections._result_notes(
+        {"local_files": {"moved": [{"from": "a", "to": "b"}], "errors": ["c: busy"]}}
+    )
     cli_collections._emit_list_result(
         {
             "project_id": PROJECT,
@@ -846,7 +848,7 @@ async def test_moving_into_a_clashing_collection_uses_its_own_folder_and_says_so
     res = await svc.move_to_collection_service(PROJECT, [WORKFLOW], collection=COL)
     folder = f"What_~{COL[:4]}"
     assert (flow.output_dir / folder / "a.png").exists()
-    cli_collections._local_notes(res["local_files"])
+    cli_collections._result_notes(res)
     assert f"saved in folder '{folder}'" in capsys.readouterr().err
 
 

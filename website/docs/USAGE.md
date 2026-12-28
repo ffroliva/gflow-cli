@@ -165,7 +165,13 @@ Flow lists a change about 10 s late (measured 2026-12-28). `create`, `move`, `re
 therefore wait, for at most 45 s, until Flow's listing shows it, so a script can run them one after
 another. If the listing is still behind, the command succeeds and `--json` has
 `"listing_pending": true`: check `collection list` before you create the same path again. Two
-commands that create the same path at the same time can still make two folders.
+commands that create the same path at the same time can still make two folders. A generation or an
+upload with `--collection` waits the same way before it prints its result; the files are already
+saved.
+
+An image inside a collection cannot always be used as `--ref` by its media id: when gflow also has
+its local file, the reference goes through Flow's composer, which finds only images in the project
+root, and the command stops with exit 32, uncharged. Pass the local file to `--ref` instead.
 
 Local copies follow collections; see the note under media Trash below.
 

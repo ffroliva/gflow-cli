@@ -172,8 +172,8 @@ async def _maybe_move_to_collection(
             "created_collection": move_res.get("created_collection", False),
             "moved_count": move_res.get("moved_count", 0),
         }
-        if missing := move_res.get("missing_ids"):
-            result["collection"]["missing_ids"] = missing
+        optional = ("listing_pending", "missing_ids")
+        result["collection"] |= {k: move_res[k] for k in optional if move_res.get(k)}
         if local := move_res.get("local_files"):
             result["collection"]["local_files"] = local
             moved = {Path(m["from"]).resolve(): m["to"] for m in local["moved"]}

@@ -225,8 +225,7 @@ async def _file_into_collection(
     if res.get("missing_ids"):
         return {"collection_move_error": "Flow did not report the upload as moved."}
     summary = {k: res.get(k) for k in ("collection_id", "collection_path", "moved_count")}
-    if local := res.get("local_files"):
-        summary["local_files"] = local
+    summary |= {k: res[k] for k in ("listing_pending", "local_files") if res.get(k)}
     return {"collection": summary}
 
 

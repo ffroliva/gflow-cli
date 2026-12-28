@@ -91,11 +91,24 @@ def _report_new_files(local: dict[str, Any], saved_paths: list[Path] | None) -> 
     if saved_paths is not None:
         moved = {Path(m["from"]).resolve(): Path(m["to"]) for m in local["moved"]}
         saved_paths[:] = [moved.get(p.resolve(), p) for p in saved_paths]
+    _echo_problems(local)
+
+
+def _echo_problems(local: dict[str, Any]) -> None:
     for note in local.get("notes", []):
         click.echo(f"Note: {note}", err=True)
     for error in local["errors"]:
         click.echo(
             f"Warning: a local file did not follow its collection (nothing was deleted): {error}",
+            err=True,
+        )
+
+
+def _pending_note(result: dict[str, Any]) -> None:
+    if result.get("listing_pending"):
+        click.echo(
+            "Note: Flow does not list this change yet. Check `gflow collection list` before you "
+            "create the same path again.",
             err=True,
         )
 
@@ -141,6 +154,9 @@ async def maybe_move_cli_images(
             summary["missing_ids"] = missing
             if output_format == OutputFormat.ID.value:
                 click.echo(_missing_ids_warning(missing), err=True)
+        if res.get("listing_pending"):
+            summary["listing_pending"] = True
+            _pending_note(summary)
         if local := res.get("local_files"):
             summary["local_files"] = local
             _report_new_files(local, saved_paths)
@@ -155,19 +171,13 @@ async def maybe_move_cli_images(
         return {"collection_move_error": str(exc)}
 
 
-def _local_notes(local: dict[str, Any] | None) -> None:
-    """What happened to local files; on stderr, so id and table output stay as they are."""
-    if not local:
-        return
-    for item in local["moved"]:
-        click.echo(f"Local file moved: {item['from']} -> {item['to']}", err=True)
-    for note in local.get("notes", []):
-        click.echo(f"Note: {note}", err=True)
-    for error in local["errors"]:
-        click.echo(
-            f"Warning: a local file did not follow its collection (nothing was deleted): {error}",
-            err=True,
-        )
+def _result_notes(result: dict[str, Any]) -> None:
+    """What else happened; on stderr, so id and table output stay as they are."""
+    _pending_note(result)
+    if local := result.get("local_files"):
+        for item in local["moved"]:
+            click.echo(f"Local file moved: {item['from']} -> {item['to']}", err=True)
+        _echo_problems(local)
 
 
 def _emit_list_result(result: dict[str, Any], output_format: str, is_json: bool) -> None:
@@ -291,6 +301,8 @@ def create_subcommand(
 
     async def _run() -> None:
         result = await create_collection_service(project_id, name, parent=parent, profile=profile)
+        if not is_json:
+            _result_notes(result)
         if is_json or output_format == OutputFormat.JSON.value:
             json_output.emit(result)
         elif output_format == OutputFormat.ID.value:
@@ -363,7 +375,7 @@ def move_subcommand(
         if not (is_json or output_format == OutputFormat.JSON.value):
             if missing := result.get("missing_ids"):
                 click.echo(_missing_ids_warning(missing), err=True)
-            _local_notes(result.get("local_files"))
+            _result_notes(result)
 
     run_with_handlers(
         _run, cli_command="collection move", as_json=is_json, output_format=output_format
@@ -397,7 +409,7 @@ def rename_subcommand(
     async def _run() -> None:
         result = await rename_collection_service(project_id, collection, new_name, profile=profile)
         if not is_json:
-            _local_notes(result.get("local_files"))
+            _result_notes(result)
         if is_json or output_format == OutputFormat.JSON.value:
             json_output.emit(result)
         elif output_format == OutputFormat.ID.value:
@@ -446,6 +458,8 @@ def delete_subcommand(
 
     async def _run() -> None:
         result = await delete_collection_service(project_id, collection, profile=profile)
+        if not is_json:
+            _result_notes(result)
         if is_json or output_format == OutputFormat.JSON.value:
             json_output.emit(result)
         elif output_format == OutputFormat.ID.value:

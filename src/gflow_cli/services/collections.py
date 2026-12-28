@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
@@ -181,14 +180,13 @@ async def _settled(
 ) -> bool:
     """Wait until Flow's listing shows a write; ``False`` when it did not in time.
 
+    One deadline covers the direct reads and the browser, stalled replies included.
+
     The write has already succeeded, so a failed read is reported, never raised.
     """
 
     async def _poll(read: Callable[[], Awaitable[_Listing]]) -> bool:
-        deadline = time.monotonic() + _SETTLE_SECONDS
         while not done(*await read()):
-            if time.monotonic() >= deadline:
-                return False
             await asyncio.sleep(_SETTLE_POLL_SECONDS)
         return True
 
@@ -197,20 +195,21 @@ async def _settled(
         return parse_collections_from_zzl0ze(frame, project_id)
 
     try:
-        shown, _, _ = await _run_write_with_fallback(
-            profile_dir,
-            wire_enabled=wire_reads,
-            action="settle",
-            wire_fn=lambda: _poll(_wire),
-            ui_fn=lambda ui: _poll(lambda: ui.list_collections(project_id)),
-            client=client,
-        )
+        async with asyncio.timeout(_SETTLE_SECONDS):
+            shown, _, _ = await _run_write_with_fallback(
+                profile_dir,
+                wire_enabled=wire_reads,
+                action="settle",
+                wire_fn=lambda: _poll(_wire),
+                ui_fn=lambda ui: _poll(lambda: ui.list_collections(project_id)),
+                client=client,
+            )
+        return shown
+    except TimeoutError:
+        log.info("collections.listing_pending", project_id=project_id)
     except Exception as exc:  # noqa: BLE001 - the write succeeded
         log.warning("collections.settle_read_failed", error=str(exc))
-        return False
-    if not shown:
-        log.warning("collections.listing_pending", project_id=project_id)
-    return shown
+    return False
 
 
 def _resolve_local_wire_ids(
@@ -220,7 +219,7 @@ def _resolve_local_wire_ids(
 
     The second value holds catalogued media ids whose item id only Flow's listing can tell.
     """
-    unlisted: set[str] = set()
+    unlisted: dict[str, str | None] = {}
     item_id_set = {it.item_id.lower(): it.item_id for it in items}
     primary_to_item = {
         it.primary_media_id.lower(): it.item_id for it in items if it.primary_media_id
@@ -255,9 +254,10 @@ def _resolve_local_wire_ids(
                         resolved[idx] = asset.flow_workflow_id
                     else:
                         resolved[idx] = asset.flow_media_id
-                        unlisted.add(asset.flow_media_id.lower())
+                        unlisted[asset.flow_media_id.lower()] = asset.flow_project_id
 
-    return list(dict.fromkeys(resolved)), unlisted
+    here = {media_id for media_id, owner in unlisted.items() if owner == project_id}
+    return list(dict.fromkeys(resolved)), here
 
 
 def _with_full_path(
@@ -313,6 +313,52 @@ def _walk_existing_segments(
 
 
 async def _ensure_collection_path(
+    profile_dir: Path,
+    project_id: str,
+    segments: list[str],
+    *,
+    parent_id: str | None,
+    existing: list[CollectionRecord],
+    wire_writes: bool,
+    route_label: str,
+    client: FlowApiClient | None = None,
+) -> tuple[CollectionRecord, bool, str, str | None, bool]:
+    """Find or create ``segments``; the last value is whether Flow's listing shows the result.
+
+    A path created in part is waited for too, or a retry would create that part again.
+    """
+    known = len(existing)
+
+    async def _shown() -> bool:
+        if len(existing) == known:
+            return True
+        newest = existing[-1].collection_id
+        return await _settled(
+            profile_dir,
+            project_id,
+            lambda now, _items: any(c.collection_id == newest for c in now),
+            wire_reads=get_settings().wire_reads,
+            client=client,
+        )
+
+    try:
+        found = await _create_missing_segments(
+            profile_dir,
+            project_id,
+            segments,
+            parent_id=parent_id,
+            existing=existing,
+            wire_writes=wire_writes,
+            route_label=route_label,
+            client=client,
+        )
+    except Exception:
+        await _shown()
+        raise
+    return *found, await _shown()
+
+
+async def _create_missing_segments(
     profile_dir: Path,
     project_id: str,
     segments: list[str],
@@ -515,7 +561,7 @@ async def create_collection_service(
     if parent is not None and parent.strip():
         parent_id = _resolve_collection(cols, parent, route="collections.create").collection_id
 
-    rec, created, route, visibility = await _ensure_collection_path(
+    rec, created, route, visibility, shown = await _ensure_collection_path(
         profile_dir,
         clean_proj,
         segments,
@@ -524,15 +570,7 @@ async def create_collection_service(
         wire_writes=settings.wire_writes,
         route_label="collections.create",
     )
-    shown = True
-    if created:
-        shown = await _settled(
-            profile_dir,
-            clean_proj,
-            lambda now, _items: any(c.collection_id == rec.collection_id for c in now),
-            wire_reads=settings.wire_reads,
-        )
-    else:
+    if not created:
         route, visibility = list_route, list_vis
     return {
         **({} if shown else {"listing_pending": True}),
@@ -581,14 +619,8 @@ async def rename_collection_service(
         ),
     )
 
-    parent_path = target.path.rsplit("/", 1)[0] if "/" in target.path else ""
-    new_path = f"{parent_path}/{rec.title}" if parent_path else rec.title
-    updated = CollectionRecord(
-        collection_id=rec.collection_id,
-        title=rec.title,
-        parent_collection_id=target.parent_collection_id,
-        project_id=clean_proj,
-        path=new_path,
+    updated = dataclasses.replace(
+        _with_full_path(rec, cols, target.parent_collection_id, clean_proj),
         item_count=target.item_count,
     )
     renamed = [
@@ -741,6 +773,7 @@ async def move_to_collection_service(
     target_id: str | None = None
     target_path = ""
     created_collection = False
+    shown = True
     if collection is not None and collection.strip():
         clean_col = collection.strip()
         try:
@@ -759,7 +792,7 @@ async def move_to_collection_service(
                     ),
                 ) from None
             segments = _split_segments(clean_col, route="collections.move")
-            col_rec, created_collection, _, _ = await _ensure_collection_path(
+            col_rec, created_collection, _, _, shown = await _ensure_collection_path(
                 profile_dir,
                 clean_proj,
                 segments,
@@ -805,7 +838,9 @@ async def move_to_collection_service(
     )
     if local["moved"] and differs:
         local["notes"] = differs
-    shown = await _settled(
+    # Also after a generation: a rename or delete that read a stale listing would leave the
+    # new local file behind.
+    shown &= await _settled(
         profile_dir,
         clean_proj,
         lambda _cols, now: (

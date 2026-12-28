@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from gflow_cli.api._flow_workspace import validate_image_file
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.cli_image_upload import _run_upload  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.config import get_settings
 from gflow_cli.error_docs import mcp_docs_pointer
@@ -249,6 +250,10 @@ async def gflow_upload_image(
     checked, refusal = checked_input(path)
     if refusal:
         return common._bad_param("Invalid Path", refusal)  # pyright: ignore[reportPrivateUsage]
+    if project and project.strip() and not is_media_uuid(project.strip()):
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Project", f"project must be a Flow project UUID, got {project!r}"
+        )
     image = Path(checked).expanduser().resolve()
     try:
         await validate_image_file(image)
