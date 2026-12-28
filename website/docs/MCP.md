@@ -726,6 +726,20 @@ Non-loopback binds (e.g. `--host 0.0.0.0`) **require** the token — `gflow serv
 refuses to start without one (exit 11). A loopback bind with no token stays
 unauthenticated, which is the local single-user default.
 
+`gflow serve` speaks plain HTTP. On a network, anyone on the path can read the token and
+use your Flow account and its credits, so a non-loopback bind prints a warning. To reach the
+server from another machine, keep it on loopback and put encryption in front of it:
+
+- **SSH tunnel** (one user): `ssh -L 8000:127.0.0.1:8000 you@server`, then connect to
+  `http://127.0.0.1:8000/mcp`.
+- **TLS reverse proxy** (nginx, Caddy, a cloud load balancer): proxy to `127.0.0.1:8000`, pass
+  `Authorization` through and send `Host: 127.0.0.1:8000` upstream, because the server
+  refuses a `Host` it does not expect.
+
+Set the token in both cases, and generate it: `openssl rand -hex 32`. There is one token and
+no per-client identity, so every holder can spend; pair it with
+[`GFLOW_CLI_MAX_CREDITS`](CONFIGURATION.md#gflow_cli_max_credits) or `--no-spend`.
+
 ### Local input files
 
 A tool parameter that names a local file (`reference_images`, `initial_frame`, `source`,

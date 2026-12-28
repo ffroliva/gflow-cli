@@ -112,9 +112,8 @@ push runs the workflow of the tagged commit. Two repository settings close that 
 
 ## CI Test Layout
 
-`ci.yml` runs the offline suite on four Pythons, split into two shards each, four on 3.13. `develop`
-requires the checks `test (3.11)`, `test (3.12)`, `test (3.13)` and `sharpit` (ruleset
-25428466), so those names must not change. `test (3.14)` is not in the ruleset, so it does not block a
+`ci.yml` runs the offline suite on four Pythons, split into two shards each, four on 3.13. The
+[required checks](#required-checks) are matched by name, so those names must not change. `test (3.14)` is not in the ruleset, so it does not block a
 pull request merge, but a failure turns the whole `ci.yml` run red. The release skill checks
 that run on `main` after the merge (step 14b), which is after the tag is published, so a red
 3.14 leg is found there and does not stop the publication. Add it to the ruleset to make it a
@@ -125,7 +124,7 @@ merge gate.
 | `test 3.11 shard`, `test 3.12 shard`, `test 3.14 shard` `(1/2, 2/2)` | One half of the offline suite each. Shard 1/2 also runs the repo gates. The 3.12 shards run under `--sharpit`, so they are the sharpit run too. |
 | `test (3.11)`, `test (3.12)`, `test (3.14)`, `sharpit` | Fail unless every shard of that version succeeded; the three `test` jobs also sum the shards' JUnit against the 2000-test floor. |
 | `test 3.13 (1/4 … 4/4)` | One quarter of the offline suite each, with coverage and Chromium for the real-DOM tests. `GFLOW_TEST_SHARD=k/N` makes root `conftest.py` keep only shard k's files. Shard 1/4 also runs the repo gates. |
-| `test 3.13 (e2e)` | The hermetic e2e subset (route-intercepted, $0, no profile), floor 10 tests. |
+| `test 3.13 (e2e)` | The hermetic e2e subset (route-intercepted, $0, no profile), floor 20 tests. `tests/scripts/test_hermetic_e2e_list.py` fails when an e2e file that needs no account is neither run here nor exempt with a reason. |
 | `test (3.13)` | The required check. Fails unless every shard succeeded. Sums the shards' JUnit against the 2000-test floor, and enforces the combined coverage floor. SonarCloud runs beside it, after the same shards, and combines their coverage itself. |
 
 The split is by whole file, balanced on the per-file seconds in
@@ -141,6 +140,26 @@ then `uv run python scripts/ci/shard_tests.py tmp/shards/shard-*/pytest-report.x
 `test (3.13)` runs with `if: always()` and checks the shard result itself.
 GitHub reports a skipped required check as passing, so an aggregate that only
 ran on success would let a failed shard merge green.
+
+### Required checks
+
+Read from the GitHub API on 2026-12-28. `develop` is protected by ruleset 25428466, which an
+administrator can bypass; `main` by classic branch protection, which also binds administrators.
+Ruleset 16480267 forbids deleting or force-pushing either branch.
+
+| Check | `develop` | `main` |
+|---|---|---|
+| `test (3.11)`, `test (3.12)`, `test (3.13)` | required | required |
+| `Secret scan`, `SonarCloud analysis` | required | required |
+| `sharpit`, `Storage container tests`, `Dependency audit (pip-audit)` | required | not required |
+| `Workflow audit (zizmor)` | not required | required |
+| `test (3.14)`, the ProfileLease matrix, the browser-engine contract, CodeQL | not required | not required |
+| The two `main` base guards (release branch only, release artifacts) | does not run | not required |
+
+A check that is not required can fail without blocking a merge. To close the gaps, an
+administrator can require `Workflow audit (zizmor)` on `develop`, and the two base guards,
+`Dependency audit (pip-audit)` and `Storage container tests` on `main`. Changing this is a repository
+setting: update the table when you do.
 
 ## SonarCloud Quality Gate
 

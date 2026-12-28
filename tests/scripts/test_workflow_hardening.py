@@ -32,10 +32,9 @@ the same commit — and in CI they largely are: ``workflow-audit`` carries no
 cutting: they check properties zizmor cannot check about itself — that the gate
 exists, is pinned, and matches its own documentation.
 
-One correction worth leaving here, because the opposite is easy to assume:
-``develop`` has **no required status checks at all** (verified 2026-08-25), so on
-the default branch neither this test job nor the zizmor job blocks a merge.
-Both are required on ``main``. See #567.
+Which checks block a merge is a repository setting, not something a file here can
+enforce: ``docs/GITHUB.md`` records it. On 2026-12-28 the test jobs were required on
+``develop`` and the zizmor job only on ``main``. See #567.
 """
 
 from __future__ import annotations

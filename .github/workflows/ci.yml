@@ -598,6 +598,8 @@ jobs:
         if: matrix.shard == 'e2e'
         run: xvfb-run -a uv run python -m pytest -q -m e2e tests/e2e/test_auth_open_e2e.py
 
+      # tests/scripts/test_hermetic_e2e_list.py fails when an account-free e2e file is missing
+      # from this list without a recorded reason.
       # -n auto: each test serves its own page to its own browser, so they share nothing.
       # Measured 2026-12-24 on 4 cores: 289 s one at a time, 81 s with 4 workers, same results.
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
@@ -631,6 +633,14 @@ jobs:
           tests/e2e/test_agent_composer_error_row_bdd.py
           tests/e2e/test_page_error_text_e2e.py
           tests/e2e/test_agent_channel_refusal_bdd.py
+          tests/e2e/test_agent_centric_direct_command_bdd.py
+          tests/e2e/test_capabilities_e2e.py
+          tests/e2e/test_changelog_dialog_prompt_typing_bdd.py
+          tests/e2e/test_image_resolution_bdd.py
+          tests/e2e/test_logs_clean_e2e.py
+          tests/e2e/test_mcp_setup_e2e.py
+          tests/e2e/test_stray_submit_click_refusal_bdd.py
+          tests/e2e/test_telemetry_local_e2e.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

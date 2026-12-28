@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gflow serve` warns when it listens beyond this machine**, because it does not encrypt the
+  bearer token. `docs/MCP.md` explains an SSH tunnel and a TLS proxy.
 - **The MCP rate limit covers every spending tool.** `gflow_movie_run` and the `4k`/`8k` upscales
   skipped it, although the documentation said all spending tools were limited. They now answer
   `status: "rate_limited"` when the bucket is empty.
