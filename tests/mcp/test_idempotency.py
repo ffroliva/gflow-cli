@@ -24,6 +24,9 @@ from gflow_cli.mcp.idempotency import task_id_for
 from gflow_cli.worker.daemon import FlowWorker
 from gflow_cli.worker.queue import QueueRepository, QueueTask
 
+# Each test repeats a call on purpose; one call reads its row twice, however often it is repeated.
+pytestmark = pytest.mark.sharpit(allow_n_plus_one=True)
+
 KEY = "one-intended-take"
 
 
