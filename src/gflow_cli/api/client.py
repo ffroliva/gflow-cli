@@ -948,13 +948,15 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         """Restore a media item from Flow's Trash via pGCYOe."""
         return await self.set_archived_media(media_id, project_id, archived=False)
 
-    async def list_collections(self, project_id: str) -> tuple[list[Any], list[Any]]:
+    async def list_collections(
+        self, project_id: str, *, frames: list[object] | None = None
+    ) -> tuple[list[Any], list[Any]]:
         """List Flow collections and items in ``project_id`` via ``Zzl0ze``."""
         from gflow_cli.api.transports import _collections_wire  # noqa: PLC0415
 
         page = await self._checkout_page()
         try:
-            return await _collections_wire.page_list_collections(page, project_id)
+            return await _collections_wire.page_list_collections(page, project_id, frames=frames)
         finally:
             self._checkin_page(page)
 

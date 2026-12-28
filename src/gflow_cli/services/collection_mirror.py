@@ -10,6 +10,7 @@ import errno
 import os
 import re
 import unicodedata
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,8 @@ log = structlog.get_logger(__name__)
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]')
 _RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$")
 _MAX_NAME_BYTES = 120
+# Flow lists a new item seconds late, so a file this new is never flagged by absence.
+_LISTING_LAG = timedelta(minutes=10)
 
 
 def _capped(name: str, limit: int) -> str:
@@ -70,23 +73,41 @@ def mirror_dir(output_root: Path, segments: Sequence[str]) -> Path:
     return folder
 
 
+def _rename(source: Path, target: Path) -> None:
+    """Rename without replacing; :class:`FileExistsError` when ``target`` is taken."""
+    try:
+        no_replace_rename(source, target)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOSYS, errno.EINVAL):
+            raise
+        os.link(source, target)  # also refuses an existing target
+        source.unlink()
+
+
 def _move_without_replacing(source: Path, folder: Path) -> Path:
     """Move ``source`` into ``folder``, taking a numbered name when its own is taken."""
     for number in range(1, 1000):
         suffix = "" if number == 1 else f"_{number}"
         target = folder / f"{source.stem}{suffix}{source.suffix}"
         try:
-            try:
-                no_replace_rename(source, target)
-            except OSError as exc:
-                if exc.errno not in (errno.ENOSYS, errno.EINVAL):
-                    raise
-                os.link(source, target)  # also refuses an existing target
-                source.unlink()
+            _rename(source, target)
         except FileExistsError:
             continue
         return target
     raise OSError(errno.EEXIST, f"no free name for {source.name} in {folder}")
+
+
+def _record_move(repo: DataRepository, file: CatalogFile, source: Path, target: Path) -> None:
+    """Store the new path; when that fails, put the file back where the catalog has it."""
+    try:
+        repo.set_mirrored_path(file.file_id, str(target))
+    except Exception as exc:
+        if target != source:
+            try:
+                _rename(target, source)
+            except OSError:
+                raise OSError(f"now at {target}, but the catalog kept the old path: {exc}") from exc
+        raise
 
 
 def _matches(file: CatalogFile, ids: set[str]) -> bool:
@@ -109,7 +130,9 @@ def move_local_files(
     """
     moved: list[dict[str, str]] = []
     errors: list[str] = []
-    ids = {i.lower() for i in item_ids}
+    ids = {i.lower() for i in item_ids if i}
+    root = output_root.absolute()
+    done: set[str] = set()
     adopted = {p.resolve() for p in adopt}
     if not db_path.exists():
         return {"moved": moved, "errors": errors}
@@ -122,16 +145,19 @@ def move_local_files(
                 if _matches(f, ids) and (f.mirrored or Path(f.path).resolve() in adopted)
             ]
             for file in chosen:
+                if file.path in done:  # another record of a file already moved
+                    continue
                 source = Path(file.path)
                 try:
                     if not source.is_file():
                         raise OSError(errno.ENOENT, "file is no longer there")
-                    folder = mirror_dir(output_root, segments)
+                    folder = mirror_dir(root, segments)
                     if source.parent.resolve() == folder.resolve():
                         target = source
                     else:
                         target = _move_without_replacing(source, folder)
-                    repo.set_mirrored_path(file.file_id, str(target))
+                    _record_move(repo, file, source, target)
+                    done.add(file.path)
                 except Exception as exc:  # noqa: BLE001 - Flow succeeded; report and keep
                     errors.append(f"{source}: {exc}")
                     continue
@@ -195,13 +221,14 @@ def _listing_verdict(
 ) -> Callable[[CatalogFile], bool | None]:
     seen = {i.lower() for i in present}
     trashed = {i.lower() for i in archived}
+    cutoff = (datetime.now(UTC) - _LISTING_LAG).isoformat()
 
     def verdict(file: CatalogFile) -> bool | None:
         if _matches(file, trashed):
             return True
         if _matches(file, seen):
             return False
-        return True if complete and seen else None
+        return True if complete and seen and file.created_at < cutoff else None
 
     return verdict
 
@@ -248,7 +275,7 @@ def list_out_of_sync(db_path: Path, profile_name: str, project_id: str) -> list[
         return [
             {"media_id": f.media_id, "local_path": f.path, "since": f.out_of_sync_at}
             for f in DataRepository(store).current_files(profile_name, project_id=project_id)
-            if f.out_of_sync_at
+            if f.out_of_sync_at and os.path.isfile(f.path)
         ]
 
 

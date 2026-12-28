@@ -158,6 +158,15 @@ Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image 
 If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
 was not moved (`missing_ids` or `collection_move_error` in `--json`).
 
+`PATH_OR_ID` is a collection UUID or the full path from the project root: `Props` means the root
+folder `Props`, never `World/Props`.
+
+Flow lists a change about 10 s late (measured 2026-12-28). `create`, `move`, `rename` and `delete`
+therefore wait, for at most 45 s, until Flow's listing shows it, so a script can run them one after
+another. If the listing is still behind, the command succeeds and `--json` has
+`"listing_pending": true`: check `collection list` before you create the same path again. Two
+commands that create the same path at the same time can still make two folders.
+
 Local copies follow collections; see the note under media Trash below.
 
 ## `gflow docs`
@@ -2948,7 +2957,7 @@ collection and update the catalog.
 - A note is printed (and returned in `local_files.notes`) when a folder name differs from the
   collection title. Pass the Flow title to `--collection`, not the folder name.
 - Folders are shared by projects that use the same collection names.
-- If Flow succeeds and the local move fails, the file stays where it was and the command says so
+- If Flow succeeds and the local move fails, the file is kept and the command says where it is
   (`local_files.errors` in `--json`).
 
 **Out of sync: gone from Flow, still local.**
@@ -2956,7 +2965,9 @@ collection and update the catalog.
 When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
 deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
 Deletions made in the browser are noticed only when gflow reads the project again:
-`collection list` and `data sync`. A failed or partial read flags nothing.
+`collection list` and `data sync`. A failed or partial read flags nothing, and neither does the
+absence of a file saved in the last 10 minutes, which Flow may not list yet. `data sync` checks the
+projects with the newest downloads first and says how many `--max-projects` left out.
 
 The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
 the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
@@ -3057,9 +3068,9 @@ Options:
   --project ID          Limit the sweep to specific Flow project id(s); on
                         flow.google.com, also the projects whose titles are
                         written. Repeatable.
-  --limit N             Visit at most N nameless projects (newest first).
-                        On flow.google.com it bounds the caption sweep, not
-                        the title sync.
+  --limit N             Visit at most N projects: nameless ones first,
+                        then downloaded ones. On flow.google.com it bounds
+                        the caption sweep, not the title sync.
   --since DATETIME      Only consider rows created at/after this time
                         (e.g. 2026-08-01 or 2026-08-01T12:00:00). On
                         flow.google.com it scopes the caption sweep, not

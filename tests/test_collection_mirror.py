@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -67,6 +68,15 @@ def _catalog(db: Path, path: Path, *, media: str = MEDIA, workflow: str = WORKFL
                 sha256=None,
             )
         )
+
+
+@pytest.fixture(autouse=True)
+def _settled_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test rows are seconds old and canned listings never change: no grace, no wait."""
+    from gflow_cli.services import collections as svc
+
+    monkeypatch.setattr(mirror, "_LISTING_LAG", timedelta(seconds=-1))
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 0)
 
 
 def _paths(db: Path, media: str = MEDIA) -> list[Path | None]:
@@ -224,6 +234,117 @@ def test_reupload_of_a_flagged_file_clears_the_flag(tmp_path: Path) -> None:
     assert _flagged(db) == []
 
 
+def test_a_just_saved_file_is_not_flagged_by_absence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flow lists a new item seconds late, so its absence proves nothing yet."""
+    monkeypatch.setattr(mirror, "_LISTING_LAG", timedelta(minutes=10))
+    db = tmp_path / "db.sqlite"
+    _catalog(db, _file(tmp_path / "a.png"))
+    other = "44444444-4444-4444-8444-444444444444"
+    mirror.apply_listing(db, PROFILE, PROJECT, present={other}, archived=set(), complete=True)
+    assert _flagged(db) == []
+    mirror.apply_listing(db, PROFILE, PROJECT, present={other}, archived={MEDIA}, complete=True)
+    assert _flagged(db) == [MEDIA]  # trashed is a fact, however new the file
+
+
+@pytest.mark.parametrize("restore_works", [True, False])
+def test_a_failed_catalog_write_never_loses_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_works: bool
+) -> None:
+    db, root = tmp_path / "db.sqlite", tmp_path / "out"
+    old = _file(root / "images" / "d" / "a.png")
+    _catalog(db, old)
+
+    def _locked(*_a: object) -> None:
+        if not restore_works:
+            _file(old, b"someone else")  # the old name is taken meanwhile
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(DataRepository, "set_mirrored_path", _locked)
+    report = mirror.move_local_files(db, root, PROFILE, PROJECT, [MEDIA], ["W"], adopt=[old])
+    new = root / "W" / "a.png"
+    assert report["moved"] == [] and "database is locked" in report["errors"][0]
+    if restore_works:
+        assert old.read_bytes() == b"png" and not new.exists()
+    else:
+        assert old.read_bytes() == b"someone else" and new.read_bytes() == b"png"
+        assert str(new) in report["errors"][0]
+
+
+def test_a_relative_output_dir_is_stored_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "db.sqlite"
+    old = _file(tmp_path / "out" / "a.png")
+    _catalog(db, old)
+    mirror.move_local_files(db, Path("out"), PROFILE, PROJECT, [MEDIA], ["W"], adopt=[old])
+    assert _paths(db) == [tmp_path / "out" / "W" / "a.png"]
+
+
+def test_every_record_of_a_moved_file_follows_it(tmp_path: Path) -> None:
+    db, root = tmp_path / "db.sqlite", tmp_path / "out"
+    old = _file(root / "a.png")
+    _catalog(db, old)
+    mirror.move_local_files(db, root, PROFILE, PROJECT, [MEDIA], ["A"], adopt=[old])
+    again = "55555555-5555-4555-8555-555555555555"
+    _catalog(db, root / "A" / "a.png", media=again, workflow="")
+    report = mirror.move_local_files(
+        db, root, PROFILE, PROJECT, [MEDIA, again], ["B"], adopt=[root / "A" / "a.png"]
+    )
+    assert report["errors"] == [] and len(report["moved"]) == 1
+    assert _paths(db) == _paths(db, again) == [root / "B" / "a.png"]
+
+
+def test_an_empty_id_moves_nothing(tmp_path: Path) -> None:
+    db, root = tmp_path / "db.sqlite", tmp_path / "out"
+    old = _file(root / "a.png")
+    _catalog(db, old, workflow="")
+    report = mirror.move_local_files(db, root, PROFILE, PROJECT, [""], ["A"], adopt=[old])
+    assert report == {"moved": [], "errors": []} and old.exists()
+
+
+def test_a_flagged_file_the_user_deleted_is_not_listed(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    path = _file(tmp_path / "a.png")
+    _catalog(db, path)
+    mirror.mark_out_of_sync(db, PROFILE, [MEDIA])
+    assert _flagged(db) == [MEDIA]
+    path.unlink()
+    assert _flagged(db) == []
+
+
+def test_sync_checks_the_newest_downloads_first_and_names_the_rest() -> None:
+    from types import SimpleNamespace
+
+    from gflow_cli.services.catalog_sync import ListingParse, run_sync
+
+    read: list[str] = []
+    said: list[str] = []
+    repo = SimpleNamespace(
+        list_nameless_asset_projects=lambda *_a, **_k: [],
+        downloaded_projects=lambda _p: ["new", "mid", "old"],
+        list_missing_remote_media=lambda *_a: [],
+        current_files=lambda *_a, **_k: [],
+        set_out_of_sync=lambda *_a, **_k: None,
+    )
+    client = SimpleNamespace(fetch_project_listing=read.append)
+    run_sync(
+        client,
+        repo,
+        SimpleNamespace(history_prompts="store", jitter_range="0-0"),
+        profile_name=PROFILE,
+        max_projects=2,
+        on_progress=said.append,
+        parse_listing=lambda _r: ListingParse(
+            names={}, present=frozenset(), complete=False, dropped=0
+        ),
+    )
+    assert read == ["new", "mid"]
+    assert any("1 project(s)" in line and "--max-projects" in line for line in said)
+
+
 # ── wiring: services, sync, upload, listings, CLI and MCP ──────────────────
 
 COL = "66666666-6666-4666-8666-666666666666"
@@ -332,6 +453,44 @@ async def test_listing_notices_a_browser_deletion_and_reports_it(
     monkeypatch.setattr(svc.flow_wire, "read_project_contents", _trashed)
     res = await svc.list_collections_service(PROJECT)
     assert [(e["media_id"], e["local_path"]) for e in res["out_of_sync"]] == [(MEDIA, str(path))]
+
+
+async def test_a_browser_listing_notices_deletions_too(
+    flow: _Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """macOS and proxies have no direct read; the headless one must reconcile as well."""
+    from gflow_cli.api.transports import _collections_wire
+    from gflow_cli.services import collections as svc
+
+    _mirrored(flow)
+    flow.wire_reads = False
+
+    async def _exec(*_a: object, **_k: object) -> object:
+        return _frame(archived=True)
+
+    monkeypatch.setattr(_collections_wire, "page_exec_batchexecute", _exec)
+
+    class _Client:
+        def __init__(self, **_kw: object) -> None: ...
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None: ...
+
+        async def list_collections(
+            self, project: str, *, frames: list[object] | None = None
+        ) -> object:
+            return await _collections_wire.page_list_collections(
+                None,  # type: ignore[arg-type]
+                project,
+                frames=frames,
+            )
+
+    monkeypatch.setattr(svc, "FlowApiClient", _Client)
+    res = await svc.list_collections_service(PROJECT)
+    assert res["route"] == "ui"
+    assert [e["media_id"] for e in res["out_of_sync"]] == [MEDIA]
 
 
 # Each call under test is its own operation with one query; the test makes several.

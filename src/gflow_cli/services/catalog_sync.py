@@ -437,6 +437,29 @@ def _apply_project(
     )
 
 
+def _downloaded_work(
+    downloaded: Sequence[str],
+    work: Sequence[ProjectWork],
+    project_ids: Sequence[str] | None,
+    limit: int | None,
+    on_progress: Callable[[Any], None] | None,
+) -> list[ProjectWork]:
+    """Projects with downloaded files, read to notice deletions made in the browser (#2332)."""
+    listed = {str(row.flow_project_id) for row in work}
+    extra = [
+        ProjectWork(flow_project_id=pid, media_ids=())
+        for pid in downloaded
+        if pid not in listed and (project_ids is None or pid in project_ids)
+    ]
+    room = len(extra) if limit is None else max(limit - len(work), 0)
+    if len(extra) > room and on_progress is not None:
+        on_progress(
+            f"{len(extra) - room} project(s) with downloaded files not checked for "
+            "deletions; raise --max-projects to include them"
+        )
+    return extra[:room]
+
+
 def run_sync(
     client: Any,
     repo: Any,
@@ -495,16 +518,11 @@ def run_sync(
             profile_name, limit=effective_limit, since=since, project_ids=project_ids
         )
     )
-    # Projects with downloaded files are read too, to notice deletions made in the browser
-    # (#2332). ``since`` scopes nameless rows, so it leaves them out.
     downloaded = getattr(repo, "downloaded_projects", None)
-    if downloaded is not None and since is None:
-        listed = {str(row.flow_project_id) for row in work}
-        work += [
-            ProjectWork(flow_project_id=pid, media_ids=())
-            for pid in downloaded(profile_name)
-            if pid not in listed and (project_ids is None or pid in project_ids)
-        ][: None if effective_limit is None else max(effective_limit - len(work), 0)]
+    if downloaded is not None and since is None:  # ``since`` scopes nameless rows only
+        work += _downloaded_work(
+            downloaded(profile_name), work, project_ids, effective_limit, on_progress
+        )
     if max_projects is not None:
         # ponytail: safety-net slice for repo implementations that ignore
         # ``limit`` — the SQL cap above is the real mechanism.

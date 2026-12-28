@@ -25,6 +25,7 @@ class CatalogFile:
     project_id: str
     path: str
     sha256: str | None
+    created_at: str
     mirrored: bool
     out_of_sync_at: str | None
 
@@ -37,7 +38,8 @@ class MirrorRepo(RepositoryBase):
         rows = self._store.conn.execute(
             """
             SELECT lf.id AS file_id, a.id AS asset_id, a.flow_media_id, a.flow_workflow_id,
-                   a.flow_project_id, lf.path, lf.sha256, lf.mirrored, a.out_of_sync_at
+                   a.flow_project_id, lf.path, lf.sha256, lf.created_at, lf.mirrored,
+                   a.out_of_sync_at
               FROM local_files lf
               JOIN assets a ON a.id = lf.asset_id
              WHERE a.profile_name = :profile
@@ -57,6 +59,7 @@ class MirrorRepo(RepositoryBase):
                 project_id=str(r["flow_project_id"] or ""),
                 path=str(r["path"]),
                 sha256=r["sha256"],
+                created_at=str(r["created_at"]),
                 mirrored=bool(r["mirrored"]),
                 out_of_sync_at=r["out_of_sync_at"],
             )
@@ -64,10 +67,18 @@ class MirrorRepo(RepositoryBase):
         ]
 
     def set_mirrored_path(self, file_id: str, path: str) -> None:
+        """Record a file's new path, also on other current records of the same file."""
         with self._store.transaction(immediate=True):
             self._store.conn.execute(
-                "UPDATE local_files SET path = ?, mirrored = 1 WHERE id = ?", (path, file_id)
+                """
+                UPDATE local_files SET path = :path
+                 WHERE storage_provider IS NULL AND superseded_at IS NULL
+                   AND (profile_name, path) =
+                       (SELECT profile_name, path FROM local_files WHERE id = :id)
+                """,
+                {"path": path, "id": file_id},
             )
+            self._store.conn.execute("UPDATE local_files SET mirrored = 1 WHERE id = ?", (file_id,))
 
     def set_out_of_sync(self, asset_ids: Iterable[str], *, flagged: bool) -> None:
         """Flag (keeping the first time) or clear assets."""
@@ -88,7 +99,6 @@ class MirrorRepo(RepositoryBase):
             )
 
     def downloaded_projects(self, profile_name: str) -> list[str]:
-        """Projects with at least one current local file: what a sync checks for deletions."""
-        return list(
-            dict.fromkeys(f.project_id for f in self.current_files(profile_name) if f.project_id)
-        )
+        """Projects with a current local file, newest download first: what a sync checks."""
+        files = reversed(self.current_files(profile_name))
+        return list(dict.fromkeys(f.project_id for f in files if f.project_id))

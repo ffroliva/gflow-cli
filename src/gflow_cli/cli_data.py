@@ -1408,8 +1408,8 @@ async def _run_data_sync(
     "--limit",
     type=click.IntRange(1),
     default=None,
-    help="Visit at most N nameless projects (newest first). On flow.google.com it bounds the "
-    "caption sweep, not the title sync.",
+    help="Visit at most N projects: nameless ones first, then downloaded ones. On "
+    "flow.google.com it bounds the caption sweep, not the title sync.",
 )
 @click.option(
     "--since",

@@ -12,7 +12,9 @@ never retries through the browser after a lost reply.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
@@ -42,6 +44,12 @@ from gflow_cli.services.catalog_sync import parse_project_contents
 
 log = structlog.get_logger(__name__)
 _T = TypeVar("_T")
+
+# Flow's project listing shows a write late: 3 to 12 s, measured 2026-12-28. Every write here
+# waits for it, because the next command reads that listing to decide what already exists.
+_SETTLE_SECONDS = 45.0
+_SETTLE_POLL_SECONDS = 2.0
+_Listing = tuple[list[CollectionRecord], list[CollectionItem]]
 
 
 def _resolve_profile(profile: str | None) -> tuple[str, Path]:
@@ -157,10 +165,52 @@ async def _fetch_collections_and_items(
         wire_enabled=wire_reads,
         action="list",
         wire_fn=_wire,
-        ui_fn=lambda ui: ui.list_collections(project_id),
+        ui_fn=lambda ui: ui.list_collections(project_id, frames=frames),
         client=client,
     )
     return cols, items, route, visibility
+
+
+async def _settled(
+    profile_dir: Path,
+    project_id: str,
+    done: Callable[[list[CollectionRecord], list[CollectionItem]], bool],
+    *,
+    wire_reads: bool,
+    client: FlowApiClient | None = None,
+) -> bool:
+    """Wait until Flow's listing shows a write; ``False`` when it did not in time.
+
+    The write has already succeeded, so a failed read is reported, never raised.
+    """
+
+    async def _poll(read: Callable[[], Awaitable[_Listing]]) -> bool:
+        deadline = time.monotonic() + _SETTLE_SECONDS
+        while not done(*await read()):
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(_SETTLE_POLL_SECONDS)
+        return True
+
+    async def _wire() -> _Listing:
+        frame = await flow_wire.read_project_contents(profile_dir, project_id)
+        return parse_collections_from_zzl0ze(frame, project_id)
+
+    try:
+        shown, _, _ = await _run_write_with_fallback(
+            profile_dir,
+            wire_enabled=wire_reads,
+            action="settle",
+            wire_fn=lambda: _poll(_wire),
+            ui_fn=lambda ui: _poll(lambda: ui.list_collections(project_id)),
+            client=client,
+        )
+    except Exception as exc:  # noqa: BLE001 - the write succeeded
+        log.warning("collections.settle_read_failed", error=str(exc))
+        return False
+    if not shown:
+        log.warning("collections.listing_pending", project_id=project_id)
+    return shown
 
 
 def _resolve_local_wire_ids(
@@ -469,9 +519,18 @@ async def create_collection_service(
         wire_writes=settings.wire_writes,
         route_label="collections.create",
     )
-    if not created:
+    shown = True
+    if created:
+        shown = await _settled(
+            profile_dir,
+            clean_proj,
+            lambda now, _items: any(c.collection_id == rec.collection_id for c in now),
+            wire_reads=settings.wire_reads,
+        )
+    else:
         route, visibility = list_route, list_vis
     return {
+        **({} if shown else {"listing_pending": True}),
         "status": "ok",
         "created": created,
         "collection": rec.as_dict(),
@@ -549,8 +608,17 @@ async def rename_collection_service(
         local["errors"] += report["errors"]
     if notes:
         local["notes"] = notes
+    shown = await _settled(
+        profile_dir,
+        clean_proj,
+        lambda now, _items: any(
+            c.collection_id == target.collection_id and c.title == rec.title for c in now
+        ),
+        wire_reads=settings.wire_reads,
+    )
 
     return {
+        **({} if shown else {"listing_pending": True}),
         **({"local_files": local} if local["moved"] or local["errors"] else {}),
         "status": "ok",
         "collection": updated.as_dict(),
@@ -593,8 +661,15 @@ async def delete_collection_service(
         profile_name,
         [i for it in items if it.collection_id in doomed for i in _ids(it)],
     )
+    shown = await _settled(
+        profile_dir,
+        clean_proj,
+        lambda now, _items: all(c.collection_id != target.collection_id for c in now),
+        wire_reads=settings.wire_reads,
+    )
 
     return {
+        **({} if shown else {"listing_pending": True}),
         "status": "ok",
         "deleted": target.as_dict(),
         "project_id": clean_proj,
@@ -695,8 +770,18 @@ async def move_to_collection_service(
     )
     if local["moved"] and differs:
         local["notes"] = differs
+    shown = await _settled(
+        profile_dir,
+        clean_proj,
+        lambda _cols, now: (
+            moved_ids <= {i.item_id.lower() for i in now if i.collection_id == target_id}
+        ),
+        wire_reads=settings.wire_reads,
+        client=client,
+    )
 
     res: dict[str, Any] = {
+        **({} if shown else {"listing_pending": True}),
         "status": "ok",
         "project_id": clean_proj,
         "profile": profile_name,

@@ -187,3 +187,67 @@ def test_e2e_local_folders_follow_the_collection(
     finally:
         if collection_id:
             runner.invoke(main, ["collection", "delete", collection_id, *scope, "--yes"])
+
+
+async def test_e2e_mcp_twins_upload_move_rename_delete(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The MCP tools, each call relying on the one before: no waits, no duplicates.
+
+    0 credits and no image quota. The project gets one test image, left in its Trash.
+    """
+    from PIL import Image
+
+    from gflow_cli.mcp import collection_tools as mcp
+
+    project = _pinned_project()
+    profile = e2e_profile_dir.name.removeprefix("profile_")
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(e2e_profile_dir.parent))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    name = f"gflow-e2e-{uuid.uuid4().hex[:8]}"
+    picture = tmp_path / f"{name}.png"
+    Image.effect_noise((256, 256), 80).convert("RGB").save(picture)  # new bytes: no dedupe
+
+    async def where(media_id: str) -> str | None:
+        listed = await mcp.gflow_list_collections(project, profile=profile, include_items=True)
+        for item in listed["items"]:
+            if media_id in (item["item_id"], item["primary_media_id"]):
+                return item.get("collection_path") or ""
+        return None
+
+    root_id: str | None = None
+    try:
+        first = await mcp.gflow_create_collection(project, name, profile=profile)
+        assert first.get("created") is True, first
+        root_id = first["collection"]["collection_id"]
+        again = await mcp.gflow_create_collection(project, name, profile=profile)
+        assert again["created"] is False, again
+        assert again["collection"]["collection_id"] == root_id
+
+        uploaded = await mcp.gflow_upload_image(
+            str(picture), project=project, collection=f"{name}/in", profile=profile
+        )
+        media_id = uploaded["media_id"]
+        assert await where(media_id) == f"{name}/in"
+
+        moved = await mcp.gflow_move_to_collection(project, [media_id], "", profile=profile)
+        assert moved["moved_count"] == 1, moved
+        assert await where(media_id) == ""
+        await mcp.gflow_move_to_collection(project, [media_id], f"{name}/in", profile=profile)
+        renamed = await mcp.gflow_rename_collection(project, f"{name}/in", "out", profile=profile)
+        assert renamed["collection"]["path"] == f"{name}/out", renamed
+        assert await where(media_id) == f"{name}/out"
+
+        # A bare nested title is not a path: it must be refused, never resolved.
+        refused = await mcp.gflow_delete_collection(project, "out", profile=profile, confirm=True)
+        assert refused["status"] != "ok", refused
+
+        deleted = await mcp.gflow_delete_collection(project, root_id, profile=profile, confirm=True)
+        assert deleted["status"] == "ok", deleted
+        root_id = None
+        assert await where(media_id) is None
+        assert picture.is_file()
+    finally:
+        if root_id:
+            await mcp.gflow_delete_collection(project, root_id, profile=profile, confirm=True)

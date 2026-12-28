@@ -37,7 +37,7 @@ def _resolve_lock_profile(profile: str | None) -> tuple[str | None, dict[str, An
         "parent_collection_id, full slash path (e.g. 'World/Locs/Area/Assets'), and item_count. "
         "Set include_items=True to also return non-archived media items (item_id, "
         "primary_media_id, caption, collection_path). Optional collection filters to a subtree "
-        "by UUID or path."
+        "by UUID or full path. out_of_sync lists downloaded files whose item is gone from Flow."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -70,7 +70,9 @@ async def gflow_list_collections(
         "Create a collection (folder) or nested slash path inside a Google Flow project "
         "(RPC Uxbujd, 0 credits). Idempotent: if the folder already exists under parent, "
         "returns the existing collection with created=False. Supports slash paths like "
-        "'World/Locs/Area/Assets' or a single name with optional parent (UUID or path)."
+        "'World/Locs/Area/Assets' or a single name with optional parent (UUID or path). "
+        "Waits until Flow lists the folder (about 10 s); listing_pending=True means it did not "
+        "yet: list it before creating the same path again."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -108,7 +110,8 @@ async def gflow_create_collection(
         "back to the project root when collection is '' (RPC pGCYOe, 0 credits). Accepts "
         "flow_media_id, flow_workflow_id, or local catalog IDs in media_ids. Target collection "
         "can be a collection UUID or a slash path (e.g. 'World/Locs/Area/Assets'). Set "
-        "create_if_missing=True to auto-create missing path segments."
+        "create_if_missing=True to auto-create missing path segments. Local files gflow keeps in "
+        "collection folders move along (local_files)."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -145,7 +148,8 @@ async def gflow_move_to_collection(
     name="gflow_rename_collection",
     description=(
         "Rename an existing Google Flow collection (folder) in place (RPC O2COMe, 0 credits). "
-        "collection can be a UUID or a slash path."
+        "collection can be a UUID or a full slash path. The local folder's files move along "
+        "(local_files)."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -180,7 +184,8 @@ async def gflow_rename_collection(
     name="gflow_delete_collection",
     description=(
         "Delete a Google Flow collection (moves the collection and its contents to Trash, "
-        "RPC cz8Z4b, 0 credits). Requires explicit confirm=True."
+        "RPC cz8Z4b, 0 credits). collection is a UUID or a full slash path; local files are kept "
+        "and flagged out of sync. Requires explicit confirm=True."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

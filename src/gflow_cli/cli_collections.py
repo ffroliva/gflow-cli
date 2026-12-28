@@ -94,7 +94,10 @@ def _report_new_files(local: dict[str, Any], saved_paths: list[Path] | None) -> 
     for note in local.get("notes", []):
         click.echo(f"Note: {note}", err=True)
     for error in local["errors"]:
-        click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
+        click.echo(
+            f"Warning: a local file did not follow its collection (nothing was deleted): {error}",
+            err=True,
+        )
 
 
 async def maybe_move_cli_images(
@@ -161,7 +164,10 @@ def _local_notes(local: dict[str, Any] | None) -> None:
     for note in local.get("notes", []):
         click.echo(f"Note: {note}", err=True)
     for error in local["errors"]:
-        click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
+        click.echo(
+            f"Warning: a local file did not follow its collection (nothing was deleted): {error}",
+            err=True,
+        )
 
 
 def _emit_list_result(result: dict[str, Any], output_format: str, is_json: bool) -> None:

@@ -253,7 +253,11 @@ def parse_collections_from_zzl0ze(
 
 
 def resolve_collection_target(collections: list[CollectionRecord], ref: str) -> CollectionRecord:
-    """Resolve a collection reference (UUID, slash path, or unambiguous name)."""
+    """Resolve a collection UUID or its full slash path.
+
+    A bare title is a root path, never a search: ``Props`` must not reach ``World/Props``,
+    or repeating a delete would trash a different collection.
+    """
     clean = ref.strip()
     if not clean:
         msg = "Collection reference must not be empty."
@@ -277,19 +281,6 @@ def resolve_collection_target(collections: list[CollectionRecord], ref: str) -> 
         ids = ", ".join(f"{c.path} ({c.collection_id})" for c in path_matches)
         msg = f"Multiple collections match path {ref!r}: {ids}. Pass collection_id to disambiguate."
         raise ValueError(msg)
-
-    # 3. Unambiguous basename match (only when ref has no slash)
-    if "/" not in norm:
-        name_matches = [c for c in collections if c.title.lower() == norm]
-        if len(name_matches) == 1:
-            return name_matches[0]
-        if len(name_matches) > 1:
-            paths = ", ".join(f"{c.path!r} ({c.collection_id})" for c in name_matches)
-            msg = (
-                f"Collection name {ref!r} is ambiguous; matches: {paths}. "
-                "Pass a full slash path or collection_id."
-            )
-            raise ValueError(msg)
 
     available = ", ".join(c.path for c in collections[:20]) or "(none)"
     msg = f"Collection {ref!r} not found. Available collections: {available}"
@@ -385,15 +376,20 @@ def parse_move_to_collection_response(frame: object) -> list[dict[str, Any]]:
 
 
 async def page_list_collections(
-    page: Page, project_id: str
+    page: Page, project_id: str, *, frames: list[object] | None = None
 ) -> tuple[list[CollectionRecord], list[CollectionItem]]:
-    """Fetch project collections and items via ``Zzl0ze`` inside Playwright page context."""
+    """Fetch project collections and items via ``Zzl0ze`` inside Playwright page context.
+
+    The raw reply is appended to ``frames`` when given.
+    """
     frame = await page_exec_batchexecute(
         page,
         LIST_COLLECTIONS_RPC,
         [f"projects/{project_id}", None, None, None, [1]],
         at_label="migrated.collections.list",
     )
+    if frames is not None:
+        frames.append(frame)
     return parse_collections_from_zzl0ze(frame, project_id)
 
 

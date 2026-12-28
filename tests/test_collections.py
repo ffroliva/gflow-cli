@@ -52,6 +52,13 @@ ITEM_WF_2 = "00000000-0000-4000-8000-000000000103"
 ITEM_MEDIA_2 = "00000000-0000-4000-8000-000000000104"
 
 
+@pytest.fixture(autouse=True)
+def _no_settle_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Canned listings never change, so a write must not wait for one to."""
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(svc, "_SETTLE_POLL_SECONDS", 0)
+
+
 def _sample_zzl0ze_frame(*, include_archived: bool = False) -> list[Any]:
     cols: list[Any] = [
         [COL_ROOT, None, ["World", None, None, [1700000000], None, [1700000001]], PROJECT_ID],
@@ -181,14 +188,15 @@ def test_validate_collection_title_and_resolve_targets() -> None:
     assert wire.resolve_collection_target(cols, "world/locs/area/assets").collection_id == (
         COL_ASSETS
     )
-    assert wire.resolve_collection_target(cols, "Area").collection_id == COL_AREA
+    assert wire.resolve_collection_target(cols, "World").collection_id == COL_ROOT
+    # A bare title is a root path, never a search: "Area" exists only as World/Locs/Area.
+    with pytest.raises(KeyError, match="not found"):
+        wire.resolve_collection_target(cols, "Area")
 
     with pytest.raises(ValueError, match="empty"):
         wire.resolve_collection_target(cols, "   ")
     with pytest.raises(ValueError, match="no path segments"):
         wire.resolve_collection_target(cols, "///")
-    with pytest.raises(ValueError, match="ambiguous"):
-        wire.resolve_collection_target(cols, "Assets")
     with pytest.raises(KeyError, match="not found"):
         wire.resolve_collection_target(cols, "World/Missing")
 
@@ -716,7 +724,7 @@ async def test_services_validation_errors_and_headless_fallback(
             return None
 
         async def list_collections(
-            self, proj: str
+            self, proj: str, *, frames: list[object] | None = None
         ) -> tuple[list[wire.CollectionRecord], list[wire.CollectionItem]]:
             return wire.parse_collections_from_zzl0ze(_sample_zzl0ze_frame(), proj)
 
@@ -1328,7 +1336,7 @@ async def test_move_reuses_an_open_client_and_opens_no_second_one(
     class _OpenClient:
         visibility = BrowserVisibility.HEADED
 
-        async def list_collections(self, project_id: str) -> Any:
+        async def list_collections(self, project_id: str, *, frames: Any = None) -> Any:
             return wire.parse_collections_from_zzl0ze(_sample_zzl0ze_frame(), project_id)
 
         async def create_collection(
@@ -1527,3 +1535,128 @@ async def test_mcp_move_holds_the_profile_lock_and_reports_unidentified_images(
 
     assert locked == [True]
     assert "1 of 2" in result["collection_move_error"]
+
+
+class _LaggingFlow:
+    """Flow whose listing shows a write only after ``lag`` more reads (measured: ~10 s)."""
+
+    def __init__(self, lag: int) -> None:
+        self.lag = lag
+        self.reads = 0
+        self.cols: list[tuple[int, list[Any]]] = []
+        self.gone: dict[str, int] = {}
+        self.item_col: list[tuple[int, str | None]] = [(0, None)]
+        self.titles: dict[str, list[tuple[int, str]]] = {}
+
+    async def read(self, _dir: Path, _proj: str) -> Any:
+        self.reads += 1
+        now = self.reads
+        cols = [
+            [
+                row[0],
+                row[1],
+                [[t for at, t in self.titles[row[0]] if at <= now][-1]],
+                PROJECT_ID,
+            ]
+            for at, row in self.cols
+            if at <= now and self.gone.get(row[0], now + 1) > now
+        ]
+        where = [c for at, c in self.item_col if at <= now][-1]
+        return [
+            cols,
+            [[ITEM_WF_1, where, None, ["x", [1], None, None, ITEM_MEDIA_1], PROJECT_ID]],
+            [],
+        ]
+
+    async def create(
+        self, _dir: Path, proj: str, title: str, *, parent_collection_id: str | None = None
+    ) -> wire.CollectionRecord:
+        cid = f"00000000-0000-4000-8000-0000000007{len(self.cols):02d}"
+        at = self.reads + self.lag
+        self.cols.append((at, [cid, parent_collection_id]))
+        self.titles[cid] = [(0, title)]
+        return wire.CollectionRecord(cid, title, parent_collection_id, proj, title)
+
+    async def delete(self, _dir: Path, cid: str, _proj: str) -> None:
+        self.gone[cid] = self.reads + self.lag
+
+    async def rename(self, _dir: Path, cid: str, proj: str, title: str) -> wire.CollectionRecord:
+        self.titles[cid].append((self.reads + self.lag, title))
+        return wire.CollectionRecord(cid, title, None, proj, title)
+
+    async def move(
+        self, _dir: Path, ids: list[str], proj: str, col: str | None
+    ) -> list[dict[str, Any]]:
+        self.item_col.append((self.reads + self.lag, col))
+        return [{"item_id": i, "collection_id": col, "project_id": proj} for i in ids]
+
+
+@pytest.fixture
+def lagging(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _LaggingFlow:
+    flow = _LaggingFlow(lag=3)
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 5)
+    monkeypatch.setattr(svc, "get_settings", lambda: _DummySettings(tmp_path))
+    monkeypatch.setattr(svc.profile_store, "resolve_profile", lambda p: p or "tester")
+    monkeypatch.setattr(svc.flow_wire, "read_project_contents", flow.read)
+    monkeypatch.setattr(svc.flow_wire, "direct_create_collection", flow.create)
+    monkeypatch.setattr(svc.flow_wire, "direct_delete_collection", flow.delete)
+    monkeypatch.setattr(svc.flow_wire, "direct_rename_collection", flow.rename)
+    monkeypatch.setattr(svc.flow_wire, "direct_move_to_collection", flow.move)
+    return flow
+
+
+@pytest.mark.unit
+async def test_creating_the_same_path_twice_leaves_one_folder(lagging: _LaggingFlow) -> None:
+    first = await svc.create_collection_service(PROJECT_ID, "World/Props")
+    again = await svc.create_collection_service(PROJECT_ID, "World/Props")
+    assert first["created"] is True and again["created"] is False
+    assert again["collection"]["collection_id"] == first["collection"]["collection_id"]
+    assert len(lagging.cols) == 2
+    assert "listing_pending" not in first
+
+
+@pytest.mark.unit
+async def test_each_write_is_visible_to_the_next_command(lagging: _LaggingFlow) -> None:
+    moved = await svc.move_to_collection_service(
+        PROJECT_ID, [ITEM_WF_1], collection="A", create_if_missing=True
+    )
+    listed = await svc.list_collections_service(PROJECT_ID, include_items=True)
+    assert listed["items"][0]["collection_id"] == moved["collection_id"]
+    await svc.rename_collection_service(PROJECT_ID, "A", "B")
+    assert [c["path"] for c in (await svc.list_collections_service(PROJECT_ID))["collections"]] == [
+        "B"
+    ]
+    await svc.delete_collection_service(PROJECT_ID, "B")
+    # Not the folder that was just deleted.
+    assert (await svc.create_collection_service(PROJECT_ID, "B"))["created"] is True
+
+
+@pytest.mark.unit
+async def test_a_write_flow_never_lists_is_reported_not_failed(
+    lagging: _LaggingFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lagging.lag = 10_000
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 0)
+    res = await svc.create_collection_service(PROJECT_ID, "A")
+    assert res["created"] is True and res["listing_pending"] is True
+
+    async def _down(*_a: Any) -> Any:
+        raise FlowApiError("listing down", status=503)
+
+    monkeypatch.setattr(svc.flow_wire, "read_project_contents", _down)
+    assert (
+        await svc._settled(Path("p"), PROJECT_ID, lambda _c, _i: True, wire_reads=True)
+    ) is False
+
+
+@pytest.mark.unit
+async def test_deleting_a_root_name_twice_never_reaches_a_nested_one(
+    lagging: _LaggingFlow,
+) -> None:
+    await svc.create_collection_service(PROJECT_ID, "Props")
+    await svc.create_collection_service(PROJECT_ID, "World/Props")
+    await svc.delete_collection_service(PROJECT_ID, "Props")
+    with pytest.raises(ConfigurationError, match="not found"):
+        await svc.delete_collection_service(PROJECT_ID, "Props")
+    paths = [c["path"] for c in (await svc.list_collections_service(PROJECT_ID))["collections"]]
+    assert paths == ["World", "World/Props"]

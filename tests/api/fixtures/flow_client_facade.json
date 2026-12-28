@@ -1040,7 +1040,7 @@
   "get_scene_workflows": "async (self, scene_id: 'str', *, project_id: 'str') -> 'Scene'",
   "health_check": "async (self) -> 'bool'",
   "list_characters": "async (self, project_id: 'str', *, migrated_read: 'bool' = True) -> 'list[Character]'",
-  "list_collections": "async (self, project_id: 'str') -> 'tuple[list[Any], list[Any]]'",
+  "list_collections": "async (self, project_id: 'str', *, frames: 'list[object] | None' = None) -> 'tuple[list[Any], list[Any]]'",
   "move_media_to_collection": "async (self, item_ids: 'list[str]', project_id: 'str', collection_id: 'str | None') -> 'list[dict[str, Any]]'",
   "page": "property",
   "patch_agent_info": "async (self, project_id: 'str', *, enabled: 'bool | None' = None, cards: 'tuple[AgentInstruction, ...] | None' = None) -> 'JsonObject'",
