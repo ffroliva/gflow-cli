@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
@@ -37,7 +38,7 @@ def _bare_gflow_command(monkeypatch: pytest.MonkeyPatch) -> None:
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """An empty user home, so no test reads or writes a real client config."""
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="linux"))
     for name in ("XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "LOCALAPPDATA"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(setup_mod.shutil, "which", lambda _name: None)
@@ -56,7 +57,7 @@ def _plain(output: str) -> str:
 
 class TestConfigPathFor:
     def test_claude_desktop_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         monkeypatch.delenv("LOCALAPPDATA", raising=False)
         monkeypatch.setenv("APPDATA", str(Path("C:/u/AppData/Roaming")))
         expected = Path("C:/u/AppData/Roaming") / "Claude" / "claude_desktop_config.json"
@@ -66,7 +67,7 @@ class TestConfigPathFor:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """The Microsoft Store build reads Claude-Data even if %APPDATA%\\Claude exists."""
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         roaming = tmp_path / "Roaming"
         local = tmp_path / "Local"
         classic = roaming / "Claude" / "claude_desktop_config.json"
@@ -82,7 +83,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_finds_store_config_without_appdata(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         store = local / "Claude-Data" / "claude_pzs8sxrjxfjjc" / "claude_desktop_config.json"
         store.parent.mkdir(parents=True)
@@ -94,7 +95,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_picks_first_claude_data_config_case_insensitively(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         (local / "Claude-Data" / "Cache").mkdir(parents=True)  # not a package folder
         for name in ("Claude_bbbbbbbbbbbbb", "claude_aaaaaaaaaaaaa"):
@@ -109,7 +110,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_ignores_empty_claude_data(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         roaming = tmp_path / "Roaming"
         local = tmp_path / "Local"
         (local / "Claude-Data").mkdir(parents=True)
@@ -121,7 +122,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_uses_the_lone_store_folder_when_no_config_exists_yet(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         only = local / "Claude-Data" / "claude_pzs8sxrjxfjjc"
         only.mkdir(parents=True)
@@ -132,7 +133,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_does_not_guess_among_several_store_folders(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         (local / "Claude-Data" / "claude_aaaaaaaaaaaaa").mkdir(parents=True)
         (local / "Claude-Data" / "claude_bbbbbbbbbbbbb").mkdir(parents=True)
@@ -144,7 +145,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_ignores_folders_that_are_not_a_package(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         (local / "Claude-Data" / "Cache").mkdir(parents=True)
         package = local / "Claude-Data" / "claude_pzs8sxrjxfjjc"
@@ -156,7 +157,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_only_non_package_folders_use_the_classic_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         (local / "Claude-Data" / "Cache").mkdir(parents=True)
         monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
@@ -168,7 +169,7 @@ class TestConfigPathFor:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """An earlier setup wrote the classic file; the Store build never reads it."""
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         roaming = tmp_path / "Roaming"
         local = tmp_path / "Local"
         (local / "Claude-Data" / "claude_pzs8sxrjxfjjc").mkdir(parents=True)
@@ -183,7 +184,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_without_claude_data_uses_the_classic_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))  # no Claude-Data inside
         expected = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
@@ -192,7 +193,7 @@ class TestConfigPathFor:
     def test_claude_desktop_windows_unreadable_store_folder_falls_back_to_classic(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         local = tmp_path / "Local"
         (local / "Claude-Data" / "claude_pzs8sxrjxfjjc").mkdir(parents=True)
         monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
@@ -206,7 +207,7 @@ class TestConfigPathFor:
         assert setup_mod.config_path_for("claude-desktop") == expected
 
     def test_claude_desktop_macos(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="darwin"))
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
         expected = (
             tmp_path / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
@@ -214,7 +215,7 @@ class TestConfigPathFor:
         assert setup_mod.config_path_for("claude-desktop") == expected
 
     def test_claude_desktop_linux(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="linux"))
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)  # set on GitHub runners
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
         expected = tmp_path / ".config" / "Claude" / "claude_desktop_config.json"
@@ -227,7 +228,7 @@ class TestConfigPathFor:
         assert setup_mod.config_path_for("cursor") == tmp_path / ".cursor" / "mcp.json"
 
     def test_vscode_linux(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="linux"))
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
         expected = tmp_path / ".config" / "Code" / "User" / "mcp.json"
@@ -238,7 +239,7 @@ class TestConfigPathFor:
     ) -> None:
         """VS Code (Electron) reads $XDG_CONFIG_HOME — writing ~/.config while
         it is set would be a silent no-op (council review)."""
-        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="linux"))
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
         expected = tmp_path / "xdg" / "Code" / "User" / "mcp.json"
         assert setup_mod.config_path_for("vscode") == expected
@@ -246,7 +247,7 @@ class TestConfigPathFor:
     def test_windows_without_appdata_raises_configuration_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         monkeypatch.delenv("APPDATA", raising=False)
         monkeypatch.delenv("LOCALAPPDATA", raising=False)
         with pytest.raises(ConfigurationError):
@@ -664,7 +665,7 @@ class TestDetect:
     def test_an_unlocatable_config_is_skipped(
         self, monkeypatch: pytest.MonkeyPatch, home: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         monkeypatch.delenv("APPDATA", raising=False)
         (home / ".cursor").mkdir()
         assert setup_mod.detect() == ["cursor"]
@@ -699,7 +700,7 @@ class TestDetect:
     def test_windows_store_claude_desktop_detected_and_written(
         self, monkeypatch: pytest.MonkeyPatch, home: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         roaming = home / "Roaming"
         local = home / "Local"
         store = local / "Claude-Data" / "claude_pzs8sxrjxfjjc" / "claude_desktop_config.json"
@@ -721,7 +722,7 @@ class TestDetect:
     def test_windows_store_claude_desktop_detected_on_first_run(
         self, monkeypatch: pytest.MonkeyPatch, home: Path
     ) -> None:
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(setup_mod, "sys", SimpleNamespace(platform="win32"))
         roaming = home / "Roaming"
         local = home / "Local"
         store_dir = local / "Claude-Data" / "claude_pzs8sxrjxfjjc"
