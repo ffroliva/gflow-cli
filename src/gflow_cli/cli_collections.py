@@ -86,6 +86,17 @@ def print_collection_move_note(col_extra: dict[str, Any], collection: str | None
         )
 
 
+def _report_new_files(local: dict[str, Any], saved_paths: list[Path] | None) -> None:
+    """Point ``saved_paths`` at moved files, and say on stderr what was not as asked."""
+    if saved_paths is not None:
+        moved = {Path(m["from"]).resolve(): Path(m["to"]) for m in local["moved"]}
+        saved_paths[:] = [moved.get(p.resolve(), p) for p in saved_paths]
+    for note in local.get("notes", []):
+        click.echo(f"Note: {note}", err=True)
+    for error in local["errors"]:
+        click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
+
+
 async def maybe_move_cli_images(
     project_id: str,
     images: Sequence[GeneratedImage],
@@ -129,11 +140,7 @@ async def maybe_move_cli_images(
                 click.echo(_missing_ids_warning(missing), err=True)
         if local := res.get("local_files"):
             summary["local_files"] = local
-            if saved_paths is not None:
-                moved = {Path(m["from"]).resolve(): Path(m["to"]) for m in local["moved"]}
-                saved_paths[:] = [moved.get(p.resolve(), p) for p in saved_paths]
-            for error in local["errors"]:
-                click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
+            _report_new_files(local, saved_paths)
         return {"collection": summary}
     except Exception as exc:  # noqa: BLE001 - never hide generated files on post-move failure
         logger.warning("cli.image.collection_move_failed", collection=collection, error=str(exc))
@@ -151,6 +158,8 @@ def _local_notes(local: dict[str, Any] | None) -> None:
         return
     for item in local["moved"]:
         click.echo(f"Local file moved: {item['from']} -> {item['to']}", err=True)
+    for note in local.get("notes", []):
+        click.echo(f"Note: {note}", err=True)
     for error in local["errors"]:
         click.echo(f"Warning: a local file was not moved and was kept: {error}", err=True)
 

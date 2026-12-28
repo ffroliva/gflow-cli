@@ -276,7 +276,7 @@ async def _ensure_collection_path(
             charged="no",
         )
 
-    cols = list(existing)
+    cols = existing  # appended to, so callers see what was created
     cur_parent, last_record, remaining = _walk_existing_segments(
         cols, segments, parent_id, route_label=route_label
     )
@@ -324,17 +324,54 @@ async def _ensure_collection_path(
     return last_record, True, route, visibility
 
 
-def _segments(cols: list[CollectionRecord], collection_id: str, path: str) -> list[str]:
-    """Folder names from the root: by parent id, since a title may itself hold ``/``."""
+def _folder(cols: list[CollectionRecord], record: CollectionRecord) -> str:
+    """One collection's folder name, told apart from siblings that would share it.
+
+    Among siblings that collide (also by case only, as macOS and Windows see it), the one
+    whose title is already the folder name keeps it; identical titles go by id. The others
+    get an id suffix.
+    """
+    plain = collection_mirror.safe_folder_name(record.title)
+    rivals = [
+        c
+        for c in cols
+        if c.parent_collection_id == record.parent_collection_id
+        and collection_mirror.safe_folder_name(c.title).casefold() == plain.casefold()
+    ]
+    exact = sorted(
+        (c for c in rivals if collection_mirror.safe_folder_name(c.title) == c.title),
+        key=lambda c: (c.title, c.collection_id),
+    )
+    if len(rivals) < 2 or (exact and exact[0].collection_id == record.collection_id):
+        return plain
+    return collection_mirror.clash_folder_name(record.title, record.collection_id)
+
+
+def _folders(
+    cols: list[CollectionRecord], collection_id: str, path: str
+) -> tuple[list[str], list[str]]:
+    """``(folder names from the root, notes where a folder differs from its title)``.
+
+    Followed by parent id, since a title may itself hold ``/``.
+    """
     by_id = {c.collection_id: c for c in cols}
-    titles: list[str] = []
+    chain: list[CollectionRecord] = []
     current = by_id.get(collection_id)
     seen: set[str] = set()
     while current and current.collection_id not in seen:
         seen.add(current.collection_id)
-        titles.append(current.title)
+        chain.append(current)
         current = by_id.get(current.parent_collection_id or "")
-    return titles[::-1] or [s for s in path.split("/") if s]
+    if not chain:
+        return [s for s in path.split("/") if s], []
+    folders: list[str] = []
+    notes: list[str] = []
+    for record in reversed(chain):
+        folder = _folder(cols, record)
+        folders.append(folder)
+        if folder != record.title:
+            notes.append(f"Collection {record.title!r} is saved in folder {folder!r}.")
+    return folders, notes
 
 
 def _ids(item: CollectionItem) -> tuple[str, str]:
@@ -495,17 +532,23 @@ async def rename_collection_service(
         for c in cols
     ]
     local: dict[str, Any] = {"moved": [], "errors": []}
+    notes: list[str] = []
     for folder in _subtree(cols, target.collection_id):
+        segments, differs = _folders(renamed, folder.collection_id, folder.path)
         report = collection_mirror.move_local_files(
             settings.resolved_db_path(),
             settings.output_dir,
             profile_name,
             clean_proj,
             [i for it in items if it.collection_id == folder.collection_id for i in _ids(it)],
-            _segments(renamed, folder.collection_id, folder.path),
+            segments,
         )
         local["moved"] += report["moved"]
+        if report["moved"]:
+            notes += [n for n in differs if n not in notes]
         local["errors"] += report["errors"]
+    if notes:
+        local["notes"] = notes
 
     return {
         **({"local_files": local} if local["moved"] or local["errors"] else {}),
@@ -640,15 +683,18 @@ async def move_to_collection_service(
 
     moved_ids = {str(m.get("item_id", "")).lower() for m in moved}
     missing_ids = [wid for wid in wire_ids if wid.lower() not in moved_ids]
+    segments, differs = _folders(cols, target_id or "", target_path)
     local = collection_mirror.move_local_files(
         settings.resolved_db_path(),
         settings.output_dir,
         profile_name,
         clean_proj,
         [*moved_ids, *(it.primary_media_id for it in items if it.item_id.lower() in moved_ids)],
-        _segments(cols, target_id or "", target_path),
+        segments,
         adopt=adopt,
     )
+    if local["moved"] and differs:
+        local["notes"] = differs
 
     res: dict[str, Any] = {
         "status": "ok",

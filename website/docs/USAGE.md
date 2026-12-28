@@ -158,31 +158,7 @@ Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image 
 If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
 was not moved (`missing_ids` or `collection_move_error` in `--json`).
 
-### Local folders follow collections
-
-Images generated with `--collection "World/Props"` (CLI or MCP) are saved in
-`<output dir>/World/Props/`. `collection move` and `collection rename` move those files with their
-collection and update the catalog.
-
-- Only files gflow put in a collection folder are moved. Files saved with `--out` or an output
-  file stay where you asked for them.
-- Folder names are made safe for the file system (`..`, separators, reserved Windows names), nothing
-  is written outside the output directory, and no file is overwritten (`name_2.png`).
-- Folders are shared by projects that use the same collection names.
-- If Flow succeeds and the local move fails, the file stays where it was and the command says so
-  (`local_files.errors` in `--json`).
-
-### Out of sync: gone from Flow, still local
-
-When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
-deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
-Deletions made in the browser are noticed only when gflow reads the project again:
-`collection list` and `data sync`. A failed or partial read flags nothing.
-
-The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
-the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
-it: `gflow image upload <file> --project <id> --collection <path>` (MCP `gflow_upload_image`).
-A successful upload clears the flag. Videos cannot be uploaded this way.
+Local copies follow collections; see the note under media Trash below.
 
 ## `gflow docs`
 
@@ -2955,6 +2931,37 @@ Options:
 - Clears the `metadata.archived` flag via `pGCYOe`.
 
 Exit codes: `0` success, `2` confirmation missing in non-interactive shell or usage error, `16` ambiguous asset across profiles or catalog record missing.
+
+**Local folders follow collections.**
+
+Images generated with `--collection "World/Props"` (CLI or MCP) are saved in
+`<output dir>/World/Props/`. `collection move` and `collection rename` move those files with their
+collection and update the catalog.
+
+- Only files gflow put in a collection folder are moved. Files saved with `--out` or an output
+  file stay where you asked for them.
+- Folder names are made safe for the file system (`..`, separators, reserved Windows names), nothing
+  is written outside the output directory, and no file is overwritten (`name_2.png`).
+- When sibling collections would share a folder (`What?` and `What*`, or `Props` and `props`), the
+  others get a short id suffix (`What_~3f2a`). Files already saved stay until their next move or
+  rename.
+- A note is printed (and returned in `local_files.notes`) when a folder name differs from the
+  collection title. Pass the Flow title to `--collection`, not the folder name.
+- Folders are shared by projects that use the same collection names.
+- If Flow succeeds and the local move fails, the file stays where it was and the command says so
+  (`local_files.errors` in `--json`).
+
+**Out of sync: gone from Flow, still local.**
+
+When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
+deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
+Deletions made in the browser are noticed only when gflow reads the project again:
+`collection list` and `data sync`. A failed or partial read flags nothing.
+
+The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
+the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
+it: `gflow image upload <file> --project <id> --collection <path>` (MCP `gflow_upload_image`).
+A successful upload clears the flag. Videos cannot be uploaded this way.
 
 ## `gflow data sync`
 

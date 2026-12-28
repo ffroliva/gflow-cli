@@ -99,7 +99,8 @@ def _file(path: Path, content: bytes = b"png") -> Path:
         ("tab\there", "tab_here"),
         ("trailing. . ", "trailing"),
         ("CON", "CON_"),
-        ("lpt1.png", "lpt1.png_"),
+        ("lpt1.png", "lpt1_.png"),
+        ("con.a.b", "con_.a.b"),
         (".hidden", "_hidden"),
     ],
 )
@@ -610,3 +611,81 @@ async def test_mcp_upload_runs_under_the_resolved_profile(
     res = await collection_tools.gflow_upload_image(str(image), project=PROJECT, collection="W")
     assert res["status"] == "ok"
     assert (seen["collection"], seen["quiet"], seen["project_id"]) == ("W", True, PROJECT)
+
+
+@pytest.mark.parametrize("title", ["CON.txt", "lpt1.png", "What?", ".x", "é" * 500, "a. "])
+def test_a_safe_folder_name_stays_the_same_when_made_safe_again(title: str) -> None:
+    once = mirror.safe_folder_name(title)
+    assert mirror.safe_folder_name(once) == once
+
+
+def _records(*specs: tuple[str, str, str | None]) -> list[object]:
+    from gflow_cli.api.transports._collections_wire import CollectionRecord
+
+    return [CollectionRecord(cid, title, parent, PROJECT, title) for cid, title, parent in specs]
+
+
+@pytest.mark.parametrize(
+    ("specs", "expected"),
+    [
+        # Two titles that sanitize alike: both were changed, so both take their id.
+        ([("aaaa1111", "What?", None), ("bbbb2222", "What*", None)],
+         {"aaaa1111": "What_~aaaa", "bbbb2222": "What_~bbbb"}),
+        # The exact title keeps the plain folder.
+        ([("aaaa1111", "What?", None), ("bbbb2222", "What_", None)],
+         {"aaaa1111": "What_~aaaa", "bbbb2222": "What_"}),
+        # Case only: macOS and Windows see one folder.
+        ([("bbbb2222", "props", None), ("aaaa1111", "Props", None)],
+         {"aaaa1111": "Props", "bbbb2222": "props~bbbb"}),
+        # The same title twice.
+        ([("bbbb2222", "Props", None), ("aaaa1111", "Props", None)],
+         {"aaaa1111": "Props", "bbbb2222": "Props~bbbb"}),
+        # Different parents do not clash.
+        ([("aaaa1111", "A", None), ("bbbb2222", "A", "aaaa1111")],
+         {"aaaa1111": "A", "bbbb2222": "A"}),
+    ],
+)  # fmt: skip
+def test_clashing_sibling_titles_get_their_own_folders(
+    specs: list[tuple[str, str, str | None]], expected: dict[str, str]
+) -> None:
+    from gflow_cli.services.collections import _folders
+
+    cols = _records(*specs)
+    for cid, folder in expected.items():
+        assert _folders(cols, cid, "")[0][-1] == folder  # type: ignore[arg-type]
+
+
+def test_a_folder_that_differs_from_its_title_is_noted() -> None:
+    from gflow_cli.services.collections import _folders
+
+    cols = _records(("aaaa1111", "World", None), ("bbbb2222", "Act 1: Intro", "aaaa1111"))
+    folders, notes = _folders(cols, "bbbb2222", "")  # type: ignore[arg-type]
+    assert folders == ["World", "Act 1_ Intro"]
+    assert notes == ["Collection 'Act 1: Intro' is saved in folder 'Act 1_ Intro'."]
+
+
+async def test_moving_into_a_clashing_collection_uses_its_own_folder_and_says_so(
+    flow: _Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from gflow_cli import cli_collections
+    from gflow_cli.services import collections as svc
+
+    async def _clash(*_a: object) -> list[object]:
+        frame = _frame()
+        frame[0] = [  # type: ignore[index]
+            [COL, None, ["What?", None, None, [1]], PROJECT],
+            [SUB, None, ["What*", None, None, [1]], PROJECT],
+        ]
+        return frame
+
+    async def _move(_dir: object, ids: list[str], _p: str, _c: str) -> list[dict[str, str]]:
+        return [{"item_id": i} for i in ids]
+
+    monkeypatch.setattr(svc.flow_wire, "read_project_contents", _clash)
+    monkeypatch.setattr(svc.flow_wire, "direct_move_to_collection", _move)
+    _mirrored(flow)
+    res = await svc.move_to_collection_service(PROJECT, [WORKFLOW], collection=COL)
+    folder = f"What_~{COL[:4]}"
+    assert (flow.output_dir / folder / "a.png").exists()
+    cli_collections._local_notes(res["local_files"])
+    assert f"saved in folder '{folder}'" in capsys.readouterr().err

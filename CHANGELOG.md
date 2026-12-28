@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Local folders follow collections.** Images generated with `--collection` / `collection` are saved
   under `<output dir>/<collection path>/`, and `collection move` / `rename` move them and update the
   catalog. Explicit output paths win, nothing is overwritten or written outside the output
-  directory.
+  directory. Sibling titles that would share a folder get an id suffix, and a note names any folder
+  that differs from its title.
 - **Out-of-sync flag.** An item deleted in Flow keeps its local file and is flagged, shown by
   `collection list`, `data list images|videos`, `data media`, `gflow_list_collections` and
   `gflow_show_media`. Browser deletions are noticed by `collection list` and `data sync`, which now

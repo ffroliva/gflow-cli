@@ -31,15 +31,29 @@ _RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.
 _MAX_NAME_BYTES = 120
 
 
+def _capped(name: str, limit: int) -> str:
+    return name.encode()[:limit].decode(errors="ignore").rstrip(". ")
+
+
 def safe_folder_name(title: str) -> str:
     """One Flow collection title as one folder name, on Windows, macOS and Linux."""
     name = _UNSAFE.sub("_", unicodedata.normalize("NFC", title)).strip()
-    name = name.encode()[:_MAX_NAME_BYTES].decode(errors="ignore").rstrip(". ")
+    name = _capped(name, _MAX_NAME_BYTES)
     if not name:
         return "_"
     if name.startswith("."):
         name = "_" + name[1:]
-    return f"{name}_" if _RESERVED.match(name) else name
+    if not _RESERVED.match(name):
+        return name
+    # Windows reserves "CON.anything" too, so the stem has to change, not the end.
+    stem, dot, rest = name.partition(".")
+    return f"{stem}_{dot}{rest}"
+
+
+def clash_folder_name(title: str, collection_id: str) -> str:
+    """The folder of a collection whose plain name belongs to a sibling."""
+    suffix = f"~{collection_id[:4]}"
+    return _capped(safe_folder_name(title), _MAX_NAME_BYTES - len(suffix)) + suffix
 
 
 def mirror_dir(output_root: Path, segments: Sequence[str]) -> Path:
