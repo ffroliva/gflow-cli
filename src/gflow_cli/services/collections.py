@@ -741,6 +741,28 @@ async def delete_collection_service(
     }
 
 
+async def listed_item_id(
+    profile_dir: Path, project_id: str, media_id: str, *, wait: bool
+) -> str | None:
+    """The item id Flow lists ``media_id`` under; ``None`` when unlisted or unreadable.
+
+    ``wait`` gives a new item the time Flow takes to list it.
+    """
+    wanted = media_id.lower()
+    found: list[str] = []
+
+    def _listed(_cols: list[CollectionRecord], items: list[CollectionItem]) -> bool:
+        found.extend(
+            it.item_id
+            for it in items
+            if wanted in (it.item_id.lower(), (it.primary_media_id or "").lower())
+        )
+        return bool(found) or not wait
+
+    await _settled(profile_dir, project_id, _listed, wire_reads=get_settings().wire_reads)
+    return found[0] if found else None
+
+
 async def _listed_wire_ids(
     profile_dir: Path,
     project_id: str,
