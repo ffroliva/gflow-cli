@@ -5,13 +5,17 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, cast
 
 import click
 import structlog
 from pydantic import Field
 
 from gflow_cli._cli_helpers import default_project
+from gflow_cli.config import get_settings
+from gflow_cli.data.repository import DataRepository
+from gflow_cli.data.store import DataStore
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.gemini_image_tools import generate_gemini_image
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam, checked_prompt_files
@@ -29,6 +33,7 @@ from gflow_cli.mcp.tools import (  # pyright: ignore[reportPrivateUsage]
     _ToolsParam,
     _WaitParam,
 )
+from gflow_cli.worker.queue import QueueRepository
 
 log = structlog.get_logger()
 
@@ -41,8 +46,9 @@ _ProviderParam = Annotated[
     str,
     Field(
         description=f"'flow' (default) generates on the Flow account; {_GEMINI_BILLING} "
-        "(profile, project, project_name, reference_entities, reference_entity_names, tools, "
-        "instructions, ui_mode, thinking_level, browser_visibility, @Name mentions).",
+        "(profile, project, project_name, collection, reference_entities, "
+        "reference_entity_names, tools, instructions, ui_mode, thinking_level, "
+        "browser_visibility, @Name mentions).",
         json_schema_extra={"enum": ["flow", "gemini"]},
     ),
 ]
@@ -94,6 +100,106 @@ def _optional_image_fields(
     return fields
 
 
+def _db_collection_target_ids(profile: str, task_id: str, primary_media_id: str) -> list[str]:
+    """Read all output item IDs for a completed image task from the local catalog."""
+    try:
+        with DataStore.open(get_settings().resolved_db_path()) as store:
+            completed = QueueRepository(store).get_task(task_id)
+            if completed is None:
+                return []
+            cp = completed.checkpoint if isinstance(completed.checkpoint, dict) else {}
+            assets = common._task_output_assets(
+                DataRepository(store), profile, primary_media_id, completed.task_type, cp
+            )
+            ids = [
+                str(a.flow_workflow_id or a.flow_media_id)
+                for a in assets
+                if a.flow_workflow_id or a.flow_media_id
+            ]
+            return list(dict.fromkeys(ids))
+    except Exception as exc:  # noqa: BLE001 - fall back to primary IDs in result envelope
+        log.debug("mcp.tool.generate_image_collection_db_lookup_skipped", error=str(exc))
+        return []
+
+
+def _collect_collection_target_ids(profile: str, result: dict[str, Any]) -> list[str]:
+    """Collect Flow item IDs for all generated images of a completed task (including count > 1)."""
+    task_id = result.get("task_id")
+    primary_media_id = result.get("flow_media_id")
+    if isinstance(task_id, str) and task_id and isinstance(primary_media_id, str):
+        if db_ids := _db_collection_target_ids(profile, task_id, primary_media_id):
+            return db_ids
+    if wf_id := result.get("flow_workflow_id"):
+        return [str(wf_id)]
+    if m_id := result.get("flow_media_id"):
+        return [str(m_id)]
+    return []
+
+
+async def _maybe_move_to_collection(
+    result: dict[str, Any],
+    *,
+    collection: str | None,
+    project: str | None,
+    profile: str,
+    wait: bool,
+    explicit_output: bool = False,
+) -> None:
+    """Move completed image(s) into ``collection`` without hiding generated files on failure."""
+    if not (collection and collection.strip() and wait and result.get("status") == "completed"):
+        return
+    move_project = result.get("flow_project_id") or project
+    target_ids = _collect_collection_target_ids(profile, result)
+    if not move_project or not target_ids:
+        result["collection_move_error"] = (
+            "The images were not moved: their Flow project or item ids are not known."
+        )
+        return
+    try:
+        from gflow_cli.services.collections import move_to_collection_service
+
+        async with common._profile_lock(profile):  # pyright: ignore[reportPrivateUsage]
+            move_res = await move_to_collection_service(
+                str(move_project),
+                target_ids,
+                collection=collection,
+                profile=profile,
+                create_if_missing=True,
+                adopt=[]
+                if explicit_output
+                else [Path(str(f)) for f in cast("list[object]", result.get("files") or [])],
+            )
+        result["collection"] = {
+            "collection_id": move_res.get("collection_id"),
+            "collection_path": move_res.get("collection_path"),
+            "created_collection": move_res.get("created_collection", False),
+            "moved_count": move_res.get("moved_count", 0),
+        }
+        optional = ("listing_pending", "missing_ids")
+        result["collection"] |= {k: move_res[k] for k in optional if move_res.get(k)}
+        if local := move_res.get("local_files"):
+            result["collection"]["local_files"] = local
+            moved = {Path(m["from"]).resolve(): m["to"] for m in local["moved"]}
+            for key, value in result.items():
+                if key == "files":
+                    result[key] = [moved.get(Path(f).resolve(), f) for f in value]
+                elif isinstance(value, str) and key != "status" and value:
+                    result[key] = moved.get(Path(value).resolve(), value)
+        saved = len(result.get("files") or [])
+        if len(target_ids) < saved:
+            result["collection_move_error"] = (
+                f"Only {len(target_ids)} of {saved} images could be identified for the move; "
+                "the others are still outside the collection."
+            )
+    except Exception as exc:  # noqa: BLE001 - never hide generated files on post-move failure
+        log.warning(
+            "mcp.tool.generate_image_collection_move_failed",
+            collection=collection,
+            error=str(exc),
+        )
+        result["collection_move_error"] = str(exc)
+
+
 @server.tool(
     name="gflow_generate_image",
     description=(
@@ -133,7 +239,10 @@ def _optional_image_fields(
         "to warnings, a saved image off the requested aspect, identical to a reference or under "
         "8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds "
         "model_retiring (with retires_on), and a new project Flow saved "
-        "under another title adds project_title_unconfirmed."
+        "under another title adds project_title_unconfirmed. "
+        "Pass optional collection (collection UUID or slash path like 'World/Locs/Area/Assets') "
+        "to automatically move generated image(s) into that Flow folder (creating missing path "
+        "segments if needed, 0 credits; requires wait=True)."
     ),
 )
 @common._guarded
@@ -150,6 +259,7 @@ async def gflow_generate_image(
     profile: str = _DEFAULT_PROFILE,
     project: str | None = None,
     project_name: str | None = None,
+    collection: str | None = None,
     instructions: list[str] | None = None,
     ui_mode: str | None = None,
     thinking_level: str | None = None,
@@ -254,6 +364,11 @@ async def gflow_generate_image(
     output = resolved
 
     if provider.lower() != "flow":  # the adapter refuses any provider but gemini
+        if collection is not None and collection.strip():
+            return _bad_param(
+                "Collection Unsupported For Gemini",
+                "collection is only supported when provider='flow'.",
+            )
         return await generate_gemini_image(
             provider=provider,
             prompt=prompt,
@@ -280,6 +395,11 @@ async def gflow_generate_image(
     image_opts, ui_err = _validate_image_options(ui_mode, thinking_level, resolution, model)
     if ui_err is not None:
         return ui_err
+    if collection is not None and collection.strip() and not wait:
+        return _bad_param(
+            "Collection Requires wait=True",
+            "collection requires wait=True; async queued runs do not auto-move to a collection.",
+        )
 
     # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
     adapted = _adapt_tools(tools, category="image", prompt=prompt)
@@ -345,6 +465,15 @@ async def gflow_generate_image(
         wait=wait,
     )
 
+    await _maybe_move_to_collection(
+        result,
+        collection=collection,
+        project=project,
+        profile=resolved_profile,
+        wait=wait,
+        explicit_output=bool(output),
+    )
+
     # Annotate the result with the original request parameters for context.
     result["params"] = {
         "prompt": prompt,
@@ -357,5 +486,6 @@ async def gflow_generate_image(
         "profile": resolved_profile,
         "requested_profile": profile,
         "project": project,
+        "collection": collection,
     }
     return result
