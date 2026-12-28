@@ -227,7 +227,13 @@ def _match_longest_entry(cand: str, index: AssetIndex) -> tuple[IndexEntry | Non
         entry
         for entry in index.entries
         if cand.lower().startswith(entry.name.lower())
-        and (len(cand) == len(entry.name) or not re.match(r"\w", cand[len(entry.name)], re.UNICODE))
+        and (
+            len(cand) == len(entry.name)
+            or (
+                len(cand) > len(entry.name)
+                and not re.match(r"\w", cand[len(entry.name)], re.UNICODE)
+            )
+        )
     ]
     if not matches:
         return None, None

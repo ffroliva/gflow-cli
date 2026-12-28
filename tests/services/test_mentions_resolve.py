@@ -662,3 +662,11 @@ async def test_migrated_catalog_navigation_error_falls_back_for_images_only(
         )
     assert exit_code_for(error.value) == 29
     assert navigation.await_count == 2
+
+
+def test_resolve_mentions_guards_case_folding_length_expansion() -> None:
+    # "\u0130".lower() == "i\u0307" (len 1 -> len 2): must not raise IndexError at boundary check.
+    index = AssetIndex(media_assets=[{"media_id": "m1", "display_name": "i\u0307"}])
+    tokens = parse_mentions("@\u0130")
+    with pytest.raises(ConfigurationError, match="Unknown mention"):
+        resolve_mentions(tokens, index, path="image", model="nano2", prompt="@\u0130")
