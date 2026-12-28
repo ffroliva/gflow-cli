@@ -166,6 +166,8 @@ def test_a_local_failure_is_reported_and_keeps_the_file(tmp_path: Path) -> None:
     assert old.exists() and _paths(db) == [old]
 
 
+# Each call under test is its own operation with one query; the test makes several.
+@pytest.mark.sharpit(allow_n_plus_one=True)
 def test_only_a_complete_read_flags_an_absent_item(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     _catalog(db, _file(tmp_path / "a.png"))
@@ -200,6 +202,8 @@ def test_an_item_with_no_local_file_is_not_flagged(tmp_path: Path) -> None:
     assert _flagged(db) == []
 
 
+# Each call under test is its own operation with one query; the test makes several.
+@pytest.mark.sharpit(allow_n_plus_one=True)
 def test_reupload_of_a_flagged_file_clears_the_flag(tmp_path: Path) -> None:
     db, root = tmp_path / "db.sqlite", tmp_path / "out"
     old = _file(root / "images" / "d" / "a.png")
@@ -329,6 +333,8 @@ async def test_listing_notices_a_browser_deletion_and_reports_it(
     assert [(e["media_id"], e["local_path"]) for e in res["out_of_sync"]] == [(MEDIA, str(path))]
 
 
+# Each call under test is its own operation with one query; the test makes several.
+@pytest.mark.sharpit(allow_n_plus_one=True)
 async def test_trash_flags_and_restore_clears(
     flow: _Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
