@@ -1251,6 +1251,21 @@ async def test_an_image_is_trashed_by_the_item_id_only_the_listing_knows(
 
 
 @pytest.mark.asyncio
+async def test_an_item_id_wins_over_another_items_media_id(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = CollectionItem("other", "x", None, "", False, "p-1")
+    named = CollectionItem("x", "x-media", None, "", False, "p-1")
+    _listing(monkeypatch, [other, named])
+    mock_trash = AsyncMock(return_value=_echo("x", "p-1", archived=True, workflow_slot="x-media"))
+    monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
+
+    await trash_media_service("x", profile="test_prof", project_id="p-1")
+
+    assert mock_trash.await_args is not None and mock_trash.await_args.args[1] == "x"
+
+
+@pytest.mark.asyncio
 async def test_direct_trash_checks_the_echo_against_the_id_it_sent(
     profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -752,11 +752,9 @@ async def listed_item_id(
     found: list[str] = []
 
     def _listed(_cols: list[CollectionRecord], items: list[CollectionItem]) -> bool:
-        found.extend(
-            it.item_id
-            for it in items
-            if wanted in (it.item_id.lower(), (it.primary_media_id or "").lower())
-        )
+        # An item id wins: the same id can also be another item's media id.
+        found.extend(it.item_id for it in items if it.item_id.lower() == wanted)
+        found.extend(it.item_id for it in items if (it.primary_media_id or "").lower() == wanted)
         return bool(found) or not wait
 
     await _settled(profile_dir, project_id, _listed, wire_reads=get_settings().wire_reads)
