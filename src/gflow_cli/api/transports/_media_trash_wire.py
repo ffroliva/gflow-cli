@@ -9,6 +9,7 @@ trashed, ``null`` for restored).
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
@@ -41,6 +42,9 @@ SCRAPE_WIZ_JS = """
     };
 }
 """
+
+#: ``page.evaluate`` has no timeout of its own; a stalled reply must not hold the command.
+_PAGE_RPC_SECONDS = 60.0
 
 EVAL_FETCH_JS = """
 async ({ url, body }) => {
@@ -214,19 +218,18 @@ async def page_exec_batchexecute(
     req = build_rpc_request(rpcid, tokens, headers={}, payload=payload)
 
     try:
-        res = cast(
-            "dict[str, Any]",
-            await page.evaluate(
+        async with asyncio.timeout(_PAGE_RPC_SECONDS):
+            raw = await page.evaluate(
                 EVAL_FETCH_JS,
                 {"url": str(req.url), "body": req.content.decode("utf-8")},
-            ),
-        )
-    except PlaywrightError as exc:  # sent, or about to be: no status says which
+            )
+    except (PlaywrightError, TimeoutError) as exc:  # sent, or about to be: no status says which
         raise FlowApiError(
             f"No reply from Flow page evaluation ({rpcid}): {type(exc).__name__}",
             route=rpcid,
             charged="no",
         ) from None
+    res = cast("dict[str, Any]", raw)
     status = cast("int", res.get("status", 0))
     text = cast("str", res.get("text", ""))
     if status != 200:

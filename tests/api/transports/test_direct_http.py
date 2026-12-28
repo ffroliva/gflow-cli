@@ -1279,11 +1279,10 @@ def test_agentic_ui_mode_is_not_served() -> None:
     assert direct_can_serve(GenerateImageRequest(prompt="x", ui_mode=UiMode.AGENTIC)) is False
 
 
-def test_a_catalogued_reference_keeps_the_ui_path() -> None:
-    """A catalogued ref (it carries local_path) may be stale: the UI proves it still exists
-    before submit and refuses at $0; a direct POST cannot (fresh review, 2026-11-23)."""
+def test_a_catalogued_reference_with_its_local_file_goes_direct() -> None:
+    """A stale one is safe: Flow answers NOT_FOUND and makes no image (#933)."""
     ref = replace(_IN_PROJECT, local_path="face.png", local_sha256="0" * 64)
-    assert direct_can_serve(GenerateImageRequest(prompt="x", refs=(ref,))) is False
+    assert direct_can_serve(GenerateImageRequest(prompt="x", refs=(ref,))) is True
 
 
 @pytest.mark.asyncio

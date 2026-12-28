@@ -41,7 +41,7 @@ def _invoke_json(runner: CliRunner, args: list[str]) -> dict[str, Any]:
     assert res.exit_code == 0, (
         f"gflow {' '.join(args)} failed (exit {res.exit_code}):\n{res.output}"
     )
-    return json.loads(res.output)
+    return json.loads(res.stdout)  # warnings go to stderr
 
 
 @pytest.mark.e2e_auth
@@ -254,3 +254,45 @@ async def test_e2e_mcp_twins_upload_move_rename_delete(
     finally:
         if root_id:
             await mcp.gflow_delete_collection(project, root_id, profile=profile, confirm=True)
+
+
+@pytest.mark.e2e_image
+def test_e2e_an_image_inside_a_collection_is_a_reference(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``i2i --ref <media id>`` of an image in a folder, with its local file still catalogued.
+
+    Flow's picker does not show such an image, so the request must go direct (#2332). Costs no
+    credits and draws one image of each model's daily quota.
+    """
+    from PIL import Image
+
+    project_id = _pinned_project()
+    profile = e2e_profile_dir.name.removeprefix("profile_")
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(e2e_profile_dir.parent))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    runner = CliRunner()
+    scope = ["--project", project_id, "--profile", profile]
+    name = f"gflow-e2e-{uuid.uuid4().hex[:8]}"
+    picture = tmp_path / f"{name}.png"
+    Image.effect_noise((256, 256), 80).convert("RGB").save(picture)
+    collection_id: str | None = None
+    try:
+        uploaded = _invoke_json(
+            runner, ["image", "upload", str(picture), *scope, "--collection", f"{name}/in"]
+        )
+        collection_id = _invoke_json(runner, ["collection", "create", name, *scope])["collection"][
+            "collection_id"
+        ]
+        for model in ("nano2", "nano3", "nano2-lite"):
+            made = _invoke_json(
+                runner,
+                ["image", "i2i", "tint it red", "--ref", uploaded["media_id"], "--model", model]
+                + [*scope, "--aspect", "9:16", "--collection", f"{name}/in"],
+            )
+            assert made["route"] == "direct", model
+            assert made["collection"]["moved_count"] == 1, model
+    finally:
+        if collection_id:
+            runner.invoke(main, ["collection", "delete", collection_id, *scope, "--yes"])

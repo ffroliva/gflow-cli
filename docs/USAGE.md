@@ -165,9 +165,11 @@ commands that create the same path at the same time can still make two folders. 
 upload with `--collection` waits the same way before it prints its result; the files are already
 saved.
 
-An image inside a collection cannot always be used as `--ref` by its media id: when gflow also has
-its local file, the reference goes through Flow's composer, which finds only images in the project
-root, and the command stops with exit 32, uncharged. Pass the local file to `--ref` instead.
+An image inside a collection works as `image i2i --ref <media id>` wherever gflow sends the request
+directly ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md) lists the shapes; the default model at any of the
+five common aspects is one). Any other shape goes through Flow's composer, which finds only images
+in the project root: the command stops with exit 32, uncharged. Pass the local file to `--ref`
+there, or move the image to the root first.
 
 Local copies follow collections; see the note under media Trash below.
 

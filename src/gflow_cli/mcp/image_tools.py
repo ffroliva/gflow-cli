@@ -151,6 +151,9 @@ async def _maybe_move_to_collection(
     move_project = result.get("flow_project_id") or project
     target_ids = _collect_collection_target_ids(profile, result)
     if not move_project or not target_ids:
+        result["collection_move_error"] = (
+            "The images were not moved: their Flow project or item ids are not known."
+        )
         return
     try:
         from gflow_cli.services.collections import move_to_collection_service

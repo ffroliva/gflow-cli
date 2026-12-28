@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CatalogFile:
-    """A current local file of one asset."""
+    """A current local file of one asset.
+
+    ``listed_kind`` is false for outputs Flow's project listing is not known to hold: some
+    character images are missing from it, extended clips and scenes are unmeasured.
+    """
 
     file_id: str
     asset_id: str
@@ -28,6 +32,7 @@ class CatalogFile:
     created_at: str
     mirrored: bool
     out_of_sync_at: str | None
+    listed_kind: bool = True
 
 
 class MirrorRepo(RepositoryBase):
@@ -39,7 +44,12 @@ class MirrorRepo(RepositoryBase):
             """
             SELECT lf.id AS file_id, a.id AS asset_id, a.flow_media_id, a.flow_workflow_id,
                    a.flow_project_id, lf.path, lf.sha256, lf.created_at, lf.mirrored,
-                   a.out_of_sync_at
+                   a.out_of_sync_at,
+                   NOT EXISTS (
+                       SELECT 1 FROM operation_assets oa JOIN operations o ON o.id = oa.operation_id
+                        WHERE oa.asset_id = a.id AND oa.role = 'output'
+                          AND o.mode IN ('character', 'extend', 'scene_create')
+                   ) AS listed_kind
               FROM local_files lf
               JOIN assets a ON a.id = lf.asset_id
              WHERE a.profile_name = :profile
@@ -62,6 +72,7 @@ class MirrorRepo(RepositoryBase):
                 created_at=str(r["created_at"]),
                 mirrored=bool(r["mirrored"]),
                 out_of_sync_at=r["out_of_sync_at"],
+                listed_kind=bool(r["listed_kind"]),
             )
             for r in rows
         ]

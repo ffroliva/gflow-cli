@@ -801,6 +801,35 @@ async def test_mcp_upload_runs_under_the_resolved_profile(
     assert (seen["collection"], seen["quiet"], seen["project_id"]) == ("W", True, PROJECT)
 
 
+async def test_mcp_upload_uses_the_pinned_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import click
+
+    from gflow_cli.mcp import collection_tools
+
+    seen: dict[str, object] = {}
+
+    async def _run(**kwargs: object) -> dict[str, object]:
+        seen.update(kwargs)
+        return {"status": "ok"}
+
+    def _foreign(*_a: object) -> str:
+        raise click.UsageError("is a project of profile 'other'")
+
+    monkeypatch.setattr(collection_tools, "_run_upload", _run)
+    monkeypatch.setattr(collection_tools, "_resolve_lock_profile", lambda _p: (PROFILE, None))
+    monkeypatch.setattr(collection_tools, "default_project", lambda *_a: PROJECT, raising=False)
+    image = str(_file(tmp_path / "a.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64))
+    await collection_tools.gflow_upload_image(image)
+    assert seen["project_id"] == PROJECT
+
+    seen.clear()
+    monkeypatch.setattr(collection_tools, "default_project", _foreign)
+    res = await collection_tools.gflow_upload_image(image)
+    assert "other" in str(res) and not seen
+
+
 @pytest.mark.parametrize(
     "title", ["CON." + "é" * 57 + "xA", "CON.txt", "lpt1.png", "What?", ".x", "é" * 500, "a. "]
 )
@@ -928,3 +957,34 @@ async def test_a_fresh_upload_is_moved_by_its_item_id(
 
 async def _never_settles(*_a: object, **_kw: object) -> bool:
     return False
+
+
+def test_a_character_image_missing_from_the_listing_is_not_called_gone(tmp_path: Path) -> None:
+    """Flow's listing leaves out some character images that still exist."""
+    from gflow_cli.data.models import OperationAssetRole, OperationKind, OperationRecord
+
+    db = tmp_path / "g.db"
+    _catalog(db, _file(tmp_path / "a.png"))
+
+    def absent() -> str | None:
+        mirror.apply_listing(db, PROFILE, PROJECT, present=["other"], archived=[], complete=True)
+        with DataStore.open(db) as store:
+            return DataRepository(store).current_files(PROFILE)[0].out_of_sync_at
+
+    with DataStore.open(db) as store:
+        repo = DataRepository(store)
+        repo.insert_operation(
+            OperationRecord.minimal(
+                id="op",
+                profile_name=PROFILE,
+                flow_project_id=PROJECT,
+                mode=OperationKind.CHARACTER,
+            )
+        )
+        asset = repo.current_files(PROFILE)[0].asset_id
+        repo.link_operation_asset("op", asset, OperationAssetRole.OUTPUT, 0)
+    assert absent() is None
+
+    with DataStore.open(db) as store, store.transaction():
+        store.conn.execute("UPDATE operations SET mode = 't2i'")
+    assert absent()

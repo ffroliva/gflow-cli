@@ -1855,3 +1855,33 @@ async def test_mcp_upload_refuses_a_malformed_project(tmp_path: Path) -> None:
 
     res = await collection_tools.gflow_upload_image(str(tmp_path / "a.png"), project="nope")
     assert res["status"] != "ok"
+
+
+@pytest.mark.unit
+async def test_a_page_call_that_never_answers_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.api.transports import _media_trash_wire as page_wire
+
+    async def _tokens(*_a: Any, **_kw: Any) -> Any:
+        return page_wire.Tokens(at="t", fsid=None, bl=None)
+
+    class _Stalled:
+        async def evaluate(self, *_a: Any) -> Any:
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(page_wire, "page_scrape_wiz_tokens", _tokens)
+    monkeypatch.setattr(page_wire, "_PAGE_RPC_SECONDS", 0.05)
+    async with asyncio.timeout(3):
+        with pytest.raises(FlowApiError, match="No reply"):
+            await wire.page_list_collections(cast(Any, _Stalled()), PROJECT_ID)
+        # A create that got no answer may have run.
+        with pytest.raises(RpcResponseUnavailableError):
+            await wire.page_create_collection(cast(Any, _Stalled()), PROJECT_ID, "World")
+
+
+@pytest.mark.unit
+async def test_mcp_says_when_the_images_cannot_be_moved() -> None:
+    result: dict[str, Any] = {"status": "completed", "files": ["a.png"]}
+    await image_tools._maybe_move_to_collection(
+        result, collection="World", project=None, profile="tester", wait=True
+    )
+    assert "not moved" in result["collection_move_error"]

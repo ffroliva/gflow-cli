@@ -228,7 +228,8 @@ def _listing_verdict(
             return True
         if _matches(file, seen):
             return False
-        return True if complete and seen and file.created_at < cutoff else None
+        gone = complete and seen and file.listed_kind and file.created_at < cutoff
+        return True if gone else None
 
     return verdict
 

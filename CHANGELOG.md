@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
+  is kept.** It went through Flow's composer, whose picker lists only images outside every
+  collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common
+  aspects and, at 9:16 with count 1, for `nano3` and `nano2-lite`; several local `--ref` files in a
+  measured shape are sent the same way. If Flow no longer has the image, its file is uploaded again.
 - **`gflow audio generate` points at the plan on a `paid_plan_required` refusal.** The hint said to
   check the sound's prompt, seconds and influence. The exit code stays 11.
 
