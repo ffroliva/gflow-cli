@@ -50,7 +50,7 @@ def safe_folder_name(title: str) -> str:
         return name
     # Windows reserves "CON.anything" too, so the stem has to change, not the end.
     stem, dot, rest = name.partition(".")
-    return f"{stem}_{dot}{rest}"
+    return _capped(f"{stem}_{dot}{rest}", _MAX_NAME_BYTES)
 
 
 def clash_folder_name(title: str, collection_id: str) -> str:

@@ -17,7 +17,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from gflow_cli.api.transports._media_trash_wire import page_exec_batchexecute
-from gflow_cli.errors import FlowApiError, RpcResponseUnavailableError, WireFormatError
+from gflow_cli.errors import (
+    AuthExpiredError,
+    FlowApiError,
+    RpcResponseUnavailableError,
+    WireFormatError,
+)
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -428,6 +433,8 @@ async def page_create_collection(
         return parse_collection_record(frame, project_id)
     except WireFormatError:
         raise create_outcome_unknown() from None
+    except AuthExpiredError:  # no token: nothing was sent
+        raise
     except FlowApiError as exc:
         # An RPC code or a 4xx says Flow refused it; anything else may have run.
         if exc.code is None and not 400 <= (exc.status or 0) < 500:

@@ -788,7 +788,9 @@ async def test_mcp_upload_runs_under_the_resolved_profile(
     assert (seen["collection"], seen["quiet"], seen["project_id"]) == ("W", True, PROJECT)
 
 
-@pytest.mark.parametrize("title", ["CON.txt", "lpt1.png", "What?", ".x", "é" * 500, "a. "])
+@pytest.mark.parametrize(
+    "title", ["CON." + "é" * 57 + "xA", "CON.txt", "lpt1.png", "What?", ".x", "é" * 500, "a. "]
+)
 def test_a_safe_folder_name_stays_the_same_when_made_safe_again(title: str) -> None:
     once = mirror.safe_folder_name(title)
     assert mirror.safe_folder_name(once) == once

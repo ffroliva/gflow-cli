@@ -1528,6 +1528,17 @@ async def test_confirmations_share_one_wait_budget(monkeypatch: pytest.MonkeyPat
     assert asyncio.get_running_loop().time() - started < 0.4
 
 
+async def test_browser_create_signed_out_before_the_send_stays_an_auth_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _exec(*_a: object, **_k: object) -> object:
+        raise AuthExpiredError("Signed out of Flow")
+
+    monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
+    with pytest.raises(AuthExpiredError):
+        await wire.page_create_collection(None, PROJECT_ID, "A")  # type: ignore[arg-type]
+
+
 def test_move_note_prints_bracketed_names_literally(capsys: pytest.CaptureFixture[str]) -> None:
     print_collection_move_note(
         {"collection": {"moved_count": 1, "collection_path": "World/[/bold]"}}, "World/[/bold]"

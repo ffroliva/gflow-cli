@@ -239,7 +239,7 @@ async def gflow_delete_collection(
         "Upload one local image (PNG/JPEG/WebP/GIF, up to 20 MB) into a Google Flow project "
         "(0 credits) and return its media_id. Optional collection (UUID or slash path, created "
         "if missing) files it. Uploading a file flagged out of sync clears the flag. Without "
-        "project a new project is created."
+        "project, GFLOW_CLI_PROJECT is used; with neither, a new project is created."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
