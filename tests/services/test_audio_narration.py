@@ -743,5 +743,6 @@ def test_free_provider_invalid_timings_keeps_charged_no_and_saved_audio(tmp_path
             text="late early", out_file=target, provider="edge", timings=True, synthesizer=synth
         )
     assert raised.value.charged == "no"
+    assert raised.value.resolved_next_action() == "none"
     assert target.read_bytes() == b"mp3"
     assert str(target) in str(raised.value)

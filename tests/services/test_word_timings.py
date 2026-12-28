@@ -59,6 +59,7 @@ def test_validate_word_timings_accepts_monotonic_tokens() -> None:
     [
         ([], 100, "no word-level timings"),
         ([WordTiming("", 0, 10)], 100, "empty text"),
+        ([WordTiming("\ud800", 0, 10)], 100, "valid UTF-8"),
         ([WordTiming("a", 0, 10)], -1, "non-negative"),
         ([WordTiming("a", 0, 10)], True, "non-negative"),  # type: ignore[arg-type]
         ([WordTiming("a", True, 10)], 100, "integer"),  # type: ignore[arg-type]
@@ -283,6 +284,16 @@ def test_elevenlabs_timings_uses_with_timestamps_endpoint() -> None:
             {
                 "audio_base64": base64.b64encode(b"mp3").decode(),
                 "alignment": {"characters": ["a"], "character_start_times_seconds": [0.0]},
+            }
+        ).encode(),
+        json.dumps(
+            {
+                "audio_base64": base64.b64encode(b"mp3").decode(),
+                "alignment": {
+                    "characters": ["\ud800"],
+                    "character_start_times_seconds": [0.0],
+                    "character_end_times_seconds": [0.2],
+                },
             }
         ).encode(),
         json.dumps(

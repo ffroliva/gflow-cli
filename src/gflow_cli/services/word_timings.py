@@ -41,6 +41,13 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _require_utf8(text: str, detail: str) -> None:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise WireFormatError(detail=detail, route=_TIMINGS_ROUTE) from None
+
+
 def validate_word_timings(words: Sequence[WordTiming], duration_ms: int) -> None:
     """Validate the ``words/1`` invariants shared by all providers."""
     if not _is_int(duration_ms) or duration_ms < 0:
@@ -60,6 +67,7 @@ def validate_word_timings(words: Sequence[WordTiming], duration_ms: int) -> None
                 detail=f"Word timing at index {idx} has empty text.",
                 route=_TIMINGS_ROUTE,
             )
+        _require_utf8(word.text, f"Word timing at index {idx} is not valid UTF-8 text.")
         if not (_is_int(word.start_ms) and _is_int(word.end_ms)):
             raise WireFormatError(
                 detail=f"Word timing at index {idx} must use integer milliseconds.",
@@ -133,6 +141,7 @@ def words_from_character_alignment(
                 detail=f"Alignment character at index {idx} is not a string.",
                 route=_TIMINGS_ROUTE,
             )
+        _require_utf8(ch, f"Alignment character at index {idx} is not valid UTF-8 text.")
         if ch.isspace() or ch == "":
             if buf:
                 words.append(WordTiming("".join(buf), token_start, max(token_start, token_end)))
@@ -241,6 +250,6 @@ def write_sidecar_atomic(
         raise ConfigurationError(
             f"Could not write word-timings sidecar: {path}{saved_note}",
             charged=charged,
-            next_action="reconcile" if charged != "no" else None,
+            next_action="reconcile" if charged != "no" else "none",
             remediation_hint=hint,
         ) from exc

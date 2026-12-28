@@ -51,6 +51,7 @@ class EdgeTtsSynthesizer:
                             detail="Edge TTS returned no word-boundary timings.",
                             route="voice.tts.edge",
                             charged="no",
+                            next_action="none",
                         )
                     return SynthesisResult(
                         audio,
@@ -108,6 +109,7 @@ def _word_from_chunk(chunk: dict[str, Any]) -> WordTiming:
             detail="Edge TTS returned a malformed WordBoundary event.",
             route="voice.tts.edge",
             charged="no",
+            next_action="none",
         )
     start_ms = offset // 10_000
     end_ms = max(start_ms, (offset + duration) // 10_000)

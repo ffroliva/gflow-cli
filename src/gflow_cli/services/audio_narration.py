@@ -271,7 +271,7 @@ def _write_timings_sidecar(
             detail=f"{exc.detail} (audio was saved to {out_file})",
             route="voice.tts.timings",
             charged=paid,
-            next_action="reconcile" if paid == "yes" else None,
+            next_action="reconcile" if paid == "yes" else "none",
             remediation_hint=(
                 f"The audio was kept at {out_file}, but the provider returned invalid word timings."
             ),
