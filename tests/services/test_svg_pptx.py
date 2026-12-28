@@ -1117,6 +1117,26 @@ def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: P
     assert shadows[0].find("a:srgbClr/a:alpha", ns).get("val") == "25000"
 
 
+def test_single_drop_shadow_applies_css_flood_paint(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.tint { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
+        '<defs><filter id="ds"><feDropShadow class="tint" stdDeviation="2"/></filter></defs>'
+        '<rect x="10" y="10" width="40" height="40" fill="#fff" filter="url(#ds)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadow = deck.slides[0]._element.find(".//a:outerShdw", ns)
+    assert shadow is not None
+    assert shadow.find("a:srgbClr", ns).get("val") == "FF0000"
+    assert shadow.find("a:srgbClr/a:alpha", ns).get("val") == "25000"
+
+
 @pytest.mark.parametrize(
     "filter_body",
     [
@@ -1183,6 +1203,11 @@ def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: P
         '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
         '<feOffset in="b" dx="1e30" dy="0" result="o"/>'
         '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feOffset in="b" dx="abc" dy="0" result="o"/>'
+        '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
     ],
     ids=[
         "morphology",
@@ -1203,6 +1228,7 @@ def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: P
         "blur-above-drawingml-max",
         "blur-mean-overflow",
         "offset-above-drawingml-max",
+        "offset-malformed",
     ],
 )
 def test_non_shadow_or_invalid_filters_stay_degraded(tmp_path: Path, filter_body: str) -> None:

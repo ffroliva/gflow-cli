@@ -114,9 +114,19 @@ def _shadow_root(children: list[ET.Element]) -> int | None:
     return None
 
 
+def _parse_coord(raw: str | None) -> float | None:
+    if raw is None or not raw.strip():
+        return 0.0
+    try:
+        val = float(raw.strip())
+    except ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
 def _parse_offset(el: ET.Element) -> tuple[float, float] | None:
-    dx, dy = to_float(el.get("dx")), to_float(el.get("dy"))
-    return (dx, dy) if math.isfinite(dx) and math.isfinite(dy) else None
+    dx, dy = _parse_coord(el.get("dx")), _parse_coord(el.get("dy"))
+    return (dx, dy) if dx is not None and dy is not None else None
 
 
 def _flood_in_source(
@@ -195,13 +205,15 @@ def _shadow_of(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Sha
     """A single ``feDropShadow`` or composite ``feFlood``/``feComposite``/``feGaussianBlur``."""
     drop = filter_el.find(f"{SVG}feDropShadow")
     if drop is not None and len(list(filter_el)) == 1:
-        raw_color = drop.get("flood-color") or "#000000"
+        paint = _flood_paint(drop, classes)
+        if paint is None:
+            return None
         return Shadow(
             dx=to_float(drop.get("dx")),
             dy=to_float(drop.get("dy")),
             std=to_float(drop.get("stdDeviation")),
-            color=color(raw_color) or "000000",
-            alpha=opacity(drop.get("flood-opacity")) * rgba_alpha(raw_color),
+            color=paint[0],
+            alpha=paint[1],
         )
     return _composite_shadow(filter_el, classes)
 
