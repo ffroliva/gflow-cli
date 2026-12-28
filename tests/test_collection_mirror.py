@@ -959,6 +959,7 @@ async def _never_settles(*_a: object, **_kw: object) -> bool:
     return False
 
 
+@pytest.mark.sharpit(allow_n_plus_one=True)  # re-reads the file after each listing
 def test_a_character_image_missing_from_the_listing_is_not_called_gone(tmp_path: Path) -> None:
     """Flow's listing leaves out some character images that still exist."""
     from gflow_cli.data.models import OperationAssetRole, OperationKind, OperationRecord
