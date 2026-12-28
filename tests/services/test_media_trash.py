@@ -33,7 +33,7 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.models import AssetKind, AssetRecord, ProjectRecord
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, WireFormatError
+from gflow_cli.errors import ConfigurationError, DataStoreError, WireFormatError
 from gflow_cli.services import collections
 from gflow_cli.services.media_trash import (
     MediaTrashResult,
@@ -1183,7 +1183,7 @@ async def test_video_is_still_trashed_by_its_media_id(
 
 
 @pytest.mark.asyncio
-async def test_an_image_the_listing_does_not_show_falls_back_to_its_media_id(
+async def test_an_image_the_listing_does_not_show_yet_is_not_sent(
     catalog: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _listing(monkeypatch, [])
@@ -1196,14 +1196,41 @@ async def test_an_image_the_listing_does_not_show_falls_back_to_its_media_id(
         flow_project_id="p-1",
         profile_name="test_prof",
     )
-    mock_trash = AsyncMock(return_value=_echo("img-media", "p-1", archived=True, workflow_slot=""))
+    mock_trash = AsyncMock()
     monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
 
-    result = await trash_media_service("img-media", profile="test_prof")
+    with pytest.raises(ConfigurationError) as refused:
+        await trash_media_service("img-media", profile="test_prof")
 
-    expected_pdir = get_settings().profile_subdir("test_prof")
-    mock_trash.assert_awaited_once_with(expected_pdir, "img-media", "p-1")
-    assert result.media_id == "img-media"
+    assert "again in a minute" in (refused.value.remediation_hint or "")
+    assert refused.value.charged == "no"
+    mock_trash.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_listing_is_read_in_the_browser_mode_the_trash_uses(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "0")
+    monkeypatch.setenv("GFLOW_CLI_BROWSER_VISIBILITY", "headed")
+    reset_settings()
+    opened: list[BrowserVisibility] = []
+    item = CollectionItem("up-item", "up-media", None, "", False, "p-1")
+    page = AsyncMock()
+    page.list_collections.return_value = ([], [item])
+    page.trash_media.return_value = _echo("up-item", "p-1", archived=True, workflow_slot="up-media")
+
+    def _client(*, visibility: BrowserVisibility, **_kw: object) -> MagicMock:
+        opened.append(visibility)
+        return MagicMock(__aenter__=AsyncMock(return_value=page), __aexit__=AsyncMock())
+
+    monkeypatch.setattr(collections, "FlowApiClient", _client)
+    monkeypatch.setattr("gflow_cli.services.media_trash.FlowApiClient", _client)
+
+    await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+
+    assert opened == [BrowserVisibility.HEADED, BrowserVisibility.HEADED]
+    page.trash_media.assert_awaited_once_with("up-item", "p-1")
 
 
 def _listing(monkeypatch: pytest.MonkeyPatch, *reads: list[CollectionItem]) -> list[None]:

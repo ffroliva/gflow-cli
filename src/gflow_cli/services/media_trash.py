@@ -22,11 +22,13 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, WireFormatError
+from gflow_cli.errors import ConfigurationError, DataStoreError, WireFormatError
 from gflow_cli.services import collection_mirror, collections
 from gflow_cli.services.provider_media import refuse_provider_matches, refuse_provider_media
 
 log = structlog.get_logger(__name__)
+
+_DONE = {"trash": "trashed", "restore": "restored"}
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,13 @@ def _resolve_target_info(
     )
 
 
+def _browser_visibility() -> BrowserVisibility:
+    from gflow_cli._cli_helpers import ui_surface_visibility  # noqa: PLC0415 - import cycle
+
+    # The page-side fallback is measured headless (#1554).
+    return ui_surface_visibility(get_settings(), "media trash")
+
+
 async def _dispatch_mutation(
     profile_dir: Path,
     media_id: str,
@@ -245,10 +254,7 @@ async def _dispatch_mutation(
 
     if wire_res is not None:
         return wire_res, None
-    from gflow_cli._cli_helpers import ui_surface_visibility  # noqa: PLC0415 - import cycle
-
-    # The page-side fallback is measured headless (#1554).
-    visibility = ui_surface_visibility(get_settings(), "media trash")
+    visibility = _browser_visibility()
     async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         client_fn = client.trash_media if archived else client.restore_media
         return await client_fn(media_id, project_id), visibility
@@ -286,8 +292,19 @@ async def set_archived_media_service(
     profile_dir = settings.profile_subdir(profile_name)
     if wire_id is None:
         listed = await collections.listed_item_id(
-            profile_dir, resolved_project_id, media_id, wait=cataloged
+            profile_dir,
+            resolved_project_id,
+            media_id,
+            wait=cataloged,
+            visibility=_browser_visibility(),
         )
+        if listed is None and cataloged:
+            raise ConfigurationError(  # Flow refuses an upload's media id as not found
+                detail=f"Flow has not listed the image yet, so it was not {_DONE[action]}.",
+                route=resolved_route,
+                charged="no",
+                remediation_hint="Run the command again in a minute.",
+            )
         workflow_id = listed or ""
         wire_id = listed or media_id
     if wire_id != media_id:

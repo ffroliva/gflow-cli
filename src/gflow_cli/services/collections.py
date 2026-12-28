@@ -98,8 +98,9 @@ async def _run_write_with_fallback(
     wire_fn: Callable[[], Awaitable[_T]],
     ui_fn: Callable[[FlowApiClient], Awaitable[_T]],
     client: FlowApiClient | None = None,
+    visibility: BrowserVisibility = BrowserVisibility.HEADLESS,
 ) -> tuple[_T, str, str | None]:
-    """Try a direct wire write when enabled; fall back to headless page evaluation.
+    """Try a direct wire write when enabled; fall back to page evaluation (``visibility``).
 
     ``client`` is one the caller already holds open on this profile: it is used as it is,
     because ``ProfileLease`` refuses a second holder in the same process.
@@ -111,11 +112,9 @@ async def _run_write_with_fallback(
             return await wire_fn(), "direct", None
         except WireReadUnavailable as exc:
             log.info(f"collections.{action}_wire_fallback", reason=exc.reason.value)
-    async with FlowApiClient(
-        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
-    ) as client:
+    async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         res = await ui_fn(client)
-    return res, "ui", BrowserVisibility.HEADLESS.value
+    return res, "ui", visibility.value
 
 
 async def _unused_wire() -> None:
@@ -186,6 +185,7 @@ async def _settled(
     wire_reads: bool,
     client: FlowApiClient | None = None,
     budget: _Budget | None = None,
+    visibility: BrowserVisibility = BrowserVisibility.HEADLESS,
 ) -> bool:
     """Wait until Flow's listing shows a write; ``False`` when it did not in time.
 
@@ -216,6 +216,7 @@ async def _settled(
                 wire_fn=lambda: _poll(_wire),
                 ui_fn=lambda ui: _poll(lambda: ui.list_collections(project_id)),
                 client=client,
+                visibility=visibility,
             )
         return shown
     except TimeoutError:
@@ -742,7 +743,7 @@ async def delete_collection_service(
 
 
 async def listed_item_id(
-    profile_dir: Path, project_id: str, media_id: str, *, wait: bool
+    profile_dir: Path, project_id: str, media_id: str, *, wait: bool, visibility: BrowserVisibility
 ) -> str | None:
     """The item id Flow lists ``media_id`` under; ``None`` when unlisted or unreadable.
 
@@ -757,7 +758,8 @@ async def listed_item_id(
         found.extend(it.item_id for it in items if (it.primary_media_id or "").lower() == wanted)
         return bool(found) or not wait
 
-    await _settled(profile_dir, project_id, _listed, wire_reads=get_settings().wire_reads)
+    reads = get_settings().wire_reads
+    await _settled(profile_dir, project_id, _listed, wire_reads=reads, visibility=visibility)
     return found[0] if found else None
 
 
