@@ -118,6 +118,11 @@ def delete_outcome_unknown() -> RpcResponseUnavailableError:
     )
 
 
+def _may_have_run(exc: FlowApiError) -> bool:
+    """An RPC code or a 4xx says Flow refused the write; anything else may have run."""
+    return exc.code is None and not 400 <= (exc.status or 0) < 500
+
+
 def require_delete_ack(frame: object) -> None:
     """``cz8Z4b`` acknowledges with ``[]``; anything else does not confirm the delete."""
     if frame != []:
@@ -436,8 +441,7 @@ async def page_create_collection(
     except AuthExpiredError:  # no token: nothing was sent
         raise
     except FlowApiError as exc:
-        # An RPC code or a 4xx says Flow refused it; anything else may have run.
-        if exc.code is None and not 400 <= (exc.status or 0) < 500:
+        if _may_have_run(exc):
             raise create_outcome_unknown() from None
         raise
 
@@ -456,9 +460,16 @@ async def page_rename_collection(
 async def page_delete_collection(page: Page, collection_id: str, project_id: str) -> None:
     """Delete a Flow collection via ``cz8Z4b`` inside Playwright page context."""
     payload = build_delete_collection_payload(collection_id, project_id)
-    frame = await page_exec_batchexecute(
-        page, DELETE_COLLECTION_RPC, payload, at_label="migrated.collections.delete"
-    )
+    try:
+        frame = await page_exec_batchexecute(
+            page, DELETE_COLLECTION_RPC, payload, at_label="migrated.collections.delete"
+        )
+    except AuthExpiredError:  # no token: nothing was sent
+        raise
+    except FlowApiError as exc:
+        if _may_have_run(exc):
+            raise delete_outcome_unknown() from None
+        raise
     require_delete_ack(frame)
 
 

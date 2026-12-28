@@ -290,20 +290,16 @@ def settle_reupload(db_path: Path, profile_name: str, path: Path, new_media_id: 
         with DataStore.open(db_path) as store:
             repo = DataRepository(store)
             files = repo.current_files(profile_name)
-            if all(f.media_id != new_media_id for f in files):
-                return  # the new item was not recorded: keep the old record of this file
-            old = [f for f in files if f.out_of_sync_at and Path(f.path).resolve() == resolved]
-            # The same id back again (Flow deduplicated it): nothing to retire.
-            repo.set_out_of_sync(
-                [f.asset_id for f in old if f.media_id == new_media_id], flagged=False
+            here = [f for f in files if Path(f.path).resolve() == resolved]
+            new = [f for f in here if f.media_id == new_media_id]
+            if not new:
+                return  # this upload was not recorded: keep the old record of the file
+            old = [f for f in here if f.out_of_sync_at and f.media_id != new_media_id]
+            repo.replace_files(
+                superseded=[f.file_id for f in old],
+                unflagged=[f.asset_id for f in [*old, *new]],
+                # The new record inherits "mirrored", so it follows the chosen collection.
+                mirrored=[f.file_id for f in new] if any(f.mirrored for f in old) else [],
             )
-            old = [f for f in old if f.media_id != new_media_id]
-            for file in old:
-                repo.supersede_file(file.file_id)
-                repo.set_out_of_sync([file.asset_id], flagged=False)
-            if any(f.mirrored for f in old):
-                for file in files:
-                    if file.media_id == new_media_id:
-                        repo.set_mirrored_path(file.file_id, file.path)
     except Exception as exc:  # noqa: BLE001 - the upload succeeded
         log.warning("collections.reupload_settle_failed", error=str(exc))

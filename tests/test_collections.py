@@ -325,7 +325,7 @@ async def test_page_collection_wrappers_and_origin_check(monkeypatch: pytest.Mon
 
     # Non-200 HTTP and RPC error raise FlowApiError.
     err_http = _FakePage(fetch_status=500, fetch_text="oops")
-    with pytest.raises(FlowApiError, match="HTTP 500"):
+    with pytest.raises(RpcResponseUnavailableError):  # a 500 may follow a done delete
         await wire.page_delete_collection(err_http, COL_ASSETS, PROJECT_ID)  # type: ignore[arg-type]
 
     err_rpc = _FakePage(fetch_text=_batchexecute_error_body("cz8Z4b", 7))
@@ -1537,6 +1537,17 @@ async def test_browser_create_signed_out_before_the_send_stays_an_auth_error(
     monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
     with pytest.raises(AuthExpiredError):
         await wire.page_create_collection(None, PROJECT_ID, "A")  # type: ignore[arg-type]
+
+
+async def test_browser_delete_whose_fetch_fails_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _exec(*_a: object, **_k: object) -> object:
+        raise FlowApiError("No reply", route="cz8Z4b")
+
+    monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
+    with pytest.raises(RpcResponseUnavailableError):
+        await wire.page_delete_collection(None, "c1", PROJECT_ID)  # type: ignore[arg-type]
 
 
 def test_move_note_prints_bracketed_names_literally(capsys: pytest.CaptureFixture[str]) -> None:

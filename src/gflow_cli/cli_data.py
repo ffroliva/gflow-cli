@@ -1301,6 +1301,11 @@ def _media_sync_warnings(summary: Any) -> list[str]:
             f"{incomplete} project(s) returned a listing gflow cannot prove complete; their "
             "captions were written but no ghost marks were set."
         )
+    if unchecked := getattr(summary, "downloaded_unchecked", 0):
+        warnings.append(
+            f"{unchecked} project(s) with downloaded files were not checked for deletions; "
+            "raise --max-projects or --limit to include them."
+        )
     return warnings
 
 
@@ -1382,6 +1387,8 @@ async def _run_data_sync(
     if as_json:
         json_output.emit(_sync_payload(summary, dry_run=dry_run))
     else:
+        for warning in _media_sync_warnings(summary):
+            click.echo(f"Warning: {warning}", err=True)
         _echo_sync_summary(summary, dry_run=dry_run)
 
 

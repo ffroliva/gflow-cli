@@ -146,6 +146,17 @@ def test_a_reupload_that_was_not_recorded_keeps_the_old_record(tmp_path: Path) -
     assert _flagged(db) != []
 
 
+def test_a_reupload_recorded_only_for_another_path_keeps_the_old_record(tmp_path: Path) -> None:
+    db = tmp_path / "g.db"
+    path = _file(tmp_path / "a.png")
+    _catalog(db, path)
+    other = str(uuid.uuid4())
+    _catalog(db, _file(tmp_path / "b.png"), media=other, workflow=str(uuid.uuid4()))
+    mirror.mark_out_of_sync(db, "default", [MEDIA])
+    mirror.settle_reupload(db, "default", path, other)
+    assert _flagged(db) != []
+
+
 def test_adopted_download_moves_into_the_mirrored_folder(tmp_path: Path) -> None:
     db, root = tmp_path / "db.sqlite", tmp_path / "out"
     old = _file(root / "images" / "d" / "a.png")
@@ -332,10 +343,10 @@ def test_a_flagged_file_the_user_deleted_is_not_listed(tmp_path: Path) -> None:
 def test_sync_checks_the_newest_downloads_first_and_names_the_rest() -> None:
     from types import SimpleNamespace
 
+    from gflow_cli import cli_data
     from gflow_cli.services.catalog_sync import ListingParse, run_sync
 
     read: list[str] = []
-    said: list[str] = []
     repo = SimpleNamespace(
         list_nameless_asset_projects=lambda *_a, **_k: [],
         downloaded_projects=lambda _p: ["new", "mid", "old"],
@@ -344,19 +355,21 @@ def test_sync_checks_the_newest_downloads_first_and_names_the_rest() -> None:
         set_out_of_sync=lambda *_a, **_k: None,
     )
     client = SimpleNamespace(fetch_project_listing=read.append)
-    run_sync(
+    summary = run_sync(
         client,
         repo,
         SimpleNamespace(history_prompts="store", jitter_range="0-0"),
         profile_name=PROFILE,
         max_projects=2,
-        on_progress=said.append,
         parse_listing=lambda _r: ListingParse(
             names={}, present=frozenset(), complete=False, dropped=0
         ),
     )
     assert read == ["new", "mid"]
-    assert any("1 project(s)" in line and "--max-projects" in line for line in said)
+    # Said whether or not progress is shown, in text and in the JSON warnings.
+    assert summary.downloaded_unchecked == 1
+    warnings = cli_data._media_sync_warnings(summary)
+    assert any("1 project(s)" in w and "--max-projects" in w for w in warnings)
 
 
 # ── wiring: services, sync, upload, listings, CLI and MCP ──────────────────

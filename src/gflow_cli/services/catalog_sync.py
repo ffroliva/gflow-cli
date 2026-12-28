@@ -446,7 +446,6 @@ def _downloaded_work(
     work: Sequence[ProjectWork],
     project_ids: Sequence[str] | None,
     limit: int | None,
-    on_progress: Callable[[Any], None] | None,
 ) -> tuple[list[ProjectWork], int]:
     """Projects with downloaded files, read to notice deletions made in the browser (#2332)."""
     downloaded = getattr(repo, "downloaded_projects", None)
@@ -459,11 +458,6 @@ def _downloaded_work(
         if pid not in listed and (project_ids is None or pid in project_ids)
     ]
     room = len(extra) if limit is None else max(limit - len(work), 0)
-    if len(extra) > room and on_progress is not None:
-        on_progress(
-            f"{len(extra) - room} project(s) with downloaded files not checked for "
-            "deletions; raise --max-projects to include them"
-        )
     return extra[:room], max(len(extra) - room, 0)
 
 
@@ -527,7 +521,7 @@ def run_sync(
     )
     mirrors = hasattr(repo, "downloaded_projects")
     extra, unchecked = _downloaded_work(
-        repo, profile_name, since, work, project_ids, effective_limit, on_progress
+        repo, profile_name, since, work, project_ids, effective_limit
     )
     work += extra
     if max_projects is not None:

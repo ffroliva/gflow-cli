@@ -92,11 +92,23 @@ class MirrorRepo(RepositoryBase):
             for asset_id in asset_ids:
                 self._store.conn.execute(sql, (value, asset_id))
 
-    def supersede_file(self, file_id: str) -> None:
+    def replace_files(
+        self, *, superseded: list[str], unflagged: list[str], mirrored: list[str]
+    ) -> None:
+        """Retire old records and hand their state to the new ones, all or nothing."""
         with self._store.transaction(immediate=True):
-            self._store.conn.execute(
-                "UPDATE local_files SET superseded_at = ? WHERE id = ?", (_utc_now(), file_id)
-            )
+            for file_id in superseded:
+                self._store.conn.execute(
+                    "UPDATE local_files SET superseded_at = ? WHERE id = ?", (_utc_now(), file_id)
+                )
+            for asset_id in unflagged:
+                self._store.conn.execute(
+                    "UPDATE assets SET out_of_sync_at = NULL WHERE id = ?", (asset_id,)
+                )
+            for file_id in mirrored:
+                self._store.conn.execute(
+                    "UPDATE local_files SET mirrored = 1 WHERE id = ?", (file_id,)
+                )
 
     def downloaded_projects(self, profile_name: str) -> list[str]:
         """Projects with a current local file, newest download first: what a sync checks."""

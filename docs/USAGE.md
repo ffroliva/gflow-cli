@@ -158,7 +158,7 @@ was not moved (`missing_ids` or `collection_move_error` in `--json`).
 folder `Props`, never `World/Props`.
 
 Flow lists a change about 10 s late (measured 2026-12-28). `create`, `move`, `rename` and `delete`
-therefore wait, for at most 45 s, until Flow's listing shows it, so a script can run them one after
+therefore wait, for about 45 s at most (a later step still reads once), until Flow's listing shows it, so a script can run them one after
 another. If the listing is still behind, the command succeeds and `--json` has
 `"listing_pending": true`: check `collection list` before you create the same path again. Two
 commands that create the same path at the same time can still make two folders. A generation or an

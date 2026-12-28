@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nested slash paths (`World/Locs/Area/Assets`). `delete` asks for confirmation in a terminal,
   requires `--yes` otherwise, and requires `confirm=true` over MCP. A collection is named by its
   UUID or its full path from the project root. Each write waits until Flow's listing shows it (about
-  10 s; at most 45 s, then `listing_pending`), so repeating a `create` does not make a second folder.
+  10 s; about 45 s at most, then `listing_pending`), so repeating a `create` does not make a second folder.
 - **Automatic collection routing on image generation (`--collection` / `collection`).**
   Single-prompt `gflow image t2i`, `gflow image i2i`, `gflow image generate`, and MCP
   `gflow_generate_image` accept an optional collection UUID or slash path and move all generated

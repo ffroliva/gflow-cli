@@ -5,7 +5,8 @@ that profile). Creates a temporary nested collection, verifies idempotent re-cre
 renames the child, verifies listing, and deletes the temporary root in a ``finally``
 block so the project keeps no test folders.
 
-**Costs ZERO credits** and draws no image quota.
+**Costs ZERO credits.** The ``e2e_image`` test draws one image from the daily quota
+(``-m e2e_image``); the ``e2e_auth`` tests draw none.
 
     GFLOW_CLI_E2E_PROFILE=<profile-name> GFLOW_CLI_E2E_PROJECT=<project-uuid> \\
         uv run pytest -m e2e_auth -v tests/e2e/test_collections_e2e.py
