@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
   item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
   gflow now reads the item id from the project's listing, also for an id the catalog does not know.
+- **`--duration` on Arabic and Persian Flow pages (#2333).** The duration slider was moved with
+  ArrowRight, which lowers the value on a right-to-left page, and its label was not recognised: Flow
+  puts an invisible direction mark before the number, and some pages write it in their own digits. The
+  run stopped with exit 23 before submitting. Measured on the Arabic page (`?hl=ar`), 3 to 10 s.
 - **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
   is kept.** It went through Flow's composer, whose picker lists only images outside every
   collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common

@@ -795,14 +795,17 @@ def _exact(label: str) -> re.Pattern[str]:
 def _duration(label: str) -> re.Pattern[str]:
     """A duration radio by its number — ``8s`` also matches ``8 giây`` (#963).
 
-    The unit is a translated word, the number is not: the same exception, and the same
-    bar, as ``migrated_upscale.menu_token_pattern``. Siblings in the pane share the
-    leading digit: ``480p`` is refused because a digit follows, ``4K`` because a resolution
-    suffix does, and the old count label ``4x`` because ``x`` does. A miss still raises
+    The unit is a translated word, and Arabic and Persian pages write the number in their
+    own digits (``٦ ثانية``, #2333): the same exception, and the same bar, as
+    ``migrated_upscale.menu_token_pattern``. Siblings in the pane share the leading digit:
+    ``480p`` is refused because a digit follows, ``4K`` because a resolution suffix does,
+    and the old count label ``4x`` because ``x`` does. A miss still raises
     exit 11 from :meth:`MigratedComposer._select` rather than clicking a wrong radio.
     """
-    number = label.removesuffix("s")
-    return re.compile(r"^\s*" + re.escape(number) + r"(?!\d)(?!\s*[pPkKxX]\b)\D*$")
+    marks = r"\s\u200e\u200f\u202a-\u202e\u2066-\u2069"  # invisible, before Arabic text
+    any_digit = r"0-9\u0660-\u0669\u06f0-\u06f9"  # in the page ``\d`` is ASCII only
+    number = "".join(rf"[{d}\u066{d}\u06f{d}]" for d in label.removesuffix("s"))
+    return re.compile(rf"^[{marks}]*{number}(?![{any_digit}])(?!\s*[pPkKxX]\b)[^{any_digit}]*$")
 
 
 def _count(label: str) -> re.Pattern[str]:

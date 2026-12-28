@@ -46,6 +46,11 @@ def project() -> dict[str, Any]:
     return {"project": value}
 
 
+@given("Flow is shown in Arabic")
+def arabic(duration_world: dict[str, Any]) -> None:
+    duration_world["language"] = "ar"
+
+
 @when(parsers.parse("Omni 1.2 ingredients settings request {seconds:d} seconds"))
 def apply(
     duration_world: dict[str, Any], seconds: int, duration_client_factory: Callable[[], Any]
@@ -55,6 +60,9 @@ def apply(
             page = client._page  # noqa: SLF001 - live settings readback
             composer = MigratedComposer()
             await composer.ensure_editor(page, duration_world["project"])
+            if language := duration_world.get("language"):
+                await page.goto(f"{page.url.split('?')[0]}?hl={language}")
+                await page.locator("html[dir='rtl']").wait_for(state="attached")
             request = GenerateVideoRequest(
                 prompt="unused: never submitted",
                 mode=Mode.R2V,

@@ -819,7 +819,8 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
     await press_slider(slider, duration - min_val)
     actual_val = await slider.input_value()
     label = await component.inner_text()
-    if actual_val != str(duration) or not re.search(rf"(?<!\d){duration}(?!\d)", label):
+    # int() reads the digits of every script, e.g. "٦ ثانية" (#2333).
+    if actual_val != str(duration) or duration not in map(int, re.findall(r"\d+", label)):
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: extend duration slider did not bind {duration}s "

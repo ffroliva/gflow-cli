@@ -72,7 +72,7 @@ class _Slider:
         self.keys.append(key)
         if key == "Home":
             self.value = int(self.attrs["min"])
-        elif key == "ArrowRight":
+        elif key == "ArrowUp":
             self.value = min(int(self.attrs["max"]), self.value + 1)
 
 
@@ -131,7 +131,7 @@ async def test_extend_slider_moves_from_home_in_seconds_and_reports_it_moved() -
     slider = _Slider(value=4, minimum="3", maximum="10")
     assert await _set_extend(slider, 7) is True
     assert slider.value == 7
-    assert slider.keys == ["Home", *["ArrowRight"] * 4]
+    assert slider.keys == ["Home", *["ArrowUp"] * 4]
 
 
 @pytest.mark.asyncio
@@ -286,14 +286,14 @@ async def test_omni_slider_is_an_index_three_seconds_below_the_length() -> None:
     slider = _omni()
     await _select_omni(slider, 8)
     assert slider.value == 5
-    assert slider.keys == ["Home", *["ArrowRight"] * 5]
+    assert slider.keys == ["Home", *["ArrowUp"] * 5]
 
 
 @pytest.mark.asyncio
 async def test_omni_slider_is_pressed_even_when_it_already_shows_the_length() -> None:
     slider = _omni(value=5)
     await _select_omni(slider, 8)
-    assert slider.keys == ["Home", *["ArrowRight"] * 5]
+    assert slider.keys == ["Home", *["ArrowUp"] * 5]
 
 
 @pytest.mark.asyncio
@@ -532,7 +532,7 @@ async def test_press_slider_settles_after_every_key(monkeypatch: pytest.MonkeyPa
 
     async def settle(delay: float) -> None:
         assert delay == 0.2
-        assert slider.keys == ["Home", *["ArrowRight"] * 3]
+        assert slider.keys == ["Home", *["ArrowUp"] * 3]
 
     sleep = AsyncMock(side_effect=settle)
     monkeypatch.setattr(asyncio, "sleep", sleep)
@@ -674,3 +674,69 @@ async def test_extend_slider_recheck_maps_only_playwright_errors_to_a_mismatch()
     slider.input_value.side_effect = RuntimeError("unexpected")
     with pytest.raises(RuntimeError, match="unexpected"):
         await mx._slider_shows(pane, 6)
+
+
+# --- right-to-left pages with translated digits (#2333), in real Chromium ----------------
+
+
+_RTL_SLIDER_HTML = """
+<div dir="{direction}">
+  <flow-duration-slider>
+    <input type="range" min="{low}" max="{high}" step="1" value="{low}">
+    <span class="duration-slider-value"></span>
+  </flow-duration-slider>
+</div>
+<script>
+  const input = document.querySelector("input");
+  const show = () => {{
+    const seconds = Number(input.value) + {offset};
+    const digits = [...String(seconds)].map((digit) => "{digits}"[digit]).join("");
+    document.querySelector("span").textContent = "{mark}" + digits + " {unit}";
+  }};
+  input.addEventListener("input", show);
+  show();
+</script>
+"""
+
+_SCRIPTS = pytest.mark.parametrize(
+    ("direction", "mark", "digits", "unit"),
+    [
+        ("ltr", "", "0123456789", "s"),
+        # What flow.google.com/project/<id>?hl=ar shows (2026-12-29): U+202B before the number.
+        ("rtl", "\\u202b", "0123456789", "ثانية"),
+        ("rtl", "", "٠١٢٣٤٥٦٧٨٩", "ثانية"),
+        ("rtl", "", "۰۱۲۳۴۵۶۷۸۹", "ثانیه"),
+    ],
+    ids=["english", "arabic-live", "arabic-digits", "persian-digits"],
+)
+
+
+@_SCRIPTS
+@pytest.mark.parametrize("seconds", [3, 6, 10])
+@pytest.mark.asyncio
+async def test_omni_slider_binds_in_every_direction_and_script(
+    page: Any, direction: str, mark: str, digits: str, unit: str, seconds: int
+) -> None:
+    await page.set_content(
+        _RTL_SLIDER_HTML.format(
+            direction=direction, mark=mark, digits=digits, unit=unit, low=0, high=12, offset=3
+        )
+    )
+    await MigratedComposer()._select_omni12_duration(  # noqa: SLF001
+        page, page.locator("body"), seconds
+    )
+    assert await page.locator("input").input_value() == str(seconds - 3)
+
+
+@_SCRIPTS
+@pytest.mark.asyncio
+async def test_extend_slider_binds_in_every_direction_and_script(
+    page: Any, direction: str, mark: str, digits: str, unit: str
+) -> None:
+    await page.set_content(
+        _RTL_SLIDER_HTML.format(
+            direction=direction, mark=mark, digits=digits, unit=unit, low=3, high=10, offset=0
+        )
+    )
+    assert await mx._set_extend_duration_slider(page.locator("body"), 6) is True  # noqa: SLF001
+    assert await page.locator("input").input_value() == "6"

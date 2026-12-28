@@ -130,14 +130,17 @@ async def slider_scale(slider: Any, *, ambiguous: str) -> tuple[str | None, str 
 
 
 async def press_slider(slider: Any, steps: int) -> None:
-    """Move *slider* ``steps`` past its start: Home, then ArrowRight, then let it settle.
+    """Move *slider* ``steps`` past its start: Home, then ArrowUp, then let it settle.
+
+    ArrowUp raises the value in every direction; on a right-to-left page ArrowRight
+    lowers it (#2333).
 
     The caller reads the value and its label back and checks them; the scale, the range
     check and the messages stay with the caller.
     """
     await slider.press("Home")
     for _ in range(steps):
-        await slider.press("ArrowRight")
+        await slider.press("ArrowUp")
     await asyncio.sleep(_SLIDER_SETTLE_S)
 
 
