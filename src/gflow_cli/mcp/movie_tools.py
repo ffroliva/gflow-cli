@@ -256,6 +256,9 @@ async def gflow_movie_run(  # noqa: PLR0913
     resolved = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
     if isinstance(resolved, dict):
         return resolved
+    if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        common.log.warning("mcp.tool.rate_limited", tool="gflow_movie_run")
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
     payload: dict[str, Any] = {
         "manifest_path": str(path),
         "out_dir": str(clips_dir.resolve()),

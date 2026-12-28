@@ -51,6 +51,20 @@ def test_an_oversized_inline_manifest_is_refused(world: dict[str, Any]) -> None:
     _refused(_call(world, manifest_toml=big, run_id="big", max_credits=10), "larger than")
 
 
+def test_a_movie_run_takes_a_rate_limit_token(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp import tools
+
+    async def deny() -> bool:
+        return False
+
+    monkeypatch.setattr(tools._rate_limiter, "acquire", deny)
+    result = _call(world, manifest_toml=_manifest(), run_id="limited", max_credits=10)
+    assert result["status"] == "rate_limited"
+    assert world["submits"] == []
+
+
 # --- scenarios 7-9: confinement ---------------------------------------------------------
 
 

@@ -1765,6 +1765,9 @@ async def _run_upscale_tool(
         )
     except ValueError as exc:
         return _bad_param("Invalid out_dir", str(exc))
+    if scale_label in ("4k", "8k") and not await _rate_limiter.acquire():  # these can spend
+        log.warning("mcp.tool.rate_limited", tool=f"gflow_upscale_{kind}")
+        return _rate_limited_envelope()
     from datetime import date
 
     out_path = (

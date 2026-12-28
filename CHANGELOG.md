@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The MCP rate limit covers every spending tool.** `gflow_movie_run` and the `4k`/`8k` upscales
+  skipped it, although the documentation said all spending tools were limited. They now answer
+  `status: "rate_limited"` when the bucket is empty.
 - **`gflow audio generate` points at the plan on a `paid_plan_required` refusal.** The hint said to
   check the sound's prompt, seconds and influence. The exit code stays 11.
 
