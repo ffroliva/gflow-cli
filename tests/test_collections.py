@@ -829,10 +829,11 @@ def test_resolve_local_wire_ids_sqlite_image_and_video(
         )
 
     # Image resolves to flow_workflow_id; video resolves to flow_media_id.
-    resolved = svc._resolve_local_wire_ids(
+    resolved, unlisted = svc._resolve_local_wire_ids(
         [ITEM_MEDIA_1, ITEM_MEDIA_2, "  "], "tester", PROJECT_ID, []
     )
     assert resolved == [ITEM_WF_1, ITEM_MEDIA_2]
+    assert unlisted == {ITEM_MEDIA_2.lower()}  # only the listing can tell its item id
 
 
 # ---------------------------------------------------------------------------

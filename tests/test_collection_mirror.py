@@ -848,3 +848,40 @@ async def test_moving_into_a_clashing_collection_uses_its_own_folder_and_says_so
     assert (flow.output_dir / folder / "a.png").exists()
     cli_collections._local_notes(res["local_files"])
     assert f"saved in folder '{folder}'" in capsys.readouterr().err
+
+
+async def test_a_fresh_upload_is_moved_by_its_item_id(
+    flow: _Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An upload is catalogued without a workflow id, the only id Flow moves by, and Flow
+    lists it late: sending the media id was refused as not found (live e2e 2026-12-28)."""
+    from gflow_cli.services import collections as svc
+
+    _catalog(flow.resolved_db_path(), _file(flow.output_dir / "up.png"), workflow="")
+    reads: list[None] = []
+    sent: list[str] = []
+
+    async def _read(*_a: object) -> list[object]:
+        reads.append(None)
+        return _frame(items=len(reads) > 2)
+
+    async def _move(_dir: object, ids: list[str], *_a: object) -> list[dict[str, str]]:
+        sent.extend(ids)
+        return [{"item_id": i} for i in ids]
+
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 5)
+    monkeypatch.setattr(svc.flow_wire, "read_project_contents", _read)
+    monkeypatch.setattr(svc.flow_wire, "direct_move_to_collection", _move)
+
+    await svc.move_to_collection_service(PROJECT, [MEDIA], "World/Props")
+    assert sent == [WORKFLOW]
+
+    # An id nothing knows is sent as given, without waiting for a listing.
+    reads.clear()
+    monkeypatch.setattr(svc, "_settled", _never_settles)
+    await svc.move_to_collection_service(PROJECT, [COL], "World/Props")
+    assert len(reads) == 1
+
+
+async def _never_settles(*_a: object, **_kw: object) -> bool:
+    return False

@@ -215,8 +215,12 @@ async def _settled(
 
 def _resolve_local_wire_ids(
     media_ids: list[str], profile_name: str, project_id: str, items: list[CollectionItem]
-) -> list[str]:
-    """Map user-supplied IDs (catalog id, flow_media_id, or flow_workflow_id) to Flow item_ids."""
+) -> tuple[list[str], set[str]]:
+    """Map user-supplied IDs (catalog id, flow_media_id, or flow_workflow_id) to Flow item_ids.
+
+    The second value holds catalogued media ids whose item id only Flow's listing can tell.
+    """
+    unlisted: set[str] = set()
     item_id_set = {it.item_id.lower(): it.item_id for it in items}
     primary_to_item = {
         it.primary_media_id.lower(): it.item_id for it in items if it.primary_media_id
@@ -251,8 +255,9 @@ def _resolve_local_wire_ids(
                         resolved[idx] = asset.flow_workflow_id
                     else:
                         resolved[idx] = asset.flow_media_id
+                        unlisted.add(asset.flow_media_id.lower())
 
-    return list(dict.fromkeys(resolved))
+    return list(dict.fromkeys(resolved)), unlisted
 
 
 def _with_full_path(
@@ -680,6 +685,34 @@ async def delete_collection_service(
     }
 
 
+async def _listed_wire_ids(
+    profile_dir: Path,
+    project_id: str,
+    media_ids: list[str],
+    profile_name: str,
+    items: list[CollectionItem],
+    *,
+    client: FlowApiClient | None,
+) -> tuple[list[str], list[CollectionItem]]:
+    """The item ids to move and the listing they came from.
+
+    Flow moves by item id, and only its listing tells the one of a new upload: wait for it.
+    """
+    wire_ids, unlisted = _resolve_local_wire_ids(media_ids, profile_name, project_id, items)
+    if not unlisted:
+        return wire_ids, items
+    latest = [items]
+
+    def _listed(_cols: list[CollectionRecord], now: list[CollectionItem]) -> bool:
+        latest[0] = now
+        return unlisted <= {i.lower() for it in now for i in (it.item_id, it.primary_media_id) if i}
+
+    reads = get_settings().wire_reads
+    await _settled(profile_dir, project_id, _listed, wire_reads=reads, client=client)
+    wire_ids, _ = _resolve_local_wire_ids(media_ids, profile_name, project_id, latest[0])
+    return wire_ids, latest[0]
+
+
 async def move_to_collection_service(
     project_id: str,
     media_ids: list[str],
@@ -743,7 +776,9 @@ async def move_to_collection_service(
                 detail=str(exc), route="collections.move", charged="no"
             ) from None
 
-    wire_ids = _resolve_local_wire_ids(clean_ids, profile_name, clean_proj, items)
+    wire_ids, items = await _listed_wire_ids(
+        profile_dir, clean_proj, clean_ids, profile_name, items, client=client
+    )
 
     moved, route, visibility = await _run_write_with_fallback(
         profile_dir,
