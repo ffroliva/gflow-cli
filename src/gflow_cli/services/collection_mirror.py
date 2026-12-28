@@ -23,7 +23,7 @@ from gflow_cli.services.no_replace_rename import no_replace_rename
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from gflow_cli.data._repo_mirror import CatalogFile
+    from gflow_cli.data.repository import CatalogFile
 
 log = structlog.get_logger(__name__)
 
@@ -290,6 +290,8 @@ def settle_reupload(db_path: Path, profile_name: str, path: Path, new_media_id: 
         with DataStore.open(db_path) as store:
             repo = DataRepository(store)
             files = repo.current_files(profile_name)
+            if all(f.media_id != new_media_id for f in files):
+                return  # the new item was not recorded: keep the old record of this file
             old = [f for f in files if f.out_of_sync_at and Path(f.path).resolve() == resolved]
             # The same id back again (Flow deduplicated it): nothing to retire.
             repo.set_out_of_sync(

@@ -2971,9 +2971,11 @@ collection and update the catalog.
 When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
 deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
 Deletions made in the browser are noticed only when gflow reads the project again:
-`collection list` and `data sync`. A failed or partial read flags nothing, and neither does the
-absence of a file saved in the last 10 minutes, which Flow may not list yet. `data sync` checks the
-projects with the newest downloads first and says how many `--max-projects` left out.
+`collection list` and `data sync`. A failed read flags nothing. An empty listing flags nothing, a
+partial one flags only items it names as trashed, and a file saved in the last 10 minutes is not
+flagged for being absent. `data sync` visits projects with nameless assets first, then projects
+with downloads (newest first), and counts those `--max-projects` left out
+(`downloaded_projects_unchecked` in `--json`).
 
 The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
 the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload

@@ -126,10 +126,24 @@ def test_a_symlink_out_of_the_output_dir_is_refused(tmp_path: Path) -> None:
     root, outside = tmp_path / "out", tmp_path / "outside"
     root.mkdir()
     outside.mkdir()
-    (root / "World").symlink_to(outside, target_is_directory=True)
+    try:
+        (root / "World").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:  # symlinks need a Windows privilege
+            raise
+        pytest.skip("this account cannot create symlinks")
     with pytest.raises(OSError, match="outside the output directory"):
         mirror.mirror_dir(root, ["World", "Props"])
     assert not list(outside.iterdir())
+
+
+def test_a_reupload_that_was_not_recorded_keeps_the_old_record(tmp_path: Path) -> None:
+    db = tmp_path / "g.db"
+    path = _file(tmp_path / "a.png")
+    _catalog(db, path)
+    mirror.mark_out_of_sync(db, "default", [MEDIA])
+    mirror.settle_reupload(db, "default", path, "never-recorded-id")
+    assert _flagged(db) != []
 
 
 def test_adopted_download_moves_into_the_mirrored_folder(tmp_path: Path) -> None:
@@ -641,7 +655,7 @@ async def test_mcp_upload_refuses_a_non_image(tmp_path: Path) -> None:
     from gflow_cli.mcp.collection_tools import gflow_upload_image
 
     res = await gflow_upload_image(str(_file(tmp_path / "a.png", b"not an image")))
-    assert res["status"] == "error"
+    assert res["error"]["title"] == "Invalid Image"
 
 
 async def test_cli_generate_reports_the_mirrored_path(

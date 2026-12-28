@@ -1159,6 +1159,7 @@ def _sync_payload(summary: Any, *, dry_run: bool) -> dict[str, Any]:
         "ghosts_marked": summary.ghosts_marked,
         "ghosts_cleared": summary.ghosts_cleared,
         "rows_still_nameless": summary.rows_still_nameless,
+        "downloaded_projects_unchecked": getattr(summary, "downloaded_unchecked", 0),
         "failures": [
             {"project_id": pid, "error": type(err).__name__} for pid, err in summary.failures
         ],

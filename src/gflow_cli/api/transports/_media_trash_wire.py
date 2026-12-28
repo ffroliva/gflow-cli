@@ -213,13 +213,20 @@ async def page_exec_batchexecute(
     tokens = await page_scrape_wiz_tokens(page, at_label=at_label, always_goto=always_goto)
     req = build_rpc_request(rpcid, tokens, headers={}, payload=payload)
 
-    res = cast(
-        "dict[str, Any]",
-        await page.evaluate(
-            EVAL_FETCH_JS,
-            {"url": str(req.url), "body": req.content.decode("utf-8")},
-        ),
-    )
+    try:
+        res = cast(
+            "dict[str, Any]",
+            await page.evaluate(
+                EVAL_FETCH_JS,
+                {"url": str(req.url), "body": req.content.decode("utf-8")},
+            ),
+        )
+    except PlaywrightError as exc:  # sent, or about to be: no status says which
+        raise FlowApiError(
+            f"No reply from Flow page evaluation ({rpcid}): {type(exc).__name__}",
+            route=rpcid,
+            charged="no",
+        ) from None
     status = cast("int", res.get("status", 0))
     text = cast("str", res.get("text", ""))
     if status != 200:

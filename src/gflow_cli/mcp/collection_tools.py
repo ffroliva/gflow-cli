@@ -5,6 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import click
+
+from gflow_cli._cli_helpers import default_project
 from gflow_cli.api._flow_workspace import validate_image_file
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.cli_image_upload import _run_upload  # pyright: ignore[reportPrivateUsage]
@@ -262,12 +265,16 @@ async def gflow_upload_image(
     lock_profile, err = _resolve_lock_profile(profile)
     if err is not None or lock_profile is None:
         return err or {}
+    try:  # as the CLI: an omitted project means the GFLOW_CLI_PROJECT pin
+        pinned = default_project((project or "").strip() or None, None, lock_profile)
+    except (ValueError, click.ClickException) as exc:
+        return common._bad_param("Invalid Project", str(exc))  # pyright: ignore[reportPrivateUsage]
     async with common._profile_lock(lock_profile):  # pyright: ignore[reportPrivateUsage]
         return await _run_upload(
             profile_name=lock_profile,
             profile_dir=get_settings().profile_subdir(lock_profile),
             image_path=image,
-            project_id=project.strip() if project and project.strip() else None,
+            project_id=pinned,
             collection=collection,
             quiet=True,
         )

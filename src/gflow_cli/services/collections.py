@@ -170,6 +170,13 @@ async def _fetch_collections_and_items(
     return cols, items, route, visibility
 
 
+@dataclasses.dataclass
+class _Budget:
+    """The listing wait one command has left, shared by all its confirmations."""
+
+    left: float = dataclasses.field(default_factory=lambda: _SETTLE_SECONDS)
+
+
 async def _settled(
     profile_dir: Path,
     project_id: str,
@@ -177,6 +184,7 @@ async def _settled(
     *,
     wire_reads: bool,
     client: FlowApiClient | None = None,
+    budget: _Budget | None = None,
 ) -> bool:
     """Wait until Flow's listing shows a write; ``False`` when it did not in time.
 
@@ -194,8 +202,12 @@ async def _settled(
         frame = await flow_wire.read_project_contents(profile_dir, project_id)
         return parse_collections_from_zzl0ze(frame, project_id)
 
+    budget = budget or _Budget()
+    loop = asyncio.get_running_loop()
+    started = loop.time()
     try:
-        async with asyncio.timeout(_SETTLE_SECONDS):
+        # A spent budget still gets one poll interval, to read what is already there.
+        async with asyncio.timeout(max(budget.left, _SETTLE_POLL_SECONDS)):
             shown, _, _ = await _run_write_with_fallback(
                 profile_dir,
                 wire_enabled=wire_reads,
@@ -209,6 +221,8 @@ async def _settled(
         log.info("collections.listing_pending", project_id=project_id)
     except Exception as exc:  # noqa: BLE001 - the write succeeded
         log.warning("collections.settle_read_failed", error=str(exc))
+    finally:
+        budget.left = max(budget.left - (loop.time() - started), 0.0)
     return False
 
 
@@ -322,6 +336,7 @@ async def _ensure_collection_path(
     wire_writes: bool,
     route_label: str,
     client: FlowApiClient | None = None,
+    budget: _Budget | None = None,
 ) -> tuple[CollectionRecord, bool, str, str | None, bool]:
     """Find or create ``segments``; the last value is whether Flow's listing shows the result.
 
@@ -339,6 +354,7 @@ async def _ensure_collection_path(
             lambda now, _items: any(c.collection_id == newest for c in now),
             wire_reads=get_settings().wire_reads,
             client=client,
+            budget=budget,
         )
 
     try:
@@ -725,6 +741,7 @@ async def _listed_wire_ids(
     items: list[CollectionItem],
     *,
     client: FlowApiClient | None,
+    budget: _Budget,
 ) -> tuple[list[str], list[CollectionItem]]:
     """The item ids to move and the listing they came from.
 
@@ -740,7 +757,15 @@ async def _listed_wire_ids(
         return unlisted <= {i.lower() for it in now for i in (it.item_id, it.primary_media_id) if i}
 
     reads = get_settings().wire_reads
-    await _settled(profile_dir, project_id, _listed, wire_reads=reads, client=client)
+    if not await _settled(
+        profile_dir, project_id, _listed, wire_reads=reads, client=client, budget=budget
+    ):
+        raise ConfigurationError(  # Flow refuses a media id as not found
+            detail="Flow's listing does not show the new item yet, so it was not moved.",
+            route="collections.move",
+            charged="no",
+            remediation_hint="Run the move again in a minute.",
+        )
     wire_ids, _ = _resolve_local_wire_ids(media_ids, profile_name, project_id, latest[0])
     return wire_ids, latest[0]
 
@@ -770,6 +795,7 @@ async def move_to_collection_service(
         profile_dir, clean_proj, wire_reads=settings.wire_reads, client=client
     )
 
+    budget = _Budget()
     target_id: str | None = None
     target_path = ""
     created_collection = False
@@ -801,6 +827,7 @@ async def move_to_collection_service(
                 wire_writes=settings.wire_writes,
                 route_label="collections.move",
                 client=client,
+                budget=budget,
             )
             target_id = col_rec.collection_id
             target_path = col_rec.path
@@ -810,7 +837,7 @@ async def move_to_collection_service(
             ) from None
 
     wire_ids, items = await _listed_wire_ids(
-        profile_dir, clean_proj, clean_ids, profile_name, items, client=client
+        profile_dir, clean_proj, clean_ids, profile_name, items, client=client, budget=budget
     )
 
     moved, route, visibility = await _run_write_with_fallback(
@@ -848,6 +875,7 @@ async def move_to_collection_service(
         ),
         wire_reads=settings.wire_reads,
         client=client,
+        budget=budget,
     )
 
     res: dict[str, Any] = {

@@ -728,10 +728,10 @@ async def read_text(profile_dir: Path, rpcid: str, payload: list[Any]) -> str:
     return response.text
 
 
-def _collection_outcome_unknown() -> RpcResponseUnavailableError:
-    from gflow_cli.api.transports._collections_wire import create_outcome_unknown
+def _collection_outcome_unknown(action: str = "create") -> RpcResponseUnavailableError:
+    from gflow_cli.api.transports import _collections_wire as wire
 
-    return create_outcome_unknown()
+    return wire.delete_outcome_unknown() if action == "delete" else wire.create_outcome_unknown()
 
 
 def _extract_write_frame(
@@ -762,7 +762,7 @@ def _extract_write_frame(
             charged="no",
         )
     if non_idempotent:
-        raise _collection_outcome_unknown()
+        raise _collection_outcome_unknown(action)
     raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
 
 
@@ -809,7 +809,7 @@ async def _direct_collection_rpc(
         )
     except WireReadUnavailable as exc:
         if non_idempotent and exc.reason is WireFallbackReason.REPLY_LOST:
-            raise _collection_outcome_unknown() from None
+            raise _collection_outcome_unknown(action) from None
         raise
     frame = _extract_write_frame(
         response,
@@ -871,7 +871,9 @@ async def direct_delete_collection(profile_dir: Path, collection_id: str, projec
     )
 
     payload = build_delete_collection_payload(collection_id, project_id)
-    frame = await _direct_collection_rpc(profile_dir, "cz8Z4b", payload, action="delete")
+    frame = await _direct_collection_rpc(
+        profile_dir, "cz8Z4b", payload, action="delete", non_idempotent=True
+    )
     require_delete_ack(frame)
 
 

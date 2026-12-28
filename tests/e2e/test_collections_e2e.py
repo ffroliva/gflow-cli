@@ -25,7 +25,7 @@ from click.testing import CliRunner
 from gflow_cli.cli import main
 from gflow_cli.config import reset_settings
 
-pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
+pytestmark = pytest.mark.e2e  # cost tiers are per test: one of them generates
 
 
 def _pinned_project() -> str:
@@ -43,6 +43,7 @@ def _invoke_json(runner: CliRunner, args: list[str]) -> dict[str, Any]:
     return json.loads(res.output)
 
 
+@pytest.mark.e2e_auth
 def test_e2e_collections_roundtrip_zero_credits(
     e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -189,6 +190,7 @@ def test_e2e_local_folders_follow_the_collection(
             runner.invoke(main, ["collection", "delete", collection_id, *scope, "--yes"])
 
 
+@pytest.mark.e2e_auth
 async def test_e2e_mcp_twins_upload_move_rename_delete(
     e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

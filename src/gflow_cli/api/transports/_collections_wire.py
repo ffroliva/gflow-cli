@@ -99,6 +99,20 @@ def create_outcome_unknown() -> RpcResponseUnavailableError:
     )
 
 
+def delete_outcome_unknown() -> RpcResponseUnavailableError:
+    """A second delete could report "not found" for one that worked, so it is never resent."""
+    return RpcResponseUnavailableError(
+        "cz8Z4b reply unavailable",
+        route="collections.delete_wire",
+        remediation_hint=(
+            "The collection delete reached Flow but its reply was lost or unreadable, so the "
+            "folder may already be gone. List project collections before retrying."
+        ),
+        charged="no",
+        next_action="reconcile",
+    )
+
+
 def require_delete_ack(frame: object) -> None:
     """``cz8Z4b`` acknowledges with ``[]``; anything else does not confirm the delete."""
     if frame != []:
@@ -227,7 +241,8 @@ def parse_collections_from_zzl0ze(
     all_parents: dict[str, str | None] = {}
     for entry in raw_cols or []:
         row = _as_list(entry)
-        if not row or not isinstance(row[0], str):
+        # A blank id would read as "the project root" wherever it is used as a target.
+        if not row or not isinstance(row[0], str) or not row[0].strip():
             continue
         cid = row[0]
         parent_id = row[1] if len(row) > 1 and isinstance(row[1], str) and row[1].strip() else None
@@ -311,6 +326,8 @@ def parse_collection_record(frame: object, project_id: str) -> CollectionRecord:
     parent_id = row[1] if len(row) > 1 and isinstance(row[1], str) and row[1].strip() else None
     meta = _as_list(row[2]) if len(row) > 2 else None
     title = str(meta[0]) if meta and len(meta) > 0 and meta[0] is not None else ""
+    if not title.strip():
+        raise WireFormatError(f"Collection response has no title: {frame!r}", charged="no")
     row_proj = str(row[3]) if len(row) > 3 and isinstance(row[3], str) else project_id
     return CollectionRecord(
         collection_id=cid,
@@ -413,7 +430,7 @@ async def page_create_collection(
         raise create_outcome_unknown() from None
     except FlowApiError as exc:
         # An RPC code or a 4xx says Flow refused it; anything else may have run.
-        if exc.code is None and (exc.status == 200 or (exc.status or 500) >= 500):
+        if exc.code is None and not 400 <= (exc.status or 0) < 500:
             raise create_outcome_unknown() from None
         raise
 

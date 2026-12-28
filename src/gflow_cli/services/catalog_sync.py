@@ -37,7 +37,7 @@ import structlog
 
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import parse_jitter_range
-from gflow_cli.data._repo_base import ProjectWork
+from gflow_cli.data.repository import ProjectWork
 from gflow_cli.errors import (
     AuthExpiredError,
     ConfigurationError,
@@ -132,6 +132,8 @@ class SyncSummary:
     projects_gone: int = 0
     #: Projects with absent rows whose listing was not known complete, so no ghost marks.
     incomplete_projects: int = 0
+    #: Projects with downloads that ``--max-projects`` left unchecked for deletions.
+    downloaded_unchecked: int = 0
 
 
 def _has_pagination_marker(node: Any, depth: int = 0) -> bool:
@@ -438,17 +440,22 @@ def _apply_project(
 
 
 def _downloaded_work(
-    downloaded: Sequence[str],
+    repo: Any,
+    profile_name: str,
+    since: Any,
     work: Sequence[ProjectWork],
     project_ids: Sequence[str] | None,
     limit: int | None,
     on_progress: Callable[[Any], None] | None,
-) -> list[ProjectWork]:
+) -> tuple[list[ProjectWork], int]:
     """Projects with downloaded files, read to notice deletions made in the browser (#2332)."""
+    downloaded = getattr(repo, "downloaded_projects", None)
+    if downloaded is None or since is not None:  # ``since`` scopes nameless rows only
+        return [], 0
     listed = {str(row.flow_project_id) for row in work}
     extra = [
         ProjectWork(flow_project_id=pid, media_ids=())
-        for pid in downloaded
+        for pid in downloaded(profile_name)
         if pid not in listed and (project_ids is None or pid in project_ids)
     ]
     room = len(extra) if limit is None else max(limit - len(work), 0)
@@ -457,7 +464,7 @@ def _downloaded_work(
             f"{len(extra) - room} project(s) with downloaded files not checked for "
             "deletions; raise --max-projects to include them"
         )
-    return extra[:room]
+    return extra[:room], max(len(extra) - room, 0)
 
 
 def run_sync(
@@ -518,11 +525,11 @@ def run_sync(
             profile_name, limit=effective_limit, since=since, project_ids=project_ids
         )
     )
-    downloaded = getattr(repo, "downloaded_projects", None)
-    if downloaded is not None and since is None:  # ``since`` scopes nameless rows only
-        work += _downloaded_work(
-            downloaded(profile_name), work, project_ids, effective_limit, on_progress
-        )
+    mirrors = hasattr(repo, "downloaded_projects")
+    extra, unchecked = _downloaded_work(
+        repo, profile_name, since, work, project_ids, effective_limit, on_progress
+    )
+    work += extra
     if max_projects is not None:
         # ponytail: safety-net slice for repo implementations that ignore
         # ``limit`` — the SQL cap above is the real mechanism.
@@ -554,7 +561,7 @@ def run_sync(
         except ProjectGone:
             # Deleted in Flow: nothing to name, and its rows are left as they are (#1815).
             projects_gone += 1
-            if not dry_run and downloaded is not None:
+            if not dry_run and mirrors:
                 collection_mirror.mark_project_gone(repo, profile_name, project_id)
             log.info("sync.project_gone", project_id=project_id)
             continue
@@ -570,7 +577,7 @@ def run_sync(
             continue
 
         counts = _apply_project(repo, profile_name, project_id, row, parsed, dry_run=dry_run)
-        if not dry_run and downloaded is not None:
+        if not dry_run and mirrors:
             collection_mirror.apply_listing_to(
                 repo,
                 profile_name,
@@ -586,6 +593,7 @@ def run_sync(
         incomplete_projects += counts.absent_unproven
 
     summary = SyncSummary(
+        downloaded_unchecked=unchecked,
         projects_visited=len(work),
         names_written=names_written,
         ghosts_marked=ghosts_marked,

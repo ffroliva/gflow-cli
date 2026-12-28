@@ -1444,6 +1444,90 @@ async def test_unreadable_delete_ack_is_not_reported_as_deleted(
 
 
 @pytest.mark.unit
+def test_listing_skips_a_blank_id_and_refuses_a_titleless_record() -> None:
+    frame = [[["  ", None, ["Ghost", None, None, [1]], PROJECT_ID]], []]
+    cols, _ = wire.parse_collections_from_zzl0ze(frame, PROJECT_ID)
+    assert cols == []
+    with pytest.raises(WireFormatError, match="no title"):
+        wire.parse_collection_record(["abc"], PROJECT_ID)
+
+
+@pytest.mark.parametrize("status", [202, 204])
+async def test_browser_create_on_another_2xx_is_unknown(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    async def _exec(*_a: object, **_k: object) -> object:
+        raise FlowApiError("x", status=status, route="Uxbujd")
+
+    monkeypatch.setattr(wire, "page_exec_batchexecute", _exec)
+    with pytest.raises(RpcResponseUnavailableError):
+        await wire.page_create_collection(None, PROJECT_ID, "A")  # type: ignore[arg-type]
+
+
+async def test_browser_create_whose_fetch_fails_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from playwright.async_api import Error as PlaywrightError
+
+    from gflow_cli.api.transports import _media_trash_wire as page_wire
+
+    async def _tokens(*_a: object, **_k: object) -> object:
+        return page_wire.Tokens(at="a", fsid="1", bl="b")
+
+    class _Page:
+        async def evaluate(self, *_a: object) -> object:
+            raise PlaywrightError("Failed to fetch")
+
+    monkeypatch.setattr(page_wire, "page_scrape_wiz_tokens", _tokens)
+    with pytest.raises(RpcResponseUnavailableError):
+        await wire.page_create_collection(_Page(), PROJECT_ID, "A")  # type: ignore[arg-type]
+
+
+async def test_a_lost_delete_reply_is_unknown_and_not_resent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def _lost(*_a: object, **_k: object) -> object:
+        raise flow_wire.WireReadUnavailable(flow_wire.WireFallbackReason.REPLY_LOST)
+
+    monkeypatch.setattr(flow_wire, "_execute_direct_rpc", _lost)
+    with pytest.raises(RpcResponseUnavailableError) as err:
+        await flow_wire.direct_delete_collection(tmp_path, "c1", PROJECT_ID)
+    assert err.value.route == "collections.delete_wire"
+
+
+async def test_an_upload_flow_never_lists_is_not_sent_to_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(svc, "_resolve_local_wire_ids", lambda *_a: (["m1"], {"m1"}))
+
+    async def _never(*_a: object, **_k: object) -> bool:
+        return False
+
+    monkeypatch.setattr(svc, "_settled", _never)
+    with pytest.raises(ConfigurationError, match="does not show"):
+        await svc._listed_wire_ids(
+            Path(), PROJECT_ID, ["m1"], "default", [], client=None, budget=svc._Budget()
+        )
+
+
+async def test_confirmations_share_one_wait_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(svc, "_SETTLE_SECONDS", 0.2)
+    monkeypatch.setattr(svc, "_SETTLE_POLL_SECONDS", 0.01)
+
+    async def _stall(*_a: object) -> object:
+        await asyncio.sleep(5)
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(flow_wire, "read_project_contents", _stall)
+    budget = svc._Budget()
+    started = asyncio.get_running_loop().time()
+    for _ in range(3):
+        assert not await svc._settled(
+            Path(), PROJECT_ID, lambda _c, _i: True, wire_reads=True, budget=budget
+        )
+    assert asyncio.get_running_loop().time() - started < 0.4
+
+
 def test_move_note_prints_bracketed_names_literally(capsys: pytest.CaptureFixture[str]) -> None:
     print_collection_move_note(
         {"collection": {"moved_count": 1, "collection_path": "World/[/bold]"}}, "World/[/bold]"
