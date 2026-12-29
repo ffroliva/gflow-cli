@@ -533,11 +533,12 @@ What becomes what:
   typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
 - `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
   `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
-  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
-  a single `feDropShadow` filter, or a composite outer-shadow graph that places `SourceGraphic`
-  over a flood-coloured, blurred, optionally offset `SourceAlpha`, becomes an outer shadow on
-  shapes and `<image>` layers, and `marker-start` / `marker-end`
-  arrowheads become line-end arrows.
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over.
+  `marker-start` and `marker-end` arrowheads become line-end arrows.
+- Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow` or a
+  composite filter that places `SourceGraphic` over a coloured, blurred `SourceAlpha` with an
+  optional offset. Both forms require user-space coordinates and no explicit filter or
+  primitive bounds. PowerPoint uses one blur radius, so two deviations are averaged.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
@@ -546,7 +547,7 @@ What becomes what:
 - Every `<g>` with an `id` becomes a PowerPoint group with that name; `<use>` references are
   expanded in place, and `<style>` rules for an element type (such as `text { font-family: … }`)
   or a single class apply.
-- Anything else (masks, patterns, other filters (anything outside those two shadow forms) or a filter on a group or text, a skew or mirror
+- Anything else (masks, patterns, other filters or a filter on a group or text, a skew or mirror
   on a box, text or picture, compound CSS selectors) is converted without the effect and counted
   under `degraded`. Text on a path (`textPath`) is one of them: its words are not carried and it
   is counted as `text:textPath`. A few features are approximated rather than counted: every

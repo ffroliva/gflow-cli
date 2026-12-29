@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from gflow_cli.services.svg_pptx.color import color, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.parse import SVG, XLINK_HREF, local
 from gflow_cli.services.svg_pptx.result import SvgPptxResult
-from gflow_cli.services.svg_pptx.style import parse_css_classes, style_map
+from gflow_cli.services.svg_pptx.style import compute_style, parse_css_classes, style_map
 from gflow_cli.services.svg_pptx.units import NUMBER, length, to_float
 
 
@@ -54,15 +54,7 @@ def _valid_opacity(raw: str | None) -> bool:
 
 
 def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple[str, float] | None:
-    resolved: dict[str, str] = {}
-    for prop in ("flood-color", "flood-opacity"):
-        attr = flood.get(prop)
-        if attr is not None:
-            resolved[prop] = attr
-    resolved.update(classes.get(local(flood.tag), {}))
-    for cls in (flood.get("class") or "").split():
-        resolved.update(classes.get(f".{cls}", {}))
-    resolved.update(style_map(flood))
+    resolved = compute_style(flood, {}, classes)
     raw_opacity = resolved.get("flood-opacity")
     if not _valid_opacity(raw_opacity):
         return None
@@ -76,8 +68,8 @@ def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple
     return rgb, alpha
 
 
-def _blur_std(blur: ET.Element) -> float | None:
-    raw = (blur.get("stdDeviation") or "").strip()
+def _blur_std(blur: ET.Element, default: str = "") -> float | None:
+    raw = blur.get("stdDeviation", default).strip()
     if not raw:
         return None
     parts = re.split(r"[\s,]+", raw)
@@ -129,9 +121,7 @@ def _shadow_root(children: list[ET.Element]) -> int | None:
     return None
 
 
-def _parse_coord(raw: str | None) -> float | None:
-    if raw is None or not raw.strip():
-        return 0.0
+def _parse_coord(raw: str) -> float | None:
     text = raw.strip()
     if not NUMBER.fullmatch(text):
         return None
@@ -142,8 +132,8 @@ def _parse_coord(raw: str | None) -> float | None:
     return val if math.isfinite(val) else None
 
 
-def _parse_offset(el: ET.Element) -> tuple[float, float] | None:
-    dx, dy = _parse_coord(el.get("dx")), _parse_coord(el.get("dy"))
+def _parse_offset(el: ET.Element, default: str = "0") -> tuple[float, float] | None:
+    dx, dy = _parse_coord(el.get("dx", default)), _parse_coord(el.get("dy", default))
     return (dx, dy) if dx is not None and dy is not None else None
 
 
@@ -203,37 +193,30 @@ def _walk_shadow_chain(
     return Shadow(dx=dx, dy=dy, std=std, color=paint[0], alpha=paint[1])
 
 
-def _composite_shadow(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
-    """Recognise composite outer-shadow graphs ending in ``SourceGraphic`` over a
-    flood-coloured, blurred, optionally offset ``SourceAlpha``."""
-    children = list(filter_el)
-    if not children or any(local(c.tag) not in _COMPOSITE_SHADOW_TAGS for c in children):
+def _drop_shadow(drop: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
+    paint = _flood_paint(drop, classes)
+    offset = _parse_offset(drop, default="2")
+    std = _blur_std(drop, default="2")
+    if paint is None or offset is None or std is None:
         return None
+    return Shadow(dx=offset[0], dy=offset[1], std=std, color=paint[0], alpha=paint[1])
+
+
+def _shadow_of(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
+    """A single drop shadow or an equivalent composite graph in user-space coordinates."""
+    children = list(filter_el)
     if filter_el.get("primitiveUnits", "userSpaceOnUse").strip() != "userSpaceOnUse" or any(
         c.get(a) is not None for c in [filter_el, *children] for a in ("x", "y", "width", "height")
     ):
+        return None
+    if len(children) == 1 and children[0].tag == f"{SVG}feDropShadow":
+        return _drop_shadow(children[0], classes)
+    if not children or any(local(c.tag) not in _COMPOSITE_SHADOW_TAGS for c in children):
         return None
     start = _shadow_root(children)
     if start is None:
         return None
     return _walk_shadow_chain(start, children, {len(children) - 1}, classes)
-
-
-def _shadow_of(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
-    """A single ``feDropShadow`` or composite ``feFlood``/``feComposite``/``feGaussianBlur``."""
-    drop = filter_el.find(f"{SVG}feDropShadow")
-    if drop is not None and len(list(filter_el)) == 1:
-        paint = _flood_paint(drop, classes)
-        if paint is None:
-            return None
-        return Shadow(
-            dx=to_float(drop.get("dx")),
-            dy=to_float(drop.get("dy")),
-            std=to_float(drop.get("stdDeviation")),
-            color=paint[0],
-            alpha=paint[1],
-        )
-    return _composite_shadow(filter_el, classes)
 
 
 def _clip_radius_of(clip_el: ET.Element) -> float | None:

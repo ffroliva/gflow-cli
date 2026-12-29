@@ -48,9 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Composite SVG shadow filters now map to PowerPoint outer shadows in `gflow image pptx` (#2120).**
   Composite outer-shadow graphs that place `SourceGraphic` over a flood-coloured, blurred,
   optionally offset `SourceAlpha` (via `feMerge` or `feComposite operator="over"`) now emit
-  `<a:outerShdw>` on both vector shapes and `<image>` layers. Non-shadow or oversized-blur
-  filters (such as `feMorphology`, bare `feGaussianBlur`, shadow-only silhouettes without a
-  merge, or blurs above the DrawingML maximum) remain counted under `degraded.filter`.
+  `<a:outerShdw>` on both vector shapes and `<image>` layers. Single `feDropShadow` filters
+  use the SVG defaults for omitted offsets and blur. Unsupported filters, explicit filter
+  bounds and invalid shadow coordinates are counted under `degraded.filter`.
 
 ### Fixed
 

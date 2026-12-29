@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import tracemalloc
 from pathlib import Path
 
@@ -1063,8 +1064,6 @@ def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     scaled, rotated = deck.slides[0]._element.findall(".//a:outerShdw", ns)
     scale = deck.slide_width / 1600
-    import math
-
     assert int(scaled.get("dist")) == round(10 * scale)
     assert int(scaled.get("blurRad")) == round(20 * scale)
     assert int(rotated.get("dist")) == round(5 * scale)
@@ -1120,11 +1119,11 @@ def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: P
     assert shadows[0].find("a:srgbClr/a:alpha", ns).get("val") == "25000"
 
 
-def test_single_drop_shadow_applies_css_flood_paint(tmp_path: Path) -> None:
+def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(tmp_path: Path) -> None:
     svg = _svg(
         tmp_path / "s.svg",
         "<style>.tint { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
-        '<defs><filter id="ds"><feDropShadow class="tint" stdDeviation="2"/></filter></defs>'
+        '<defs><filter id="ds"><feDropShadow class="tint"/></filter></defs>'
         '<rect x="10" y="10" width="40" height="40" fill="#fff" filter="url(#ds)"/>',
     )
     out = tmp_path / "deck.pptx"
@@ -1136,8 +1135,36 @@ def test_single_drop_shadow_applies_css_flood_paint(tmp_path: Path) -> None:
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     shadow = deck.slides[0]._element.find(".//a:outerShdw", ns)
     assert shadow is not None
+    scale = deck.slide_width / 1600
+    assert int(shadow.get("blurRad")) == round(4 * scale)
+    assert int(shadow.get("dist")) == round(math.hypot(2, 2) * scale)
+    assert int(shadow.get("dir")) == 45 * 60000
     assert shadow.find("a:srgbClr", ns).get("val") == "FF0000"
     assert shadow.find("a:srgbClr/a:alpha", ns).get("val") == "25000"
+
+
+@pytest.mark.parametrize(
+    ("region", "attrs"),
+    [
+        ("", 'stdDeviation="1e999"'),
+        ("", 'stdDeviation="2pt"'),
+        ("", 'dx="abc"'),
+        ("", 'width="1"'),
+        ('primitiveUnits="objectBoundingBox"', 'stdDeviation="0.05"'),
+    ],
+)
+def test_unsupported_picture_shadow_is_counted(tmp_path: Path, region: str, attrs: str) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="d" {region}><feDropShadow {attrs}/></filter></defs>'
+        '<image href="layer.png" width="50" height="50" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert result.pictures == 1
+    assert dict(result.degraded) == {"filter": 1}
+    assert "outerShdw" not in Presentation(str(out)).slides[0]._element.xml
 
 
 def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
