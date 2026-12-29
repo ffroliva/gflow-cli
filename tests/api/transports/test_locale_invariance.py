@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import io
 import json
 import re
+import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,20 +16,35 @@ import pytest
 TRANSPORTS = Path(__file__).parents[3] / "src/gflow_cli/api/transports"
 # Re-recording an existing contract must not silently add more label selectors.
 CONTRACTS = {"_ui_common.py": ("ui_transport", 72), "_video_common.py": ("video_mixin", 10)}
+LABEL_DIGESTS = {
+    "_ui_common.py": "9c4af0d5d4bbd2b1dce9e5a70f7b786f75bbb58883ea118c14a288c1b48bb2f3",
+    "_video_common.py": "816fa8b0ff964e15b6b091209d86d08f9ddaba83df1b1fbd74da3bec67a33f2f",
+}
 LABEL = re.compile(
     r"(?:^|>>\s*)text\s*=|\[\s*(?:aria-label|placeholder|title|alt)\s*[*^$~|]?="
-    r"|(?:normalize-space\(\s*(?:\.|text\(\))?\s*\)|text\(\))\s*="
-    r"|:(?:has-text|text-matches)\("
-    # Material icons use their invariant ligatures as text.
-    r"|:(?<!mat-icon:)(?<!google-symbols:)(?<!\bi:)text(?:-is)?\(",
+    r"|(?:\[\s*\.|normalize-space\(\s*(?:\.|text\(\))?\s*\)|text\(\))\s*="
+    r"|:(?:has-text|text(?:-is|-matches)?)\(",
     re.IGNORECASE,
 )
-# Avoid constructing a syntax tree for wire-only modules. Include escaped literals.
-SOURCE_MARKER = re.compile(
-    r"""get_by_|has_(?:not_)?text|['"]\s*text\s*=|\\[xNuU0-7]|""" + LABEL.pattern, re.IGNORECASE
+# Only the ligatures used by the transport qualify as icon anchors.
+ICON = re.compile(
+    r"""(?:\bi|\bmat-icon|\.google-symbols):text(?:-is)?\((['"])(?:"""
+    r"accessibility_new|add|add_2|apps_spark_2|arrow_back|arrow_drop_down|arrow_forward|"
+    r"article_spark|cancel|check|chrome_extension|clear|close|crop_16_9|crop_9_16|crop_free|"
+    r"crop_landscape|crop_original|crop_portrait|crop_square|dashboard|delete|download|"
+    r"edit_square|grid_view|image|keyboard_double_arrow_right|left_panel_close|left_panel_open|"
+    r"personal_recommendations|play_circle|right_panel_open|settings_2|tune|upload|videocam|"
+    r"voice_selection)\1\)"
 )
-# Each entry permits one use of a measured token or user input in a named function.
+# Each entry permits one use of a measured token or user input in its original scope.
 TOKEN_EXPRESSIONS = {
+    "_mc_common.py": [
+        """(f"{AGENT_PANEL} button:not(flow-creative-agent-prompt-box button)"""
+        """:has(mat-icon:text-is('{ligature}'))" for ligature in ("right_panel_close", "close"))"""
+    ],
+    "_mc_direct_command.py:active_direct_command": ['''f"mat-icon:text-is('{lig}')"'''],
+    "agent_only_composer.py:_check_radio": ['''f"mat-icon:text-is('{radio}')"'''],
+    "agent_only_composer.py:_aspect_label": ['''f"mat-icon:text-is('{ligature}')"'''],
     "migrated_upscale.py:_settled_menu_item": ["menu_token_pattern(token)"],
     "migrated_upscale.py:offered_default_scale": ["menu_token_pattern(token)"],
     "_mc_common.py:_ligature": ["_exact(name)"],
@@ -88,6 +106,12 @@ def _pinned_selectors(stmt: ast.stmt, pinned: dict[str, str]) -> str:
     return ""
 
 
+def _tokens(scope: str) -> list[str]:
+    return [
+        ast.dump(ast.parse(expr, mode="eval").body) for expr in TOKEN_EXPRESSIONS.get(scope, ())
+    ]
+
+
 def _consume_token(tokens: list[str], node: ast.expr) -> bool:
     if not tokens or (shape := ast.dump(node)) not in tokens:
         return False
@@ -95,12 +119,26 @@ def _consume_token(tokens: list[str], node: ast.expr) -> bool:
     return True
 
 
+def _uses_label(value: str) -> bool:
+    return bool(LABEL.search(ICON.sub("", value).replace("mat-icon[normalize-space()='add']", "")))
+
+
 def _contract(path: str) -> tuple[dict[str, str], int]:
     contract, remaining = CONTRACTS.get(path, ("", 0))
     if not contract:
         return {}, 0
     fixture = Path(__file__).parent / "fixtures" / f"{contract}_contract.json"
-    return json.loads(fixture.read_text(encoding="utf-8"))["module_names"], remaining
+    pinned = json.loads(fixture.read_text(encoding="utf-8"))["module_names"]
+    # The fixtures store reprs, including enum-keyed dictionaries. Pin only label literals.
+    labels = [
+        (name, value)
+        for name, entry in pinned.items()
+        for token in tokenize.generate_tokens(io.StringIO(entry).readline)
+        if token.type == tokenize.STRING and _uses_label(value := ast.literal_eval(token.string))
+    ]
+    if hashlib.sha256(json.dumps(sorted(labels)).encode()).hexdigest() != LABEL_DIGESTS[path]:
+        return {}, 0
+    return pinned, remaining
 
 
 def _translated_units(tree: ast.Module) -> Iterator[int]:
@@ -113,7 +151,9 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         existing = {"Sek", "giây", "seg"} if fn.name == "_count" else set()
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
-                words = re.findall(r"(?:^|[:|(])([^\W\d_]{2,})(?=[|)]|$)", node.value)
+                words = re.findall(
+                    r"(?:^|[:|(])(?:\\b)?([^\W\d_]{2,})(?=[?*+{|)]|\\b|$)", node.value
+                )
                 if set(words) - existing:
                     yield node.lineno
 
@@ -128,9 +168,8 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             return  # docstrings
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            allowed = TOKEN_EXPRESSIONS.get(f"{path}:{node.name}", ())
-            tokens = [ast.dump(ast.parse(expr, mode="eval").body) for expr in allowed]
-        elif isinstance(node, ast.JoinedStr) and _consume_token(tokens, node):
+            tokens = _tokens(f"{path}:{node.name}")
+        elif isinstance(node, (ast.JoinedStr, ast.GeneratorExp)) and _consume_token(tokens, node):
             return
         elif isinstance(node, ast.Call) and any(
             not _consume_token(tokens, arg) for arg in _text_arguments(node)
@@ -139,7 +178,7 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
-            and LABEL.search(node.value.replace("mat-icon[normalize-space()='add']", ""))
+            and _uses_label(node.value)
         ):
             if remaining and repr(node.value) in legacy:
                 remaining -= 1
@@ -148,8 +187,9 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         for child in ast.iter_child_nodes(node):
             scan(child, legacy, tokens)
 
+    module_tokens = _tokens(path)
     for stmt in tree.body:
-        scan(stmt, _pinned_selectors(stmt, pinned), [])
+        scan(stmt, _pinned_selectors(stmt, pinned), module_tokens)
     return sorted(lines)
 
 
@@ -158,6 +198,13 @@ def _label_lines(source: str, path: str = "") -> list[int]:
     [
         """page.locator("button:has-text('Save')")""",
         """page.locator("button:has(i:has-text('Guardar'))")""",
+        """page.locator("button:has(i:text('Guardar'))")""",
+        """page.locator("button:has(mat-icon:text-is('Save'))")""",
+        """page.locator("button:has(i.google-symbols:text-is('guardar'))")""",
+        """page.locator("button:has(i:text('save_now'))")""",
+        """page.locator("xpath=//button[.='Save']")""",
+        """page.locator("//button[ . = 'Guardar' ]")""",
+        """page.locator("[aria-" "label='Save']")""",
         """page.locator("button:has(i:text-matches('Guardar'))")""",
         """page.locator("//button[normalize-space()='Save']")""",
         """page.locator("//button[.//mat-icon[normalize-space()='Guardar']]")""",
@@ -181,7 +228,6 @@ def _label_lines(source: str, path: str = "") -> list[int]:
     ],
 )
 def test_rejects_display_labels(source: str) -> None:
-    assert SOURCE_MARKER.search(source)
     assert _label_lines(source) == [1]
 
 
@@ -199,6 +245,24 @@ def test_rerecording_the_fixture_cannot_expand_the_label_budget() -> None:
     limit = CONTRACTS["_ui_common.py"][1]
     labels = """    "button:has-text('New project')",\n""" * (limit + 1)
     assert _label_lines(f"NEW_PROJECT_SELECTORS = (\n{labels})", "_ui_common.py") == [limit + 2]
+
+
+def test_replacing_a_label_and_recording_it_again_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (TRANSPORTS / "_ui_common.py").read_text(encoding="utf-8")
+    fixture = Path(__file__).parent / "fixtures/ui_transport_contract.json"
+    target = tmp_path / fixture.name
+    old, new = "button:has-text('New project')", "button:has-text('Ny projekt')"
+    target.write_text(fixture.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    monkeypatch.setitem(CONTRACTS, "_ui_common.py", (str(tmp_path / "ui_transport"), 72))
+    assert _label_lines(source.replace(old, new), "_ui_common.py")
+
+
+def test_panel_icon_loop_cannot_replace_a_ligature_with_a_label() -> None:
+    source = (TRANSPORTS / "_mc_common.py").read_text(encoding="utf-8")
+    changed = source.replace('("right_panel_close", "close")', '("right_panel_close", "Cerrar")')
+    assert _label_lines(changed, "_mc_common.py")
 
 
 def test_ignores_examples_and_accepts_structural_anchors_and_tokens() -> None:
@@ -234,6 +298,9 @@ async def _try_select_existing_by_filename():
         ("_count", r"(?!\s*(?:[pPkK]|s\b|Sek|giây|seg|ثاني|ثوان|ثانية|ثانیه))"),
         ("_count", r"\s*(?:[x×]|[-a-zA-Z\s]+|مرات|مرة)?$"),
         ("_duration", r"(?:seconds|segundos)$"),
+        ("_duration", r"(?:seconds?|segundos?)$"),
+        ("_count", r"(?:\bveces\b|\btimes\b)$"),
+        ("_count", r"(?:veces?\b|times?\b)$"),
     ],
 )
 def test_measured_number_helpers_cannot_grow_translated_unit_lists(
@@ -258,8 +325,6 @@ def test_transport_selectors_do_not_introduce_display_labels() -> None:
     for path in sorted(TRANSPORTS.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         relative = path.relative_to(TRANSPORTS).as_posix()
-        if relative != "_mc_common.py" and not SOURCE_MARKER.search(source):
-            continue
         for line in _label_lines(source, relative):
             violations.append(f"{relative}:{line}")
     assert not violations, "Use structural anchors instead of UI labels at " + ", ".join(violations)
