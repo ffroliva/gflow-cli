@@ -677,3 +677,30 @@ def test_resolve_mentions_guards_case_folding_length_expansion() -> None:
     res = resolve_mentions(tokens, index, path="image", model="nano2", prompt=prompt)
     assert [m.id for m in res.mentions] == ["m_dotted"]
     assert res.de_tagged_prompt == "i\u0307 walks"
+
+
+def test_resolve_mentions_handles_greek_final_sigma() -> None:
+    # "ΟΣ".lower() == "ος" (final sigma) while "ΟΣΑ".lower() == "οσα" (medial sigma).
+    index = AssetIndex(
+        media_assets=[
+            {"media_id": "m_os", "display_name": "ος"},
+            {"media_id": "m_osa", "display_name": "οσα"},
+        ]
+    )
+    res_exact = resolve_mentions(
+        parse_mentions("@ΟΣ"), index, path="image", model="nano2", prompt="@ΟΣ"
+    )
+    assert [m.id for m in res_exact.mentions] == ["m_os"]
+    assert res_exact.de_tagged_prompt == "ος"
+
+    res_trailing = resolve_mentions(
+        parse_mentions("@ΟΣ walks"), index, path="image", model="nano2", prompt="@ΟΣ walks"
+    )
+    assert [m.id for m in res_trailing.mentions] == ["m_os"]
+    assert res_trailing.de_tagged_prompt == "ος walks"
+
+    res_medial = resolve_mentions(
+        parse_mentions("@ΟΣΑ walks"), index, path="image", model="nano2", prompt="@ΟΣΑ walks"
+    )
+    assert [m.id for m in res_medial.mentions] == ["m_osa"]
+    assert res_medial.de_tagged_prompt == "οσα walks"

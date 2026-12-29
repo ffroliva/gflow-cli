@@ -226,12 +226,12 @@ def _matched_prefix_len(cand: str, target_lower: str) -> int | None:
     """Return the matched span length in *cand* when its lowercased prefix equals *target_lower*."""
     if not target_lower:
         return 0
-    acc = ""
-    for i, ch in enumerate(cand):
-        acc += ch.lower()
-        if acc == target_lower:
+    limit = min(len(cand), len(target_lower))
+    for i in range(limit):
+        prefix_lower = cand[: i + 1].lower()
+        if prefix_lower == target_lower:
             return i + 1
-        if not target_lower.startswith(acc):
+        if len(prefix_lower) > len(target_lower):
             return None
     return None
 
