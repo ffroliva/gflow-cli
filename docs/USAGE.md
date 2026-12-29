@@ -543,12 +543,12 @@ What becomes what:
   `feGaussianBlur` and two for `feDropShadow`. PowerPoint uses one blur radius, so two
   deviations are averaged. A picture with a clip path keeps its supported crop and
   rounded corners, but its shadow is omitted and counted under `degraded.filter`.
-- For sharp shadows on unstroked rectangles, ellipses and pictures that fill their viewport,
-  the converter compares the shifted object box with the default filter region, which extends
-  10% beyond each side. If the box crosses that margin, `degraded.filter` counts the loss.
-  A partially visible shadow remains editable and may extend farther in PowerPoint. A shadow
-  outside the region is omitted. Clipping is approximate for blurred shadows, strokes, custom
-  paths and letterboxed pictures.
+- For unstroked rectangles, ellipses and pictures that fill their viewport, the converter
+  counts a loss under `degraded.filter` when the shifted shadow box crosses the default
+  10% filter margin. Only a sharp shadow wholly outside the region is omitted. Blurred
+  and partially clipped shadows stay editable and may extend farther in PowerPoint.
+  The check measures displacement alone, so clipping confined to the blur can go uncounted.
+  Clipping is also approximate for strokes, custom paths and letterboxed pictures.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,

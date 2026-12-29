@@ -1069,6 +1069,24 @@ def test_hard_shadow_default_region(tmp_path: Path, axis: str, element: str) -> 
     assert ["outerShdw" in s._element.xml for s in shapes] == [visible for _, visible in cases]
 
 
+@pytest.mark.parametrize("shift", [2, 3, 22, 30, -30])
+def test_blurred_shadow_counts_box_overhang_and_stays_editable(tmp_path: Path, shift: int) -> None:
+    _png(tmp_path / "layer.png", (20, 20), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="d"><feDropShadow dy="{shift}"/></filter></defs>'
+        '<rect width="20" height="20" filter="url(#d)"/>'
+        '<image href="layer.png" width="20" height="20" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == ({} if shift == 2 else {"filter": 2})
+    deck = Presentation(str(out))
+    shadows = deck.slides[0]._element.findall(f".//{_A}outerShdw")
+    assert len(shadows) == 2
+    assert all(int(s.get("blurRad")) == round(4 * deck.slide_width / 1600) for s in shadows)
+
+
 def test_hard_shadow_region_requires_a_known_local_box(tmp_path: Path) -> None:
     _png(tmp_path / "layer.png", (10, 10), "#224466")
     svg = _svg(
@@ -1144,7 +1162,7 @@ def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path
     result = convert_svgs_to_pptx([svg], out)
 
     assert result.skipped_images == ["missing.png"]
-    assert result.degraded["filter"] == 1
+    assert result.degraded["filter"] == 3  # two shifted boxes and the missing image
     deck = Presentation(str(out))
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     scaled, rotated = deck.slides[0]._element.findall(".//a:outerShdw", ns)
@@ -1194,7 +1212,7 @@ def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: P
 
     result = convert_svgs_to_pptx([svg], out)
 
-    assert result.degraded["filter"] == 4
+    assert result.degraded["filter"] == 5  # one shifted box and four unsupported filters
     deck = Presentation(str(out))
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
@@ -1280,7 +1298,7 @@ def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
 
     result = convert_svgs_to_pptx([svg], out)
 
-    assert dict(result.degraded) == {}
+    assert dict(result.degraded) == {"filter": 1}
     deck = Presentation(str(out))
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     shadow = deck.slides[0]._element.find(".//a:outerShdw", ns)

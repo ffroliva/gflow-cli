@@ -140,11 +140,11 @@ def line_xml(ctx: Context, style: dict[str, str], scale: float) -> str:
     return f'<a:ln w="{width_emu}" cap="{cap}">{paint}{dash}{join}{ends}</a:ln>'
 
 
-def _hard_shadow_shift(
+def _shadow_box_shift(
     ctx: Context, fid: str, shadow: Shadow, bounds: tuple[float, float] | None
 ) -> float:
-    """Largest hard-shadow displacement as a fraction of its untransformed object box."""
-    if shadow.std or not shadow.alpha or bounds is None or min(bounds) <= 0:
+    """Largest displacement as a fraction of the untransformed object box, excluding blur."""
+    if not shadow.alpha or bounds is None or min(bounds) <= 0:
         return 0.0
     if ctx.ids[fid].get("filterUnits", "objectBoundingBox").strip() != "objectBoundingBox":
         return 0.0
@@ -180,10 +180,11 @@ def effect_xml(
         ctx.report.degraded["filter"] += 1
         return EMPTY_EFFECTS
     # The default SVG filter extends 10% beyond each side. Keep partially visible shadows.
-    shift = _hard_shadow_shift(ctx, fid, shadow, bounds)
+    shift = _shadow_box_shift(ctx, fid, shadow, bounds)
     if shift > 0.1:
         ctx.report.degraded["filter"] += 1
-        if shift >= 1.1:
+        # A blur can reach back into the region even when the shifted box misses it.
+        if shift >= 1.1 and shadow.std == 0:
             return EMPTY_EFFECTS
     blur = round(raw_blur)
     dist = round(raw_dist)
