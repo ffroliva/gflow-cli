@@ -38,7 +38,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError
+from gflow_cli.errors import ConfigurationError, TransportTimeoutError, free_read
 from gflow_cli.services import collection_mirror
 from gflow_cli.services.catalog_sync import parse_project_contents
 
@@ -98,8 +98,9 @@ async def _run_write_with_fallback(
     wire_fn: Callable[[], Awaitable[_T]],
     ui_fn: Callable[[FlowApiClient], Awaitable[_T]],
     client: FlowApiClient | None = None,
+    visibility: BrowserVisibility = BrowserVisibility.HEADLESS,
 ) -> tuple[_T, str, str | None]:
-    """Try a direct wire write when enabled; fall back to headless page evaluation.
+    """Try a direct wire write when enabled; fall back to page evaluation (``visibility``).
 
     ``client`` is one the caller already holds open on this profile: it is used as it is,
     because ``ProfileLease`` refuses a second holder in the same process.
@@ -111,11 +112,9 @@ async def _run_write_with_fallback(
             return await wire_fn(), "direct", None
         except WireReadUnavailable as exc:
             log.info(f"collections.{action}_wire_fallback", reason=exc.reason.value)
-    async with FlowApiClient(
-        profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS
-    ) as client:
+    async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         res = await ui_fn(client)
-    return res, "ui", BrowserVisibility.HEADLESS.value
+    return res, "ui", visibility.value
 
 
 async def _unused_wire() -> None:
@@ -186,12 +185,15 @@ async def _settled(
     wire_reads: bool,
     client: FlowApiClient | None = None,
     budget: _Budget | None = None,
+    visibility: BrowserVisibility = BrowserVisibility.HEADLESS,
+    must_read: bool = False,
 ) -> bool:
     """Wait until Flow's listing shows a write; ``False`` when it did not in time.
 
     One deadline covers the direct reads and the browser, stalled replies included.
 
-    The write has already succeeded, so a failed read is reported, never raised.
+    A failed read is logged, not raised, because the write already succeeded; ``must_read``
+    raises it, for a read before the write.
     """
 
     async def _poll(read: Callable[[], Awaitable[_Listing]]) -> bool:
@@ -216,11 +218,14 @@ async def _settled(
                 wire_fn=lambda: _poll(_wire),
                 ui_fn=lambda ui: _poll(lambda: ui.list_collections(project_id)),
                 client=client,
+                visibility=visibility,
             )
         return shown
     except TimeoutError:
         log.info("collections.listing_pending", project_id=project_id)
-    except Exception as exc:  # noqa: BLE001 - the write succeeded
+    except Exception as exc:
+        if must_read:
+            raise
         log.warning("collections.settle_read_failed", error=str(exc))
     finally:
         budget.left = max(budget.left - (loop.time() - started), 0.0)
@@ -739,6 +744,47 @@ async def delete_collection_service(
         "route": route,
         "visibility": visibility,
     }
+
+
+async def listed_item_id(
+    profile_dir: Path, project_id: str, media_id: str, *, wait: bool, visibility: BrowserVisibility
+) -> str | None:
+    """The item id Flow lists ``media_id`` under; ``None`` when unlisted.
+
+    ``wait`` is for an item that must be listed: it gives a new one the time Flow takes, and
+    a listing that cannot be read raises. Without it, such a listing is ``None``.
+    """
+    wanted = media_id.lower()
+    found: list[str] = []
+    was_read = False
+
+    def _listed(_cols: list[CollectionRecord], items: list[CollectionItem]) -> bool:
+        nonlocal was_read
+        was_read = True
+        # An item id wins: the same id can also be another item's media id.
+        found.extend(it.item_id for it in items if it.item_id.lower() == wanted)
+        found.extend(it.item_id for it in items if (it.primary_media_id or "").lower() == wanted)
+        return bool(found) or not wait
+
+    reads = get_settings().wire_reads
+    with free_read():
+        try:
+            await _settled(
+                profile_dir,
+                project_id,
+                _listed,
+                wire_reads=reads,
+                visibility=visibility,
+                must_read=wait,
+            )
+        except ValueError:
+            _require_project_uuid(project_id, route="media")  # the wire's refusal is untyped
+            raise
+        if wait and not was_read:
+            raise TransportTimeoutError(
+                detail="Flow did not answer the project listing in time, so nothing was sent."
+            )
+    return found[0] if found else None
 
 
 async def _listed_wire_ids(

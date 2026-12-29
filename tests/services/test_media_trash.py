@@ -6,6 +6,7 @@ and FlowApiClient fallback execution.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,7 @@ from gflow_cli.api import flow_wire
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
 from gflow_cli.api.submit_policy import BrowserVisibility
+from gflow_cli.api.transports._collections_wire import CollectionItem
 from gflow_cli.api.transports._media_trash_wire import (
     RESTORE_FIELD_MASKS,
     TRASH_FIELD_MASK,
@@ -32,7 +34,14 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.models import AssetKind, AssetRecord, ProjectRecord
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, WireFormatError
+from gflow_cli.errors import (
+    ConfigurationError,
+    DataStoreError,
+    NetworkError,
+    TransportTimeoutError,
+    WireFormatError,
+)
+from gflow_cli.services import collections
 from gflow_cli.services.media_trash import (
     MediaTrashResult,
     restore_media_service,
@@ -815,13 +824,15 @@ async def test_media_trash_service_with_explicit_project_sends_an_uncataloged_id
     )
     monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
 
-    # An id the catalog does not know is sent as given, under the --project project
+    # An id neither the catalog nor the listing knows is sent as given, without waiting
+    reads = _listing(monkeypatch, [])
     result = await trash_media_service("uncataloged-id", project_id="proj-999", profile="test_prof")
     assert result.media_id == "uncataloged-id"
     assert result.project_id == "proj-999"
     assert result.profile_name == "test_prof"
     expected_pdir = get_settings().profile_subdir("test_prof")
     mock_trash.assert_awaited_once_with(expected_pdir, "uncataloged-id", "proj-999")
+    assert len(reads) == 1
 
 
 @pytest.mark.asyncio
@@ -1179,9 +1190,11 @@ async def test_video_is_still_trashed_by_its_media_id(
 
 
 @pytest.mark.asyncio
-async def test_image_without_a_workflow_id_falls_back_to_its_media_id(
+async def test_an_image_the_listing_does_not_show_yet_is_not_sent(
     catalog: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _listing(monkeypatch, [])
+    monkeypatch.setattr(collections, "_SETTLE_SECONDS", 0.02)
     _seed_test_asset(
         catalog,
         asset_id="local-img",
@@ -1190,14 +1203,157 @@ async def test_image_without_a_workflow_id_falls_back_to_its_media_id(
         flow_project_id="p-1",
         profile_name="test_prof",
     )
-    mock_trash = AsyncMock(return_value=_echo("img-media", "p-1", archived=True, workflow_slot=""))
+    mock_trash = AsyncMock()
     monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
 
-    result = await trash_media_service("img-media", profile="test_prof")
+    with pytest.raises(ConfigurationError) as refused:
+        await trash_media_service("img-media", profile="test_prof")
 
-    expected_pdir = get_settings().profile_subdir("test_prof")
-    mock_trash.assert_awaited_once_with(expected_pdir, "img-media", "p-1")
-    assert result.media_id == "img-media"
+    assert "again in a minute" in refused.value.remediation
+    assert "--project" in refused.value.remediation  # a wrong project is never listed either
+    assert refused.value.resolved_next_action() == "retry"
+    assert refused.value.charged == "no"
+    mock_trash.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cataloged", [True, False])
+@pytest.mark.parametrize("failure", [NetworkError(detail="HTTP 503"), None])
+async def test_a_listing_that_cannot_be_read_stops_only_a_cataloged_image(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception | None, cataloged: bool
+) -> None:
+    """``failure`` None: Flow never answers. An uncataloged id can be a video's: sent as given."""
+
+    async def _read(*_a: object, **_kw: object) -> None:
+        if failure:
+            raise failure
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(flow_wire, "read_project_contents", _read)
+    monkeypatch.setattr(collections, "_SETTLE_SECONDS", 0.02)
+    monkeypatch.setattr(collections, "_SETTLE_POLL_SECONDS", 0.01)
+    if cataloged:
+        _seed_test_asset(
+            catalog,
+            asset_id="up",
+            flow_media_id="up-media",
+            flow_workflow_id=None,
+            flow_project_id="p-1",
+            profile_name="test_prof",
+        )
+    mock_trash = AsyncMock(
+        return_value=_echo("up-media", "p-1", archived=True, workflow_slot="up-media")
+    )
+    monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
+
+    if not cataloged:
+        await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+        mock_trash.assert_awaited_once()
+        return
+    with pytest.raises(NetworkError if failure else TransportTimeoutError) as refused:
+        await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+
+    assert refused.value.charged == "no"
+    mock_trash.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_project_is_a_typed_refusal(catalog: Path) -> None:
+    _seed_test_asset(
+        catalog,
+        asset_id="up",
+        flow_media_id="up-media",
+        flow_workflow_id=None,
+        flow_project_id="p-1",
+        profile_name="test_prof",
+    )
+    with pytest.raises(ConfigurationError, match="my-project"):
+        await trash_media_service("up-media", profile="test_prof", project_id="my-project")
+
+
+@pytest.mark.asyncio
+async def test_the_listing_is_read_in_the_browser_mode_the_trash_uses(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "0")
+    monkeypatch.setenv("GFLOW_CLI_BROWSER_VISIBILITY", "headed")
+    reset_settings()
+    opened: list[BrowserVisibility] = []
+    item = CollectionItem("up-item", "up-media", None, "", False, "p-1")
+    page = AsyncMock()
+    page.list_collections.return_value = ([], [item])
+    page.trash_media.return_value = _echo("up-item", "p-1", archived=True, workflow_slot="up-media")
+
+    def _client(*, visibility: BrowserVisibility, **_kw: object) -> MagicMock:
+        opened.append(visibility)
+        return MagicMock(__aenter__=AsyncMock(return_value=page), __aexit__=AsyncMock())
+
+    monkeypatch.setattr(collections, "FlowApiClient", _client)
+    monkeypatch.setattr("gflow_cli.services.media_trash.FlowApiClient", _client)
+
+    await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+
+    assert opened == [BrowserVisibility.HEADED, BrowserVisibility.HEADED]
+    page.trash_media.assert_awaited_once_with("up-item", "p-1")
+
+
+def _listing(monkeypatch: pytest.MonkeyPatch, *reads: list[CollectionItem]) -> list[None]:
+    """Flow's project listing, one entry of ``reads`` per read; the last one repeats."""
+    done: list[None] = []
+
+    async def _read(*_a: object, **_kw: object) -> tuple[list[Any], list[CollectionItem]]:
+        done.append(None)
+        return [], reads[min(len(done), len(reads)) - 1]
+
+    monkeypatch.setattr(flow_wire, "read_project_contents", _read)
+    monkeypatch.setattr(collections, "parse_collections_from_zzl0ze", lambda frame, _p: frame)
+    monkeypatch.setattr(collections, "_SETTLE_POLL_SECONDS", 0.01)
+    return done
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cataloged", [True, False])
+async def test_an_image_is_trashed_by_the_item_id_only_the_listing_knows(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, cataloged: bool
+) -> None:
+    """An upload is cataloged without its item id; Flow refused its media id (code 5)."""
+    if cataloged:
+        _seed_test_asset(
+            catalog,
+            asset_id="up",
+            flow_media_id="up-media",
+            flow_workflow_id=None,
+            flow_project_id="p-1",
+            profile_name="test_prof",
+        )
+    item = CollectionItem("up-item", "up-media", None, "", False, "p-1")
+    # Flow lists a new upload late: a cataloged one is waited for.
+    reads = _listing(monkeypatch, *([[], [item]] if cataloged else [[item]]))
+    mock_trash = AsyncMock(
+        return_value=_echo("up-item", "p-1", archived=True, workflow_slot="up-media")
+    )
+    monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
+
+    result = await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+
+    assert mock_trash.await_args is not None and mock_trash.await_args.args[1] == "up-item"
+    assert (result.media_id, result.workflow_id) == ("up-media", "up-item")
+    assert len(reads) == (2 if cataloged else 1)
+
+
+@pytest.mark.asyncio
+async def test_an_item_id_wins_over_another_items_media_id(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = CollectionItem("other", "x", None, "", False, "p-1")
+    named = CollectionItem("x", "x-media", None, "", False, "p-1")
+    _listing(monkeypatch, [other, named])
+    mock_trash = AsyncMock(return_value=_echo("x", "p-1", archived=True, workflow_slot="x-media"))
+    monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
+
+    await trash_media_service("x", profile="test_prof", project_id="p-1")
+
+    assert mock_trash.await_args is not None and mock_trash.await_args.args[1] == "x"
 
 
 @pytest.mark.asyncio

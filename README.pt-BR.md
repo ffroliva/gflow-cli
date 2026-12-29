@@ -10,6 +10,32 @@
 
 > Esta é a tradução em português do Brasil do [README.md](README.md). Em caso de divergência, vale a versão em inglês. Comandos, flags, variáveis de ambiente e saídas do programa ficam em inglês. Encontrou um erro de tradução? Abra uma [issue](https://github.com/ffroliva/gflow-cli/issues) ou um pull request.
 
+## Como executar o instalador
+
+Para abrir o assistente agora, use o [uv](https://docs.astral.sh/uv/getting-started/installation/) na raiz do repositório com a [branch develop](https://github.com/ffroliva/gflow-cli/tree/develop) ativa.
+
+```bash
+uv run --frozen gflow setup
+```
+
+Se conectar um cliente MCP dessa forma, mantenha o repositório e a pasta `.venv` no mesmo local. Se mover o repositório, recrie o ambiente com `uv sync`, altere o comando do servidor `gflow` no cliente para o novo caminho absoluto de `.venv/bin/gflow` (`.venv\Scripts\gflow.exe` no Windows) e reinicie o cliente. O assistente preserva as entradas existentes.
+
+> **A versão 0.124.0 do PyPI** não inclui `gflow setup`. Em uma instalação nova dessa versão, os scripts abaixo instalam a CLI e terminam com o código 11. Para usar o assistente, execute o comando acima.
+
+Na raiz do repositório, execute o comando do seu sistema.
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -149,7 +175,7 @@ Os recursos que estão a caminho são acompanhados na [#1367](https://github.com
 
 ## Como instalar o gflow-cli no Windows, macOS ou Linux?
 
-Se você já tem o `uv`, execute estes comandos para instalar a CLI do Google Flow e abrir o assistente de configuração.
+Nas versões estáveis que incluem o assistente, instale a CLI do Google Flow com o `uv` e inicie a configuração.
 
 ```bash
 uv tool install gflow-cli

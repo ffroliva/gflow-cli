@@ -128,6 +128,12 @@ async def await_existing_frame_tokens(
             f"migrated host: frame image(s) {', '.join(missing)} did not appear in the "
             f"project grid within {EXISTING_REF_WAIT_S:.0f}s (host=migrated)"
         ),
+        remediation=(
+            "Flow offers only images outside every collection as a frame. If the image is in a "
+            "collection, move it to the project root with "
+            f"`gflow collection move {' '.join(missing)} --project {project_id} --profile <name>`, "
+            "or pass a local image file as the frame."
+        ),
     )
 
 

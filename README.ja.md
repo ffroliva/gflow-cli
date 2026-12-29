@@ -6,9 +6,35 @@
 
 # gflow (gflow-cli)：Google Flow の MCP サーバーとコマンドラインツール（Veo 3.1、Omni、Nano Banana）
 
-[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
+[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/develop/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
 
 > **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
+
+## インストーラーを実行する
+
+[develop ブランチ](https://github.com/ffroliva/gflow-cli/tree/develop)のルートで [uv](https://docs.astral.sh/uv/getting-started/installation/) を使うと、今すぐ設定ウィザードを起動できます。
+
+```bash
+uv run --frozen gflow setup
+```
+
+この方法で MCP クライアントを接続した場合は、チェックアウト先と `.venv` をそのまま残してください。移動した場合は `uv sync` で環境を再作成し、クライアントの `gflow` サーバーのコマンドを `.venv/bin/gflow`（Windows では `.venv\Scripts\gflow.exe`）の新しい絶対パスに変更して、クライアントを再起動してください。セットアップは既存の設定を上書きしません。
+
+> **PyPI の v0.124.0** には `gflow setup` がありません。以下のスクリプトでこのバージョンを新規インストールすると、CLI のインストール後に終了コード 11 で停止します。ウィザードを使うには上記のコマンドを実行してください。
+
+リポジトリのルートで、OS に合ったコマンドを実行してください。
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
@@ -149,7 +175,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 
 ## Windows、macOS、Linux に gflow-cli をインストールするには？
 
-`uv` がインストール済みなら、次のコマンドで Google Flow CLI をインストールし、セットアップウィザードを起動できます。
+ウィザードを含む安定版では、次のコマンドで Google Flow CLI をインストールしてセットアップできます。
 
 ```bash
 uv tool install gflow-cli
