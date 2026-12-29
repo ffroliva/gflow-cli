@@ -299,9 +299,22 @@ class FakeLocator:
             self.page, self.kind, self.items[index : index + 1], visible=self.visible
         )
 
-    def filter(self, *, has: FakeLocator | None = None, has_text: Any = None) -> FakeLocator:
+    def filter(
+        self,
+        *,
+        has: FakeLocator | None = None,
+        has_not: FakeLocator | None = None,
+        has_text: Any = None,
+    ) -> FakeLocator:
         items = self.items
-        if has is not None and has.kind == "ours":  # overlays we are allowed to dismiss
+        child = has or has_not
+        if self.kind == "group" and child is not None and child.kind == "radio":
+            items = [
+                name
+                for name in items
+                if any(r in child.items for r in self.page.dom.groups[name]) == (has is not None)
+            ]
+        elif has is not None and has.kind == "ours":  # overlays we are allowed to dismiss
             items = [i for i in items if i in ("pane", "menu", "lingering-menu")]
         elif has is not None and has.kind == "group":  # pane.filter(has=<radiogroup>)
             items = [i for i in items if i == "pane" and self.page.dom.pane_open]
@@ -804,6 +817,8 @@ class FakePage:
         if css == _mc_common.IMAGE_ASPECT_MENU_TRIGGER:
             return FakeLocator(self, "aspect-trigger", [])  # the radio variant (#1772)
         if css == "[role='radio']":
+            if scope is not None and scope.kind == "group":
+                return FakeLocator(self, "radio", [r for g in scope.items for r in dom.groups[g]])
             if scope is not None and scope.items and scope.items[0] != "pane":
                 return FakeLocator(self, "radio", [])
             radios = [r for g in dom.groups.values() for r in g] if dom.pane_open else []
@@ -1089,7 +1104,7 @@ async def test_count_is_matched_on_its_number_not_the_english_prefix(
     page.dom.groups["duration"] = [Radio("", "4s"), Radio("", "8s", checked=True), Radio("", "10s")]
     page.dom.groups["count"] = [
         Radio("", raw_label, checked=(target_count != 1)),
-        Radio("", "other", checked=(target_count == 1)),
+        Radio("", "x2" if target_count == 1 else "x1", checked=(target_count == 1)),
     ]
     # In video settings:
     await MigratedComposer().apply_video_settings(page, _t2v(count=target_count))
@@ -1104,7 +1119,7 @@ async def test_count_is_matched_on_its_number_not_the_english_prefix(
     page2.dom.groups["resolution"] = [Radio("", "4K"), Radio("", "480p", checked=True)]
     page2.dom.groups["count"] = [
         Radio("", raw_label, checked=(target_count != 1)),
-        Radio("", "other", checked=(target_count == 1)),
+        Radio("", "x2" if target_count == 1 else "x1", checked=(target_count == 1)),
     ]
     await MigratedComposer().apply_image_settings(
         page2,

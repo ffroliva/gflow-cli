@@ -43,6 +43,7 @@ from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.submit_policy import overruled_by_stray_submit
 from gflow_cli.api.transports._common import raise_if_known_landing
+from gflow_cli.api.transports._localized_number import number_pattern
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,  # pyright: ignore[reportPrivateUsage]
     MENTION_CHIP,
@@ -819,7 +820,9 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
     await press_slider(slider, duration - min_val)
     actual_val = await slider.input_value()
     label = await component.inner_text()
-    if actual_val != str(duration) or not re.search(rf"(?<!\d){duration}(?!\d)", label):
+    if actual_val != str(duration) or not re.search(
+        rf"(?<!\d){number_pattern(str(duration))}", label
+    ):
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: extend duration slider did not bind {duration}s "
