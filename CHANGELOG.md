@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Ambiguous character mentions now stop with exit 11.** If two character names
+  such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
+  ambiguity instead of silently choosing one. A character still takes
+  priority over media matching the same span.
 - **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
   yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
   again in a minute.
@@ -61,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`video i2v` says how to use a start or end frame that is inside a collection.** Flow offers only
   images outside every collection as a frame. The refusal (exit 32, nothing charged) now names the
   command that moves the image to the project root.
+- **Prompt mentions match the longest text typed.** Without the catalog, a space
+  after `@` no longer causes the final letter of the name to appear twice.
 
 ## [0.124.0] — 2026-12-27
 
