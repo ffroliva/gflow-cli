@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
   again in a minute.
 
+- **Ambiguous duration or output count controls now stop the run with exit 23 (#2333).** If several
+  controls on `flow.google.com` match the requested value, gflow stops before submission.
+
 ### Fixed
 
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
@@ -53,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gflow now reads the item id from the project's listing, also for an id the catalog does not know.
 - **`--duration` on right-to-left Flow pages (#2333).** The slider now moves up from its minimum in
   either reading direction. Duration and count checks recognise Arabic and Persian digits and
-  leading direction marks. An ambiguous control stops the run before submission with exit 23.
+  leading direction marks.
 - **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
   is kept.** It went through Flow's composer, whose picker lists only images outside every
   collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common
