@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import tracemalloc
 from pathlib import Path
 
@@ -981,3 +982,509 @@ def test_nesting_built_through_use_raises_the_typed_error(tmp_path: Path) -> Non
 
     with pytest.raises(SvgConversionError, match="nests elements more than"):
         convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
+
+
+def test_composite_shadow_filters_map_to_outer_shadow_on_shapes_and_images(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="soft">'
+        '<feFlood flood-color="#112233" flood-opacity="0.4" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4 8" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="5" result="b"/>'
+        '<feFlood style="flood-color: rgba(16, 32, 48, 0.5)" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="over">'
+        '<feFlood flood-color="#000" flood-opacity="0.25" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="3" result="b"/>'
+        '<feComposite operator="over" in="SourceGraphic" in2="b"/>'
+        "</filter>"
+        "</defs>"
+        '<rect x="10" y="10" width="100" height="80" fill="#fff" filter="url(#drop)"/>'
+        '<image href="layer.png" x="200" y="20" width="100" height="100" filter="url(#soft)"/>'
+        '<rect x="350" y="10" width="40" height="40" fill="#fff" filter="url(#over)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    assert len(shadows) == 3
+    rect_sh, img_sh, over_sh = shadows
+    assert int(rect_sh.get("dist")) > 0
+    assert rect_sh.find("a:srgbClr", ns).get("val") == "102030"
+    assert rect_sh.find("a:srgbClr/a:alpha", ns).get("val") == "50000"
+    assert img_sh.get("dist") == "0"
+    # stdDeviation="4 8" averages to 6 -> blurRad = 12 * scale
+    scale = deck.slide_width / 1600
+    assert int(img_sh.get("blurRad")) == round(12 * scale)
+    assert img_sh.find("a:srgbClr", ns).get("val") == "112233"
+    assert img_sh.find("a:srgbClr/a:alpha", ns).get("val") == "40000"
+    assert int(over_sh.get("blurRad")) == round(6 * scale)
+
+
+@pytest.mark.parametrize("axis", ["dx", "dy"])
+@pytest.mark.parametrize("element", ["rect", "ellipse", 'image href="layer.png"'])
+def test_hard_shadow_default_region(tmp_path: Path, axis: str, element: str) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    cases = [
+        (-56, False),
+        (-55, False),
+        (-54, True),
+        (-6, True),
+        (-5, True),
+        (-4, True),
+        (4, True),
+        (5, True),
+        (6, True),
+        (54, True),
+        (55, False),
+        (56, False),
+    ]
+    size = 'rx="25" ry="25"' if element == "ellipse" else 'width="50" height="50"'
+    body = ""
+    for index, (shift, _) in enumerate(cases):
+        dx, dy = (shift, 0) if axis == "dx" else (0, shift)
+        body += (
+            f'<defs><filter id="f{index}"><feDropShadow dx="{dx}" dy="{dy}" stdDeviation="0"/>'
+            f'</filter></defs><{element} {size} transform="scale(2)" filter="url(#f{index})"/>'
+        )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
+    # At 50 units the filter allows 5 units of overhang. Four partial and four full losses.
+    assert dict(result.degraded) == {"filter": 8}
+    shapes = Presentation(str(out)).slides[0].shapes
+    assert ["outerShdw" in s._element.xml for s in shapes] == [visible for _, visible in cases]
+
+
+@pytest.mark.parametrize("shift", [2, 3, 22, 30, -30])
+def test_blurred_shadow_counts_box_overhang_and_stays_editable(tmp_path: Path, shift: int) -> None:
+    _png(tmp_path / "layer.png", (20, 20), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="d"><feDropShadow dy="{shift}"/></filter></defs>'
+        '<rect width="20" height="20" filter="url(#d)"/>'
+        '<image href="layer.png" width="20" height="20" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == ({} if shift == 2 else {"filter": 2})
+    deck = Presentation(str(out))
+    shadows = deck.slides[0]._element.findall(f".//{_A}outerShdw")
+    assert len(shadows) == 2
+    assert all(int(s.get("blurRad")) == round(4 * deck.slide_width / 1600) for s in shadows)
+
+
+def test_hard_shadow_region_requires_a_known_local_box(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="d"><feDropShadow dx="30" dy="0" stdDeviation="0"/></filter>'
+        '<filter id="u" filterUnits="userSpaceOnUse">'
+        '<feDropShadow dx="30" dy="0" stdDeviation="0"/></filter></defs>'
+        '<rect width="20" height="20" filter="url(#d)"/>'
+        '<rect width="20" height="20" filter="url(#u)"/>'
+        '<rect width="20" height="20" stroke="red" filter="url(#d)"/>'
+        '<path d="M0 0 L20 0 L20 20 Z" filter="url(#d)"/>'
+        '<image href="layer.png" width="100" height="20" filter="url(#d)"/>'
+        '<rect width="0" height="20" filter="url(#d)"/>'
+        '<rect width="20" height="0" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == {"filter": 1}
+    shapes = Presentation(str(out)).slides[0].shapes
+    assert ["outerShdw" in s._element.xml for s in shapes] == [False, True, True, True, True]
+
+
+def test_clipped_pictures_retain_geometry_without_unclipped_shadows(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><clipPath id="c"><rect width="50" height="50" rx="8"/></clipPath>'
+        '<filter id="d"><feDropShadow dx="20" dy="0" stdDeviation="0"/></filter></defs>'
+        '<image href="layer.png" width="50" height="50" filter="url(#d)"/>'
+        '<image href="layer.png" width="50" height="50" clip-path="none" filter="url(#d)"/>'
+        '<image href="layer.png" width="50" height="50" clip-path="url(#c)" filter="url(#d)"/>'
+        '<image href="layer.png" width="50" height="50" style="clip-path:url(#c);filter:url(#x)"/>'
+        '<image href="layer.png" width="50" height="50" clip-path="url(#c)"/>'
+        '<image href="missing.png" width="50" height="50" clip-path="url(#c)" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    # Two visible shadows exceed the default region. Two clipped and one missing lose it.
+    assert dict(result.degraded) == {"filter": 5}
+    assert result.skipped_images == ["missing.png"]
+    pics = [s._element.spPr for s in Presentation(str(out)).slides[0].shapes]
+    assert [p.find(f"{_A}effectLst/{_A}outerShdw") is not None for p in pics] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert all(p.find(f"{_A}prstGeom").get("prst") == "roundRect" for p in pics[2:])
+
+
+def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="5" result="b"/>'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="scale(2)" filter="url(#drop)"/>'
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="rotate(90)" filter="url(#drop)"/>'
+        '<image href="missing.png" x="0" y="0" width="20" height="20" filter="url(#drop)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.skipped_images == ["missing.png"]
+    assert result.degraded["filter"] == 3  # two shifted boxes and the missing image
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    scaled, rotated = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    scale = deck.slide_width / 1600
+    assert int(scaled.get("dist")) == round(10 * scale)
+    assert int(scaled.get("blurRad")) == round(20 * scale)
+    assert int(rotated.get("dist")) == round(5 * scale)
+    expected_dir = round((math.degrees(math.atan2(3, -4)) % 360) * 60000) % 21_600_000
+    assert int(rotated.get("dir")) == expected_dir
+
+
+def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.red { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
+        "<defs>"
+        '<filter id="styled">'
+        '<feOffset dx="3" dy="0" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="2" result="b"/>'
+        '<feFlood class="red" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="negdrop"><feDropShadow stdDeviation="-1"/></filter>'
+        '<filter id="obb" primitiveUnits="objectBoundingBox">'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="0.05" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        '<filter id="clipped" x="-10%" y="-10%" width="120%" height="120%">'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<image href="layer.png" x="0" y="0" width="20" height="20" '
+        'transform="rotate(360)" filter="url(#styled)"/>'
+        '<image href="layer.png" x="30" y="0" width="20" height="20" filter="blur(4px)"/>'
+        '<image href="layer.png" x="60" y="0" width="20" height="20" filter="url(#negdrop)"/>'
+        '<rect x="90" y="0" width="20" height="20" fill="#fff" filter="url(#obb)"/>'
+        '<rect x="120" y="0" width="20" height="20" fill="#fff" filter="url(#clipped)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded["filter"] == 5  # one shifted box and four unsupported filters
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadows = deck.slides[0]._element.findall(".//a:outerShdw", ns)
+    assert len(shadows) == 1
+    assert 0 <= int(shadows[0].get("dir")) < 21_600_000
+    assert shadows[0].find("a:srgbClr", ns).get("val") == "FF0000"
+    assert shadows[0].find("a:srgbClr/a:alpha", ns).get("val") == "25000"
+
+
+@pytest.mark.parametrize("source", ["", 'in="SourceGraphic"'])
+def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(
+    tmp_path: Path, source: str
+) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<style>.tint { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
+        f'<defs><filter id="ds"><feDropShadow class="tint" {source}/></filter></defs>'
+        '<rect x="10" y="10" width="40" height="40" fill="#fff" filter="url(#ds)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadow = deck.slides[0]._element.find(".//a:outerShdw", ns)
+    assert shadow is not None
+    scale = deck.slide_width / 1600
+    assert int(shadow.get("blurRad")) == round(4 * scale)
+    assert int(shadow.get("dist")) == round(math.hypot(2, 2) * scale)
+    assert int(shadow.get("dir")) == 45 * 60000
+    assert shadow.find("a:srgbClr", ns).get("val") == "FF0000"
+    assert shadow.find("a:srgbClr/a:alpha", ns).get("val") == "25000"
+
+
+@pytest.mark.parametrize(
+    ("region", "attrs"),
+    [
+        ("", 'stdDeviation="1e999"'),
+        ("", 'stdDeviation="2pt"'),
+        ("", 'stdDeviation=""'),
+        ("", 'stdDeviation="1 2 3"'),
+        ("", 'stdDeviation="2,,4"'),
+        ("", 'stdDeviation="2, ,4"'),
+        ("", 'dx="abc"'),
+        ("", 'in="SourceAlpha"'),
+        ("", 'in="other"'),
+        ("", 'width="1"'),
+        ('primitiveUnits="objectBoundingBox"', 'stdDeviation="0.05"'),
+    ],
+)
+def test_unsupported_picture_shadow_is_counted(tmp_path: Path, region: str, attrs: str) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="d" {region}><feDropShadow {attrs}/></filter></defs>'
+        '<image href="layer.png" width="50" height="50" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert result.pictures == 1
+    assert dict(result.degraded) == {"filter": 1}
+    assert "outerShdw" not in Presentation(str(out)).slides[0]._element.xml
+
+
+def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        "<defs>"
+        '<filter id="drop">'
+        '<feOffset dx="3" dy="4" in="SourceAlpha" result="off"/>'
+        '<feGaussianBlur in="off" stdDeviation="5" result="b"/>'
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        "</filter>"
+        "</defs>"
+        '<rect x="0" y="0" width="20" height="20" fill="#fff" '
+        'transform="scale(2)" filter="url(#drop)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert dict(result.degraded) == {"filter": 1}
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    shadow = deck.slides[0]._element.find(".//a:outerShdw", ns)
+    assert shadow is not None
+    scale = deck.slide_width / 1600
+    assert int(shadow.get("dist")) == round(10 * scale)
+    assert int(shadow.get("blurRad")) == round(20 * scale)
+
+
+@pytest.mark.parametrize(
+    ("mode", "deviation", "supported"),
+    [
+        ("", None, True),
+        ("", "0", True),
+        ("", "", False),
+        ("", "2,4", True),
+        ('edgeMode="none"', "2, 4", True),
+        ('edgeMode="duplicate"', "2 4", False),
+        ('edgeMode="wrap"', "2 4", False),
+    ],
+)
+def test_shadow_blur_boundary_modes(
+    tmp_path: Path, mode: str, deviation: str | None, supported: bool
+) -> None:
+    std = "" if deviation is None else f'stdDeviation="{deviation}"'
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="f"><feFlood/><feComposite in2="SourceAlpha" operator="in"/>'
+        f"<feGaussianBlur {mode} {std}/>"
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+        '<rect width="50" height="50" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == ({} if supported else {"filter": 1})
+    shadow = Presentation(str(out)).slides[0]._element.find(f".//{_A}outerShdw")
+    assert (shadow is not None) is supported
+    if deviation in (None, "0"):
+        assert shadow.get("blurRad") == "0"
+
+
+def test_shadow_can_follow_implicit_previous_inputs(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="f"><feFlood flood-color="transparent"/>'
+        '<feComposite in2="SourceAlpha" operator="in"/><feGaussianBlur stdDeviation="2"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+        '<rect width="50" height="50" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == {}
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    alpha = Presentation(str(out)).slides[0]._element.find(".//a:outerShdw/a:srgbClr/a:alpha", ns)
+    assert alpha is not None and alpha.get("val") == "0"
+
+
+@pytest.mark.parametrize(
+    "filter_body",
+    [
+        '<feComposite in="SourceGraphic" operator="over"/>',
+        '<feComposite in="SourceGraphic" in2="missing" operator="over"/>',
+        '<feFlood/><feComposite in2="SourceAlpha" operator="in"/>'
+        '<feGaussianBlur stdDeviation="1"/><feGaussianBlur stdDeviation="2"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feMorphology operator="dilate" radius="2"/>',
+        '<feGaussianBlur stdDeviation="3"/>',
+        '<feColorMatrix type="saturate" values="0"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="xor" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="-1" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="url(#bad)" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feComposite in="SourceGraphic" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feOffset in="b" dx="2" dy="2"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/>'
+        '<feComposite in="f" in2="b" operator="in" result="s"/>'
+        '<feComposite in="s" in2="SourceGraphic" operator="in"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="b"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceGraphic" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="4" result="b"/>'
+        '<feComposite operator="over" in="b" in2="SourceGraphic"/>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="1e30" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="1e308 1e308" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feOffset in="b" dx="1e30" dy="0" result="o"/>'
+        '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feOffset in="b" dx="abc" dy="0" result="o"/>'
+        '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feOffset in="b" dx="1_0" dy="0" result="o"/>'
+        '<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" flood-opacity="0.25garbage" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="2" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+        '<feFlood flood-color="#000" result="f"/>'
+        '<feComposite in="f" in2="SourceAlpha" operator="in" result="s"/>'
+        '<feGaussianBlur in="s" stdDeviation="1_0" result="b"/>'
+        '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
+    ],
+    ids=[
+        "over-missing-input",
+        "over-unknown-input",
+        "repeated-blur",
+        "morphology",
+        "bare-blur",
+        "color-matrix",
+        "composite-xor",
+        "negative-blur",
+        "unreadable-color",
+        "missing-flood",
+        "no-merge-silhouette",
+        "blur-source-graphic",
+        "clipped-tint-no-merge",
+        "merge-source-first",
+        "merge-source-only",
+        "composite-in-source-graphic",
+        "composite-in-missing-in2",
+        "composite-over-shadow-on-top",
+        "blur-above-drawingml-max",
+        "blur-mean-overflow",
+        "offset-above-drawingml-max",
+        "offset-malformed",
+        "offset-underscore",
+        "flood-opacity-garbage",
+        "blur-underscore",
+    ],
+)
+def test_non_shadow_or_invalid_filters_stay_degraded(tmp_path: Path, filter_body: str) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        f'<defs><filter id="f">{filter_body}</filter></defs>'
+        '<rect x="10" y="10" width="50" height="50" fill="#fff" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+
+    result = convert_svgs_to_pptx([svg], out)
+
+    assert result.degraded["filter"] == 1
+    deck = Presentation(str(out))
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    assert deck.slides[0]._element.findall(".//a:outerShdw", ns) == []

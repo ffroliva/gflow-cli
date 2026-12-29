@@ -8,7 +8,17 @@ from typing import Any
 
 from gflow_cli.errors import SvgConversionError
 from gflow_cli.services.svg_pptx.limits import ROUTE
-from gflow_cli.services.svg_pptx.model import Box, Deck, Group, Node, Picture, Run, Shape, TextBox
+from gflow_cli.services.svg_pptx.model import (
+    EMPTY_EFFECTS,
+    Box,
+    Deck,
+    Group,
+    Node,
+    Picture,
+    Run,
+    Shape,
+    TextBox,
+)
 
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _P = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -186,6 +196,12 @@ class PptxDeckWriter:
         if node.alpha_amt is not None:
             blip = pic._element.blipFill.blip  # pyright: ignore[reportPrivateUsage]
             blip.append(parse_xml(f'<a:alphaModFix xmlns:a="{_A}" amt="{node.alpha_amt}"/>'))
+        if node.effect_xml != EMPTY_EFFECTS:
+            sp_pr = pic._element.spPr  # pyright: ignore[reportPrivateUsage]
+            old_fx = sp_pr.find(f"{{{_A}}}effectLst")
+            if old_fx is not None:
+                sp_pr.remove(old_fx)
+            sp_pr.append(parse_xml(_with_ns(node.effect_xml)))
         return pic
 
     def _text_box(self, shapes: Any, node: TextBox) -> Any:

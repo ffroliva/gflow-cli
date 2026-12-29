@@ -537,9 +537,22 @@ What becomes what:
   typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
 - `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
   `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
-  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
-  a single `feDropShadow` filter becomes an outer shadow, and `marker-start` / `marker-end`
-  arrowheads become line-end arrows.
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over.
+  `marker-start` and `marker-end` arrowheads become line-end arrows.
+- Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow`
+  with `in="SourceGraphic"` or no `in` attribute. A composite filter can also place
+  `SourceGraphic` over a coloured, blurred `SourceAlpha` with an optional offset. Both forms
+  require user-space coordinates and no explicit filter or primitive bounds. A Gaussian
+  blur must omit `edgeMode` or use `none`. An omitted `stdDeviation` means zero for
+  `feGaussianBlur` and two for `feDropShadow`. PowerPoint uses one blur radius, so two
+  deviations are averaged. A picture with a clip path keeps its supported crop and
+  rounded corners, but its shadow is omitted and counted under `degraded.filter`.
+- For unstroked rectangles, ellipses and pictures that fill their viewport, the converter
+  counts a loss under `degraded.filter` when the shifted shadow box crosses the default
+  10% filter margin. Only a sharp shadow wholly outside the region is omitted. Blurred
+  and partially clipped shadows stay editable and may extend farther in PowerPoint.
+  The check measures displacement alone, so clipping confined to the blur can go uncounted.
+  Clipping is also approximate for strokes, custom paths and letterboxed pictures.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,

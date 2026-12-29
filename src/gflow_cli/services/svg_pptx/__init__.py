@@ -7,7 +7,7 @@ native PowerPoint objects, one slide per SVG, so the deck stays editable in Powe
 * ``<text>`` / ``<tspan>`` -> text boxes (paragraphs, runs, East Asian typeface, superscript);
 * ``rect`` / ``circle`` / ``ellipse`` / ``line`` -> preset shapes and connectors;
 * ``path`` / ``polygon`` / ``polyline`` -> custom geometry (arcs and quadratics become cubics);
-* solid, linear and radial gradient fills, stroke, opacity, ``feDropShadow`` -> DrawingML;
+* fills, strokes, opacity, ``feDropShadow`` and equivalent composite shadows -> DrawingML;
 * ``<image>`` (sibling file or ``data:`` URI only) -> pictures, cropped like ``slice``;
 * every named ``<g>`` -> a PowerPoint group with the same name; ``<use>`` is expanded in place.
 
