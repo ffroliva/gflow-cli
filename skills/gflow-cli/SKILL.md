@@ -212,9 +212,9 @@ gflow telemetry show
 # Read and change settings in the .env files gflow loads (credit-free; MCP twin: resource gflow://config, read-only)
 gflow config list [--show-origin] [--all] [--json]       # secrets masked; unknown GFLOW_* keys listed by name
 gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout when no value applies; --json: exit 0, state/value/effective (null)
-gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
+gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env by default. For secrets omit VALUE or use --stdin.
 gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
-gflow config path [--local]
+gflow config path [--local]                             # --local targets the named file or ./.env for set, unset and path
 gflow --env-file PATH <command>                        # this file instead of ./.env (or GFLOW_CLI_ENV_FILE); missing -> exit 11
 # gflow serve reads local input files only from the output directory and GFLOW_CLI_MCP_INPUT_DIRS; any other path -> 400
 
