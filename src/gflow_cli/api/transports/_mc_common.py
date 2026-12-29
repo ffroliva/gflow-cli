@@ -804,7 +804,9 @@ def _duration(label: str) -> re.Pattern[str]:
     exit 11 from :meth:`MigratedComposer._select` rather than clicking a wrong radio.
     """
     number = number_pattern(label.removesuffix("s"))
-    return re.compile(rf"^{LEADING}{number}(?!\s*[pPkKxX]\b)[^{ANY_DIGIT}]*$")
+    return re.compile(
+        rf"^{LEADING}{number}(?!{LEADING}(?:[pPkKxX]\b|×))(?:[^\W\d_]+|\s[^{ANY_DIGIT}]*)?$"
+    )
 
 
 def _count(label: str) -> re.Pattern[str]:
@@ -815,11 +817,9 @@ def _count(label: str) -> re.Pattern[str]:
     pane share leading digits on other controls: multi-digit numbers or digits immediately
     adjacent to the target digit are refused so e.g. ``10s`` is not mistaken for count ``1``.
     """
-    number = label.strip().removeprefix("x").removesuffix("x").strip()
+    number = number_pattern(label.strip().removeprefix("x").removesuffix("x").strip())
     return re.compile(
-        rf"^{LEADING}(?:x\s*)?"
-        + number_pattern(number)
-        + r"(?!\s*[:/])(?!\s*(?:[pPkK]|s\b|Sek|giây|seg))\s*(?:x|[-a-zA-Z\s]+)?$",
+        rf"^{LEADING}(?:[x×]\s*)?{number}(?:\s*[x×]|[-\s][a-z]{{2,}})?\s*$",
         re.IGNORECASE,
     )
 

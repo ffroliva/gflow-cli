@@ -41,7 +41,6 @@ from gflow_cli.api.transports._mc_common import (
     VISIBLE_OVERLAY,
     _count,
     _duration,
-    _exact,
     _ligature,
     _select_resolution,
     _visible_model_picker,
@@ -91,6 +90,15 @@ _READBACK_POLL_S: float = 0.1
 def aspect_token_pattern(token: str) -> re.Pattern[str]:
     """``token`` as a whole ratio: ``1:1`` must not match inside ``21:1`` or ``1:16``."""
     return re.compile(rf"(?<![\d:]){re.escape(token)}(?![\d:])")
+
+
+def _numeric_radio(page: Page, pane: Locator, axis: str, wanted: str) -> Locator:
+    """Only the count group offers one. The translated units can overlap (#2333)."""
+    one = page.locator(RADIO).filter(has_text=_count("x1"))
+    groups = pane.locator(RADIOGROUP)
+    if axis == "count":
+        return groups.filter(has=one).locator(RADIO).filter(has_text=_count(wanted))
+    return groups.filter(has_not=one).locator(RADIO).filter(has_text=_duration(wanted))
 
 
 #: The duration control, in the generation settings and in the Extend popover alike.
@@ -700,19 +708,22 @@ class SettingsPaneMixin(EditorGateMixin):
         text: str | None = None,
     ) -> None:
         """Click one radio and read ``aria-checked`` back; re-query once on a stale node."""
-        radios = pane.locator(RADIO)
         wanted = text if text is not None else str(lig)
-        matches = (
-            radios.filter(has=_ligature(page, lig))
-            if lig
-            else radios.filter(
-                has_text=_duration(wanted)
-                if axis == "duration"
-                else (_count(wanted) if axis == "count" else _exact(wanted))
+        numeric = axis in ("duration", "count")
+        if numeric:
+            target = _numeric_radio(page, pane, axis, wanted)
+        elif lig:
+            target = pane.locator(RADIO).filter(has=_ligature(page, lig)).first
+        else:
+            raise UiSelectorDriftError(
+                detail=f"migrated host: missing icon for '{axis}' radio (host=migrated)"
             )
-        )
-        target = matches.first
-        if not await target.count():
+        size = await target.count()
+        if size > 1:
+            raise UiSelectorDriftError(
+                detail=f"migrated host: ambiguous '{axis}' radio for {wanted!r} (host=migrated)"
+            )
+        if not size:
             groups = await pane.locator(RADIOGROUP).count()
             # Only the duration row is a per-account/model capability (#650) — a missing
             # mode/aspect/count radio, or an empty pane, is the DOM having changed.
@@ -738,7 +749,9 @@ class SettingsPaneMixin(EditorGateMixin):
             return
         await target.click(timeout=4000)
         await asyncio.sleep(_RADIO_SETTLE_S)
-        if await matches.first.get_attribute("aria-checked") == "true":
+        if (not numeric or await target.count() == 1) and await target.get_attribute(
+            "aria-checked"
+        ) == "true":
             return
         raise UiSelectorDriftError(
             detail=(

@@ -219,6 +219,8 @@ async def test_extend_slider_wait_lets_a_non_playwright_error_through() -> None:
     [
         lambda _s: "Duration\n4 s",  # the label did not follow the value
         lambda s: f"Duration\n{s.value}5 s",  # a longer number that contains it is no match
+        lambda _s: "٠٦ ثانية",
+        lambda _s: "٩" * 5000,
     ],
 )
 async def test_extend_slider_label_must_show_the_duration(text: Any) -> None:
@@ -760,3 +762,79 @@ def test_count_label_is_matched_with_marks_and_translated_digits(label: str) -> 
 )
 def test_count_refuses_its_persian_siblings(label: str) -> None:
     assert not _mc_common._count("x3").search(label)  # noqa: SLF001
+
+
+@pytest.mark.parametrize("label", ["4 K", "4 p", "٤ s"])
+def test_count_rejects_spaced_resolution_and_duration_markers(label: str) -> None:
+    assert not _mc_common._count("x4").search(label)  # noqa: SLF001
+
+
+@pytest.mark.parametrize("label", ["٤×", "٤\u200f×", "٤\u200eK", "٤\u202bp", "٤७ ثانية"])
+def test_duration_rejects_other_numeric_controls(label: str) -> None:
+    assert not _mc_common._duration("4s").search(label)  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_settings_refuse_a_mode_label_without_its_icon(page: Any) -> None:
+    await page.set_content('<button role="radio" aria-checked="true">Video</button>')
+    with pytest.raises(UiSelectorDriftError):
+        await MigratedComposer()._select(  # noqa: SLF001
+            page, page.locator("body"), axis="mode", text="Video"
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("axis", ["duration", "count"])
+async def test_numeric_radio_uses_the_group_not_the_unit(page: Any, axis: str) -> None:
+    # Deliberately identical number and word. Only the group distinguishes the controls.
+    await page.set_content(
+        """
+        <div role="radiogroup">
+          <button role="radio">٤×</button><button role="radio">٤۷</button>
+          <button role="radio">٤७</button><button role="radio">٤\u200fK</button>
+        </div>
+        <div role="radiogroup">
+          <button role="radio" id="duration">4 units</button><button role="radio">6 units</button>
+        </div>
+        <div role="radiogroup">
+          <button role="radio">\u202bx۱</button><button role="radio">2 units</button>
+          <button role="radio" id="count">4 units</button>
+        </div>
+        <script>document.onclick = e => e.target.setAttribute("aria-checked", "true")</script>
+        """
+    )
+    await MigratedComposer()._select(  # noqa: SLF001
+        page, page.locator("body"), axis=axis, text="x4" if axis == "count" else "4s"
+    )
+    assert await page.locator('[aria-checked="true"]').get_attribute("id") == axis
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before", "checked", "after"])
+async def test_numeric_radio_refuses_duplicates_on_both_reads(page: Any, when: str) -> None:
+    await page.set_content(
+        """
+        <div role="radiogroup">
+          <button role="radio">x1</button><button role="radio" id="choice">x2</button>
+        </div>
+        <script>
+          window.clicks = 0;
+          const choice = document.querySelector("#choice");
+          const duplicate = () => choice.after(choice.cloneNode(true));
+          choice.onclick = () => {
+            ++window.clicks;
+            choice.setAttribute("aria-checked", "true");
+            duplicate();
+          };
+        </script>
+        """
+    )
+    if when == "checked":
+        await page.evaluate('choice.setAttribute("aria-checked", "true")')
+    if when != "after":
+        await page.evaluate("duplicate()")
+    with pytest.raises(UiSelectorDriftError):
+        await MigratedComposer()._select(  # noqa: SLF001
+            page, page.locator("body"), axis="count", text="x2"
+        )
+    assert await page.evaluate("window.clicks") == (1 if when == "after" else 0)

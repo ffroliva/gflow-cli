@@ -6,7 +6,7 @@ Written as escapes because the patterns also run in the page, where ``\\d`` is A
 from __future__ import annotations
 
 # ASCII, Arabic-Indic and Persian digits, for use inside a character class.
-ANY_DIGIT = r"0-9\u0660-\u0669\u06f0-\u06f9"
+ANY_DIGIT = r"\d\u0660-\u0669\u06f0-\u06f9"
 # Space, or an invisible direction mark: the Persian page writes ``x1`` as ``\u202bx\u06f1``.
 LEADING = r"[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]*"
 
