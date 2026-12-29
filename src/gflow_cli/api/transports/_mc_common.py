@@ -31,6 +31,7 @@ from gflow_cli.api.transports._common import (
     safe_page_url,
     upload_marker,
 )
+from gflow_cli.api.transports._localized_number import ANY_DIGIT, LEADING, number_pattern
 from gflow_cli.api.transports._mc_page_guards import (
     PROMO_DIALOG_CLOSE as PROMO_DIALOG_CLOSE,
 )
@@ -802,10 +803,8 @@ def _duration(label: str) -> re.Pattern[str]:
     and the old count label ``4x`` because ``x`` does. A miss still raises
     exit 11 from :meth:`MigratedComposer._select` rather than clicking a wrong radio.
     """
-    marks = r"\s\u200e\u200f\u202a-\u202e\u2066-\u2069"  # invisible, before Arabic text
-    any_digit = r"0-9\u0660-\u0669\u06f0-\u06f9"  # in the page ``\d`` is ASCII only
-    number = "".join(rf"[{d}\u066{d}\u06f{d}]" for d in label.removesuffix("s"))
-    return re.compile(rf"^[{marks}]*{number}(?![{any_digit}])(?!\s*[pPkKxX]\b)[^{any_digit}]*$")
+    number = number_pattern(label.removesuffix("s"))
+    return re.compile(rf"^{LEADING}{number}(?!\s*[pPkKxX]\b)[^{ANY_DIGIT}]*$")
 
 
 def _count(label: str) -> re.Pattern[str]:
@@ -818,9 +817,9 @@ def _count(label: str) -> re.Pattern[str]:
     """
     number = label.strip().removeprefix("x").removesuffix("x").strip()
     return re.compile(
-        r"^\s*(?:x\s*)?"
-        + re.escape(number)
-        + r"(?!\d)(?!\s*[:/])(?!\s*(?:[pPkK]|s\b|Sek|giây|seg))\s*(?:x|[-a-zA-Z\s]+)?$",
+        rf"^{LEADING}(?:x\s*)?"
+        + number_pattern(number)
+        + r"(?!\s*[:/])(?!\s*(?:[pPkK]|s\b|Sek|giây|seg))\s*(?:x|[-a-zA-Z\s]+)?$",
         re.IGNORECASE,
     )
 

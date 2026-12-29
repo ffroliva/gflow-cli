@@ -21,13 +21,15 @@ Feature: Explicit Omni 1.2 binds every integer duration without generation
       | 14 |
       | 15 |
 
-  Scenario Outline: Bind an Omni 1.2 ingredient duration on the Arabic page
+  Scenario Outline: Bind an Omni 1.2 ingredient duration on a right-to-left page
     Given an existing migrated Flow project for the duration probe
-    And Flow is shown in Arabic
+    And Flow is shown in <language>
     When Omni 1.2 ingredients settings request <seconds> seconds
     Then the live duration slider is <seconds> seconds
 
     Examples:
-      | seconds |
-      | 3 |
-      | 10 |
+      | language | seconds |
+      | ar | 3 |
+      | ar | 6 |
+      | ar | 10 |
+      | fa | 6 |

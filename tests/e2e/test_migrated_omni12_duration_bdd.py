@@ -46,9 +46,9 @@ def project() -> dict[str, Any]:
     return {"project": value}
 
 
-@given("Flow is shown in Arabic")
-def arabic(duration_world: dict[str, Any]) -> None:
-    duration_world["language"] = "ar"
+@given(parsers.parse("Flow is shown in {language}"))
+def shown_in(duration_world: dict[str, Any], language: str) -> None:
+    duration_world["language"] = language
 
 
 @when(parsers.parse("Omni 1.2 ingredients settings request {seconds:d} seconds"))

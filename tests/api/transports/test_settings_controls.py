@@ -740,3 +740,23 @@ async def test_extend_slider_binds_in_every_direction_and_script(
     )
     assert await mx._set_extend_duration_slider(page.locator("body"), 6) is True  # noqa: SLF001
     assert await page.locator("input").input_value() == "6"
+
+
+@pytest.mark.parametrize("label", ["x2", "\u202bx\u06f2", "\u202bx\u0662", "\u200f2"])
+def test_count_label_is_matched_with_marks_and_translated_digits(label: str) -> None:
+    # The Persian page shows ``\u202bx\u06f2`` (measured live, 2026-12-29).
+    assert _mc_common._count("x2").search(label)  # noqa: SLF001
+    assert not _mc_common._count("x1").search(label)  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "\u202b\u06f3\u06f6\u06f0 \u067e\u06cc\u06a9\u0633\u0644",
+        "\u202b\u06f3 \u062b\u0627\u0646\u06cc\u0647",
+        "\u06f3\u06f6",
+    ],
+    ids=["resolution", "duration", "two-digits"],
+)
+def test_count_refuses_its_persian_siblings(label: str) -> None:
+    assert not _mc_common._count("x3").search(label)  # noqa: SLF001
