@@ -226,20 +226,22 @@ def write_sidecar_atomic(
     saved_audio: Path | None = None,
 ) -> None:
     """Write the ``words/1`` sidecar atomically without overwriting an existing file."""
-    payload = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    temporary = path.with_name(f".words-{secrets.token_hex(8)}.tmp")
+    temporary: Path | None = None
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     try:
+        payload = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        temporary = path.with_name(f".words-{secrets.token_hex(8)}.tmp")
         with os.fdopen(os.open(temporary, flags, 0o666), "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
         publish_output(temporary, path)
-    except (OSError, VideoAssemblyError) as exc:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
+    except (OSError, UnicodeEncodeError, VideoAssemblyError) as exc:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
         saved_note = f" (audio was saved to {saved_audio})" if saved_audio is not None else ""
         hint = (
             "Ensure the output directory is writable and no existing timings file blocks it; "

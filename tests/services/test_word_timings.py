@@ -320,3 +320,24 @@ def test_elevenlabs_timings_malformed_reply_is_charged_maybe(body: bytes) -> Non
     assert caught.value.to_problem_details()["next_action"] == "reconcile"
     assert secret not in str(caught.value)
     assert "Secret narration" not in str(caught.value)
+
+
+def test_write_sidecar_atomic_non_utf8_filename_preserves_error_contract(tmp_path: Path) -> None:
+    saved_audio = tmp_path / "voice-\udcff.mp3"
+    sidecar = tmp_path / "voice.words.json"
+    doc = build_sidecar_document(
+        out_file=saved_audio,
+        audio_bytes=b"ID3",
+        duration_ms=400,
+        language="en",
+        provider="elevenlabs",
+        source="native",
+        words=[WordTiming("Hello", 10, 200)],
+    )
+    with pytest.raises(ConfigurationError, match="audio was saved") as caught:
+        write_sidecar_atomic(sidecar, doc, charged="yes", saved_audio=saved_audio)
+    assert caught.value.charged == "yes"
+    assert caught.value.to_problem_details()["next_action"] == "reconcile"
+    assert str(saved_audio) in str(caught.value)
+    assert not sidecar.exists()
+    assert list(tmp_path.glob(".words-*.tmp")) == []
