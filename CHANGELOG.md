@@ -7,10 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
+  uv and the CLI. The wizard offers Chrome sign-in and assistant selection, then runs
+  diagnostics. Use `gflow setup --non-interactive` for diagnostics without prompts.
+
+- **Flow project collections (folders) over the wire (`gflow collection` & MCP twins, 0 credits).**
+  Added `gflow collection list|create|move|rename|delete` and matching credit-free MCP tools
+  (`gflow_list_collections`, `gflow_create_collection`, `gflow_move_to_collection`,
+  `gflow_rename_collection`, `gflow_delete_collection`) backed by Flow's `batchexecute` RPCs
+  (`Zzl0ze`, `Uxbujd`, `O2COMe`, `cz8Z4b`, `pGCYOe` with `collection_id` mask), with automatic
+  headless page-evaluation fallback when direct HTTP is unavailable. `create` supports idempotent
+  nested slash paths (`World/Locs/Area/Assets`). `delete` asks for confirmation in a terminal,
+  requires `--yes` otherwise, and requires `confirm=true` over MCP. A collection is named by its
+  UUID or its full path from the project root. Each write waits until Flow's listing shows it (about
+  10 s; about 45 s at most, then `listing_pending`), so repeating a `create` does not make a second folder.
+- **Automatic collection routing on image generation (`--collection` / `collection`).**
+  Single-prompt `gflow image t2i`, `gflow image i2i`, `gflow image generate`, and MCP
+  `gflow_generate_image` accept an optional collection UUID or slash path and move all generated
+  images into that folder after completion (creating missing path segments automatically; refused
+  for `provider=gemini` and async `wait=false`).
+- **Local folders follow collections.** Images generated with `--collection` / `collection` are saved
+  under `<output dir>/<collection path>/`, and `collection move` / `rename` move them and update the
+  catalog. Explicit output paths win, nothing is overwritten or written outside the output
+  directory. Sibling titles that would share a folder get an id suffix, and a note names any folder
+  that differs from its title.
+- **Out-of-sync flag.** An item deleted in Flow keeps its local file and is flagged, shown by
+  `collection list`, `data list images|videos`, `data media`, `gflow_list_collections` and
+  `gflow_show_media`. Browser deletions are noticed by `collection list` and `data sync`, which now
+  also reads projects with downloaded files. Nothing is deleted.
+- **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
+  collection; uploading a flagged file again clears its flag.
+
+### Changed
+
+- **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
+  yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
+  again in a minute.
+
 ### Fixed
 
+- **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
+  item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
+  gflow now reads the item id from the project's listing, also for an id the catalog does not know.
+- **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
+  is kept.** It went through Flow's composer, whose picker lists only images outside every
+  collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common
+  aspects and, at 9:16 with count 1, for `nano3` and `nano2-lite`; several local `--ref` files in a
+  measured shape are sent the same way. If Flow no longer has the image, its file is uploaded again.
 - **`gflow audio generate` points at the plan on a `paid_plan_required` refusal.** The hint said to
   check the sound's prompt, seconds and influence. The exit code stays 11.
+- **`video i2v` says how to use a start or end frame that is inside a collection.** Flow offers only
+  images outside every collection as a frame. The refusal (exit 32, nothing charged) now names the
+  command that moves the image to the project root.
 
 ## [0.124.0] — 2026-12-27
 

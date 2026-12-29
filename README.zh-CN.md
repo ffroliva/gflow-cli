@@ -10,6 +10,32 @@
 
 > 本文是 [README.md](README.md) 的中文翻译，内容以英文版为准；省略了部分状态徽章、统计数据、赞助者名单和 Star 历史，完整内容见英文版。命令、参数和程序输出保持英文。如发现翻译不准确，欢迎提交 [issue](https://github.com/ffroliva/gflow-cli/issues) 或 pull request。
 
+## 运行安装脚本
+
+在本地 [develop 分支](https://github.com/ffroliva/gflow-cli/tree/develop)的仓库根目录中，使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 运行以下命令即可启动设置向导。
+
+```bash
+uv run --frozen gflow setup
+```
+
+如果通过此方式连接 MCP 客户端，请保留仓库和 `.venv` 的原有位置。移动仓库后，请用 `uv sync` 重建环境，将客户端中 `gflow` 服务器的启动命令改为 `.venv/bin/gflow`（Windows 上为 `.venv\Scripts\gflow.exe`）的新绝对路径，然后重启客户端。重新运行向导不会覆盖已有配置。
+
+> **PyPI 上的 v0.124.0** 不包含 `gflow setup`。首次安装此版本时，以下脚本会先安装 CLI，然后以退出码 11 结束。如需使用设置向导，请运行上方的命令。
+
+在仓库根目录中，运行适用于你操作系统的命令。
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -123,7 +149,7 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 | | |
 |---|---|
 | **它是什么** | 一个 Python 包，同时是 Google Flow 的命令行工具（`gflow`）和 MCP 服务器（`gflow mcp run`、`gflow serve`） |
-| **面向 Agent** | **41 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
+| **面向 Agent** | **47 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
 | **面向终端** | 70 多个命令，退出码有明确类型，大多数支持 `--json` 输出；`gflow --help --json` 可为 Agent 输出完整命令树 |
 | **视频模型** | Veo 3.1 Lite 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
 | **图片模型** | Nano Banana 2.1、Nano Banana 2 Lite、Nano Banana 3 |
@@ -143,6 +169,21 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 - **跟踪花费和媒体**：Veo 积分余额（`gflow credits`）、本地媒体库（catalog，`gflow data`）、健康检查（`gflow doctor`），并可将输出保存到 S3、MinIO 或 Google Cloud Storage。
 
 即将推出的功能记录在 [#1367](https://github.com/ffroliva/gflow-cli/issues/1367)。
+
+## 如何在 Windows、macOS 或 Linux 上安装 gflow-cli？
+
+如果稳定版已包含设置向导，可使用 `uv` 安装 Google Flow CLI 并开始设置。
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+你可以在 Chrome 中登录 Google 账号，并选择通过 MCP 连接哪些 AI 助手。每一步都可以按回车键跳过。设置向导可随时重新运行，不消耗 Flow 积分。
+
+如果尚未安装 uv，请在[最新稳定版](https://github.com/ffroliva/gflow-cli/releases/latest)的发布附件中查找 `INSTALL.md`。其中的 PowerShell 或 Bash 命令会先校验脚本，再运行安装程序。如果找不到该文件或 `gflow setup` 命令，请按下文的手动步骤操作。
+
+在 CI 中，`gflow setup --non-interactive` 仅运行诊断。退出码 33 表示 `gflow doctor` 发现需要检查的项目，例如尚未创建登录配置。 [安装与故障排查](https://ffroliva.github.io/gflow-cli/docs/installation/)
 
 ## 连接 AI 客户端
 
@@ -309,7 +350,7 @@ Flow 已停用 Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 使用方式 | 命令行和 MCP 服务器（41 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
+| 使用方式 | 命令行和 MCP 服务器（47 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
 | 安装 | `uv tool install gflow-cli`（PyPI） | git clone，npm 构建 | npm、二进制文件 | 克隆、`pip install -e`、未打包的 Chrome 扩展、桥接进程 | npm | git clone，加载未打包的扩展 |
 | 官方 MCP Registry | 是 | — | — | — | 无 MCP | 无 MCP |
 | 通过 HTTP 提供 MCP | 是（`gflow serve`） | — | — | SSE（见其 `docs/MCP_GUIDE.md`） | 无 MCP | 无 MCP |

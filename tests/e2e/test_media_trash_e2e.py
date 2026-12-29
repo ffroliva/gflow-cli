@@ -29,7 +29,7 @@ from gflow_cli.cli import main
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.mcp import media_trash_tools
 from gflow_cli.services import credits
-from gflow_cli.services.media_trash import restore_media_service
+from gflow_cli.services.media_trash import restore_media_service, trash_media_service
 from tests.e2e._visibility import expected_visibility
 
 scenarios("../features/media_trash_live.feature")
@@ -97,6 +97,12 @@ def world(e2e_profile_dir: Path) -> Iterator[dict[str, Any]]:
         # Restore in a finally block through restore_media_service (direct, then browser)
         try:
             cleanup_e2e_media_trash(state)
+            if state.get("discard"):  # leave the upload in Flow's Trash
+                asyncio.run(
+                    trash_media_service(
+                        state["media_id"], project_id=state["project_id"], profile=profile
+                    )
+                )
         finally:
             if entity_id := state.get("character_id"):
                 removed = CliRunner().invoke(
@@ -217,6 +223,25 @@ def _generated_image(world: dict[str, Any], tmp_path: Path) -> None:
     # The id gflow reports for the image, which the user passes to media trash.
     world["media_id"] = str(images[0]["media_name"])
     world["project_id"] = project
+
+
+@given('an image uploaded by "gflow image upload --json" to the e2e project')
+def _uploaded_image(world: dict[str, Any], tmp_path: Path) -> None:
+    project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    if not project:
+        pytest.skip("GFLOW_CLI_E2E_PROJECT must be set: the image is uploaded to that project")
+    image = tmp_path / "upload.png"
+    Image.new("RGB", (640, 640), (60, 160, 120)).save(image)
+    result = CliRunner().invoke(
+        main,
+        ["image", "upload", str(image), "--project", project]
+        + ["--profile", world["profile"], "--json"],
+    )
+    assert result.exit_code == 0, f"upload failed ({result.exit_code}): {result.output[-400:]}"
+    # The catalog has no item id for an upload; only Flow's listing knows it.
+    world["media_id"] = str(json.loads(result.stdout)["media_id"])
+    world["project_id"] = project
+    world["discard"] = True
 
 
 @given("a character created from a local image in the e2e project")

@@ -1729,6 +1729,7 @@ def validate_t2i_flags(
     ui_mode: str | None,
     thinking_level: str | None,
     resolution: str | None = None,
+    collection: str | None = None,
 ) -> None:
     """Validate single-prompt-only and arm-conflict flags on ``gflow image t2i``."""
 
@@ -1764,6 +1765,10 @@ def validate_t2i_flags(
         (
             resolution is not None,
             "--resolution is single-prompt only; remove the extra prompts.",
+        ),
+        (
+            bool(collection and collection.strip()),
+            "--collection is single-prompt only; remove the extra prompts.",
         ),
     )
     for bad, msg in multi_only_errors:
