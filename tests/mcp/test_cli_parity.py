@@ -166,6 +166,10 @@ _MCP_EXEMPT: dict[str, str] = {
     "mcp run": "the MCP server bootstrap itself",
     "mcp setup": "client-config generator for the MCP server itself",
     "serve": "HTTP/SSE service bootstrap",
+    "setup": (
+        "interactive onboarding of the operator's own machine: sign-in consent and assistant "
+        "config writes need a person at a terminal; unattended it only runs `gflow doctor`"
+    ),
     "update": (
         "self-update of the running install — the manager would replace the venv "
         "under a live `gflow mcp run` and write its output onto the JSON-RPC stdout "

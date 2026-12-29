@@ -1,14 +1,33 @@
 ---
-description: "Install gflow-cli with uv, add the Chromium it drives through Playwright, and sign in to Google Flow once. Requirements and a check that it works."
+title: "Install gflow-cli on Windows, macOS and Linux"
+description: "Install the Google Flow CLI with uv, run gflow setup to sign in and connect MCP clients, and check diagnostic exit codes on Windows, macOS and Linux."
 ---
 
-# Installation
+# How to install gflow-cli on Windows, macOS and Linux
+
+Install the Google Flow CLI with `uv tool install gflow-cli`. Run `gflow setup`
+to sign in with Chrome, connect selected AI assistants through MCP and check
+your installation. Setup spends no Flow credits. You can skip either optional
+step and run the wizard again later.
+
+## Can I install gflow-cli without Python or uv?
+
+You do not need a system Python installation. uv can download a compatible
+Python interpreter. If you do not have uv, check the assets of the
+[latest stable release](https://github.com/ffroliva/gflow-cli/releases/latest)
+for **INSTALL.md**. Review the script, then copy the command for PowerShell
+on Windows or Bash on macOS and Linux. It verifies the script's SHA-256
+checksum before running it.
+
+If the release has no installer assets, [install uv](https://docs.astral.sh/uv/getting-started/installation/)
+and use the commands below. If your release lacks `gflow setup`, use the
+[manual sign-in instructions](AUTHENTICATION.md).
 
 ## Requirements
 
 - A Google account with Flow access — every video generation bills your own Flow credits, and images count against a daily image quota (a paid AI Pro/Ultra plan only affects credit allowances).
-- [`uv`](https://docs.astral.sh/uv/) to install the tool.
-- A Chromium the browser transport can drive (installed via Playwright, below).
+- Google Chrome for interactive sign-in. Installing Playwright Chromium alone
+  does not install Google Chrome.
 - A display for the one-time browser login (headless CI without a prerecorded profile won't work — see [Known issues](KNOWN_ISSUES.md)).
 
 ## Install the CLI
@@ -17,15 +36,32 @@ description: "Install gflow-cli with uv, add the Chromium it drives through Play
 uv tool install gflow-cli
 ```
 
-This puts `gflow` on your `PATH`. Verify:
+If the terminal cannot find `gflow`, add the directory printed by
+`uv tool dir --bin` to your PATH and reopen the terminal. Check the version
+and start guided setup.
 
 ```bash
 gflow --version
+gflow setup
 ```
 
-## Install the browser engine
+## What does exit code 33 mean after setup?
 
-gflow-cli drives Flow through a real Chrome session managed by Playwright. Install Chromium once:
+Exit code 33 means `gflow doctor` found an issue to check. The CLI may
+already be installed. For a missing profile, run `gflow auth login --browser chrome`
+from a desktop session. For a missing Playwright browser, follow the step below.
+Run `gflow doctor` again to check the result.
+
+For automated checks use `gflow setup --non-interactive`. It runs diagnostics
+without opening a browser for sign-in or editing assistant settings.
+See [setup options and exit codes](USAGE.md#gflow-setup).
+
+## Install Playwright Chromium
+
+Install Chromium once before using Playwright's bundled browser, including
+`gflow auth login --browser internal`. The wizard does not download Chromium.
+`gflow doctor` reads the browser registry, so a clean report alone cannot
+confirm the executable is on disk. Use Google Chrome for the guided sign-in.
 
 ```bash
 uv tool run --from gflow-cli playwright install chromium

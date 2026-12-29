@@ -6,6 +6,14 @@ description: "Drive gflow-cli from an AI assistant: Claude Code, Cursor, Codex o
 
 gflow-cli is built to be driven by an AI assistant. It ships an **MCP server**, so Claude Code, Cursor, Codex, or VS Code connects to it natively — no pasting docs, no copying commands back and forth. CI checks that every CLI command has an MCP tool or a recorded reason it does not, so your assistant can do almost anything the terminal can.
 
+## How do I connect an AI assistant to Google Flow?
+
+After [installing gflow-cli](installation.md), run `gflow setup` in a terminal.
+Choose the assistants you want to connect, confirm the list and restart those apps.
+For a single client, use a targeted command such as `gflow mcp setup --target codex`.
+Running `gflow mcp setup` without a target configures all detected clients.
+See [MCP client configuration](MCP.md) for manual setup and credit controls.
+
 ## Start the server
 
 ```bash

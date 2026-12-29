@@ -10,6 +10,9 @@ CLI command reference. For environment variables see [CONFIGURATION](CONFIGURATI
 gflow [OPTIONS] COMMAND [ARGS]...
 
 Commands:
+  setup     Guide sign-in and MCP client selection, then run diagnostics.
+    --non-interactive           Run diagnostics only, without prompts.
+
   docs      Browse gflow's own documentation (offline, read-only).
     (no args)                   List every topic and what it covers.
     TOPIC                       Print one page as raw Markdown (pipes cleanly).
@@ -3390,6 +3393,47 @@ gflow logs clean --file run.log --yes       # remove the values, keep the rest; 
   <https://myaccount.google.com/device-activity> or change the Google password, then run `gflow auth login`.
 
 Exit code `0` when nothing is left, `33` when values or unreadable files remain.
+
+## `gflow setup`
+
+Run `gflow setup` after `uv tool install gflow-cli`, or rerun it to connect an
+assistant later. Leave sign-in and assistant selection blank to skip both.
+You can also run `gflow auth login --browser chrome` separately with a display.
+The wizard spends no credits, accepts no upload terms and generates no media.
+
+For a computer without uv, look for **INSTALL.md** in the assets of a
+[stable release](https://github.com/ffroliva/gflow-cli/releases/latest).
+Review the script for your platform before copying the matching command.
+If the asset is absent, use the [manual uv installation](https://docs.astral.sh/uv/getting-started/installation/).
+The command downloads a versioned script, checks its SHA-256 digest and runs it
+with terminal input available. The digest identifies the script from that release.
+You still trust the release publisher, uv, PyPI and the installed packages.
+The script installs the current stable package, which can be newer than the script.
+
+The installer uses a temporary working directory so a project's local `.env`
+does not configure first sign-in. Running `gflow setup` yourself uses the normal
+configuration for your current directory. Follow any PATH instructions printed
+by the installer. If a download or checksum fails, check your connection, proxy
+and release version before retrying. Keep verification enabled.
+
+The wizard lists detected assistants. Enter comma-separated numbers, review
+the selection and confirm it. Each selection uses [MCP setup](MCP.md) for
+that client. Existing server entries are preserved. Restart changed clients.
+The registered server can expose paid tools. If you need a credit-free server,
+skip this step and configure `gflow mcp run --no-spend` manually.
+
+For unattended installation, run the verified file with
+`bash install.sh --non-interactive` or `.\install.ps1 -NonInteractive`.
+For an installed CLI use `gflow setup --non-interactive`. CI and redirected
+input or output also suppress prompts. Setup then runs only `gflow doctor`,
+which can make read-only requests using an existing profile.
+
+Exit 33 means diagnostics found something to inspect. The package can be
+installed successfully even when a profile or Playwright Chromium is missing.
+Exit 11 indicates a configuration or bootstrap failure. Resolve a conflicting
+install with its original package manager. Use `gflow update` for upgrades.
+To uninstall a uv tool use `uv tool uninstall gflow-cli`. Profiles, assistant
+configuration and generated files are separate from the tool installation.
 
 ## `gflow update`
 
