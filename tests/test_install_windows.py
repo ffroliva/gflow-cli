@@ -64,8 +64,16 @@ def _run_installer(
     }
     env.pop("PSModulePath", None)
     script = Path(__file__).resolve().parents[1] / "install.ps1"
+    invocation = ["-File", str(script), "-NonInteractive"]
+    if setup_exit:
+        env["INSTALL_SCRIPT"] = str(script)
+        invocation = [
+            "-Command",
+            "$PSNativeCommandUseErrorActionPreference=$true; "
+            "& $env:INSTALL_SCRIPT -NonInteractive; exit $LASTEXITCODE",
+        ]
     return subprocess.run(
-        [powershell, "-NoProfile", "-File", str(script), "-NonInteractive"],
+        [powershell, "-NoProfile", *invocation],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -106,8 +114,9 @@ def test_windows_installer_refuses_foreign_gflow(powershell: str, tmp_path: Path
     assert not any(line.startswith("gflow ") for line in calls)
 
 
-def test_doctor_findings_survive_setup(powershell: str, tmp_path: Path) -> None:
-    assert _run_installer(tmp_path, powershell, setup_exit=33).returncode == 33
+@pytest.mark.parametrize("code", [33, 130])
+def test_setup_status_survives_native_errors(powershell: str, tmp_path: Path, code: int) -> None:
+    assert _run_installer(tmp_path, powershell, setup_exit=code).returncode == code
 
 
 def test_unattended_legacy_install_is_preserved(powershell: str, tmp_path: Path) -> None:

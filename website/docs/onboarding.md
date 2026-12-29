@@ -38,7 +38,8 @@ Install the CLI:
 uv tool install gflow-cli
 ```
 
-If `gflow doctor` reports missing Playwright Chromium, install it once.
+Install Playwright Chromium once if you plan to use the bundled browser.
+The wizard uses Google Chrome for sign-in and does not install Chromium.
 
 ```bash
 uv tool run --from gflow-cli playwright install chromium

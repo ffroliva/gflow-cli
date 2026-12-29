@@ -680,13 +680,15 @@ def test_bad_configuration_does_not_suggest_upgrade(tmp_path: Path) -> None:
 
 
 def test_mismatched_launcher_stops_before_setup(tmp_path: Path) -> None:
-    tool_bin = tmp_path / "bin"
+    tool_bin = tmp_path / "guided-setup" / "bin"
     log = tmp_path / "gflow.log"
     _make_fake_uv(tool_bin / "uv", tool_bin, tmp_path / "uv.log", log, installed=True)
     _write_exec(tool_bin / "gflow", _make_fake_gflow_script(log).replace("0.124.0", "0.100.0"))
     result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[tool_bin])
     assert result.returncode == 11
-    assert "setup" not in log.read_text()
+    assert [line for line in log.read_text().splitlines() if line.startswith("ARGS:")] == [
+        "ARGS:--version"
+    ]
 
 
 def test_rerun_preserves_existing_uv_tool_and_propagates_exit_code(tmp_path: Path) -> None:

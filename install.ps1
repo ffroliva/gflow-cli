@@ -2,6 +2,8 @@
 param([switch]$NonInteractive)
 
 $ErrorActionPreference = 'Stop'
+# Native commands report diagnostic and interrupt statuses through LASTEXITCODE.
+$PSNativeCommandUseErrorActionPreference = $false
 $architecture = $env:PROCESSOR_ARCHITECTURE
 if ($env:PROCESSOR_ARCHITEW6432) { $architecture = $env:PROCESSOR_ARCHITEW6432 }
 switch ($architecture) {

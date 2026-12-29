@@ -58,7 +58,10 @@ See [setup options and exit codes](USAGE.md#gflow-setup).
 
 ## Install Playwright Chromium
 
-If diagnostics report missing Playwright Chromium, install it once.
+Install Chromium once before using Playwright's bundled browser, including
+`gflow auth login --browser internal`. The wizard does not download Chromium.
+`gflow doctor` reads the browser registry, so a clean report alone cannot
+confirm the executable is on disk. Use Google Chrome for the guided sign-in.
 
 ```bash
 uv tool run --from gflow-cli playwright install chromium
