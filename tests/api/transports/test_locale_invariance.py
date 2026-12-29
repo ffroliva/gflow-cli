@@ -8,6 +8,7 @@ import io
 import json
 import re
 import tokenize
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -155,12 +156,27 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         existing = {"Sek", "giây", "seg"} if fn.name == "_count" else set()
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
+
+                def decode_escape(match: re.Match[str]) -> str:
+                    escape = match.group()
+                    try:
+                        if escape.startswith(r"\N{"):
+                            return unicodedata.lookup(escape[3:-1])
+                        return chr(int(escape[2:], 16))
+                    except (KeyError, ValueError):
+                        return escape
+
+                literal = re.sub(
+                    r"\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|x[0-9a-fA-F]{2}|N\{[^{}]+\})",
+                    decode_escape,
+                    node.value,
+                )
                 # Remove regex syntax before checking words, independent of their suffix.
                 literal = re.sub(
                     r"\[(?:\\.|[^\]\\])*\]|\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
                     r"x[0-9a-fA-F]{2}|N\{[^{}]+\}|.)",
                     " ",
-                    node.value,
+                    literal,
                 )
                 words = re.findall(r"[^\W\d_]{2,}", literal)
                 if set(words) - existing:
@@ -336,6 +352,19 @@ async def _try_select_existing_by_filename():
 def test_measured_number_helpers_cannot_grow_translated_unit_lists(
     helper: str, pattern: str
 ) -> None:
+    source = f"def {helper}(label):\n    return re.compile({pattern!r})"
+    assert _label_lines(source, "_mc_common.py") == [2]
+
+
+@pytest.mark.parametrize(
+    ("helper", "pattern"),
+    [
+        ("_duration", r"(?:\u79d2|\u79d2\u9418)$"),
+        ("_duration", r"\u0073\U00000065\x63\N{LATIN SMALL LETTER O}\u006e\x64\u0073$"),
+        ("_count", r"\U00000074\u0069\x6d\N{LATIN SMALL LETTER E}\x73$"),
+    ],
+)
+def test_escaped_translated_units_are_rejected(helper: str, pattern: str) -> None:
     source = f"def {helper}(label):\n    return re.compile({pattern!r})"
     assert _label_lines(source, "_mc_common.py") == [2]
 
