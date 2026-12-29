@@ -38,7 +38,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError, TransportTimeoutError
+from gflow_cli.errors import ConfigurationError, TransportTimeoutError, free_read
 from gflow_cli.services import collection_mirror
 from gflow_cli.services.catalog_sync import parse_project_contents
 
@@ -186,14 +186,14 @@ async def _settled(
     client: FlowApiClient | None = None,
     budget: _Budget | None = None,
     visibility: BrowserVisibility = BrowserVisibility.HEADLESS,
-    written: bool = True,
+    must_read: bool = False,
 ) -> bool:
     """Wait until Flow's listing shows a write; ``False`` when it did not in time.
 
     One deadline covers the direct reads and the browser, stalled replies included.
 
-    After a write that succeeded, a failed read is logged, never raised; before one
-    (``written`` False) it is raised.
+    A failed read is logged, not raised, because the write already succeeded; ``must_read``
+    raises it, for a read before the write.
     """
 
     async def _poll(read: Callable[[], Awaitable[_Listing]]) -> bool:
@@ -224,7 +224,7 @@ async def _settled(
     except TimeoutError:
         log.info("collections.listing_pending", project_id=project_id)
     except Exception as exc:
-        if not written:
+        if must_read:
             raise
         log.warning("collections.settle_read_failed", error=str(exc))
     finally:
@@ -751,8 +751,8 @@ async def listed_item_id(
 ) -> str | None:
     """The item id Flow lists ``media_id`` under; ``None`` when unlisted.
 
-    ``wait`` gives a new item the time Flow takes to list it. A listing that cannot be
-    read raises.
+    ``wait`` is for an item that must be listed: it gives a new one the time Flow takes, and
+    a listing that cannot be read raises. Without it, such a listing is ``None``.
     """
     wanted = media_id.lower()
     found: list[str] = []
@@ -767,14 +767,19 @@ async def listed_item_id(
         return bool(found) or not wait
 
     reads = get_settings().wire_reads
-    await _settled(
-        profile_dir, project_id, _listed, wire_reads=reads, visibility=visibility, written=False
-    )
-    if not was_read:
-        raise TransportTimeoutError(
-            detail="Flow did not answer the project listing in time, so nothing was sent.",
-            charged="no",
+    with free_read():
+        await _settled(
+            profile_dir,
+            project_id,
+            _listed,
+            wire_reads=reads,
+            visibility=visibility,
+            must_read=wait,
         )
+        if wait and not was_read:
+            raise TransportTimeoutError(
+                detail="Flow did not answer the project listing in time, so nothing was sent."
+            )
     return found[0] if found else None
 
 

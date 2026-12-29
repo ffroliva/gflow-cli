@@ -37,7 +37,7 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     ConfigurationError,
     DataStoreError,
-    RateLimitError,
+    NetworkError,
     TransportTimeoutError,
     WireFormatError,
 )
@@ -1216,11 +1216,11 @@ async def test_an_image_the_listing_does_not_show_yet_is_not_sent(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cataloged", [True, False])
-@pytest.mark.parametrize("failure", [RateLimitError(detail="slow down"), None])
-async def test_a_listing_that_cannot_be_read_is_reported_and_nothing_is_sent(
+@pytest.mark.parametrize("failure", [NetworkError(detail="HTTP 503"), None])
+async def test_a_listing_that_cannot_be_read_stops_only_a_cataloged_image(
     catalog: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception | None, cataloged: bool
 ) -> None:
-    """``failure`` None: Flow never answers. Neither case is an image Flow does not list."""
+    """``failure`` None: Flow never answers. An uncataloged id can be a video's: sent as given."""
 
     async def _read(*_a: object, **_kw: object) -> None:
         if failure:
@@ -1239,12 +1239,19 @@ async def test_a_listing_that_cannot_be_read_is_reported_and_nothing_is_sent(
             flow_project_id="p-1",
             profile_name="test_prof",
         )
-    mock_trash = AsyncMock()
+    mock_trash = AsyncMock(
+        return_value=_echo("up-media", "p-1", archived=True, workflow_slot="up-media")
+    )
     monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
 
-    with pytest.raises(RateLimitError if failure else TransportTimeoutError):
+    if not cataloged:
+        await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+        mock_trash.assert_awaited_once()
+        return
+    with pytest.raises(NetworkError if failure else TransportTimeoutError) as refused:
         await trash_media_service("up-media", profile="test_prof", project_id="p-1")
 
+    assert refused.value.charged == "no"
     mock_trash.assert_not_awaited()
 
 
