@@ -344,6 +344,9 @@ Local folders follow collections: files generated with `collection` are saved un
 
 ## Video Seam Tool
 
+Only frames starting inside the overlap qualify. If either window contains no frame, the tool
+returns `VideoAssemblyError`. See [video seam](USAGE.md#gflow-video-seam) for cut times and scoring.
+
 Read-only, credit-free local tool (requires the `chain` extra; optional NumPy acceleration):
 
 * `gflow_video_seam(clip_a, clip_b, overlap, max_score=0.2, sample_fps=24.0)`: Compares the last `overlap` seconds of `clip_a` against the first `overlap` seconds of `clip_b` at 96×54 grayscale and returns `a_from`, `cut_a`, `cut_b`, `drift`, `score`, `nominal_score`, `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Input paths are confined to `GFLOW_CLI_OUTPUT_DIR` and `GFLOW_CLI_MCP_INPUT_DIRS` over HTTP, or over stdio when `GFLOW_CLI_MCP_INPUT_DIRS` is set. Fails with `VideoAssemblyError` (`charged: "no"`) when `score > max_score`.

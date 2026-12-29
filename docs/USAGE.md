@@ -759,6 +759,10 @@ Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score
 `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
 later in `CLIP_B` than its nominal position.
 
+Only frames that start inside the overlap qualify. If the window contains no frame, increase
+`--overlap` to include one. Inspect the cut before trimming. A low score can also occur on two
+flat frames with no visible motion.
+
 MCP twin: `gflow_video_seam` ([MCP](MCP.md)).
 
 ## `gflow video transcribe` and `gflow video captions`

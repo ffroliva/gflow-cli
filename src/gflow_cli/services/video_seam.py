@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -175,7 +176,7 @@ def _decode_window(
 ) -> tuple[float | None, float, list[tuple[float, list[float]]]]:
     av = _import_av()
     step = 1.0 / sample_fps
-    collected: list[tuple[float, list[float]]] = []
+    collected: deque[tuple[float, list[float]]] = deque()
     try:
         with av.open(str(clip_path)) as container:
             if not container.streams.video:
@@ -196,6 +197,13 @@ def _decode_window(
                 rel_pts = pts - origin_s
                 if not tail and rel_pts > overlap + step:
                     break
+                while (
+                    tail
+                    and duration_s is None
+                    and collected
+                    and collected[0][0] < rel_pts - overlap - _EPS
+                ):
+                    collected.popleft()
                 if (not tail and rel_pts + _EPS >= 0.0) or (
                     tail and (tail_floor is None or rel_pts >= tail_floor)
                 ):
@@ -204,9 +212,7 @@ def _decode_window(
         raise
     except Exception as exc:  # noqa: BLE001
         raise _fail(f"Failed to decode video {clip_path}: {exc}") from exc
-    if not collected:
-        raise _fail(f"No decodable video frames found in {clip_path}.")
-    return duration_s, est_step, collected
+    return duration_s, est_step, list(collected)
 
 
 def _resample_window(
@@ -221,6 +227,10 @@ def _resample_window(
     step = 1.0 / sample_fps
     window_start = max(0.0, duration_s - overlap) if tail else 0.0
     window_end = duration_s if tail else overlap
+    # An in-window target can have its nearest frame outside the overlap.
+    collected = [f for f in collected if window_start - _EPS <= f[0] <= window_end + _EPS]
+    if not collected:
+        raise _fail("No video frame starts inside the requested overlap.")
     count = max(1, int(math.floor(overlap * sample_fps + _EPS)) + 1)
     targets = [t for k in range(count) if (t := window_start + k * step) <= window_end + _EPS]
     if tail:
@@ -254,6 +264,8 @@ def _sample_window_frames(
     duration_s, est_step, collected = _decode_window(
         clip_path, tail=tail, overlap=overlap, sample_fps=sample_fps
     )
+    if not collected:
+        raise _fail(f"No decodable video frames found in {clip_path}.")
     if duration_s is None:
         duration_s = collected[-1][0] + est_step
         _check_duration(duration_s, overlap=overlap, sample_fps=sample_fps, clip_path=clip_path)

@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from gflow_cli.errors import VideoAssemblyError
+from gflow_cli.services import video_seam
 from gflow_cli.services.video_seam import (
     _sample_window_frames,
     compute_score_matrix,
@@ -98,6 +99,31 @@ def test_find_video_seam_tolerates_brightness_shift(tmp_path: Path) -> None:
     result = find_video_seam(clip_a, clip_b, overlap=1.0, sample_fps=24.0)
     assert result.score < 0.08
     assert abs(result.drift - 0.3) <= (1.0 / 24.0) + 1e-3
+
+
+def test_unknown_duration_retains_only_the_rolling_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = _write_clip(tmp_path / "a.mp4", start_t=0, duration_s=5, fps=12)
+    monkeypatch.setattr(video_seam, "_container_duration", lambda stream: None)
+    _, _, frames = video_seam._decode_window(clip, tail=True, overlap=0.25, sample_fps=12)
+    assert 3 <= len(frames) <= 4
+    assert frames[-1][0] == pytest.approx(5 - 1 / 12)
+
+
+@pytest.mark.parametrize("tail", [True, False])
+def test_nearest_frames_stay_inside_the_window(tmp_path: Path, tail: bool) -> None:
+    clip = _write_clip(tmp_path / "a.mp4", start_t=0, duration_s=2, fps=8)
+    _, start, times, _ = _sample_window_frames(clip, tail=tail, overlap=0.225, sample_fps=24)
+    assert times and all(start <= t <= start + 0.225 for t in times)
+
+
+def test_no_frame_inside_tail_refuses_instead_of_cutting_early(tmp_path: Path) -> None:
+    a = _write_clip(tmp_path / "a.mp4", start_t=0, duration_s=2, fps=8)
+    b = _write_clip(tmp_path / "b.mp4", start_t=1.75, duration_s=2, fps=8)
+    with pytest.raises(VideoAssemblyError, match="overlap") as caught:
+        find_video_seam(a, b, overlap=0.1)
+    assert caught.value.charged == "no"
 
 
 def test_find_video_seam_rejects_unrelated_clips(tmp_path: Path) -> None:
