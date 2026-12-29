@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+EMPTY_EFFECTS = "<a:effectLst/>"
+
 
 @dataclass(frozen=True)
 class Box:
@@ -43,6 +45,7 @@ class Picture:
     name: str | None
     corner_adj: int | None  # rounded-rectangle ``adj`` value, when a clip path rounds it
     alpha_amt: int | None  # ``alphaModFix`` amount, when the picture is translucent
+    effect_xml: str = EMPTY_EFFECTS
 
 
 @dataclass(frozen=True)

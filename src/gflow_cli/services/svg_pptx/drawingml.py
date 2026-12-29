@@ -11,11 +11,14 @@ from gflow_cli.services.svg_path import Seg
 from gflow_cli.services.svg_pptx.color import alpha_amount, is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.color import color as parse_paint
 from gflow_cli.services.svg_pptx.context import Context
-from gflow_cli.services.svg_pptx.defs import Gradient, url_id
-from gflow_cli.services.svg_pptx.geometry import Matrix, apply, emu
+from gflow_cli.services.svg_pptx.defs import Gradient, Shadow, url_id
+from gflow_cli.services.svg_pptx.geometry import Matrix, apply, decompose, emu
+from gflow_cli.services.svg_pptx.model import EMPTY_EFFECTS
 from gflow_cli.services.svg_pptx.parse import local
 from gflow_cli.services.svg_pptx.style import compute_style
 from gflow_cli.services.svg_pptx.units import length, to_float
+
+_MAX_POSITIVE_COORD_EMU = 27_273_042_316_900
 
 
 def alpha_xml(alpha: float) -> str:
@@ -137,17 +140,55 @@ def line_xml(ctx: Context, style: dict[str, str], scale: float) -> str:
     return f'<a:ln w="{width_emu}" cap="{cap}">{paint}{dash}{join}{ends}</a:ln>'
 
 
-def effect_xml(ctx: Context, style: dict[str, str]) -> str:
-    fid = url_id(style.get("filter"))
+def _shadow_box_shift(
+    ctx: Context, fid: str, shadow: Shadow, bounds: tuple[float, float] | None
+) -> float:
+    """Largest displacement as a fraction of the untransformed object box, excluding blur."""
+    if not shadow.alpha or bounds is None or min(bounds) <= 0:
+        return 0.0
+    if ctx.ids[fid].get("filterUnits", "objectBoundingBox").strip() != "objectBoundingBox":
+        return 0.0
+    return max(abs(shadow.dx) / bounds[0], abs(shadow.dy) / bounds[1])
+
+
+def effect_xml(
+    ctx: Context, style: dict[str, str], m: Matrix, bounds: tuple[float, float] | None
+) -> str:
+    raw_filter = (style.get("filter") or "").strip()
+    if raw_filter.lower() in ("", "none"):
+        return EMPTY_EFFECTS
+    fid = url_id(raw_filter)
     if fid is None:
-        return "<a:effectLst/>"
+        ctx.report.degraded["filter"] += 1
+        return EMPTY_EFFECTS
     shadow = ctx.defs.shadows.get(fid)
     if shadow is None:
         ctx.report.degraded["filter"] += 1
-        return "<a:effectLst/>"
-    blur = round(shadow.std * 2 * ctx.scale)
-    dist = round(math.hypot(shadow.dx, shadow.dy) * ctx.scale)
-    direction = round((math.degrees(math.atan2(shadow.dy, shadow.dx)) % 360) * 60000)
+        return EMPTY_EFFECTS
+    a, b, c, d, _e, _f = m
+    dx, dy = a * shadow.dx + c * shadow.dy, b * shadow.dx + d * shadow.dy
+    sx, sy, _rot = decompose(m)
+    blur_scale = (sx + sy) / 2
+    raw_blur = shadow.std * 2 * blur_scale * ctx.scale
+    raw_dist = math.hypot(dx, dy) * ctx.scale
+    if (
+        not (math.isfinite(raw_blur) and math.isfinite(raw_dist))
+        or raw_blur < 0
+        or raw_blur > _MAX_POSITIVE_COORD_EMU
+        or raw_dist > _MAX_POSITIVE_COORD_EMU
+    ):
+        ctx.report.degraded["filter"] += 1
+        return EMPTY_EFFECTS
+    # The default SVG filter extends 10% beyond each side. Keep partially visible shadows.
+    shift = _shadow_box_shift(ctx, fid, shadow, bounds)
+    if shift > 0.1:
+        ctx.report.degraded["filter"] += 1
+        # A blur can reach back into the region even when the shifted box misses it.
+        if shift >= 1.1 and shadow.std == 0:
+            return EMPTY_EFFECTS
+    blur = round(raw_blur)
+    dist = round(raw_dist)
+    direction = round((math.degrees(math.atan2(dy, dx)) % 360) * 60000) % 21_600_000
     return (
         f'<a:effectLst><a:outerShdw blurRad="{blur}" dist="{dist}" dir="{direction}" '
         f'algn="ctr" rotWithShape="0"><a:srgbClr val="{shadow.color}">{alpha_xml(shadow.alpha)}'

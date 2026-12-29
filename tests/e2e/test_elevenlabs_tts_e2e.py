@@ -61,6 +61,13 @@ def _assert_delivered(out_file: Path, report: dict[str, Any]) -> None:
 
 def test_the_installed_cli_narrates_with_elevenlabs(tts_case: dict[str, Any]) -> None:
     installed: InstalledGFlow = tts_case["installed"]
+    install = subprocess.run(
+        ["uv", "pip", "install", "--python", str(installed.python), "av>=12"],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert install.returncode == 0, install.stderr
     out_file = tts_case["root"] / "cli.mp3"
     result = subprocess.run(
         [
@@ -76,6 +83,7 @@ def test_the_installed_cli_narrates_with_elevenlabs(tts_case: dict[str, Any]) ->
             str(len(_TEXT)),
             "--out-file",
             str(out_file),
+            "--timings",
             "--json",
         ],
         capture_output=True,
@@ -84,7 +92,12 @@ def test_the_installed_cli_narrates_with_elevenlabs(tts_case: dict[str, Any]) ->
         timeout=180,
     )
     assert result.returncode == 0, result.stderr
-    _assert_delivered(out_file, json.loads(result.stdout))
+    report = json.loads(result.stdout)
+    _assert_delivered(out_file, report)
+    doc = json.loads(Path(report["timings_path"]).read_text(encoding="utf-8"))
+    assert (doc["schema"], doc["provider"], doc["source"]) == ("words/1", "elevenlabs", "native")
+    assert [word["text"] for word in doc["words"]] == _TEXT.split()
+    assert doc["audio"]["duration_ms"] > 0
     assert os.environ["ELEVENLABS_API_KEY"] not in result.stdout + result.stderr
 
 

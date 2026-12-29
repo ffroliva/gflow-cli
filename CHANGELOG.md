@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also reads projects with downloaded files. Nothing is deleted.
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
+- **Opt-in `--timings` word-level sidecar (`words/1`) for `gflow voice tts` (`gflow_voice_tts`) (#2102).**
+  Writes `<out-file>.words.json` alongside the audio and adds `timings_path` to `--json` output.
+  Edge and ElevenLabs provide native timings and require PyAV (`[chain]`) to measure MP3
+  duration. Gemini bills for synthesis, saves the audio and returns a `ConfigurationError`
+  because it does not provide timings. An existing sidecar is refused before
+  synthesis (except an empty file older than 60 s, cleared like `--out-file`).
 
 ### Changed
 
@@ -49,12 +55,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
   yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
   again in a minute.
+- **Composite SVG shadow filters now map to PowerPoint outer shadows in `gflow image pptx` (#2120).**
+  Composite outer-shadow graphs that place `SourceGraphic` over a flood-coloured, blurred,
+  optionally offset `SourceAlpha` (via `feMerge` or `feComposite operator="over"`) now emit
+  `<a:outerShdw>` on both vector shapes and `<image>` layers. Single `feDropShadow` filters
+  use the SVG defaults for omitted offsets and blur. Unsupported filters, explicit filter
+  bounds and invalid shadow coordinates are counted under `degraded.filter`.
+
+- **Ambiguous duration or output count controls now stop the run with exit 23 (#2333).** If several
+  controls on `flow.google.com` match the requested value, gflow stops before submission.
 
 ### Fixed
 
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
   item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
   gflow now reads the item id from the project's listing, also for an id the catalog does not know.
+- **`--duration` on right-to-left Flow pages (#2333).** The slider now moves up from its minimum in
+  either reading direction. Duration and count checks recognise Arabic and Persian digits and
+  leading direction marks.
 - **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
   is kept.** It went through Flow's composer, whose picker lists only images outside every
   collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common

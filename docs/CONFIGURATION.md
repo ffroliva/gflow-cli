@@ -1,29 +1,48 @@
 # Configuration
 
-`gflow-cli` is configured via three layers, with a strict precedence order:
+## Shared configuration rules
+
+`gflow` and [`musectl`](https://github.com/ffroliva/musectl/blob/main/docs/CONFIGURATION.md)
+use environment variable names as keys. For the same key, the first source wins.
 
 ```text
-CLI flag (highest)  >  environment variable  >  .env file  >  built-in default (lowest)
+CLI flag > environment variable > local file > <home>/.env > default
 ```
 
-Every setting validates at startup via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/). Bad values fail loudly with the offending key + the rule it violated, never silently.
+The local file defaults to `./.env`. Set `GFLOW_CLI_ENV_FILE` (`MUSECTL_ENV_FILE`
+in `musectl`) to replace it. The flag `--env-file PATH` takes priority and works
+before or after the subcommand.
+
+For file-backed settings, `config set` and `config unset` target `<home>/.env`
+by default. Add `--local` for the local file. With an existing `job.env`,
+compare the write destination and the source of a value.
+
+```bash
+gflow --env-file job.env config path --local
+gflow config get GFLOW_CLI_MAX_CREDITS --show-origin --env-file job.env
+```
+
+Plain `config get KEY` prints the effective value or exits 1 with no output.
+With `--json`, a missing value gives `effective: null` and exit 0.
+`config set` validates input, rejects CR, LF, NUL and `${NAME}` references,
+and warns on stderr if a higher-priority source wins. Writes to `.env` files are atomic and owner-only.
 
 ## Changing settings with `gflow config`
 
-`gflow config` edits the two [`.env` files](#env-loading); see [USAGE § `gflow config`](USAGE.md#gflow-config-list--get--set--unset--path).
+See [file loading](#env-loading) and the [command reference](USAGE.md#gflow-config-list--get--set--unset--path).
 
 ```bash
-gflow config set GFLOW_CLI_MAX_CREDITS 50        # --local writes ./.env
-gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --stdin
+gflow config set GFLOW_CLI_MAX_CREDITS 50
+gflow config set GFLOW_CLI_LLM_API_KEY  # hidden prompt or --stdin
 ```
 
-- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
-- `set` refuses *environment-only* keys: `GFLOW_CLI_ENV_FILE`, `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
-- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` and a `GFLOW_CLI_HOME` line in `<home>/.env` (`env.unknown_keys`, exit `33`).
+- `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` use `gflow auth use` and `gflow telemetry`. Neither accepts `--local`.
+- `set` refuses deprecated keys and environment-only keys (`GFLOW_CLI_ENV_FILE`, `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`).
+- `gflow doctor` flags unknown `GFLOW_*` or `FLOW_CLI_*` keys and a home file that sets its own location (`env.unknown_keys`, exit 33).
 
 ## Reference
 
-Each variable in `.env.template` documented here.
+Settings in [`.env.template`](../.env.template).
 
 ### `GFLOW_CLI_HOME`
 
@@ -774,11 +793,20 @@ For images, `--out DIR` writes flat as `<DIR>/<media_name>_<n>.png` — file pat
 
 ## .env loading
 
-`gflow-cli` loads **two** `.env` files via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/): `$GFLOW_CLI_HOME/.env` and either `--env-file PATH` / `GFLOW_CLI_ENV_FILE` or CWD `./.env`. Precedence: `CLI flag > env > named file (or ./.env) > <home>/.env > default`; canonical spellings beat aliases in either file. When set, `--env-file` / `GFLOW_CLI_ENV_FILE` replaces `./.env` (which is skipped), fails exit 11 if missing, a directory, unreadable, or non-UTF-8 (including `gflow config`), is targeted by `config set/unset/path --local`, and reports `origin: "env-file"` in `--show-origin --json`. Global options (`--env-file`, `--verbose`/`-v`) work before or after subcommands (except subcommands with their own `-v`/`--verbose`, like `gflow update`).
+`gflow` loads [both files](#shared-configuration-rules) via [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/).
+Canonical spellings beat aliases in either file. A missing, unreadable or non-UTF-8
+named file or a directory causes exit 11 even for `gflow config`.
+`--show-origin --json` reports `origin: "env-file"` for a named file.
+`--verbose` works on either side of a command unless it defines its own, as `update` does.
 
-Home resolves from `GFLOW_CLI_HOME` env, else the named/CWD `.env`, else the platform default (`Settings.home`). A `GFLOW_CLI_HOME` line inside `<home>/.env` is ignored (`config get`, `config list`, `gflow://config`, `gflow doctor` `env.unknown_keys`, exit 33); move it to env or the active named/CWD file (`--local`). Blank `GFLOW_CLI_HOME=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_DB_PATH=`, or `GFLOW_CLI_HAR_PATH=` means unset, never CWD.
+`GFLOW_CLI_HOME` comes from the environment, then the local file, then the platform
+default. A home setting in `<home>/.env` has no effect. Move it to the environment
+or local file. Blank `GFLOW_CLI_HOME`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_DB_PATH`
+and `GFLOW_CLI_HAR_PATH` count as unset.
 
-An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), naming the key, masked value, source, and repair (`--json`: Problem Details with `key` and `origin`; see [Troubleshooting](#troubleshooting)). Template: [`.env.template`](../.env.template).
+Invalid values stop commands with exit 11 (`ConfigurationError`). The error
+names the key, masked value, source and repair. JSON includes `key` and `origin`.
+Repair it with `gflow config` ([Troubleshooting](#troubleshooting)).
 
 ```bash
 cp .env.template .env

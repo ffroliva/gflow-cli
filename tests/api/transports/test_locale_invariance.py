@@ -57,9 +57,10 @@ TOKEN_EXPRESSIONS = {
         r're.compile(rf"^\s*{re.escape(token)}\s*$", re.IGNORECASE)',
     ],
     "_mc_settings_pane.py:_pin_r2v_duration": ["_duration(wanted)"],
-    "_mc_settings_pane.py:_select": [
-        '_duration(wanted) if axis == "duration" else '
-        '(_count(wanted) if axis == "count" else _exact(wanted))',
+    "_mc_settings_pane.py:_numeric_radio": [
+        '_count("x1")',
+        "_count(wanted)",
+        "_duration(wanted)",
     ],
     "_mc_upload_frame.py:_pick_frame_by_name": ["name"],
     "_ui_common.py:_count_tabs_locator": ["_COUNT_TAB_TEXT_RE"],
@@ -146,40 +147,34 @@ def _contract(path: str) -> tuple[dict[str, str], int]:
     return pinned, remaining
 
 
+def _regex_literal(match: re.Match[str]) -> str:
+    escape = match[1]
+    if not escape:
+        return " "
+    try:
+        if escape.startswith("N{"):
+            return unicodedata.lookup(escape[2:-1])
+        return chr(int(escape[1:], 16))
+    except (KeyError, ValueError):
+        return " "
+
+
 def _translated_units(tree: ast.Module) -> Iterator[int]:
     """A measured number matcher must not grow a list of translated units."""
     for fn in tree.body:
         if not isinstance(fn, ast.FunctionDef) or fn.name not in {"_count", "_duration"}:
             continue
         doc = ast.get_docstring(fn, clean=False)
-        # Historical exclusions in _count. Match bare alternatives, not regex character classes.
-        existing = {"Sek", "giây", "seg"} if fn.name == "_count" else set()
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
-
-                def decode_escape(match: re.Match[str]) -> str:
-                    escape = match.group()
-                    try:
-                        if escape.startswith(r"\N{"):
-                            return unicodedata.lookup(escape[3:-1])
-                        return chr(int(escape[2:], 16))
-                    except (KeyError, ValueError):
-                        return escape
-
+                # Decode once so escaped brackets cannot hide words as a character class.
                 literal = re.sub(
-                    r"\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|x[0-9a-fA-F]{2}|N\{[^{}]+\})",
-                    decode_escape,
+                    r"\[(?:\\.|[^\]\\])*\]|\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
+                    r"x[0-9a-fA-F]{2}|N\{[^{}]+\})|\\.",
+                    _regex_literal,
                     node.value,
                 )
-                # Remove regex syntax before checking words, independent of their suffix.
-                literal = re.sub(
-                    r"\[(?:\\.|[^\]\\])*\]|\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
-                    r"x[0-9a-fA-F]{2}|N\{[^{}]+\}|.)",
-                    " ",
-                    literal,
-                )
-                words = re.findall(r"[^\W\d_]{2,}", literal)
-                if set(words) - existing:
+                if re.search(r"[^\W\d_]{2,}", literal):
                     yield node.lineno
 
 
@@ -339,6 +334,8 @@ async def _try_select_existing_by_filename():
         ("_count", r"(?!\s*(?:[pPkK]|s\b|Sek|giây|seg|ثاني|ثوان|ثانية|ثانیه))"),
         ("_count", r"\s*(?:[x×]|[-a-zA-Z\s]+|مرات|مرة)?$"),
         ("_duration", r"(?:seconds|segundos)$"),
+        ("_count", r"(?:Sek|giây|seg)$"),
+        ("_duration", r"\x5b(?:seconds|segundos)\x5d"),
         ("_duration", r"(?:seconds?|segundos?)$"),
         ("_duration", r"(?:seconds\s*|segundos\s*)$"),
         ("_count", r"(?:times\s*|veces\s*)$"),

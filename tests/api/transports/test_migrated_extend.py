@@ -1134,7 +1134,7 @@ class _FakeSlider:
         self.keys.append(key)
         if key == "Home":
             self.value = self.min_v
-        elif key == "ArrowRight":
+        elif key == "ArrowUp":
             self.value = min(self.max_v, self.value + 1)
 
     async def input_value(self) -> str:
@@ -1229,7 +1229,7 @@ async def test_settings_slider_and_credit_cap_pass_and_refuse_pre_submit(
     )
     assert out.quoted_credits == 18
     assert slider.value == 6
-    assert slider.keys == ["Home", "ArrowRight", "ArrowRight", "ArrowRight"]
+    assert slider.keys == ["Home", "ArrowUp", "ArrowUp", "ArrowUp"]
     assert driver["observe"] is not None
 
     # 2. Refusal path: max_credits=0 -> CreditCapExceededError(charged="no"), never submits
