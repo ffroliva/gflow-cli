@@ -95,6 +95,7 @@ from gflow_cli.worker.queue import (
 )
 
 logger = structlog.get_logger()
+_TASK_COMPLETED = "Task completed successfully"
 
 
 def _apply_configured_video_cap(
@@ -825,7 +826,7 @@ async def _run_video_task(worker: FlowWorker, task: QueueTask, state: _TaskRunSt
         raise
 
     worker.repo.update_task_status(task.task_id, status="completed", flow_media_id=flow_media_id)
-    logger.info("Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id)
+    logger.info(_TASK_COMPLETED, task_id=task.task_id, flow_media_id=flow_media_id)
 
 
 async def _run_clip_task(worker: FlowWorker, task: QueueTask, state: _TaskRunState) -> None:
@@ -867,7 +868,7 @@ async def _run_clip_task(worker: FlowWorker, task: QueueTask, state: _TaskRunSta
         flow_media_id=flow_media_id,
         checkpoint=final_checkpoint,
     )
-    logger.info("Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id)
+    logger.info(_TASK_COMPLETED, task_id=task.task_id, flow_media_id=flow_media_id)
 
 
 def _handle_task_failure(
@@ -987,7 +988,7 @@ class FlowWorker:
             status="completed",
             flow_media_id=flow_media_id,
         )
-        logger.info("Task completed successfully", task_id=task_id, flow_media_id=flow_media_id)
+        logger.info(_TASK_COMPLETED, task_id=task_id, flow_media_id=flow_media_id)
 
     async def process_task(self, task: QueueTask) -> None:
         """Execute an ALREADY-CLAIMED (processing) task.

@@ -325,6 +325,16 @@ def test_unmatched_mention_becomes_a_character_by_its_first_word() -> None:
     assert res.de_tagged_prompt == "Sussy cocinando mientras mira una receta"
 
 
+def test_by_name_fallback_consumes_whitespace_before_the_name() -> None:
+    index = AssetIndex(characters_unavailable=True)
+    prompt = "@ Name rest"
+    res = resolve_mentions(
+        parse_mentions(prompt), index, path="image", model="nano2", prompt=prompt
+    )
+    assert [m.name for m in res.mentions] == ["Name"]
+    assert res.de_tagged_prompt == "Name rest"
+
+
 def test_a_repeated_by_name_character_is_attached_once() -> None:
     index = AssetIndex(characters_unavailable=True)
     prompt = "@Sussy y @sussy otra vez"

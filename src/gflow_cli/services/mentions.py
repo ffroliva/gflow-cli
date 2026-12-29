@@ -279,10 +279,10 @@ def _resolve_by_name_fallback(
 ) -> bool:
     # #723: no catalog to find the name's end in, so the name is the first
     # whitespace-delimited word. A multi-word character name needs the catalog.
-    words = tok.candidate_text.split(maxsplit=1)
-    if not words:
+    word = re.search(r"\S+", tok.candidate_text)
+    if word is None:
         return False
-    name = words[0]
+    name = word.group()
     log.info("mention_resolved_by_name", kind="entity", name_chars=len(name))
     key = name.casefold()
     if key not in seen_mention_ids and key not in existing_name_set:
@@ -291,7 +291,7 @@ def _resolve_by_name_fallback(
         # the chip's kind. The real name is kept even when prompts are
         # redacted, because it is what gets typed into the picker.
         resolved_list.append(ResolvedMention(name=name, kind="entity", id=""))
-    replacements.append((tok.start_idx, tok.start_idx + 1 + len(name), name))
+    replacements.append((tok.start_idx, tok.start_idx + 1 + word.end(), name))
     return True
 
 
