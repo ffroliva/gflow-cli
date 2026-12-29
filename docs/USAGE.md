@@ -535,10 +535,11 @@ What becomes what:
   `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
   cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over.
   `marker-start` and `marker-end` arrowheads become line-end arrows.
-- Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow` or a
-  composite filter that places `SourceGraphic` over a coloured, blurred `SourceAlpha` with an
-  optional offset. Both forms require user-space coordinates and no explicit filter or
-  primitive bounds. PowerPoint uses one blur radius, so two deviations are averaged.
+- Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow`
+  with `in="SourceGraphic"` or no `in` attribute. A composite filter can also place
+  `SourceGraphic` over a coloured, blurred `SourceAlpha` with an optional offset. Both forms
+  require user-space coordinates and no explicit filter or primitive bounds. PowerPoint
+  uses one blur radius, so two deviations are averaged.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,

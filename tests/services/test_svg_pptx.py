@@ -1119,11 +1119,14 @@ def test_shadow_css_rules_non_url_filter_negative_drop_and_full_turn(tmp_path: P
     assert shadows[0].find("a:srgbClr/a:alpha", ns).get("val") == "25000"
 
 
-def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(tmp_path: Path) -> None:
+@pytest.mark.parametrize("source", ["", 'in="SourceGraphic"'])
+def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(
+    tmp_path: Path, source: str
+) -> None:
     svg = _svg(
         tmp_path / "s.svg",
         "<style>.tint { flood-color: #ff0000; flood-opacity: 0.25; }</style>"
-        '<defs><filter id="ds"><feDropShadow class="tint"/></filter></defs>'
+        f'<defs><filter id="ds"><feDropShadow class="tint" {source}/></filter></defs>'
         '<rect x="10" y="10" width="40" height="40" fill="#fff" filter="url(#ds)"/>',
     )
     out = tmp_path / "deck.pptx"
@@ -1149,6 +1152,8 @@ def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(tmp_path: P
         ("", 'stdDeviation="1e999"'),
         ("", 'stdDeviation="2pt"'),
         ("", 'dx="abc"'),
+        ("", 'in="SourceAlpha"'),
+        ("", 'in="other"'),
         ("", 'width="1"'),
         ('primitiveUnits="objectBoundingBox"', 'stdDeviation="0.05"'),
     ],

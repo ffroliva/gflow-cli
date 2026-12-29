@@ -194,6 +194,8 @@ def _walk_shadow_chain(
 
 
 def _drop_shadow(drop: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
+    if drop.get("in", "SourceGraphic") != "SourceGraphic":
+        return None
     paint = _flood_paint(drop, classes)
     offset = _parse_offset(drop, default="2")
     std = _blur_std(drop, default="2")
