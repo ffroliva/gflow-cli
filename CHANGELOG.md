@@ -40,8 +40,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
 
+### Changed
+
+- **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
+  yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
+  again in a minute.
+
 ### Fixed
 
+- **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
+  item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
+  gflow now reads the item id from the project's listing, also for an id the catalog does not know.
 - **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
   is kept.** It went through Flow's composer, whose picker lists only images outside every
   collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common
