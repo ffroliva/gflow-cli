@@ -804,8 +804,10 @@ def _duration(label: str) -> re.Pattern[str]:
     exit 11 from :meth:`MigratedComposer._select` rather than clicking a wrong radio.
     """
     number = number_pattern(label.removesuffix("s"))
+    # JavaScript's \w is ASCII-only. Han and Hangul units can abut the number (#2333).
+    attached = r"[^\W\d_]+|[\u3400-\u9fff\uac00-\ud7a3]+"
     return re.compile(
-        rf"^{LEADING}{number}(?!{LEADING}(?:[pPkKxX]\b|×))(?:[^\W\d_]+|\s[^{ANY_DIGIT}]*)?$"
+        rf"^{LEADING}{number}(?!{LEADING}(?:[pPkKxX]\b|×))(?:{attached}|\s[^{ANY_DIGIT}]*)?$"
     )
 
 

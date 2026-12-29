@@ -775,6 +775,26 @@ def test_duration_rejects_other_numeric_controls(label: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("label", ["4秒", "4초"])
+async def test_duration_radio_matches_attached_units(page: Any, label: str) -> None:
+    await page.set_content(
+        f"""
+        <div role="radiogroup">
+          <button role="radio">4७秒</button>
+          <button role="radio" aria-checked="true">{label}</button>
+        </div>
+        """
+    )
+    pattern = _mc_common._duration("4s")  # noqa: SLF001
+    assert await page.locator('[role="radio"]').filter(has_text=pattern).all_text_contents() == [
+        label
+    ]
+    await MigratedComposer()._select(  # noqa: SLF001
+        page, page.locator("body"), axis="duration", text="4s"
+    )
+
+
+@pytest.mark.asyncio
 async def test_settings_refuse_a_mode_label_without_its_icon(page: Any) -> None:
     await page.set_content('<button role="radio" aria-checked="true">Video</button>')
     with pytest.raises(UiSelectorDriftError):

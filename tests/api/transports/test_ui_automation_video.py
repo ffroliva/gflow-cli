@@ -3584,6 +3584,15 @@ class TestSelectVideoDurationLocale:
         await VideoGenerationMixin._select_video_duration(page, 4, out_dir=None)
         assert await page.evaluate("window.clicked") == ["t2"]
 
+    @pytest.mark.parametrize("label", ["4秒", "4초"])
+    async def test_attached_units_match_in_python_and_chromium(self, page: Any, label: str) -> None:
+        assert _duration("4s").search(label)
+        await page.set_content(
+            _DURATION_TABS_HTML.format(tabs=_tabs("4×", "4K", "4७秒", label, "4s."))
+        )
+        await VideoGenerationMixin._select_video_duration(page, 4, out_dir=None)
+        assert await page.evaluate("window.clicked") == ["t3"]
+
     async def test_translated_digits_are_matched(self, page: Any) -> None:
         # Arabic and Persian pages write the number in their own digits (#2333).
         await page.set_content(
