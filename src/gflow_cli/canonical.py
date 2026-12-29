@@ -53,6 +53,7 @@ SCHEMA_VERSION = 1
 OMITTED_PARAMS = frozenset(
     {
         "browser_visibility",
+        "collection",
         "continue_on_error",
         "dry_run",
         "jitter",

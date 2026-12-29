@@ -168,6 +168,11 @@ class MentionMixin(UploadFrameMixin):
                     f"migrated host: image {missing[0]} is not in this project's grid, so "
                     "it cannot be referenced in place"
                 ),
+                remediation_hint=(
+                    "The grid shows only images outside every collection. If this one is in a "
+                    "collection, pass its local file with --ref, or move it to the project root "
+                    "with `gflow collection move`. If it was deleted in Flow, pass a local file."
+                ),
             )
         return tokens
 

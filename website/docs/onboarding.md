@@ -1,10 +1,12 @@
 ---
-description: "From install to your first AI-generated Google Flow image in about five minutes with gflow-cli, or hand the whole setup to your AI assistant."
+title: "Set up Google Flow and connect AI assistants with gflow-cli"
+description: "Use gflow setup to sign in to Google Flow, select MCP clients and check your installation. Follow the manual steps to generate your first image."
 ---
 
-# Onboarding
+# Set up Google Flow and connect AI assistants with gflow-cli
 
-From install to your first AI-generated image in about 5 minutes — or hand the whole thing to your AI assistant.
+Run `gflow setup` to sign in to Google Flow and choose which MCP clients to connect.
+You can also follow the manual steps below to generate your first image.
 
 !!! warning "Before you begin"
     gflow-cli is an **independent project, not affiliated with Google**. It drives a browser on *your own* Google Flow session — treat it as your own account risk. It works with any Google account that has Flow access, and every video generation bills your Flow credits (images spend none but count against a daily image quota).
@@ -16,6 +18,16 @@ From install to your first AI-generated image in about 5 minutes — or hand the
 - Google Chrome installed
 - A display for the one-time browser login
 
+## Guided setup
+
+With uv installed, run `uv tool install gflow-cli` and then `gflow setup`.
+You can sign in, choose which assistants to connect and read the diagnostic results.
+Run setup again to connect another assistant. For a machine without uv, see
+[installation instructions](installation.md).
+
+If you already signed in through the wizard, skip the manual installation
+and authentication steps.
+
 ---
 
 ## Step 1 — Install
@@ -26,7 +38,8 @@ Install the CLI:
 uv tool install gflow-cli
 ```
 
-Install Chromium (one-time, required by the browser transport):
+Install Playwright Chromium once if you plan to use the bundled browser.
+The wizard uses Google Chrome for sign-in and does not install Chromium.
 
 ```bash
 uv tool run --from gflow-cli playwright install chromium

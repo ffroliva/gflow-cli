@@ -217,7 +217,7 @@ def test_cli_media_trash_with_project_flag_succeeds_without_catalog(
         ["media", "trash", "uncataloged-m", "--project", "p-ext", "--yes", "--json"],
     )
     assert res.exit_code == 0
-    data = json.loads(res.output)
+    data = json.loads(res.stdout)
     assert data["status"] == "trashed"
     assert data["media_id"] == "uncataloged-m"
     assert data["project_id"] == "p-ext"

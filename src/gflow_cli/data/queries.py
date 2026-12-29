@@ -189,8 +189,16 @@ def get_prompt_history(*, db_path: Path, profile_name: str, media_id: str) -> di
     with _safe_db(db_path) as conn:
         row = conn.execute(_PROMPT_HISTORY_SQL, params).fetchone()
     if row is None:
-        return {"prompt": None, "submitted_prompt": None, "tools": []}
-    return {"prompt": row["prompt"], **_prompt_history(row)}
+        history: dict[str, Any] = {"prompt": None, "submitted_prompt": None, "tools": []}
+    else:
+        history = {"prompt": row["prompt"], **_prompt_history(row)}
+    with _safe_db(db_path) as conn:
+        flag = conn.execute(
+            "SELECT out_of_sync_at FROM assets"
+            " WHERE profile_name = :profile AND flow_media_id = :media_id",
+            params,
+        ).fetchone()
+    return {**history, "out_of_sync_at": flag["out_of_sync_at"] if flag else None}
 
 
 @dataclass(frozen=True)
@@ -207,6 +215,8 @@ class ImageRow:
     #: What Flow received: the rewritten prompt after ``--tool``, else ``prompt``.
     submitted_prompt: str | None = None
     tools: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: When Flow was found to no longer have it while the file is still local (#2332).
+    out_of_sync_at: str | None = None
 
 
 # Aggregated: one row per asset, local_files collapsed into a subquery.
@@ -222,6 +232,7 @@ _LIST_IMAGES_SQL = f"""
         a.aspect_ratio    AS aspect,
         COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
+        a.out_of_sync_at  AS out_of_sync_at,
         COALESCE(lfa.copy_count, 0) AS copy_count,
         lfa.latest_path   AS local_path
     FROM assets a
@@ -261,6 +272,7 @@ _LIST_IMAGES_ALL_COPIES_SQL = f"""
         a.aspect_ratio    AS aspect,
         COALESCE(a.model, op.model) AS model,
         a.created_at      AS created_at,
+        a.out_of_sync_at  AS out_of_sync_at,
         1                 AS copy_count,
         lf.path           AS local_path
     FROM assets a
@@ -366,6 +378,7 @@ def list_images(
             created_at=datetime.fromisoformat(str(r["created_at"])),
             local_path=str(r["local_path"]) if r["local_path"] is not None else None,
             copy_count=int(r["copy_count"]),
+            out_of_sync_at=r["out_of_sync_at"],
             **_prompt_history(r),
         )
         for r in rows
@@ -390,6 +403,8 @@ class VideoRow:
     status: str | None = None
     submitted_prompt: str | None = None
     tools: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: When Flow was found to no longer have it while the file is still local (#2332).
+    out_of_sync_at: str | None = None
 
 
 # Aggregated: one row per asset, local_files collapsed into a subquery.
@@ -407,6 +422,7 @@ _LIST_VIDEOS_SQL = f"""
         a.duration_seconds AS duration,
         a.status          AS status,
         a.created_at      AS created_at,
+        a.out_of_sync_at  AS out_of_sync_at,
         COALESCE(lfa.copy_count, 0) AS copy_count,
         lfa.latest_path   AS local_path
     FROM assets a
@@ -448,6 +464,7 @@ _LIST_VIDEOS_ALL_COPIES_SQL = f"""
         a.duration_seconds AS duration,
         a.status          AS status,
         a.created_at      AS created_at,
+        a.out_of_sync_at  AS out_of_sync_at,
         1                 AS copy_count,
         lf.path           AS local_path
     FROM assets a
@@ -499,6 +516,7 @@ def list_videos(
             created_at=datetime.fromisoformat(str(r["created_at"])),
             local_path=str(r["local_path"]) if r["local_path"] is not None else None,
             copy_count=int(r["copy_count"]),
+            out_of_sync_at=r["out_of_sync_at"],
             **_prompt_history(r),
             status=str(r["status"]) if r["status"] is not None else None,
         )

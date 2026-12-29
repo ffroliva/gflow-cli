@@ -10,6 +10,32 @@
 
 > Esta é a tradução em português do Brasil do [README.md](README.md). Em caso de divergência, vale a versão em inglês. Comandos, flags, variáveis de ambiente e saídas do programa ficam em inglês. Encontrou um erro de tradução? Abra uma [issue](https://github.com/ffroliva/gflow-cli/issues) ou um pull request.
 
+## Como executar o instalador
+
+Para abrir o assistente agora, use o [uv](https://docs.astral.sh/uv/getting-started/installation/) na raiz do repositório com a [branch develop](https://github.com/ffroliva/gflow-cli/tree/develop) ativa.
+
+```bash
+uv run --frozen gflow setup
+```
+
+Se conectar um cliente MCP dessa forma, mantenha o repositório e a pasta `.venv` no mesmo local. Se mover o repositório, recrie o ambiente com `uv sync`, altere o comando do servidor `gflow` no cliente para o novo caminho absoluto de `.venv/bin/gflow` (`.venv\Scripts\gflow.exe` no Windows) e reinicie o cliente. O assistente preserva as entradas existentes.
+
+> **A versão 0.124.0 do PyPI** não inclui `gflow setup`. Em uma instalação nova dessa versão, os scripts abaixo instalam a CLI e terminam com o código 11. Para usar o assistente, execute o comando acima.
+
+Na raiz do repositório, execute o comando do seu sistema.
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -126,7 +152,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 | | |
 |---|---|
 | **O que é** | Um único pacote Python que é ao mesmo tempo uma CLI (`gflow`) e um servidor MCP (`gflow mcp run`, `gflow serve`) para o Google Flow |
-| **Para agentes de IA** | **41 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
+| **Para agentes de IA** | **47 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
 | **No terminal** | Mais de 70 comandos com códigos de saída tipados, a maioria com saída `--json`; `gflow --help --json` imprime a árvore inteira para agentes |
 | **Modelos de vídeo** | Veo 3.1 Lite e Omni 1.2 Flash (até 15 s, até 7 imagens de referência) |
 | **Modelos de imagem** | Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 |
@@ -146,6 +172,21 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 - **Acompanha gastos e mídias**: o saldo de créditos do Veo (`gflow credits`), um catálogo local de mídias (`gflow data`), uma verificação de saúde (`gflow doctor`), um rascunho de relatório de bug gerado a partir de um pacote local de incidente (`gflow feedback`) e saída para S3, MinIO ou Google Cloud Storage.
 
 Os recursos que estão a caminho são acompanhados na [#1367](https://github.com/ffroliva/gflow-cli/issues/1367).
+
+## Como instalar o gflow-cli no Windows, macOS ou Linux?
+
+Nas versões estáveis que incluem o assistente, instale a CLI do Google Flow com o `uv` e inicie a configuração.
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Faça login no Google pelo Chrome e escolha quais assistentes de IA conectar via MCP. Pressione Enter para pular uma etapa. Você pode repetir a configuração quando quiser, sem gastar créditos do Flow.
+
+Se você não tem o uv, procure o arquivo `INSTALL.md` na [versão estável mais recente](https://github.com/ffroliva/gflow-cli/releases/latest). Os comandos para PowerShell e Bash verificam a integridade do script antes de executá-lo. Se o arquivo ou o comando `gflow setup` não estiver disponível, siga as instruções manuais abaixo.
+
+Em CI, `gflow setup --non-interactive` executa apenas o diagnóstico. O código de saída 33 indica que o `gflow doctor` encontrou algo a verificar, como a ausência de um perfil. [Instalação e solução de problemas](https://ffroliva.github.io/gflow-cli/docs/installation/)
 
 ## Como conectar o Claude Code, o Cursor ou o Codex ao Google Flow?
 
@@ -265,7 +306,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Interfaces | CLI e servidor MCP (41 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
+| Interfaces | CLI e servidor MCP (47 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
 | Instalação | `uv tool install gflow-cli` (PyPI) | git clone, build com npm | npm, binários | clone, `pip install -e`, extensão do Chrome descompactada, processo de ponte | npm | git clone, carregar extensão descompactada |
 | MCP Registry oficial | Sim | — | — | — | sem MCP | sem MCP |
 | MCP via HTTP | Sim (`gflow serve`) | — | — | SSE (segundo o `docs/MCP_GUIDE.md` dele) | sem MCP | sem MCP |

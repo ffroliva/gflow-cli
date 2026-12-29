@@ -20,6 +20,7 @@ from gflow_cli.api.generation_route import (
     video_target,
 )
 from gflow_cli.api.image import ImageRef
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import Mode
 from gflow_cli.config import UiMode, get_settings, resolve_ui_mode
 from gflow_cli.errors import ConfigurationError
@@ -99,8 +100,8 @@ def local_file_refs_only(request: GenerateImageRequest) -> bool:
     references still apply. No character. Measured headless with exactly one local file and
     nano2 (#1554); several files, or another model, keep the headed UI.
     """
-    # The uploaded shape (in-project) routes direct with nano2 only, so the model is checked
-    # by the route below.
+    if request.model is not ImageModel.NARWHAL:
+        return False
     if len(request.refs) + len(request.ref_paths) != 1 or request.reference_entity_names:
         return False
     if request.reference_entities or not all(r.local_path and r.in_project for r in request.refs):
