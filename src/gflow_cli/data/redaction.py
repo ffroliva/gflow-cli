@@ -104,7 +104,7 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # ordinary prose such as "Basic knowledge" survives.
     (
         re.compile(
-            r"""(\bauthorization\\?["']?\s*[:=]\s*\\?["']?Basic\s+)[A-Za-z0-9+/=]+""",
+            r"""(\bauthorization\\?["']?\s*[:=]\s*\\?["']?Basic\s+)[a-z0-9+/=]+""",
             re.IGNORECASE,
         ),
         r"\1<redacted:secret>",

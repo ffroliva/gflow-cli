@@ -9,8 +9,8 @@ directory; what flow.google.com cannot drive yet is refused before any browser s
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-import os
 import re
 import tempfile
 from pathlib import Path
@@ -135,13 +135,16 @@ async def _checked_and_stored(
     try:
         if manifest_toml is not None:
             # Created exclusively under a fresh name, so the write never follows a planted link.
-            fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".pending")
-            source = Path(name)
-            with os.fdopen(fd, "wb") as staged:
+            with tempfile.NamedTemporaryFile(
+                dir=path.parent, prefix=path.name + ".", suffix=".pending", delete=False
+            ) as staged:
+                source = Path(staged.name)
                 content = manifest_toml.encode("utf-8")
-                staged.write(content)
+                await asyncio.to_thread(staged.write, content)
             digest = hashlib.sha256(content).hexdigest()
-        manifest = _checked(source, flow_host, MovieState.state_path_for(path))
+        manifest = await asyncio.to_thread(
+            _checked, source, flow_host, MovieState.state_path_for(path)
+        )
         if clips_dir is None and manifest.output_dir:
             clips_dir = _confine(manifest.output_dir)
         if clips_dir is None:
