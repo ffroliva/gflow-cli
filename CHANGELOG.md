@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   measured shape are sent the same way. If Flow no longer has the image, its file is uploaded again.
 - **`gflow audio generate` points at the plan on a `paid_plan_required` refusal.** The hint said to
   check the sound's prompt, seconds and influence. The exit code stays 11.
+- **`video i2v` says how to use a start or end frame that is inside a collection.** Flow offers only
+  images outside every collection as a frame. The refusal (exit 32, nothing charged) now names the
+  command that moves the image to the project root.
 
 ## [0.124.0] — 2026-12-27
 
