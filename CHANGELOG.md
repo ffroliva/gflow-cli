@@ -64,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Ambiguous duration or output count controls now stop the run with exit 23 (#2333).** If several
   controls on `flow.google.com` match the requested value, gflow stops before submission.
+- **`gflow auth renew --json` (and `-o json`) emits typed preflight JSON errors when no profile can be resolved (#601).**
+  Without `--profile` or `--all`, running with no saved profiles or with several profiles and no
+  default now emits the standard `no-profile` or `no-default-profile` JSON error envelope and exits
+  `2` instead of printing plain text. Plain-text output, `--all`, explicit `--profile` result rows,
+  and mutual-exclusion errors are unchanged.
 
 ### Fixed
 
