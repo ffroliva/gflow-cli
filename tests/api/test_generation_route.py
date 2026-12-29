@@ -919,26 +919,40 @@ def test_direct_can_serve_rules() -> None:
     )
     assert direct_can_serve(req_beluga_ref) is True
 
-    # Harbor Seal and Beluga Thinking Med (Nano Banana 3): portrait count 1, no refs -> True;
-    # landscape or count 2 -> False
-    for non_narwhal in (ImageModel.HARBOR_SEAL, ImageModel.BELUGA_THINKING_MED):
-        req_m = GenerateImageRequest(
-            prompt="a cat",
-            model=non_narwhal,
-            aspect=ImageAspect.PORTRAIT,
-            count=1,
-        )
-        assert direct_can_serve(req_m) is True
-        assert direct_can_serve(replace(req_m, aspect=ImageAspect.LANDSCAPE)) is False
-        assert direct_can_serve(replace(req_m, count=2)) is False
-        req_m_ref = replace(req_m, refs=[ImageRef("uuid-1")])
-        assert direct_can_serve(req_m_ref) is True
-        in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
-        assert direct_can_serve(replace(req_m_ref, refs=in_project)) is True  # #2332
-        # nano-pro is unmeasured: a captioned image of this project keeps the composer.
-        pro = replace(req_m_ref, refs=in_project, model=ImageModel.GEM_PIX_2)
-        assert direct_can_serve(pro) is False
-        assert direct_can_serve(replace(req_m_ref, count=2)) is False
+    # Harbor Seal (nano2-lite): portrait count 1, 0 or 1 ref -> True; landscape or count 2 -> False
+    req_lite = GenerateImageRequest(
+        prompt="a cat",
+        model=ImageModel.HARBOR_SEAL,
+        aspect=ImageAspect.PORTRAIT,
+        count=1,
+    )
+    assert direct_can_serve(req_lite) is True
+    assert direct_can_serve(replace(req_lite, aspect=ImageAspect.LANDSCAPE)) is False
+    assert direct_can_serve(replace(req_lite, count=2)) is False
+    req_lite_ref = replace(req_lite, refs=[ImageRef("uuid-1")])
+    assert direct_can_serve(req_lite_ref) is True
+    in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
+    assert direct_can_serve(replace(req_lite_ref, refs=in_project)) is True  # #2332
+    # nano-pro is unmeasured: a captioned image of this project keeps the composer.
+    pro = replace(req_lite_ref, refs=in_project, model=ImageModel.GEM_PIX_2)
+    assert direct_can_serve(pro) is False
+    assert direct_can_serve(replace(req_lite_ref, count=2)) is False
+
+    # Beluga Thinking Med (Nano Banana 3): all 5 classic aspects, count 1, 0 or 1 ref -> True;
+    # dropdown aspect or count 2 -> False
+    req_nb3 = GenerateImageRequest(
+        prompt="a cat",
+        model=ImageModel.BELUGA_THINKING_MED,
+        aspect=ImageAspect.LANDSCAPE,
+        count=1,
+    )
+    assert direct_can_serve(req_nb3) is True
+    assert direct_can_serve(replace(req_nb3, aspect=ImageAspect.LANDSCAPE_THREE_TWO)) is False
+    assert direct_can_serve(replace(req_nb3, count=2)) is False
+    req_nb3_ref = replace(req_nb3, refs=[ImageRef("uuid-1")])
+    assert direct_can_serve(req_nb3_ref) is True
+    assert direct_can_serve(replace(req_nb3_ref, refs=in_project)) is True
+    assert direct_can_serve(replace(req_nb3_ref, count=2)) is False
 
     # Agentic UI mode -> False
     req_agentic = GenerateImageRequest(
@@ -1091,23 +1105,35 @@ def _nano3_refs(total: int, **changes: Any) -> GenerateImageRequest:
     return replace(request, **changes)
 
 
-@pytest.mark.parametrize("count", [2, 3, 4, 5])
-def test_several_refs_go_direct_with_nano3_at_3_4(count: int) -> None:
-    """Measured with 2, 4 and 5 captioned references (#2142)."""
-    assert direct_can_serve(_nano3_refs(count)) is True
+@pytest.mark.parametrize(
+    "aspect",
+    [
+        ImageAspect.PORTRAIT,
+        ImageAspect.LANDSCAPE,
+        ImageAspect.SQUARE,
+        ImageAspect.LANDSCAPE_FOUR_THREE,
+        ImageAspect.PORTRAIT_THREE_FOUR,
+    ],
+)
+@pytest.mark.parametrize("ref_count", [0, 1, 2, 3, 4, 5])
+def test_nano3_classic_aspects_go_direct_at_count_1(aspect: ImageAspect, ref_count: int) -> None:
+    """Measured across all 5 classic aspects for t2i, 1 ref, and multi-ref (#2142)."""
+    assert direct_can_serve(_nano3_refs(ref_count, aspect=aspect)) is True
 
 
 @pytest.mark.parametrize(
     "request_",
     [
-        _nano3_refs(0),
-        _nano3_refs(1),
         _nano3_refs(6),
+        _nano3_refs(0, count=2),
+        _nano3_refs(1, count=2),
         _nano3_refs(2, count=2),
-        _nano3_refs(2, aspect=ImageAspect.PORTRAIT),
-        _nano3_refs(2, aspect=ImageAspect.LANDSCAPE),
+        _nano3_refs(0, aspect=ImageAspect.LANDSCAPE_THREE_TWO),
+        _nano3_refs(2, aspect=ImageAspect.LANDSCAPE_THREE_TWO),
         _nano3_refs(2, reference_entities=("e1",), reference_entity_names=("Mia",)),
+        _nano3_refs(0, reference_entities=("e1",), reference_entity_names=("Mia",)),
         _nano3_refs(2, resolution="2k"),
+        _nano3_refs(0, resolution="2k"),
         _nano3_refs(5, model=ImageModel.NARWHAL),
         _nano3_refs(2, model=ImageModel.NARWHAL),
         _nano3_refs(2, model=ImageModel.GEM_PIX_2),
@@ -1194,7 +1220,11 @@ def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> 
     ("changes", "reason"),
     [
         ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 or nano3 only)"),
-        ({"model": ImageModel.BELUGA_THINKING_MED}, "at 9:16 (3:4 only)"),
+        (
+            {"model": ImageModel.BELUGA_THINKING_MED, "aspect": ImageAspect.LANDSCAPE_THREE_TWO},
+            "at 3:2 (classic aspects only)",
+        ),
+        ({"model": ImageModel.BELUGA_THINKING_MED, "aspect": ImageAspect.LANDSCAPE}, None),
         ({"count": 2}, "count"),
         ({"aspect": ImageAspect.LANDSCAPE}, "at 16:9 (9:16 only)"),
         ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),

@@ -1616,16 +1616,17 @@ Options:
 > local catalog records that image in the same `--project`
 > ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is refused
 > on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
-> as the only reference: with `nano2` at one of the five classic measured aspects, or with
-> `nano2-lite` or `nano3` at 9:16, count 1 and no `--resolution`
+> as the only reference: with `nano2` at one of the five classic measured aspects, with `nano3` at
+> one of the five classic measured aspects, count 1 and no `--resolution`, or with
+> `nano2-lite` at 9:16, count 1
 > ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), and only
 > when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
 > [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)). A dropdown ratio cannot go direct, so it is refused too (exit 36). Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
 > ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
 > `nano2` model at one of the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
-> to 4 captioned references at `9:16` and count 1; 2 to 5 captioned references with `nano3` at `3:4`
-> and count 1; one with `nano2-lite` or `nano3`
+> to 4 captioned references at `9:16` and count 1; 1 reference (captioned or not) or 2 to 5 captioned references with `nano3` at any of the five classic measured aspects
+> and count 1; one with `nano2-lite`
 > only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
 > `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and

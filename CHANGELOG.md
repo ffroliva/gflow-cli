@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Direct HTTP for `nano3` across all five classic aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`) at
+  count 1.** `image t2i` (0 references), `image i2i` with 1 reference (in-project or cross-project,
+  captioned or not), and `image i2i` with 2 to 5 distinct captioned references now route over direct
+  HTTP (`ogiZ0b`, headless mint) with `--model nano3` (CLI and MCP) across all five classic aspects.
+  Each newly opened shape (`t2i`, 1-ref `i2i`, and 2-ref `i2i` at `16:9`, `3:4`, `1:1`, `4:3`, plus
+  2-ref `i2i` at `9:16`) was live-verified at 0 credits with reference visibility checked. `nano2`
+  and `nano2-lite` limits, dropdown aspects, `count > 1`, `--resolution`, `--thinking-level`, and
+  character entities remain unchanged.
 - **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
   uv and the CLI. The wizard offers Chrome sign-in and assistant selection, then runs
   diagnostics. Use `gflow setup --non-interactive` for diagnostics without prompts.

@@ -124,11 +124,12 @@ DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: measured (spike 2026-12-08); 4K and 8K (Ultra only; 8K is offered for Nano Banana 3 images)
 #: were each measured once on 2026-12-09 on a contributor's Ultra account, at 0 credits.
 DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k", "8k"})
-#: Several image references in one direct ``ogiZ0b``, per model: the one measured aspect and
-#: the most references, count 1 only. nano2: 2, 3 and 4 (#1906). nano3: 2, 4 and 5 (#2142).
-_MULTI_REF_SHAPES = {
-    ImageModel.NARWHAL: (ImageAspect.PORTRAIT, 4),
-    ImageModel.BELUGA_THINKING_MED: (ImageAspect.PORTRAIT_THREE_FOUR, 5),
+#: Several image references in one direct ``ogiZ0b``, per model: the measured aspects and
+#: the most references, count 1 only. nano2: 2, 3 and 4 at 9:16 (#1906). nano3: 2 to 5 across
+#: the five classic measured aspects (#2142).
+_MULTI_REF_SHAPES: dict[ImageModel, tuple[frozenset[ImageAspect], int]] = {
+    ImageModel.NARWHAL: (frozenset({ImageAspect.PORTRAIT}), 4),
+    ImageModel.BELUGA_THINKING_MED: (MEASURED_DIRECT_ASPECTS, 5),
 }
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
 #: The CLI name a user types for each image model, for messages.
@@ -149,10 +150,12 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     count 1-4, with one reference (an in-project image, captioned or not, or any
     image outside the project, #933/#1906) or one named character (count 1-4), or
     several distinct ones (:func:`multi_ref_limit`).
-    HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait, count 1, with at
-    most one reference (#1906, #1922, #2111, #2332); with GEM_PIX_2 it is from another
-    project or uncaptioned.
-    BELUGA_THINKING_MED also takes several references (:func:`multi_ref_limit`, #2142).
+    BELUGA_THINKING_MED (Nano Banana 3): any of the 5 measured direct aspects,
+    count 1, with 0 or 1 reference (in-project or outside, captioned or not), or
+    2 to 5 distinct captioned references (:func:`multi_ref_limit`, #2142).
+    HARBOR_SEAL and GEM_PIX_2: portrait, count 1, with at most one reference
+    (#1906, #1922, #2111, #2332); with GEM_PIX_2 it is from another project or
+    uncaptioned.
     """
     return (
         request.model in IMAGE_WIRE_MODELS
@@ -176,10 +179,16 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
         return True
     if len(request.refs) > 1:
         return multi_ref_limit(request) is None
+    if request.model is ImageModel.BELUGA_THINKING_MED:
+        return (
+            request.count == 1
+            and not request.reference_entities
+            and not request.reference_entity_names
+        )
     return (
         request.aspect is ImageAspect.PORTRAIT
         and request.count == 1
-        # nano2-lite and nano3 are measured with any single image. nano-pro is not: a
+        # nano2-lite is measured with any single image. nano-pro is not: a
         # captioned one of this project keeps the composer, which refuses every other.
         and not (
             request.model is ImageModel.GEM_PIX_2
@@ -200,14 +209,17 @@ def multi_ref_limit(request: GenerateImageRequest) -> str | None:
     if shape is None:
         name = _MODEL_NAMES.get(request.model, request.model.value)
         return f"several image references with {name} (nano2 or nano3 only)"
-    aspect, most = shape
+    aspects, most = shape
     if len(refs) > most:
         return f"more than {most} image references"
     if request.count != 1:
         return "several image references with a count above 1"
-    if request.aspect is not aspect:
-        asked, measured = ASPECT_TO_CLI[request.aspect], ASPECT_TO_CLI[aspect]
-        return f"several image references at {asked} ({measured} only)"
+    if request.aspect not in aspects:
+        asked = ASPECT_TO_CLI[request.aspect]
+        if len(aspects) == 1:
+            measured = ASPECT_TO_CLI[next(iter(aspects))]
+            return f"several image references at {asked} ({measured} only)"
+        return f"several image references at {asked} (classic aspects only)"
     if len({ref.name.lower() for ref in refs}) != len(refs):
         return "the same image reference twice"
     if not all(ref.display_name for ref in request.refs):
