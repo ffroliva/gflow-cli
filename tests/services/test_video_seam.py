@@ -112,6 +112,26 @@ def test_unknown_duration_retains_only_the_rolling_tail(
 
 
 @pytest.mark.parametrize("tail", [True, False])
+def test_high_fps_decode_retains_only_sampling_candidates(tmp_path: Path, tail: bool) -> None:
+    clip = _write_clip(tmp_path / "fast.mp4", start_t=0, duration_s=2, fps=60)
+    _, _, frames = video_seam._decode_window(clip, tail=tail, overlap=1.0, sample_fps=4)
+    assert len(frames) <= 12
+    assert all(isinstance(pixels, bytes) and len(pixels) == 96 * 54 for _, pixels in frames)
+    _, start, times, _ = _sample_window_frames(clip, tail=tail, overlap=1.0, sample_fps=4)
+    assert times == pytest.approx([start + k / 4 for k in range(4 if tail else 5)])
+
+
+def test_unknown_tail_refuses_overflow_without_discarding_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = _write_clip(tmp_path / "a.mp4", start_t=0, duration_s=2, fps=12)
+    monkeypatch.setattr(video_seam, "_container_duration", lambda _: None)
+    monkeypatch.setattr(video_seam, "_MAX_WINDOW_FRAMES", 8)
+    with pytest.raises(VideoAssemblyError, match="frame limit"):
+        _sample_window_frames(clip, tail=True, overlap=1.0, sample_fps=4)
+
+
+@pytest.mark.parametrize("tail", [True, False])
 def test_nearest_frames_stay_inside_the_window(tmp_path: Path, tail: bool) -> None:
     clip = _write_clip(tmp_path / "a.mp4", start_t=0, duration_s=2, fps=8)
     _, start, times, _ = _sample_window_frames(clip, tail=tail, overlap=0.225, sample_fps=24)

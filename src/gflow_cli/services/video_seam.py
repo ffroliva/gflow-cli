@@ -14,6 +14,7 @@ from gflow_cli.errors import VideoAssemblyError
 _SAMPLE_W = 96
 _SAMPLE_H = 54
 _PIXELS = _SAMPLE_W * _SAMPLE_H
+_MAX_WINDOW_FRAMES = 16_384  # 81 MiB of luma, enough for a 60 s tail at 240 fps.
 _EPS = 1e-6
 _NORM_WEIGHT = 0.6
 _GRAD_WEIGHT = 0.4
@@ -121,17 +122,15 @@ def _import_numpy() -> Any | None:
     return numpy
 
 
-def _frame_to_luma(frame: Any) -> list[float]:
-    """Decode one video frame to a 96x54 grayscale float list, ignoring row stride padding."""
+def _frame_to_luma(frame: Any) -> bytes:
+    """Pack one grayscale frame without row padding."""
     gray = frame.reformat(width=_SAMPLE_W, height=_SAMPLE_H, format="gray")
     plane = gray.planes[0]
     raw = bytes(plane)
     stride = int(plane.line_size)
-    pixels: list[float] = []
-    for y in range(_SAMPLE_H):
-        start = y * stride
-        pixels.extend(raw[start : start + _SAMPLE_W])
-    return pixels
+    if stride == _SAMPLE_W:
+        return raw[:_PIXELS]
+    return b"".join(raw[y * stride : y * stride + _SAMPLE_W] for y in range(_SAMPLE_H))
 
 
 def _relative_frames(container: Any, stream: Any, est_step: float) -> Iterator[tuple[float, Any]]:
@@ -186,12 +185,36 @@ def _frame_duration(frame: Any, fallback: float) -> float:
     return fallback
 
 
+def _retain_candidate(
+    frames: deque[tuple[float, bytes]],
+    pts: float,
+    frame: Any,
+    *,
+    start: float | None,
+    step: float,
+    overlap: float,
+) -> None:
+    if frames and frames[-1][0] == pts:
+        frames.pop()  # Equal distances prefer the later frame.
+    if start is None:
+        # The tail's sampling times are unknown until the final frame arrives.
+        while frames and frames[0][0] < pts - overlap - _EPS:
+            frames.popleft()
+    elif len(frames) >= 2:
+        # Only the first and last frames between adjacent targets can be nearest.
+        if math.floor((frames[-2][0] - start) / step) == math.floor((pts - start) / step):
+            frames.pop()
+    if len(frames) >= _MAX_WINDOW_FRAMES:
+        raise _fail("Video overlap exceeds the frame limit.", hint="Use a shorter overlap.")
+    frames.append((pts, _frame_to_luma(frame)))
+
+
 def _decode_window(
     clip_path: Path, *, tail: bool, overlap: float, sample_fps: float
-) -> tuple[float | None, float, list[tuple[float, list[float]]]]:
+) -> tuple[float | None, float, list[tuple[float, bytes]]]:
     av = _import_av()
     step = 1.0 / sample_fps
-    collected: deque[tuple[float, list[float]]] = deque()
+    collected: deque[tuple[float, bytes]] = deque()
     last_frame = None
     # Only the caller's open file may supply bytes. Playlists can reference other paths.
     options = {
@@ -208,25 +231,22 @@ def _decode_window(
             stream = container.streams.video[0]
             est_step = 1.0 / _stream_fps(stream)
             duration_s = _container_duration(stream)
-            tail_floor = -math.inf
+            start = None if tail else 0.0
+            floor = -math.inf if tail else -_EPS
             if duration_s is not None:
                 _check_duration(
                     duration_s, overlap=overlap, sample_fps=sample_fps, clip_path=clip_path
                 )
-                tail_floor = duration_s - overlap - step
-            floor = tail_floor if tail else -_EPS
+                if tail:
+                    start = max(0.0, duration_s - overlap)
+                    floor = duration_s - overlap - step
             for rel_pts, frame in _relative_frames(container, stream, est_step):
                 if not tail and rel_pts > overlap + step:
                     break
-                while (
-                    tail
-                    and duration_s is None
-                    and collected
-                    and collected[0][0] < rel_pts - overlap - _EPS
-                ):
-                    collected.popleft()
                 if rel_pts >= floor:
-                    collected.append((rel_pts, _frame_to_luma(frame)))
+                    _retain_candidate(
+                        collected, rel_pts, frame, start=start, step=step, overlap=overlap
+                    )
                     last_frame = frame
             if duration_s is None:
                 est_step = _frame_duration(last_frame, est_step)
@@ -238,7 +258,7 @@ def _decode_window(
 
 
 def _resample_window(
-    collected: list[tuple[float, list[float]]],
+    collected: list[tuple[float, bytes]],
     *,
     tail: bool,
     duration_s: float,
@@ -271,7 +291,7 @@ def _resample_window(
         ):
             cursor += 1
         times.append(collected[cursor][0])
-        frames.append(collected[cursor][1])
+        frames.append(list(collected[cursor][1]))
     return window_start, times, frames
 
 
