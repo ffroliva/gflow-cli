@@ -123,6 +123,24 @@ def _alignment_character(value: object, idx: int) -> str:
     return value
 
 
+def _alignment_times(
+    raw_start: object, raw_end: object, idx: int, previous: tuple[int, int]
+) -> tuple[int, int]:
+    start = _to_ms(raw_start, idx, "start")
+    end = _to_ms(raw_end, idx, "end")
+    if end < start:
+        raise WireFormatError(
+            detail=f"Alignment end precedes start at index {idx}.",
+            route=_TIMINGS_ROUTE,
+        )
+    if start < previous[0] or end < previous[1]:
+        raise WireFormatError(
+            detail=f"Alignment timestamps move backward at index {idx}.",
+            route=_TIMINGS_ROUTE,
+        )
+    return start, end
+
+
 def words_from_character_alignment(
     characters: Sequence[object],
     starts_s: Sequence[object],
@@ -138,21 +156,10 @@ def words_from_character_alignment(
     buf: list[str] = []
     token_start = 0
     token_end = 0
-    previous_start = previous_end = 0
+    previous = (0, 0)
     for idx, (ch, raw_start, raw_end) in enumerate(zip(characters, starts_s, ends_s, strict=True)):
-        start_ms = _to_ms(raw_start, idx, "start")
-        end_ms = _to_ms(raw_end, idx, "end")
-        if end_ms < start_ms:
-            raise WireFormatError(
-                detail=f"Alignment end precedes start at index {idx}.",
-                route=_TIMINGS_ROUTE,
-            )
-        if start_ms < previous_start or end_ms < previous_end:
-            raise WireFormatError(
-                detail=f"Alignment timestamps move backward at index {idx}.",
-                route=_TIMINGS_ROUTE,
-            )
-        previous_start, previous_end = start_ms, end_ms
+        previous = _alignment_times(raw_start, raw_end, idx, previous)
+        start_ms, end_ms = previous
         character = _alignment_character(ch, idx)
         if character.isspace() or character == "":
             if buf:
