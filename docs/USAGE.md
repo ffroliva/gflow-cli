@@ -740,6 +740,27 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 
 MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
 
+## `gflow video seam`
+
+Read-only local helper to find the best cut point inside the overlap window between two sequential
+clips (end of `CLIP_A`, start of `CLIP_B`) before trimming and joining with `gflow video assemble`.
+Opens no browser, modifies no files, and spends no Flow credits. Needs the `chain` extra
+(`pip install 'gflow-cli[chain]'`); uses NumPy when installed and falls back to pure Python.
+
+```bash
+gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-fps FLOAT] [--json]
+```
+
+- **`--overlap SECONDS`** *(required, `(0, 60]`)*: overlap window at the end of `CLIP_A` and start of `CLIP_B`.
+- **`--max-score FLOAT`** *(default `0.2`, `(0, 1]`)*: maximum acceptable difference score. Exceeding it exits non-zero with `VideoAssemblyError` (`charged: "no"`).
+- **`--sample-fps FLOAT`** *(default `24.0`, `[1, 60]`)*: frame sampling rate for the 96×54 grayscale comparison.
+
+Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score`, `nominal_score`,
+`max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
+later in `CLIP_B` than its nominal position.
+
+MCP twin: `gflow_video_seam` ([MCP](MCP.md)).
+
 ## `gflow video transcribe` and `gflow video captions`
 
 Transcribe a local video or catalog media UUID to SubRip (`.srt`), then optionally burn those

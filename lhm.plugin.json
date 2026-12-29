@@ -2687,6 +2687,49 @@
         ],
         "type": "object"
       }
+    },
+    {
+      "name": "gflow_video_seam",
+      "description": "Find the best cut point inside the overlap window between two sequential local video clips. Returns cut_a, cut_b, drift, score, and nominal_score. Read-only and credit-free; both inputs must stay inside the configured output directory or GFLOW_CLI_MCP_INPUT_DIRS. Needs the chain extra (PyAV).",
+      "inputSchema": {
+        "properties": {
+          "clip_a": {
+            "title": "Clip A",
+            "type": "string"
+          },
+          "clip_b": {
+            "title": "Clip B",
+            "type": "string"
+          },
+          "overlap": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 60.0,
+            "title": "Overlap",
+            "type": "number"
+          },
+          "max_score": {
+            "default": 0.2,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Score",
+            "type": "number"
+          },
+          "sample_fps": {
+            "default": 24.0,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Sample Fps",
+            "type": "number"
+          }
+        },
+        "required": [
+          "clip_a",
+          "clip_b",
+          "overlap"
+        ],
+        "title": "gflow_video_seamArguments",
+        "type": "object"
+      }
     }
   ]
 }

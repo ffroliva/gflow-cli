@@ -342,6 +342,12 @@ Credit-free (0 credits) wire tools for managing Flow project collections (nested
 
 Local folders follow collections: files generated with `collection` are saved under `<output dir>/<collection path>/` and move with `gflow_move_to_collection` and `gflow_rename_collection` (reported in `local_files`; an explicit `output_file` is never moved). Items deleted in Flow keep their local files and are flagged: `out_of_sync` in `gflow_list_collections`, `out_of_sync_at` in `gflow_show_media`.
 
+## Video Seam Tool
+
+Read-only, credit-free local tool (requires the `chain` extra; optional NumPy acceleration):
+
+* `gflow_video_seam(clip_a, clip_b, overlap, max_score=0.2, sample_fps=24.0)`: Compares the last `overlap` seconds of `clip_a` against the first `overlap` seconds of `clip_b` at 96×54 grayscale and returns `a_from`, `cut_a`, `cut_b`, `drift`, `score`, `nominal_score`, `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Both inputs must stay inside `GFLOW_CLI_OUTPUT_DIR` or `GFLOW_CLI_MCP_INPUT_DIRS`. Fails with `VideoAssemblyError` (`charged: "no"`) when `score > max_score`.
+
 ---
 
 ## 3. The Dilemma: Why we need the MCP Server (vs. Pure Skill)

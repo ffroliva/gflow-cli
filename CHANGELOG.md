@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also reads projects with downloaded files. Nothing is deleted.
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
+- **Read-only local video seam finder (`gflow video seam` / `gflow_video_seam`) (#2171).**
+  Samples the end of `CLIP_A` and start of `CLIP_B` at 96×54 grayscale (default `24` fps) and
+  reports `cut_a`, `cut_b`, `drift`, `score`, and `nominal_score` using normalized-intensity and
+  gradient-magnitude MAD. Uses PyAV from the `[chain]` extra (optional NumPy acceleration with a
+  pure-Python fallback), leaves `video assemble` unchanged, spends 0 credits, and fails with
+  `VideoAssemblyError` (`charged="no"`) when `score > --max-score`.
 
 ### Changed
 
