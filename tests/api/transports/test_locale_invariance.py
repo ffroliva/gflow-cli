@@ -21,7 +21,8 @@ LABEL_DIGESTS = {
     "_video_common.py": "816fa8b0ff964e15b6b091209d86d08f9ddaba83df1b1fbd74da3bec67a33f2f",
 }
 LABEL = re.compile(
-    r"(?:^|>>\s*)text\s*=|\[\s*(?:aria-label|placeholder|title|alt)\s*[*^$~|]?="
+    r"(?:^|>>\s*)text\s*=|(?:\[\s*|@)(?:aria-label|placeholder|title|alt)"
+    r"\s*(?:\)\s*)?(?:[*^$~|!]?=|,)"
     # XPath display values in comparisons or as arguments to string functions.
     r"|\[\s*\.\s*=|\(\s*\.\s*,"
     r"|(?:normalize-space\(\s*(?:\.|text\(\s*\))?\s*\)|text\(\s*\))\s*[,=]"
@@ -154,7 +155,12 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
                 # Remove regex syntax before checking words, independent of their suffix.
-                literal = re.sub(r"\[(?:\\.|[^\]\\])*\]|\\.", " ", node.value)
+                literal = re.sub(
+                    r"\[(?:\\.|[^\]\\])*\]|\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
+                    r"x[0-9a-fA-F]{2}|N\{[^{}]+\}|.)",
+                    " ",
+                    node.value,
+                )
                 words = re.findall(r"[^\W\d_]{2,}", literal)
                 if set(words) - existing:
                     yield node.lineno
@@ -205,6 +211,10 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         """page.locator("button:has(i.google-symbols:text-is('guardar'))")""",
         """page.locator("button:has(i:text('save_now'))")""",
         """page.locator("xpath=//button[.='Save']")""",
+        """page.locator("xpath=//button[@aria-label='Save']")""",
+        """page.locator("//button[contains(@title, 'Guardar')]")""",
+        """page.locator("//input[starts-with(@placeholder, 'Search')]")""",
+        """page.locator("//img[normalize-space(@alt) = 'Preview']")""",
         """page.locator("//button[ . = 'Guardar' ]")""",
         """page.locator("[aria-" "label='Save']")""",
         """page.locator("button:has(i:text-matches('Guardar'))")""",
@@ -280,6 +290,8 @@ page.locator("[role='button'][aria-pressed]:has(mat-icon:text-is('add'))")
 page.locator("button:has(i.google-symbols:text('close'))")
 page.locator("xpath=//button[.//mat-icon[normalize-space()='add']]")
 page.locator("//button[contains(@class, 'primary') and starts-with(@data-id, 'cta-')]")
+page.locator("//button[@aria-label and @aria-pressed='true']")
+page.locator("button[aria-label][aria-labelledby='toolbar']")
 page.locator("a[href*='changelog']")
 def _pin_r2v_duration():
     radios.filter(has_text=_duration(wanted))
@@ -310,6 +322,7 @@ async def _try_select_existing_by_filename():
         ("_duration", r"(?:seconds\s*|segundos\s*)$"),
         ("_count", r"(?:times\s*|veces\s*)$"),
         ("_duration", r"^\d+\s*secondes\s*$"),
+        ("_duration", r"^\uFEFF?\d+\x20(?:seconds|segundos)$"),
         ("_count", r"(?:\s*vez\S*|\s*مرات\s+)$"),
         ("_count", r"(?:\bveces\b|\btimes\b)$"),
         ("_count", r"(?:veces?\b|times?\b)$"),
@@ -328,6 +341,16 @@ def _count(label):
     """Examples of translated labels (times|veces)."""
     return re.compile(r"^[\s\u200e\u202b]*(?:[x×]\s*)?[0-9\u0660-\u0669](?!\d)(?:x|[a-zA-Z]+)?$")
 '''
+    assert not _label_lines(source, "_mc_common.py")
+
+
+@pytest.mark.parametrize(
+    "escape", [r"\uFEFF", r"\U0000FEFF", r"\xAF", r"\N{ZERO WIDTH NO-BREAK SPACE}"]
+)
+def test_numeric_patterns_with_escaped_code_points(escape: str) -> None:
+    pattern = rf"^{escape}?\d+$"
+    assert re.fullmatch(pattern, "123")
+    source = f"def _duration(label):\n    return re.compile({pattern!r})"
     assert not _label_lines(source, "_mc_common.py")
 
 
