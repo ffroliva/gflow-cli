@@ -127,6 +127,28 @@ async def test_an_unresolved_clip_leaves_the_menu_path(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scale", "stays_direct"), [("1080p", False), ("720p", False), ("270p", True)]
+)
+async def test_an_aspect_the_listing_does_not_confirm_is_never_sent_1929(
+    monkeypatch: pytest.MonkeyPatch,
+    profile_dir: Path,
+    tmp_path: Path,
+    scale: str,
+    stays_direct: bool,
+) -> None:
+    """The token-free reads carry no aspect and still run; the export request does."""
+    _catalog()
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(3))})
+
+    assert await _run(profile_dir, tmp_path, scale=scale) is None
+
+    assert len(sent) > 1  # the listing, then the free reads
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert (upscale_source(_SOURCE, scale, row) is not None) is stays_direct
+
+
+@pytest.mark.asyncio
 async def test_a_read_that_needs_a_token_returns_nothing(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
