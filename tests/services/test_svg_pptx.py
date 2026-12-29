@@ -1151,6 +1151,8 @@ def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(
     [
         ("", 'stdDeviation="1e999"'),
         ("", 'stdDeviation="2pt"'),
+        ("", 'stdDeviation=""'),
+        ("", 'stdDeviation="1 2 3"'),
         ("", 'dx="abc"'),
         ("", 'in="SourceAlpha"'),
         ("", 'in="other"'),
@@ -1201,9 +1203,30 @@ def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
     assert int(shadow.get("blurRad")) == round(20 * scale)
 
 
+def test_shadow_can_follow_implicit_previous_inputs(tmp_path: Path) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="f"><feFlood flood-color="transparent"/>'
+        '<feComposite in2="SourceAlpha" operator="in"/><feGaussianBlur stdDeviation="2"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+        '<rect width="50" height="50" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == {}
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    alpha = Presentation(str(out)).slides[0]._element.find(".//a:outerShdw/a:srgbClr/a:alpha", ns)
+    assert alpha is not None and alpha.get("val") == "0"
+
+
 @pytest.mark.parametrize(
     "filter_body",
     [
+        '<feComposite in="SourceGraphic" operator="over"/>',
+        '<feComposite in="SourceGraphic" in2="missing" operator="over"/>',
+        '<feFlood/><feComposite in2="SourceAlpha" operator="in"/>'
+        '<feGaussianBlur stdDeviation="1"/><feGaussianBlur stdDeviation="2"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>',
         '<feMorphology operator="dilate" radius="2"/>',
         '<feGaussianBlur stdDeviation="3"/>',
         '<feColorMatrix type="saturate" values="0"/>',
@@ -1287,6 +1310,9 @@ def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
         '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
     ],
     ids=[
+        "over-missing-input",
+        "over-unknown-input",
+        "repeated-blur",
         "morphology",
         "bare-blur",
         "color-matrix",

@@ -13,6 +13,7 @@ from gflow_cli.services.svg_pptx.color import color as parse_paint
 from gflow_cli.services.svg_pptx.context import Context
 from gflow_cli.services.svg_pptx.defs import Gradient, url_id
 from gflow_cli.services.svg_pptx.geometry import Matrix, apply, decompose, emu
+from gflow_cli.services.svg_pptx.model import EMPTY_EFFECTS
 from gflow_cli.services.svg_pptx.parse import local
 from gflow_cli.services.svg_pptx.style import compute_style
 from gflow_cli.services.svg_pptx.units import length, to_float
@@ -142,15 +143,15 @@ def line_xml(ctx: Context, style: dict[str, str], scale: float) -> str:
 def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> str:
     raw_filter = (style.get("filter") or "").strip()
     if raw_filter.lower() in ("", "none"):
-        return "<a:effectLst/>"
+        return EMPTY_EFFECTS
     fid = url_id(raw_filter)
     if fid is None:
         ctx.report.degraded["filter"] += 1
-        return "<a:effectLst/>"
+        return EMPTY_EFFECTS
     shadow = ctx.defs.shadows.get(fid)
     if shadow is None:
         ctx.report.degraded["filter"] += 1
-        return "<a:effectLst/>"
+        return EMPTY_EFFECTS
     dx, dy, blur_scale = shadow.dx, shadow.dy, 1.0
     if m is not None:
         a, b, c, d, _e, _f = m
@@ -166,7 +167,7 @@ def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> 
         or raw_dist > _MAX_POSITIVE_COORD_EMU
     ):
         ctx.report.degraded["filter"] += 1
-        return "<a:effectLst/>"
+        return EMPTY_EFFECTS
     blur = round(raw_blur)
     dist = round(raw_dist)
     direction = round((math.degrees(math.atan2(dy, dx)) % 360) * 60000) % 21_600_000

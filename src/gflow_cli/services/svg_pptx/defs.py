@@ -165,20 +165,12 @@ def _walk_shadow_chain(
 ) -> Shadow | None:
     cur: int | str | None = start
     paint: tuple[str, float] | None = None
-    std: float | None = None
-    offset: tuple[float, float] | None = None
+    geometry: dict[str, ET.Element] = {}
     while isinstance(cur, int) and cur not in visited:
         visited.add(cur)
         el, tag = children[cur], local(children[cur].tag)
-        if tag == "feOffset" and offset is None:
-            offset = _parse_offset(el)
-            if offset is None:
-                return None
-            cur = _resolve_input(el.get("in"), cur, children)
-        elif tag == "feGaussianBlur" and std is None:
-            std = _blur_std(el)
-            if std is None:
-                return None
+        if tag in {"feOffset", "feGaussianBlur"} and tag not in geometry:
+            geometry[tag] = el
             cur = _resolve_input(el.get("in"), cur, children)
         elif tag == "feComposite" and paint is None:
             step = _flood_in_source(el, cur, children, visited, classes)
@@ -187,18 +179,25 @@ def _walk_shadow_chain(
             paint, cur = step
         else:
             return None
-    if cur != "SourceAlpha" or paint is None or std is None or len(visited) != len(children):
+    if cur != "SourceAlpha" or "feGaussianBlur" not in geometry or len(visited) != len(children):
         return None
-    dx, dy = offset or (0.0, 0.0)
-    return Shadow(dx=dx, dy=dy, std=std, color=paint[0], alpha=paint[1])
+    offset = _parse_offset(geometry["feOffset"]) if "feOffset" in geometry else (0.0, 0.0)
+    return _shadow_geometry(paint, offset, _blur_std(geometry["feGaussianBlur"]))
 
 
 def _drop_shadow(drop: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
     if drop.get("in", "SourceGraphic") != "SourceGraphic":
         return None
-    paint = _flood_paint(drop, classes)
-    offset = _parse_offset(drop, default="2")
-    std = _blur_std(drop, default="2")
+    return _shadow_geometry(
+        _flood_paint(drop, classes), _parse_offset(drop, default="2"), _blur_std(drop, default="2")
+    )
+
+
+def _shadow_geometry(
+    paint: tuple[str, float] | None,
+    offset: tuple[float, float] | None,
+    std: float | None,
+) -> Shadow | None:
     if paint is None or offset is None or std is None:
         return None
     return Shadow(dx=offset[0], dy=offset[1], std=std, color=paint[0], alpha=paint[1])
