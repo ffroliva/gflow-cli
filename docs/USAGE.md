@@ -774,8 +774,9 @@ Use self-contained files such as MP4, MOV, MKV or WebM. Playlists are refused be
 segments. Every sample in one clip is compared with every sample in the other, so the overlap
 in seconds multiplied by the sampling rate must be at most 240. At the default 24 fps the
 maximum overlap is 10 seconds. For a 60-second window use `--sample-fps 4`.
-If the first clip has no duration metadata and its overlap contains more than 16,384 frames,
-choose a shorter overlap so the decoder can retain the full tail.
+If the first clip has no duration metadata, the decoder checks a rolling window of
+`--overlap` seconds throughout the clip. It stops if any window would retain more than
+16,384 frames, even if the final window fits. Choose a shorter overlap in that case.
 
 Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score`, `nominal_score`,
 `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
