@@ -130,14 +130,18 @@ async def slider_scale(slider: Any, *, ambiguous: str) -> tuple[str | None, str 
 
 
 async def press_slider(slider: Any, steps: int) -> None:
-    """Move *slider* ``steps`` past its start: Home, then ArrowRight, then let it settle.
+    """Move *slider* ``steps`` past its start: Home, then ArrowRight (ArrowLeft on RTL).
 
-    The caller reads the value and its label back and checks them; the scale, the range
-    check and the messages stay with the caller.
+    On an RTL ``<input type="range">`` Chromium keeps ``Home`` at ``min`` but moves
+    ``ArrowRight`` toward ``min`` and ``ArrowLeft`` toward ``max`` (#2333). The caller
+    reads the value and its label back and checks them; the scale, the range check and
+    the messages stay with the caller.
     """
+    direction = await slider.evaluate("el => getComputedStyle(el).direction")
+    step_key = "ArrowLeft" if direction == "rtl" else "ArrowRight"
     await slider.press("Home")
     for _ in range(steps):
-        await slider.press("ArrowRight")
+        await slider.press(step_key)
     await asyncio.sleep(_SLIDER_SETTLE_S)
 
 

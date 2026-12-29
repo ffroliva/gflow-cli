@@ -39,7 +39,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._engine import engine_timeout_errors
 from gflow_cli.api._flow_workspace import validate_image_file, validate_video_file
-from gflow_cli.api.credit_cap import enforce_credit_cap
+from gflow_cli.api.credit_cap import enforce_credit_cap, normalize_digits
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.submit_policy import overruled_by_stray_submit
 from gflow_cli.api.transports._common import raise_if_known_landing
@@ -819,7 +819,9 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
     await press_slider(slider, duration - min_val)
     actual_val = await slider.input_value()
     label = await component.inner_text()
-    if actual_val != str(duration) or not re.search(rf"(?<!\d){duration}(?!\d)", label):
+    if actual_val != str(duration) or not re.search(
+        rf"(?<!\d){duration}(?!\d)", normalize_digits(label)
+    ):
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: extend duration slider did not bind {duration}s "

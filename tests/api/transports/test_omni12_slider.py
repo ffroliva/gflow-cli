@@ -35,6 +35,9 @@ class Slider:
     async def inner_text(self):
         return f"{self.value + 3} 秒"
 
+    async def evaluate(self, _expr):
+        return "ltr"
+
     async def press(self, key):
         self.presses.append(key)
         if not self.stuck:

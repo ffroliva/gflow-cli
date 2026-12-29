@@ -42,6 +42,7 @@ class _Slider:
         enabled: bool = True,
         label: Any = None,
         wait_error: BaseException | None = None,
+        direction: str = "ltr",
     ) -> None:
         self.value = value
         self.attrs = {"min": minimum, "max": maximum, "step": step}
@@ -49,6 +50,7 @@ class _Slider:
         self.enabled = enabled
         self.label = label
         self.wait_error = wait_error
+        self.direction = direction
         self.keys: list[str] = []
         self.first = self
 
@@ -68,12 +70,21 @@ class _Slider:
     async def input_value(self) -> str:
         return str(self.value)
 
+    async def evaluate(self, _expr: str) -> str:
+        return self.direction
+
     async def press(self, key: str) -> None:
         self.keys.append(key)
         if key == "Home":
             self.value = int(self.attrs["min"])
-        elif key == "ArrowRight":
+        elif (self.direction == "rtl" and key == "ArrowLeft") or (
+            self.direction != "rtl" and key == "ArrowRight"
+        ):
             self.value = min(int(self.attrs["max"]), self.value + 1)
+        elif (self.direction == "rtl" and key == "ArrowRight") or (
+            self.direction != "rtl" and key == "ArrowLeft"
+        ):
+            self.value = max(int(self.attrs["min"]), self.value - 1)
 
 
 class _Text:
@@ -674,3 +685,102 @@ async def test_extend_slider_recheck_maps_only_playwright_errors_to_a_mismatch()
     slider.input_value.side_effect = RuntimeError("unexpected")
     with pytest.raises(RuntimeError, match="unexpected"):
         await mx._slider_shows(pane, 6)
+
+
+# --- #2333: RTL slider direction and Unicode decimal digits ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_press_slider_uses_arrow_left_on_rtl_and_arrow_right_on_ltr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    ltr = _Slider(value=5, minimum="0", maximum="12", direction="ltr")
+    await _mc_settings_pane.press_slider(ltr, 3)
+    assert ltr.value == 3
+    assert ltr.keys == ["Home", *["ArrowRight"] * 3]
+
+    rtl = _Slider(value=5, minimum="0", maximum="12", direction="rtl")
+    await _mc_settings_pane.press_slider(rtl, 3)
+    assert rtl.value == 3
+    assert rtl.keys == ["Home", *["ArrowLeft"] * 3]
+
+
+@pytest.mark.parametrize(
+    ("target", "label", "expected"),
+    [
+        ("6s", "6s", True),
+        ("6s", "٦ ثانية", True),
+        ("6s", "۶ ثانیه", True),
+        ("12s", "١٢ ثانية", True),
+        ("8s", "8 giây", True),
+        ("6s", "٣ ثانية", False),
+        ("6s", "١٦ ثانية", False),
+        ("4s", "٤٨٠p", False),
+        ("4s", "480p", False),
+        ("4s", "٤K", False),
+        ("4s", "4K", False),
+        ("4s", "4x", False),
+        ("4s", "٤x", False),
+    ],
+)
+def test_duration_matches_localized_digits_and_refuses_siblings(
+    target: str, label: str, expected: bool
+) -> None:
+    assert bool(_mc_common._duration(target).search(label)) is expected
+
+
+@pytest.mark.parametrize(
+    ("target", "label", "expected"),
+    [
+        ("x1", "1", True),
+        ("x1", "1x", True),
+        ("x1", "1-mal", True),
+        ("x1", "1 vez", True),
+        ("x1", "١", True),
+        ("x2", "×٢", True),
+        ("x2", "٢ مرات", True),
+        ("x1", "10s", False),
+        ("x1", "١٠ ثانية", False),
+        ("x1", "1 ثانية", False),
+        ("x1", "16:9", False),
+        ("x1", "١٦:٩", False),
+        ("x4", "4K", False),
+        ("x4", "٤٨٠p", False),
+    ],
+)
+def test_count_matches_localized_digits_and_refuses_siblings(
+    target: str, label: str, expected: bool
+) -> None:
+    assert bool(_mc_common._count(target).search(label)) is expected
+
+
+@pytest.mark.asyncio
+async def test_omni_and_extend_sliders_bind_arabic_indic_rtl_labels() -> None:
+    arabic = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+    omni = _omni(value=0, direction="rtl")
+    await _select_omni(
+        omni,
+        6,
+        value_text=lambda s: f"{str(s.value + 3).translate(arabic)} ثانية",
+    )
+    assert omni.value == 3
+    assert omni.keys == ["Home", *["ArrowLeft"] * 3]
+
+    omni_mismatch = _omni(value=0, direction="rtl")
+    with pytest.raises(UiSelectorDriftError, match="did not bind 6s: index=3, label='٣ ثانية'"):
+        await _select_omni(omni_mismatch, 6, value_text=lambda _s: "٣ ثانية")
+
+    extend = _Slider(value=4, minimum="3", maximum="10", direction="rtl")
+    moved = await _set_extend(
+        extend,
+        6,
+        lambda s: f"المدة\n{str(s.value).translate(arabic)} ثانية",
+    )
+    assert moved is True
+    assert extend.value == 6
+    assert extend.keys == ["Home", *["ArrowLeft"] * 3]
+
+    extend_mismatch = _Slider(value=4, minimum="3", maximum="10", direction="rtl")
+    with pytest.raises(UiSelectorDriftError, match="did not bind 6s"):
+        await _set_extend(extend_mismatch, 6, lambda _s: "المدة\n١٦ ثانية")

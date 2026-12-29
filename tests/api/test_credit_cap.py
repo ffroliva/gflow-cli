@@ -20,9 +20,12 @@ from gflow_cli.errors import CreditCapExceededError
         ("Generating will use 4 credits", 4),
         ("A geração vai usar 12 créditos", 12),
         ("Generating will use 0 credits", 0),
+        ("سيتم استخدام ٢٠ رصيدًا", 20),
+        ("۱۲ اعتبار", 12),
         ("", None),
         ("Generating video...", None),
         ("4s 12 credits", None),
+        ("٤s ١٢ credits", None),
     ],
 )
 def test_parse_credit_quote(label: str, expected: int | None) -> None:

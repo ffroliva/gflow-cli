@@ -19,6 +19,7 @@ from uuid import uuid4
 import structlog
 
 from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
+from gflow_cli.api.credit_cap import ANY_DECIMAL_DIGIT, DECIMAL_RANGE_BODY, digit_pattern
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_limit
 from gflow_cli.api.image import ASPECT_TO_CLI
@@ -793,31 +794,20 @@ def _exact(label: str) -> re.Pattern[str]:
 
 
 def _duration(label: str) -> re.Pattern[str]:
-    """A duration radio by its number — ``8s`` also matches ``8 giây`` (#963).
-
-    The unit is a translated word, the number is not: the same exception, and the same
-    bar, as ``migrated_upscale.menu_token_pattern``. Siblings in the pane share the
-    leading digit: ``480p`` is refused because a digit follows, ``4K`` because a resolution
-    suffix does, and the old count label ``4x`` because ``x`` does. A miss still raises
-    exit 11 from :meth:`MigratedComposer._select` rather than clicking a wrong radio.
-    """
-    number = label.removesuffix("s")
-    return re.compile(r"^\s*" + re.escape(number) + r"(?!\d)(?!\s*[pPkKxX]\b)\D*$")
+    """Match a duration radio by number across units and Unicode digits (#963, #2333)."""
+    num = digit_pattern(label.removesuffix("s"))
+    return re.compile(
+        rf"^\s*{num}(?!{ANY_DECIMAL_DIGIT})(?!\s*[pPkKxX]\b)[^{DECIMAL_RANGE_BODY}]*$"
+    )
 
 
 def _count(label: str) -> re.Pattern[str]:
-    """A count radio by its number — ``x1`` matches ``1-mal``, ``1x``, ``1 vez``, ``1`` (#1312).
-
-    Like ``_duration`` (#963), the unit or prefix (e.g. ``x``, ``-mal``) is translated or
-    locale-dependent, while the number (1, 2, 3, 4) is the invariant token. Siblings in the
-    pane share leading digits on other controls: multi-digit numbers or digits immediately
-    adjacent to the target digit are refused so e.g. ``10s`` is not mistaken for count ``1``.
-    """
-    number = label.strip().removeprefix("x").removesuffix("x").strip()
+    """Match a count radio by number across units and Unicode digits (#1312, #2333)."""
+    num = digit_pattern(label.strip().removeprefix("x").removesuffix("x").strip())
     return re.compile(
-        r"^\s*(?:x\s*)?"
-        + re.escape(number)
-        + r"(?!\d)(?!\s*[:/])(?!\s*(?:[pPkK]|s\b|Sek|giây|seg))\s*(?:x|[-a-zA-Z\s]+)?$",
+        rf"^\s*(?:[x×]\s*)?{num}(?!{ANY_DECIMAL_DIGIT})(?!\s*[:/])"
+        r"(?!\s*(?:[pPkK]|s\b|Sek|giây|seg|ثاني|ثوان|ثانية))"
+        rf"\s*(?:[x×]|[^{DECIMAL_RANGE_BODY}:/]+)?$",
         re.IGNORECASE,
     )
 

@@ -1130,6 +1130,9 @@ class _FakeSlider:
     async def is_enabled(self) -> bool:
         return True
 
+    async def evaluate(self, _expr: str) -> str:
+        return "ltr"
+
     async def press(self, key: str) -> None:
         self.keys.append(key)
         if key == "Home":

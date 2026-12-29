@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 
 from gflow_cli.errors import (
@@ -13,6 +14,39 @@ from gflow_cli.errors import (
 )
 
 _INTEGER = re.compile(r"(?<!\d)\d+(?!\d)")
+
+
+def normalize_digits(text: str) -> str:
+    """Translate any Unicode decimal digit (e.g. Arabic-Indic ``٦``) to ASCII ``0``–``9``."""
+    return "".join(str(unicodedata.digit(ch)) if ch.isdecimal() else ch for ch in text)
+
+
+def _compact_char_ranges(codepoints: list[int]) -> str:
+    sorted_cps = sorted(codepoints)
+    parts: list[str] = []
+    start = prev = sorted_cps[0]
+    for cp in sorted_cps[1:]:
+        if cp == prev + 1:
+            prev = cp
+        else:
+            parts.append(f"{chr(start)}-{chr(prev)}" if prev > start else chr(start))
+            start = prev = cp
+    parts.append(f"{chr(start)}-{chr(prev)}" if prev > start else chr(start))
+    return "".join(parts)
+
+
+_BMP_DECIMAL_CPS = [cp for cp in range(0x10000) if unicodedata.category(chr(cp)) == "Nd"]
+DECIMAL_RANGE_BODY = _compact_char_ranges(_BMP_DECIMAL_CPS)
+ANY_DECIMAL_DIGIT = f"[{DECIMAL_RANGE_BODY}]"
+_DIGIT_CLASSES: dict[str, str] = {
+    str(d): f"[{''.join(chr(cp) for cp in _BMP_DECIMAL_CPS if unicodedata.digit(chr(cp)) == d)}]"
+    for d in range(10)
+}
+
+
+def digit_pattern(text: str) -> str:
+    """Regex matching *text* across ASCII and BMP Unicode decimal digits (Python & JS safe)."""
+    return "".join(_DIGIT_CLASSES[ch] if ch in _DIGIT_CLASSES else re.escape(ch) for ch in text)
 
 
 def mark_prior_work_billed(
@@ -43,7 +77,7 @@ def mark_prior_work_billed(
 
 def parse_credit_quote(label: str) -> int | None:
     """Return the sole integer token in Flow's credit label, or None if ambiguous."""
-    matches = _INTEGER.findall(label)
+    matches = _INTEGER.findall(normalize_digits(label))
     return int(matches[0]) if len(matches) == 1 else None
 
 

@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`video i2v` says how to use a start or end frame that is inside a collection.** Flow offers only
   images outside every collection as a frame. The refusal (exit 32, nothing charged) now names the
   command that moves the image to the project root.
+- **RTL duration sliders and localized Unicode digits (#2333).** `press_slider()` now detects
+  computed CSS `direction: rtl` and steps with `ArrowLeft` instead of `ArrowRight` (keeping `Home`
+  at the minimum on Chromium), and `_duration()`, `_count()`, extend slider verification, and
+  credit-quote parsing now recognize Arabic-Indic, Persian, and other Unicode decimal digits while
+  preserving resolution/aspect/count disambiguation guards.
 
 ## [0.124.0] — 2026-12-27
 

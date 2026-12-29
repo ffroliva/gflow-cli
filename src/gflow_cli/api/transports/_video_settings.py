@@ -214,8 +214,9 @@ class VideoSettingsMixin(EditorModeMixin):
         `8s` goes first, on the tab or on a child of it (an icon + `<span>8s`
         label, which the whole-text regex cannot match): it is a format token,
         not a translated word."""
-        # json.dumps doubles the backslashes, which a CSS string token needs.
-        token = json.dumps(_duration(f"{seconds}s").pattern)
+        # json.dumps doubles the backslashes for CSS; keep Unicode digits literal because
+        # CSS strings do not parse JSON \uXXXX escapes.
+        token = json.dumps(_duration(f"{seconds}s").pattern, ensure_ascii=False)
         tab = await VideoGenerationMixin._probe_selector_cascade(
             page,
             "duration_tab",
