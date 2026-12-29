@@ -22,11 +22,13 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, WireFormatError
-from gflow_cli.services import collection_mirror
+from gflow_cli.errors import ConfigurationError, DataStoreError, WireFormatError
+from gflow_cli.services import collection_mirror, collections
 from gflow_cli.services.provider_media import refuse_provider_matches, refuse_provider_media
 
 log = structlog.get_logger(__name__)
+
+_DONE = {"trash": "trashed", "restore": "restored"}
 
 
 @dataclass(frozen=True)
@@ -146,16 +148,16 @@ def resolve_media_trash_target(target_id: str, *, profile: str | None, route: st
         return matches[0]
 
 
-def _wire_id(asset: AssetLookup) -> str:
+def _wire_id(asset: AssetLookup) -> str | None:
     """The id ``pGCYOe`` acts on for ``asset`` (#1451).
 
     For an image, Flow's trash mutation takes the id gflow records as the image's
     workflow id (``node[2]`` of the ogiZ0b media tuple), not the media id gflow
-    reports and catalogs (``node[0]``). A video's media id is the one it takes. An
-    image row without a workflow id falls back to its media id.
+    reports and catalogs (``node[0]``). A video's media id is the one it takes. ``None``
+    for an image row without a workflow id (an upload): only Flow's listing knows it.
     """
-    if asset.kind is AssetKind.IMAGE and asset.flow_workflow_id:
-        return asset.flow_workflow_id
+    if asset.kind is AssetKind.IMAGE:
+        return asset.flow_workflow_id or None
     return asset.flow_media_id
 
 
@@ -165,11 +167,11 @@ def _resolve_target_info(
     project_id: str | None,
     route: str,
     db_path: Path,
-) -> tuple[str, str, str, str, str]:
-    """Return (media_id, project_id, workflow_id, profile_name, wire_id).
+) -> tuple[str, str, str, str, str | None, bool]:
+    """Return (media_id, project_id, workflow_id, profile_name, wire_id, cataloged).
 
     ``media_id`` is the id gflow reports for the item; ``wire_id`` is the one sent to
-    ``pGCYOe`` (see :func:`_wire_id`).
+    ``pGCYOe`` (see :func:`_wire_id`), ``None`` when the catalog does not know it.
     """
     if project_id:
         from gflow_cli import profile_store
@@ -194,7 +196,7 @@ def _resolve_target_info(
                 charged="no",
             )
         if not matches:
-            return clean_id, resolved_project_id, "", profile_name, clean_id
+            return clean_id, resolved_project_id, "", profile_name, None, False
         asset = matches[0]
         return (
             asset.flow_media_id,
@@ -202,6 +204,7 @@ def _resolve_target_info(
             asset.flow_workflow_id or "",
             profile_name,
             _wire_id(asset),
+            True,
         )
 
     asset = resolve_media_trash_target(clean_id, profile=profile, route=route)
@@ -220,7 +223,15 @@ def _resolve_target_info(
         asset.flow_workflow_id or "",
         asset.profile_name,
         _wire_id(asset),
+        True,
     )
+
+
+def _browser_visibility() -> BrowserVisibility:
+    from gflow_cli._cli_helpers import ui_surface_visibility  # noqa: PLC0415 - import cycle
+
+    # The page-side fallback is measured headless (#1554).
+    return ui_surface_visibility(get_settings(), "media trash")
 
 
 async def _dispatch_mutation(
@@ -243,10 +254,7 @@ async def _dispatch_mutation(
 
     if wire_res is not None:
         return wire_res, None
-    from gflow_cli._cli_helpers import ui_surface_visibility  # noqa: PLC0415 - import cycle
-
-    # The page-side fallback is measured headless (#1554).
-    visibility = ui_surface_visibility(get_settings(), "media trash")
+    visibility = _browser_visibility()
     async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         client_fn = client.trash_media if archived else client.restore_media
         return await client_fn(media_id, project_id), visibility
@@ -276,10 +284,33 @@ async def set_archived_media_service(
     clean_id = target_id.strip()
     settings = get_settings()
 
-    media_id, resolved_project_id, workflow_id, profile_name, wire_id = _resolve_target_info(
-        clean_id, profile, project_id, resolved_route, settings.resolved_db_path()
+    media_id, resolved_project_id, workflow_id, profile_name, wire_id, cataloged = (
+        _resolve_target_info(
+            clean_id, profile, project_id, resolved_route, settings.resolved_db_path()
+        )
     )
     profile_dir = settings.profile_subdir(profile_name)
+    if wire_id is None:
+        listed = await collections.listed_item_id(
+            profile_dir,
+            resolved_project_id,
+            media_id,
+            wait=cataloged,
+            visibility=_browser_visibility(),
+        )
+        if listed is None and cataloged:
+            raise ConfigurationError(  # Flow refuses an upload's media id as not found
+                detail=f"Flow has not listed the image yet, so it was not {_DONE[action]}.",
+                route=resolved_route,
+                charged="no",
+                next_action="retry",
+                remediation=(
+                    "Run the command again in a minute. If Flow still does not list the image, "
+                    "it was deleted or is not in the project given with --project."
+                ),
+            )
+        workflow_id = listed or ""
+        wire_id = listed or media_id
     if wire_id != media_id:
         log.info(f"media.{action}_image_workflow_id", media_id=media_id, wire_id=wire_id)
 

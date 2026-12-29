@@ -1576,7 +1576,8 @@ Options:
 > and the run then routes exactly as if you had passed it. `i2v` runs there too — from local
 > `--initial-frame` / `--end-frame` files **or** image UUIDs the local catalog
 > records in the same `--project` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542),
-> caption optional since #2280;
+> caption optional since #2280; an image inside a collection must first be moved out with
+> `gflow collection move`;
 > see [`gflow video i2v`](#gflow-video-i2v)) — as does
 > `r2v` from local `--ref` files (see [`gflow video r2v`](#gflow-video-r2v)). A frame
 > given by a cross-project UUID or `@Name`, and video character references outside `r2v`,
@@ -2926,8 +2927,8 @@ Options:
 ```
 
 - Accepts a Flow media UUID (`flow_media_id`), local catalog asset ID, or workflow UUID.
-- An image is trashed by the id Flow's Trash takes for it, its workflow id, while the output and the restore hint keep the media id gflow reports for it ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)). A video is trashed by its media id. An image cataloged without a workflow id (an uploaded image, for example) is still sent by its media id, which Flow may refuse with `code=5`; if you know the image's workflow id, pass it with `--project`, since an id the catalog does not know is sent as given.
-- When `--project` is passed, the project comes from the option; the ID is still looked up in the local catalog under the profile, so a cataloged image is sent by its workflow id. An ID the catalog does not know is sent as given. An ID that matches several cataloged items under the profile resolves to the one in that project; if that still leaves more than one, the command refuses with exit 16 before anything is sent.
+- An image is trashed by the id Flow's Trash takes for it, its workflow id, while the output and the restore hint keep the media id gflow reports for it ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)). A video is trashed by its media id. The catalog has no workflow id for an uploaded image, so gflow reads it from Flow's project listing first. Flow takes a few seconds to list a new upload; gflow waits up to about 45 s, then stops with exit 11 and sends nothing; run the command again in a minute.
+- When `--project` is passed, the project comes from the option; the ID is still looked up in the local catalog under the profile, so a cataloged image is sent by its workflow id. An ID the catalog does not know is looked up in the project's listing, and sent as given if it is not there. An ID that matches several cataloged items under the profile resolves to the one in that project; if that still leaves more than one, the command refuses with exit 16 before anything is sent.
 - Resolves the Flow project ID from the local catalog when `--project` is omitted.
 - If the identifier matches assets across multiple profiles and `--profile` is unset, raises exit 16 (`DataStoreError`) requesting `--profile`.
 - In interactive environments, prompts `Move <kind> <id> in project <project_id> (profile: <profile>) to Flow's Trash? [y/N]: ` unless `--yes` (`-y`) is supplied.
