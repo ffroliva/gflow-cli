@@ -36,6 +36,7 @@ import gflow_cli.mcp.tools  # noqa: F401
 import gflow_cli.mcp.video_captions_tools  # noqa: F401
 import gflow_cli.mcp.video_edit_tools  # noqa: F401
 import gflow_cli.mcp.video_extend_tools  # noqa: F401
+import gflow_cli.mcp.video_seam_tools  # noqa: F401
 from tests.mcp.openai_fakes import PNG, FakeTool
 
 

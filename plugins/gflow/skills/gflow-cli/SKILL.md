@@ -145,6 +145,7 @@ gflow video i2v --initial-frame <image|media-UUID> "<prompt>" [--end-frame <imag
 gflow video generate "<prompt>" [--initial-frame F | --ref IMG | --reference-entity ID] [...]  # bridge: none -> t2v, frame -> i2v, --ref or --reference-entity -> r2v; frame AND --ref = exit 2 (#1193); a video clip in --ref = exit 2, use video edit (#1540)
 gflow video edit <file|media-UUID> "<prompt>" [--ref IMG ...] [--model omni-1.2] [--aspect 9:16|16:9] [--resolution 360p|720p] [--count 1..4] [--max-credits N] [--project ID] [--json]  # flow.google.com V2V edit (jIps6), 0-5 --ref & --count 1-4 (local file only); MCP: gflow_edit_video
 gflow video upscale <mediaId> [--scale {4k|1080p|720p|270p}] [--project ID] [--out DIR] [--json]  # 4k = Ultra 2160p (spends credits), 1080p = Full HD, 720p = original, 270p = GIF; an explicit scale Flow does not list exits 22; no --scale = 1080p, else 720p, else the 270p GIF (never 4k)
+gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-fps FLOAT] [--json]  # local cut times, 0 credits, [chain] extra, MCP gflow_video_seam
 gflow video assemble <clip|catalog-id>... --out-file <path.mp4> [--music FILE] [--voiceover FILE] [--clip-volume 0..1] [--music-volume 0..1] [--voiceover-volume 0..1] [--duck|--no-duck]  # local, credit-free, needs gflow-cli[chain]; normalizes to first clip's size and frame rate
 gflow video transcribe <file|media-UUID> [--out-file FILE.srt] [--language CODE] [--json]  # configured Whisper-compatible endpoint; no Flow credits
 gflow video captions <file|media-UUID> [--srt FILE.srt] [--out-file FILE.mp4] [--position bottom|top|middle] [--margin PX] [--font-size PX] [--box-opacity 0..1] [--json]  # local PyAV/Pillow burn-in (gflow-cli[chain]); auto-transcribes when --srt omitted; no Flow credits
@@ -212,9 +213,9 @@ gflow telemetry show
 # Read and change settings in the .env files gflow loads (credit-free; MCP twin: resource gflow://config, read-only)
 gflow config list [--show-origin] [--all] [--json]       # secrets masked; unknown GFLOW_* keys listed by name
 gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout when no value applies; --json: exit 0, state/value/effective (null)
-gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
+gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env by default. For secrets omit VALUE or use --stdin.
 gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
-gflow config path [--local]
+gflow config path [--local]                             # --local targets the named file or ./.env for set, unset and path
 gflow --env-file PATH <command>                        # this file instead of ./.env (or GFLOW_CLI_ENV_FILE); missing -> exit 11
 # gflow serve reads local input files only from the output directory and GFLOW_CLI_MCP_INPUT_DIRS; any other path -> 400
 

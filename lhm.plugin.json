@@ -1636,7 +1636,7 @@
     },
     {
       "name": "gflow_voice_tts",
-      "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory.",
+      "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory. With timings=true, Edge and ElevenLabs require PyAV [chain] and write <out_file>.words.json. Gemini bills for synthesis and saves audio, then returns an error because timings are unavailable.",
       "inputSchema": {
         "properties": {
           "text": {
@@ -1691,6 +1691,11 @@
             ],
             "default": null,
             "title": "Max Credits"
+          },
+          "timings": {
+            "default": false,
+            "title": "Timings",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1703,7 +1708,7 @@
     },
     {
       "name": "gflow_narrate",
-      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory.",
+      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is disabled under --no-spend. Output paths stay inside the configured output directory. With timings=true, Edge and ElevenLabs require PyAV [chain] and write <out_file>.words.json. Gemini bills for synthesis and saves audio, then returns an error because timings are unavailable.",
       "inputSchema": {
         "properties": {
           "text": {
@@ -1758,6 +1763,11 @@
             ],
             "default": null,
             "title": "Max Credits"
+          },
+          "timings": {
+            "default": false,
+            "title": "Timings",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2733,6 +2743,49 @@
         "required": [
           "path"
         ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_video_seam",
+      "description": "Find the best cut between two self-contained local video clips. The product of overlap and sample_fps must be at most 240. Returns cut_a, cut_b, drift, score, and nominal_score. Read-only and credit-free; input paths are confined to the configured output directory and GFLOW_CLI_MCP_INPUT_DIRS over HTTP, or over stdio when GFLOW_CLI_MCP_INPUT_DIRS is set. Needs the chain extra (PyAV).",
+      "inputSchema": {
+        "properties": {
+          "clip_a": {
+            "title": "Clip A",
+            "type": "string"
+          },
+          "clip_b": {
+            "title": "Clip B",
+            "type": "string"
+          },
+          "overlap": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 60.0,
+            "title": "Overlap",
+            "type": "number"
+          },
+          "max_score": {
+            "default": 0.2,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Score",
+            "type": "number"
+          },
+          "sample_fps": {
+            "default": 24.0,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Sample Fps",
+            "type": "number"
+          }
+        },
+        "required": [
+          "clip_a",
+          "clip_b",
+          "overlap"
+        ],
+        "title": "gflow_video_seamArguments",
         "type": "object"
       }
     }

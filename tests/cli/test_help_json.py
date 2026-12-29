@@ -143,6 +143,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "setup": False,
     "video transcribe": False,
     "video captions": False,
+    "video seam": False,
     "media trash": False,
     "media restore": False,
 }

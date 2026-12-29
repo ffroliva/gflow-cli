@@ -55,6 +55,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "video extend": _VIDEO,
     "video transcribe": None,
     "video captions": None,
+    "video seam": None,
     "movie run": _VIDEO,
     "data download": "download",
     "image upload": "upload",

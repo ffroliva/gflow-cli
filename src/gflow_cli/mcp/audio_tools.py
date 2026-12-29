@@ -28,6 +28,7 @@ from gflow_cli.services.sound_generation import (
     generate_sounds_until_cancelled,
     load_sound_plan,
 )
+from gflow_cli.services.word_timings import sidecar_path_for
 
 log = structlog.get_logger(__name__)
 
@@ -36,7 +37,10 @@ _DESCRIPTION = (
     "provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow "
     "credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires "
     "ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is "
-    "disabled under --no-spend. Output paths stay inside the configured output directory."
+    "disabled under --no-spend. Output paths stay inside the configured output directory. "
+    "With timings=true, Edge and ElevenLabs require PyAV [chain] and write "
+    "<out_file>.words.json. Gemini bills for synthesis and saves audio, then returns an "
+    "error because timings are unavailable."
 )
 
 
@@ -48,6 +52,7 @@ async def _synthesize(
     rate: str,
     pitch: str,
     max_credits: int | None,
+    timings: bool,
     tool_name: str,
 ) -> dict[str, Any]:
     if provider == "elevenlabs" and no_spend_active():
@@ -60,7 +65,7 @@ async def _synthesize(
                 "(and without GFLOW_MCP_NO_SPEND); provider='edge' stays available here."
             ),
         )
-    validate_narration(text, provider, rate, pitch, max_credits=max_credits)
+    validate_narration(text, provider, rate, pitch, max_credits=max_credits, timings=timings)
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
         return output
@@ -76,6 +81,8 @@ async def _synthesize(
         )
         if Path(output).parent.is_dir():  # no folder yet means no file to collide with
             validate_output(Path(output))
+            if timings:
+                validate_output(sidecar_path_for(Path(output)))
     if provider == "elevenlabs" and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool=tool_name)
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
@@ -97,6 +104,7 @@ async def _synthesize(
         rate=rate,
         pitch=pitch,
         max_credits=max_credits,
+        timings=timings,
     )
     return result.payload()
 
@@ -113,6 +121,7 @@ def _narration_tool(name: str, description: str) -> Callable[..., Awaitable[dict
         rate: str = "+0%",
         pitch: str = "+0Hz",
         max_credits: Annotated[int | None, Field(ge=0, strict=True)] = None,
+        timings: Annotated[bool, Field(strict=True)] = False,
     ) -> dict[str, Any]:
         """Create a narration file from text."""
         return await _synthesize(
@@ -123,6 +132,7 @@ def _narration_tool(name: str, description: str) -> Callable[..., Awaitable[dict
             rate=rate,
             pitch=pitch,
             max_credits=max_credits,
+            timings=timings,
             tool_name=name,
         )
 

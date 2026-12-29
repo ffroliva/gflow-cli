@@ -124,7 +124,7 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits)` is the direct twin of `gflow voice tts` (Edge needs `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias (same schema). Both stay registered under `--no-spend`, where `provider: "elevenlabs"` returns 403 (`charged: "no"`). Text goes to Edge, Gemini (`GFLOW_CLI_GEMINI_TTS_API_KEY`), or ElevenLabs (`ELEVENLABS_API_KEY`, requires `voice` and `max_credits`; returns `expected_cost`, `cost`, `cost_unit`). Output stays in `GFLOW_CLI_OUTPUT_DIR`.
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits, timings)` mirrors `gflow voice tts` (Edge `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias. Both allow `--no-spend`, except `elevenlabs` (403, `charged: "no"`). `elevenlabs` needs `ELEVENLABS_API_KEY`, `voice`, `max_credits`; `gemini` needs `GFLOW_CLI_GEMINI_TTS_API_KEY`. `timings=true` writes `<out_file>.words.json` (`words/1`) for Edge and ElevenLabs with PyAV (`[chain]`). Without PyAV these requests fail before synthesis. With `timings=true`, Gemini bills for synthesis and saves audio, then returns a configuration error because timings are unavailable. Output stays in `GFLOW_CLI_OUTPUT_DIR`.
 
 `gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
@@ -342,6 +342,16 @@ Credit-free (0 credits) wire tools for managing Flow project collections (nested
 `collection` and `parent` take a UUID or the full path from the project root; a bare name is a root folder, never a search. Create, move, rename and delete wait until Flow's listing shows the change (about 10 s, about 45 s at most; a later step still reads once); `listing_pending: true` means it did not yet, so list the collections before creating the same path again.
 
 Local folders follow collections: files generated with `collection` are saved under `<output dir>/<collection path>/` and move with `gflow_move_to_collection` and `gflow_rename_collection` (reported in `local_files`; an explicit `output_file` is never moved). Items deleted in Flow keep their local files and are flagged: `out_of_sync` in `gflow_list_collections`, `out_of_sync_at` in `gflow_show_media`.
+
+## Video Seam Tool
+
+Only frames starting inside the overlap qualify. If either window contains no frame, the tool
+returns `VideoAssemblyError`. See [video seam](USAGE.md#gflow-video-seam) for cut times and scoring.
+Use self-contained clips. Playlists are refused and `overlap × sample_fps` must be at most 240.
+
+Read-only, credit-free local tool (requires the `chain` extra; optional NumPy acceleration):
+
+* `gflow_video_seam(clip_a, clip_b, overlap, max_score=0.2, sample_fps=24.0)`: Compares the last `overlap` seconds of `clip_a` against the first `overlap` seconds of `clip_b` at 96×54 grayscale and returns `a_from`, `cut_a`, `cut_b`, `drift`, `score`, `nominal_score`, `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Input paths are confined to `GFLOW_CLI_OUTPUT_DIR` and `GFLOW_CLI_MCP_INPUT_DIRS` over HTTP, or over stdio when `GFLOW_CLI_MCP_INPUT_DIRS` is set. Fails with `VideoAssemblyError` (`charged: "no"`) when `score > max_score`.
 
 ---
 

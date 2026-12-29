@@ -533,9 +533,22 @@ What becomes what:
   typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
 - `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
   `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
-  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
-  a single `feDropShadow` filter becomes an outer shadow, and `marker-start` / `marker-end`
-  arrowheads become line-end arrows.
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over.
+  `marker-start` and `marker-end` arrowheads become line-end arrows.
+- Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow`
+  with `in="SourceGraphic"` or no `in` attribute. A composite filter can also place
+  `SourceGraphic` over a coloured, blurred `SourceAlpha` with an optional offset. Both forms
+  require user-space coordinates and no explicit filter or primitive bounds. A Gaussian
+  blur must omit `edgeMode` or use `none`. An omitted `stdDeviation` means zero for
+  `feGaussianBlur` and two for `feDropShadow`. PowerPoint uses one blur radius, so two
+  deviations are averaged. A picture with a clip path keeps its supported crop and
+  rounded corners, but its shadow is omitted and counted under `degraded.filter`.
+- For unstroked rectangles, ellipses and pictures that fill their viewport, the converter
+  counts a loss under `degraded.filter` when the shifted shadow box crosses the default
+  10% filter margin. Only a sharp shadow wholly outside the region is omitted. Blurred
+  and partially clipped shadows stay editable and may extend farther in PowerPoint.
+  The check measures displacement alone, so clipping confined to the blur can go uncounted.
+  Clipping is also approximate for strokes, custom paths and letterboxed pictures.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
@@ -575,7 +588,7 @@ that file to `gflow video assemble --voiceover`.
 
 ```text
 gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini|elevenlabs]
-  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--json]
+  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--timings] [--json]
 ```
 
 Install Edge support with `pip install 'gflow-cli[tts]'`; it defaults to `en-US-AndrewNeural`.
@@ -600,6 +613,21 @@ narrated is refused with exit 11 before it is billed. A hidden `.<file name>.loc
 output; it is safe to delete when nothing is running.
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
+
+Pass `--timings` to also write a `words/1` sidecar at `<out-file>.words.json` beside the audio
+file and add `timings_path` to the `--json` output (omitted without `--timings`). Edge
+(`boundary="WordBoundary"`) and ElevenLabs (`/with-timestamps`) report `source: "native"` timings
+with integer milliseconds (`start_ms >= 0`, `end_ms >= start_ms`, non-decreasing `start_ms`).
+Install `gflow-cli[tts,chain]` for Edge or `gflow-cli[chain]` for ElevenLabs. PyAV measures
+`audio.duration_ms` from the MP3, including silence after the last word. Missing PyAV and
+existing sidecars (including dangling links) stop these requests before synthesis. As with
+`--out-file`, an empty file older than 60 seconds is cleared.
+
+**Gemini bills for synthesis even with `--timings`.** It saves the audio and then returns a
+`ConfigurationError` because Gemini provides no native timings and gflow has no forced aligner.
+Omit `--timings` for Gemini. If ElevenLabs returns audio with missing or invalid alignment,
+gflow keeps the billed audio and reports its path in a `WireFormatError`. Neither failure
+writes a sidecar.
 
 ## `gflow audio narrate`
 
@@ -739,6 +767,39 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   carries `status: "fail"` and the problem details under `error`.
 
 MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
+
+## `gflow video seam`
+
+Read-only local helper to find the best cut point inside the overlap window between two sequential
+clips (end of `CLIP_A`, start of `CLIP_B`) before trimming and joining with `gflow video assemble`.
+Opens no browser, modifies no files, and spends no Flow credits. Needs the `chain` extra
+(`pip install 'gflow-cli[chain]'`); uses NumPy when installed and falls back to pure Python.
+
+```bash
+gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-fps FLOAT] [--json]
+```
+
+- **`--overlap SECONDS`** *(required, `(0, 60]`)*: overlap window at the end of `CLIP_A` and start of `CLIP_B`.
+- **`--max-score FLOAT`** *(default `0.2`, `(0, 1]`)*: maximum acceptable difference score. Exceeding it exits non-zero with `VideoAssemblyError` (`charged: "no"`).
+- **`--sample-fps FLOAT`** *(default `24.0`, `[1, 60]`)*: frame sampling rate for the 96×54 grayscale comparison.
+
+Use self-contained files such as MP4, MOV, MKV or WebM. Playlists are refused before decoding
+segments. Every sample in one clip is compared with every sample in the other, so the overlap
+in seconds multiplied by the sampling rate must be at most 240. At the default 24 fps the
+maximum overlap is 10 seconds. For a 60-second window use `--sample-fps 4`.
+If the first clip has no duration metadata, the decoder checks a rolling window of
+`--overlap` seconds throughout the clip. It stops if any window would retain more than
+16,384 frames, even if the final window fits. Choose a shorter overlap in that case.
+
+Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score`, `nominal_score`,
+`max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
+later in `CLIP_B` than its nominal position.
+
+Only frames that start inside the overlap qualify. If the window contains no frame, increase
+`--overlap` to include one. Inspect the cut before trimming. A low score can also occur on two
+flat frames with no visible motion.
+
+MCP twin: `gflow_video_seam` ([MCP](MCP.md)).
 
 ## `gflow video transcribe` and `gflow video captions`
 

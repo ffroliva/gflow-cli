@@ -645,6 +645,7 @@ jobs:
           tests/e2e/test_mcp_setup_e2e.py
           tests/e2e/test_stray_submit_click_refusal_bdd.py
           tests/e2e/test_telemetry_local_e2e.py
+          tests/e2e/test_video_seam_e2e.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

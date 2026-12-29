@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -9,8 +10,8 @@ from dataclasses import dataclass, field
 from gflow_cli.services.svg_pptx.color import color, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.parse import SVG, XLINK_HREF, local
 from gflow_cli.services.svg_pptx.result import SvgPptxResult
-from gflow_cli.services.svg_pptx.style import parse_css_classes, style_map
-from gflow_cli.services.svg_pptx.units import length, to_float
+from gflow_cli.services.svg_pptx.style import compute_style, parse_css_classes, style_map
+from gflow_cli.services.svg_pptx.units import NUMBER, length, to_float
 
 
 @dataclass
@@ -37,18 +38,188 @@ class Defs:
     classes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
 
-def _shadow_of(filter_el: ET.Element) -> Shadow | None:
-    """A filter made of exactly one ``feDropShadow``; anything else is not expressible."""
-    drop = filter_el.find(f"{SVG}feDropShadow")
-    if drop is None or len(list(filter_el)) != 1:
+_COMPOSITE_SHADOW_TAGS = frozenset(
+    {"feFlood", "feComposite", "feGaussianBlur", "feOffset", "feMerge"}
+)
+
+
+def _valid_opacity(raw: str | None) -> bool:
+    if raw is None or not raw.strip():
+        return True
+    s = raw.strip()
+    num = s[:-1].strip() if s.endswith("%") else s
+    if not NUMBER.fullmatch(num):
+        return False
+    return math.isfinite(float(num))
+
+
+def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple[str, float] | None:
+    resolved = compute_style(flood, {}, classes)
+    raw_opacity = resolved.get("flood-opacity")
+    if not _valid_opacity(raw_opacity):
         return None
-    return Shadow(
-        dx=to_float(drop.get("dx")),
-        dy=to_float(drop.get("dy")),
-        std=to_float(drop.get("stdDeviation")),
-        color=color(drop.get("flood-color")) or "000000",
-        alpha=opacity(drop.get("flood-opacity")),
+    raw_color = resolved.get("flood-color", "#000000")
+    alpha = opacity(raw_opacity) * rgba_alpha(raw_color)
+    rgb = color(raw_color)
+    if rgb is None and raw_color.strip().lower() == "transparent":
+        return "000000", 0.0
+    if rgb is None:
+        return None
+    return rgb, alpha
+
+
+def _blur_std(blur: ET.Element, default: str = "0") -> float | None:
+    if local(blur.tag) == "feGaussianBlur" and blur.get("edgeMode", "none").strip() != "none":
+        return None
+    raw = blur.get("stdDeviation", default).strip()
+    if not raw or raw.count(",") > 1:
+        return None
+    parts = re.split(r"[\s,]+", raw)
+    if len(parts) not in (1, 2):
+        return None
+    if any(not NUMBER.fullmatch(p) for p in parts):
+        return None
+    try:
+        vals = [float(p) for p in parts]
+    except ValueError:
+        return None
+    if any(not math.isfinite(v) or v < 0 for v in vals):
+        return None
+    mean = sum(v / len(vals) for v in vals)
+    return mean if math.isfinite(2 * mean) else None
+
+
+def _resolve_input(ref: str | None, idx: int, children: list[ET.Element]) -> int | str | None:
+    """Resolve a filter primitive's ``in`` reference against earlier primitives."""
+    if not ref:
+        return idx - 1 if idx > 0 else "SourceGraphic"
+    if ref in ("SourceGraphic", "SourceAlpha"):
+        return ref
+    for prev in range(idx - 1, -1, -1):
+        if children[prev].get("result") == ref:
+            return prev
+    return None
+
+
+def _shadow_root(children: list[ET.Element]) -> int | None:
+    """Shadow input index when the final primitive puts ``SourceGraphic`` over it."""
+    last_idx = len(children) - 1
+    last = children[last_idx]
+    tag = local(last.tag)
+    if tag == "feMerge":
+        nodes = list(last)
+        if len(nodes) != 2 or any(local(n.tag) != "feMergeNode" for n in nodes):
+            return None
+        under = _resolve_input(nodes[0].get("in"), last_idx, children)
+        over = _resolve_input(nodes[1].get("in"), last_idx, children)
+        return under if isinstance(under, int) and over == "SourceGraphic" else None
+    if tag == "feComposite" and (last.get("operator") or "over").strip().lower() == "over":
+        in2 = last.get("in2")
+        if not in2:
+            return None
+        over = _resolve_input(last.get("in"), last_idx, children)
+        under = _resolve_input(in2, last_idx, children)
+        return under if isinstance(under, int) and over == "SourceGraphic" else None
+    return None
+
+
+def _parse_coord(raw: str) -> float | None:
+    text = raw.strip()
+    if not NUMBER.fullmatch(text):
+        return None
+    try:
+        val = float(text)
+    except ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
+def _parse_offset(el: ET.Element, default: str = "0") -> tuple[float, float] | None:
+    dx, dy = _parse_coord(el.get("dx", default)), _parse_coord(el.get("dy", default))
+    return (dx, dy) if dx is not None and dy is not None else None
+
+
+def _flood_in_source(
+    el: ET.Element,
+    idx: int,
+    children: list[ET.Element],
+    visited: set[int],
+    classes: dict[str, dict[str, str]],
+) -> tuple[tuple[str, float], int | str | None] | None:
+    """Validate ``feComposite(operator="in")`` fed by an ``feFlood`` and explicit ``in2``."""
+    if (el.get("operator") or "over").strip().lower() != "in" or not el.get("in2"):
+        return None
+    fg = _resolve_input(el.get("in"), idx, children)
+    if not isinstance(fg, int) or fg in visited or local(children[fg].tag) != "feFlood":
+        return None
+    paint = _flood_paint(children[fg], classes)
+    if paint is None:
+        return None
+    visited.add(fg)
+    return paint, _resolve_input(el.get("in2"), idx, children)
+
+
+def _walk_shadow_chain(
+    start: int,
+    children: list[ET.Element],
+    visited: set[int],
+    classes: dict[str, dict[str, str]],
+) -> Shadow | None:
+    cur: int | str | None = start
+    paint: tuple[str, float] | None = None
+    geometry: dict[str, ET.Element] = {}
+    while isinstance(cur, int) and cur not in visited:
+        visited.add(cur)
+        el, tag = children[cur], local(children[cur].tag)
+        if tag in {"feOffset", "feGaussianBlur"} and tag not in geometry:
+            geometry[tag] = el
+            cur = _resolve_input(el.get("in"), cur, children)
+        elif tag == "feComposite" and paint is None:
+            step = _flood_in_source(el, cur, children, visited, classes)
+            if step is None:
+                return None
+            paint, cur = step
+        else:
+            return None
+    if cur != "SourceAlpha" or "feGaussianBlur" not in geometry or len(visited) != len(children):
+        return None
+    offset = _parse_offset(geometry["feOffset"]) if "feOffset" in geometry else (0.0, 0.0)
+    return _shadow_geometry(paint, offset, _blur_std(geometry["feGaussianBlur"]))
+
+
+def _drop_shadow(drop: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
+    if drop.get("in", "SourceGraphic") != "SourceGraphic":
+        return None
+    return _shadow_geometry(
+        _flood_paint(drop, classes), _parse_offset(drop, default="2"), _blur_std(drop, default="2")
     )
+
+
+def _shadow_geometry(
+    paint: tuple[str, float] | None,
+    offset: tuple[float, float] | None,
+    std: float | None,
+) -> Shadow | None:
+    if paint is None or offset is None or std is None:
+        return None
+    return Shadow(dx=offset[0], dy=offset[1], std=std, color=paint[0], alpha=paint[1])
+
+
+def _shadow_of(filter_el: ET.Element, classes: dict[str, dict[str, str]]) -> Shadow | None:
+    """A single drop shadow or an equivalent composite graph in user-space coordinates."""
+    children = list(filter_el)
+    if filter_el.get("primitiveUnits", "userSpaceOnUse").strip() != "userSpaceOnUse" or any(
+        c.get(a) is not None for c in [filter_el, *children] for a in ("x", "y", "width", "height")
+    ):
+        return None
+    if len(children) == 1 and children[0].tag == f"{SVG}feDropShadow":
+        return _drop_shadow(children[0], classes)
+    if not children or any(local(c.tag) not in _COMPOSITE_SHADOW_TAGS for c in children):
+        return None
+    start = _shadow_root(children)
+    if start is None:
+        return None
+    return _walk_shadow_chain(start, children, {len(children) - 1}, classes)
 
 
 def _clip_radius_of(clip_el: ET.Element) -> float | None:
@@ -115,7 +286,7 @@ def collect_defs(root: ET.Element, report: SvgPptxResult) -> Defs:
         if tag in ("linearGradient", "radialGradient"):
             raw_gradients[gid] = el
         elif tag == "filter":
-            defs.shadows[gid] = _shadow_of(el)
+            defs.shadows[gid] = _shadow_of(el, defs.classes)
         elif tag == "clipPath":
             defs.clip_radius[gid] = _clip_radius_of(el)
     resolved: dict[str, ET.Element] = {}

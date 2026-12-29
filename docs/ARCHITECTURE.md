@@ -278,7 +278,73 @@ Tests substitute fakes/mocks for the same Protocol. The handler doesn't change.
 
 ## Composition root
 
-A single function in `interfaces/cli/main.py` wires the dependency graph. No global registry, no DI framework — explicit construction is short and readable.
+### Decision for the current codebase
+
+**Keep assembly local to the feature that owns the resource lifetime.** Introduce a
+shared builder for new code when two entry points would otherwise repeat a policy
+decision. Keep the existing transport factory. A process-wide builder would have to
+represent both short-lived CLI sessions and long-lived workers, as well as requests
+that finish without opening a browser. The audit for [#2106](https://github.com/ffroliva/gflow-cli/issues/2106)
+found no reason to migrate all callers.
+
+The following counts describe revision `7b880d403`. Count one Python syntax-tree
+`Call` per source location under `src/gflow_cli`, matching the callee name or
+attribute, including imports inside functions. For stores, match the two named
+class methods separately. These are source locations. A loop can call one location
+many times, and a repository can wrap a store opened at the same location.
+
+| Construction or launch | Calls | Modules | Responsibility |
+| --- | ---: | ---: | --- |
+| `FlowApiClient(...)` | 48 | 22 | 29 CLI, 6 MCP, 8 service, 4 worker and 1 upload-consent call |
+| `make_transport(...)` | 1 | 1 | The client resolves the configured strategy through the lazy registry |
+| `launch_persistent_context(...)` | 13 | 12 | Client, standalone transports and authentication flows |
+| `DataStore.open(...)` | 42 | 22 | Writable catalog connections |
+| `DataStore.open_readonly(...)` | 6 | 5 | Read-only catalog connections |
+| `DataRepository(...)` | 39 | 19 | Catalog access |
+| `QueueRepository(...)` | 13 | 7 | Task access |
+
+Two additional sites in `image_batch.py` call an injected `factory` that defaults
+to `FlowApiClient`. Neither counts as a direct constructor. The five concrete
+transport types have no direct calls by class name. The registry in
+`api/transports/__init__.py` constructs the selected class via `klass()`.
+`browser_manager.py` and `profile_store.py` expose functions rather than manager
+instances. `composition.py` assembles movie prompts.
+
+**Where sharing helps.** The two CLI operations in `cli_image_layers.py` and
+`mcp/image_layer_tools.py::_run_on_flow` make the same decision. An existing
+project permits direct-route visibility, while a missing project requires a
+session that can create it. All three also choose between reusing and creating
+the project. Keep this decision together when extending these operations.
+The MCP lock, rate limit and project pin remain adapter responsibilities.
+By contrast, the six instruction commands each pass the same two arguments
+to the client. A wrapper around that call would remove no decision.
+
+**Where ownership matters.** Keep the saved-session checks in
+`services/credits.py`, `services/video_upscale.py` and `cli_project.py` ahead
+of client creation. An eager client can start Chrome and lock the cookie store
+before the browserless path runs. The client owns setup and teardown for a
+strategy it builds, and preserves caller ownership for an injected strategy.
+Moving that work to a global builder would also move responsibility for
+failed startup, profile leases and relaunch. Keep database opens with their
+transaction and thread owners. For example, `cli_data.py` opens the catalog
+inside the worker thread, and 33 of 39 catalog repository calls simply wrap
+an existing `store`.
+
+**Testing cost.** Under `tests/`, 345 calls across 67 files pass a literal
+target ending in `FlowApiClient` to `patch`, `patch.object` or `setattr`.
+For example, `tests/test_cli_routing.py` and `tests/mcp/test_image_layers_mcp.py`
+replace the client where each adapter imports it. Moving imports would change
+those patch targets. Tests of new orchestration can instead supply a factory,
+as the batch functions already allow. Keep profile precedence in
+`profile_store.resolve_profile`, route selection in `api/generation_route.py`
+and visibility planning in the existing helpers. Tests setting
+`GFLOW_CLI_TRANSPORT` or `GFLOW_CLI_BROWSER_VISIBILITY` exercise configuration
+as well as assembly, so their presence alone does not justify injection.
+
+### Illustrative application-wide alternative
+
+The following sketch shows how a command bus could be assembled if the application
+adopted one. The paths and classes in the sketch are illustrative.
 
 ```python
 def build_bus(settings: Settings) -> CommandBus:

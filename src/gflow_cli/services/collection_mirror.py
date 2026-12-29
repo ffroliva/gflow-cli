@@ -86,6 +86,8 @@ def _rename(source: Path, target: Path) -> None:
 
 def _move_without_replacing(source: Path, folder: Path) -> Path:
     """Move ``source`` into ``folder``, taking a numbered name when its own is taken."""
+    if source.parent.resolve() == folder.resolve():
+        return source
     for number in range(1, 1000):
         suffix = "" if number == 1 else f"_{number}"
         target = folder / f"{source.stem}{suffix}{source.suffix}"
@@ -151,11 +153,7 @@ def move_local_files(
                 try:
                     if not source.is_file():
                         raise OSError(errno.ENOENT, "file is no longer there")
-                    folder = mirror_dir(root, segments)
-                    if source.parent.resolve() == folder.resolve():
-                        target = source
-                    else:
-                        target = _move_without_replacing(source, folder)
+                    target = _move_without_replacing(source, mirror_dir(root, segments))
                     _record_move(repo, file, source, target)
                     done.add(file.path)
                 except Exception as exc:  # noqa: BLE001 - Flow succeeded; report and keep

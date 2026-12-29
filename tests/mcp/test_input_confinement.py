@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gflow_cli.config import Settings, reset_settings
+from gflow_cli.config import Settings, get_settings, reset_settings
 from gflow_cli.mcp import generation_params, image_tools, openai_api, tools, video_captions_tools
 from gflow_cli.mcp.server import build_app, server
 from gflow_cli.mcp.video_assembly import gflow_video_assemble
@@ -79,6 +79,16 @@ LOCAL_INPUTS: dict[str, Args] = {
     "gflow_video_transcribe.file": lambda p: {"file": p},
     "gflow_video_captions.file": lambda p: {"file": p},
     "gflow_video_captions.srt": lambda p: {"file": MEDIA_ID, "srt": p},
+    "gflow_video_seam.clip_a": lambda p: {
+        "clip_a": p,
+        "clip_b": str(get_settings().output_dir / "in.png"),
+        "overlap": 1.0,
+    },
+    "gflow_video_seam.clip_b": lambda p: {
+        "clip_a": str(get_settings().output_dir / "in.png"),
+        "clip_b": p,
+        "overlap": 1.0,
+    },
     "gflow_extend_video.source": lambda p: {"source": p, "prompt": "x"},
     "gflow_extend_video.reference_images": lambda p: {
         "source": MEDIA_ID,

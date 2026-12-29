@@ -92,6 +92,17 @@ def tts_options(fn: Callable[..., Any]) -> Callable[..., Any]:
                 "1 credit per character expected)."
             ),
         ),
+        click.option(
+            "--timings",
+            is_flag=True,
+            default=False,
+            help=(
+                "Write a word-level timings sidecar (<out-file>.words.json, schema words/1) "
+                "beside the audio file. Edge and ElevenLabs require PyAV [chain]. "
+                "Gemini bills for synthesis and saves audio, then returns an error "
+                "because timings are unavailable."
+            ),
+        ),
         output_format_option(has_out_file=True),
     )
     for option in reversed(options):
@@ -109,6 +120,7 @@ def run_tts(
     rate: str,
     pitch: str,
     max_credits: int | None = None,
+    timings: bool = False,
     as_json: bool,
     output_format: str,
     cli_command: str,
@@ -131,6 +143,7 @@ def run_tts(
             rate=rate,
             pitch=pitch,
             max_credits=max_credits,
+            timings=timings,
             on_expected_cost=lambda n: click.echo(
                 f"Expected cost: {n} ElevenLabs credits.", err=True
             ),
@@ -140,7 +153,8 @@ def run_tts(
         elif is_json:
             json_output.emit(result.payload())
         else:
-            click.echo(f"Narration saved to {result.out_file} ({result.provider}).")
+            extra = f" Timings: {result.timings_path}." if result.timings_path else ""
+            click.echo(f"Narration saved to {result.out_file} ({result.provider}).{extra}")
 
     run_with_handlers(
         execute, cli_command=cli_command, as_json=is_json, output_format=output_format
@@ -160,6 +174,7 @@ def narrate_command(
     rate: str,
     pitch: str,
     max_credits: int | None = None,
+    timings: bool = False,
     as_json: bool = False,
     output_format: str = "table",
 ) -> None:
@@ -173,6 +188,7 @@ def narrate_command(
         rate=rate,
         pitch=pitch,
         max_credits=max_credits,
+        timings=timings,
         as_json=as_json,
         output_format=output_format,
         cli_command="audio narrate",
