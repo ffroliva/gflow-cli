@@ -9,14 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Direct HTTP for `nano3` across all five classic aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`) at
-  count 1.** `image t2i` (0 references), `image i2i` with 1 reference (in-project or cross-project,
-  captioned or not), and `image i2i` with 2 to 5 distinct captioned references now route over direct
-  HTTP (`ogiZ0b`, headless mint) with `--model nano3` (CLI and MCP) across all five classic aspects.
-  Each newly opened shape (`t2i`, 1-ref `i2i`, and 2-ref `i2i` at `16:9`, `3:4`, `1:1`, `4:3`, plus
-  2-ref `i2i` at `9:16`) was live-verified at 0 credits with reference visibility checked. `nano2`
-  and `nano2-lite` limits, dropdown aspects, `count > 1`, `--resolution`, `--thinking-level`, and
-  character entities remain unchanged.
 - **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
   uv and the CLI. The wizard offers Chrome sign-in and assistant selection, then runs
   diagnostics. Use `gflow setup --non-interactive` for diagnostics without prompts.
@@ -56,6 +48,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Direct HTTP for `nano3` expands across the five classic aspects (`9:16`, `16:9`, `1:1`, `4:3`,
+  `3:4`) at count 1 for text-to-image and same-project captioned references.** On `flow.google.com`
+  (CLI and MCP, `ogiZ0b` with headless token mint; 0 Veo credits, per-model daily image quota
+  applies), `--model nano3` at count 1 now routes direct across all five classic aspects for
+  `image t2i` (0 references, including MCP's default `1:1`), `image i2i` with 1 captioned
+  in-project reference, and `image i2i` with 2 distinct captioned in-project references. Prior
+  `nano3` direct shapes stay unchanged: 1 reference (in-project or cross-project, captioned or not)
+  at `9:16`, and 2 to 5 distinct captioned references (including cross-project) at `3:4`.
+  Cross-project or uncaptioned 1-reference requests outside `9:16`, cross-project 2-reference
+  requests outside `3:4`, and 3 to 5 references outside `3:4` remain on the UI path (or exit 36 if
+  cross-project or uncaptioned). Raw local `--ref` files with `nano3` still launch headed under
+  `auto` (the single-local-file headless launch exception remains `nano2`-only) and may submit over
+  direct HTTP after upload once the uploaded shape qualifies. Contributor-reported measurements on
+  `flow.google.com` cover the 12 newly opened shapes at 0 Veo credits (daily image quota applies);
+  maintainer E2E verification is tracked separately. `nano2`, `nano2-lite`, dropdown aspects,
+  `count > 1`, `--resolution`, `--thinking-level`, and character entities remain unchanged.
 - **Ambiguous character mentions now stop with exit 11.** If two character names
   such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
   ambiguity instead of silently choosing one. A character still takes
