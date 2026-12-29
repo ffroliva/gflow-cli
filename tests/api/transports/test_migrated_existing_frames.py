@@ -466,7 +466,9 @@ async def test_await_existing_frame_tokens_raises_exit_32_on_missing_tile() -> N
         await mef.await_existing_frame_tokens(_make_composer(), page, "proj-1", (START_UUID,))
     assert page.reloads >= 1
     # An image inside a collection is never in the grid, so the hint has to name the way out.
-    assert f"gflow collection move {START_UUID} --project proj-1`" in refused.value.remediation
+    assert f"gflow collection move {START_UUID} --project proj-1 --profile <name>`" in (
+        refused.value.remediation
+    )
 
 
 # --------------------------------------------------------------------------- Picker selection
