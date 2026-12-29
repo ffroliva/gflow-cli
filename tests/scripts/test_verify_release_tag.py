@@ -42,9 +42,17 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Git:
     monkeypatch.chdir(folder)
 
     def git(*args: str, stdin: str | None = None) -> str:
-        return subprocess.run(
-            ["git", *args], check=True, capture_output=True, text=True, input=stdin
-        ).stdout.strip()
+        # Git tag objects require LF even when the test runs on Windows.
+        return (
+            subprocess.run(
+                ["git", *args],
+                check=True,
+                capture_output=True,
+                input=stdin.encode() if stdin else None,
+            )
+            .stdout.decode()
+            .strip()
+        )
 
     git("init", "-q", "-b", "trusted")
     git("config", "user.name", "Releaser")

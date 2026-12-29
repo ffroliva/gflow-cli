@@ -107,7 +107,7 @@ from gflow_cli.storage import refuse_cloud_storage_for_local_file
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, with_browser_visibility
 from gflow_cli.worker.input_integrity import input_digests
-from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
+from gflow_cli.worker.queue import QueueRepository, QueueTask, recover_task
 
 log = structlog.get_logger()
 
@@ -429,6 +429,7 @@ async def _enqueue_generation_task(
     payload: dict[str, Any],
     task_id: str,
     sha256: str | None = None,
+    request_inputs: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Enqueue a generation task into generation_queue and return its handle, or the 400.
 
@@ -451,7 +452,18 @@ async def _enqueue_generation_task(
 
     versioned_payload = dict(payload)
     versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
-    versioned_payload["input_sha256"] = await asyncio.to_thread(input_digests, payload)
+    inputs = await asyncio.to_thread(input_digests, payload)
+    # Catalog resolution may add files. Keep every digest from keying or manifest validation.
+    if any(
+        not digest or inputs.get(path) != digest
+        for expected in (request_inputs or {}, payload.get("input_sha256", {}))
+        for path, digest in expected.items()
+    ):
+        return _bad_param(
+            "Input File Changed",
+            "A local input changed or became unreadable before queueing. Nothing was sent.",
+        )
+    versioned_payload["input_sha256"] = inputs
 
     with DataStore.open(db_path) as store:
         repo = QueueRepository(store)
@@ -505,17 +517,10 @@ async def _run_detached(profile: str, task_id: str, db_path: Path) -> None:
 
 def _settle_unfinished(task_id: str, db_path: Path, reason: str) -> None:
     # Guarded like process_task's own handler: a DB fault here must never replace the
-    # cancellation or crash being handled. `only_from` leaves a row process_task settled.
+    # cancellation or crash being handled. Another server may have claimed a keyed job.
     try:
         with DataStore.open(db_path) as store:
-            repo = QueueRepository(store)
-            mark_interrupted(
-                repo,
-                task_id,
-                repo.read_checkpoint(task_id),
-                reason,
-                only_from=("pending", "processing"),
-            )
+            recover_task(QueueRepository(store), task_id, detached_reason=reason)
     except Exception as exc:
         log.warning("mcp.task.settle_failed", task_id=task_id, error_class=type(exc).__name__)
 

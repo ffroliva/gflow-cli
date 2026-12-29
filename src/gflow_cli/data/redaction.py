@@ -100,6 +100,15 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         r"\1<redacted:secret>",
     ),
+    # Basic credentials can be short and entirely alphabetic. Require the header name so
+    # ordinary prose such as "Basic knowledge" survives.
+    (
+        re.compile(
+            r"""(\bauthorization\\?["']?\s*[:=]\s*\\?["']?Basic\s+)[A-Za-z0-9+/=]+""",
+            re.IGNORECASE,
+        ),
+        r"\1<redacted:secret>",
+    ),
     # A credential named in a header, a setting, a query or a JSON body. The value has to hold a
     # digit and 8 characters, so that "token: missing" and "API_KEY: it is" survive.
     (
@@ -160,6 +169,9 @@ _CREDENTIAL_KEYS = frozenset(
         "proxyauthorization",
         "cookie",
         "setcookie",
+        "token",
+        "secret",
+        "recaptchatoken",
         "accesstoken",
         "refreshtoken",
         "idtoken",

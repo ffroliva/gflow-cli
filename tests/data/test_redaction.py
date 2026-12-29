@@ -310,6 +310,12 @@ _LEAKS = {
 }
 
 
+@pytest.mark.parametrize("prefix", ["Authorization: Basic ", '{"authorization":"basic '])
+def test_basic_authorization_needs_no_digits(prefix: str) -> None:
+    value = "YWJj" + "OmFiYw=="
+    assert value not in scrub_secrets(prefix + value)
+
+
 @pytest.mark.parametrize("name", _LEAKS)
 def test_other_credentials_are_redacted(name: str) -> None:
     out = scrub_secrets(_LEAKS[name])

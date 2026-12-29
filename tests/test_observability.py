@@ -180,6 +180,8 @@ class _Opaque:
         {"detail": f"refused {_TOKEN}"},
         {"problem": {"errors": [{"detail": (f"Bearer {_TOKEN}",)}]}},
         {"headers": {"Authorization": "short"}, "password": "short"},
+        {"token": "short", "secret": "short"},
+        {"nested": [{"recaptchaToken": "short", "TOKEN": "short", "Secret": "short"}]},
         {"payload": _Opaque()},
         {"body": f"cookie: SAPISID={_TOKEN}".encode()},
     ],

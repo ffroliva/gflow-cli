@@ -59,9 +59,41 @@ def test_a_movie_run_takes_a_rate_limit_token(
     async def deny() -> bool:
         return False
 
+    with patch.object(tools, "_run_generation_task", return_value={"status": "pending"}):
+        queued = _call(world, manifest_toml=_manifest(), run_id="limited", wait=False)
+    assert queued["status"] == "pending"
+    stored = world["out"] / "movies" / "limited" / "movie.toml"
+    assert stored.read_text(encoding="utf-8") == _manifest()
+
     monkeypatch.setattr(tools._rate_limiter, "acquire", deny)
-    result = _call(world, manifest_toml=_manifest(), run_id="limited", max_credits=10)
+    result = _call(world, manifest_toml=_manifest(("s3",)), run_id="limited", max_credits=10)
     assert result["status"] == "rate_limited"
+    assert world["submits"] == []
+    assert stored.read_text(encoding="utf-8") == _manifest()
+    assert not list(stored.parent.glob("*.pending"))
+
+
+def test_invalid_visibility_preserves_the_queued_manifest(world: dict[str, Any]) -> None:
+    stored = world["out"] / "movies" / "keep" / "movie.toml"
+    stored.parent.mkdir(parents=True)
+    stored.write_text(_manifest(), encoding="utf-8")
+    result = _call(world, manifest_toml=_manifest(("s3",)), run_id="keep", browser_visibility="bad")
+    _refused(result, "bad")
+    assert stored.read_text(encoding="utf-8") == _manifest()
+
+
+def test_a_manifest_swapped_before_enqueue_is_refused(world: dict[str, Any]) -> None:
+    from gflow_cli.mcp import tools
+    from gflow_cli.worker.input_integrity import input_digests
+
+    def swap(payload: dict[str, Any]) -> dict[str, str]:
+        Path(payload["manifest_path"]).write_text(_manifest(("s3",)), encoding="utf-8")
+        return input_digests(payload)
+
+    with patch.object(tools, "input_digests", swap):
+        result = _call(world, manifest_toml=_manifest(), run_id="swap")
+
+    _refused(result, "changed")
     assert world["submits"] == []
 
 

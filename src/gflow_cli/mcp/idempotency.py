@@ -48,17 +48,18 @@ def task_id_for(key: str) -> str:
     return str(uuid.uuid5(_NAMESPACE, key))
 
 
-def request_sha256(profile: str, task_type: str, payload: dict[str, Any]) -> str:
-    """A digest of what is asked for: the arguments and the bytes of the local files.
+def request_sha256(
+    profile: str, task_type: str, payload: dict[str, Any]
+) -> tuple[str, dict[str, str]]:
+    """The request digest and the local file digests it includes.
 
     Taken before catalog lookups rewrite the payload. Where the browser window shows is not part
     of the request.
     """
     fields = {k: v for k, v in payload.items() if v is not None and k != "browser_visibility"}
-    body = json.dumps(
-        [profile, task_type, fields, input_digests(payload)], sort_keys=True, default=str
-    )
-    return hashlib.sha256(body.encode()).hexdigest()
+    inputs = input_digests(payload)
+    body = json.dumps([profile, task_type, fields, inputs], sort_keys=True, default=str)
+    return hashlib.sha256(body.encode()).hexdigest(), inputs
 
 
 async def _run_orphan(profile: str, task_id: str, db_path: Path) -> None:
@@ -126,10 +127,12 @@ async def enqueue_or_replay(
         )
     task = enqueue.keywords
     profile, task_id = task["profile"], task["task_id"]
-    sha256 = await asyncio.to_thread(request_sha256, profile, task["task_type"], task["payload"])
+    sha256, inputs = await asyncio.to_thread(
+        request_sha256, profile, task["task_type"], task["payload"]
+    )
     if (earlier := await replay(profile, task_id, sha256, db_path, wait=wait)) is not None:
         return earlier
-    handle = await enqueue(sha256=sha256)
+    handle = await enqueue(sha256=sha256, request_inputs=inputs)
     if handle.get("status") == "exists":  # another call with this key inserted it first
         handle = await replay(profile, task_id, sha256, db_path, wait=wait) or handle
     return handle

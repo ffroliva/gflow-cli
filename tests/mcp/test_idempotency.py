@@ -113,23 +113,32 @@ async def test_the_key_of_another_request_is_refused(jobs: _Jobs, changed: dict[
     assert len(jobs.ran) == 1
 
 
-async def test_the_collection_is_part_of_the_request(jobs: _Jobs) -> None:
+@pytest.mark.parametrize("failed", [False, True])
+async def test_the_collection_is_part_of_the_request(jobs: _Jobs, failed: bool) -> None:
     """The images move after the job, so the same key must not move them somewhere else."""
     moves: list[str] = []
 
     async def move(*_: Any, collection: str, **__: Any) -> dict[str, Any]:
         moves.append(collection)
-        return {}
+        if failed:
+            raise RuntimeError("move failed")
+        return {"moved_count": 1}
 
     project = "9f0c1d2e-3b4a-4c5d-8e7f-001122334455"
     with patch("gflow_cli.services.collections.move_to_collection_service", move):
-        await _image(idempotency_key=KEY, project=project, collection="A")
+        first = await _image(idempotency_key=KEY, project=project, collection="A")
         refused = await _image(idempotency_key=KEY, project=project, collection="B")
-        # The first call may have died between the job and the move: a repeat finishes it.
         repeated = await _image(idempotency_key=KEY, project=project, collection="A")
     assert refused["error"]["title"] == "Idempotency Key Reused"
+    assert first["status"] == repeated["status"] == "completed"
+    if failed:
+        assert first["collection_move_error"] == "move failed"
+    else:
+        assert first["collection"]["moved_count"] == 1
     assert repeated["idempotent_replay"] is True
-    assert moves == ["A", "A"]
+    assert "collection" not in repeated
+    assert "unknown" in repeated["collection_move_error"]
+    assert moves == ["A"]
     assert len(jobs.ran) == 1
 
 
@@ -142,6 +151,63 @@ async def test_a_reference_with_new_content_is_another_request(jobs: _Jobs, tmp_
     reply = await _image(reference_images=[str(ref)])
     assert reply["error"]["title"] == "Idempotency Key Reused"
     assert len(jobs.ran) == 1
+
+
+async def test_a_swap_during_key_lookup_leaves_no_row(jobs: _Jobs, tmp_path: Path) -> None:
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(b"first")
+
+    async def swap(*args: Any, **kwargs: Any) -> None:
+        ref.write_bytes(b"second")
+
+    with patch.object(idempotency, "replay", swap):
+        reply = await _image(reference_images=[str(ref)])
+    assert reply["status"] == "error"
+    assert reply["error"]["status"] == 400
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        assert QueueRepository(store).get_task(task_id_for(KEY)) is None
+    assert jobs.ran == []
+
+
+async def test_a_keyed_job_also_checks_files_resolved_from_ids(jobs: _Jobs, tmp_path: Path) -> None:
+    direct, resolved = tmp_path / "direct.png", tmp_path / "resolved.png"
+    direct.write_bytes(b"input")
+    resolved.write_bytes(b"catalog")
+    with patch.object(tools, "_resolve_ref_local_path", return_value=(str(resolved), None)):
+        reply = await tools._run_generation_task(
+            profile="default",
+            task_type="r2v",
+            payload={"reference_images": [str(direct)], "refs": ["asset"]},
+            wait=False,
+            idempotency_key=KEY,
+        )
+    await tasks_extension.drain_detached()
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        row = QueueRepository(store).get_task(reply["task_id"])
+        assert row is not None
+        assert row.payload["input_sha256"] == tools.input_digests(
+            {"reference_images": [str(direct), str(resolved)]}
+        )
+
+
+@pytest.mark.parametrize("submitted", [False, True])
+async def test_shutdown_leaves_another_servers_claim_alone(
+    jobs: _Jobs, tmp_path: Path, submitted: bool
+) -> None:
+    reply = await _image(wait=False)
+    task_id = reply["task_id"]
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = QueueRepository(store)
+        with repo.hold_task(task_id, "other-server") as claimed:
+            assert claimed is not None
+            if submitted:
+                repo.write_checkpoint(
+                    task_id, {"phase": "submit_attempted", "may_have_spent": True}
+                )
+            await tasks_extension.drain_detached()
+            row = repo.get_task(task_id)
+            assert row is not None and row.status == "processing"
+            assert row.error is None
 
 
 async def test_where_the_window_shows_is_not_part_of_the_request(jobs: _Jobs) -> None:
