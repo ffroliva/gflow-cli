@@ -182,6 +182,7 @@ class _Opaque:
         {"headers": {"Authorization": "short"}, "password": "short"},
         {"token": "short", "secret": "short"},
         {"nested": [{"recaptchaToken": "short", "TOKEN": "short", "Secret": "short"}]},
+        {"jar": [{"name": "SAPISID", "value": "short"}]},
         {"payload": _Opaque()},
         {"body": f"cookie: SAPISID={_TOKEN}".encode()},
     ],

@@ -12,6 +12,9 @@ SENSITIVE_URL_KEYS = {"fifeurl", "fife_url", "signedurl", "downloadurl", "mediau
 SENSITIVE_QUERY_KEYS = ("signature=", "x-goog-signature=", "x-goog-credential=", "expires=")
 _REDACTED_URL = "<redacted:url>"
 _REDACTED_TOKEN = "<redacted:token>"  # noqa: S105  # the placeholder, not a credential
+_COOKIE_NAME = re.compile(
+    r"__Secure-[\w.-]+|(?:S?S|H|O|L|N)ID|S?APISID|SIDCC|AEC|COMPASS", re.IGNORECASE
+)
 
 # Free-text secret patterns for error_detail scrubbing (#341). `redact_metadata`
 # redacts by dict key name / URL markers only, so a secret interpolated into an
@@ -94,8 +97,8 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # A cookie jar entry, as JSON or as a Python repr: the name and the value are apart.
     (
         re.compile(
-            r"""(["']name["']\s*:\s*["'](?:__Secure-[\w.-]+|(?:S?S|H|O|L|N)ID|S?APISID|SIDCC|AEC"""
-            r"""|COMPASS)["']\s*,\s*["']value["']\s*:\s*["'])[^"']*""",
+            rf"""(["']name["']\s*:\s*["'](?:{_COOKIE_NAME.pattern})["']"""
+            r"""\s*,\s*["']value["']\s*:\s*["'])[^"']*""",
             re.IGNORECASE,
         ),
         r"\1<redacted:secret>",
@@ -186,10 +189,13 @@ _CREDENTIAL_KEYS = frozenset(
 )
 
 
-def _is_credential_field(key: object, value: object) -> bool:
+def _is_credential_field(key: object, fields: dict[Any, Any]) -> bool:
     name = str(key).lower().replace("-", "").replace("_", "")
+    if name == "value":
+        cookie = fields.get("name")
+        return isinstance(cookie, str) and _COOKIE_NAME.fullmatch(cookie) is not None
     # ``cookies`` is also a count.
-    return name in _CREDENTIAL_KEYS or (name == "cookies" and not isinstance(value, int))
+    return name in _CREDENTIAL_KEYS or (name == "cookies" and not isinstance(fields[key], int))
 
 
 @dataclass(frozen=True)
@@ -220,7 +226,7 @@ def redact_metadata(value: Any) -> Any:
             # any logged body or diagnostics bundle.
             if lowered in {"token", "recaptchatoken", "sessionid", "session_id"}:
                 out[key] = _REDACTED_TOKEN
-            elif _is_credential_field(key, item):
+            elif _is_credential_field(key, d):
                 out[key] = "<redacted:secret>"
             elif lowered in SENSITIVE_URL_KEYS and isinstance(item, str):
                 out[key] = _REDACTED_URL
@@ -276,7 +282,7 @@ def scrub_value(value: Any) -> Any:
     if isinstance(value, dict):
         fields = cast("dict[Any, Any]", value)
         return {
-            key: "<redacted:secret>" if _is_credential_field(key, item) else scrub_value(item)
+            key: "<redacted:secret>" if _is_credential_field(key, fields) else scrub_value(item)
             for key, item in fields.items()
         }
     if isinstance(value, (list, tuple)):

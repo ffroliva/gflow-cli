@@ -357,3 +357,12 @@ def test_metadata_drops_credential_fields_by_name() -> None:
     out = redact_metadata({name: "short" for name in names} | {"cookies": [{"value": "v"}]})
     assert all(value.startswith("<redacted") for value in out.values()), out
     assert redact_metadata({"cookies": 3, "tokens": 5}) == {"cookies": 3, "tokens": 5}
+
+
+def test_cookie_entries_redact_only_the_session_value() -> None:
+    ordinary = {"name": "theme", "value": "dark"}
+    session = {"value": "private", "path": "/", "name": "__Secure-1PSID"}
+    assert redact_metadata([ordinary, session]) == [
+        ordinary,
+        {**session, "value": "<redacted:secret>"},
+    ]
