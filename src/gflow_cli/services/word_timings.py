@@ -138,6 +138,7 @@ def words_from_character_alignment(
     buf: list[str] = []
     token_start = 0
     token_end = 0
+    previous_start = previous_end = 0
     for idx, (ch, raw_start, raw_end) in enumerate(zip(characters, starts_s, ends_s, strict=True)):
         start_ms = _to_ms(raw_start, idx, "start")
         end_ms = _to_ms(raw_end, idx, "end")
@@ -146,10 +147,16 @@ def words_from_character_alignment(
                 detail=f"Alignment end precedes start at index {idx}.",
                 route=_TIMINGS_ROUTE,
             )
+        if start_ms < previous_start or end_ms < previous_end:
+            raise WireFormatError(
+                detail=f"Alignment timestamps move backward at index {idx}.",
+                route=_TIMINGS_ROUTE,
+            )
+        previous_start, previous_end = start_ms, end_ms
         character = _alignment_character(ch, idx)
         if character.isspace() or character == "":
             if buf:
-                words.append(WordTiming("".join(buf), token_start, max(token_start, token_end)))
+                words.append(WordTiming("".join(buf), token_start, token_end))
                 buf = []
             continue
         if not buf:
@@ -157,7 +164,7 @@ def words_from_character_alignment(
         buf.append(character)
         token_end = end_ms
     if buf:
-        words.append(WordTiming("".join(buf), token_start, max(token_start, token_end)))
+        words.append(WordTiming("".join(buf), token_start, token_end))
     if not words:
         raise WireFormatError(
             detail="Character alignment contained no spoken word tokens.",

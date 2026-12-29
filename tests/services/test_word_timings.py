@@ -100,6 +100,8 @@ def test_words_from_character_alignment_groups_tokens_and_punctuation() -> None:
         (["a"], [10**400], [10**400], "overflow"),
         (["a"], [True], [0.1], "finite"),  # type: ignore[list-item]
         (["a"], [0.5], [0.2], "precedes"),
+        (["a", "b"], [0.5, 0.1], [0.6, 0.7], "backward"),
+        (["a", "b"], [0.1, 0.2], [0.6, 0.4], "backward"),
         ([None], [0.0], [0.1], "character at index 0 is not a string"),
         ([" ", " "], [0.0, 0.1], [0.1, 0.2], "no spoken word"),
     ],
@@ -317,6 +319,11 @@ def test_elevenlabs_timings_malformed_reply_is_charged_maybe(body: bytes) -> Non
         None,
         {"characters": ["a"]},
         {
+            "characters": ["a", "b"],
+            "character_start_times_seconds": [0.5, 0.1],
+            "character_end_times_seconds": [0.6, 0.2],
+        },
+        {
             "characters": ["\ud800"],
             "character_start_times_seconds": [0.0],
             "character_end_times_seconds": [0.2],
@@ -336,6 +343,8 @@ def test_elevenlabs_invalid_alignment_keeps_billed_audio(tmp_path: Path, alignme
         api_key="test-key",
         transport=httpx.MockTransport(lambda _: httpx.Response(200, content=json.dumps(payload))),
     )
+    result = adapter.synthesize(SynthesisRequest("hello", "v1", timings=True))
+    assert result.timing_error is not None
     with pytest.raises(WireFormatError) as caught:
         narrate(
             text="hello",
