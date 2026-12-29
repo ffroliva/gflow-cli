@@ -25,7 +25,7 @@ gflow config get GFLOW_CLI_MAX_CREDITS --show-origin --env-file job.env
 Plain `config get KEY` prints the effective value or exits 1 with no output.
 With `--json`, a missing value gives `effective: null` and exit 0.
 `config set` validates input, rejects CR, LF, NUL and `${NAME}` references,
-and warns on stderr if a higher-priority source wins. Writes are atomic and owner-only.
+and warns on stderr if a higher-priority source wins. Writes to `.env` files are atomic and owner-only.
 
 ## Changing settings with `gflow config`
 
