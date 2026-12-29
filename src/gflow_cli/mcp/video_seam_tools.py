@@ -27,8 +27,9 @@ from gflow_cli.services.video_seam import (
     description=(
         "Find the best cut point inside the overlap window between two sequential local video "
         "clips. Returns cut_a, cut_b, drift, score, and nominal_score. Read-only and credit-free; "
-        "both inputs must stay inside the configured output directory or GFLOW_CLI_MCP_INPUT_DIRS. "
-        "Needs the chain extra (PyAV)."
+        "input paths are confined to the configured output directory and GFLOW_CLI_MCP_INPUT_DIRS "
+        "over HTTP, or over stdio when GFLOW_CLI_MCP_INPUT_DIRS is set. Needs the chain extra "
+        "(PyAV)."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

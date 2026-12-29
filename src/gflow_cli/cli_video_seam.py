@@ -56,7 +56,7 @@ console = Console()
     show_default=True,
     help=f"Frame sampling rate in fps ({MIN_SAMPLE_FPS:g}-{MAX_SAMPLE_FPS:g}).",
 )
-@output_format_option()
+@output_format_option(allow_id=False)
 def seam(
     clip_a: Path,
     clip_b: Path,

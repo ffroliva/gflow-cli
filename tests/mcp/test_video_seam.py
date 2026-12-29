@@ -51,6 +51,7 @@ async def test_mcp_video_seam_refuses_outside_input_and_bad_bounds(
     )
     assert bad["status"] == "error"
     assert bad["error"]["charged"] == "no"
+    assert "overlap" in bad["error"]["detail"]
     reset_settings()
 
 

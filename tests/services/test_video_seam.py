@@ -163,3 +163,94 @@ def test_find_video_seam_rejects_short_missing_and_non_video_files(tmp_path: Pat
         find_video_seam(tmp_path / "nope.mp4", other, overlap=1.0)
     with pytest.raises(VideoAssemblyError, match="Failed to decode"):
         find_video_seam(bad, other, overlap=0.5)
+
+
+def _write_clip_with_pts_offset(
+    path: Path, *, start_t: float, duration_s: float, pts_offset_s: float, fps: int = 12
+) -> Path:
+    total = int(round(duration_s * fps))
+    offset_pts = int(round(pts_offset_s * fps))
+    with av.open(str(path), mode="w") as container:
+        stream: Any = container.add_stream("mpeg4", rate=fps)
+        stream.width = 128
+        stream.height = 72
+        stream.pix_fmt = "yuv420p"
+        for i in range(total):
+            t = start_t + i / fps
+            luma = _moving_bar_frame(t, width=128, height=72)
+            rgb = np.repeat(luma[:, :, None], 3, axis=2)
+            frame = av.VideoFrame.from_ndarray(rgb, format="rgb24")
+            frame.pts = offset_pts + i
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    return path
+
+
+def test_find_video_seam_normalizes_nonzero_pts_origin(tmp_path: Path) -> None:
+    clip_a = _write_clip_with_pts_offset(
+        tmp_path / "a_off.mkv", start_t=0.0, duration_s=2.5, pts_offset_s=5.0, fps=12
+    )
+    clip_b = _write_clip_with_pts_offset(
+        tmp_path / "b_off.mkv", start_t=1.25, duration_s=2.5, pts_offset_s=8.0, fps=12
+    )
+    with av.open(str(clip_a)) as ca, av.open(str(clip_b)) as cb:
+        assert (next(ca.decode(video=0)).time or 0.0) >= 4.9
+        assert (next(cb.decode(video=0)).time or 0.0) >= 7.9
+
+    result = find_video_seam(clip_a, clip_b, overlap=1.0, sample_fps=12.0)
+    assert result.score < 0.08
+    assert result.score < result.nominal_score
+    assert 1.5 - 1e-3 <= result.cut_a <= 2.5 + 1e-3
+    assert 0.0 - 1e-3 <= result.cut_b <= 1.0 + 1e-3
+    assert abs(result.drift - 0.25) <= (1.0 / 12.0) + 1e-3
+
+
+def test_find_video_seam_ignores_longer_audio_container_duration(tmp_path: Path) -> None:
+    clip_a = tmp_path / "a_long_audio.mkv"
+    clip_b = _write_clip(tmp_path / "b_plain.mp4", start_t=1.5, duration_s=2.0, fps=12)
+    with av.open(str(clip_a), mode="w") as container:
+        vstream: Any = container.add_stream("mpeg4", rate=12)
+        vstream.width = 128
+        vstream.height = 72
+        vstream.pix_fmt = "yuv420p"
+        astream: Any = container.add_stream("aac", rate=16000)
+        for i in range(30):  # 2.5s video
+            luma = _moving_bar_frame(i / 12.0, width=128, height=72)
+            rgb = np.repeat(luma[:, :, None], 3, axis=2)
+            vframe = av.VideoFrame.from_ndarray(rgb, format="rgb24")
+            for packet in vstream.encode(vframe):
+                container.mux(packet)
+        for packet in vstream.encode():
+            container.mux(packet)
+        for i in range(80):  # ~5.1s audio (longer than video)
+            aframe = av.AudioFrame.from_ndarray(
+                np.zeros((1, 1024), dtype=np.float32), format="fltp", layout="mono"
+            )
+            aframe.sample_rate = 16000
+            aframe.pts = i * 1024
+            for packet in astream.encode(aframe):
+                container.mux(packet)
+        for packet in astream.encode():
+            container.mux(packet)
+
+    result = find_video_seam(clip_a, clip_b, overlap=1.0, sample_fps=12.0)
+    assert result.score < 0.08
+    assert abs(result.drift - 0.0) <= (1.0 / 12.0) + 1e-3
+
+
+def test_numpy_blocked_score_matrix_matches_pure_python_across_blocks() -> None:
+    frames_a = [
+        _moving_bar_frame(i * 0.05, width=96, height=54).astype(np.float64).ravel().tolist()
+        for i in range(20)
+    ]
+    frames_b = [
+        _moving_bar_frame(0.1 + i * 0.05, width=96, height=54).astype(np.float64).ravel().tolist()
+        for i in range(20)
+    ]
+    mat_np = compute_score_matrix(frames_a, frames_b, use_numpy=True)
+    mat_py = compute_score_matrix(frames_a, frames_b, use_numpy=False)
+    for row_np, row_py in zip(mat_np, mat_py, strict=True):
+        for v_np, v_py in zip(row_np, row_py, strict=True):
+            assert abs(v_np - v_py) < 1e-6

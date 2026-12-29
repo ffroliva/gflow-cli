@@ -22,6 +22,7 @@ DEFAULT_SAMPLE_FPS = 24.0
 MIN_SAMPLE_FPS = 1.0
 MAX_SAMPLE_FPS = 60.0
 
+_BLOCK = 16
 _INSTALL_HINT = "Install the video-chain extra with `pip install 'gflow-cli[chain]'` and try again."
 
 
@@ -162,11 +163,10 @@ def _check_duration(
         )
 
 
-def _container_duration(container: Any, stream: Any, av: Any) -> float | None:
+def _container_duration(stream: Any) -> float | None:
+    """Return metadata duration from the video stream only (never all-track container)."""
     if stream.duration is not None and stream.time_base is not None:
         return float(stream.duration * stream.time_base)
-    if container.duration is not None:
-        return float(container.duration / av.time_base)
     return None
 
 
@@ -182,20 +182,24 @@ def _decode_window(
                 raise _fail(f"No video stream found in {clip_path}.")
             stream = container.streams.video[0]
             est_step = 1.0 / _stream_fps(stream)
-            duration_s = _container_duration(container, stream, av)
+            duration_s = _container_duration(stream)
             if duration_s is not None:
                 _check_duration(
                     duration_s, overlap=overlap, sample_fps=sample_fps, clip_path=clip_path
                 )
             tail_floor = None if (not tail or duration_s is None) else duration_s - overlap - step
+            origin_s: float | None = None
             for frame_idx, frame in enumerate(container.decode(video=0)):
                 pts = _frame_pts_s(frame, stream, frame_idx * est_step)
-                if not tail and pts > overlap + step:
+                if origin_s is None:
+                    origin_s = pts
+                rel_pts = pts - origin_s
+                if not tail and rel_pts > overlap + step:
                     break
-                if (not tail and pts + _EPS >= 0.0) or (
-                    tail and (tail_floor is None or pts >= tail_floor)
+                if (not tail and rel_pts + _EPS >= 0.0) or (
+                    tail and (tail_floor is None or rel_pts >= tail_floor)
                 ):
-                    collected.append((pts, _frame_to_luma(frame)))
+                    collected.append((rel_pts, _frame_to_luma(frame)))
     except VideoAssemblyError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -340,8 +344,17 @@ def _score_matrix_numpy(
 
     norm_a, grad_a = _prep(frames_a)
     norm_b, grad_b = _prep(frames_b)
-    norm_mad = np.abs(norm_a[:, None, :] - norm_b[None, :, :]).mean(axis=2)
-    grad_mad = np.abs(grad_a[:, None, :] - grad_b[None, :, :]).mean(axis=2)
+    n_a, n_b = len(frames_a), len(frames_b)
+    norm_mad = np.empty((n_a, n_b), dtype=np.float64)
+    grad_mad = np.empty((n_a, n_b), dtype=np.float64)
+    for i in range(0, n_a, _BLOCK):
+        na_blk = norm_a[i : i + _BLOCK, None, :]
+        ga_blk = grad_a[i : i + _BLOCK, None, :]
+        for j in range(0, n_b, _BLOCK):
+            nb_blk = norm_b[None, j : j + _BLOCK, :]
+            gb_blk = grad_b[None, j : j + _BLOCK, :]
+            norm_mad[i : i + _BLOCK, j : j + _BLOCK] = np.abs(na_blk - nb_blk).mean(axis=2)
+            grad_mad[i : i + _BLOCK, j : j + _BLOCK] = np.abs(ga_blk - gb_blk).mean(axis=2)
     max_grad = float(grad_mad.max())
     grad_term = grad_mad / max_grad if max_grad > _EPS else np.zeros_like(grad_mad)
     scores = _NORM_WEIGHT * (0.5 * norm_mad) + _GRAD_WEIGHT * grad_term

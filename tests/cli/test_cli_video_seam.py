@@ -41,6 +41,7 @@ def test_cli_video_seam_rejects_invalid_ranges_with_exit_2(tmp_path: Path) -> No
         ["--overlap", "1.0", "--max-score", "0"],
         ["--overlap", "1.0", "--max-score", "1.5"],
         ["--overlap", "1.0", "--sample-fps", "0.5"],
+        ["--overlap", "1.0", "-o", "id"],
     ):
         res = runner.invoke(main, ["video", "seam", str(clip), str(clip), *flags])
         assert res.exit_code == 2, (flags, res.output)
