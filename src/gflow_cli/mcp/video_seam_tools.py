@@ -16,6 +16,7 @@ from gflow_cli.services.video_seam import (
     DEFAULT_SAMPLE_FPS,
     MAX_OVERLAP_S,
     MAX_SAMPLE_FPS,
+    MAX_SAMPLE_INTERVALS,
     MIN_SAMPLE_FPS,
     find_video_seam,
     seam_result_payload,
@@ -25,8 +26,9 @@ from gflow_cli.services.video_seam import (
 @server.tool(
     name="gflow_video_seam",
     description=(
-        "Find the best cut point inside the overlap window between two sequential local video "
-        "clips. Returns cut_a, cut_b, drift, score, and nominal_score. Read-only and credit-free; "
+        "Find the best cut between two self-contained local video clips. "
+        f"The product of overlap and sample_fps must be at most {MAX_SAMPLE_INTERVALS}. "
+        "Returns cut_a, cut_b, drift, score, and nominal_score. Read-only and credit-free; "
         "input paths are confined to the configured output directory and GFLOW_CLI_MCP_INPUT_DIRS "
         "over HTTP, or over stdio when GFLOW_CLI_MCP_INPUT_DIRS is set. Needs the chain extra "
         "(PyAV)."

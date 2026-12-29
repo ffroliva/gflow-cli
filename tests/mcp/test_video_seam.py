@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -52,6 +53,32 @@ async def test_mcp_video_seam_refuses_outside_input_and_bad_bounds(
     assert bad["status"] == "error"
     assert bad["error"]["charged"] == "no"
     assert "overlap" in bad["error"]["detail"]
+    over = await gflow_video_seam(str(out_dir / "a.mp4"), str(out_dir / "b.mp4"), overlap=60)
+    assert "240" in over["error"]["detail"]
+    reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_mcp_refuses_playlists_before_decoding_segments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    _write_clip(tmp_path / "segment.ts", start_t=0.0, duration_s=2.0, fps=12)
+    playlist = out_dir / "input.m3u8"
+    playlist.write_text(
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\n../segment.ts\n#EXT-X-ENDLIST\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    reset_settings()
+    build_app(transport="http")
+    decode = Mock()
+    monkeypatch.setattr("gflow_cli.services.video_seam._frame_to_luma", decode)
+    result = await gflow_video_seam(str(playlist), str(playlist), overlap=1)
+    decode.assert_not_called()
+    assert result["status"] == "error" and result["error"]["charged"] == "no"
     reset_settings()
 
 

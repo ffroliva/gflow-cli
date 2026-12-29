@@ -58,3 +58,9 @@ def test_cli_video_seam_reports_rejected_seam(tmp_path: Path) -> None:
     payload = json.loads(res.stdout)
     assert payload["status"] == "fail"
     assert payload["error"]["charged"] == "no"
+
+
+def test_cli_video_seam_reports_excessive_sample_count() -> None:
+    res = CliRunner().invoke(main, ["video", "seam", "a.mp4", "b.mp4", "--overlap", "60", "--json"])
+    assert res.exit_code == 1
+    assert "240" in json.loads(res.stdout)["error"]["detail"]

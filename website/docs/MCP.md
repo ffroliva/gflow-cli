@@ -348,6 +348,7 @@ Local folders follow collections: files generated with `collection` are saved un
 
 Only frames starting inside the overlap qualify. If either window contains no frame, the tool
 returns `VideoAssemblyError`. See [video seam](USAGE.md#gflow-video-seam) for cut times and scoring.
+Use self-contained clips. Playlists are refused and `overlap × sample_fps` must be at most 240.
 
 Read-only, credit-free local tool (requires the `chain` extra; optional NumPy acceleration):
 

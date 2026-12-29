@@ -770,6 +770,11 @@ gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-f
 - **`--max-score FLOAT`** *(default `0.2`, `(0, 1]`)*: maximum acceptable difference score. Exceeding it exits non-zero with `VideoAssemblyError` (`charged: "no"`).
 - **`--sample-fps FLOAT`** *(default `24.0`, `[1, 60]`)*: frame sampling rate for the 96×54 grayscale comparison.
 
+Use self-contained files such as MP4, MOV, MKV or WebM. Playlists are refused before decoding
+segments. Every sample in one clip is compared with every sample in the other, so the overlap
+in seconds multiplied by the sampling rate must be at most 240. At the default 24 fps the
+maximum overlap is 10 seconds. For a 60-second window use `--sample-fps 4`.
+
 Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score`, `nominal_score`,
 `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
 later in `CLIP_B` than its nominal position.

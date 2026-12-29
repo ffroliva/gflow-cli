@@ -126,6 +126,36 @@ def test_no_frame_inside_tail_refuses_instead_of_cutting_early(tmp_path: Path) -
     assert caught.value.charged == "no"
 
 
+def test_unknown_duration_uses_the_final_frames_duration(tmp_path: Path) -> None:
+    clip = tmp_path / "variable.mkv"
+    with av.open(str(clip), "w") as container:
+        stream: Any = container.add_stream("ffv1", rate=24)
+        stream.width = stream.height = 32
+        stream.pix_fmt = "yuv420p"
+        for i in range(25):
+            frame = av.VideoFrame.from_ndarray(np.full((32, 32, 3), i, np.uint8), format="rgb24")
+            frame.pts = i
+            for packet in stream.encode(frame):
+                packet.duration = 24 if packet.pts == 24 else 1
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+
+    # The last frame starts at 1 s and lasts 1 s. No frame starts in the last half second.
+    with pytest.raises(VideoAssemblyError, match="No video frame starts"):
+        _sample_window_frames(clip, tail=True, overlap=0.5, sample_fps=24)
+    duration, start, times, _ = _sample_window_frames(clip, tail=True, overlap=1.5, sample_fps=24)
+    assert (duration, start, times[-1]) == pytest.approx((2.0, 0.5, 1.0))
+
+
+def test_sample_budget_applies_before_decode(tmp_path: Path) -> None:
+    path = tmp_path / "missing.mp4"
+    with pytest.raises(VideoAssemblyError, match="does not exist"):
+        find_video_seam(path, path, overlap=10, sample_fps=24)
+    with pytest.raises(VideoAssemblyError, match="240"):
+        find_video_seam(path, path, overlap=10.01, sample_fps=24)
+
+
 def test_find_video_seam_rejects_unrelated_clips(tmp_path: Path) -> None:
     clip_a = _write_clip(tmp_path / "a.mp4", start_t=0.0, duration_s=2.5)
     clip_b = _write_clip(tmp_path / "b.mp4", start_t=0.0, duration_s=2.5, unrelated=True)

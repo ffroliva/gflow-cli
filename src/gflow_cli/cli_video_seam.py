@@ -22,6 +22,7 @@ from gflow_cli.services.video_seam import (
     DEFAULT_SAMPLE_FPS,
     MAX_OVERLAP_S,
     MAX_SAMPLE_FPS,
+    MAX_SAMPLE_INTERVALS,
     MIN_SAMPLE_FPS,
     find_video_seam,
     seam_result_payload,
@@ -54,7 +55,10 @@ console = Console()
     type=click.FloatRange(min=MIN_SAMPLE_FPS, max=MAX_SAMPLE_FPS),
     default=DEFAULT_SAMPLE_FPS,
     show_default=True,
-    help=f"Frame sampling rate in fps ({MIN_SAMPLE_FPS:g}-{MAX_SAMPLE_FPS:g}).",
+    help=(
+        f"Frame sampling rate in fps ({MIN_SAMPLE_FPS:g}-{MAX_SAMPLE_FPS:g}). "
+        f"Overlap in seconds times fps must be at most {MAX_SAMPLE_INTERVALS}."
+    ),
 )
 @output_format_option(allow_id=False)
 def seam(
@@ -66,7 +70,7 @@ def seam(
     as_json: bool,
     output_format: str = "table",
 ) -> None:
-    """Find the best cut point inside the overlap between two local clips (no Flow credits)."""
+    """Find the best cut between two self-contained local clips (no Flow credits)."""
     is_json = as_json or output_format == OutputFormat.JSON.value
 
     async def execute() -> None:
@@ -79,7 +83,7 @@ def seam(
             sample_fps=sample_fps,
         )
         payload = seam_result_payload(result)
-        if is_json or output_format == OutputFormat.JSON.value:
+        if is_json:
             json_output.emit(payload)
         else:
             table = Table(title="Video seam")

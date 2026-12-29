@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ DEFAULT_MAX_SCORE = 0.2
 DEFAULT_SAMPLE_FPS = 24.0
 MIN_SAMPLE_FPS = 1.0
 MAX_SAMPLE_FPS = 60.0
+MAX_SAMPLE_INTERVALS = 240
 
 _BLOCK = 16
 _INSTALL_HINT = "Install the video-chain extra with `pip install 'gflow-cli[chain]'` and try again."
@@ -132,12 +134,18 @@ def _frame_to_luma(frame: Any) -> list[float]:
     return pixels
 
 
-def _frame_pts_s(frame: Any, stream: Any, fallback_s: float) -> float:
-    if frame.time is not None:
-        return float(frame.time)
-    if frame.pts is not None and stream.time_base is not None:
-        return float(frame.pts * stream.time_base)
-    return fallback_s
+def _relative_frames(container: Any, stream: Any, est_step: float) -> Iterator[tuple[float, Any]]:
+    origin_s: float | None = None
+    for idx, frame in enumerate(container.decode(video=0)):
+        if frame.time is not None:
+            pts = float(frame.time)
+        elif frame.pts is not None and stream.time_base is not None:
+            pts = float(frame.pts * stream.time_base)
+        else:
+            pts = idx * est_step
+        if origin_s is None:
+            origin_s = pts
+        yield pts - origin_s, frame
 
 
 def _stream_fps(stream: Any) -> float:
@@ -171,30 +179,43 @@ def _container_duration(stream: Any) -> float | None:
     return None
 
 
+def _frame_duration(frame: Any, fallback: float) -> float:
+    duration = getattr(frame, "duration", None)
+    if duration and duration > 0 and frame.time_base is not None:
+        return float(duration * frame.time_base)
+    return fallback
+
+
 def _decode_window(
     clip_path: Path, *, tail: bool, overlap: float, sample_fps: float
 ) -> tuple[float | None, float, list[tuple[float, list[float]]]]:
     av = _import_av()
     step = 1.0 / sample_fps
     collected: deque[tuple[float, list[float]]] = deque()
+    last_frame = None
+    # Only the caller's open file may supply bytes. Playlists can reference other paths.
+    options = {
+        "format_whitelist": "mov,matroska,avi,mpegts,mpeg,asf,flv,ogg",
+        "protocol_whitelist": "none",
+    }
     try:
-        with av.open(str(clip_path)) as container:
+        with (
+            clip_path.open("rb") as source,
+            av.open(source, container_options=options) as container,
+        ):
             if not container.streams.video:
                 raise _fail(f"No video stream found in {clip_path}.")
             stream = container.streams.video[0]
             est_step = 1.0 / _stream_fps(stream)
             duration_s = _container_duration(stream)
+            tail_floor = -math.inf
             if duration_s is not None:
                 _check_duration(
                     duration_s, overlap=overlap, sample_fps=sample_fps, clip_path=clip_path
                 )
-            tail_floor = None if (not tail or duration_s is None) else duration_s - overlap - step
-            origin_s: float | None = None
-            for frame_idx, frame in enumerate(container.decode(video=0)):
-                pts = _frame_pts_s(frame, stream, frame_idx * est_step)
-                if origin_s is None:
-                    origin_s = pts
-                rel_pts = pts - origin_s
+                tail_floor = duration_s - overlap - step
+            floor = tail_floor if tail else -_EPS
+            for rel_pts, frame in _relative_frames(container, stream, est_step):
                 if not tail and rel_pts > overlap + step:
                     break
                 while (
@@ -204,10 +225,11 @@ def _decode_window(
                     and collected[0][0] < rel_pts - overlap - _EPS
                 ):
                     collected.popleft()
-                if (not tail and rel_pts + _EPS >= 0.0) or (
-                    tail and (tail_floor is None or rel_pts >= tail_floor)
-                ):
+                if rel_pts >= floor:
                     collected.append((rel_pts, _frame_to_luma(frame)))
+                    last_frame = frame
+            if duration_s is None:
+                est_step = _frame_duration(last_frame, est_step)
     except VideoAssemblyError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -285,6 +307,7 @@ def _normalize_and_grad_python(
 ) -> tuple[list[list[float]], list[list[float]]]:
     norms: list[list[float]] = []
     grads: list[list[float]] = []
+    columns = [(max(x - 1, 0), min(x + 1, _SAMPLE_W - 1)) for x in range(_SAMPLE_W)]
     for pixels in frames:
         mean = sum(pixels) / _PIXELS
         var = sum((p - mean) * (p - mean) for p in pixels) / _PIXELS
@@ -294,11 +317,9 @@ def _normalize_and_grad_python(
         grad = [0.0] * _PIXELS
         for y in range(_SAMPLE_H):
             row = y * _SAMPLE_W
-            up = (y - 1 if y > 0 else 0) * _SAMPLE_W
-            down = (y + 1 if y + 1 < _SAMPLE_H else _SAMPLE_H - 1) * _SAMPLE_W
-            for x in range(_SAMPLE_W):
-                left = x - 1 if x > 0 else 0
-                right = x + 1 if x + 1 < _SAMPLE_W else _SAMPLE_W - 1
+            up = max(y - 1, 0) * _SAMPLE_W
+            down = min(y + 1, _SAMPLE_H - 1) * _SAMPLE_W
+            for x, (left, right) in enumerate(columns):
                 gx = pixels[row + right] - pixels[row + left]
                 gy = pixels[down + x] - pixels[up + x]
                 grad[row + x] = math.hypot(gx, gy)
@@ -401,6 +422,12 @@ def find_video_seam(
     sample_fps_f = _require_finite_float(
         "sample_fps", sample_fps, low=MIN_SAMPLE_FPS, high=MAX_SAMPLE_FPS, open_low=False
     )
+    # The score matrix compares every pair, even when NumPy is unavailable.
+    if overlap_s * sample_fps_f > MAX_SAMPLE_INTERVALS:
+        raise _fail(
+            f"overlap × sample_fps must be at most {MAX_SAMPLE_INTERVALS}.",
+            hint="Reduce the overlap or the sampling rate.",
+        )
     path_a = _require_file("clip_a", clip_a)
     path_b = _require_file("clip_b", clip_b)
 
