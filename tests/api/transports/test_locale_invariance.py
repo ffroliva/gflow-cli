@@ -25,20 +25,20 @@ LABEL = re.compile(
     r"(?:^|>>\s*)text\s*=|(?:\[\s*|@)(?:aria-label|placeholder|title|alt)"
     r"\s*(?:\)\s*)?(?:[*^$~|!]?=|,)"
     # XPath display values in comparisons or as arguments to string functions.
-    r"|\[\s*\.\s*=|\(\s*\.\s*,"
-    r"|(?:normalize-space\(\s*(?:\.|text\(\s*\))?\s*\)|text\(\s*\))\s*[,=]"
+    r"|(?<![./])\.\s*!?=|\(\s*\.\s*,"
+    r"|(?:normalize-space\(\s*(?:\.|text\(\s*\))?\s*\)|text\(\s*\))\s*(?:!?=|,)"
     r"|:(?:has-text|text(?:-is|-matches)?)\(",
     re.IGNORECASE,
 )
 # Only the ligatures used by the transport qualify as icon anchors.
 ICON = re.compile(
-    r"""(?:\bi|\bmat-icon|\.google-symbols):text(?:-is)?\((['"])(?:"""
+    r"""(?:\bi|\bmat-icon|\.google-symbols):text(?:-is)?\(\s*(['"])(?:"""
     r"accessibility_new|add|add_2|apps_spark_2|arrow_back|arrow_drop_down|arrow_forward|"
     r"article_spark|cancel|check|chrome_extension|clear|close|crop_16_9|crop_9_16|crop_free|"
     r"crop_landscape|crop_original|crop_portrait|crop_square|dashboard|delete|download|"
     r"edit_square|grid_view|image|keyboard_double_arrow_right|left_panel_close|left_panel_open|"
     r"personal_recommendations|play_circle|right_panel_open|settings_2|tune|upload|videocam|"
-    r"voice_selection)\1\)"
+    r"voice_selection)\s*\1\s*\)"
 )
 # Each entry permits one use of a measured token or user input in its original scope.
 TOKEN_EXPRESSIONS = {
@@ -151,6 +151,13 @@ def _regex_literal(match: re.Match[str]) -> str:
     escape = match[1]
     if not escape:
         return " "
+    if escape.isdigit():
+        digits = escape
+        if (len(digits) == 3 or digits.startswith("0")) and all(
+            digit in "01234567" for digit in digits
+        ):
+            return chr(int(digits, 8))
+        return " "
     try:
         if escape.startswith("N{"):
             return unicodedata.lookup(escape[2:-1])
@@ -168,13 +175,17 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
                 # Decode once so escaped brackets cannot hide words as a character class.
+                literal = re.sub(r"\[([^\x00-\x7f\]\\])\]", r"\1", node.value)
                 literal = re.sub(
                     r"\[(?:\\.|[^\]\\])*\]|\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
-                    r"x[0-9a-fA-F]{2}|N\{[^{}]+\})|\\.",
+                    r"x[0-9a-fA-F]{2}|N\{[^{}]+\}|(?:[0-7]{3}|0[0-7]{1,2}))|\\.",
                     _regex_literal,
-                    node.value,
+                    literal,
                 )
-                if re.search(r"[^\W\d_]{2,}", literal):
+                if any(
+                    len(word) > 1 or word.lower() not in {"x", "s"}
+                    for word in re.findall(r"[^\W\d_]+", literal)
+                ):
                     yield node.lineno
 
 
@@ -223,6 +234,11 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         """page.locator("button:has(i.google-symbols:text-is('guardar'))")""",
         """page.locator("button:has(i:text('save_now'))")""",
         """page.locator("xpath=//button[.='Save']")""",
+        """page.locator("xpath=//button[not(.='Save')]")""",
+        """page.locator("xpath=//button[.='Save' and @disabled]")""",
+        """page.locator("xpath=//button[.!='Save' or @disabled]")""",
+        """page.locator("xpath=//button[text()!='Save']")""",
+        """page.locator("xpath=//button[normalize-space(.)!='Save']")""",
         """page.locator("xpath=//button[@aria-label='Save']")""",
         """page.locator("//button[normalize-space(@title) = 'Preview']")""",
         """page.locator("//button[string-length(@title) != 0 and @title='Save']")""",
@@ -315,6 +331,21 @@ def _pin_r2v_duration():
     assert not _label_lines(source, "_mc_settings_pane.py")
 
 
+def test_xpath_dot_comparisons_do_not_confuse_structural_conditions() -> None:
+    source = """
+page.locator("xpath=//button[.//mat-icon]")
+page.locator("xpath=//button[not(.//mat-icon)]")
+page.locator("xpath=//button[@disabled and @aria-pressed]")
+page.locator("xpath=//button[string-length(@title) != 0]")
+"""
+    assert not _label_lines(source)
+
+
+def test_spaced_icon_call_keeps_allowlist_without_allowing_spaced_labels() -> None:
+    assert not _label_lines("page.locator(\"i:text-is( 'close' )\")")
+    assert _label_lines("page.locator(\"i:text-is( 'Save' )\")") == [1]
+
+
 def test_user_input_exceptions_do_not_license_another_use() -> None:
     source = """def _remote_option_tile():
     page.locator("li", has_text=pattern)
@@ -364,6 +395,28 @@ def test_measured_number_helpers_cannot_grow_translated_unit_lists(
 def test_escaped_translated_units_are_rejected(helper: str, pattern: str) -> None:
     source = f"def {helper}(label):\n    return re.compile({pattern!r})"
     assert _label_lines(source, "_mc_common.py") == [2]
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"(?:秒|초)$",
+        r"(?:\u79d2|\ucd08)$",
+        r"(?:[秒]|[초])$",
+    ],
+)
+def test_single_character_translated_units_are_rejected(pattern: str) -> None:
+    source = f"def _duration(label):\n    return re.compile({pattern!r})"
+    assert _label_lines(source, "_mc_common.py") == [2]
+
+
+def test_octal_regex_literals_are_decoded_without_treating_backreferences_as_octal() -> None:
+    octal = r"(?:\163\145\147\165\156\144\157\163)$"
+    backreference = r"^(x)\1$"
+    octal_source = f"def _duration(label):\n    return re.compile({octal!r})"
+    backreference_source = f"def _count(label):\n    return re.compile({backreference!r})"
+    assert _label_lines(octal_source, "_mc_common.py") == [2]
+    assert not _label_lines(backreference_source, "_mc_common.py")
 
 
 def test_numeric_regex_syntax_is_not_a_list_of_units() -> None:
