@@ -18,6 +18,8 @@ Para abrir o assistente agora, use o [uv](https://docs.astral.sh/uv/getting-star
 uv run --frozen gflow setup
 ```
 
+Se conectar um cliente MCP dessa forma, mantenha o repositório e a pasta `.venv` no mesmo local. Se mover o repositório, recrie o ambiente com `uv sync`, altere o comando do servidor `gflow` no cliente para o novo caminho absoluto de `.venv/bin/gflow` (`.venv\Scripts\gflow.exe` no Windows) e reinicie o cliente. O assistente preserva as entradas existentes.
+
 > **A versão 0.124.0 do PyPI** não inclui `gflow setup`. Em uma instalação nova dessa versão, os scripts abaixo instalam a CLI e terminam com o código 11. Para usar o assistente, execute o comando acima.
 
 Na raiz do repositório, execute o comando do seu sistema.

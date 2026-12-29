@@ -10,6 +10,11 @@
 
 > **gflow (`gflow-cli`) is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or your terminal, billed to your own Google account's Flow credits. Use `gflow` as a Google Flow CLI or a Veo MCP server. Install it from PyPI with `uv tool install gflow-cli` (MIT, macOS, Windows and Linux).
 
+<!-- Gold sponsors appear here: filled by scripts/ci/update_sponsors.py, empty until there is one. -->
+<!-- sponsors-gold:start -->
+
+<!-- sponsors-gold:end -->
+
 ## Run the installer
 
 From the root of a [develop checkout](https://github.com/ffroliva/gflow-cli/tree/develop), run the setup wizard now with [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -17,6 +22,8 @@ From the root of a [develop checkout](https://github.com/ffroliva/gflow-cli/tree
 ```bash
 uv run --frozen gflow setup
 ```
+
+If you connect an MCP client this way, keep the checkout and its `.venv` in place. If you move the checkout, recreate the environment with `uv sync` and edit the client’s `gflow` server command to point to the new absolute path to `.venv/bin/gflow` (`.venv\Scripts\gflow.exe` on Windows). Restart the client. Setup preserves existing entries.
 
 > **PyPI v0.124.0** does not include `gflow setup`. On a fresh install of that version, the scripts below install the CLI and then exit with code 11. Use the command above for guided setup.
 
@@ -50,11 +57,6 @@ bash ./install.sh
   <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva/gflow-cli on Trendshift" width="250" height="55"/></a>
   <a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva/gflow-cli daily Trendshift rank, Python" width="250" height="55"/></a>
 </p>
-
-<!-- Gold sponsors appear here: filled by scripts/ci/update_sponsors.py, empty until there is one. -->
-<!-- sponsors-gold:start -->
-
-<!-- sponsors-gold:end -->
 
 **Why it exists: automation.** gflow-cli lets agents, harnesses and scripts generate images and videos on a user's own Google Flow account, predictably, and spend the credits the user pays for along a correct, accountable path. For these users Flow's web interface is noise. The browser is used only where it is strictly necessary, to mint the reCAPTCHA token each request carries, and it runs headless by default; the measured request shapes then go to Flow over direct HTTP. Which commands use a browser, and how, is listed per command in [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/). The remaining limits are stated under [Architecture & current limitations](#architecture--current-limitations).
 

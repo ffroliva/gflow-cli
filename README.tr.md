@@ -20,6 +20,8 @@ Sihirbazı şimdi başlatmak için [develop dalında](https://github.com/ffroliv
 uv run --frozen gflow setup
 ```
 
+Bir MCP istemcisini bu şekilde bağlarsanız depoyu ve `.venv` dizinini aynı konumda tutun. Depoyu taşırsanız ortamı `uv sync` ile yeniden oluşturun. İstemcideki `gflow` sunucu komutunu `.venv/bin/gflow` dosyasının (Windows’ta `.venv\Scripts\gflow.exe`) yeni mutlak yoluyla değiştirip istemciyi yeniden başlatın. Sihirbaz mevcut kayıtları korur.
+
 > **PyPI’daki 0.124.0 sürümünde** `gflow setup` yoktur. Aşağıdaki betikler bu sürümü ilk kez kurarken CLI’ı yükler ve ardından 11 çıkış koduyla durur. Sihirbazı kullanmak için yukarıdaki komutu çalıştırın.
 
 Depo kök dizininde işletim sisteminize uygun komutu çalıştırın.
