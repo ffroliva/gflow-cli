@@ -22,7 +22,9 @@ LABEL_DIGESTS = {
 }
 LABEL = re.compile(
     r"(?:^|>>\s*)text\s*=|\[\s*(?:aria-label|placeholder|title|alt)\s*[*^$~|]?="
-    r"|(?:\[\s*\.|normalize-space\(\s*(?:\.|text\(\))?\s*\)|text\(\))\s*="
+    # XPath display values in comparisons or as arguments to string functions.
+    r"|\[\s*\.\s*=|\(\s*\.\s*,"
+    r"|(?:normalize-space\(\s*(?:\.|text\(\s*\))?\s*\)|text\(\s*\))\s*[,=]"
     r"|:(?:has-text|text(?:-is|-matches)?)\(",
     re.IGNORECASE,
 )
@@ -151,9 +153,9 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         existing = {"Sek", "giây", "seg"} if fn.name == "_count" else set()
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
-                words = re.findall(
-                    r"(?:^|[:|(])(?:\\b)?([^\W\d_]{2,})(?=[?*+{|)]|\\b|$)", node.value
-                )
+                # Remove regex syntax before checking words, independent of their suffix.
+                literal = re.sub(r"\[(?:\\.|[^\]\\])*\]|\\.", " ", node.value)
+                words = re.findall(r"[^\W\d_]{2,}", literal)
                 if set(words) - existing:
                     yield node.lineno
 
@@ -209,6 +211,11 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         """page.locator("//button[normalize-space()='Save']")""",
         """page.locator("//button[.//mat-icon[normalize-space()='Guardar']]")""",
         """page.locator("//button[text()='Speichern']")""",
+        """page.locator("xpath=//button[contains(text(), 'Save')]")""",
+        """page.locator("//button[contains(., 'Guardar')]")""",
+        """page.locator("//button[starts-with( . , 'Sauver')]")""",
+        """page.locator("//button[starts-with(normalize-space(.), 'Save')]")""",
+        """page.locator("//button[contains(normalize-space(text()), 'Salvar')]")""",
         """page.locator("xpath=//button[normalize-space(.) = 'Salvar']")""",
         """page.locator("[aria-label*='Aceitar' i]")""",
         """page.locator("text=設定")""",
@@ -272,6 +279,7 @@ def test_ignores_examples_and_accepts_structural_anchors_and_tokens() -> None:
 page.locator("[role='button'][aria-pressed]:has(mat-icon:text-is('add'))")
 page.locator("button:has(i.google-symbols:text('close'))")
 page.locator("xpath=//button[.//mat-icon[normalize-space()='add']]")
+page.locator("//button[contains(@class, 'primary') and starts-with(@data-id, 'cta-')]")
 page.locator("a[href*='changelog']")
 def _pin_r2v_duration():
     radios.filter(has_text=_duration(wanted))
@@ -299,6 +307,10 @@ async def _try_select_existing_by_filename():
         ("_count", r"\s*(?:[x×]|[-a-zA-Z\s]+|مرات|مرة)?$"),
         ("_duration", r"(?:seconds|segundos)$"),
         ("_duration", r"(?:seconds?|segundos?)$"),
+        ("_duration", r"(?:seconds\s*|segundos\s*)$"),
+        ("_count", r"(?:times\s*|veces\s*)$"),
+        ("_duration", r"^\d+\s*secondes\s*$"),
+        ("_count", r"(?:\s*vez\S*|\s*مرات\s+)$"),
         ("_count", r"(?:\bveces\b|\btimes\b)$"),
         ("_count", r"(?:veces?\b|times?\b)$"),
     ],
