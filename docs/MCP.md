@@ -225,8 +225,8 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > For example, with the Tasks extension declared, call `gflow_generate_image` once
 > with `wait=false`. Poll `tasks/get` with the same `taskId` until it leaves `working`.
 > On successful completion, read `result.structuredContent.files`. A live check with
-> the Python SDK on 29 December 2026 returned a single 2048×2048 JPEG for a square
-> Nano Banana 3 image at `resolution="2k"`. Polling required no second submission.
+> the Python SDK on 29 December 2026 returned a path to one 2048×2048 JPEG for a
+> square Nano Banana 3 image at `resolution="2k"`. Polling required no second submission.
 >
 > `tasks/cancel` aborts the job locally
 > and answers with an empty acknowledgement; `tasks/get` then answers `cancelled`. It is the
