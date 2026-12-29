@@ -37,7 +37,10 @@ _DESCRIPTION = (
     "provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow "
     "credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires "
     "ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is "
-    "disabled under --no-spend. Output paths stay inside the configured output directory."
+    "disabled under --no-spend. Output paths stay inside the configured output directory. "
+    "With timings=true, Edge and ElevenLabs require PyAV [chain] and write "
+    "<out_file>.words.json. Gemini bills for synthesis and saves audio, then returns an "
+    "error because timings are unavailable."
 )
 
 
@@ -62,7 +65,7 @@ async def _synthesize(
                 "(and without GFLOW_MCP_NO_SPEND); provider='edge' stays available here."
             ),
         )
-    validate_narration(text, provider, rate, pitch, max_credits=max_credits)
+    validate_narration(text, provider, rate, pitch, max_credits=max_credits, timings=timings)
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
         return output

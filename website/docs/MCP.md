@@ -124,7 +124,7 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits, timings)` mirrors `gflow voice tts` (Edge `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias. Both allow `--no-spend`, except `elevenlabs` (403, `charged: "no"`). `elevenlabs` needs `ELEVENLABS_API_KEY`, `voice`, `max_credits`; `gemini` needs `GFLOW_CLI_GEMINI_TTS_API_KEY`. `timings=true` writes `<out_file>.words.json` (`words/1`) for Edge/ElevenLabs; `gemini` saves audio then errors. Output stays in `GFLOW_CLI_OUTPUT_DIR`.
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch, max_credits, timings)` mirrors `gflow voice tts` (Edge `[tts]`, [USAGE](USAGE.md#gflow-voice-tts)); `gflow_narrate` is its deprecated alias. Both allow `--no-spend`, except `elevenlabs` (403, `charged: "no"`). `elevenlabs` needs `ELEVENLABS_API_KEY`, `voice`, `max_credits`; `gemini` needs `GFLOW_CLI_GEMINI_TTS_API_KEY`. `timings=true` writes `<out_file>.words.json` (`words/1`) for Edge and ElevenLabs with PyAV (`[chain]`). Without PyAV these requests fail before synthesis. With `timings=true`, Gemini bills for synthesis and saves audio, then returns a configuration error because timings are unavailable. Output stays in `GFLOW_CLI_OUTPUT_DIR`.
 
 `gflow_generate_audio(plan, force, dry_run, max_credits, profile, allow_public_clips)` is the twin of `gflow audio generate`
 ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside

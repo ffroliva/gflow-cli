@@ -47,6 +47,7 @@ class SynthesisResult:
     words: tuple[WordTiming, ...] | None = None
     timing_source: TimingSource | None = None
     language: str | None = None
+    timing_error: str | None = None
 
 
 class SpeechSynthesizer(Protocol):

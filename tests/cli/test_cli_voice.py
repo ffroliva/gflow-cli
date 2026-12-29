@@ -171,6 +171,7 @@ def test_help_text_carries_the_deprecation_and_the_provider_disclosure() -> None
     assert "Deprecated" not in tts
     for text in (narrate, tts):
         assert "sent to the selected third-party provider" in " ".join(text.lower().split())
+        assert "gemini bills for synthesis and saves audio" in " ".join(text.lower().split())
 
 
 def test_voice_group_summary_is_a_single_line() -> None:

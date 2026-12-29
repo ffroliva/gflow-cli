@@ -23,7 +23,7 @@ from gflow_cli.errors import (
 )
 from gflow_cli.services.elevenlabs_refusal import PLAN_CODE, out_of_credits, refusal_codes
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
-from gflow_cli.services.word_timings import words_from_character_alignment
+from gflow_cli.services.word_timings import WordTiming, words_from_character_alignment
 
 _BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
 _DEFAULT_MODEL = "eleven_multilingual_v2"
@@ -254,13 +254,26 @@ def _parse_audio_with_timestamps(response: httpx.Response) -> SynthesisResult:
             remediation_hint=_BILLED_HINT,
         )
     alignment = data.get("alignment") or data.get("normalized_alignment")
+    try:
+        words = _parse_alignment(alignment)
+    except WireFormatError as exc:
+        # Let narration publish the billed audio before reporting the timing failure.
+        return SynthesisResult(audio, "audio/mpeg", cost=_cost(response), timing_error=exc.detail)
+    return SynthesisResult(
+        audio,
+        "audio/mpeg",
+        cost=_cost(response),
+        words=words,
+        timing_source="native",
+        language="und",
+    )
+
+
+def _parse_alignment(alignment: object) -> tuple[WordTiming, ...]:
     if not isinstance(alignment, dict):
         raise WireFormatError(
             detail="ElevenLabs timestamped reply did not include alignment data.",
             route="voice.tts.elevenlabs.timings",
-            charged="maybe",
-            next_action="reconcile",
-            remediation_hint=_BILLED_HINT,
         )
     al = cast(dict[str, Any], alignment)
     chars = al.get("characters")
@@ -270,31 +283,11 @@ def _parse_audio_with_timestamps(response: httpx.Response) -> SynthesisResult:
         raise WireFormatError(
             detail="ElevenLabs alignment fields are missing or not arrays.",
             route="voice.tts.elevenlabs.timings",
-            charged="maybe",
-            next_action="reconcile",
-            remediation_hint=_BILLED_HINT,
         )
-    try:
-        words = words_from_character_alignment(
-            cast("list[Any]", chars),
-            cast("list[Any]", starts),
-            cast("list[Any]", ends),
-        )
-    except WireFormatError as exc:
-        raise WireFormatError(
-            detail=exc.detail,
-            route="voice.tts.elevenlabs.timings",
-            charged="maybe",
-            next_action="reconcile",
-            remediation_hint=_BILLED_HINT,
-        ) from None
-    return SynthesisResult(
-        audio,
-        "audio/mpeg",
-        cost=_cost(response),
-        words=words,
-        timing_source="native",
-        language="und",
+    return words_from_character_alignment(
+        cast("list[Any]", chars),
+        cast("list[Any]", starts),
+        cast("list[Any]", ends),
     )
 
 

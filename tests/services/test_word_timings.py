@@ -17,6 +17,8 @@ import httpx
 import pytest
 
 from gflow_cli.errors import ConfigurationError, WireFormatError
+from gflow_cli.services.audio_narration import narrate
+from gflow_cli.services.sound_generators._audio_fit import fit_audio_to_mp3
 from gflow_cli.services.speech_ports import SynthesisRequest
 from gflow_cli.services.speech_synthesizers.edge import EdgeTtsSynthesizer
 from gflow_cli.services.speech_synthesizers.elevenlabs import ElevenLabsTtsSynthesizer
@@ -108,10 +110,21 @@ def test_words_from_character_alignment_rejects_corrupt_data(
         words_from_character_alignment(chars, starts, ends)
 
 
-def test_audio_duration_ms_reads_wav_and_falls_back() -> None:
+def test_audio_duration_ms_requires_readable_audio() -> None:
     assert audio_duration_ms(_wav_bytes(frames=1600, rate=16000), "audio/wav") == 100
-    assert audio_duration_ms(b"not-audio", "audio/mpeg", fallback_end_ms=720) == 720
-    assert audio_duration_ms(b"not-audio", "audio/mpeg", fallback_end_ms=-5) == 0
+    with pytest.raises(WireFormatError, match="duration"):
+        audio_duration_ms(b"not-audio", "audio/mpeg")
+
+
+def test_sidecar_temp_collision_preserves_unowned_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("secrets.token_hex", lambda _: "collision")
+    other = tmp_path / ".words-collision.tmp"
+    other.write_bytes(b"unrelated")
+    with pytest.raises(ConfigurationError):
+        write_sidecar_atomic(tmp_path / "voice.words.json", {})
+    assert other.read_bytes() == b"unrelated"
 
 
 @pytest.mark.parametrize(
@@ -279,33 +292,6 @@ def test_elevenlabs_timings_uses_with_timestamps_endpoint() -> None:
         json.dumps({"alignment": {}}).encode(),
         json.dumps({"audio_base64": "!!!bad!!!", "alignment": {}}).encode(),
         json.dumps({"audio_base64": base64.b64encode(b"").decode(), "alignment": {}}).encode(),
-        json.dumps({"audio_base64": base64.b64encode(b"mp3").decode()}).encode(),
-        json.dumps(
-            {
-                "audio_base64": base64.b64encode(b"mp3").decode(),
-                "alignment": {"characters": ["a"], "character_start_times_seconds": [0.0]},
-            }
-        ).encode(),
-        json.dumps(
-            {
-                "audio_base64": base64.b64encode(b"mp3").decode(),
-                "alignment": {
-                    "characters": ["\ud800"],
-                    "character_start_times_seconds": [0.0],
-                    "character_end_times_seconds": [0.2],
-                },
-            }
-        ).encode(),
-        json.dumps(
-            {
-                "audio_base64": base64.b64encode(b"mp3").decode(),
-                "alignment": {
-                    "characters": ["a"],
-                    "character_start_times_seconds": [-1.0],
-                    "character_end_times_seconds": [0.2],
-                },
-            }
-        ).encode(),
     ],
 )
 def test_elevenlabs_timings_malformed_reply_is_charged_maybe(body: bytes) -> None:
@@ -320,6 +306,49 @@ def test_elevenlabs_timings_malformed_reply_is_charged_maybe(body: bytes) -> Non
     assert caught.value.to_problem_details()["next_action"] == "reconcile"
     assert secret not in str(caught.value)
     assert "Secret narration" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "alignment",
+    [
+        None,
+        {"characters": ["a"]},
+        {
+            "characters": ["\ud800"],
+            "character_start_times_seconds": [0.0],
+            "character_end_times_seconds": [0.2],
+        },
+        {
+            "characters": ["a"],
+            "character_start_times_seconds": [-1.0],
+            "character_end_times_seconds": [0.2],
+        },
+    ],
+)
+def test_elevenlabs_invalid_alignment_keeps_billed_audio(tmp_path: Path, alignment: Any) -> None:
+    target = tmp_path / "voice.mp3"
+    audio, _ = fit_audio_to_mp3(_wav_bytes(), 1.0)
+    payload = {"audio_base64": base64.b64encode(audio).decode(), "alignment": alignment}
+    adapter = ElevenLabsTtsSynthesizer(
+        api_key="test-key",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=json.dumps(payload))),
+    )
+    with pytest.raises(WireFormatError) as caught:
+        narrate(
+            text="hello",
+            voice="v1",
+            provider="elevenlabs",
+            max_credits=10,
+            out_file=target,
+            timings=True,
+            synthesizer=adapter,
+        )
+    assert target.read_bytes() == audio
+    assert str(target) in caught.value.detail
+    assert "alignment" in caught.value.detail.lower()
+    assert caught.value.charged == "yes"
+    assert caught.value.resolved_next_action() == "reconcile"
+    assert not sidecar_path_for(target).exists()
 
 
 def test_write_sidecar_atomic_non_utf8_filename_preserves_error_contract(tmp_path: Path) -> None:

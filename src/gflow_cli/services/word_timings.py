@@ -161,8 +161,8 @@ def words_from_character_alignment(
     return tuple(words)
 
 
-def audio_duration_ms(audio_bytes: bytes, media_type: str, *, fallback_end_ms: int = 0) -> int:
-    """Measure audio duration in integer ms, falling back to *fallback_end_ms* when unreadable."""
+def audio_duration_ms(audio_bytes: bytes, media_type: str) -> int:
+    """Measure playable audio, including silence after the last spoken word."""
     if "wav" in media_type.lower() or audio_bytes[:4] == b"RIFF":
         try:
             with wave.open(io.BytesIO(audio_bytes), "rb") as wav:
@@ -174,13 +174,15 @@ def audio_duration_ms(audio_bytes: bytes, media_type: str, *, fallback_end_ms: i
     try:
         import av
 
-        with av.open(io.BytesIO(audio_bytes)) as container:
-            duration: Any = getattr(container, "duration", None)
-            if isinstance(duration, int) and duration >= 0:
-                return round(duration / 1000)
-    except Exception:  # noqa: BLE001 - optional decoder / synthetic test bytes fall back cleanly
+        with av.open(io.BytesIO(audio_bytes), mode="r", format="mp3") as container:
+            seconds = sum(frame.samples / frame.sample_rate for frame in container.decode(audio=0))
+            if seconds > 0:
+                return round(seconds * 1000)
+    except (ImportError, OSError, ValueError, IndexError, ZeroDivisionError):
         pass
-    return max(0, fallback_end_ms)
+    raise WireFormatError(
+        detail="Could not measure audio duration for word timings.", route=_TIMINGS_ROUTE
+    )
 
 
 def infer_language(voice: str | None, provider: str) -> str:
@@ -230,8 +232,10 @@ def write_sidecar_atomic(
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     try:
         payload = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-        temporary = path.with_name(f".words-{secrets.token_hex(8)}.tmp")
-        with os.fdopen(os.open(temporary, flags, 0o666), "wb") as handle:
+        candidate = path.with_name(f".words-{secrets.token_hex(8)}.tmp")
+        fd = os.open(candidate, flags, 0o666)
+        temporary = candidate
+        with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())

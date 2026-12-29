@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import secrets
@@ -132,7 +133,7 @@ def narrate(
     settings: Settings | None = None,
 ) -> NarrationResult:
     script = _read_script(text, text_file)
-    validate_narration(script, provider, rate, pitch, max_credits=max_credits)
+    validate_narration(script, provider, rate, pitch, max_credits=max_credits, timings=timings)
     expected: int | None = None
     if provider == "elevenlabs" and synthesizer is not None:
         expected = _check_elevenlabs_cap(script, max_credits)  # an injected adapter has its own key
@@ -242,25 +243,24 @@ def _write_timings_sidecar(
     provider: Provider,
 ) -> Path:
     paid: Charged = "yes" if provider in _PAID_PROVIDERS else "no"
-    if result.words is None or result.timing_source is None:
-        raise ConfigurationError(
-            f"Provider {provider!r} did not return word-level timings "
-            f"(audio was saved to {out_file}).",
-            charged=paid,
-            remediation_hint=(
-                "Use provider 'edge' or 'elevenlabs' for native word timings; forced alignment "
-                "for audio-only providers is not available in this build."
-            ),
-        )
-    fallback_end = result.words[-1].end_ms if result.words else 0
-    duration_ms = audio_duration_ms(
-        result.audio_bytes, result.media_type, fallback_end_ms=fallback_end
-    )
     try:
+        if result.timing_error:
+            raise WireFormatError(detail=result.timing_error, route="voice.tts.timings")
+        if result.words is None or result.timing_source is None:
+            raise ConfigurationError(
+                f"Provider {provider!r} did not return word-level timings "
+                f"(audio was saved to {out_file}).",
+                charged=paid,
+                next_action="reconcile" if paid == "yes" else "none",
+                remediation_hint=(
+                    "Use provider 'edge' or 'elevenlabs' for native word timings. Forced alignment "
+                    "for audio-only providers is not available in this build."
+                ),
+            )
         doc = build_sidecar_document(
             out_file=out_file,
             audio_bytes=result.audio_bytes,
-            duration_ms=duration_ms,
+            duration_ms=audio_duration_ms(result.audio_bytes, result.media_type),
             language=result.language or infer_language(request.voice, provider),
             provider=provider,
             source=result.timing_source,
@@ -273,7 +273,7 @@ def _write_timings_sidecar(
             charged=paid,
             next_action="reconcile" if paid == "yes" else "none",
             remediation_hint=(
-                f"The audio was kept at {out_file}, but the provider returned invalid word timings."
+                f"The audio was kept at {out_file}. Check the audio and timings before retrying."
             ),
         ) from None
     write_sidecar_atomic(sidecar, doc, charged=paid, saved_audio=out_file)
@@ -316,6 +316,7 @@ def validate_narration(
     pitch: str,
     *,
     max_credits: int | None = None,
+    timings: bool = False,
 ) -> None:
     """Refuse bad input before any file, folder or provider call is made."""
     if not text.strip():
@@ -330,6 +331,17 @@ def validate_narration(
             charged="no",
             remediation_hint="Select a supported provider: edge, gemini, or elevenlabs.",
         )
+    if timings and provider != "gemini":
+        try:
+            importlib.import_module("av")
+        except ImportError:
+            from gflow_cli.update_check import extra_install_hint
+
+            raise ConfigurationError(
+                "MP3 word timings require PyAV to measure the audio duration.",
+                charged="no",
+                remediation_hint=f"Install it with {extra_install_hint('chain')} or omit timings.",
+            ) from None
     if not _valid_rate(rate) or not _valid_pitch(pitch):
         raise ConfigurationError(
             "Rate or pitch has an invalid format.",
@@ -427,7 +439,7 @@ def validate_output(path: Path) -> None:
             charged="no",
             remediation_hint=hint,
         ) from exc
-    if path.exists():
+    if path.is_symlink() or path.exists():
         raise ConfigurationError(
             f"Narration output already exists: {path}",
             charged="no",

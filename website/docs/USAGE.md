@@ -608,11 +608,17 @@ The `--json` result includes `expected_cost`, `cost` (from `character-cost` when
 Pass `--timings` to also write a `words/1` sidecar at `<out-file>.words.json` beside the audio
 file and add `timings_path` to the `--json` output (omitted without `--timings`). Edge
 (`boundary="WordBoundary"`) and ElevenLabs (`/with-timestamps`) report `source: "native"` timings
-with integer milliseconds (`start_ms >= 0`, `end_ms >= start_ms`, non-decreasing `start_ms`);
-providers without native timings (such as `gemini`) still write the audio file and exit with a
-typed `ConfigurationError` (no forced-alignment extra is shipped in this build). An existing
-sidecar is refused before synthesis (except an empty file older than 60 s, which is cleared like
-`--out-file`) so paid providers are not charged needlessly.
+with integer milliseconds (`start_ms >= 0`, `end_ms >= start_ms`, non-decreasing `start_ms`).
+Install `gflow-cli[tts,chain]` for Edge or `gflow-cli[chain]` for ElevenLabs. PyAV measures
+`audio.duration_ms` from the MP3, including silence after the last word. Missing PyAV and
+existing sidecars (including dangling links) stop these requests before synthesis. As with
+`--out-file`, an empty file older than 60 seconds is cleared.
+
+**Gemini bills for synthesis even with `--timings`.** It saves the audio and then returns a
+`ConfigurationError` because Gemini provides no native timings and gflow has no forced aligner.
+Omit `--timings` for Gemini. If ElevenLabs returns audio with missing or invalid alignment,
+gflow keeps the billed audio and reports its path in a `WireFormatError`. Neither failure
+writes a sidecar.
 
 ## `gflow audio narrate`
 

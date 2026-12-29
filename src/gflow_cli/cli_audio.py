@@ -98,7 +98,9 @@ def tts_options(fn: Callable[..., Any]) -> Callable[..., Any]:
             default=False,
             help=(
                 "Write a word-level timings sidecar (<out-file>.words.json, schema words/1) "
-                "beside the audio file (native for edge and elevenlabs)."
+                "beside the audio file. Edge and ElevenLabs require PyAV [chain]. "
+                "Gemini bills for synthesis and saves audio, then returns an error "
+                "because timings are unavailable."
             ),
         ),
         output_format_option(has_out_file=True),
