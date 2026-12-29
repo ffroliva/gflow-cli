@@ -16,7 +16,7 @@ from gflow_cli.config import reset_settings
 from gflow_cli.mcp.video_seam_tools import gflow_video_seam
 from tests.services.test_video_seam import _write_clip
 
-pytestmark = [pytest.mark.e2e]
+pytestmark = [pytest.mark.e2e, pytest.mark.e2e_media]
 
 
 def test_video_seam_cli_e2e(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
