@@ -1572,7 +1572,8 @@ Options:
 > and the run then routes exactly as if you had passed it. `i2v` runs there too — from local
 > `--initial-frame` / `--end-frame` files **or** image UUIDs the local catalog
 > records in the same `--project` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542),
-> caption optional since #2280;
+> caption optional since #2280; an image inside a collection must first be moved out with
+> `gflow collection move`;
 > see [`gflow video i2v`](#gflow-video-i2v)) — as does
 > `r2v` from local `--ref` files (see [`gflow video r2v`](#gflow-video-r2v)). A frame
 > given by a cross-project UUID or `@Name`, and video character references outside `r2v`,
