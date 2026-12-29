@@ -128,7 +128,9 @@ step 1 (actual green CI and `SonarCloud scan` `success` for the checked SHA).
 ## Pipeline Continuation (Next Step Handoff)
 
 Upon completing SonarCloud Quality Gate:
-1. **Gate 🟢 GREEN:** Proactively announce: **"SonarCloud quality gate passed (zero new issues). Next step: Phase 10 Release Pipeline (`/gflow:release`) or merge PR."**
+1. **Gate 🟢 GREEN:**
+   - **PR:** Proactively announce: **"SonarCloud PR gate passed (0 unresolved issues, 0 unreviewed hotspots). Next step: merge PR."**
+   - **Branch (`develop`/`main`):** Proactively announce: **"SonarCloud branch gate passed (`SonarCloud scan` succeeded for the checked SHA). Next step: Phase 10 Release Pipeline (`/gflow:release`)."** Report any existing branch debt separately rather than claiming zero unresolved issues.
 2. **Gate 🔴 RED:** Fix identified code smells/coverage gaps, push, and re-run `/gflow:sonar <PR#>`.
 
 ## See also
