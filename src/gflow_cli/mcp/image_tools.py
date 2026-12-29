@@ -62,6 +62,20 @@ async def _rate_limited() -> dict[str, Any] | None:
     return common._rate_limited_envelope()
 
 
+def _resolve_image_output(
+    out_file: str | None, collection: str | None, *, flow: bool
+) -> str | None | dict[str, Any]:
+    output = common._resolve_out_file(out_file)
+    if isinstance(output, dict):
+        return output
+    if not flow and collection is not None and collection.strip():
+        return _bad_param(
+            "Collection Unsupported For Gemini",
+            "collection is only supported when provider='flow'.",
+        )
+    return output
+
+
 def _image_reference_payload(
     reference_images: list[str] | None,
 ) -> tuple[str, dict[str, Any] | None, dict[str, Any] | None]:
@@ -359,16 +373,12 @@ async def gflow_generate_image(
     """
     if (proj_err := common._validate_project(project)) is not None:
         return proj_err
-    if isinstance(resolved := common._resolve_out_file(out_file), dict):
-        return resolved
-    output = resolved
+    flow = provider.lower() == "flow"
+    output = _resolve_image_output(out_file, collection, flow=flow)
+    if isinstance(output, dict):
+        return output
 
-    if provider.lower() != "flow":  # the adapter refuses any provider but gemini
-        if collection is not None and collection.strip():
-            return _bad_param(
-                "Collection Unsupported For Gemini",
-                "collection is only supported when provider='flow'.",
-            )
+    if not flow:  # the adapter refuses any provider but gemini
         return await generate_gemini_image(
             provider=provider,
             prompt=prompt,
