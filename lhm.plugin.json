@@ -2697,6 +2697,49 @@
         ],
         "type": "object"
       }
+    },
+    {
+      "name": "gflow_video_seam",
+      "description": "Find the best cut between two self-contained local video clips. The product of overlap and sample_fps must be at most 240. Returns cut_a, cut_b, drift, score, and nominal_score. Read-only and credit-free; input paths are confined to the configured output directory and GFLOW_CLI_MCP_INPUT_DIRS over HTTP, or over stdio when GFLOW_CLI_MCP_INPUT_DIRS is set. Needs the chain extra (PyAV).",
+      "inputSchema": {
+        "properties": {
+          "clip_a": {
+            "title": "Clip A",
+            "type": "string"
+          },
+          "clip_b": {
+            "title": "Clip B",
+            "type": "string"
+          },
+          "overlap": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 60.0,
+            "title": "Overlap",
+            "type": "number"
+          },
+          "max_score": {
+            "default": 0.2,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Score",
+            "type": "number"
+          },
+          "sample_fps": {
+            "default": 24.0,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Sample Fps",
+            "type": "number"
+          }
+        },
+        "required": [
+          "clip_a",
+          "clip_b",
+          "overlap"
+        ],
+        "title": "gflow_video_seamArguments",
+        "type": "object"
+      }
     }
   ]
 }
