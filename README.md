@@ -6,9 +6,33 @@
 
 # gflow (gflow-cli): Google Flow MCP server and CLI (Veo 3.1, Omni, Nano Banana)
 
-**English** | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](https://github.com/ffroliva/gflow-cli/blob/main/README.pt-BR.md) | [日本語](https://github.com/ffroliva/gflow-cli/blob/develop/README.ja.md) · **[Documentation](https://ffroliva.github.io/gflow-cli/docs/)**
+**English** | [简体中文](https://github.com/ffroliva/gflow-cli/blob/develop/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](https://github.com/ffroliva/gflow-cli/blob/develop/README.pt-BR.md) | [日本語](https://github.com/ffroliva/gflow-cli/blob/develop/README.ja.md) · **[Documentation](https://ffroliva.github.io/gflow-cli/docs/)**
 
 > **gflow (`gflow-cli`) is an open-source MCP server and command-line tool that automates [Google Flow](https://labs.google/fx/tools/flow).** It generates Veo 3.1 and Omni video and Nano Banana images from Claude Code, Claude Desktop, Cursor, Codex, VS Code or your terminal, billed to your own Google account's Flow credits. Use `gflow` as a Google Flow CLI or a Veo MCP server. Install it from PyPI with `uv tool install gflow-cli` (MIT, macOS, Windows and Linux).
+
+## Run the installer
+
+From the root of a [develop checkout](https://github.com/ffroliva/gflow-cli/tree/develop), run the setup wizard now with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```bash
+uv run --frozen gflow setup
+```
+
+> **PyPI v0.124.0** does not include `gflow setup`. On a fresh install of that version, the scripts below install the CLI and then exit with code 11. Use the command above for guided setup.
+
+From the repository root, choose the command for your system.
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
@@ -154,7 +178,7 @@ Features on the way are tracked in [#1367](https://github.com/ffroliva/gflow-cli
 
 ## How do I install gflow-cli on Windows, macOS or Linux?
 
-If you have `uv`, install the Google Flow CLI and open the setup wizard with these commands.
+For stable releases that include the wizard, install the Google Flow CLI with `uv` and run setup.
 
 ```bash
 uv tool install gflow-cli

@@ -10,6 +10,30 @@
 
 > 本文是 [README.md](README.md) 的中文翻译，内容以英文版为准；省略了部分状态徽章、统计数据、赞助者名单和 Star 历史，完整内容见英文版。命令、参数和程序输出保持英文。如发现翻译不准确，欢迎提交 [issue](https://github.com/ffroliva/gflow-cli/issues) 或 pull request。
 
+## 运行安装脚本
+
+在本地 [develop 分支](https://github.com/ffroliva/gflow-cli/tree/develop)的仓库根目录中，使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 运行以下命令即可启动设置向导。
+
+```bash
+uv run --frozen gflow setup
+```
+
+> **PyPI 上的 v0.124.0** 不包含 `gflow setup`。首次安装此版本时，以下脚本会先安装 CLI，然后以退出码 11 结束。如需使用设置向导，请运行上方的命令。
+
+在仓库根目录中，运行适用于你操作系统的命令。
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -146,7 +170,7 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 
 ## 如何在 Windows、macOS 或 Linux 上安装 gflow-cli？
 
-如果已安装 `uv`，运行以下命令即可安装 Google Flow CLI 并启动设置向导。
+如果稳定版已包含设置向导，可使用 `uv` 安装 Google Flow CLI 并开始设置。
 
 ```bash
 uv tool install gflow-cli
