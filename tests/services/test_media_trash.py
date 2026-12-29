@@ -1209,7 +1209,9 @@ async def test_an_image_the_listing_does_not_show_yet_is_not_sent(
     with pytest.raises(ConfigurationError) as refused:
         await trash_media_service("img-media", profile="test_prof")
 
-    assert "again in a minute" in (refused.value.remediation_hint or "")
+    assert "again in a minute" in refused.value.remediation
+    assert "--project" in refused.value.remediation  # a wrong project is never listed either
+    assert refused.value.resolved_next_action() == "retry"
     assert refused.value.charged == "no"
     mock_trash.assert_not_awaited()
 
@@ -1253,6 +1255,20 @@ async def test_a_listing_that_cannot_be_read_stops_only_a_cataloged_image(
 
     assert refused.value.charged == "no"
     mock_trash.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_project_is_a_typed_refusal(catalog: Path) -> None:
+    _seed_test_asset(
+        catalog,
+        asset_id="up",
+        flow_media_id="up-media",
+        flow_workflow_id=None,
+        flow_project_id="p-1",
+        profile_name="test_prof",
+    )
+    with pytest.raises(ConfigurationError, match="my-project"):
+        await trash_media_service("up-media", profile="test_prof", project_id="my-project")
 
 
 @pytest.mark.asyncio

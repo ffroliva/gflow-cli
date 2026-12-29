@@ -768,14 +768,18 @@ async def listed_item_id(
 
     reads = get_settings().wire_reads
     with free_read():
-        await _settled(
-            profile_dir,
-            project_id,
-            _listed,
-            wire_reads=reads,
-            visibility=visibility,
-            must_read=wait,
-        )
+        try:
+            await _settled(
+                profile_dir,
+                project_id,
+                _listed,
+                wire_reads=reads,
+                visibility=visibility,
+                must_read=wait,
+            )
+        except ValueError:
+            _require_project_uuid(project_id, route="media")  # the wire's refusal is untyped
+            raise
         if wait and not was_read:
             raise TransportTimeoutError(
                 detail="Flow did not answer the project listing in time, so nothing was sent."

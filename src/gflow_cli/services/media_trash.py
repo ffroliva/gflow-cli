@@ -303,7 +303,11 @@ async def set_archived_media_service(
                 detail=f"Flow has not listed the image yet, so it was not {_DONE[action]}.",
                 route=resolved_route,
                 charged="no",
-                remediation_hint="Run the command again in a minute.",
+                next_action="retry",
+                remediation=(
+                    "Run the command again in a minute. If Flow still does not list the image, "
+                    "it was deleted or is not in the project given with --project."
+                ),
             )
         workflow_id = listed or ""
         wire_id = listed or media_id
