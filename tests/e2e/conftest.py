@@ -575,7 +575,8 @@ def skip_if_refused_and_scale_disabled(
     from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
     from gflow_cli.api.transports.migrated_upscale import menu_token_pattern
 
-    if UNUSUAL_ACTIVITY_REASON not in str(problem.get("detail", "")):
+    reason = rf"\b{re.escape(UNUSUAL_ACTIVITY_REASON)}\b"
+    if not re.search(reason, str(problem.get("detail", ""))):
         return  # a plain 403 has the same type
 
     token = menu_token_pattern(scale)

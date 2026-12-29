@@ -158,21 +158,33 @@ def _skip_if_refused_on_plan(proc: subprocess.CompletedProcess[str]) -> None:
 
 
 def _record_failure(
-    error: object, env: RedactedEnv, rows: list[tuple[Any, ...]], scale: str, failures: list[str]
+    error: object,
+    env: RedactedEnv,
+    rows: list[tuple[Any, ...]],
+    scale: str,
+    failures: list[str],
+    before: int,
 ) -> None:
     if not isinstance(error, dict) or error.get("charged") != "no":
         pytest.fail("Cannot rule out a charge. No further upscale attempted.")
     if not failures:  # a later disabled clip must never hide an earlier failure
-        skip_if_1080p_refused_on_plan(error)
-        skip_if_refused_and_scale_disabled(
-            error,
-            env,
-            rows[0][1],
-            rows[0][0],
-            scale,
-            alternatives=((row[1], row[0]) for row in rows[1:]),
-        )
+        try:
+            skip_if_1080p_refused_on_plan(error)
+            skip_if_refused_and_scale_disabled(
+                error,
+                env,
+                rows[0][1],
+                rows[0][0],
+                scale,
+                alternatives=((row[1], row[0]) for row in rows[1:]),
+            )
+        except pytest.skip.Exception:
+            if _balance(env) != before:
+                pytest.fail("The refused upscale changed the credit balance.")
+            raise
     failures.append(f"{error.get('title')}: {error.get('detail')}")
+    if error.get("next_action") == "wait":
+        pytest.fail(f"Flow requested a wait before another upscale: {failures}")
 
 
 def _balance(env: RedactedEnv) -> int:
@@ -210,7 +222,9 @@ def test_cli_upscale_goes_direct(
         )
         if proc.returncode != 0:
             assert proc.stdout.lstrip().startswith("{"), _reason(proc)
-            _record_failure(json.loads(proc.stdout).get("error"), e2e_env, rows, scale, failures)
+            _record_failure(
+                json.loads(proc.stdout).get("error"), e2e_env, rows, scale, failures, before
+            )
             continue
         result = json.loads(proc.stdout)
         assert result["route"] == "direct", result
@@ -256,7 +270,7 @@ def test_mcp_upscale_goes_direct(
             )
         )
         if result.get("status") not in ("completed", "ok"):
-            _record_failure(result.get("error"), mcp_env, rows, scale, failures)
+            _record_failure(result.get("error"), mcp_env, rows, scale, failures, before)
             continue
         assert result["route"] == "direct", result
         _check_output(Path(result["path"]), short_side)
