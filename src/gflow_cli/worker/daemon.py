@@ -427,7 +427,6 @@ async def run_counted(job: Awaitable[None]) -> None:
 
 @dataclass
 class _TaskRunState:
-    claimant: str
     settings: Any
     profile_dir: Path
     transport: Any
@@ -527,7 +526,6 @@ def _init_task_state(worker: FlowWorker, task: QueueTask) -> _TaskRunState:
     settings = with_browser_visibility(get_settings(), codec.browser_visibility(task.payload))
     out_dir = Path(task.payload["out_dir"]) if "out_dir" in task.payload else settings.output_dir
     return _TaskRunState(
-        claimant=claimant,
         settings=settings,
         profile_dir=settings.profile_subdir(task.profile_name),
         transport=task.payload.get("transport", settings.transport),

@@ -224,16 +224,15 @@ def _is_me_mention(cand: str) -> bool:
 
 def _matched_prefix_len(cand: str, target_lower: str) -> int | None:
     """Return the matched span length in *cand* when its lowercased prefix equals *target_lower*."""
-    if not target_lower:
-        return 0
-    limit = min(len(cand), len(target_lower))
-    for i in range(limit):
-        prefix_lower = cand[: i + 1].lower()
-        if prefix_lower == target_lower:
-            return i + 1
-        if len(prefix_lower) > len(target_lower):
-            return None
-    return None
+    span = len(target_lower)
+    if not cand.isascii():
+        # Count expansions (İ), but compare the whole prefix for contextual casing (Σ).
+        remaining = span
+        span = 0
+        while remaining > 0 and span < len(cand):
+            remaining -= len(cand[span].lower())
+            span += 1
+    return span if cand[:span].lower() == target_lower else None
 
 
 def _match_longest_entry(cand: str, index: AssetIndex) -> tuple[IndexEntry | None, int, str | None]:
@@ -244,9 +243,8 @@ def _match_longest_entry(cand: str, index: AssetIndex) -> tuple[IndexEntry | Non
             matches.append((entry, span))
     if not matches:
         return None, 0, None
-    matches.sort(key=lambda pair: len(pair[0].name), reverse=True)
-    max_len = len(matches[0][0].name)
-    best = [pair for pair in matches if len(pair[0].name) == max_len]
+    max_len = max(span for _, span in matches)
+    best = [pair for pair in matches if pair[1] == max_len]
     entities = [(e, s) for e, s in best if e.kind == "entity"]
     media = [(e, s) for e, s in best if e.kind == "media"]
     if entities:
