@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import inspect
 from dataclasses import dataclass
 from typing import Any, cast
 
 import structlog
 
-from gflow_cli.errors import ConfigurationError, GFlowError, NetworkError, TransportTimeoutError
+from gflow_cli.errors import (
+    ConfigurationError,
+    GFlowError,
+    NetworkError,
+    TransportTimeoutError,
+    WireFormatError,
+)
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
+from gflow_cli.services.word_timings import WordTiming, infer_language
 
 log = structlog.get_logger(__name__)
 
@@ -31,26 +39,43 @@ class EdgeTtsSynthesizer:
         for attempt in range(1, self.attempts + 1):
             communicator = self._communicator(edge_tts, request, voice)
             try:
-                audio = asyncio.run(_collect_audio(communicator))
+                audio, words = asyncio.run(_collect_stream(communicator, timings=request.timings))
             except retryable as exc:
                 log.warning("edge_tts.attempt_failed", attempt=attempt, error=type(exc).__name__)
                 failure = exc
                 continue
             if audio:
+                if request.timings:
+                    if not words:
+                        raise WireFormatError(
+                            detail="Edge TTS returned no word-boundary timings.",
+                            route="voice.tts.edge",
+                            charged="no",
+                            next_action="none",
+                        )
+                    return SynthesisResult(
+                        audio,
+                        "audio/mpeg",
+                        words=words,
+                        timing_source="native",
+                        language=infer_language(voice, "edge"),
+                    )
                 return SynthesisResult(audio, "audio/mpeg")
             failure = None
         raise _final_error(failure, edge_tts, voice, self.attempts) from failure
 
     def _communicator(self, edge_tts: Any, request: SynthesisRequest, voice: str) -> Any:
+        kwargs: dict[str, Any] = {
+            "voice": voice,
+            "rate": request.rate,
+            "pitch": request.pitch,
+            "connect_timeout": self.connect_timeout,
+            "receive_timeout": self.receive_timeout,
+        }
+        if request.timings and _accepts_boundary(edge_tts.Communicate):
+            kwargs["boundary"] = "WordBoundary"
         try:
-            return edge_tts.Communicate(
-                request.text,
-                voice=voice,
-                rate=request.rate,
-                pitch=request.pitch,
-                connect_timeout=self.connect_timeout,
-                receive_timeout=self.receive_timeout,
-            )
+            return edge_tts.Communicate(request.text, **kwargs)
         except ValueError as exc:
             raise ConfigurationError(
                 f"Invalid voice or speech parameters for Edge TTS: {exc}",
@@ -59,12 +84,50 @@ class EdgeTtsSynthesizer:
             ) from exc
 
 
-async def _collect_audio(communicator: Any) -> bytes:
+def _accepts_boundary(communicate: Any) -> bool:
+    try:
+        return "boundary" in inspect.signature(communicate).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _word_from_chunk(chunk: dict[str, Any]) -> WordTiming:
+    offset = chunk.get("offset")
+    duration = chunk.get("duration")
+    text = chunk.get("text")
+    if (
+        isinstance(offset, bool)
+        or not isinstance(offset, int)
+        or isinstance(duration, bool)
+        or not isinstance(duration, int)
+        or offset < 0
+        or duration < 0
+        or not isinstance(text, str)
+        or not text.strip()
+    ):
+        raise WireFormatError(
+            detail="Edge TTS returned a malformed WordBoundary event.",
+            route="voice.tts.edge",
+            charged="no",
+            next_action="none",
+        )
+    start_ms = offset // 10_000
+    end_ms = max(start_ms, (offset + duration) // 10_000)
+    return WordTiming(text.strip(), start_ms, end_ms)
+
+
+async def _collect_stream(
+    communicator: Any, *, timings: bool = False
+) -> tuple[bytes, tuple[WordTiming, ...]]:
     audio: list[bytes] = []
+    words: list[WordTiming] = []
     async for chunk in communicator.stream():
-        if chunk.get("type") == "audio":
+        kind = chunk.get("type")
+        if kind == "audio":
             audio.append(cast(bytes, chunk["data"]))
-    return b"".join(audio)
+        elif timings and kind == "WordBoundary":
+            words.append(_word_from_chunk(chunk))
+    return b"".join(audio), tuple(words)
 
 
 def _retryable_errors(edge_tts: Any) -> tuple[type[BaseException], ...]:

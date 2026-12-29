@@ -45,9 +45,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gradient-magnitude MAD. Uses PyAV from the `[chain]` extra (optional NumPy acceleration with a
   pure-Python fallback), leaves `video assemble` unchanged, spends 0 credits, and fails with
   `VideoAssemblyError` (`charged="no"`) when `score > --max-score`.
+- **Opt-in `--timings` word-level sidecar (`words/1`) for `gflow voice tts` (`gflow_voice_tts`) (#2102).**
+  Writes `<out-file>.words.json` alongside the audio and adds `timings_path` to `--json` output.
+  Edge and ElevenLabs provide native timings and require PyAV (`[chain]`) to measure MP3
+  duration. Gemini bills for synthesis, saves the audio and returns a `ConfigurationError`
+  because it does not provide timings. An existing sidecar is refused before
+  synthesis (except an empty file older than 60 s, cleared like `--out-file`).
 
 ### Changed
 
+- **Ambiguous character mentions now stop with exit 11.** If two character names
+  such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
+  ambiguity instead of silently choosing one. A character still takes
+  priority over media matching the same span.
 - **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
   yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
   again in a minute.
@@ -67,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`video i2v` says how to use a start or end frame that is inside a collection.** Flow offers only
   images outside every collection as a frame. The refusal (exit 32, nothing charged) now names the
   command that moves the image to the project root.
+- **Prompt mentions match the longest text typed.** Without the catalog, a space
+  after `@` no longer causes the final letter of the name to appear twice.
 
 ## [0.124.0] — 2026-12-27
 

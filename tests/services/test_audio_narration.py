@@ -667,3 +667,123 @@ def test_the_lock_file_outlives_the_run(tmp_path: Path) -> None:
     # Deleting it lets a run that already opened it and a newer run both hold "the lock".
     _narrate_paid(tmp_path / "voice.mp3", FakeSynthesizer())
     assert (tmp_path / ".voice.mp3.lock").is_file()
+
+
+def test_timings_writes_sidecar_and_populates_payload(tmp_path: Path) -> None:
+    import json
+
+    from gflow_cli.services.sound_generators._audio_fit import fit_audio_to_mp3
+    from gflow_cli.services.word_timings import WordTiming
+    from tests.services.test_word_timings import _wav_bytes
+
+    target = tmp_path / "voice.mp3"
+    audio, _ = fit_audio_to_mp3(_wav_bytes(), 1.0)
+    synth = FakeSynthesizer(
+        SynthesisResult(
+            audio,
+            "audio/mpeg",
+            words=(WordTiming("Hello", 0, 200), WordTiming("world", 200, 450)),
+            timing_source="native",
+            language="en",
+        )
+    )
+    result = narrate(text="Hello world", out_file=target, timings=True, synthesizer=synth)
+    expected_sidecar = tmp_path / "voice.mp3.words.json"
+    assert result.timings_path == expected_sidecar
+    assert result.payload()["timings_path"] == str(expected_sidecar)
+    doc = json.loads(expected_sidecar.read_text(encoding="utf-8"))
+    assert doc["schema"] == "words/1"
+    assert doc["source"] == "native"
+    assert doc["audio"]["file"] == "voice.mp3"
+    assert doc["audio"]["duration_ms"] == pytest.approx(1000, abs=25)
+    assert doc["words"] == [
+        {"text": "Hello", "start_ms": 0, "end_ms": 200},
+        {"text": "world", "start_ms": 200, "end_ms": 450},
+    ]
+
+
+def test_missing_mp3_decoder_fails_before_synthesis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    monkeypatch.setitem(sys.modules, "av", None)
+    synth = FakeSynthesizer()
+    with pytest.raises(ConfigurationError, match="PyAV") as raised:
+        narrate(
+            text="hello",
+            out_file=tmp_path / "voice.mp3",
+            timings=True,
+            provider="elevenlabs",
+            max_credits=10,
+            synthesizer=synth,
+        )
+    assert raised.value.charged == "no"
+    assert synth.requests == []
+
+
+def test_existing_sidecar_fails_before_synthesis(tmp_path: Path) -> None:
+    target = tmp_path / "voice.mp3"
+    sidecar = tmp_path / "voice.mp3.words.json"
+    sidecar.write_text("{}", encoding="utf-8")
+    synth = FakeSynthesizer()
+    with pytest.raises(ConfigurationError, match="already exists"):
+        narrate(text="hello", out_file=target, timings=True, synthesizer=synth)
+    assert synth.requests == []
+    assert not target.exists()
+
+
+def test_provider_without_native_timings_still_saves_audio(tmp_path: Path) -> None:
+    target = tmp_path / "voice.wav"
+    with pytest.raises(ConfigurationError, match="did not return word-level timings") as raised:
+        narrate(
+            text="hello",
+            out_file=target,
+            provider="gemini",
+            timings=True,
+            synthesizer=FakeSynthesizer(SynthesisResult(b"wav", "audio/wav")),
+        )
+    assert target.read_bytes() == b"wav"
+    assert raised.value.charged == "yes"
+    assert not (tmp_path / "voice.wav.words.json").exists()
+
+
+def test_free_provider_invalid_timings_keeps_charged_no_and_saved_audio(tmp_path: Path) -> None:
+    from gflow_cli.errors import WireFormatError
+    from gflow_cli.services.word_timings import WordTiming
+    from tests.services.test_word_timings import _wav_bytes
+
+    target = tmp_path / "voice.wav"
+    audio = _wav_bytes(frames=16000)
+    synth = FakeSynthesizer(
+        SynthesisResult(
+            audio,
+            "audio/wav",
+            words=(WordTiming("late", 500, 600), WordTiming("early", 100, 200)),
+            timing_source="native",
+            language="en",
+        )
+    )
+    with pytest.raises(WireFormatError, match="audio was saved") as raised:
+        narrate(
+            text="late early", out_file=target, provider="edge", timings=True, synthesizer=synth
+        )
+    assert raised.value.charged == "no"
+    assert raised.value.resolved_next_action() == "none"
+    assert target.read_bytes() == audio
+    assert str(target) in str(raised.value)
+
+
+def test_dangling_sidecar_symlink_is_rejected_before_synthesis(tmp_path: Path) -> None:
+    target = tmp_path / "voice.mp3"
+    sidecar = tmp_path / "voice.mp3.words.json"
+    try:
+        sidecar.symlink_to(tmp_path / "missing-target.json")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation not permitted: {exc}")
+    synth = FakeSynthesizer(SynthesisResult(b"mp3", "audio/mpeg"))
+    with pytest.raises(ConfigurationError, match="already exists") as raised:
+        narrate(text="hello", out_file=target, provider="edge", timings=True, synthesizer=synth)
+    assert raised.value.charged == "no"
+    assert synth.requests == []
+    assert not target.exists()

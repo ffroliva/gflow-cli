@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Any, cast
 
 import httpx
 
@@ -17,11 +18,15 @@ from gflow_cli.errors import (
     ProviderCreditsError,
     RateLimitError,
     TransportTimeoutError,
+    WireFormatError,
 )
 from gflow_cli.services.elevenlabs_refusal import PLAN_CODE, out_of_credits, refusal_codes
 from gflow_cli.services.speech_ports import SynthesisRequest, SynthesisResult
+from gflow_cli.services.word_timings import WordTiming, words_from_character_alignment
 
 _BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
+_MP3 = "audio/mpeg"
+_TIMINGS_ROUTE = "voice.tts.elevenlabs.timings"
 _DEFAULT_MODEL = "eleven_multilingual_v2"
 _DEFAULT_RATE = "+0%"
 _DEFAULT_PITCH = "+0Hz"
@@ -66,13 +71,19 @@ class ElevenLabsTtsSynthesizer:
 
     def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
         voice_id = validate_request(self.api_key, request)
+        url = (
+            f"{_BASE_URL}/{voice_id}/with-timestamps"
+            if request.timings
+            else f"{_BASE_URL}/{voice_id}"
+        )
+        accept = "application/json" if request.timings else _MP3
         try:
             with httpx.Client(
                 follow_redirects=False, timeout=_HTTP_TIMEOUT, transport=self.transport
             ) as client:
                 response = client.post(
-                    f"{_BASE_URL}/{voice_id}",
-                    headers={"xi-api-key": cast(str, self.api_key), "accept": "audio/mpeg"},
+                    url,
+                    headers={"xi-api-key": cast(str, self.api_key), "accept": accept},
                     json={"text": request.text, "model_id": self.model_id},
                 )
         except httpx.TimeoutException as exc:
@@ -96,6 +107,8 @@ class ElevenLabsTtsSynthesizer:
                 else "Check connectivity to api.elevenlabs.io and retry.",
             ) from None
         _check_response_status(response)
+        if request.timings:
+            return _parse_audio_with_timestamps(response)
         return _parse_audio(response)
 
 
@@ -192,6 +205,91 @@ def _parse_audio(response: httpx.Response) -> SynthesisResult:
             remediation_hint=_BILLED_HINT,
         )
     return SynthesisResult(response.content, media_type, cost=_cost(response))
+
+
+def _parse_audio_with_timestamps(response: httpx.Response) -> SynthesisResult:
+    try:
+        payload: Any = response.json()
+    except ValueError:
+        raise WireFormatError(
+            detail="ElevenLabs returned a malformed timestamped reply.",
+            route=_TIMINGS_ROUTE,
+            charged="maybe",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
+        ) from None
+    if not isinstance(payload, dict):
+        raise WireFormatError(
+            detail="ElevenLabs returned a non-object timestamped reply.",
+            route=_TIMINGS_ROUTE,
+            charged="maybe",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
+        )
+    data = cast(dict[str, Any], payload)
+    b64 = data.get("audio_base64")
+    if not isinstance(b64, str) or not b64:
+        raise WireFormatError(
+            detail="ElevenLabs timestamped reply did not include audio_base64.",
+            route=_TIMINGS_ROUTE,
+            charged="maybe",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
+        )
+    try:
+        audio = base64.b64decode(b64, validate=True)
+    except ValueError:
+        raise WireFormatError(
+            detail="ElevenLabs timestamped reply carried invalid base64 audio.",
+            route=_TIMINGS_ROUTE,
+            charged="maybe",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
+        ) from None
+    if not audio:
+        raise WireFormatError(
+            detail="ElevenLabs timestamped reply decoded to empty audio.",
+            route=_TIMINGS_ROUTE,
+            charged="maybe",
+            next_action="reconcile",
+            remediation_hint=_BILLED_HINT,
+        )
+    alignment = data.get("alignment") or data.get("normalized_alignment")
+    try:
+        words = _parse_alignment(alignment)
+    except WireFormatError as exc:
+        # Let narration publish the billed audio before reporting the timing failure.
+        return SynthesisResult(audio, _MP3, cost=_cost(response), timing_error=exc.detail)
+    return SynthesisResult(
+        audio,
+        _MP3,
+        cost=_cost(response),
+        words=words,
+        timing_source="native",
+        language="und",
+    )
+
+
+def _parse_alignment(alignment: object) -> tuple[WordTiming, ...]:
+    if not isinstance(alignment, dict):
+        raise WireFormatError(
+            detail="ElevenLabs timestamped reply did not include alignment data.",
+            route=_TIMINGS_ROUTE,
+        )
+    al = cast(dict[str, Any], alignment)
+    chars = al.get("characters")
+    starts = al.get("character_start_times_seconds")
+    ends = al.get("character_end_times_seconds")
+    if not (isinstance(chars, list) and isinstance(starts, list) and isinstance(ends, list)):
+        raise WireFormatError(
+            detail="ElevenLabs alignment fields are missing or not arrays.",
+            route=_TIMINGS_ROUTE,
+        )
+    return words_from_character_alignment(
+        cast(list[object], chars),
+        cast(list[object], starts),
+        cast(list[object], ends),
+    )
 
 
 def _cost(response: httpx.Response) -> int | None:

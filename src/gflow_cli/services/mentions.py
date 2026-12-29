@@ -198,6 +198,172 @@ def _unknown_mention(candidate: str, index: AssetIndex) -> GFlowError:
     )
 
 
+def _reference_cap_for(path: str, model: str) -> int:
+    if path == "image":
+        from gflow_cli.api.image import Model as ImageModel
+        from gflow_cli.api.image import reference_cap_for
+
+        try:
+            return reference_cap_for(ImageModel.from_cli(model))
+        except Exception:
+            return 4
+    from gflow_cli.api.video import VideoModel, reference_cap_for
+
+    try:
+        model_enum = VideoModel.from_cli(model)
+        return reference_cap_for(model_enum) if model_enum is not None else 4
+    except Exception:
+        return 4
+
+
+def _is_me_mention(cand: str) -> bool:
+    return cand.lower().startswith("me") and (
+        len(cand) == 2 or not re.match(r"\w", cand[2], re.UNICODE)
+    )
+
+
+def _matched_prefix_len(cand: str, target_lower: str) -> int | None:
+    """Return the matched span length in *cand* when its lowercased prefix equals *target_lower*."""
+    span = len(target_lower)
+    if not cand.isascii():
+        # Count expansions (İ), but compare the whole prefix for contextual casing (Σ).
+        remaining = span
+        span = 0
+        while remaining > 0 and span < len(cand):
+            remaining -= len(cand[span].lower())
+            span += 1
+    return span if cand[:span].lower() == target_lower else None
+
+
+def _match_longest_entry(cand: str, index: AssetIndex) -> tuple[IndexEntry | None, int, str | None]:
+    matches: list[tuple[IndexEntry, int]] = []
+    for entry in index.entries:
+        span = _matched_prefix_len(cand, entry.name.lower())
+        if span is not None and (span == len(cand) or not re.match(r"\w", cand[span], re.UNICODE)):
+            matches.append((entry, span))
+    if not matches:
+        return None, 0, None
+    max_len = max(span for _, span in matches)
+    best = [pair for pair in matches if pair[1] == max_len]
+    entities = [(e, s) for e, s in best if e.kind == "entity"]
+    media = [(e, s) for e, s in best if e.kind == "media"]
+    if entities:
+        if len(entities) > 1:
+            log.info("mention_unresolved", name=entities[0][0].name)
+            ids_str = ", ".join(ent.id for ent, _ in entities)
+            raise ConfigurationError(
+                detail=(
+                    f"Ambiguous mention of '{entities[0][0].name}': "
+                    f"multiple entity assets found with ids: {ids_str}"
+                )
+            )
+        return entities[0][0], entities[0][1], (media[0][0].id if media else None)
+    if len(media) > 1:
+        log.info("mention_unresolved", name=media[0][0].name)
+        ids_str = ", ".join(ent.id for ent, _ in media)
+        raise ConfigurationError(
+            detail=(
+                f"Ambiguous mention of '{media[0][0].name}': "
+                f"multiple media assets found with ids: {ids_str}"
+            )
+        )
+    return media[0][0], media[0][1], None
+
+
+def _resolve_by_name_fallback(
+    tok: MentionToken,
+    seen_mention_ids: set[str],
+    existing_name_set: set[str],
+    resolved_list: list[ResolvedMention],
+    replacements: list[tuple[int, int, str]],
+) -> bool:
+    # #723: no catalog to find the name's end in, so the name is the first
+    # whitespace-delimited word. A multi-word character name needs the catalog.
+    word = re.search(r"\S+", tok.candidate_text)
+    if word is None:
+        return False
+    name = word.group()
+    log.info("mention_resolved_by_name", kind="entity", name_chars=len(name))
+    key = name.casefold()
+    if key not in seen_mention_ids and key not in existing_name_set:
+        seen_mention_ids.add(key)
+        # No id: the picker commits the character and the browser verifies
+        # the chip's kind. The real name is kept even when prompts are
+        # redacted, because it is what gets typed into the picker.
+        resolved_list.append(ResolvedMention(name=name, kind="entity", id=""))
+    replacements.append((tok.start_idx, tok.start_idx + 1 + word.end(), name))
+    return True
+
+
+def _validate_matched_entry(entry: IndexEntry, path: str) -> None:
+    if entry.kind == "media" and path == "video":
+        log.info("mention_unresolved", name=entry.name)
+        raise ConfigurationError(
+            detail=f"media mentions on the video path are Phase 3 (found '@{entry.name}')"
+        )
+    if not re.match(r"^[a-zA-Z0-9_-]+$", entry.id):
+        log.info("mention_unresolved", name=entry.name)
+        raise ConfigurationError(
+            detail=f"Invalid asset ID format resolved for mention '@{entry.name}': {entry.id}"
+        )
+    # A character with no reference images can never stage as a
+    # referenceEntity — fail early and clearly here instead of letting the
+    # tag drift all the way to the UI attach and abort with a cryptic
+    # WireFormatError ("never rode the wire", exit 7).
+    if entry.kind == "entity" and not entry.has_reference_images:
+        log.info("mention_unresolved", name=entry.name)
+        raise ConfigurationError(
+            detail=(
+                f"@{entry.name} has no reference images — a character "
+                "needs at least one reference image before it can be tagged."
+            ),
+            remediation_hint=(
+                "Generate the character's reference image first, e.g. "
+                "`gflow character create --name <name> --face-prompt ...`, "
+                "then re-run."
+            ),
+        )
+
+
+def _apply_replacements(prompt: str, replacements: list[tuple[int, int, str]]) -> str:
+    current = prompt
+    for start, end, name in sorted(replacements, key=lambda r: r[0], reverse=True):
+        current = current[:start] + name + current[end:]
+    return current.replace("@@", "@")
+
+
+def _record_matched_entry(  # noqa: PLR0913
+    tok: MentionToken,
+    entry: IndexEntry,
+    matched_len: int,
+    shadowed_id: str | None,
+    seen_mention_ids: set[str],
+    resolved_list: list[ResolvedMention],
+    replacements: list[tuple[int, int, str]],
+) -> None:
+    is_redacted = get_settings().history_prompts == "redacted"
+    log_name = hashlib.sha256(entry.name.encode("utf-8")).hexdigest() if is_redacted else entry.name
+    log.info(
+        "mention_resolved",
+        name=log_name,
+        kind=entry.kind,
+        id=entry.id,
+        shadowed=shadowed_id,
+    )
+    if entry.id not in seen_mention_ids:
+        seen_mention_ids.add(entry.id)
+        resolved_list.append(
+            ResolvedMention(
+                # Flow's picker needs the character's exact display name.
+                name=entry.name if entry.kind == "entity" else log_name,
+                kind=entry.kind,
+                id=entry.id,
+                shadowed=shadowed_id,
+            )
+        )
+    replacements.append((tok.start_idx, tok.start_idx + 1 + matched_len, entry.name))
+
+
 def resolve_mentions(
     tokens: list[MentionToken],
     index: AssetIndex,
@@ -215,184 +381,46 @@ def resolve_mentions(
     # holds ids only, so a by-name mention is de-duplicated against these instead.
     existing_name_set = {n.casefold() for n in existing_names or []}
     seen_mention_ids: set[str] = set()
-
-    # Determine reference cap
-    if path == "image":
-        from gflow_cli.api.image import Model as ImageModel
-        from gflow_cli.api.image import reference_cap_for
-
-        try:
-            model_enum = ImageModel.from_cli(model)
-            cap = reference_cap_for(model_enum)
-        except Exception:
-            cap = 4
-    else:
-        from gflow_cli.api.video import VideoModel, reference_cap_for
-
-        try:
-            model_enum = VideoModel.from_cli(model)
-            cap = reference_cap_for(model_enum) if model_enum is not None else 4
-        except Exception:
-            cap = 4
+    cap = _reference_cap_for(path, model)
 
     for tok in tokens:
-        cand = tok.candidate_text
-
-        # Check @me likeness
-        if cand.lower().startswith("me") and (
-            len(cand) == 2 or not re.match(r"\w", cand[2], re.UNICODE)
-        ):
+        if _is_me_mention(tok.candidate_text):
             log.info("mention_unresolved", name="me")
             raise ConfigurationError(
                 detail="avatar likeness is region-gated / not supported yet",
                 remediation_hint="likeness:checkEligibility returned REGION for our accounts.",
             )
-
-        # Greedily match longest name in the index
-        matches: list[IndexEntry] = []
-        for entry in index.entries:
-            name_len = len(entry.name)
-            if cand.lower().startswith(entry.name.lower()):
-                # Word boundary check
-                if len(cand) == name_len or not re.match(r"\w", cand[name_len], re.UNICODE):
-                    matches.append(entry)
-
-        matched_entry: IndexEntry | None = None
-        shadowed_id: str | None = None
-
-        if matches:
-            # Sort by length descending, so longest match is first
-            matches.sort(key=lambda m: len(m.name), reverse=True)
-            max_len = len(matches[0].name)
-            best_matches: list[IndexEntry] = [m for m in matches if len(m.name) == max_len]
-
-            entities_matched: list[IndexEntry] = [m for m in best_matches if m.kind == "entity"]
-            media_matched: list[IndexEntry] = [m for m in best_matches if m.kind == "media"]
-
-            if entities_matched:
-                if len(entities_matched) > 1:
-                    log.info("mention_unresolved", name=entities_matched[0].name)
-                    ids_str = ", ".join(ent.id for ent in entities_matched)
-                    raise ConfigurationError(
-                        detail=(
-                            f"Ambiguous mention of '{entities_matched[0].name}': "
-                            f"multiple entity assets found with ids: {ids_str}"
-                        )
-                    )
-                matched_entry = entities_matched[0]
-                if media_matched:
-                    shadowed_id = media_matched[0].id
-            else:
-                if len(media_matched) > 1:
-                    log.info("mention_unresolved", name=media_matched[0].name)
-                    ids_str = ", ".join(ent.id for ent in media_matched)
-                    raise ConfigurationError(
-                        detail=(
-                            f"Ambiguous mention of '{media_matched[0].name}': "
-                            f"multiple media assets found with ids: {ids_str}"
-                        )
-                    )
-                matched_entry = media_matched[0]
-
-        if matched_entry is None and index.characters_unavailable and path == "image":
-            # #723: no catalog to find the name's end in, so the name is the first
-            # whitespace-delimited word. A multi-word character name needs the catalog.
-            words = cand.split(maxsplit=1)
-            if words:
-                name = words[0]
-                log.info("mention_resolved_by_name", kind="entity", name_chars=len(name))
-                key = name.casefold()
-                if key not in seen_mention_ids and key not in existing_name_set:
-                    seen_mention_ids.add(key)
-                    # No id: the picker commits the character and the browser verifies
-                    # the chip's kind. The real name is kept even when prompts are
-                    # redacted, because it is what gets typed into the picker.
-                    resolved_list.append(ResolvedMention(name=name, kind="entity", id=""))
-                replacements.append((tok.start_idx, tok.start_idx + 1 + len(name), name))
-                continue
-
+        matched_entry, matched_len, shadowed_id = _match_longest_entry(tok.candidate_text, index)
+        if (
+            matched_entry is None
+            and index.characters_unavailable
+            and path == "image"
+            and _resolve_by_name_fallback(
+                tok, seen_mention_ids, existing_name_set, resolved_list, replacements
+            )
+        ):
+            continue
         if matched_entry is None:
-            raise _unknown_mention(cand, index)
-
-        if matched_entry.kind == "media" and path == "video":
-            log.info("mention_unresolved", name=matched_entry.name)
-            raise ConfigurationError(
-                detail=(
-                    f"media mentions on the video path are Phase 3 (found '@{matched_entry.name}')"
-                )
-            )
-
-        if not re.match(r"^[a-zA-Z0-9_-]+$", matched_entry.id):
-            log.info("mention_unresolved", name=matched_entry.name)
-            raise ConfigurationError(
-                detail=(
-                    f"Invalid asset ID format resolved for mention "
-                    f"'@{matched_entry.name}': {matched_entry.id}"
-                )
-            )
-
-        # A character with no reference images can never stage as a
-        # referenceEntity — fail early and clearly here instead of letting the
-        # tag drift all the way to the UI attach and abort with a cryptic
-        # WireFormatError ("never rode the wire", exit 7).
-        if matched_entry.kind == "entity" and not matched_entry.has_reference_images:
-            log.info("mention_unresolved", name=matched_entry.name)
-            raise ConfigurationError(
-                detail=(
-                    f"@{matched_entry.name} has no reference images — a character "
-                    "needs at least one reference image before it can be tagged."
-                ),
-                remediation_hint=(
-                    "Generate the character's reference image first, e.g. "
-                    "`gflow character create --name <name> --face-prompt ...`, "
-                    "then re-run."
-                ),
-            )
-
-        settings = get_settings()
-        is_redacted = settings.history_prompts == "redacted"
-        log_name = matched_entry.name
-        if is_redacted:
-            log_name = hashlib.sha256(log_name.encode("utf-8")).hexdigest()
-
-        log.info(
-            "mention_resolved",
-            name=log_name,
-            kind=matched_entry.kind,
-            id=matched_entry.id,
-            shadowed=shadowed_id,
+            raise _unknown_mention(tok.candidate_text, index)
+        _validate_matched_entry(matched_entry, path)
+        _record_matched_entry(
+            tok,
+            matched_entry,
+            matched_len,
+            shadowed_id,
+            seen_mention_ids,
+            resolved_list,
+            replacements,
         )
-
-        if matched_entry.id not in seen_mention_ids:
-            seen_mention_ids.add(matched_entry.id)
-            resolved_list.append(
-                ResolvedMention(
-                    # Flow's picker needs the character's exact display name.
-                    name=matched_entry.name if matched_entry.kind == "entity" else log_name,
-                    kind=matched_entry.kind,
-                    id=matched_entry.id,
-                    shadowed=shadowed_id,
-                )
-            )
-
-        matched_len = len(matched_entry.name)
-        replacements.append((tok.start_idx, tok.start_idx + 1 + matched_len, matched_entry.name))
 
     total_refs = len(existing_set | seen_mention_ids)
     if total_refs > cap:
         raise ConfigurationError(
             detail=f"reference cap of {cap} exceeded for model '{model}' (requested {total_refs})"
         )
-
-    replacements.sort(key=lambda r: r[0], reverse=True)
-    current_prompt = prompt
-    for start, end, name in replacements:
-        current_prompt = current_prompt[:start] + name + current_prompt[end:]
-    current_prompt = current_prompt.replace("@@", "@")
-
     return ResolvedMentions(
         mentions=[m for m in resolved_list if not m.id or m.id not in existing_set],
-        de_tagged_prompt=current_prompt,
+        de_tagged_prompt=_apply_replacements(prompt, replacements),
         existing_entity_names={
             m.id: m.name for m in resolved_list if m.kind == "entity" and m.id in existing_set
         },
