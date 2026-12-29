@@ -1083,13 +1083,18 @@ is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana
 `nano2-lite` panes did not. Any other model is refused before a browser
 opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
-the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
-field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
-carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
-size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
-the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
-which limit or entitlement produced it). `--resolution` is single-prompt
-only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+the groups it showed. An explicit resolution uses Flow's UI. The UI sends the choice in
+`Z9cAtf` entry slot 17 (`2` for 2K and `1` for 1K). Acceptance over direct HTTP is unmeasured.
+
+On 29 December 2026, a square Nano Banana 3 image made with `gflow image t2i`,
+`--aspect 1:1` and `--resolution 1k` was a 1024×1024 JPEG. On the same account,
+the MCP tool `gflow_generate_image` with
+`model="nano3"`, `aspect="1:1"` and `resolution="2k"` delivered a 2048×2048 JPEG.
+Each request produced one native image without an upscale. The Veo credit balance
+stayed unchanged. Image quotas still apply, and other aspect ratios have different dimensions.
+
+`--resolution` accepts a single prompt. The legacy `labs.google` arm and the agent-only
+composer refuse it (gflow does not drive a
 resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
 refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
 `--project` (which only direct HTTP can send) exits 36 with it.
