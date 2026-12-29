@@ -29,9 +29,9 @@ Project: key `ffroliva_gflow-cli`, org `ffroliva-github` (see `sonar-project.pro
 Quality gate: custom `Pristine (AAA, 90% coverage)` (gate ID `168256`) — **90% hard floor**
 on both `new_coverage` and overall `coverage` (**target 95%**), AAA ratings (new and
 overall), duplicated lines ≤ 3%, and 100% new security hotspots reviewed.
-The CI scan sets `sonar.qualitygate.wait=true`, so a **green `SonarCloud analysis`
-check means the gate genuinely passed** — but the gate **API is stale until that
-check finishes**, so always check the GitHub check FIRST.
+The CI scan sets `sonar.qualitygate.wait=true`, so a green `SonarCloud analysis` check
+confirms the gate passed — **not** zero new issues (`new_maintainability_rating` stays `A`
+with open findings, e.g. PR #2343 `7f44e56bf` `S3776`; fixed in #2348). Check GitHub FIRST, then step 2.
 
 ## Steps
 
@@ -45,27 +45,26 @@ gh pr checks <N> --json name,state,bucket | \
 For a branch there is no PR check: read the job of the run found above instead,
 `gh run view <run-id> --json jobs -q '.jobs[] | select(.name=="SonarCloud analysis")'`.
 
-- `pass` → GREEN **only if the `SonarCloud scan` step ran**. When SonarCloud is
-  unreachable, CI skips that step and the job still passes with a warning. Check
-  `gh run view <run-id> --json jobs -q '.jobs[] | select(.name=="SonarCloud analysis")
-  | .steps[] | select(.name=="SonarCloud scan") | .conclusion'` is `success` (for a PR,
-  the run id is in the check's `link`); `skipped`
-  (or a cancelled or missing job) means no gate result exists for this commit, so report
-  that, not GREEN.
+- `pass` → verify the run's `headSha` matches the reviewed SHA and `SonarCloud scan` concluded
+  `success`: `gh run view <run-id> --json headSha,jobs -q '{sha: .headSha, scan: (.jobs[] | select(.name=="SonarCloud analysis") | .steps[] | select(.name=="SonarCloud scan") | .conclusion)}'`
+  (PR run id is in `link`). `skipped`, cancelled, missing, or mismatched-SHA results **fail closed**
+  (not GREEN). For a PR, **continue to step 2 even on `pass`**; a branch with `success` is GREEN
+  unless branch-scoped API checks show unresolved issues.
 - `pending` → the SonarCloud job (~50s) runs *after* the ~3.5min test matrix; wait
   (`gh pr checks <N> --watch`; for a branch, `gh run watch <run-id>`) before reading the API, or the API returns the
   previous commit's verdict.
 - `fail` → continue to step 2 to enumerate the exact failing conditions.
 
-**2. Enumerate the failing conditions (PR-scoped — this is the #1 gotcha).**
+**2. Verify the SonarCloud API verdict (PR-scoped — run on both `pass` and `fail`).**
 
 New-code issues live on the PR branch, NOT `main`. **Scope every call with
-`&pullRequest=<N>`** or the API reports 0 and you chase phantoms. Token is in
-`.env.local` as `SONAR_TOKEN` — read it inside a sandbox so it never lands in chat.
-`curl` may be blocked by the context-mode hook → use `ctx_execute` (javascript
-`fetch` with `Authorization: Basic base64(token+":")`).
+`&pullRequest=<N>`** or the API reports 0 and you chase phantoms. Read-only GETs on this
+public project need no token; mutations in step 3 use `SONAR_TOKEN` from `.env.local`
+inside a sandbox so it never lands in chat (`ctx_execute` if `curl` is blocked).
 
 ```bash
+# PR commit SHA (must match reviewed SHA):
+GET /api/project_pull_requests/list?project=ffroliva_gflow-cli
 # Which gate conditions are ERROR:
 GET /api/qualitygates/project_status?projectKey=ffroliva_gflow-cli&pullRequest=<N>
 # Actual coverage against the 90% floor and 95% target (swap &branch=<name> on branches):
@@ -75,6 +74,11 @@ GET /api/issues/search?componentKeys=ffroliva_gflow-cli&pullRequest=<N>&resolved
 # Unreviewed security hotspots:
 GET /api/hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO_REVIEW
 ```
+
+**PR GREEN requires all five:** scan `success` for the reviewed SHA, `project_pull_requests/list`
+`commit.sha` matching it, gate `status == "OK"`, unresolved `issues/search` `total == 0`, and
+`hotspots/search` `TO_REVIEW` `paging.total == 0` (even if the gate passed). Fail closed on
+unavailable, errored, or stale results.
 
 **3. Fix by condition — no gaming.**
 
@@ -97,15 +101,15 @@ GET /api/hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO
   (`gh run rerun <run-id> --job <sonar-job-id>` — the coverage artifact is reused).
   Never mark a real hotspot SAFE.
 
-**4. Push fixes, then re-verify from step 1** (the check must read `pass`).
+**4. Push fixes, then re-verify steps 1–2** (reviewed-SHA scan `success`, gate `OK`, 0 issues, 0 hotspots).
 
 ## Output
 
-- Verdict: **GREEN** (gate passed, zero new issues) or **RED** with the exact failing
-  conditions and a fix list (`file:line · rule · what to do`).
-- Measured `new_coverage` and overall `coverage` against the **90% hard floor** and
-  **95% target** (call out any 90.0%–94.9% gap below the 95% target).
-- After any fix: re-confirm via step 1 — green check = gate passed.
+- Verdict: **GREEN** (reviewed-SHA scan `success`, gate `OK`, 0 unresolved issues, 0 unreviewed
+  hotspots) or **RED** / fail-closed with exact conditions and fix list (`file:line · rule · what to do`).
+- Measured `new_coverage` and overall `coverage` vs **90% hard floor** and **95% target** (note
+  90.0%–94.9% gaps; docs-only PRs omit `new_coverage` — report no numeric new coverage, not 0%).
+- After any fix: re-confirm via steps 1–2 — a green check alone does not establish GREEN.
 
 ## Pipeline Continuation (Next Step Handoff)
 

@@ -609,6 +609,17 @@ def test_sonar_docs_name_the_pr_gate_scope() -> None:
     assert recreate.split(" | ")[0].endswith("`pyproject.toml` or `uv.lock`"), recreate
 
 
+def test_sonar_skill_requires_zero_pr_issues_and_hotspots_even_when_gate_ok() -> None:
+    """A passing custom gate can still carry open PR smells (e.g. #2343 S3776)."""
+    sonar = _flat(_text("skills/sonar/SKILL.md"))
+    assert "`pass` → GREEN **only if" not in sonar
+    assert "project_pull_requests/list" in sonar
+    assert "issues/search` `total == 0`" in sonar
+    assert "hotspots/search` `TO_REVIEW` `paging.total == 0`" in sonar
+    assert "fail closed" in sonar.lower()
+    assert "no numeric new coverage" in sonar.lower()
+
+
 def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     council = _text(_COUNCIL)
     snippet = council.split("```bash", 1)[1].split("```", 1)[0]
