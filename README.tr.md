@@ -149,6 +149,21 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 
 Yoldaki özellikler [#1367](https://github.com/ffroliva/gflow-cli/issues/1367) altında izlenir.
 
+## Windows, macOS veya Linux’ta gflow-cli nasıl kurulur?
+
+`uv` yüklüyse Google Flow CLI’ı kurmak ve kurulum sihirbazını açmak için şu komutları çalıştırın.
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Chrome’da Google hesabınıza giriş yapabilir ve MCP üzerinden bağlamak istediğiniz yapay zekâ asistanlarını seçebilirsiniz. Her iki adımı da Enter tuşuyla atlayabilirsiniz. Kurulumu dilediğiniz zaman yeniden çalıştırabilirsiniz. Kurulum Flow kredisi harcamaz.
+
+uv yüklü değilse [son kararlı sürümün](https://github.com/ffroliva/gflow-cli/releases/latest) `INSTALL.md` dosyasındaki PowerShell veya Bash komutunu kullanın. Komut, betiği çalıştırmadan önce sağlama toplamını doğrular. Dosya veya `gflow setup` komutu yoksa aşağıdaki elle kurulum adımlarını izleyin.
+
+CI ortamında `gflow setup --non-interactive` yalnızca tanılama yapar. Çıkış kodu 33, `gflow doctor` komutunun eksik profil gibi kontrol edilmesi gereken bir durum bulduğunu gösterir. [Kurulum ve sorun giderme](https://ffroliva.github.io/gflow-cli/docs/installation/)
+
 ## Claude Code, Cursor veya Codex'i Google Flow'a nasıl bağlarım?
 
 `gflow-cli` kurun, bir kez oturum açın, ardından MCP sunucusunu istemcinize kaydedin.

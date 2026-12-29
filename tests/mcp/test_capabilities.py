@@ -137,6 +137,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "tools run": None,
     "tools show": None,
     "update": None,
+    "setup": None,  # onboarding of this machine, outside the generation lifecycle
     "video upscale": None,
     "video assemble": None,
 }

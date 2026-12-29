@@ -548,6 +548,10 @@ MCP config file that tells the client to start `gflow mcp run`. There is no need
 
 #### Option 1: the setup command
 
+For a guided choice, run `gflow setup` in a terminal. Select the clients to configure
+and confirm the list, or press Enter to skip. Restart the clients you changed.
+The standalone `gflow mcp setup` command below targets **all** detected clients by default.
+
 ```bash
 gflow mcp setup                            # every client found on this machine
 gflow mcp setup --target claude-desktop    # Claude Desktop only

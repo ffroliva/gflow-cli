@@ -144,6 +144,21 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 
 即将推出的功能记录在 [#1367](https://github.com/ffroliva/gflow-cli/issues/1367)。
 
+## 如何在 Windows、macOS 或 Linux 上安装 gflow-cli？
+
+如果已安装 `uv`，运行以下命令即可安装 Google Flow CLI 并启动设置向导。
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+你可以在 Chrome 中登录 Google 账号，并选择通过 MCP 连接哪些 AI 助手。每一步都可以按回车键跳过。设置向导可随时重新运行，不消耗 Flow 积分。
+
+如果尚未安装 uv，请在[最新稳定版](https://github.com/ffroliva/gflow-cli/releases/latest)的发布附件中查找 `INSTALL.md`。其中的 PowerShell 或 Bash 命令会先校验脚本，再运行安装程序。如果找不到该文件或 `gflow setup` 命令，请按下文的手动步骤操作。
+
+在 CI 中，`gflow setup --non-interactive` 仅运行诊断。退出码 33 表示 `gflow doctor` 发现需要检查的项目，例如尚未创建登录配置。 [安装与故障排查](https://ffroliva.github.io/gflow-cli/docs/installation/)
+
 ## 连接 AI 客户端
 
 安装 gflow-cli 并登录一次，然后在你的客户端中注册 MCP 服务器。
