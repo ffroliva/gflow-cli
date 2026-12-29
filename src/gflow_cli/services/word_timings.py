@@ -113,6 +113,16 @@ def _to_ms(value: object, idx: int, field: str) -> int:
     return round(scaled)
 
 
+def _alignment_character(value: object, idx: int) -> str:
+    if not isinstance(value, str):
+        raise WireFormatError(
+            detail=f"Alignment character at index {idx} is not a string.",
+            route=_TIMINGS_ROUTE,
+        )
+    _require_utf8(value, f"Alignment character at index {idx} is not valid UTF-8 text.")
+    return value
+
+
 def words_from_character_alignment(
     characters: Sequence[object],
     starts_s: Sequence[object],
@@ -136,20 +146,15 @@ def words_from_character_alignment(
                 detail=f"Alignment end precedes start at index {idx}.",
                 route=_TIMINGS_ROUTE,
             )
-        if not isinstance(ch, str):
-            raise WireFormatError(
-                detail=f"Alignment character at index {idx} is not a string.",
-                route=_TIMINGS_ROUTE,
-            )
-        _require_utf8(ch, f"Alignment character at index {idx} is not valid UTF-8 text.")
-        if ch.isspace() or ch == "":
+        character = _alignment_character(ch, idx)
+        if character.isspace() or character == "":
             if buf:
                 words.append(WordTiming("".join(buf), token_start, max(token_start, token_end)))
                 buf = []
             continue
         if not buf:
             token_start = start_ms
-        buf.append(ch)
+        buf.append(character)
         token_end = end_ms
     if buf:
         words.append(WordTiming("".join(buf), token_start, max(token_start, token_end)))

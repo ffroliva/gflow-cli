@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from gflow_cli.errors import ConfigurationError
@@ -574,8 +576,9 @@ async def test_mcp_elevenlabs_existing_sidecar_takes_no_rate_token(
     if dangling:
         try:
             sidecar.symlink_to(tmp_path / "missing")
-        except OSError:  # Windows without symlink privileges
-            monkeypatch.setattr(type(sidecar), "is_symlink", lambda path: path == sidecar)
+        except (OSError, NotImplementedError):  # Windows without symlink privileges
+            lexists = os.path.lexists
+            monkeypatch.setattr(os.path, "lexists", lambda path: path == sidecar or lexists(path))
     else:
         sidecar.write_text("{}", encoding="utf-8")
 

@@ -100,11 +100,12 @@ def test_words_from_character_alignment_groups_tokens_and_punctuation() -> None:
         (["a"], [10**400], [10**400], "overflow"),
         (["a"], [True], [0.1], "finite"),  # type: ignore[list-item]
         (["a"], [0.5], [0.2], "precedes"),
+        ([None], [0.0], [0.1], "character at index 0 is not a string"),
         ([" ", " "], [0.0, 0.1], [0.1, 0.2], "no spoken word"),
     ],
 )
 def test_words_from_character_alignment_rejects_corrupt_data(
-    chars: list[str], starts: list[float], ends: list[float], match: str
+    chars: list[object], starts: list[float], ends: list[float], match: str
 ) -> None:
     with pytest.raises(WireFormatError, match=match):
         words_from_character_alignment(chars, starts, ends)
@@ -291,6 +292,7 @@ def test_elevenlabs_timings_uses_with_timestamps_endpoint() -> None:
         json.dumps([]).encode(),
         json.dumps({"alignment": {}}).encode(),
         json.dumps({"audio_base64": "!!!bad!!!", "alignment": {}}).encode(),
+        json.dumps({"audio_base64": "é", "alignment": {}}).encode(),
         json.dumps({"audio_base64": base64.b64encode(b"").decode(), "alignment": {}}).encode(),
     ],
 )
@@ -303,6 +305,7 @@ def test_elevenlabs_timings_malformed_reply_is_charged_maybe(body: bytes) -> Non
     with pytest.raises(WireFormatError) as caught:
         adapter.synthesize(SynthesisRequest("Secret narration", "voice123", timings=True))
     assert caught.value.charged == "maybe"
+    assert caught.value.route == "voice.tts.elevenlabs.timings"
     assert caught.value.to_problem_details()["next_action"] == "reconcile"
     assert secret not in str(caught.value)
     assert "Secret narration" not in str(caught.value)
