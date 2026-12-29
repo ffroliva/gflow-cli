@@ -38,7 +38,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError
+from gflow_cli.errors import ConfigurationError, TransportTimeoutError
 from gflow_cli.services import collection_mirror
 from gflow_cli.services.catalog_sync import parse_project_contents
 
@@ -186,12 +186,14 @@ async def _settled(
     client: FlowApiClient | None = None,
     budget: _Budget | None = None,
     visibility: BrowserVisibility = BrowserVisibility.HEADLESS,
+    written: bool = True,
 ) -> bool:
     """Wait until Flow's listing shows a write; ``False`` when it did not in time.
 
     One deadline covers the direct reads and the browser, stalled replies included.
 
-    The write has already succeeded, so a failed read is reported, never raised.
+    After a write that succeeded, a failed read is logged, never raised; before one
+    (``written`` False) it is raised.
     """
 
     async def _poll(read: Callable[[], Awaitable[_Listing]]) -> bool:
@@ -221,7 +223,9 @@ async def _settled(
         return shown
     except TimeoutError:
         log.info("collections.listing_pending", project_id=project_id)
-    except Exception as exc:  # noqa: BLE001 - the write succeeded
+    except Exception as exc:
+        if not written:
+            raise
         log.warning("collections.settle_read_failed", error=str(exc))
     finally:
         budget.left = max(budget.left - (loop.time() - started), 0.0)
@@ -745,21 +749,32 @@ async def delete_collection_service(
 async def listed_item_id(
     profile_dir: Path, project_id: str, media_id: str, *, wait: bool, visibility: BrowserVisibility
 ) -> str | None:
-    """The item id Flow lists ``media_id`` under; ``None`` when unlisted or unreadable.
+    """The item id Flow lists ``media_id`` under; ``None`` when unlisted.
 
-    ``wait`` gives a new item the time Flow takes to list it.
+    ``wait`` gives a new item the time Flow takes to list it. A listing that cannot be
+    read raises.
     """
     wanted = media_id.lower()
     found: list[str] = []
+    was_read = False
 
     def _listed(_cols: list[CollectionRecord], items: list[CollectionItem]) -> bool:
+        nonlocal was_read
+        was_read = True
         # An item id wins: the same id can also be another item's media id.
         found.extend(it.item_id for it in items if it.item_id.lower() == wanted)
         found.extend(it.item_id for it in items if (it.primary_media_id or "").lower() == wanted)
         return bool(found) or not wait
 
     reads = get_settings().wire_reads
-    await _settled(profile_dir, project_id, _listed, wire_reads=reads, visibility=visibility)
+    await _settled(
+        profile_dir, project_id, _listed, wire_reads=reads, visibility=visibility, written=False
+    )
+    if not was_read:
+        raise TransportTimeoutError(
+            detail="Flow did not answer the project listing in time, so nothing was sent.",
+            charged="no",
+        )
     return found[0] if found else None
 
 

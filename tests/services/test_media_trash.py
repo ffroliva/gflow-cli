@@ -6,6 +6,7 @@ and FlowApiClient fallback execution.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,7 +34,13 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.models import AssetKind, AssetRecord, ProjectRecord
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError, DataStoreError, WireFormatError
+from gflow_cli.errors import (
+    ConfigurationError,
+    DataStoreError,
+    RateLimitError,
+    TransportTimeoutError,
+    WireFormatError,
+)
 from gflow_cli.services import collections
 from gflow_cli.services.media_trash import (
     MediaTrashResult,
@@ -1204,6 +1211,40 @@ async def test_an_image_the_listing_does_not_show_yet_is_not_sent(
 
     assert "again in a minute" in (refused.value.remediation_hint or "")
     assert refused.value.charged == "no"
+    mock_trash.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cataloged", [True, False])
+@pytest.mark.parametrize("failure", [RateLimitError(detail="slow down"), None])
+async def test_a_listing_that_cannot_be_read_is_reported_and_nothing_is_sent(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception | None, cataloged: bool
+) -> None:
+    """``failure`` None: Flow never answers. Neither case is an image Flow does not list."""
+
+    async def _read(*_a: object, **_kw: object) -> None:
+        if failure:
+            raise failure
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(flow_wire, "read_project_contents", _read)
+    monkeypatch.setattr(collections, "_SETTLE_SECONDS", 0.02)
+    monkeypatch.setattr(collections, "_SETTLE_POLL_SECONDS", 0.01)
+    if cataloged:
+        _seed_test_asset(
+            catalog,
+            asset_id="up",
+            flow_media_id="up-media",
+            flow_workflow_id=None,
+            flow_project_id="p-1",
+            profile_name="test_prof",
+        )
+    mock_trash = AsyncMock()
+    monkeypatch.setattr(flow_wire, "direct_trash_media", mock_trash)
+
+    with pytest.raises(RateLimitError if failure else TransportTimeoutError):
+        await trash_media_service("up-media", profile="test_prof", project_id="p-1")
+
     mock_trash.assert_not_awaited()
 
 

@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
 
+### Changed
+
+- **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
+  yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
+  again in a minute.
+
 ### Fixed
 
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
