@@ -123,6 +123,7 @@ def _consume_token(tokens: list[str], node: ast.expr) -> bool:
 
 
 def _uses_label(value: str) -> bool:
+    value = re.sub(r"\bstring-length\s*\(\s*@[\w-]+\s*\)", "", value)
     return bool(LABEL.search(ICON.sub("", value).replace("mat-icon[normalize-space()='add']", "")))
 
 
@@ -212,6 +213,8 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         """page.locator("button:has(i:text('save_now'))")""",
         """page.locator("xpath=//button[.='Save']")""",
         """page.locator("xpath=//button[@aria-label='Save']")""",
+        """page.locator("//button[normalize-space(@title) = 'Preview']")""",
+        """page.locator("//button[string-length(@title) != 0 and @title='Save']")""",
         """page.locator("//button[contains(@title, 'Guardar')]")""",
         """page.locator("//input[starts-with(@placeholder, 'Search')]")""",
         """page.locator("//img[normalize-space(@alt) = 'Preview']")""",
@@ -291,6 +294,8 @@ page.locator("button:has(i.google-symbols:text('close'))")
 page.locator("xpath=//button[.//mat-icon[normalize-space()='add']]")
 page.locator("//button[contains(@class, 'primary') and starts-with(@data-id, 'cta-')]")
 page.locator("//button[@aria-label and @aria-pressed='true']")
+page.locator("//button[string-length(@title) = 0]")
+page.locator("//button[string-length( @aria-label ) != 0]")
 page.locator("button[aria-label][aria-labelledby='toolbar']")
 page.locator("a[href*='changelog']")
 def _pin_r2v_duration():
