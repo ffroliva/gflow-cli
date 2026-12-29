@@ -24,6 +24,9 @@ from gflow_cli.services.collections import (
     rename_collection_service,
 )
 
+_INVALID_PROJECT = "Invalid Project"
+_PROJECT_REQUIRED = "project must be a non-empty Flow project UUID."
+
 
 def _resolve_lock_profile(profile: str | None) -> tuple[str | None, dict[str, Any] | None]:
     """Resolve and validate the real on-disk profile name before acquiring the lock."""
@@ -54,7 +57,7 @@ async def gflow_list_collections(
     """List Flow collections (folders) in a project."""
     if not project or not project.strip():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Project", "project must be a non-empty Flow project UUID."
+            _INVALID_PROJECT, _PROJECT_REQUIRED
         )
     lock_profile, err = _resolve_lock_profile(profile)
     if err is not None or lock_profile is None:
@@ -89,7 +92,7 @@ async def gflow_create_collection(
     """Create a Flow collection (folder) or nested path idempotently."""
     if not project or not project.strip():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Project", "project must be a non-empty Flow project UUID."
+            _INVALID_PROJECT, _PROJECT_REQUIRED
         )
     if not name or not name.strip():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
@@ -129,7 +132,7 @@ async def gflow_move_to_collection(
     """Move media items into a Flow collection (or project root)."""
     if not project or not project.strip():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Project", "project must be a non-empty Flow project UUID."
+            _INVALID_PROJECT, _PROJECT_REQUIRED
         )
     if not media_ids:
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
@@ -166,7 +169,7 @@ async def gflow_rename_collection(
     """Rename a Flow collection."""
     if not project or not project.strip():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Project", "project must be a non-empty Flow project UUID."
+            _INVALID_PROJECT, _PROJECT_REQUIRED
         )
     if not collection or not collection.strip() or not new_name or not new_name.strip():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
@@ -255,7 +258,7 @@ async def gflow_upload_image(
         return common._bad_param("Invalid Path", refusal)  # pyright: ignore[reportPrivateUsage]
     if project and project.strip() and not is_media_uuid(project.strip()):
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
-            "Invalid Project", f"project must be a Flow project UUID, got {project!r}"
+            _INVALID_PROJECT, f"project must be a Flow project UUID, got {project!r}"
         )
     image = Path(checked).expanduser().resolve()
     try:
@@ -268,7 +271,7 @@ async def gflow_upload_image(
     try:  # as the CLI: an omitted project means the GFLOW_CLI_PROJECT pin
         pinned = default_project((project or "").strip() or None, None, lock_profile)
     except (ValueError, click.ClickException) as exc:
-        return common._bad_param("Invalid Project", str(exc))  # pyright: ignore[reportPrivateUsage]
+        return common._bad_param(_INVALID_PROJECT, str(exc))  # pyright: ignore[reportPrivateUsage]
     async with common._profile_lock(lock_profile):  # pyright: ignore[reportPrivateUsage]
         return await _run_upload(
             profile_name=lock_profile,

@@ -50,6 +50,9 @@ _T = TypeVar("_T")
 _SETTLE_SECONDS = 45.0
 _SETTLE_POLL_SECONDS = 2.0
 _Listing = tuple[list[CollectionRecord], list[CollectionItem]]
+_CREATE_ROUTE = "collections.create"
+_RENAME_ROUTE = "collections.rename"
+_MOVE_ROUTE = "collections.move"
 
 
 def _resolve_profile(profile: str | None) -> tuple[str, Path]:
@@ -240,10 +243,9 @@ def _resolve_local_wire_ids(
     The second value holds catalogued media ids whose item id only Flow's listing can tell.
     """
     unlisted: dict[str, str | None] = {}
-    item_id_set = {it.item_id.lower(): it.item_id for it in items}
-    primary_to_item = {
-        it.primary_media_id.lower(): it.item_id for it in items if it.primary_media_id
-    }
+    lookup = {it.primary_media_id.lower(): it.item_id for it in items if it.primary_media_id}
+    # An item id wins when it is also another item's primary media id.
+    lookup.update((it.item_id.lower(), it.item_id) for it in items)
 
     resolved: list[str] = []
     unresolved_indices: list[tuple[int, str]] = []
@@ -252,13 +254,9 @@ def _resolve_local_wire_ids(
         if not clean:
             continue
         low = clean.lower()
-        if low in item_id_set:
-            resolved.append(item_id_set[low])
-        elif low in primary_to_item:
-            resolved.append(primary_to_item[low])
-        else:
+        if low not in lookup:
             unresolved_indices.append((len(resolved), clean))
-            resolved.append(clean)
+        resolved.append(lookup.get(low, clean))
 
     if unresolved_indices:
         settings = get_settings()
@@ -266,15 +264,14 @@ def _resolve_local_wire_ids(
             repo = DataRepository(store)
             for idx, clean in unresolved_indices:
                 matches = repo.find_assets_by_any_id(clean, profile_name=profile_name)
-                if len(matches) > 1:
-                    matches = [m for m in matches if m.flow_project_id == project_id] or matches
-                if matches:
-                    asset = matches[0]
-                    if asset.kind is AssetKind.IMAGE and asset.flow_workflow_id:
-                        resolved[idx] = asset.flow_workflow_id
-                    else:
-                        resolved[idx] = asset.flow_media_id
-                        unlisted[asset.flow_media_id.lower()] = asset.flow_project_id
+                if not matches:
+                    continue
+                asset = next((m for m in matches if m.flow_project_id == project_id), matches[0])
+                if asset.kind is AssetKind.IMAGE and asset.flow_workflow_id:
+                    resolved[idx] = asset.flow_workflow_id
+                    continue
+                resolved[idx] = asset.flow_media_id
+                unlisted[asset.flow_media_id.lower()] = asset.flow_project_id
 
     here = {media_id for media_id, owner in unlisted.items() if owner == project_id}
     return list(dict.fromkeys(resolved)), here
@@ -462,8 +459,10 @@ def _sibling_folders(siblings: list[CollectionRecord]) -> dict[str, str]:
     folders: dict[str, str] = {}
     others: list[CollectionRecord] = []
     for group in groups.values():
-        exact = [c for c in group if plain[c.collection_id] == c.title]
-        keeper = group[0] if len(group) == 1 else exact[0] if exact else None
+        candidates = (
+            group if len(group) == 1 else [c for c in group if plain[c.collection_id] == c.title]
+        )
+        keeper = candidates[0] if candidates else None
         if keeper:
             folders[keeper.collection_id] = plain[keeper.collection_id]
         others += [c for c in group if c is not keeper]
@@ -578,8 +577,8 @@ async def create_collection_service(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Create a collection (or nested slash path) in ``project_id`` idempotently."""
-    clean_proj = _require_project_uuid(project_id, route="collections.create")
-    segments = _split_segments(name, route="collections.create")
+    clean_proj = _require_project_uuid(project_id, route=_CREATE_ROUTE)
+    segments = _split_segments(name, route=_CREATE_ROUTE)
     settings = get_settings()
     profile_name, profile_dir = _resolve_profile(profile)
     cols, _, list_route, list_vis = await _fetch_collections_and_items(
@@ -588,7 +587,7 @@ async def create_collection_service(
 
     parent_id: str | None = None
     if parent is not None and parent.strip():
-        parent_id = _resolve_collection(cols, parent, route="collections.create").collection_id
+        parent_id = _resolve_collection(cols, parent, route=_CREATE_ROUTE).collection_id
 
     rec, created, route, visibility, shown = await _ensure_collection_path(
         profile_dir,
@@ -597,7 +596,7 @@ async def create_collection_service(
         parent_id=parent_id,
         existing=cols,
         wire_writes=settings.wire_writes,
-        route_label="collections.create",
+        route_label=_CREATE_ROUTE,
     )
     if not created:
         route, visibility = list_route, list_vis
@@ -622,19 +621,17 @@ async def rename_collection_service(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Rename an existing Flow collection."""
-    clean_proj = _require_project_uuid(project_id, route="collections.rename")
+    clean_proj = _require_project_uuid(project_id, route=_RENAME_ROUTE)
     try:
         clean_title = validate_collection_title(new_name, field="new_name")
     except ValueError as exc:
-        raise ConfigurationError(
-            detail=str(exc), route="collections.rename", charged="no"
-        ) from None
+        raise ConfigurationError(detail=str(exc), route=_RENAME_ROUTE, charged="no") from None
     settings = get_settings()
     profile_name, profile_dir = _resolve_profile(profile)
     cols, items, _, _ = await _fetch_collections_and_items(
         profile_dir, clean_proj, wire_reads=settings.wire_reads
     )
-    target = _resolve_collection(cols, collection, route="collections.rename")
+    target = _resolve_collection(cols, collection, route=_RENAME_ROUTE)
 
     rec, route, visibility = await _run_write_with_fallback(
         profile_dir,
@@ -816,12 +813,34 @@ async def _listed_wire_ids(
     ):
         raise ConfigurationError(  # Flow refuses a media id as not found
             detail="Flow's listing does not show the new item yet, so it was not moved.",
-            route="collections.move",
+            route=_MOVE_ROUTE,
             charged="no",
             remediation_hint="Run the move again in a minute.",
         )
     wire_ids, _ = _resolve_local_wire_ids(media_ids, profile_name, project_id, latest[0])
     return wire_ids, latest[0]
+
+
+def _existing_move_target(
+    cols: list[CollectionRecord], collection: str, project_id: str, *, create_if_missing: bool
+) -> CollectionRecord | None:
+    ref = collection.strip()
+    try:
+        return resolve_collection_target(cols, ref)
+    except KeyError:
+        if create_if_missing and not is_media_uuid(ref):
+            return None
+        raise ConfigurationError(
+            detail=f"Collection {collection!r} not found in project {project_id}.",
+            route=_MOVE_ROUTE,
+            charged="no",
+            remediation_hint=(
+                "Call gflow_list_collections to inspect existing folders, or pass "
+                "create_if_missing=True with a slash path."
+            ),
+        ) from None
+    except ValueError as exc:
+        raise ConfigurationError(detail=str(exc), route=_MOVE_ROUTE, charged="no") from None
 
 
 async def move_to_collection_service(
@@ -835,12 +854,12 @@ async def move_to_collection_service(
     adopt: Sequence[Path] = (),
 ) -> dict[str, Any]:
     """Move one or more items into ``collection`` (UUID/path) or project root (``""``)."""
-    clean_proj = _require_project_uuid(project_id, route="collections.move")
+    clean_proj = _require_project_uuid(project_id, route=_MOVE_ROUTE)
     clean_ids = [m.strip() for m in media_ids if m and m.strip()]
     if not clean_ids:
         raise ConfigurationError(
             detail="media_ids must contain at least one identifier.",
-            route="collections.move",
+            route=_MOVE_ROUTE,
             charged="no",
         )
     settings = get_settings()
@@ -855,23 +874,11 @@ async def move_to_collection_service(
     created_collection = False
     shown = True
     if collection is not None and collection.strip():
-        clean_col = collection.strip()
-        try:
-            col_rec = resolve_collection_target(cols, clean_col)
-            target_id = col_rec.collection_id
-            target_path = col_rec.path
-        except KeyError:
-            if not create_if_missing or is_media_uuid(clean_col):
-                raise ConfigurationError(
-                    detail=f"Collection {collection!r} not found in project {clean_proj}.",
-                    route="collections.move",
-                    charged="no",
-                    remediation_hint=(
-                        "Call gflow_list_collections to inspect existing folders, or pass "
-                        "create_if_missing=True with a slash path."
-                    ),
-                ) from None
-            segments = _split_segments(clean_col, route="collections.move")
+        col_rec = _existing_move_target(
+            cols, collection, clean_proj, create_if_missing=create_if_missing
+        )
+        if col_rec is None:
+            segments = _split_segments(collection, route=_MOVE_ROUTE)
             col_rec, created_collection, _, _, shown = await _ensure_collection_path(
                 profile_dir,
                 clean_proj,
@@ -879,16 +886,12 @@ async def move_to_collection_service(
                 parent_id=None,
                 existing=cols,
                 wire_writes=settings.wire_writes,
-                route_label="collections.move",
+                route_label=_MOVE_ROUTE,
                 client=client,
                 budget=budget,
             )
-            target_id = col_rec.collection_id
-            target_path = col_rec.path
-        except ValueError as exc:
-            raise ConfigurationError(
-                detail=str(exc), route="collections.move", charged="no"
-            ) from None
+        target_id = col_rec.collection_id
+        target_path = col_rec.path
 
     wire_ids, items = await _listed_wire_ids(
         profile_dir, clean_proj, clean_ids, profile_name, items, client=client, budget=budget
