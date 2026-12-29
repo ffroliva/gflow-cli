@@ -427,7 +427,7 @@ def validate_output(path: Path) -> None:
             charged="no",
             remediation_hint=hint,
         ) from exc
-    if path.exists():
+    if os.path.lexists(path):
         raise ConfigurationError(
             f"Narration output already exists: {path}",
             charged="no",

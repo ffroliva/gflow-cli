@@ -746,3 +746,18 @@ def test_free_provider_invalid_timings_keeps_charged_no_and_saved_audio(tmp_path
     assert raised.value.resolved_next_action() == "none"
     assert target.read_bytes() == b"mp3"
     assert str(target) in str(raised.value)
+
+
+def test_dangling_sidecar_symlink_is_rejected_before_synthesis(tmp_path: Path) -> None:
+    target = tmp_path / "voice.mp3"
+    sidecar = tmp_path / "voice.mp3.words.json"
+    try:
+        sidecar.symlink_to(tmp_path / "missing-target.json")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation not permitted: {exc}")
+    synth = FakeSynthesizer(SynthesisResult(b"mp3", "audio/mpeg"))
+    with pytest.raises(ConfigurationError, match="already exists") as raised:
+        narrate(text="hello", out_file=target, provider="edge", timings=True, synthesizer=synth)
+    assert raised.value.charged == "no"
+    assert synth.requests == []
+    assert not target.exists()
