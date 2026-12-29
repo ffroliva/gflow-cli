@@ -13,7 +13,7 @@ SENSITIVE_QUERY_KEYS = ("signature=", "x-goog-signature=", "x-goog-credential=",
 _REDACTED_URL = "<redacted:url>"
 _REDACTED_TOKEN = "<redacted:token>"  # noqa: S105  # the placeholder, not a credential
 _COOKIE_NAME = re.compile(
-    r"__Secure-[\w.-]+|(?:S?S|H|O|L|N)ID|S?APISID|SIDCC|AEC|COMPASS", re.IGNORECASE
+    r"__Secure-[\w.-]+|[HSOL]?SID|NID|S?APISID|SIDCC|AEC|COMPASS", re.IGNORECASE
 )
 
 # Free-text secret patterns for error_detail scrubbing (#341). `redact_metadata`

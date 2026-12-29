@@ -1,3 +1,4 @@
+import json
 import time
 
 import pytest
@@ -366,3 +367,14 @@ def test_cookie_entries_redact_only_the_session_value() -> None:
         ordinary,
         {**session, "value": "<redacted:secret>"},
     ]
+
+
+_SESSION_COOKIES = "SID HSID SSID OSID LSID NID APISID SAPISID SIDCC AEC COMPASS __Secure-3PSID"
+
+
+@pytest.mark.parametrize("name", _SESSION_COOKIES.split())
+def test_every_session_cookie_is_redacted_in_each_form(name: str) -> None:
+    entry = {"name": name, "value": "private"}
+    assert redact_metadata(entry)["value"] == "<redacted:secret>"
+    for text in (json.dumps(entry), repr(entry), f"{name}=private"):
+        assert "private" not in scrub_secrets(text), text
