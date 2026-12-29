@@ -226,16 +226,17 @@ the five other mirror axes), which no command here can check and no CI gate can 
   `migrated_composer._duration` matches the number and refuses a `4K`/`480p` sibling; a
   miss raises exit 11.
 
-  **A third, on reported rather than measured evidence: the image aspect dropdown's ratio.**
-  Some accounts get the image aspect as a dropdown whose `[role='menuitemradio']` items carry
-  no ligature, only the ratio token (`9:16`) next to a translated word. It is reported on an
-  `id`-locale and a `zh-CN`-locale account (#1772), and measured here on one account in one
-  locale (2026-12-12, #1967); other accounts here are served the ligature radios.
-  `_mc_settings_pane.aspect_token_pattern` matches
-  the ratio as a whole token; a miss raises exit 23 without clicking an option. The dropdown's
-  shape is pinned by a hermetic browser test (`tests/e2e/test_image_aspect_dropdown_bdd.py`)
-  and by live runs in one locale only, so the exception is provisional: #1772 stays open until a capture from
-  such an account measures the token on two locales.
+  **A third measured exception is the image aspect dropdown's ratio (#1772, #1967).**
+  Use the ligature radios where available. On pages with `.aspect-ratio-menu-trigger`,
+  keep that button separate from the model picker. Match only the whole ratio token in
+  each `[role='menuitemradio']` with `_mc_settings_pane.aspect_token_pattern`. A missing
+  ratio raises exit 23 before any option is clicked.
+
+  On 2026-12-29 one account served the same 14 distinct ratios alongside localized text
+  in English (`en`) and Simplified Chinese (`zh-CN`). On both pages the driver selected
+  `1:1` from `9:16`, read the new ratio from the trigger and restored `9:16`. This check
+  exercised the settings only. The hermetic browser regression is
+  `tests/e2e/test_image_aspect_dropdown_bdd.py`.
 
   **A fourth, provisional on the same terms: the image resolution radio's token.** Nano
   Banana 3's settings pane renders a group of exactly two icon-free radios whose only content
