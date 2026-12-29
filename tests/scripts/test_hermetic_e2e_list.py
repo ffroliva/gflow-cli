@@ -1,7 +1,7 @@
 """Every e2e file that needs no account runs in CI, or says here why it does not.
 
-``-m e2e`` is excluded from the default run, and ``ci.yml`` names each file it runs, so a
-file left out of that list is a regression test nobody runs.
+``-m e2e`` is excluded from the default run, and the workflows name each file they run, so a
+file none of them names is a regression test nobody runs.
 """
 
 from __future__ import annotations
@@ -38,9 +38,14 @@ def _account_free_files() -> set[str]:
 
 
 def _files_ci_runs() -> set[str]:
-    workflow = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    code = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
-    return set(re.findall(r"tests/e2e/(test_\w+\.py)", code))
+    # A `paths:` filter names a file without running it, as a quoted list item.
+    commands = [
+        line
+        for path in (_ROOT / ".github" / "workflows").glob("*.yml")
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith(("#", '- "', "- '"))
+    ]
+    return set(re.findall(r"tests/e2e/(test_\w+\.py)", "\n".join(commands)))
 
 
 def test_every_account_free_e2e_file_runs_in_ci_or_has_a_reason() -> None:

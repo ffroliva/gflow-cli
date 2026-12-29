@@ -140,6 +140,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "mcp run": False,
     "mcp setup": False,
     "serve": False,
+    "setup": False,
     "video transcribe": False,
     "video captions": False,
     "media trash": False,

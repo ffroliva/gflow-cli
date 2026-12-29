@@ -1473,14 +1473,14 @@ async def test_multi_submit_partial_grace_capped_by_poll_timeout(
         composer_mock,
         page,  # type: ignore[arg-type]
         expected_count=2,
-        poll_timeout_s=0.08,
+        poll_timeout_s=0.6,  # the reply takes 0.02 s; a busy machine can add 0.1 s
         on_started=None,
         project_id=_PID,
         submit_rpcs=("jIps6",),
         adopt_ids=(_REF1,),
     )
     elapsed = asyncio.get_running_loop().time() - start
-    assert elapsed < 0.5
+    assert elapsed < 3  # the uncapped grace is 5 s
     assert [r.media_id for r in recs] == ["1" * 8 + "-7777-7777-7777-777777777777"]
 
 

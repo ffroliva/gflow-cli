@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GFLOW_CLI_HOME`, and a job whose process died after its submit is never sent again. The parameter
   is optional and calls without it behave as before; the CLI has no equivalent yet. Measured offline
   with real processes; not measured against Flow.
+- **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
+  uv and the CLI. The wizard offers Chrome sign-in and assistant selection, then runs
+  diagnostics. Use `gflow setup --non-interactive` for diagnostics without prompts.
 - **Flow project collections (folders) over the wire (`gflow collection` & MCP twins, 0 credits).**
   Added `gflow collection list|create|move|rename|delete` and matching credit-free MCP tools
   (`gflow_list_collections`, `gflow_create_collection`, `gflow_move_to_collection`,

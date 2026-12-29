@@ -147,6 +147,21 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 
 Os recursos que estão a caminho são acompanhados na [#1367](https://github.com/ffroliva/gflow-cli/issues/1367).
 
+## Como instalar o gflow-cli no Windows, macOS ou Linux?
+
+Se você já tem o `uv`, execute estes comandos para instalar a CLI do Google Flow e abrir o assistente de configuração.
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Faça login no Google pelo Chrome e escolha quais assistentes de IA conectar via MCP. Pressione Enter para pular uma etapa. Você pode repetir a configuração quando quiser, sem gastar créditos do Flow.
+
+Se você não tem o uv, procure o arquivo `INSTALL.md` na [versão estável mais recente](https://github.com/ffroliva/gflow-cli/releases/latest). Os comandos para PowerShell e Bash verificam a integridade do script antes de executá-lo. Se o arquivo ou o comando `gflow setup` não estiver disponível, siga as instruções manuais abaixo.
+
+Em CI, `gflow setup --non-interactive` executa apenas o diagnóstico. O código de saída 33 indica que o `gflow doctor` encontrou algo a verificar, como a ausência de um perfil. [Instalação e solução de problemas](https://ffroliva.github.io/gflow-cli/docs/installation/)
+
 ## Como conectar o Claude Code, o Cursor ou o Codex ao Google Flow?
 
 Instale o gflow-cli e faça login uma vez; depois registre o servidor MCP no seu cliente.

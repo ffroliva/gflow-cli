@@ -147,6 +147,21 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 
 今後の機能は [#1367](https://github.com/ffroliva/gflow-cli/issues/1367) で管理しています。
 
+## Windows、macOS、Linux に gflow-cli をインストールするには？
+
+`uv` がインストール済みなら、次のコマンドで Google Flow CLI をインストールし、セットアップウィザードを起動できます。
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Chrome で Google にログインし、MCP で接続する AI アシスタントを選べます。どちらの手順も Enter キーでスキップできます。セットアップはいつでも再実行でき、Flow クレジットを消費しません。
+
+uv がない場合は、[最新の安定版](https://github.com/ffroliva/gflow-cli/releases/latest) の `INSTALL.md` を参照してください。PowerShell または Bash 用のコマンドは実行前にチェックサムを検証します。ファイルまたは `gflow setup` がない場合は、以下の手動手順に従ってください。
+
+CI では `gflow setup --non-interactive` で診断のみを実行します。終了コード 33 は、プロファイルがないなど、`gflow doctor` が確認の必要な項目を検出したことを示します。 [インストールとトラブルシューティング](https://ffroliva.github.io/gflow-cli/docs/installation/)
+
 ## Claude Code、Cursor、Codex を Google Flow に接続するには？
 
 gflow-cli をインストールして一度サインインし、お使いのクライアントに MCP サーバーを登録します。

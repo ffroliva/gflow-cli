@@ -594,9 +594,13 @@ jobs:
       # that aborts on it and requires the reply wait to type it as the WAF refusal (#2226).
       # test_auth_open_e2e.py opens a real headed browser on a throwaway signed-out profile, with
       # flow.google.com served by route interception (#1788): no account; xvfb provides the display.
-      - name: E2E (auth open, headed, $0, no profile)
+      # test_setup_e2e.py runs `gflow setup` with sign-in declined; its other scenario needs a
+      # person to sign in and skips.
+      - name: E2E (auth open and setup, headed, $0, no profile)
         if: matrix.shard == 'e2e'
-        run: xvfb-run -a uv run python -m pytest -q -m e2e tests/e2e/test_auth_open_e2e.py
+        run: >
+          xvfb-run -a uv run python -m pytest -q -m e2e
+          tests/e2e/test_auth_open_e2e.py tests/e2e/test_setup_e2e.py
 
       # tests/scripts/test_hermetic_e2e_list.py fails when an account-free e2e file is missing
       # from this list without a recorded reason.

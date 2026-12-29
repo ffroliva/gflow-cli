@@ -124,6 +124,10 @@ Evidence: [the direct video and headless mint spike](docs/superpowers/spikes/202
 
 ## Dev environment tips
 
+- `gflow setup` is the local, zero-credit onboarding wizard. `--non-interactive` runs
+  diagnostics without prompting. Keep `install.sh`, `install.ps1`, the release commands
+  in `scripts/ci/installer_release.py` and the installer smoke tests aligned.
+
 - `uv sync` then `uv run playwright install chromium`. No global Python install needed.
 - Copy `.env.template` to **`.env`** — either in the directory you run `gflow` from (project-local) or at `$GFLOW_CLI_HOME/.env` (machine-wide); on conflict the CWD one wins. It documents every env var. Both are gitignored; never commit either. `gflow config set KEY VALUE` writes one with validation (`--local` writes `./.env`; `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` refuse `--local`, because `gflow auth use` and `gflow telemetry` store them outside both files), and `gflow config list --show-origin` shows which file each value came from.
   **Not `.env.local` — nothing loads that file by default.** `config.py::_env_files()` returns `<home>/.env` and `./.env`, or `<home>/.env` and the file named by `--env-file PATH` / `GFLOW_CLI_ENV_FILE`, which replaces `./.env`, so `GFLOW_CLI_*` settings put in `.env.local` are silently ignored and `get_settings()` reports the default as though you had set nothing. Keeping a `.env.local` for credentials **you** read by hand (e.g. `SONAR_TOKEN`) is fine — it is only wrong as a home for gflow's own settings.
