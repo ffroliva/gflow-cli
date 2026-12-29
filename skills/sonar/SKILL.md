@@ -29,17 +29,20 @@ Project: key `ffroliva_gflow-cli`, org `ffroliva-github` (see `sonar-project.pro
 Quality gate: custom `Pristine (AAA, 90% coverage)` (gate ID `168256`) — **90% hard floor**
 on both `new_coverage` and overall `coverage` (**target 95%**), AAA ratings (new and
 overall), duplicated lines ≤ 3%, and 100% new security hotspots reviewed.
-The CI scan sets `sonar.qualitygate.wait=true`, so a green `SonarCloud analysis` check
-confirms the gate passed — **not** zero new issues (`new_maintainability_rating` stays `A`
-with open findings, e.g. PR #2343 `7f44e56bf` `S3776`; fixed in #2348). Check GitHub FIRST, then step 2.
+The CI scan sets `sonar.qualitygate.wait=true`, so a `SonarCloud scan` step that actually
+concluded `success` confirms the gate passed — **not** a green `SonarCloud analysis` job
+alone (when SonarCloud is unreachable, CI skips `SonarCloud scan` and the job still passes
+with a warning), and **not** zero new PR issues (`new_maintainability_rating` stays `A`
+with open findings, e.g. PR #2343 `7f44e56bf` `S3776`; fixed in #2348). Check GitHub FIRST,
+then step 2 on PRs.
 
 ## Steps
 
 **1. Check the GitHub check first (never trust the gate API while it's pending).**
 
 ```bash
-gh pr checks <N> --json name,state,bucket | \
-  jq -r '.[] | select(.name=="SonarCloud analysis") | "\(.bucket) \(.state)"'
+gh pr checks <N> --json name,state,bucket,link | \
+  jq -r '.[] | select(.name=="SonarCloud analysis") | "\(.bucket) \(.state) \(.link)"'
 ```
 
 For a branch there is no PR check: read the job of the run found above instead,
@@ -48,8 +51,10 @@ For a branch there is no PR check: read the job of the run found above instead,
 - `pass` → verify the run's `headSha` matches the reviewed SHA and `SonarCloud scan` concluded
   `success`: `gh run view <run-id> --json headSha,jobs -q '{sha: .headSha, scan: (.jobs[] | select(.name=="SonarCloud analysis") | .steps[] | select(.name=="SonarCloud scan") | .conclusion)}'`
   (PR run id is in `link`). `skipped`, cancelled, missing, or mismatched-SHA results **fail closed**
-  (not GREEN). For a PR, **continue to step 2 even on `pass`**; a branch with `success` is GREEN
-  unless branch-scoped API checks show unresolved issues.
+  (not GREEN). For a PR, **continue to step 2 even on `pass`**. For `develop` or `main`, an
+  actual green CI run with `SonarCloud scan` `success` for the checked SHA is GREEN — the
+  zero unresolved issues/hotspots rule applies to PRs only, not as a new branch-wide blocker;
+  report any existing branch debt separately.
 - `pending` → the SonarCloud job (~50s) runs *after* the ~3.5min test matrix; wait
   (`gh pr checks <N> --watch`; for a branch, `gh run watch <run-id>`) before reading the API, or the API returns the
   previous commit's verdict.
@@ -78,7 +83,10 @@ GET /api/hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO
 **PR GREEN requires all five:** scan `success` for the reviewed SHA, `project_pull_requests/list`
 `commit.sha` matching it, gate `status == "OK"`, unresolved `issues/search` `total == 0`, and
 `hotspots/search` `TO_REVIEW` `paging.total == 0` (even if the gate passed). Fail closed on
-unavailable, errored, or stale results.
+unavailable, errored, or stale results. On `develop` or `main`, this zero-issues/hotspots rule
+does not add a branch-wide blocker to a green branch CI run with `SonarCloud scan` `success`
+for the checked SHA; swap `&pullRequest=<N>` for `&branch=<name>` to diagnose a failed branch
+gate or report existing branch debt separately.
 
 **3. Fix by condition — no gaming.**
 
@@ -101,15 +109,21 @@ unavailable, errored, or stale results.
   (`gh run rerun <run-id> --job <sonar-job-id>` — the coverage artifact is reused).
   Never mark a real hotspot SAFE.
 
-**4. Push fixes, then re-verify steps 1–2** (reviewed-SHA scan `success`, gate `OK`, 0 issues, 0 hotspots).
+**4. Push fixes, then re-verify** — on PRs, steps 1–2 (reviewed-SHA scan `success`, matching
+`commit.sha`, gate `OK`, 0 unresolved PR issues, 0 unreviewed PR hotspots); on branches,
+step 1 (actual green CI and `SonarCloud scan` `success` for the checked SHA).
 
 ## Output
 
-- Verdict: **GREEN** (reviewed-SHA scan `success`, gate `OK`, 0 unresolved issues, 0 unreviewed
-  hotspots) or **RED** / fail-closed with exact conditions and fix list (`file:line · rule · what to do`).
+- Verdict: **GREEN** — on PRs: reviewed-SHA scan `success`, matching `commit.sha`, gate `OK`,
+  0 unresolved PR issues, 0 unreviewed PR hotspots; on branches (`develop`/`main`): actual
+  green CI and `SonarCloud scan` `success` for the checked SHA (report any existing branch
+  debt separately, with no new branch-wide blocker) — or **RED** / fail-closed with exact
+  conditions and fix list (`file:line · rule · what to do`).
 - Measured `new_coverage` and overall `coverage` vs **90% hard floor** and **95% target** (note
   90.0%–94.9% gaps; docs-only PRs omit `new_coverage` — report no numeric new coverage, not 0%).
-- After any fix: re-confirm via steps 1–2 — a green check alone does not establish GREEN.
+- After any fix: re-confirm via steps 1–2 on PRs (or step 1 on branches) — a green job alone
+  can hide a skipped scan and does not establish PR GREEN.
 
 ## Pipeline Continuation (Next Step Handoff)
 
