@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from gflow_cli.errors import ConfigurationError
@@ -156,12 +158,15 @@ async def test_gflow_narrate_rejects_bad_input_before_creating_folders(
 
 # ---- gflow_voice_tts and the deprecated gflow_narrate name --------------------------------
 
-_OLD_DESCRIPTION = (
+_DESCRIPTION = (
     "Synthesize a local narration audio file. Narration text is sent to the selected "
     "provider (Microsoft Edge Read Aloud, Google Gemini, or ElevenLabs); this uses no Flow "
     "credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. ElevenLabs requires "
     "ELEVENLABS_API_KEY, a voice ID, and max_credits (1 credit per character expected), and is "
-    "disabled under --no-spend. Output paths stay inside the configured output directory."
+    "disabled under --no-spend. Output paths stay inside the configured output directory. "
+    "With timings=true, Edge and ElevenLabs require PyAV [chain] and write "
+    "<out_file>.words.json. Gemini bills for synthesis and saves audio, then returns an "
+    "error because timings are unavailable."
 )
 
 # The input schema of gflow_narrate and gflow_voice_tts.
@@ -187,6 +192,7 @@ _NARRATE_SCHEMA = {
             "default": None,
             "title": "Max Credits",
         },
+        "timings": {"default": False, "title": "Timings", "type": "boolean"},
     },
     "required": ["text", "out_file"],
     "title": "gflow_narrateArguments",
@@ -267,10 +273,10 @@ def test_narrate_tool_keeps_its_schema(mcp_server) -> None:
 
 
 def test_descriptions(mcp_server) -> None:
-    assert _tool(mcp_server, "gflow_voice_tts").description == _OLD_DESCRIPTION
+    assert _tool(mcp_server, "gflow_voice_tts").description == _DESCRIPTION
     assert (
         _tool(mcp_server, "gflow_narrate").description
-        == "Deprecated: use gflow_voice_tts. " + _OLD_DESCRIPTION
+        == "Deprecated: use gflow_voice_tts. " + _DESCRIPTION
     )
 
 
@@ -543,6 +549,46 @@ async def test_mcp_elevenlabs_fresh_empty_output_takes_no_rate_token(
 
     response = await gflow_voice_tts(
         text="hello", out_file="voice.mp3", provider="elevenlabs", voice="v1", max_credits=10
+    )
+
+    assert response["status"] == "error"
+    acquire.assert_not_awaited()
+    config.reset_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dangling", [False, True])
+async def test_mcp_elevenlabs_existing_sidecar_takes_no_rate_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, dangling: bool
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli import config
+    from gflow_cli.mcp import tools as common
+    from gflow_cli.mcp.audio_tools import gflow_voice_tts
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    config.reset_settings()
+    acquire = AsyncMock(return_value=False)
+    monkeypatch.setattr(common._rate_limiter, "acquire", acquire)
+    sidecar = tmp_path / "voice.mp3.words.json"
+    if dangling:
+        try:
+            sidecar.symlink_to(tmp_path / "missing")
+        except (OSError, NotImplementedError):  # Windows without symlink privileges
+            lexists = os.path.lexists
+            monkeypatch.setattr(os.path, "lexists", lambda path: path == sidecar or lexists(path))
+    else:
+        sidecar.write_text("{}", encoding="utf-8")
+
+    response = await gflow_voice_tts(
+        text="hello",
+        out_file="voice.mp3",
+        provider="elevenlabs",
+        voice="v1",
+        max_credits=10,
+        timings=True,
     )
 
     assert response["status"] == "error"

@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also reads projects with downloaded files. Nothing is deleted.
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
+- **Opt-in `--timings` word-level sidecar (`words/1`) for `gflow voice tts` (`gflow_voice_tts`) (#2102).**
+  Writes `<out-file>.words.json` alongside the audio and adds `timings_path` to `--json` output.
+  Edge and ElevenLabs provide native timings and require PyAV (`[chain]`) to measure MP3
+  duration. Gemini bills for synthesis, saves the audio and returns a `ConfigurationError`
+  because it does not provide timings. An existing sidecar is refused before
+  synthesis (except an empty file older than 60 s, cleared like `--out-file`).
 
 ### Changed
 

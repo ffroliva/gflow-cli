@@ -5,6 +5,7 @@ Feature: Narration can be assembled into a local video
     When the installed CLI creates narration audio
     And the installed CLI assembles the clip with the narration voiceover
     Then the assembled output contains non-silent voice audio
+    And native word timings match the saved narration
 
   Scenario: MCP narration remains available in no-spend mode and produces audible voiceover
     Given a synthetic local silent clip
