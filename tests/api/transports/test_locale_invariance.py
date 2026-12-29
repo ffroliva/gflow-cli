@@ -15,8 +15,10 @@ TRANSPORTS = Path(__file__).parents[3] / "src/gflow_cli/api/transports"
 CONTRACTS = {"_ui_common.py": ("ui_transport", 72), "_video_common.py": ("video_mixin", 10)}
 LABEL = re.compile(
     r"(?:^|>>\s*)text\s*=|\[\s*(?:aria-label|placeholder|title|alt)\s*[*^$~|]?="
+    r"|(?:normalize-space\(\s*(?:\.|text\(\))?\s*\)|text\(\))\s*="
+    r"|:(?:has-text|text-matches)\("
     # Material icons use their invariant ligatures as text.
-    r"|:(?<!mat-icon:)(?<!google-symbols:)(?<!\bi:)(?:has-text|text(?:-is|-matches)?)\(",
+    r"|:(?<!mat-icon:)(?<!google-symbols:)(?<!\bi:)text(?:-is)?\(",
     re.IGNORECASE,
 )
 # Avoid constructing a syntax tree for wire-only modules. Include escaped literals.
@@ -137,7 +139,7 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
-            and LABEL.search(node.value)
+            and LABEL.search(node.value.replace("mat-icon[normalize-space()='add']", ""))
         ):
             if remaining and repr(node.value) in legacy:
                 remaining -= 1
@@ -155,6 +157,12 @@ def _label_lines(source: str, path: str = "") -> list[int]:
     "source",
     [
         """page.locator("button:has-text('Save')")""",
+        """page.locator("button:has(i:has-text('Guardar'))")""",
+        """page.locator("button:has(i:text-matches('Guardar'))")""",
+        """page.locator("//button[normalize-space()='Save']")""",
+        """page.locator("//button[.//mat-icon[normalize-space()='Guardar']]")""",
+        """page.locator("//button[text()='Speichern']")""",
+        """page.locator("xpath=//button[normalize-space(.) = 'Salvar']")""",
         """page.locator("[aria-label*='Aceitar' i]")""",
         """page.locator("text=設定")""",
         """page.locator("div:text-is('OK')")""",
@@ -199,6 +207,7 @@ def test_ignores_examples_and_accepts_structural_anchors_and_tokens() -> None:
 # page.get_by_label("Save")
 page.locator("[role='button'][aria-pressed]:has(mat-icon:text-is('add'))")
 page.locator("button:has(i.google-symbols:text('close'))")
+page.locator("xpath=//button[.//mat-icon[normalize-space()='add']]")
 page.locator("a[href*='changelog']")
 def _pin_r2v_duration():
     radios.filter(has_text=_duration(wanted))
