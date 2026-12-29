@@ -105,7 +105,7 @@ def _run_child(*args: str) -> int:
         env["GFLOW_CLI_ENV_FILE"] = str(env_file)
     # -P: a gflow_cli folder in the current directory must not shadow the install.
     argv = [sys.executable, "-P", "-m", "gflow_cli.cli", *args]
-    with subprocess.Popen(argv, env=env) as child:  # noqa: S603 - fixed argv, no shell
+    with subprocess.Popen(argv, env=env) as child:  # noqa: S603
         try:
             code = child.wait()
         except KeyboardInterrupt:
