@@ -227,12 +227,12 @@ the five other mirror axes), which no command here can check and no CI gate can 
   miss raises exit 11.
 
   **A third measured exception is the image aspect dropdown's ratio (#1772, #1967).**
-  Use the ligature radios where available. On pages with `.aspect-ratio-menu-trigger`,
-  keep that button separate from the model picker. Match only the whole ratio token in
+  Use the ligature radios when `.aspect-ratio-menu-trigger` is absent. When present,
+  keep that trigger separate from the model picker. Match only the whole ratio token in
   each `[role='menuitemradio']` with `_mc_settings_pane.aspect_token_pattern`. A missing
   ratio raises exit 23 before any option is clicked.
 
-  On 2026-12-29 one account served the same 14 distinct ratios alongside localized text
+  On 2026-12-29 one account served the same 14 distinct ratios alongside additional text
   in English (`en`) and Simplified Chinese (`zh-CN`). On both pages the driver selected
   `1:1` from `9:16`, read the new ratio from the trigger and restored `9:16`. This check
   exercised the settings only. The hermetic browser regression is
