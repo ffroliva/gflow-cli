@@ -44,7 +44,7 @@ jobs:
 
       # The key list comes from develop, not from the tagged commit (see the script).
       - name: Verify a trusted key signed the tag
-        run: python3 scripts/ci/verify_release_tag.py "$GITHUB_REF_NAME" --signers-ref origin/develop
+        run: python3 scripts/ci/verify_release_tag.py "$GITHUB_REF_NAME" --signers-ref refs/remotes/origin/develop
 
       - name: Verify tag matches pyproject version
         run: |

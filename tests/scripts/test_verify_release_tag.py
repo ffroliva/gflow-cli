@@ -76,7 +76,7 @@ def _sign(git: Git, tmp_path: Path, tag: str, key: str) -> None:
 
 
 def _run(tag: str) -> int:
-    return script.main([tag, "--signers-ref", "trusted"])
+    return script.main([tag, "--signers-ref", "refs/heads/trusted"])
 
 
 @needs_keygen
@@ -102,6 +102,22 @@ def test_signature_words_in_an_unsigned_tag_are_refused(repo: Git) -> None:
         "tag", "-a", "v1.0.0", "-m", "-----BEGIN SSH SIGNATURE-----\nx\n-----END SSH SIGNATURE-----"
     )
     assert _run("v1.0.0") == 1
+
+
+@needs_keygen
+def test_a_tag_named_like_the_branch_cannot_supply_the_key_list(
+    repo: Git, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git resolves a short name to a tag before a branch, and the workflow fetches every tag."""
+    repo("update-ref", "refs/remotes/origin/develop", "trusted")
+    public = (tmp_path / "stranger.pub").read_text(encoding="utf-8")
+    Path(script.SIGNERS).write_text(f"releaser@example.com {public}", encoding="utf-8")
+    repo("commit", "-qam", "own key")
+    repo("tag", "origin/develop")
+    _sign(repo, tmp_path, "v1.0.0", "stranger")
+    assert script.main(["v1.0.0"]) == 1
+    assert script.main(["v1.0.0", "--signers-ref", "origin/develop"]) == 1
+    assert "refs/" in capsys.readouterr().err
 
 
 @needs_keygen
@@ -145,7 +161,7 @@ def test_lightweight_unsigned_and_missing_tags_are_refused(
 @needs_keygen
 def test_a_missing_key_list_is_refused(repo: Git, tmp_path: Path) -> None:
     _sign(repo, tmp_path, "v1.0.0", "trusted")
-    assert script.main(["v1.0.0", "--signers-ref", "no-such-branch"]) == 1
+    assert script.main(["v1.0.0", "--signers-ref", "refs/heads/no-such-branch"]) == 1
 
 
 def test_the_release_verifies_the_tag_before_it_builds_or_publishes() -> None:

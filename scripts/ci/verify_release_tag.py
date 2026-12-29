@@ -12,7 +12,7 @@ This cannot stop someone who may push both a tag and a changed workflow: a tag p
 workflow of the tagged commit. That needs a tag ruleset and reviewers on the ``pypi``
 environment, which are repository settings (docs/GITHUB.md).
 
-Usage: verify_release_tag.py TAG [--signers-ref origin/develop]
+Usage: verify_release_tag.py TAG [--signers-ref refs/remotes/origin/develop]
 Exit 0 trusted, 1 refused.
 """
 
@@ -54,6 +54,10 @@ def verify(tag: str, signers_ref: str) -> None:
     named = re.search(r"^tag (.+)$", header, re.MULTILINE)
     if named is None or named[1] != tag:
         raise RefusedError(f"the tag object behind {tag} was signed under another name.")
+    # Git resolves a short name to a tag before a branch, and anyone who may push a tag could
+    # name one "origin/develop".
+    if not signers_ref.startswith(("refs/remotes/", "refs/heads/")):
+        raise RefusedError(f"--signers-ref must be a full branch ref (refs/...), not {signers_ref}")
     signers = _git("show", f"{signers_ref}:{SIGNERS}")
     if signers.returncode != 0:
         raise RefusedError(f"cannot read {SIGNERS} from {signers_ref}: {signers.stderr.strip()}")
@@ -86,7 +90,7 @@ def verify(tag: str, signers_ref: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify a release tag's signature.")
     parser.add_argument("tag")
-    parser.add_argument("--signers-ref", default="origin/develop")
+    parser.add_argument("--signers-ref", default="refs/remotes/origin/develop")
     args = parser.parse_args(argv)
     try:
         verify(args.tag, args.signers_ref)

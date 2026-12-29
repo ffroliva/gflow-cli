@@ -113,6 +113,13 @@ async def test_the_key_of_another_request_is_refused(jobs: _Jobs, changed: dict[
     assert len(jobs.ran) == 1
 
 
+async def test_a_finished_outcome_does_not_wait_for_another_job(jobs: _Jobs) -> None:
+    first = await _image()
+    async with tools._profile_lock("default"):  # another job of the profile is running
+        again = await asyncio.wait_for(_image(), timeout=5)
+    assert again == first | {"idempotent_replay": True}
+
+
 @pytest.mark.parametrize("failed", [False, True])
 async def test_the_collection_is_part_of_the_request(jobs: _Jobs, failed: bool) -> None:
     """The images move after the job, so the same key must not move them somewhere else."""

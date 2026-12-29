@@ -103,9 +103,11 @@ async def replay(
                 "This idempotency_key belongs to a different request: an argument, the profile or "
                 "a local file's content differs. Use a new key for a new generation.",
             )
-        if task.status == "processing":
-            recover_task(repo, task_id)  # a job whose process died; a live one holds its lease
-    if wait:
+        unfinished = task.status in ("pending", "processing")
+        # Settles a job whose process died; a live one holds its lease.
+        if task.status == "processing" and recover_task(repo, task_id):
+            unfinished = False
+    if wait and unfinished:  # a recorded outcome must not wait for the profile's other jobs
         await tools._execute_claimed(profile, task_id, db_path)  # pyright: ignore[reportPrivateUsage]
     elif task.status == "pending" and task_id not in DETACHED:
         detach(task_id, _run_orphan(profile, task_id, db_path), lambda: None)
