@@ -156,6 +156,16 @@ def test_parse_collections_reconstructs_nested_paths_and_drops_archived() -> Non
 
 
 @pytest.mark.unit
+def test_sparse_collection_items_keep_the_response_specific_project_default() -> None:
+    row = [ITEM_WF_1, " ", None, [0, None, True, None, 7]]
+    _, items = wire.parse_collections_from_zzl0ze([[], [row]], PROJECT_ID)
+    assert items == [wire.CollectionItem(ITEM_WF_1, "", None, "0", True, PROJECT_ID)]
+    assert wire.parse_move_to_collection_response([[row]]) == [
+        {"item_id": ITEM_WF_1, "collection_id": None, "primary_media_id": "", "project_id": ""}
+    ]
+
+
+@pytest.mark.unit
 def test_parse_collections_handles_cycles_and_malformed_frames() -> None:
     # Cyclic parent references must terminate cleanly without infinite recursion.
     cyclic = [
