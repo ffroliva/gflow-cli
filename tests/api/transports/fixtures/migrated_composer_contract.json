@@ -129,7 +129,7 @@
     "_I2V_FIRST_LAST_TOKEN": "Pattern: re.compile('(?:^|_)i2v_(?:[a-z0-9]+_)*fl(?:_|$)')",
     "_OPTION_TITLES_JS": "str: \"(sel) => [...document.querySelectorAll(sel)].map(o => { const t = o.querySelector('.asset-title'); return ((t && t.textContent) || '').trim(); })\"",
     "_OPTION_TOKENS_JS": "str: \"(sel) => [...document.querySelectorAll(sel)].map(o => { const img = o.querySelector('img'); const m = ((img && img.getAttribute('src')) || '').match(/\\\\/asb\\\\/([A-Za-z0-9_-]+)/); return m ? m[1] : ''; })\"",
-    "_count": "function (label: 'str') -> 're.Pattern[str]' sha=54cc6897168fde6c",
+    "_count": "function (label: 'str') -> 're.Pattern[str]' sha=fce0a2181ff848dd",
     "_duration": "function (label: 'str') -> 're.Pattern[str]' sha=b09b11405ba16f81",
     "_first_uuid": "function (text: 'str') -> 'str | None' sha=49d33dac68bcc1d0",
     "_guard_image_submit": "function (route: 'Any', request: 'Any', reference_ids: 'tuple[str, ...]', model: 'ImageModel | None', entity_ids: 'tuple[str, ...]' = (), *, on_judged: 'Callable[[str | None], None] | None' = None) -> 'str | None' sha=31c6d1a51ae4fd80",

@@ -806,8 +806,8 @@ def _count(label: str) -> re.Pattern[str]:
     num = digit_pattern(label.strip().removeprefix("x").removesuffix("x").strip())
     return re.compile(
         rf"^\s*(?:[x×]\s*)?{num}(?!{ANY_DECIMAL_DIGIT})(?!\s*[:/])"
-        r"(?!\s*(?:[pPkK]|s\b|Sek|giây|seg|ثاني|ثوان|ثانية))"
-        rf"\s*(?:[x×]|[^{DECIMAL_RANGE_BODY}:/]+)?$",
+        r"(?!\s*(?:[pPkK]|s\b|Sek|giây|seg|ثاني|ثوان|ثانية|ثانیه))"
+        r"\s*(?:[x×]|[-a-zA-Z\s]+|مرات|مرة)?$",
         re.IGNORECASE,
     )
 
