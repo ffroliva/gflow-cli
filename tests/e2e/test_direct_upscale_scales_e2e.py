@@ -19,7 +19,7 @@ unusual activity (exit 10), or names the refusal (``MODEL_ACCESS_DENIED``, exit 
 refusal tests assert that the final error points to the clip's download
 options (#1573), and skip on an account Flow accepts. The success cases skip when Flow
 names that refusal for the account's plan (exit 22), or refuses as unusual activity while
-the clip's download menu lists the scale disabled (#559); the refusal alone still fails them.
+every candidate's menu lists the scale disabled (#559). The refusal alone still fails them.
 
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
         tests/e2e/test_direct_upscale_scales_e2e.py -v
@@ -157,6 +157,24 @@ def _skip_if_refused_on_plan(proc: subprocess.CompletedProcess[str]) -> None:
         skip_if_1080p_refused_on_plan(json.loads(proc.stdout).get("error"))
 
 
+def _record_failure(
+    error: object, env: RedactedEnv, rows: list[tuple[Any, ...]], scale: str, failures: list[str]
+) -> None:
+    if not isinstance(error, dict) or error.get("charged") != "no":
+        pytest.fail("Cannot rule out a charge. No further upscale attempted.")
+    if not failures:  # a later disabled clip must never hide an earlier failure
+        skip_if_1080p_refused_on_plan(error)
+        skip_if_refused_and_scale_disabled(
+            error,
+            env,
+            rows[0][1],
+            rows[0][0],
+            scale,
+            alternatives=((row[1], row[0]) for row in rows[1:]),
+        )
+    failures.append(f"{error.get('title')}: {error.get('detail')}")
+
+
 def _balance(env: RedactedEnv) -> int:
     proc = _gflow(env, "credits", "user", "--json")
     assert proc.returncode == 0, f"gflow credits failed (exit {proc.returncode})"
@@ -190,12 +208,9 @@ def test_cli_upscale_goes_direct(
             *("video", "upscale", media_id, "--scale", scale, "--json"),
             *("--project", project_id, "--out", str(out_dir)),
         )
-        _skip_if_refused_on_plan(proc)
         if proc.returncode != 0:
-            if proc.stdout.lstrip().startswith("{"):
-                error = json.loads(proc.stdout).get("error")
-                skip_if_refused_and_scale_disabled(error, e2e_env, project_id, media_id, scale)
-            failures.append(f"exit {proc.returncode}: {_reason(proc)}")
+            assert proc.stdout.lstrip().startswith("{"), _reason(proc)
+            _record_failure(json.loads(proc.stdout).get("error"), e2e_env, rows, scale, failures)
             continue
         result = json.loads(proc.stdout)
         assert result["route"] == "direct", result
@@ -241,11 +256,7 @@ def test_mcp_upscale_goes_direct(
             )
         )
         if result.get("status") not in ("completed", "ok"):
-            error = result.get("error")
-            skip_if_1080p_refused_on_plan(error)
-            skip_if_refused_and_scale_disabled(error, mcp_env, row[1], row[0], scale)
-            title = result.get("title") or result.get("status")
-            failures.append(f"{title}: {result.get('detail')}")
+            _record_failure(result.get("error"), mcp_env, rows, scale, failures)
             continue
         assert result["route"] == "direct", result
         _check_output(Path(result["path"]), short_side)

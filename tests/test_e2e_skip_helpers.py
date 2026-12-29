@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import subprocess
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -18,6 +20,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
+from tests.e2e._redacted_env import RedactedEnv
 from tests.e2e.conftest import (
     MODEL_ACCESS_DENIED,
     NANO_PRO_NOT_OFFERED,
@@ -202,17 +205,66 @@ def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPat
     "items",
     [
         [("1080p Upscaled", False)],
+        [("1080p", False), ("1080p", True)],
         [("720p Original size", False), ("720p Upscaled", True)],
         [("1080p Upscaled", True)],
         [],
     ],
-    ids=["offered", "not-listed", "nothing-enabled", "empty"],
+    ids=["offered", "ambiguous", "not-listed", "nothing-enabled", "empty"],
 )
 def test_a_refused_scale_the_menu_does_not_disable_stays_a_failure(
     items: list[tuple[str, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _menu_lists(monkeypatch, *items)
     _assert_no_skip(_WAF)
+
+
+@pytest.mark.parametrize("adapter", ["cli", "mcp"])
+@pytest.mark.parametrize(
+    ("states", "charged", "skips"),
+    [
+        ((False, True), "no", False),
+        ((True, False), "no", False),
+        ((None, True), "no", False),
+        ((True, True), "no", True),
+        ((True, True), "maybe", False),
+    ],
+)
+def test_direct_upscale_skip_requires_all_candidates_disabled(
+    adapter: str,
+    states: tuple[bool | None, bool | None],
+    charged: str,
+    skips: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from tests.e2e import test_direct_upscale_scales_e2e as direct
+
+    env = RedactedEnv(_ENV, GFLOW_CLI_DB_PATH="unused", GFLOW_CLI_OUTPUT_DIR=str(tmp_path))
+    rows = [("a", "p"), ("b", "q")]
+    monkeypatch.setattr(direct, "_real_rows", lambda *_: rows)
+    monkeypatch.setattr(direct, "_seed", lambda *_: None)
+    monkeypatch.setattr(direct, "_balance", lambda *_: 0)
+
+    async def menu(env: object, project: str, media: str) -> list[tuple[str, bool]]:
+        state = states[rows.index((media, project))]
+        return [("720p", False)] + ([] if state is None else [("1080p", state)])
+
+    monkeypatch.setattr("tests.e2e.conftest._download_menu", menu)
+    result = {"status": "error", "error": {**_WAF, "charged": charged}}
+    cli = Mock(return_value=subprocess.CompletedProcess([], 10, json.dumps(result), ""))
+    mcp = AsyncMock(return_value=result)
+    monkeypatch.setattr(direct, "_gflow", cli)
+    monkeypatch.setattr(direct.mcp_tools, "gflow_upscale_video", mcp)
+    with pytest.raises((pytest.skip.Exception, pytest.fail.Exception)) as raised:
+        if adapter == "cli":
+            direct.test_cli_upscale_goes_direct(
+                "1080p_portrait_or_long", env, monkeypatch, tmp_path
+            )
+        else:
+            direct.test_mcp_upscale_goes_direct("1080p_portrait_or_long", env, monkeypatch)
+    assert isinstance(raised.value, pytest.skip.Exception) is skips
+    assert cli.call_count + mcp.call_count == (1 if charged != "no" or skips else 2)
 
 
 @pytest.mark.parametrize(
