@@ -284,7 +284,7 @@ Run the check the release workflow runs, before pushing the tag:
 
 ```bash
 git fetch origin +refs/heads/develop:refs/remotes/origin/develop &&
-  python scripts/ci/verify_release_tag.py v<NEW_VERSION>   # expect exit 0
+  uv run python scripts/ci/verify_release_tag.py v<NEW_VERSION>   # expect exit 0
 ```
 
 If it refuses, **STOP**: the workflow will refuse too. Delete the local tag, fix the key or its
