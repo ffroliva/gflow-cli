@@ -9,8 +9,8 @@ directory; what flow.google.com cannot drive yet is refused before any browser s
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
+import os
 import re
 import tempfile
 from pathlib import Path
@@ -127,6 +127,19 @@ async def _load(
         raise ValueError(exc.detail) from None
 
 
+def _staged(path: Path, content: bytes) -> Path:
+    """Write ``content`` beside ``path``. The name is fresh and created exclusively, so the
+    write never follows a planted link."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".pending")
+    try:
+        with os.fdopen(fd, "wb") as staged:
+            staged.write(content)
+    except OSError:
+        Path(name).unlink(missing_ok=True)
+        raise
+    return Path(name)
+
+
 async def _checked_and_stored(
     path: Path, manifest_toml: str | None, clips_dir: Path | None, flow_host: str
 ) -> tuple[Path, str | None] | None:
@@ -134,17 +147,10 @@ async def _checked_and_stored(
     digest = None
     try:
         if manifest_toml is not None:
-            # Created exclusively under a fresh name, so the write never follows a planted link.
-            with tempfile.NamedTemporaryFile(
-                dir=path.parent, prefix=path.name + ".", suffix=".pending", delete=False
-            ) as staged:
-                source = Path(staged.name)
-                content = manifest_toml.encode("utf-8")
-                await asyncio.to_thread(staged.write, content)
+            content = manifest_toml.encode("utf-8")
+            source = _staged(path, content)
             digest = hashlib.sha256(content).hexdigest()
-        manifest = await asyncio.to_thread(
-            _checked, source, flow_host, MovieState.state_path_for(path)
-        )
+        manifest = _checked(source, flow_host, MovieState.state_path_for(path))
         if clips_dir is None and manifest.output_dir:
             clips_dir = _confine(manifest.output_dir)
         if clips_dir is None:

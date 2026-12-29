@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -71,6 +72,21 @@ def test_a_movie_run_takes_a_rate_limit_token(
     assert world["submits"] == []
     assert stored.read_text(encoding="utf-8") == _manifest()
     assert not list(stored.parent.glob("*.pending"))
+
+
+def test_a_failed_manifest_write_leaves_no_staged_file(tmp_path: Path) -> None:
+    from gflow_cli.mcp import movie_tools
+
+    real = os.fdopen
+
+    def full_disk(fd: int, mode: str) -> Any:
+        stream = real(fd, mode)
+        stream.close()
+        raise OSError("No space left on device")
+
+    with patch.object(movie_tools.os, "fdopen", full_disk), pytest.raises(OSError, match="space"):
+        movie_tools._staged(tmp_path / "movie.toml", b"title = 1")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_invalid_visibility_preserves_the_queued_manifest(world: dict[str, Any]) -> None:
