@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -12,9 +12,10 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from gflow_cli import json_output
+from gflow_cli import json_output, profile_store
 from gflow_cli._cli_helpers import (
     OutputFormat,
+    _profile_resolution_error,
     _validate_project_id,
     output_format_option,
     run_with_handlers,
@@ -35,6 +36,23 @@ if TYPE_CHECKING:
 
 console = Console()
 logger = structlog.get_logger(__name__)
+
+
+def _run_collection_with_handlers(
+    coro_factory: Callable[[], Coroutine[Any, Any, None]],
+    *,
+    cli_command: str,
+    as_json: bool,
+    output_format: str,
+) -> None:
+    async def _run() -> None:
+        try:
+            await coro_factory()
+        except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError) as exc:
+            _profile_resolution_error(exc)
+
+    run_with_handlers(_run, cli_command=cli_command, as_json=as_json, output_format=output_format)
+
 
 collection_option = click.option(
     "--collection",
@@ -270,7 +288,7 @@ def list_subcommand(
         )
         _emit_list_result(result, output_format, is_json)
 
-    run_with_handlers(
+    _run_collection_with_handlers(
         _run, cli_command="collection list", as_json=is_json, output_format=output_format
     )
 
@@ -312,7 +330,7 @@ def create_subcommand(
             col = result["collection"]
             click.echo(f"{verb} collection {col['path']} ({col['collection_id']}).")
 
-    run_with_handlers(
+    _run_collection_with_handlers(
         _run, cli_command="collection create", as_json=is_json, output_format=output_format
     )
 
@@ -377,7 +395,7 @@ def move_subcommand(
                 click.echo(_missing_ids_warning(missing), err=True)
             _result_notes(result)
 
-    run_with_handlers(
+    _run_collection_with_handlers(
         _run, cli_command="collection move", as_json=is_json, output_format=output_format
     )
 
@@ -420,7 +438,7 @@ def rename_subcommand(
                 f"Renamed {result['previous_path']} -> {col['path']} ({col['collection_id']})."
             )
 
-    run_with_handlers(
+    _run_collection_with_handlers(
         _run, cli_command="collection rename", as_json=is_json, output_format=output_format
     )
 
@@ -471,6 +489,6 @@ def delete_subcommand(
                 f"in project {result['project_id']}."
             )
 
-    run_with_handlers(
+    _run_collection_with_handlers(
         _run, cli_command="collection delete", as_json=is_json, output_format=output_format
     )

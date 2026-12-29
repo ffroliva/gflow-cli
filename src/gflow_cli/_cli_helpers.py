@@ -114,6 +114,7 @@ __all__ = [
     "_handle_gflow_error",
     "_handle_unhandled_error",
     "_make_provider_dir",
+    "_profile_resolution_error",
     "_resolve_profile",
     "_validate_project_id",
     "apply_tool_option",
@@ -1583,18 +1584,25 @@ def _resolve_profile(profile: str | None) -> str:
         return profile
     try:
         return profile_store.resolve_profile(None)
-    except profile_store.NoProfilesError as exc:
+    except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError) as exc:
+        _profile_resolution_error(exc)
+
+
+def _profile_resolution_error(
+    exc: profile_store.NoProfilesError | profile_store.NoDefaultProfileError,
+) -> NoReturn:
+    """Render the typed preflight error for a failed implicit profile selection."""
+    if isinstance(exc, profile_store.NoProfilesError):
         _preflight_exit(
             f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", type(exc).__name__
         )
-    except profile_store.NoDefaultProfileError as exc:
-        _preflight_exit(
-            f"[yellow]{escape(str(exc))}[/yellow]",
-            str(exc),
-            "no-default-profile",
-            type(exc).__name__,
-            available_profiles=exc.available,
-        )
+    _preflight_exit(
+        f"[yellow]{escape(str(exc))}[/yellow]",
+        str(exc),
+        "no-default-profile",
+        type(exc).__name__,
+        available_profiles=exc.available,
+    )
 
 
 def _make_provider_dir(profile_name: str) -> Path:
