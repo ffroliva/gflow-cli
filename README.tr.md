@@ -12,6 +12,32 @@
 
 > Bu, [README.md](README.md) belgesinin Türkçe çevirisidir. Farklılık olması durumunda İngilizce sürüm geçerlidir. Komutlar, bayraklar, ortam değişkenleri ve program çıktıları İngilizce bırakılmıştır. Bir çeviri hatası mı buldunuz? Bir [issue](https://github.com/ffroliva/gflow-cli/issues) veya pull request açın.
 
+## Kurulum betiğini çalıştırma
+
+Sihirbazı şimdi başlatmak için [develop dalında](https://github.com/ffroliva/gflow-cli/tree/develop) depo kök dizininden [uv](https://docs.astral.sh/uv/getting-started/installation/) ile şu komutu çalıştırın.
+
+```bash
+uv run --frozen gflow setup
+```
+
+Bir MCP istemcisini bu şekilde bağlarsanız depoyu ve `.venv` dizinini aynı konumda tutun. Depoyu taşırsanız ortamı `uv sync` ile yeniden oluşturun. İstemcideki `gflow` sunucu komutunu `.venv/bin/gflow` dosyasının (Windows’ta `.venv\Scripts\gflow.exe`) yeni mutlak yoluyla değiştirip istemciyi yeniden başlatın. Sihirbaz mevcut kayıtları korur.
+
+> **PyPI’daki 0.124.0 sürümünde** `gflow setup` yoktur. Aşağıdaki betikler bu sürümü ilk kez kurarken CLI’ı yükler ve ardından 11 çıkış koduyla durur. Sihirbazı kullanmak için yukarıdaki komutu çalıştırın.
+
+Depo kök dizininde işletim sisteminize uygun komutu çalıştırın.
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -128,7 +154,7 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 | | |
 |---|---|
 | **Nedir?** | Google Flow için hem CLI (`gflow`) hem de MCP sunucusu (`gflow mcp run`, `gflow serve`) olan tek bir Python paketi |
-| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **41 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
+| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **47 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
 | **Terminal yüzeyi** | Çoğu `--json` çıktılı, tipli çıkış kodlarına sahip 70+ komut; `gflow --help --json` ajanlar için tüm ağacı yazdırır |
 | **Video modelleri** | Veo 3.1 Lite ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
 | **Görsel modelleri** | Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 |
@@ -148,6 +174,21 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 - **Harcama ve medyayı takip etme**: Veo kredi bakiyesi (`gflow credits`), yerel medya kataloğu (`gflow data`), sağlık kontrolü (`gflow doctor`), yerel bir olay paketinden taslağı hazırlanan hata raporu (`gflow feedback`) ve S3, MinIO veya Google Cloud Storage'a çıktı.
 
 Yoldaki özellikler [#1367](https://github.com/ffroliva/gflow-cli/issues/1367) altında izlenir.
+
+## Windows, macOS veya Linux’ta gflow-cli nasıl kurulur?
+
+Sihirbazı içeren kararlı sürümlerde Google Flow CLI’ı `uv` ile yükleyip kurulumu başlatabilirsiniz.
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Chrome’da Google hesabınıza giriş yapabilir ve MCP üzerinden bağlamak istediğiniz yapay zekâ asistanlarını seçebilirsiniz. Her iki adımı da Enter tuşuyla atlayabilirsiniz. Kurulumu dilediğiniz zaman yeniden çalıştırabilirsiniz. Kurulum Flow kredisi harcamaz.
+
+uv yüklü değilse [son kararlı sürümün](https://github.com/ffroliva/gflow-cli/releases/latest) `INSTALL.md` dosyasındaki PowerShell veya Bash komutunu kullanın. Komut, betiği çalıştırmadan önce sağlama toplamını doğrular. Dosya veya `gflow setup` komutu yoksa aşağıdaki elle kurulum adımlarını izleyin.
+
+CI ortamında `gflow setup --non-interactive` yalnızca tanılama yapar. Çıkış kodu 33, `gflow doctor` komutunun eksik profil gibi kontrol edilmesi gereken bir durum bulduğunu gösterir. [Kurulum ve sorun giderme](https://ffroliva.github.io/gflow-cli/docs/installation/)
 
 ## Claude Code, Cursor veya Codex'i Google Flow'a nasıl bağlarım?
 
@@ -267,7 +308,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Yüzeyler | CLI ve MCP sunucusu (41 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
+| Yüzeyler | CLI ve MCP sunucusu (47 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
 | Kurulum | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, ikili dosyalar | klon, `pip install -e`, paketlenmemiş Chrome uzantısı, köprü süreci | npm | git clone, paketlenmemiş uzantıyı yükleme |
 | Resmî MCP Kayıt Defteri | Evet | — | — | — | MCP yok | MCP yok |
 | HTTP üzerinden MCP | Evet (`gflow serve`) | — | — | SSE (kendi `docs/MCP_GUIDE.md` belgesine göre) | MCP yok | MCP yok |

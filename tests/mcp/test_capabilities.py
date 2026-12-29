@@ -77,6 +77,11 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "character rm": None,
     "character show": None,
     "character voices": None,
+    "collection list": None,
+    "collection create": None,
+    "collection move": None,
+    "collection rename": None,
+    "collection delete": None,
     "config get": None,
     "config list": None,
     "config path": None,
@@ -132,6 +137,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "tools run": None,
     "tools show": None,
     "update": None,
+    "setup": None,  # onboarding of this machine, outside the generation lifecycle
     "video upscale": None,
     "video assemble": None,
 }

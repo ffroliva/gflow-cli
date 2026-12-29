@@ -45,14 +45,21 @@ release tag, so `server.json` is always the released one.
 
 ### If the release job fails after PyPI
 
-The PyPI upload is step 3 and the Release is step 4, so a failure in between leaves the wheel
-**already published**. `pypa/gh-action-pypi-publish` runs without `skip-existing`, so re-running
-the workflow fails on the duplicate filename, and re-tagging is not permitted. Recover by hand:
+If GitHub Release creation fails after the PyPI upload, the wheel is **already
+published**. Re-running the workflow fails on the duplicate filename. Keep the
+original tag. For a stable release, use a clean checkout of the signed tag
+with the published wheel and source distribution in `dist/`. Recreate the
+installer instructions and checksums from that tag before attaching the assets.
 
 ```bash
-gh release create vX.Y.Z --generate-notes dist/*
+git switch --detach vX.Y.Z
+git verify-tag vX.Y.Z
+uv run --no-project --python 3.12 python scripts/ci/installer_release.py vX.Y.Z
+gh release create vX.Y.Z --verify-tag --generate-notes dist/* install.sh install.ps1 INSTALL.md SHA256SUMS
 gh workflow run mcp-registry.yml --ref vX.Y.Z -f version=X.Y.Z
 ```
+
+For a prerelease, attach only `dist/*` with `--prerelease` and skip the registry dispatch.
 
 The registry publish needs its own dispatch because it hangs off the release job via
 `needs:`, so a failed release job means it never ran. Dispatch it against the **tag** — a

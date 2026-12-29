@@ -14,6 +14,9 @@ CLI command reference. For environment variables see [CONFIGURATION](CONFIGURATI
 gflow [OPTIONS] COMMAND [ARGS]...
 
 Commands:
+  setup     Guide sign-in and MCP client selection, then run diagnostics.
+    --non-interactive           Run diagnostics only, without prompts.
+
   docs      Browse gflow's own documentation (offline, read-only).
     (no args)                   List every topic and what it covers.
     TOPIC                       Print one page as raw Markdown (pipes cleanly).
@@ -50,6 +53,13 @@ Commands:
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
     restore                     Restore a trashed item to its project (credit-free).
+
+  collection Manage nested Flow project collections / folders (credit-free).
+    list                        List collections (and optionally items) in a project.
+    create                      Create a collection or nested slash path idempotently.
+    move                        Move media item(s) into a collection or project root.
+    rename                      Rename an existing collection in place.
+    delete                      Delete a collection and move its contents to Trash.
 
   scene     Compose Flow Scenes (Add Clip) — credit-free REST.
     create                      Compose ordered, trimmable clips into a scene (optional extended .mp4).
@@ -134,6 +144,41 @@ quota; `--image` is free). Reads, local catalog work, local conversions (`image 
 `video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
+
+### `gflow collection`
+
+Manage nested Google Flow project folders over the wire (0 credits, automatic headless fallback under a proxy):
+
+```bash
+gflow collection list --project <PROJECT_ID> [--items] [--collection PATH_OR_ID] [--json]
+gflow collection create "World/Locs/Area/Assets" --project <PROJECT_ID> [--parent PATH_OR_ID] [--json]
+gflow collection move <MEDIA_ID...> --project <PROJECT_ID> [--collection PATH_OR_ID] [--create-if-missing] [--json]
+gflow collection rename "Old/Path" "NewName" --project <PROJECT_ID> [--json]
+gflow collection delete "Old/Path" --project <PROJECT_ID> --yes [--json]
+```
+
+Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image i2i`, or `gflow image generate` to auto-move generated images into a collection (creating missing path segments).
+If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
+was not moved (`missing_ids` or `collection_move_error` in `--json`).
+
+`PATH_OR_ID` is a collection UUID or the full path from the project root: `Props` means the root
+folder `Props`, never `World/Props`.
+
+Flow lists a change about 10 s late (measured 2026-12-28). `create`, `move`, `rename` and `delete`
+therefore wait, for about 45 s at most (a later step still reads once), until Flow's listing shows it, so a script can run them one after
+another. If the listing is still behind, the command succeeds and `--json` has
+`"listing_pending": true`: check `collection list` before you create the same path again. Two
+commands that create the same path at the same time can still make two folders. A generation or an
+upload with `--collection` waits the same way before it prints its result; the files are already
+saved.
+
+An image inside a collection works as `image i2i --ref <media id>` wherever gflow sends the request
+directly ([DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md) lists the shapes; the default model at any of the
+five common aspects is one). Any other shape goes through Flow's composer, which finds only images
+in the project root: the command stops with exit 32, uncharged. Pass the local file to `--ref`
+there, or move the image to the root first.
+
+Local copies follow collections; see the note under media Trash below.
 
 ## `gflow docs`
 
@@ -295,8 +340,11 @@ Options:
   --project ID              Upload into this existing project (default: GFLOW_CLI_PROJECT, else a new one).
   --profile NAME            Profile name (overrides default).
   --transport NAME          Override the transport strategy.
+  --collection PATH_OR_ID   Put the image into this collection (slash paths are created if missing).
   -o, --output json|table   Output format; --json is an alias for -o json.
 ```
+
+With `--collection`, a failed move leaves the upload in place and reports `collection_move_error`.
 
 The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) and the **20 MB size cap** before any browser starts; anything else exits 2 and nothing is sent. An upload Flow refuses exits 27 (`MediaUploadRejectedError`). With `--project` the browser runs headless under `GFLOW_CLI_BROWSER_VISIBILITY=auto`, as for `image i2i --ref`; creating a new project keeps it headed ([BROWSER_MODES.md](BROWSER_MODES.md)).
 
@@ -1528,7 +1576,8 @@ Options:
 > and the run then routes exactly as if you had passed it. `i2v` runs there too — from local
 > `--initial-frame` / `--end-frame` files **or** image UUIDs the local catalog
 > records in the same `--project` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542),
-> caption optional since #2280;
+> caption optional since #2280; an image inside a collection must first be moved out with
+> `gflow collection move`;
 > see [`gflow video i2v`](#gflow-video-i2v)) — as does
 > `r2v` from local `--ref` files (see [`gflow video r2v`](#gflow-video-r2v)). A frame
 > given by a cross-project UUID or `@Name`, and video character references outside `r2v`,
@@ -2878,8 +2927,8 @@ Options:
 ```
 
 - Accepts a Flow media UUID (`flow_media_id`), local catalog asset ID, or workflow UUID.
-- An image is trashed by the id Flow's Trash takes for it, its workflow id, while the output and the restore hint keep the media id gflow reports for it ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)). A video is trashed by its media id. An image cataloged without a workflow id (an uploaded image, for example) is still sent by its media id, which Flow may refuse with `code=5`; if you know the image's workflow id, pass it with `--project`, since an id the catalog does not know is sent as given.
-- When `--project` is passed, the project comes from the option; the ID is still looked up in the local catalog under the profile, so a cataloged image is sent by its workflow id. An ID the catalog does not know is sent as given. An ID that matches several cataloged items under the profile resolves to the one in that project; if that still leaves more than one, the command refuses with exit 16 before anything is sent.
+- An image is trashed by the id Flow's Trash takes for it, its workflow id, while the output and the restore hint keep the media id gflow reports for it ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)). A video is trashed by its media id. The catalog has no workflow id for an uploaded image, so gflow reads it from Flow's project listing first. Flow takes a few seconds to list a new upload; gflow waits up to about 45 s, then stops with exit 11 and sends nothing; run the command again in a minute.
+- When `--project` is passed, the project comes from the option; the ID is still looked up in the local catalog under the profile, so a cataloged image is sent by its workflow id. An ID the catalog does not know is looked up in the project's listing, and sent as given if it is not there. An ID that matches several cataloged items under the profile resolves to the one in that project; if that still leaves more than one, the command refuses with exit 16 before anything is sent.
 - Resolves the Flow project ID from the local catalog when `--project` is omitted.
 - If the identifier matches assets across multiple profiles and `--profile` is unset, raises exit 16 (`DataStoreError`) requesting `--profile`.
 - In interactive environments, prompts `Move <kind> <id> in project <project_id> (profile: <profile>) to Flow's Trash? [y/N]: ` unless `--yes` (`-y`) is supplied.
@@ -2903,6 +2952,43 @@ Options:
 - Clears the `metadata.archived` flag via `pGCYOe`.
 
 Exit codes: `0` success, `2` confirmation missing in non-interactive shell or usage error, `16` ambiguous asset across profiles or catalog record missing.
+
+**Local folders follow collections.**
+
+Images generated with `--collection "World/Props"` (CLI or MCP) are saved in
+`<output dir>/World/Props/`. `collection move` and `collection rename` move those files with their
+collection and update the catalog.
+
+- Only files gflow put in a collection folder are moved. Files saved with `--out` or an output
+  file stay where you asked for them.
+- Folder names are made safe for the file system (`..`, separators, reserved Windows names), nothing
+  is written outside the output directory, and no file is overwritten (`name_2.png`).
+- When sibling collections would share a folder (`What?` and `What*`, or `Props` and `props`), the
+  others get a short id suffix (`What_~3f2a`). Files already saved stay until their next move or
+  rename.
+- A note is printed (and returned in `local_files.notes`) when a folder name differs from the
+  collection title. Pass the Flow title to `--collection`, not the folder name.
+- Folders are shared by projects that use the same collection names.
+- If Flow succeeds and the local move fails, the file is kept and the command says where it is
+  (`local_files.errors` in `--json`).
+
+**Out of sync: gone from Flow, still local.**
+
+When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
+deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
+Deletions made in the browser are noticed only when gflow reads the project again:
+`collection list` and `data sync`. A failed read flags nothing. An empty listing flags nothing, a
+partial one flags only items it names as trashed, and a file saved in the last 10 minutes is not
+flagged for being absent. Only generated images and videos and uploaded images are: Flow's list
+can leave out a character image, and edited or extended clips are not measured. `data sync` visits projects with nameless assets first, then projects
+with downloads (newest first), and counts those `--max-projects` left out
+(`downloaded_projects_unchecked` in `--json`). `--limit` caps them too. With `--since`, a project
+is checked only if it has nameless assets in that range, not merely because it has downloads.
+
+The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
+the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
+it: `gflow image upload <file> --project <id> --collection <path>` (MCP `gflow_upload_image`).
+A successful upload clears the flag. Videos cannot be uploaded this way.
 
 ## `gflow data sync`
 
@@ -2998,9 +3084,9 @@ Options:
   --project ID          Limit the sweep to specific Flow project id(s); on
                         flow.google.com, also the projects whose titles are
                         written. Repeatable.
-  --limit N             Visit at most N nameless projects (newest first).
-                        On flow.google.com it bounds the caption sweep, not
-                        the title sync.
+  --limit N             Visit at most N projects: nameless ones first,
+                        then downloaded ones. On flow.google.com it bounds
+                        the caption sweep, not the title sync.
   --since DATETIME      Only consider rows created at/after this time
                         (e.g. 2026-08-01 or 2026-08-01T12:00:00). On
                         flow.google.com it scopes the caption sweep, not
@@ -3312,6 +3398,47 @@ gflow logs clean --file run.log --yes       # remove the values, keep the rest; 
   <https://myaccount.google.com/device-activity> or change the Google password, then run `gflow auth login`.
 
 Exit code `0` when nothing is left, `33` when values or unreadable files remain.
+
+## `gflow setup`
+
+Run `gflow setup` after `uv tool install gflow-cli`, or rerun it to connect an
+assistant later. Leave sign-in and assistant selection blank to skip both.
+You can also run `gflow auth login --browser chrome` separately with a display.
+The wizard spends no credits, accepts no upload terms and generates no media.
+
+For a computer without uv, look for **INSTALL.md** in the assets of a
+[stable release](https://github.com/ffroliva/gflow-cli/releases/latest).
+Review the script for your platform before copying the matching command.
+If the asset is absent, use the [manual uv installation](https://docs.astral.sh/uv/getting-started/installation/).
+The command downloads a versioned script, checks its SHA-256 digest and runs it
+with terminal input available. The digest identifies the script from that release.
+You still trust the release publisher, uv, PyPI and the installed packages.
+The script installs the current stable package, which can be newer than the script.
+
+The installer uses a temporary working directory so a project's local `.env`
+does not configure first sign-in. Running `gflow setup` yourself uses the normal
+configuration for your current directory. Follow any PATH instructions printed
+by the installer. If a download or checksum fails, check your connection, proxy
+and release version before retrying. Keep verification enabled.
+
+The wizard lists detected assistants. Enter comma-separated numbers, review
+the selection and confirm it. Each selection uses [MCP setup](MCP.md) for
+that client. Existing server entries are preserved. Restart changed clients.
+The registered server can expose paid tools. If you need a credit-free server,
+skip this step and configure `gflow mcp run --no-spend` manually.
+
+For unattended installation, run the verified file with
+`bash install.sh --non-interactive` or `.\install.ps1 -NonInteractive`.
+For an installed CLI use `gflow setup --non-interactive`. CI and redirected
+input or output also suppress prompts. Setup then runs only `gflow doctor`,
+which can make read-only requests using an existing profile.
+
+Exit 33 means diagnostics found something to inspect. The package can be
+installed successfully even when a profile or Playwright Chromium is missing.
+Exit 11 indicates a configuration or bootstrap failure. Resolve a conflicting
+install with its original package manager. Use `gflow update` for upgrades.
+To uninstall a uv tool use `uv tool uninstall gflow-cli`. Profiles, assistant
+configuration and generated files are separate from the tool installation.
 
 ## `gflow update`
 
