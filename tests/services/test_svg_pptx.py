@@ -1035,6 +1035,34 @@ def test_composite_shadow_filters_map_to_outer_shadow_on_shapes_and_images(tmp_p
     assert int(over_sh.get("blurRad")) == round(6 * scale)
 
 
+def test_clipped_pictures_retain_geometry_without_unclipped_shadows(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><clipPath id="c"><rect width="50" height="50" rx="8"/></clipPath>'
+        '<filter id="d"><feDropShadow dx="20" dy="0" stdDeviation="0"/></filter></defs>'
+        '<image href="layer.png" width="50" height="50" filter="url(#d)"/>'
+        '<image href="layer.png" width="50" height="50" clip-path="none" filter="url(#d)"/>'
+        '<image href="layer.png" width="50" height="50" clip-path="url(#c)" filter="url(#d)"/>'
+        '<image href="layer.png" width="50" height="50" style="clip-path:url(#c);filter:url(#x)"/>'
+        '<image href="layer.png" width="50" height="50" clip-path="url(#c)"/>'
+        '<image href="missing.png" width="50" height="50" clip-path="url(#c)" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == {"filter": 3}
+    assert result.skipped_images == ["missing.png"]
+    pics = [s._element.spPr for s in Presentation(str(out)).slides[0].shapes]
+    assert [p.find(f"{_A}effectLst/{_A}outerShdw") is not None for p in pics] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert all(p.find(f"{_A}prstGeom").get("prst") == "roundRect" for p in pics[2:])
+
+
 def test_image_shadow_applies_transform_and_missing_image_counts_filter(tmp_path: Path) -> None:
     _png(tmp_path / "layer.png", (10, 10), "#224466")
     svg = _svg(
@@ -1153,6 +1181,8 @@ def test_single_drop_shadow_applies_css_flood_paint_and_svg_defaults(
         ("", 'stdDeviation="2pt"'),
         ("", 'stdDeviation=""'),
         ("", 'stdDeviation="1 2 3"'),
+        ("", 'stdDeviation="2,,4"'),
+        ("", 'stdDeviation="2, ,4"'),
         ("", 'dx="abc"'),
         ("", 'in="SourceAlpha"'),
         ("", 'in="other"'),
@@ -1201,6 +1231,31 @@ def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
     scale = deck.slide_width / 1600
     assert int(shadow.get("dist")) == round(10 * scale)
     assert int(shadow.get("blurRad")) == round(20 * scale)
+
+
+@pytest.mark.parametrize(
+    ("mode", "deviation", "supported"),
+    [
+        ("", "2,4", True),
+        ('edgeMode="none"', "2, 4", True),
+        ('edgeMode="duplicate"', "2 4", False),
+        ('edgeMode="wrap"', "2 4", False),
+    ],
+)
+def test_shadow_blur_boundary_modes(
+    tmp_path: Path, mode: str, deviation: str, supported: bool
+) -> None:
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="f"><feFlood/><feComposite in2="SourceAlpha" operator="in"/>'
+        f'<feGaussianBlur {mode} stdDeviation="{deviation}"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+        '<rect width="50" height="50" filter="url(#f)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == ({} if supported else {"filter": 1})
+    assert ("outerShdw" in Presentation(str(out)).slides[0]._element.xml) is supported
 
 
 def test_shadow_can_follow_implicit_previous_inputs(tmp_path: Path) -> None:

@@ -542,8 +542,10 @@ What becomes what:
 - Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow`
   with `in="SourceGraphic"` or no `in` attribute. A composite filter can also place
   `SourceGraphic` over a coloured, blurred `SourceAlpha` with an optional offset. Both forms
-  require user-space coordinates and no explicit filter or primitive bounds. PowerPoint
-  uses one blur radius, so two deviations are averaged.
+  require user-space coordinates and no explicit filter or primitive bounds. A Gaussian
+  blur must omit `edgeMode` or use `none`. PowerPoint uses one blur radius, so two
+  deviations are averaged. A clipped picture keeps its supported crop and rounded corners,
+  but its shadow is omitted and counted under `degraded.filter`.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,

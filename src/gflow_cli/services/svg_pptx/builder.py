@@ -24,7 +24,15 @@ from gflow_cli.services.svg_pptx.geometry import (
     place_image,
     viewport_matrix,
 )
-from gflow_cli.services.svg_pptx.model import Box, Group, Node, Picture, Shape, ShapeKind
+from gflow_cli.services.svg_pptx.model import (
+    EMPTY_EFFECTS,
+    Box,
+    Group,
+    Node,
+    Picture,
+    Shape,
+    ShapeKind,
+)
 from gflow_cli.services.svg_pptx.parse import XLINK_HREF, local
 from gflow_cli.services.svg_pptx.ports import ImageSource
 from gflow_cli.services.svg_pptx.style import compute_style
@@ -358,10 +366,13 @@ class SlideBuilder:
     def image(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         href = el.get("href") or el.get(XLINK_HREF) or ""
         loaded = self._load_image(href)
+        # SVG clips the filtered picture, including the shadow. PowerPoint cannot clip its effect.
+        clipped = style.get("clip-path", "").strip().lower() not in ("", "none")
+        filtered = style.get("filter", "").strip().lower() not in ("", "none")
+        if filtered and (isinstance(loaded, str) or clipped):
+            self.ctx.report.degraded["filter"] += 1
         if isinstance(loaded, str):
             self.ctx.report.skipped_images.append(loaded)
-            if (style.get("filter") or "").strip().lower() not in ("", "none"):
-                self.ctx.report.degraded["filter"] += 1
             return
         data, size = loaded
         placed, crop = place_image(el, size, self.viewport)
@@ -375,7 +386,7 @@ class SlideBuilder:
                 name=_name(el),
                 corner_adj=self._corner_adj(style, min(placed[2], placed[3])),
                 alpha_amt=alpha_amount(alpha),
-                effect_xml=effect_xml(self.ctx, style, m),
+                effect_xml=EMPTY_EFFECTS if clipped else effect_xml(self.ctx, style, m),
             ),
         )
         self.ctx.report.pictures += 1

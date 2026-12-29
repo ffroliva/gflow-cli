@@ -69,8 +69,10 @@ def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple
 
 
 def _blur_std(blur: ET.Element, default: str = "") -> float | None:
+    if local(blur.tag) == "feGaussianBlur" and blur.get("edgeMode", "none").strip() != "none":
+        return None
     raw = blur.get("stdDeviation", default).strip()
-    if not raw:
+    if not raw or raw.count(",") > 1:
         return None
     parts = re.split(r"[\s,]+", raw)
     if len(parts) not in (1, 2):
