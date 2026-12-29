@@ -68,7 +68,7 @@ def _flood_paint(flood: ET.Element, classes: dict[str, dict[str, str]]) -> tuple
     return rgb, alpha
 
 
-def _blur_std(blur: ET.Element, default: str = "") -> float | None:
+def _blur_std(blur: ET.Element, default: str = "0") -> float | None:
     if local(blur.tag) == "feGaussianBlur" and blur.get("edgeMode", "none").strip() != "none":
         return None
     raw = blur.get("stdDeviation", default).strip()

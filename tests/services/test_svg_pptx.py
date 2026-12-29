@@ -1035,6 +1035,62 @@ def test_composite_shadow_filters_map_to_outer_shadow_on_shapes_and_images(tmp_p
     assert int(over_sh.get("blurRad")) == round(6 * scale)
 
 
+@pytest.mark.parametrize("axis", ["dx", "dy"])
+@pytest.mark.parametrize("element", ["rect", "ellipse", 'image href="layer.png"'])
+def test_hard_shadow_default_region(tmp_path: Path, axis: str, element: str) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    cases = [
+        (-56, False),
+        (-55, False),
+        (-54, True),
+        (-6, True),
+        (-5, True),
+        (-4, True),
+        (4, True),
+        (5, True),
+        (6, True),
+        (54, True),
+        (55, False),
+        (56, False),
+    ]
+    size = 'rx="25" ry="25"' if element == "ellipse" else 'width="50" height="50"'
+    body = ""
+    for index, (shift, _) in enumerate(cases):
+        dx, dy = (shift, 0) if axis == "dx" else (0, shift)
+        body += (
+            f'<defs><filter id="f{index}"><feDropShadow dx="{dx}" dy="{dy}" stdDeviation="0"/>'
+            f'</filter></defs><{element} {size} transform="scale(2)" filter="url(#f{index})"/>'
+        )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([_svg(tmp_path / "s.svg", body)], out)
+    # At 50 units the filter allows 5 units of overhang. Four partial and four full losses.
+    assert dict(result.degraded) == {"filter": 8}
+    shapes = Presentation(str(out)).slides[0].shapes
+    assert ["outerShdw" in s._element.xml for s in shapes] == [visible for _, visible in cases]
+
+
+def test_hard_shadow_region_requires_a_known_local_box(tmp_path: Path) -> None:
+    _png(tmp_path / "layer.png", (10, 10), "#224466")
+    svg = _svg(
+        tmp_path / "s.svg",
+        '<defs><filter id="d"><feDropShadow dx="30" dy="0" stdDeviation="0"/></filter>'
+        '<filter id="u" filterUnits="userSpaceOnUse">'
+        '<feDropShadow dx="30" dy="0" stdDeviation="0"/></filter></defs>'
+        '<rect width="20" height="20" filter="url(#d)"/>'
+        '<rect width="20" height="20" filter="url(#u)"/>'
+        '<rect width="20" height="20" stroke="red" filter="url(#d)"/>'
+        '<path d="M0 0 L20 0 L20 20 Z" filter="url(#d)"/>'
+        '<image href="layer.png" width="100" height="20" filter="url(#d)"/>'
+        '<rect width="0" height="20" filter="url(#d)"/>'
+        '<rect width="20" height="0" filter="url(#d)"/>',
+    )
+    out = tmp_path / "deck.pptx"
+    result = convert_svgs_to_pptx([svg], out)
+    assert dict(result.degraded) == {"filter": 1}
+    shapes = Presentation(str(out)).slides[0].shapes
+    assert ["outerShdw" in s._element.xml for s in shapes] == [False, True, True, True, True]
+
+
 def test_clipped_pictures_retain_geometry_without_unclipped_shadows(tmp_path: Path) -> None:
     _png(tmp_path / "layer.png", (10, 10), "#224466")
     svg = _svg(
@@ -1050,7 +1106,8 @@ def test_clipped_pictures_retain_geometry_without_unclipped_shadows(tmp_path: Pa
     )
     out = tmp_path / "deck.pptx"
     result = convert_svgs_to_pptx([svg], out)
-    assert dict(result.degraded) == {"filter": 3}
+    # Two visible shadows exceed the default region. Two clipped and one missing lose it.
+    assert dict(result.degraded) == {"filter": 5}
     assert result.skipped_images == ["missing.png"]
     pics = [s._element.spPr for s in Presentation(str(out)).slides[0].shapes]
     assert [p.find(f"{_A}effectLst/{_A}outerShdw") is not None for p in pics] == [
@@ -1236,6 +1293,9 @@ def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("mode", "deviation", "supported"),
     [
+        ("", None, True),
+        ("", "0", True),
+        ("", "", False),
         ("", "2,4", True),
         ('edgeMode="none"', "2, 4", True),
         ('edgeMode="duplicate"', "2 4", False),
@@ -1243,19 +1303,23 @@ def test_vector_shape_shadow_applies_transform(tmp_path: Path) -> None:
     ],
 )
 def test_shadow_blur_boundary_modes(
-    tmp_path: Path, mode: str, deviation: str, supported: bool
+    tmp_path: Path, mode: str, deviation: str | None, supported: bool
 ) -> None:
+    std = "" if deviation is None else f'stdDeviation="{deviation}"'
     svg = _svg(
         tmp_path / "s.svg",
         '<defs><filter id="f"><feFlood/><feComposite in2="SourceAlpha" operator="in"/>'
-        f'<feGaussianBlur {mode} stdDeviation="{deviation}"/>'
+        f"<feGaussianBlur {mode} {std}/>"
         '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
         '<rect width="50" height="50" filter="url(#f)"/>',
     )
     out = tmp_path / "deck.pptx"
     result = convert_svgs_to_pptx([svg], out)
     assert dict(result.degraded) == ({} if supported else {"filter": 1})
-    assert ("outerShdw" in Presentation(str(out)).slides[0]._element.xml) is supported
+    shadow = Presentation(str(out)).slides[0]._element.find(f".//{_A}outerShdw")
+    assert (shadow is not None) is supported
+    if deviation in (None, "0"):
+        assert shadow.get("blurRad") == "0"
 
 
 def test_shadow_can_follow_implicit_previous_inputs(tmp_path: Path) -> None:

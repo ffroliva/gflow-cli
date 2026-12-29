@@ -11,7 +11,7 @@ from gflow_cli.services.svg_path import Seg
 from gflow_cli.services.svg_pptx.color import alpha_amount, is_no_paint, opacity, rgba_alpha
 from gflow_cli.services.svg_pptx.color import color as parse_paint
 from gflow_cli.services.svg_pptx.context import Context
-from gflow_cli.services.svg_pptx.defs import Gradient, url_id
+from gflow_cli.services.svg_pptx.defs import Gradient, Shadow, url_id
 from gflow_cli.services.svg_pptx.geometry import Matrix, apply, decompose, emu
 from gflow_cli.services.svg_pptx.model import EMPTY_EFFECTS
 from gflow_cli.services.svg_pptx.parse import local
@@ -140,7 +140,20 @@ def line_xml(ctx: Context, style: dict[str, str], scale: float) -> str:
     return f'<a:ln w="{width_emu}" cap="{cap}">{paint}{dash}{join}{ends}</a:ln>'
 
 
-def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> str:
+def _hard_shadow_shift(
+    ctx: Context, fid: str, shadow: Shadow, bounds: tuple[float, float] | None
+) -> float:
+    """Largest hard-shadow displacement as a fraction of its untransformed object box."""
+    if shadow.std or not shadow.alpha or bounds is None or min(bounds) <= 0:
+        return 0.0
+    if ctx.ids[fid].get("filterUnits", "objectBoundingBox").strip() != "objectBoundingBox":
+        return 0.0
+    return max(abs(shadow.dx) / bounds[0], abs(shadow.dy) / bounds[1])
+
+
+def effect_xml(
+    ctx: Context, style: dict[str, str], m: Matrix, bounds: tuple[float, float] | None
+) -> str:
     raw_filter = (style.get("filter") or "").strip()
     if raw_filter.lower() in ("", "none"):
         return EMPTY_EFFECTS
@@ -152,12 +165,10 @@ def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> 
     if shadow is None:
         ctx.report.degraded["filter"] += 1
         return EMPTY_EFFECTS
-    dx, dy, blur_scale = shadow.dx, shadow.dy, 1.0
-    if m is not None:
-        a, b, c, d, _e, _f = m
-        dx, dy = a * shadow.dx + c * shadow.dy, b * shadow.dx + d * shadow.dy
-        sx, sy, _rot = decompose(m)
-        blur_scale = (sx + sy) / 2
+    a, b, c, d, _e, _f = m
+    dx, dy = a * shadow.dx + c * shadow.dy, b * shadow.dx + d * shadow.dy
+    sx, sy, _rot = decompose(m)
+    blur_scale = (sx + sy) / 2
     raw_blur = shadow.std * 2 * blur_scale * ctx.scale
     raw_dist = math.hypot(dx, dy) * ctx.scale
     if (
@@ -168,6 +179,12 @@ def effect_xml(ctx: Context, style: dict[str, str], m: Matrix | None = None) -> 
     ):
         ctx.report.degraded["filter"] += 1
         return EMPTY_EFFECTS
+    # The default SVG filter extends 10% beyond each side. Keep partially visible shadows.
+    shift = _hard_shadow_shift(ctx, fid, shadow, bounds)
+    if shift > 0.1:
+        ctx.report.degraded["filter"] += 1
+        if shift >= 1.1:
+            return EMPTY_EFFECTS
     blur = round(raw_blur)
     dist = round(raw_dist)
     direction = round((math.degrees(math.atan2(dy, dx)) % 360) * 60000) % 21_600_000

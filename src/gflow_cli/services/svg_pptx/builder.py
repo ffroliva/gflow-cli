@@ -273,13 +273,15 @@ class SlideBuilder:
         line = line_xml(self.ctx, style, (sx + sy) / 2)
         self.budget.spend_paint(len(fill) + len(line))
         self.ctx.report.shapes += 1
+        # A path's transformed control box and a stroke's overhang do not describe its filter input.
+        plain = geom is None and style.get("stroke", "none").strip().lower() == "none"
         return Shape(
             kind=kind,
             box=box,
             name=_name(el),
             fill_xml=fill,
             line_xml=line,
-            effect_xml=effect_xml(self.ctx, style, m),
+            effect_xml=effect_xml(self.ctx, style, m, bbox if plain else None),
             geometry_xml=geom,
             corner_ratio=corner_ratio,
         )
@@ -376,6 +378,8 @@ class SlideBuilder:
             return
         data, size = loaded
         placed, crop = place_image(el, size, self.viewport)
+        # Letterboxing leaves a gap between the picture and its SVG filter region.
+        bounds = placed[2:] if placed[2:] == (self._x(el, "width"), self._y(el, "height")) else None
         alpha = opacity(style.get("_opacity"))
         self._draw(
             out,
@@ -386,7 +390,7 @@ class SlideBuilder:
                 name=_name(el),
                 corner_adj=self._corner_adj(style, min(placed[2], placed[3])),
                 alpha_amt=alpha_amount(alpha),
-                effect_xml=EMPTY_EFFECTS if clipped else effect_xml(self.ctx, style, m),
+                effect_xml=EMPTY_EFFECTS if clipped else effect_xml(self.ctx, style, m, bounds),
             ),
         )
         self.ctx.report.pictures += 1
