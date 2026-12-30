@@ -672,7 +672,7 @@ seconds = 30.0          # Flow Music accepts 0.5 to 600
 source = "flow-music"   # requires --allow-public-clips and `gflow auth login --music`
 ```
 
-- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit.
+- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit. Songs are instrumental only: gflow has no option for lyrics. Only the trimmed or looped MP3 is saved; the complete song stays at `public_url`. `--force` replaces that record, so copy `public_url` first if you want the earlier song. How it works: [ARCHITECTURE § Flow Music](ARCHITECTURE.md#flow-music-a-separate-service).
 - **Openverse (`source = "openverse"`).** Free, no account and no key: the prompt is a search of
   [Openverse](https://openverse.org)'s audio library (Freesound and Jamendo recordings), not a
   generation, so write it as plain search words (`door slam`, `rain on a window`) and expect a
@@ -701,10 +701,12 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
   cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
   (exit 45) when the expected cost exceeds the cap.
-- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits, checked against
-  estimates. Before each request the run adds the next sound's expected cost (10 per second) to
-  what it has spent, as reported by the reply's `character-cost` header, and refuses a request
-  whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
+- **`--max-credits N`** caps the run's summed cost in the credits of the plan's provider
+  (ElevenLabs or Flow Music), checked against estimates. Before each request the run adds the next
+  sound's expected cost (ElevenLabs: 10 per second; Flow Music: 5 per song, whatever its length) to
+  what it has spent, and refuses a request whose estimate would exceed the cap (exit 45). The spent
+  figure comes from ElevenLabs' `character-cost` reply header, or from the Flow Music balance read
+  before and after the song. The estimate does not bound the charge: if a
   reply charges more than its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
   `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then

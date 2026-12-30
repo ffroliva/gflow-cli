@@ -102,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that omit the extension now receive `-32021`, as they do for `tasks/get` and `tasks/cancel`.
   gflow does not request task input, so clients that declare Tasks still receive `-32601`.
 
+- **Flow Music is described in the architecture guide (#1539).** `docs/ARCHITECTURE.md` covers its
+  separate sign-in, request sequence and design decisions. `docs/USAGE.md` states that songs are
+  instrumental only and that `--max-credits` counts 5 credits per Flow Music song.
+
 ### Security
 
 - **A release is published only from a tag signed by a listed key.** The release workflow used to
