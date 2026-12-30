@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Contributor measurements cover the twelve new combinations. Each used zero Veo credits
   and counted toward the daily image quota. Explicit resolution, thinking level, characters
   and dropdown-only aspects still require the composer.
+- **`image i2i` uses the requested count when choosing how to launch the browser.**
+  With `--count` above 1 and a project image reference, `nano3` and `nano2-lite`
+  start headed under `auto`, avoiding an extra browser launch.
 - **`gflow auth renew -o id` sends preflight refusal text to stderr**, leaving stdout empty for scripts.
 - **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
   `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists
