@@ -38,6 +38,7 @@ from gflow_cli.api.transports.direct_http._route import (
 )
 from gflow_cli.api.transports.direct_http._upscale import UpscaleSource, run_direct_upscale
 from gflow_cli.api.transports.direct_http._video import (
+    POLL_INTERVAL_S,
     StartFrame,
     VideoJob,
     run_direct_video,
@@ -105,7 +106,7 @@ class DirectHttpTransport(UiAutomationTransport):
         self._http_transport = http_transport
         self._gate = InFlightGate()
         self._token_source: PageTokenSource | None = None
-        self._poll_interval_s = 5.0  # between jwpduf polls, as the spike measured
+        self._poll_interval_s = POLL_INTERVAL_S
 
     async def setup(self, profile_dir: Path, *, page: Page | None = None) -> None:
         self._profile_dir = profile_dir
