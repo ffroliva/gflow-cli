@@ -577,7 +577,7 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 | Trim or loop, MP3 encoding | `services/sound_generators/_audio_fit.py` |
 | Sign-in, stored session, renewal | `auth/flow_music.py` |
 
-**Session.** `gflow auth login --music` opens the profile's browser once for Google sign-in. The Supabase session (access token, refresh token, expiry) and the site's public client key are saved in the profile directory with owner-only permissions, separately from the Flow cookies; Google's own provider tokens are not saved. Later runs renew the session over HTTP under a lock and save the rotated refresh token.
+**Session.** `gflow auth login --music` opens the profile's browser once for Google sign-in. The Supabase session (access token, refresh token, expiry) and the site's public client key are saved in the profile directory with owner-only permissions, separately from the Flow cookies. gflow leaves Google's own provider tokens out of that file, but the browser profile in the same directory keeps Flow Music's cookies, which contain them, so the whole profile directory is a secret. Later runs renew the session over HTTP under a lock, by sending the refresh token to `sb.flowmusic.app`, and save the rotated one.
 
 **One song.** All steps are plain HTTP; no browser starts.
 
@@ -589,8 +589,8 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 
 **Decisions.**
 
-- **The bearer token goes only to www.flowmusic.app.** The audio comes from another host, so a separate client without the `Authorization` header downloads it. Neither client follows redirects.
-- **Clips are public by URL**, so a run is refused before any request without `--allow-public-clips` (MCP `allow_public_clips`).
+- **The bearer token goes only to www.flowmusic.app**, and the refresh token only to `sb.flowmusic.app`. The audio comes from another host, so a separate client without the `Authorization` header downloads it. Neither client follows redirects.
+- **Clips are public by URL**, and the measured clip records also had `allow_public_use: true`, which gflow does not change. For the public URL, a run is refused before any request without `--allow-public-clips` (MCP `allow_public_clips`).
 - **A submit is never repeated automatically.** Once a job may have been accepted, every failure says that a second run can be charged again. It names the job when the reply carried a `job_id`; a submit whose reply was lost has none to name.
 - **Length is fitted locally.** The service treats the requested length as a hint: a 30-second request returned 126 seconds. Only the fitted MP3 is saved. The complete song stays at the `public_url` in `manifest.json`; how long Flow Music keeps it there has not been measured. `--force` replaces the sound's record, including that URL.
 
