@@ -164,13 +164,17 @@ def test_ambiguous_or_inconsistent_archives_are_rejected(
     assert "invalid archive" in result.stderr
 
 
-def test_directory_listing_error_does_not_report_an_empty_archive(tmp_path: Path) -> None:
+@pytest.mark.parametrize("lookup_error", [None, PermissionError], ids=["list", "traverse"])
+def test_directory_access_error_does_not_report_an_empty_archive(
+    tmp_path: Path, lookup_error: type[PermissionError] | None
+) -> None:
     from scripts.dev.spike_rpc_archive import build_report
 
     _write(tmp_path, _record("one", "2026-12-01T00:00:00Z", ["aaaa1"], None))
     assert build_report(tmp_path).build_count == 1
     # Path.iterdir uses listdir or scandir depending on the Python version.
     with (
+        patch.object(Path, "is_dir", return_value=True, side_effect=lookup_error),
         patch("os.scandir", side_effect=PermissionError),
         patch("os.listdir", side_effect=PermissionError),
         pytest.raises(ValueError, match="invalid archive"),

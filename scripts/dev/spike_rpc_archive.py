@@ -63,12 +63,12 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def build_report(root: Path) -> Report:
     """Validate one explicit archive directory and summarize consecutive first-seen builds."""
-    if not root.is_dir():
-        raise ValueError("invalid archive")
     builds: list[tuple[datetime, dict[str, object], set[str], set[str]]] = []
     labels: set[str] = set()
     times: set[datetime] = set()
     try:
+        if not root.is_dir():
+            raise ValueError("invalid archive")
         # glob suppresses directory read failures and can make a denied archive look empty.
         for path in root.iterdir():
             if not path.match("*.json"):
