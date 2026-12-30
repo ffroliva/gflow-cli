@@ -385,6 +385,8 @@ the same renewal automatically for
 a profile whose credits read fails with an expired session. Over MCP, that case is reached
 through `gflow_get_credits(refresh=true)`; `auth renew` itself has no MCP tool.
 
+With `-o id`, preflight refusals write their plain diagnostic to stderr and leave stdout empty.
+
 ### `gflow auth list`
 
 Same output as bare `gflow auth` when profiles exist — useful when you want the table even from a script (no auto-login fallback).
