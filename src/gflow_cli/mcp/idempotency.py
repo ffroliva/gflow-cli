@@ -37,6 +37,8 @@ IdempotencyKeyParam = Annotated[
             "call with the same key and arguments to recover the recorded outcome, including "
             "a failure, with idempotent_replay true and no second submission. If another process "
             "is running the job, even wait=true can return pending with the same task_id. "
+            "If recovery stops before a server claims the job, repeat with the same key "
+            "because polling alone cannot restart it. "
             "A different request with that key returns 400. Check charged and next_action "
             "before using a new key after a failure."
         )

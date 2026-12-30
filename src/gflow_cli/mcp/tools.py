@@ -114,10 +114,10 @@ log = structlog.get_logger()
 # #481: a schema description, not a docstring ``Args:`` entry — the docstring never
 # reaches ``tools/list``.
 _WAIT_DESCRIPTION = (
-    "true (default): run the generation inside this call and return the finished "
+    "true (default) runs a new generation inside this call and returns the finished "
     "result. The call stays open for the whole generation, minutes for a video, which "
     "can outlast an MCP client's tool timeout; raise that timeout, or use false. "
-    "false: return {status: 'pending', task_id} at once and run the job in the "
+    "false returns {status: 'pending', task_id} for a new job and runs it in the "
     "background of this server process. A client that declares the SEP-2663 Tasks extension "
     "polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is "
     "a task instead, {resultType: 'task', taskId}. While it runs the status is "
@@ -127,8 +127,8 @@ _WAIT_DESCRIPTION = (
     "tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet "
     "submitted to Flow stops before submitting and nothing is charged; once a gflow worker "
     "has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage "
-    "says which). gflow cancel <id> is the CLI twin. The job runs only while "
-    "this server runs: if the client closes the server, it is cancelled."
+    "says which). gflow cancel <id> is the CLI twin. Closing the server stops "
+    "the background work it is running."
 )
 _WaitParam = Annotated[bool, Field(description=_WAIT_DESCRIPTION)]
 
