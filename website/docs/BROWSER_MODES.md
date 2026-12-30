@@ -90,6 +90,7 @@ These conditions also send a request that would otherwise go direct to the heade
 | Command | Browser mode in v0.124.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
+| `video seam` | none | Local video analysis |
 | `video captions` | none | Local ffmpeg processing |
 | `image pptx` | none | Local SVG to PowerPoint conversion |
 | `video transcribe` | none | Calls the configured transcription endpoint |
@@ -108,6 +109,8 @@ These conditions also send a request that would otherwise go direct to the heade
 | `reconcile` | none | Reads the job's Flow project (`Zzl0ze`) directly to settle a queued job whose outcome is unknown ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)); there is no browser fallback |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
 | `credits user` | none or headless | Read directly when the saved session is accepted; otherwise in the profile's browser (also `credits list`) |
+| `collection list` | none or headless | Uses the direct read when available; otherwise a headless flow.google.com page. Also `create`, `move`, `rename` and `delete`; making a new folder (`create`, `move --create-if-missing`) uses the headless page unless `GFLOW_CLI_WIRE_WRITES=1` and the direct write is available |
+| `setup` | none, or headed for sign-in | Diagnostics open no window; choosing Chrome sign-in opens one |
 | `video upscale` | none, else as above | With the direct read on (`GFLOW_CLI_WIRE_READS`; skipped while a proxy is configured), `--scale 270p` (the GIF, `QZasKb`), `--scale 720p` of a 720p clip (the original, `as29s` and a download) and a 1080p, 720p or 4K export Flow already holds (`jwpduf`, `as29s`) are read with the profile's saved cookies and no browser; the result's `visibility` is `null`. Measured on two accounts, 0 credits (`scripts/dev/spike_upscale_browserless_reads.py`, [#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Anything that needs a token launches the browser as in the rows above; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides. A 4K of a clip the catalog lacks keeps the menu |
 
 ## The route rule

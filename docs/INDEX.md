@@ -132,7 +132,7 @@ Slash commands for Claude Code, stored in `.claude/commands/gflow/`. All prefixe
 **"How do I create a narration track from text?"** → [USAGE § `gflow voice tts`](USAGE.md#gflow-voice-tts)
 **"How do I generate sound effects or ambience for a video?"** → [USAGE § `gflow audio generate`](USAGE.md#gflow-audio-generate) (ElevenLabs, Google Flow Music or free Openverse clips; MCP `gflow_generate_audio`)
 **"How do I transcribe a clip or burn captions into it?"** → [USAGE § `gflow video transcribe` and `gflow video captions`](USAGE.md#gflow-video-transcribe-and-gflow-video-captions)
-**"How do I move a generated item to Flow's Trash, or restore it?"** → [USAGE § `gflow media trash` and `gflow media restore`](USAGE.md#gflow-media-trash-and-gflow-media-restore)
+**"How do I move a generated or uploaded item to Flow's Trash, or restore it?"** → [USAGE § `gflow media trash` and `gflow media restore`](USAGE.md#gflow-media-trash-and-gflow-media-restore)
 **"How do I organise a project into folders, and keep local files in the same layout?"** → [USAGE § `gflow collection`](USAGE.md#gflow-collection); MCP twins in [MCP § Collections (Folders) Tools](MCP.md#collections-folders-tools)
 **"A file is marked out of sync. What does that mean?"** → [USAGE § `gflow media restore`](USAGE.md#gflow-media-restore), under "Out of sync" (deleted in Flow, still on disk; gflow never deletes the file)
 **"An upload stopped with exit 46 (`next_action: consent`). What now?"** → [AUTHENTICATION § Accepting Flow's video upload terms](AUTHENTICATION.md#accepting-flows-video-upload-terms) (the account owner runs `gflow auth accept-upload-terms` in a terminal; image consent is accepted once in Flow)

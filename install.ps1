@@ -74,8 +74,10 @@ try {
         $reported = (& $gflow --version | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $reported.Split(' ')[-1] -ne $expected) { throw 'gflow version disagrees with uv tool list' }
     }
+    # Windows PowerShell 5.1 turns redirected stderr of a native command into an error under 'Stop'.
+    function Invoke-SetupCheck { $ErrorActionPreference = 'Continue'; & $gflow setup --help *> $null }
     Assert-GflowVersion $version
-    & $gflow setup --help *> $null
+    Invoke-SetupCheck
     if ($LASTEXITCODE -ne 0) {
         if ($LASTEXITCODE -ne 2) { throw 'Setup check failed. Inspect gflow config list --show-origin before retrying.' }
         if (!$hasUvTool -or !$interactive -or (Read-Host 'Upgrade with uv tool upgrade gflow-cli? [y/N]') -notmatch '^(y|yes)$') {
@@ -86,7 +88,7 @@ try {
         $toolList = (& $uv tool list | Out-String)
         if ($LASTEXITCODE -ne 0 -or $toolList -notmatch '(?im)^gflow-cli\s+v(\S+)') { throw 'Upgrade could not be verified' }
         Assert-GflowVersion $Matches[1]
-        & $gflow setup --help *> $null
+        Invoke-SetupCheck
         if ($LASTEXITCODE -ne 0) { throw 'Setup unavailable after upgrade' }
     } elseif ($hasUvTool) { Write-Host 'Keeping your existing installation. To upgrade, run gflow update.' }
     if ($interactive) { & $gflow setup } else { & $gflow setup --non-interactive }
