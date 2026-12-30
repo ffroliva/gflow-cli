@@ -218,8 +218,12 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > not failed, and its `task_id` can still be read back later. With `wait=false` the tool returns `{"status": "pending", "task_id": ...}`
 > at once and runs the job in the background of the same server process, one job at a
 > time per profile within that server. Read it back with the SEP-2663 Tasks extension
-> (`io.modelcontextprotocol/tasks`): poll `tasks/get`. A client that does not declare it gets error
-> `-32021` and should use `wait=true`. On protocol `2026-07-28` a declaring client gets
+> (`io.modelcontextprotocol/tasks`) by polling `tasks/get`. Without that declaration, an
+> initialized client gets `-32021` on `tasks/get`, `tasks/update` and `tasks/cancel`.
+> Such clients should use `wait=true`. gflow never requests additional task input, so
+> `tasks/update` still returns method not found (`-32601`) for clients that declare Tasks.
+> Neither response reads or changes the queued job.
+> On protocol `2026-07-28` a declaring client gets
 > `resultType: "task"` with a `taskId` in place of the `pending` reply. While the job runs it answers
 > `working`; once it has finished it answers `completed`, and its `result` field holds the
 > same reply `wait=true` returns (files, project id, seed). **A failed generation is

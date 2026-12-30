@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **MCP `tasks/update` reports a missing Tasks capability (#1105).** Initialized clients
+  that omit the extension now receive `-32021`, as they do for `tasks/get` and `tasks/cancel`.
+  gflow does not request task input, so clients that declare Tasks still receive `-32601`.
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
   item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
   gflow now reads the item id from the project's listing, also for an id the catalog does not know.
