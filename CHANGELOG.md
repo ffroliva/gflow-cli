@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.125.0] — 2026-12-30
+
 ### Added
 
 - **`idempotency_key` on the MCP generation tools (#2238).** A client that repeats
@@ -14,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same key gets the recorded outcome and `idempotent_replay: true`, and no second generation is
   submitted. The same key with other arguments is refused. It holds across processes that share one
   `GFLOW_CLI_HOME`, and a job whose process died after its submit is never sent again. The parameter
-  is optional and calls without it behave as before; the CLI has no equivalent yet. Measured offline
-  with real processes; not measured against Flow.
+  is optional and calls without it behave as before; the CLI has no equivalent yet. Measured on
+  Flow with `gflow_generate_image`; the three video tools are measured offline only.
 - **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
   uv and the CLI, and offer to upgrade an older one. The wizard offers Chrome sign-in
   and assistant selection, then runs
@@ -9935,7 +9937,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.124.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.125.0...HEAD
+[0.125.0]: https://github.com/ffroliva/gflow-cli/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0
