@@ -929,8 +929,8 @@ Notes:
   the clip's menu lists as an enabled item, so a Veo 3.1 Lite clip or a 360p Omni 1.2 Flash
   clip saves 720p instead of exiting 22. The default never picks 4K, which spends credits; a
   menu offering none of the three exits 22, and 4K needs an explicit `--scale 4k`. It is
-  planned like 1080p: a catalogued clip tries the direct 1080p first, and if Flow
-  refuses that submit (nothing accepted, 0 credits), the download menu continues in the
+  planned like 1080p. When the direct route is available, gflow tries 1080p first. If Flow
+  refuses that submit (nothing accepted, 0 credits), gflow continues in the menu with the
   UI's visibility (headed under `auto`). Two refusals of the direct 1080p as unusual activity
   (exit 10, not charged) continue in the menu at 720p or the 270p GIF only, never 1080p again;
   a menu offering neither, or a browser that cannot start for it, keeps the exit-10 refusal (#1911). A 1080p render that fails
@@ -944,17 +944,22 @@ Notes:
   without a workflow id or aspect, is resolved from the project's listing the same way and then
   takes the direct route below, except at 4K, which keeps the download menu (the check for an
   existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
-  Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
-  fallbacks of the default rule run in the browser. Anything that needs a token runs the
-  browser path; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides.
+  Without `--scale`, only a 1080p export Flow already holds is read this way. The 720p and GIF
+  fallbacks of the default rule run in the browser. A failed initial lookup, including
+  throttling, can also hand off to the browser.
+- **When the listing confirms the workflow but cannot confirm its aspect** ([#1929](https://github.com/ffroliva/gflow-cli/issues/1929)),
+  gflow can still read the original 720p file or the 270p GIF. For a 720p or 1080p export,
+  including the default 1080p choice, gflow may open the download menu if the initial check
+  fails or finds no usable export. Once gflow identifies a running or completed export, it
+  polls or downloads it without a browser. A failed poll or download stops the command
+  without opening the menu or requesting another export.
 - **Direct HTTP for a catalogued clip** ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
-  a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
-  duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
-  request (`p0UkFb`), whose reCAPTCHA token a headless browser mints; 720p of a 720p clip
-  reads the original and 270p reads the GIF (`QZasKb`), with no token. A 1080p or 720p
-  export Flow already holds is downloaded without a new request, and a request is never resent after it was sent.
-  A read that fails before anything is sent falls back to the menu. `--scale 4k` goes the
-  same way by decision, not measured (no Ultra account): with `GFLOW_CLI_MAX_CREDITS` set it
+  a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect can skip the
+  download menu. A new direct 1080p export or a 720p export of a smaller original uses
+  Flow's export request (`p0UkFb`). A headless browser mints the reCAPTCHA token.
+  The 720p original and the 270p GIF (`QZasKb`) need no token. An existing export can be
+  downloaded without a new submission. The direct `--scale 4k` path is unmeasured on Ultra.
+  With `GFLOW_CLI_MAX_CREDITS` set, gflow
   keeps the menu, whose item carries the quote the cap is checked against, and a 4K request
   Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
   With `GFLOW_CLI_WIRE_READS` on (the default everywhere except macOS, and only with no proxy configured), every direct upscale first reads Flow's project listing (`Zzl0ze`): its current workflow and aspect win over the catalog row, so a clip extended since it was catalogued exports its current version. That read shares Flow's throttle window; when it fails (a throttle included), the catalog row routes the scales below 4K as before, with no browser for the token-free reads, and 4K keeps the download menu. `4k` goes direct only when the listing confirms the catalogued workflow and aspect; when the listing names another version, cannot be read, or `GFLOW_CLI_WIRE_READS` is off, it keeps the download menu ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)). With the read off, the catalog row alone routes the other scales and can name a pre-extension workflow.

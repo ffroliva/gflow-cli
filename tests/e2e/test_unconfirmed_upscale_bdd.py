@@ -1,9 +1,11 @@
 """Live #1929 regression for a clip with a matching workflow and an unconfirmed aspect.
 
 Use GFLOW_CLI_E2E_PROFILE, GFLOW_CLI_E2E_PROJECT and GFLOW_CLI_E2E_UNCONFIRMED_CLIP
-for a catalogued video offered 1080p but without a 1080p export. The first call creates
-the free export. A rerun on an already exported clip skips before any menu action.
-No 4K, no direct submit. Both adapters run in process against a disposable catalogue.
+for a catalogued video offered 1080p but without a 1080p export. Use a fresh fixture.
+Only a single, bare status-4 record with no media ID permits a menu visit. The test
+stops on an annotated record, even if the service would treat it as absent. Never
+automatically repeat a failed run. A held export skips before any menu action.
+No 4K or direct submit. Both adapters use a disposable catalogue.
 """
 
 from __future__ import annotations
@@ -47,8 +49,11 @@ def _export_state(reply: str, derived: str) -> str:
         return "unknown"
     row = matches[0]
     status = _at(row, 5, 8)
-    if status == [4] and type(status[0]) is int and row[2] is None:
-        return "stub"
+    if type(_at(status, 0)) is int and status[0] == 4 and row[2] is None:
+        if status == [4]:
+            return "stub"
+        # The live reply can carry detail without an error code. Keep the guard closed.
+        return "annotated"
     record = existing_record(reply, "jwpduf", derived)
     if record and record.is_running:
         return "running"
@@ -80,11 +85,13 @@ def _guard(monkeypatch: pytest.MonkeyPatch, project: str, media: str, workflow: 
 
     async def once(client: Any, pid: str, mid: str, scale: str) -> bytes:
         if (pid, mid, scale) != (project, media, "1080p") or events != ["listing", "stub"]:
+            events.append("menu-blocked")
             pytest.fail("Refusing a menu export without a matching listing and a fresh stub")
         events.append("menu")
         return await menu(client, pid, mid, scale)
 
     async def forbidden(*_args: Any, **_kwargs: Any) -> None:
+        events.append("direct-blocked")
         pytest.fail("This clip must never send an aspect over direct HTTP")
 
     monkeypatch.setattr(flow_wire, "read_text", observe)
@@ -154,7 +161,9 @@ def _request(clip: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
             str(tmp_path / "cli"),
         ],
     )
-    assert result.exit_code == 0, f"CLI exited {result.exit_code}"
+    if result.exit_code:
+        # The CLI maps guard exceptions to exit 1. Only log our own stage names.
+        pytest.fail(f"CLI exited {result.exit_code} after {clip['events']}")
     return json.loads(result.stdout)
 
 
@@ -177,7 +186,7 @@ def _held(clip: dict[str, Any], e2e_env: RedactedEnv) -> None:
             scale="1080p",
         )
     )
-    assert result["status"] == "ok"
+    assert result["status"] == "ok", clip["events"]
     events = clip["events"]
     assert events[:4] == ["listing", "stub", "menu", "listing"]
     assert all(state == "running" for state in events[4:-1])
