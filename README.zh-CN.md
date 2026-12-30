@@ -137,7 +137,7 @@ bash ./install.sh
 | `reconcile` | none | 直接读取任务所在的 Flow 项目，确定结果未知的队列任务（[#1199](https://github.com/ffroliva/gflow-cli/issues/1199)） |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
 | `credits user` | none or headless | 已保存的会话被接受时直接读取；否则在该配置文件的浏览器中读取（`credits list` 同样） |
-| `collection list` | none or headless | 直接读取可用时不使用浏览器；否则使用无头的 flow.google.com 页面。`create`、`move`、`rename`、`delete` 同样；新建文件夹（`create`、`move --create-if-missing`）使用无头页面，除非设置 `GFLOW_CLI_WIRE_WRITES=1` |
+| `collection list` | none or headless | 直接读取可用时不使用浏览器；否则使用无头的 flow.google.com 页面。`create`、`move`、`rename`、`delete` 同样；新建文件夹（`create`、`move --create-if-missing`）使用无头页面，除非设置 `GFLOW_CLI_WIRE_WRITES=1` 且直接写入可用 |
 | `setup` | none；登录时为 headed | 诊断不打开窗口；选择 Chrome 登录时会打开窗口 |
 | `video upscale` | none, else as above | 270p GIF、720p 原始文件和 Flow 已有的导出文件用已保存的会话直接读取；需要令牌的操作以无头模式运行；任何读取失败（包括限流）时同样如此（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 

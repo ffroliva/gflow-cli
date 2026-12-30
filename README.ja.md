@@ -140,7 +140,7 @@ bash ./install.sh
 | `reconcile` | none | ジョブの Flow プロジェクトを直接読み取り、結果が不明なキュー内ジョブを確定します（[#1199](https://github.com/ffroliva/gflow-cli/issues/1199)） |
 | `auth renew` | none または headless | サインインなしで、保存済みセッションをヘッドレスで更新します |
 | `credits user` | none または headless | 保存済みセッションが受け付けられる場合は直接読み取り、それ以外はプロファイルのブラウザーで読み取ります（`credits list` も同様） |
-| `collection list` | none または headless | 直接読み取りが利用できる場合はブラウザーなし、それ以外はヘッドレスの flow.google.com ページを使います。`create`、`move`、`rename`、`delete` も同様です。新しいフォルダーの作成（`create`、`move --create-if-missing`）は `GFLOW_CLI_WIRE_WRITES=1` を設定しない限りヘッドレスのページを使います |
+| `collection list` | none または headless | 直接読み取りが利用できる場合はブラウザーなし、それ以外はヘッドレスの flow.google.com ページを使います。`create`、`move`、`rename`、`delete` も同様です。新しいフォルダーの作成（`create`、`move --create-if-missing`）は `GFLOW_CLI_WIRE_WRITES=1` を設定し、直接書き込みが利用できる場合を除き、ヘッドレスのページを使います |
 | `setup` | none、サインイン時は headed | 診断ではウィンドウを開きません。Chrome でのサインインを選ぶと開きます |
 | `video upscale` | none、それ以外は上記のとおり | 270p GIF、720p のオリジナル、Flow が既に保持している書き出しは、保存済みセッションで直接読み取ります。トークンが必要な処理はヘッドレスで実行し、読み取りに失敗した場合も同様です（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 

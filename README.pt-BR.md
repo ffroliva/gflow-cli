@@ -140,7 +140,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `reconcile` | nenhum | Lê o projeto do job direto no Flow para resolver um job da fila com resultado desconhecido ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | nenhum ou headless | Renova as sessões salvas em modo headless, sem login |
 | `credits user` | nenhum ou headless | Lido direto quando a sessão salva é aceita; caso contrário, no navegador do perfil (também `credits list`) |
-| `collection list` | nenhum ou headless | Usa a leitura direta quando disponível; caso contrário, uma página headless do flow.google.com. Vale também para `create`, `move`, `rename` e `delete`; criar uma pasta nova (`create`, `move --create-if-missing`) usa a página headless, exceto com `GFLOW_CLI_WIRE_WRITES=1` |
+| `collection list` | nenhum ou headless | Usa a leitura direta quando disponível; caso contrário, uma página headless do flow.google.com. Vale também para `create`, `move`, `rename` e `delete`; criar uma pasta nova (`create`, `move --create-if-missing`) usa a página headless, exceto com `GFLOW_CLI_WIRE_WRITES=1` e a escrita direta disponível |
 | `setup` | nenhum, ou headed no login | O diagnóstico não abre janela; escolher o login no Chrome abre uma |
 | `video upscale` | nenhum, senão como acima | O GIF de 270p, o 720p original e uma exportação que o Flow já guarda são lidos direto com a sessão salva; o que precisa de token roda em headless, assim como qualquer leitura que falhar ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 
