@@ -4030,10 +4030,10 @@ that row's position in `prompts` (0-based).
   `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)): with `nano2` at one of the
   five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`; count 1–4), or with
   `nano2-lite` or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
-  A `nano3` child at `16:9`, `1:1`, `4:3`, or `3:4` requires a captioned parent (non-blank
-  caption); an uncaptioned parent there, or any dropdown ratio such as `4:5`, is refused (exit 36).
-  Direct is its only route, so when direct HTTP cannot start (for example a configured proxy) the
-  row stops with exit 11 naming the cause.
+  With an uncaptioned parent, a `nano3` child at another aspect or a request for a
+  dropdown ratio such as `4:5` fails before submission (exit 36). An uncaptioned
+  reference needs direct HTTP. If that route cannot start, for example because
+  of a proxy, the row stops with exit 11 and names the cause.
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 

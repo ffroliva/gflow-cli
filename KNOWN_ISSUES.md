@@ -219,7 +219,7 @@ now anchor on the grid tile's `/asb/<token>`, #1542, #2280). Capture:
 **Images also run there (2026-09-08).** The driver selects Image mode, Nano Banana 2
 (2.1 by 2026-10-08 — before v0.83.1 that made every `nano2` run exit 7, "does not carry
 requested model NARWHAL"; fixed in v0.83.1, #958), 2 Lite, Pro, or 3, any supported aspect and count 1–4, then observes the page's own synchronous
-`ogiZ0b` reply. Local I2I files use the existing `maseQ` upload path (headed launch under `auto` except single-file `nano2`, #1554; once uploaded, qualifying in-project shapes may submit over direct HTTP), and captioned image UUIDs
+`ogiZ0b` reply. Local I2I files use the existing `maseQ` upload path (headed under `auto` except for one `nano2` file in an existing project on an otherwise direct request, #1554. An eligible request can go direct after upload), and captioned image UUIDs
 catalogued in the same `--project` bind in place (#995 — with `nano3` at count 1, 1 or 2 distinct captioned in-project UUIDs also route over direct HTTP across the five classic aspects, #2142). Cross-project, uncatalogued, or uncaptioned image UUIDs can only go by id over direct HTTP at measured shapes (never with `--thinking-level` or `--resolution`, which always take Flow's UI, #1985): `nano2` (one ref across the five classic aspects at count 1–4, or 2 to 4 distinct captioned at 9:16 and count 1), `nano3` (one ref at 9:16, or 2 to 5 distinct captioned at 3:4, count 1), or `nano2-lite` (one ref at 9:16 and count 1) (#933/#1906/#1922/#2111/#2142); every referenced id must appear in
 the submit body before the result is trusted. Other UUID/entity references and Agent
 instructions remain pre-submit refusals on this host.

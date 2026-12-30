@@ -938,8 +938,7 @@ def test_direct_can_serve_rules() -> None:
     assert direct_can_serve(pro) is False
     assert direct_can_serve(replace(req_lite_ref, count=2)) is False
 
-    # Beluga Thinking Med (Nano Banana 3): all 5 classic aspects, count 1, 0 or 1 ref -> True;
-    # dropdown aspect or count 2 -> False
+    # Nano3: all five classic aspects for text-to-image; the legacy one-ref form stays 9:16.
     req_nb3 = GenerateImageRequest(
         prompt="a cat",
         model=ImageModel.BELUGA_THINKING_MED,
@@ -949,7 +948,7 @@ def test_direct_can_serve_rules() -> None:
     assert direct_can_serve(req_nb3) is True
     assert direct_can_serve(replace(req_nb3, aspect=ImageAspect.LANDSCAPE_THREE_TWO)) is False
     assert direct_can_serve(replace(req_nb3, count=2)) is False
-    req_nb3_ref = replace(req_nb3, refs=[ImageRef("uuid-1")])
+    req_nb3_ref = replace(req_nb3, aspect=ImageAspect.PORTRAIT, refs=[ImageRef("uuid-1")])
     assert direct_can_serve(req_nb3_ref) is True
     assert direct_can_serve(replace(req_nb3_ref, refs=in_project)) is True
     assert direct_can_serve(replace(req_nb3_ref, count=2)) is False
@@ -1105,20 +1104,105 @@ def _nano3_refs(total: int, **changes: Any) -> GenerateImageRequest:
     return replace(request, **changes)
 
 
+_CLASSIC_IMAGE_ASPECTS = (
+    ImageAspect.PORTRAIT,
+    ImageAspect.LANDSCAPE,
+    ImageAspect.SQUARE,
+    ImageAspect.LANDSCAPE_FOUR_THREE,
+    ImageAspect.PORTRAIT_THREE_FOUR,
+)
+
+
+@pytest.mark.parametrize("aspect", _CLASSIC_IMAGE_ASPECTS)
+def test_nano3_text_to_image_classic_aspects_go_direct(aspect: ImageAspect) -> None:
+    assert direct_can_serve(_nano3_refs(0, aspect=aspect)) is True
+
+
+@pytest.mark.parametrize("aspect", _CLASSIC_IMAGE_ASPECTS)
+def test_nano3_one_captioned_in_project_ref_goes_direct_at_classic_aspects(
+    aspect: ImageAspect,
+) -> None:
+    assert direct_can_serve(_nano3_refs(1, aspect=aspect)) is True
+
+
 @pytest.mark.parametrize(
-    "aspect",
+    ("aspect", "in_project", "display_name"),
     [
-        ImageAspect.PORTRAIT,
-        ImageAspect.LANDSCAPE,
-        ImageAspect.SQUARE,
-        ImageAspect.LANDSCAPE_FOUR_THREE,
-        ImageAspect.PORTRAIT_THREE_FOUR,
+        (ImageAspect.PORTRAIT, False, None),
+        (ImageAspect.PORTRAIT, True, None),
+        (ImageAspect.LANDSCAPE, False, "caption"),
+        (ImageAspect.LANDSCAPE, True, None),
+        (ImageAspect.LANDSCAPE, True, "  \t "),
     ],
 )
-@pytest.mark.parametrize("ref_count", [0, 1, 2, 3, 4, 5])
-def test_nano3_classic_aspects_go_direct_at_count_1(aspect: ImageAspect, ref_count: int) -> None:
-    """Measured across all 5 classic aspects for t2i, 1 ref, and multi-ref (#2142)."""
-    assert direct_can_serve(_nano3_refs(ref_count, aspect=aspect)) is True
+def test_nano3_one_ref_other_than_captioned_in_project_is_portrait_only(
+    aspect: ImageAspect, in_project: bool, display_name: str | None
+) -> None:
+    request = _nano3_refs(
+        1,
+        aspect=aspect,
+        refs=(ImageRef("one", in_project=in_project, display_name=display_name),),
+    )
+    assert direct_can_serve(request) is (aspect is ImageAspect.PORTRAIT)
+
+
+@pytest.mark.parametrize("aspect", _CLASSIC_IMAGE_ASPECTS)
+def test_nano3_two_captioned_in_project_refs_go_direct_at_classic_aspects(
+    aspect: ImageAspect,
+) -> None:
+    assert direct_can_serve(_nano3_refs(2, aspect=aspect)) is True
+
+
+@pytest.mark.parametrize(
+    "aspect",
+    _CLASSIC_IMAGE_ASPECTS[:-1],
+)
+@pytest.mark.parametrize("ref_count", [2, 3, 4, 5])
+def test_nano3_multiple_refs_other_aspects_require_two_captioned_in_project_refs(
+    aspect: ImageAspect, ref_count: int
+) -> None:
+    refs = tuple(
+        ImageRef(f"u{i}", in_project=i < 2, display_name=f"c{i}") for i in range(ref_count)
+    )
+    request = _nano3_refs(ref_count, aspect=aspect, refs=refs)
+    assert direct_can_serve(request) is (ref_count == 2)
+
+
+@pytest.mark.parametrize("ref_count", [2, 3, 4, 5])
+def test_nano3_three_to_five_refs_keep_existing_three_four_shape(
+    ref_count: int,
+) -> None:
+    refs = tuple(
+        ImageRef(f"u{i}", in_project=i % 2 == 0, display_name=f"c{i}") for i in range(ref_count)
+    )
+    assert direct_can_serve(_nano3_refs(ref_count, refs=refs)) is True
+
+
+@pytest.mark.parametrize(
+    "refs",
+    [
+        (
+            ImageRef("same", in_project=True, display_name="first"),
+            ImageRef("SAME", in_project=True, display_name="second"),
+        ),
+        (
+            ImageRef("one", in_project=True, display_name="caption"),
+            ImageRef("two", in_project=True, display_name=" \t "),
+        ),
+    ],
+)
+def test_nano3_two_refs_reject_duplicate_or_blank_caption_outside_three_four(
+    refs: tuple[ImageRef, ...],
+) -> None:
+    assert direct_can_serve(_nano3_refs(2, aspect=ImageAspect.SQUARE, refs=refs)) is False
+
+
+@pytest.mark.parametrize(
+    "aspect",
+    _CLASSIC_IMAGE_ASPECTS[:-1],
+)
+def test_nano3_three_to_five_refs_stay_at_three_four(aspect: ImageAspect) -> None:
+    assert direct_can_serve(_nano3_refs(3, aspect=aspect)) is False
 
 
 @pytest.mark.parametrize(
@@ -1222,9 +1306,12 @@ def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> 
         ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 or nano3 only)"),
         (
             {"model": ImageModel.BELUGA_THINKING_MED, "aspect": ImageAspect.LANDSCAPE_THREE_TWO},
-            "at 3:2 (classic aspects only)",
+            "at 3:2 (3:4 only)",
         ),
-        ({"model": ImageModel.BELUGA_THINKING_MED, "aspect": ImageAspect.LANDSCAPE}, None),
+        (
+            {"model": ImageModel.BELUGA_THINKING_MED, "aspect": ImageAspect.LANDSCAPE},
+            "not both in this project",
+        ),
         ({"count": 2}, "count"),
         ({"aspect": ImageAspect.LANDSCAPE}, "at 16:9 (9:16 only)"),
         ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),
@@ -1243,6 +1330,28 @@ def test_multi_ref_limit_names_the_broken_limit(
     request = replace(GenerateImageRequest(prompt="a cat", refs=two), **changes)
     limit = multi_ref_limit(request)
     assert (limit is None) if reason is None else (reason in (limit or ""))
+
+
+def test_nano3_two_refs_at_other_aspects_name_project_and_caption_requirements() -> None:
+    from gflow_cli.api.generation_route import multi_ref_limit
+
+    foreign = _nano3_refs(
+        2,
+        aspect=ImageAspect.SQUARE,
+        refs=(
+            ImageRef("one", in_project=False, display_name="a"),
+            ImageRef("two", in_project=False, display_name="b"),
+        ),
+    )
+    blank = replace(
+        foreign,
+        refs=(
+            ImageRef("one", in_project=True, display_name="a"),
+            ImageRef("two", in_project=True, display_name="  "),
+        ),
+    )
+    assert multi_ref_limit(foreign) == "two image references that are not both in this project"
+    assert multi_ref_limit(blank) == "two image references with a blank caption"
 
 
 @pytest.mark.parametrize(

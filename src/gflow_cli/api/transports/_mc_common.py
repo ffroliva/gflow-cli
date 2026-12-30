@@ -733,7 +733,11 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
             return "existing-image references mixed with local files"
         reason = f"a Flow media UUID from outside this --project ({_not_direct(request)})"
         return multi_ref_limit(request) or reason
-    if any(not ref.display_name for ref in request.refs):
+    if any(
+        not ref.display_name
+        or (request.model is ImageModel.BELUGA_THINKING_MED and not ref.display_name.strip())
+        for ref in request.refs
+    ):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
         return f"an uncaptioned image reference ({_not_direct(request)})"
     # Character references are attached by name through the `@` picker and verified as

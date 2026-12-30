@@ -2052,6 +2052,14 @@ def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> N
     # An uncaptioned in-project ref: the composer refuses it, so direct is its only route.
     bare = ImageRef("m-bare", in_project=True)
     assert direct_only(GenerateImageRequest(prompt="x", refs=(bare,))) is True
+    whitespace = replace(bare, display_name=" \t ")
+    assert (
+        direct_only(
+            GenerateImageRequest(prompt="x", model=Model.BELUGA_THINKING_MED, refs=(whitespace,))
+        )
+        is True
+    )
+    assert direct_only(GenerateImageRequest(prompt="x", refs=(whitespace,))) is False
 
 
 def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:

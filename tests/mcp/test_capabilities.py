@@ -564,6 +564,12 @@ def test_no_spend_note_makes_no_gemini_claim() -> None:
     assert "gemini" not in doc["notes"]["generate.image"].lower()
 
 
+def test_nano3_direct_note_distinguishes_same_project_and_foreign_references() -> None:
+    note = caps.build_capabilities("flow.google.com")["notes"]["generate.image"]
+    assert "nano3" in note and "two distinct captioned images from this project" in note
+    assert "2 to 5 distinct captioned images at 3:4" in note
+
+
 def test_the_migrated_image_note_names_the_resolution_restriction() -> None:
     """``--resolution`` always drives the composer (#1985), so a direct-only UUID ref exits 36."""
     from gflow_cli import cli_capabilities

@@ -48,22 +48,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Direct HTTP for `nano3` expands across the five classic aspects (`9:16`, `16:9`, `1:1`, `4:3`,
-  `3:4`) at count 1 for text-to-image and same-project captioned references.** On `flow.google.com`
-  (CLI and MCP, `ogiZ0b` with headless token mint; 0 Veo credits, per-model daily image quota
-  applies), `--model nano3` at count 1 now routes direct across all five classic aspects for
-  `image t2i` (0 references, including MCP's default `1:1`), `image i2i` with 1 captioned
-  in-project reference, and `image i2i` with 2 distinct captioned in-project references. Prior
-  `nano3` direct shapes stay unchanged: 1 reference (in-project or cross-project, captioned or not)
-  at `9:16`, and 2 to 5 distinct captioned references (including cross-project) at `3:4`.
-  Cross-project or uncaptioned 1-reference requests outside `9:16`, cross-project 2-reference
-  requests outside `3:4`, and 3 to 5 references outside `3:4` remain on the UI path (or exit 36 if
-  cross-project or uncaptioned). Raw local `--ref` files with `nano3` still launch headed under
-  `auto` (the single-local-file headless launch exception remains `nano2`-only) and may submit over
-  direct HTTP after upload once the uploaded shape qualifies. Contributor-reported measurements on
-  `flow.google.com` cover the 12 newly opened shapes at 0 Veo credits (daily image quota applies);
-  maintainer E2E verification is tracked separately. `nano2`, `nano2-lite`, dropdown aspects,
-  `count > 1`, `--resolution`, `--thinking-level`, and character entities remain unchanged.
+- **`nano3` can use direct HTTP at all five classic aspect ratios.** On `flow.google.com`,
+  the CLI and MCP can request one image at `9:16`, `16:9`, `1:1`, `4:3` or `3:4` using
+  text alone or one or two distinct, captioned references from the same project.
+  The previous shapes still work, including one foreign or uncaptioned reference at
+  `9:16` and two to five distinct captioned references at `3:4`. Local `nano3` files
+  still launch a headed browser under `auto`. A qualifying request can go direct after upload.
+  Contributor measurements cover the twelve new combinations. Each used zero Veo credits
+  and counted toward the daily image quota. Explicit resolution, thinking level, characters
+  and dropdown-only aspects still require the composer.
 - **Ambiguous character mentions now stop with exit 11.** If two character names
   such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
   ambiguity instead of silently choosing one. A character still takes

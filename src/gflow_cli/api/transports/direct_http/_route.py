@@ -59,7 +59,10 @@ def direct_only(request: GenerateImageRequest) -> bool:
     reference outside the project, which the composer's project-scoped picker cannot select
     (#933), or one with no caption, which the composer refuses (#1906)."""
     return image_shape_direct(request) and any(
-        not r.in_project or not r.display_name for r in request.refs
+        not r.in_project
+        or not r.display_name
+        or (request.model is ImageModel.BELUGA_THINKING_MED and not r.display_name.strip())
+        for r in request.refs
     )
 
 

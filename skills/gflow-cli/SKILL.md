@@ -116,7 +116,8 @@ gflow run --config <batch.json> [--project ID]            # JSON image batch; a 
 gflow run --config <batch.json> --project ID --resume     # skip rows already on disk + in the catalog (#934)
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
 # created when --project is omitted, #864): i2i accepts local --ref files (launching headed under
-# auto except single-file nano2, #1554), or a captioned image UUID catalogued in the same --project
+# auto except one nano2 file in an existing project on an otherwise direct request, #1554),
+# or a captioned image UUID catalogued in the same --project
 # (referenced in place, #995; with nano3 at count 1, 1 or 2 distinct captioned same-project UUIDs
 # also route over direct HTTP across the five classic aspects), and all 14 aspects (the five
 # classic aspects are measured for direct HTTP; nine dropdown-only ratios use Flow's UI, #1967).
