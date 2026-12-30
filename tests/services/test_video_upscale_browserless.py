@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -15,10 +16,12 @@ from gflow_cli.api._flow_media_edit import (
     upscale_catalog_row,
 )
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
-from gflow_cli.api.generation_route import catalog_workflow_id
+from gflow_cli.api.generation_route import catalog_workflow_id, upscale_aspect_slot
 from gflow_cli.api.transports.direct_http._upscale import upscale_source
 from gflow_cli.config import get_settings
+from gflow_cli.data.store import DataStore
 from gflow_cli.errors import RateLimitError
+from gflow_cli.services import video_upscale
 from gflow_cli.services.video_upscale import upscale_without_browser
 from tests.api.transports.test_direct_http_upscale import _GIF, _SOURCE, _catalog
 from tests.api.transports.test_direct_http_upscale_browserless import _OLD_WF, _listing
@@ -317,7 +320,9 @@ async def test_a_newer_workflow_the_listing_cannot_route_keeps_the_menu_at_every
     _catalog(workflow_id=_OLD_WF)
     sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(3)), "QZasKb": _GIF_REPLY})
 
-    assert await _run(profile_dir, tmp_path) is None
+    with patch.object(video_upscale, "upscale_source", wraps=upscale_source) as route:
+        assert await _run(profile_dir, tmp_path) is None
+    assert upscale_aspect_slot(route.call_args.args[2]) is None
     assert sent == ["Zzl0ze"]
     row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
     assert upscale_source(_SOURCE, "270p", row) is None
@@ -360,6 +365,44 @@ def test_a_listed_row_lives_for_one_upscale_call_only(profile_dir: Path) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("workflow", "aspect"), [(_OLD_WF, "portrait"), (_WF, "landscape")])
+async def test_a_gif_read_cannot_promote_a_listed_clip_to_direct_4k(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, workflow: str, aspect: str
+) -> None:
+    """A menu export might be invisible to a later direct 4K check (#1929)."""
+    from gflow_cli.data import queries
+
+    _catalog(workflow_id=workflow, aspect=aspect)
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+    listed = {"workflow_id": _WF, "aspect": "9:16", "source": "listing"}
+    snapshot = "SELECT * FROM assets WHERE flow_media_id = ?"
+    with DataStore.open(get_settings().resolved_db_path()) as store:
+        original = store.conn.execute(snapshot, (_SOURCE,)).fetchone()
+        assert original is not None
+        for scale in ("4k", "270p", "4k"):
+            with (
+                listed_row_scope(profile_dir, _SOURCE),
+                patch.object(queries, "get_video_source", wraps=queries.get_video_source) as read,
+                patch.object(video_upscale, "upscale_source", wraps=upscale_source) as route,
+            ):
+                saved = await _run(profile_dir, tmp_path, scale=scale)
+                read.assert_called_once()
+                media_id, requested, row = route.call_args.args
+                assert (media_id, requested) == (_SOURCE, scale)
+                assert listed.items() <= row.items()
+                assert _flow_media_edit._listed_rows[profile_dir, _SOURCE] == listed
+                if scale == "4k":
+                    assert saved is None
+                    assert upscale_source(_SOURCE, scale, row) is None
+                else:
+                    assert saved and Path(str(saved.target)).read_bytes() == _GIF
+            assert not _flow_media_edit._listed_rows
+            assert store.conn.execute(snapshot, (_SOURCE,)).fetchone() == original
+
+    assert sent == ["Zzl0ze", "Zzl0ze", "QZasKb", "Zzl0ze"]
+
+
+@pytest.mark.asyncio
 async def test_an_uncatalogued_clip_at_4k_sends_no_upscale_read(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
@@ -374,8 +417,6 @@ async def test_a_saved_read_is_written_as_uncharged(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
     """A 0-credit read: nothing to reconcile; a failed save is a local path to fix."""
-    from gflow_cli.services import video_upscale
-
     seen: dict[str, object] = {}
 
     async def write(_target: object, _data: bytes, **kw: object) -> None:
