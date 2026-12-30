@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gflow auth renew -o id` sends preflight refusal text to stderr**, leaving stdout empty for scripts.
 - **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
   `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists
   or multiple profiles have no default. With `-o id`, profile setup errors go to stderr so
