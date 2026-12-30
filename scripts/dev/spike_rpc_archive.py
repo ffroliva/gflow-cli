@@ -1,14 +1,10 @@
 """Read-only report over explicitly supplied saved RPC inventory JSON files.
 
-Pre-registered reading: sort by parsed UTC ``first_seen``. Report the observed
-span separately from coverage. A consecutive pair is comparable only when its
-predecessor link, module set, IDs, and stored deltas validate; otherwise reject
-the archive rather than count it as unchanged or bridge across it. ID changes
-are set changes, not evidence of renames. These files cannot establish module
-identity or descriptor stability, and this report makes no four-week claim.
-
-Only synthetic archive metadata is read by the tests. The script performs no
-network, profile, credential, or raw-payload access.
+The canary records a build once. Compare consecutive builds in UTC first-seen
+order and reject gaps, inconsistent ID deltas or changes to the module set.
+The latest timestamp says when the last new build appeared. Repeated nightly
+observations leave no file, so the archive cannot establish coverage, renames
+or descriptor stability. No network or profile access is needed.
 """
 
 from __future__ import annotations
@@ -28,7 +24,7 @@ _ID = re.compile(r"[A-Za-z0-9]{4,7}\Z")
 class Report:
     build_count: int
     first_seen: str | None
-    last_seen: str | None
+    latest_first_seen: str | None
     comparable_pairs: int
     changed_pairs: int
     added_events: int
@@ -40,7 +36,7 @@ def _strings(value: object, *, ids: bool = False, sorted_values: bool = True) ->
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
         raise ValueError("invalid archive")
     items = list(value)
-    if any(not item or (ids and not _ID.fullmatch(item)) for item in items):
+    if any(not item.strip() or (ids and not _ID.fullmatch(item)) for item in items):
         raise ValueError("invalid archive")
     if len(items) != len(set(items)) or (sorted_values and items != sorted(items)):
         raise ValueError("invalid archive")
@@ -51,12 +47,9 @@ def _timestamp(value: object) -> datetime:
     if not isinstance(value, str):
         raise ValueError("invalid archive")
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(UTC)
+    except (ValueError, OverflowError) as exc:
         raise ValueError("invalid archive") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValueError("invalid archive")
-    return parsed.astimezone(UTC)
 
 
 def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -81,7 +74,7 @@ def build_report(root: Path) -> Report:
             if not isinstance(record, dict):
                 raise ValueError("invalid archive")
             label = record.get("build")
-            if not isinstance(label, str) or not label or label in labels:
+            if not isinstance(label, str) or not label.strip() or label in labels:
                 raise ValueError("invalid archive")
             labels.add(label)
             first_seen = _timestamp(record.get("first_seen"))
@@ -90,18 +83,12 @@ def build_report(root: Path) -> Report:
             times.add(first_seen)
             modules = _strings(record.get("modules"), sorted_values=False)
             ids = _strings(record.get("ids"), ids=True)
-            if not modules or not ids:
+            # The canary preserves catalogue order for missing IDs, unlike the inventory.
+            missing = _strings(record.get("catalog_missing"), ids=True, sorted_values=False)
+            if not modules or not ids or set(missing).intersection(ids):
                 raise ValueError("invalid archive")
-            missing = _strings(record.get("catalog_missing"), ids=True)
-            added = _strings(record.get("added"), ids=True)
-            removed = _strings(record.get("removed"), ids=True)
-            previous = record.get("previous_build")
-            if previous is not None and not isinstance(previous, str):
+            if not {"previous_build", "added", "removed"} <= record.keys():
                 raise ValueError("invalid archive")
-            record["previous_build"] = previous
-            record["added"] = added
-            record["removed"] = removed
-            record["catalog_missing"] = missing
             builds.append((first_seen, record, set(modules), set(ids)))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("invalid archive") from exc
@@ -130,7 +117,6 @@ def build_report(root: Path) -> Report:
 
     first = builds[0][0].isoformat() if builds else None
     last = builds[-1][0].isoformat() if builds else None
-    net_change = len(builds[-1][3]) - len(builds[0][3]) if builds else 0
     return Report(
         len(builds),
         first,
@@ -139,7 +125,7 @@ def build_report(root: Path) -> Report:
         changed_pairs,
         added_events,
         removed_events,
-        net_change,
+        added_events - removed_events,
     )
 
 
@@ -156,8 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(f"Builds: {report.build_count}")
     print(f"First seen: {report.first_seen or 'n/a'}")
-    print(f"Last seen: {report.last_seen or 'n/a'}")
-    print(f"Comparables: {report.comparable_pairs}")
+    print(f"Newest build first seen: {report.latest_first_seen or 'n/a'}")
+    print(f"Comparable pairs: {report.comparable_pairs}")
     print(f"Changed pairs: {report.changed_pairs}")
     print(f"Added events: {report.added_events}")
     print(f"Removed events: {report.removed_events}")

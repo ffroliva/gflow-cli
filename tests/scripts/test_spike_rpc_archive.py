@@ -71,8 +71,8 @@ def test_report_sorts_first_seen_and_counts_pair_events_separately_from_net_chan
     assert result.returncode == 0
     assert "Builds: 3" in result.stdout
     assert "First seen: 2026-12-01T00:00:00+00:00" in result.stdout
-    assert "Last seen: 2026-12-03T00:00:00+00:00" in result.stdout
-    assert "Comparables: 2" in result.stdout
+    assert "Newest build first seen: 2026-12-03T00:00:00+00:00" in result.stdout
+    assert "Comparable pairs: 2" in result.stdout
     assert "Changed pairs: 2" in result.stdout
     assert "Added events: 2" in result.stdout
     assert "Removed events: 1" in result.stdout
@@ -90,7 +90,7 @@ def test_report_handles_zero_and_one_build(tmp_path: Path, records: list[dict[st
 
     assert result.returncode == 0
     assert f"Builds: {len(records)}" in result.stdout
-    assert "Comparables: 0" in result.stdout
+    assert "Comparable pairs: 0" in result.stdout
     assert "Changed pairs: 0" in result.stdout
     assert "Added events: 0" in result.stdout
     assert "Removed events: 0" in result.stdout
@@ -174,8 +174,47 @@ def test_malformed_json_is_rejected_without_echoing_path_or_contents(tmp_path: P
     assert "synthetic-secret" not in result.stderr
 
 
+def test_catalog_missing_keeps_the_writers_catalog_order(tmp_path: Path) -> None:
+    from scripts.canary import rpc_drift
+
+    draft = rpc_drift.Drift(
+        state=rpc_drift.ID_GONE, build="new", inventory=("aaaa1",), missing=("zzzz9", "bbbb2")
+    )
+    rpc_drift.archive(draft, tmp_path, "2026-12-01T00:00:00Z")
+    result = _run(tmp_path)
+    assert result.returncode == 0
+    assert "Builds: 1" in result.stdout and "Changed pairs: 0" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"build": " "},
+        {"modules": ["  "]},
+        {"catalog_missing": ["aaaa1"]},
+        {"first_seen": "0001-01-01T00:00:00+01:00"},
+        {"first_seen": "2026-12-03T01:00:00+02:99"},
+        {},
+    ],
+)
+def test_invalid_initial_inventory_fails_without_a_traceback(
+    tmp_path: Path, changes: dict[str, object]
+) -> None:
+    record = _record("first", "2026-12-01T00:00:00Z", ["aaaa1"], None)
+    if changes:
+        record.update(changes)
+    else:
+        del record["previous_build"]
+    _write(tmp_path, record, "input.json")
+    result = _run(tmp_path)
+    assert result.returncode == 2
+    assert result.stderr.strip() == "error: invalid archive"
+
+
 def test_duplicate_json_fields_are_rejected(tmp_path: Path) -> None:
-    (tmp_path / "duplicate.json").write_text('{"build":"one","build":"two"}', encoding="utf-8")
+    record = _record("one", "2026-12-01T00:00:00Z", ["aaaa1"], None)
+    duplicate = '{"build":"one",' + json.dumps(record)[1:]
+    (tmp_path / "duplicate.json").write_text(duplicate, encoding="utf-8")
 
     result = _run(tmp_path)
 
@@ -191,4 +230,4 @@ def test_cli_accepts_a_non_ascii_directory_path(tmp_path: Path) -> None:
 
     assert result.returncode == 0
     assert "Builds: 1" in result.stdout
-    assert "Comparables: 0" in result.stdout
+    assert "Comparable pairs: 0" in result.stdout
