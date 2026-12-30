@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from gflow_cli import telemetry
+from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools
 
 
@@ -290,3 +291,15 @@ async def test_auth_status_records_an_unverified_session_as_a_failure(
     assert result["status"] == outcome
     keys = {row[3] for row in _rows(tmp_path) if row[1:3] == ("mcp", "exit")}
     assert keys == {f"gflow_auth_status {recorded}"}
+
+
+async def test_a_handled_configuration_error_records_where_it_was_raised(tmp_path: Path) -> None:
+    @tools._guarded
+    async def _misconfigured() -> dict[str, Any]:
+        raise ConfigurationError(detail="secret prompt")
+
+    await _misconfigured()
+    keys = [key for (_, *where, key) in _rows(tmp_path) if where == ["mcp", "crash"]]
+    assert len(keys) == 1
+    assert keys[0].startswith("handled ConfigurationError <- <tests> <- mcp.tools:_guarded")
+    assert "secret" not in keys[0]

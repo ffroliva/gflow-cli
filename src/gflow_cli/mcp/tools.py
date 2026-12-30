@@ -318,6 +318,7 @@ def _guarded(
                 result = await fn(*args, **kwargs)
             except GFlowError as exc:
                 outcome = str(exit_code_for(exc))
+                telemetry.note_handled_error(exc)
                 log.error("mcp.tool.gflow_error", tool=fn.__name__, error=str(exc))
                 result = _error_payload(_gflow_error_dict(exc))
             except NameRuleError as exc:  # #1808: a title or name refused at any depth
