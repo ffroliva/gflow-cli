@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
+  `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists
+  or multiple profiles have no default. With `-o id`, profile setup errors go to stderr so
+  scripts receive no ID on failure. See the [collection setup steps](docs/USAGE.md#gflow-collection).
 - **Ambiguous character mentions now stop with exit 11.** If two character names
   such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
   ambiguity instead of silently choosing one. A character still takes
