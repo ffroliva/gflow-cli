@@ -54,6 +54,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`nano3` can use direct HTTP at all five classic aspect ratios.** On `flow.google.com`,
+  the CLI and MCP can request one image at `9:16`, `16:9`, `1:1`, `4:3` or `3:4` using
+  text alone or one or two distinct, captioned references from the same project.
+  The previous shapes still work, including one foreign or uncaptioned reference at
+  `9:16` and two to five distinct captioned references at `3:4`. Local `nano3` files
+  still launch a headed browser under `auto`. A qualifying request can go direct after upload.
+  Contributor measurements cover the twelve new combinations. Each used zero Veo credits
+  and counted toward the daily image quota. Explicit resolution, thinking level, characters
+  and dropdown-only aspects still require the composer.
+- **`image i2i` uses the requested count when choosing how to launch the browser.**
+  With `--count` above 1 and a project image reference, `nano3` and `nano2-lite`
+  start headed under `auto`, avoiding an extra browser launch.
 - **`gflow auth renew -o id` sends preflight refusal text to stderr**, leaving stdout empty for scripts.
 - **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
   `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists

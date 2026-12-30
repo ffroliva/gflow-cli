@@ -90,7 +90,7 @@ def test_direct_can_serve_excluded_shapes(kwargs: dict[str, object]) -> None:
     assert direct_can_serve(req) is False
 
 
-@pytest.mark.parametrize("model", [Model.HARBOR_SEAL, Model.GEM_PIX_2, Model.BELUGA_THINKING_MED])
+@pytest.mark.parametrize("model", [Model.HARBOR_SEAL, Model.GEM_PIX_2])
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -106,6 +106,27 @@ def test_new_models_with_an_unmeasured_slot_route_to_the_ui(
     model: Model, kwargs: dict[str, object]
 ) -> None:
     assert direct_can_serve(GenerateImageRequest(prompt="x", model=model, **kwargs)) is False
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"count": 2},
+        {"aspect": Aspect.LANDSCAPE_THREE_TWO},
+        # uncaptioned multi-ref is unmeasured (#1906)
+        {"refs": (ImageRef(name="r"), ImageRef(name="s"))},
+        {"refs": tuple(ImageRef(name=f"r{i}", display_name=f"c{i}") for i in range(6))},
+        {"reference_entities": ("entity-1",), "reference_entity_names": ("Alice",)},
+        {"reference_entity_names": ("Alice",)},
+    ],
+)
+def test_nano3_with_an_unmeasured_slot_routes_to_the_ui(kwargs: dict[str, object]) -> None:
+    assert (
+        direct_can_serve(
+            GenerateImageRequest(prompt="x", model=Model.BELUGA_THINKING_MED, **kwargs)
+        )
+        is False
+    )
 
 
 def test_ogiz0b_reply_images_success() -> None:
@@ -2031,6 +2052,14 @@ def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> N
     # An uncaptioned in-project ref: the composer refuses it, so direct is its only route.
     bare = ImageRef("m-bare", in_project=True)
     assert direct_only(GenerateImageRequest(prompt="x", refs=(bare,))) is True
+    whitespace = replace(bare, display_name=" \t ")
+    assert (
+        direct_only(
+            GenerateImageRequest(prompt="x", model=Model.BELUGA_THINKING_MED, refs=(whitespace,))
+        )
+        is True
+    )
+    assert direct_only(GenerateImageRequest(prompt="x", refs=(whitespace,))) is False
 
 
 def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:

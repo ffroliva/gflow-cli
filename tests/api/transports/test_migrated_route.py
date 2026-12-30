@@ -67,3 +67,5 @@ def test_exit_36_remediation_names_the_switch() -> None:
 
     hint = FlowHostMigratedError(detail="x").remediation_hint
     assert "GFLOW_CLI_FLOW_HOST" in hint
+    assert "nano3" in hint and "two distinct captioned images from this project" in hint
+    assert "2 to 5 distinct captioned images at 3:4" in hint
