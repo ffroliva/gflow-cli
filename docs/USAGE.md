@@ -706,7 +706,8 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   sound's expected cost (ElevenLabs: 10 per second; Flow Music: 5 per song, whatever its length) to
   what it has spent, and refuses a request whose estimate would exceed the cap (exit 45). The spent
   figure comes from ElevenLabs' `character-cost` reply header, or from the Flow Music balance read
-  before and after the song. The estimate does not bound the charge: if a
+  before and after the song. That difference includes anything else the account spends on Flow Music in
+  between, so `spent` can be higher than the run's own charge. The estimate does not bound the charge: if a
   reply charges more than its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
   `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
