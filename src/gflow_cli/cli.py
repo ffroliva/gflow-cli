@@ -868,6 +868,8 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
     def _refuse(message: str, code: int) -> NoReturn:
         if as_json:
             click.echo(json.dumps({"status": "error", "error": message}))
+        elif output_format == OutputFormat.ID.value:
+            click.echo(message, err=True)
         else:
             console.print(
                 f"[red]{escape(message)}[/red]" if code == 2 else f"[yellow]{message}[/yellow]"

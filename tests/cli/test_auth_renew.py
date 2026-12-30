@@ -403,3 +403,32 @@ def test_profile_and_all_conflict_with_output_json() -> None:
         "status": "error",
         "error": "Use either --profile or --all, not both.",
     }
+
+
+@pytest.mark.parametrize("fmt", [["-o", "id"], ["--output", "ID"]])
+@pytest.mark.parametrize(
+    ("args", "expected_code", "message"),
+    [
+        (["--all"], 1, "No profiles with a saved session."),
+        (["--all", "--profile", "ghost"], 2, "Use either --profile or --all, not both."),
+    ],
+)
+def test_id_preflight_refusals_write_only_to_stderr(
+    fmt: list[str], args: list[str], expected_code: int, message: str
+) -> None:
+    result = CliRunner().invoke(main, ["auth", "renew", *args, *fmt])
+
+    assert result.exit_code == expected_code
+    assert result.stdout == ""
+    assert result.stderr == f"{message}\n"
+
+
+def test_valid_id_output_stays_on_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_profile("alice")
+    _mock_renew(monkeypatch, {"alice": FlowSessionOutcome.AUTHENTICATED})
+
+    result = CliRunner().invoke(main, ["auth", "renew", "--profile", "alice", "--output", "ID"])
+
+    assert result.exit_code == 0
+    assert result.stdout == "alice\n"
+    assert result.stderr == ""
