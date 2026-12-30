@@ -139,12 +139,17 @@ CI's `coverage report --fail-under=90` step. Conditions: new-code coverage ≥ 9
 (**target 95 %**), reliability / security / maintainability rating A (new and overall),
 duplicated lines ≤ 3 %, and all new security hotspots reviewed.
 
-**The gate blocks CI.** `sonar-project.properties` sets
-`sonar.qualitygate.wait=true`, so the scanner polls for the verdict and the
-`SonarCloud analysis` check goes **red** when the gate is ERROR. Without that
-flag the check only confirmed the scan was *submitted* — a failed gate showed a
-misleading green while the real verdict sat on the dashboard. If you see a green
-`SonarCloud analysis` check, the gate genuinely passed.
+**The gate blocks CI when the scan runs.** `sonar-project.properties` sets
+`sonar.qualitygate.wait=true`, so when the `SonarCloud scan` step runs, the
+scanner polls for the verdict and fails the step when the gate is ERROR.
+Without that flag the check only confirmed the scan was *submitted* — a failed
+gate showed a misleading green while the real verdict sat on the dashboard.
+A green `SonarCloud analysis` job alone does **not** prove the gate passed.
+When SonarCloud is unavailable (below), CI skips `SonarCloud scan` and the job
+still passes with a warning. Confirm that the `SonarCloud scan` step itself
+concluded `success` for the checked SHA (and on PRs, check PR-scoped
+unresolved issues and unreviewed hotspots, since a passing gate can still
+carry open findings).
 
 ### Coverage exclusions (why a refactor can still be green)
 

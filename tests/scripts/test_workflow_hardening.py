@@ -609,6 +609,99 @@ def test_sonar_docs_name_the_pr_gate_scope() -> None:
     assert recreate.split(" | ")[0].endswith("`pyproject.toml` or `uv.lock`"), recreate
 
 
+_SONAR_SKILL = "skills/sonar/SKILL.md"
+_SONAR_GITHUB = "docs/GITHUB.md"
+_SONAR_SETUP = "docs/superpowers/memory/sonarcloud-setup.md"
+
+
+def _check_sonar_contract(path: str, raw: str) -> None:
+    """A passed job can skip the scan. Even a passed scan can have PR findings (#2343)."""
+    text = _flat(raw)
+    assert "gate genuinely passed" not in text
+    for clause in (
+        "skips `SonarCloud scan`",
+        "job still passes",
+        "concluded `success`",
+        "checked SHA",
+        "unresolved issues",
+        "hotspots",
+    ):
+        assert clause in text
+    if path != _SONAR_SKILL:
+        return
+
+    intro = _flat(raw.split("## Steps\n")[0])
+    assert "GET /api/project_branches/list?project=ffroliva_gflow-cli" in intro
+    assert "`SHORT`" in intro and "`LONG`" in intro
+    assert "`SonarCloud scan` step" in intro and "concluded `success`" in intro
+    assert "a green `SonarCloud analysis` check confirms the gate passed" not in intro
+    # The commands contain shell comments that look like Markdown headings.
+    steps = _flat(raw[raw.index("## Steps\n") : raw.index("## Output\n")])
+    first, rest = steps.split("**2.", 1)
+    second = rest.split("**3.", 1)[0]
+    assert "gh pr checks <N> --json name,state,bucket,link" in first and r"\(.link)" in first
+    assert "--json headSha,jobs" in first and "{sha: .headSha," in first
+    assert "`headSha` matches the reviewed SHA" in first
+    assert "`SonarCloud scan` concluded `success`" in first
+    assert "continue to step 2 even on `pass`" in first and "`pass` → GREEN **only if" not in first
+    assert "zero unresolved issues/hotspots rule applies to PRs only" in first
+    assert "report any existing branch debt separately" in first
+    assert "run on both `pass` and `fail`" in second
+    assert "Scope every call with `&pullRequest=<N>`" in second
+    assert "GET /api/project_pull_requests/list?project=ffroliva_gflow-cli" in second
+    for endpoint in (
+        "qualitygates/project_status?projectKey=ffroliva_gflow-cli&pullRequest=<N>",
+        "measures/component?component=ffroliva_gflow-cli&pullRequest=<N>&metricKeys=new_coverage,coverage",
+        "issues/search?componentKeys=ffroliva_gflow-cli&pullRequest=<N>&resolved=false",
+        "hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO_REVIEW",
+    ):
+        assert f"GET /api/{endpoint}" in second
+    assert "`project_pull_requests/list` `commit.sha` matching it" in second
+    assert 'gate `status == "OK"`' in second and "gate `OK`" in text
+    assert "unresolved `issues/search` `total == 0`" in second
+    assert "`hotspots/search` `TO_REVIEW` `paging.total == 0`" in second
+    assert "does not add a branch-wide blocker" in second
+    assert "unless branch-scoped API checks show unresolved issues" not in text
+    for step in (first, second):
+        assert "fail closed" in step.lower()
+        assert not re.search(r"skip\s+step\s*2", step, re.IGNORECASE)
+    assert "no numeric new coverage" in text
+    handoff = _flat(_section(raw, "## Pipeline Continuation (Next Step Handoff)"))
+    pr, branch = handoff.split("**Branch (`develop`/`main`)**")
+    assert "**PR**" in pr and "0 unresolved issues, 0 unreviewed hotspots" in pr
+    assert "`SonarCloud scan` succeeded for the checked SHA" in branch
+    assert "existing branch debt separately" in branch
+    assert "zero new issues" not in handoff.lower()
+
+
+@pytest.mark.parametrize("path", [_SONAR_SKILL, _SONAR_GITHUB, _SONAR_SETUP])
+def test_sonar_gate_evidence(path: str) -> None:
+    _check_sonar_contract(path, _text(path))
+
+
+@pytest.mark.parametrize(
+    ("path", "before", "after"),
+    [
+        (_SONAR_SKILL, "commit.sha", "wrong.path"),
+        (_SONAR_SKILL, "headSha", "wrongSha"),
+        (_SONAR_SKILL, "&pullRequest=<N>", "&branch=develop"),
+        (_SONAR_SKILL, 'status == "OK"', 'status == "ERROR"'),
+        (_SONAR_SKILL, "continue to step 2 even on `pass`", "skip step 2 on `pass`"),
+        (_SONAR_SKILL, "`SonarCloud scan` succeeded for the checked SHA", "zero new issues"),
+        (_SONAR_SKILL, "bucket,link", "bucket"),
+        (_SONAR_SKILL, r"\(.link)", ""),
+        (_SONAR_SKILL, "project_branches/list", "project_analyses/search"),
+        (_SONAR_GITHUB, "does **not** prove the gate passed", "means the gate genuinely passed"),
+        (_SONAR_SETUP, "is **not** sufficient", "means the gate genuinely passed"),
+    ],
+)
+def test_sonar_gate_rejects_false_evidence(path: str, before: str, after: str) -> None:
+    original = _text(path)
+    assert before in original
+    with pytest.raises(AssertionError):
+        _check_sonar_contract(path, original.replace(before, after))
+
+
 def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     council = _text(_COUNCIL)
     snippet = council.split("```bash", 1)[1].split("```", 1)[0]
