@@ -147,6 +147,17 @@ def _contract(path: str) -> tuple[dict[str, str], int]:
     return pinned, remaining
 
 
+# Ignore group metadata and structural classes. Keep the group bodies and any other
+# class members visible, including translated units written as escaped code points.
+NUMERIC_SYNTAX = re.compile(
+    r"\(\?(?:[aiLmsux-]+[:)]|P<\w+>|P=\w+\)|\(\w+\)|#[^)]*\))"
+    r"|\[(?:[a-zA-Z]-[a-zA-Z]|[pPkKxXsS×\d_-]|\\[dswDSW])+\]"
+    r"|\[\\u3400-\\u9fff\\uac00-\\ud7a3\]"
+    r"|\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|x[0-9a-fA-F]{2}|N\{[^{}]+\}|[0-7]{3}|0[0-7]{1,2})"
+    r"|\\."
+)
+
+
 def _regex_literal(match: re.Match[str]) -> str:
     escape = match[1]
     if not escape:
@@ -169,15 +180,7 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         doc = ast.get_docstring(fn, clean=False)
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
-                # Ignore structural ranges and resolution suffixes, never arbitrary classes.
-                literal = node.value.replace("[pPkKxX]", " ")
-                literal = literal.replace(r"[\u3400-\u9fff\uac00-\ud7a3]", " ")
-                literal = re.sub(
-                    r"\[(?:[a-zA-Z]-[a-zA-Z])+\]|\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
-                    r"x[0-9a-fA-F]{2}|N\{[^{}]+\}|(?:[0-7]{3}|0[0-7]{1,2}))|\\.",
-                    _regex_literal,
-                    literal,
-                )
+                literal = NUMERIC_SYNTAX.sub(_regex_literal, node.value)
                 if any(
                     len(word) > 1 or word.lower() not in {"x", "s"}
                     for word in re.findall(r"[^\W\d_]+", literal)
@@ -369,6 +372,9 @@ async def _try_select_existing_by_filename():
         ("_count", r"(?:times\s*|veces\s*)$"),
         ("_duration", r"^\d+\s*secondes\s*$"),
         ("_duration", r"^\uFEFF?\d+\x20(?:seconds|segundos)$"),
+        ("_duration", r"(?i)^(?P<number>\d+)(?P<unit>seconds|segundos)$"),
+        ("_count", r"^(?i:\d+(?:times|veces))$"),
+        ("_count", r"(?i)^\d+[x秒]$"),
         ("_count", r"(?:\s*vez\S*|\s*مرات\s+)$"),
         ("_count", r"(?:\bveces\b|\btimes\b)$"),
         ("_count", r"(?:veces?\b|times?\b)$"),
@@ -426,6 +432,24 @@ def _count(label):
     """Examples of translated labels (times|veces)."""
     return re.compile(r"^[\s\u200e\u202b]*(?:[x×]\s*)?[0-9\u0660-\u0669](?!\d)(?:x|[a-zA-Z]+)?$")
 '''
+    assert not _label_lines(source, "_mc_common.py")
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"(?i)^\d+s$",
+        r"^(?i:x)(?-i:\d+)$",
+        r"^(?P<count>\d+)(?:x(?P=count))?$",
+        r"^\d+(?![PpKkXx]\b)$",
+        r"^[xX×]\d+$",
+        r"^\d+(?:[a-zA-Z\s]+)?$",
+        r"^(?#numeric token)\d+$",
+    ],
+)
+def test_regex_metadata_and_numeric_classes_are_not_display_words(pattern: str) -> None:
+    re.compile(pattern)
+    source = f"def _count(label):\n    return re.compile({pattern!r})"
     assert not _label_lines(source, "_mc_common.py")
 
 
