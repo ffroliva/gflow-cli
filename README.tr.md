@@ -142,7 +142,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `reconcile` | none | Sonucu bilinmeyen bir kuyruk işini kesinleştirmek için işin Flow projesini doğrudan okur ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | none veya headless | Kayıtlı oturumları oturum açmadan, başsız yeniler |
 | `credits user` | none veya headless | Kayıtlı oturum kabul edildiğinde doğrudan okunur; aksi halde profilin tarayıcısında (`credits list` de öyle) |
-| `collection list` | none veya headless | Doğrudan okuma kullanılabiliyorsa tarayıcı açmaz; aksi halde başsız bir flow.google.com sayfası kullanır. `move`, `rename` ve `delete` de öyle; `create`, `GFLOW_CLI_WIRE_WRITES=1` ayarlanmadıkça başsız sayfayı kullanır |
+| `collection list` | none veya headless | Doğrudan okuma kullanılabiliyorsa tarayıcı açmaz; aksi halde başsız bir flow.google.com sayfası kullanır. `create`, `move`, `rename` ve `delete` de öyle; yeni klasör oluşturma (`create`, `move --create-if-missing`), `GFLOW_CLI_WIRE_WRITES=1` ayarlanmadıkça başsız sayfayı kullanır |
 | `setup` | none; oturum açarken headed | Tanılama pencere açmaz; Chrome ile oturum açma seçilirse pencere açılır |
 | `video upscale` | none, aksi halde yukarıdaki gibi | 270p GIF, 720p orijinal ve Flow'un zaten tuttuğu bir dışa aktarma kayıtlı oturumla doğrudan okunur; belirteç gerektiren her şey başsız çalışır, başarısız her okuma da öyle ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 

@@ -143,7 +143,7 @@ Note: `--profile NAME` is **per-subcommand**, not global — pass it after the s
 
 ### `gflow collection`
 
-Manage nested Google Flow project folders over the wire (0 credits). `create` uses a headless browser unless `GFLOW_CLI_WIRE_WRITES=1`; the other commands use one only when the direct read is off (the macOS default) or unavailable, for example under a proxy:
+Manage nested Google Flow project folders over the wire (0 credits). Making a new folder (`create`, `move --create-if-missing`) uses a headless browser unless `GFLOW_CLI_WIRE_WRITES=1`; every other step uses one only when the direct read is off (the macOS default) or unavailable, for example under a proxy:
 
 ```bash
 gflow collection list --project <PROJECT_ID> [--items] [--collection PATH_OR_ID] [--json]
