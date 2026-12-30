@@ -536,7 +536,7 @@ The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvi
 
 Subsequent commands launch a Playwright context using that profile and call REST endpoints via Playwright's HTTP client — which auto-attaches the cookies. No tokens to refresh manually, no SSO scraping. Auth is the only browser interaction users see, and it is a one-time event. A few reads and two writes (media trash and restore, `pGCYOe`, on wherever the direct read is; and, opt-in, `project create`) skip the browser when they can (see [Reads without a browser](#reads-without-a-browser)).
 
-See [docs/AUTHENTICATION.md](AUTHENTICATION.md) for the full lifecycle, multi-account workflows, and recovery paths.
+See [docs/AUTHENTICATION.md](AUTHENTICATION.md) for the full lifecycle, multi-account workflows, and recovery paths. Flow Music has its own sign-in and session: see [Flow Music: a separate service](#flow-music-a-separate-service).
 
 ## Reads without a browser
 
@@ -563,6 +563,38 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 **Plain-function module.** `flow_wire` exposes direct-RPC functions consumed by `services/credits.py` (`nzlxg`), `services/doctor.py` and `services/model_catalog.py` (`HTrJv`, #1550 / #1375 — cached per profile for 24 h as parsed family fields under `GFLOW_CLI_HOME` with owner-only permissions; generation paths read at most that local snapshot and never hit the network or launch a browser for catalog reads), `services/media_trash.py` (`pGCYOe`, #1363), `services/project_title_sync.py` (`UpteDb`, #1799; it has no browser fallback: an unavailable read exits with `charged: no`), and `cli_project.py::_direct_create` (`jHPbke`, #1798, only with `GFLOW_CLI_WIRE_WRITES=1`). Keeping `flow_wire` as plain functions avoids a speculative `FlowReader` protocol until a second transport implementation exists.
 
 **Writes.** `jHPbke`, which is not safe to send twice, falls back to the browser only when nothing was created: a stop before the request is sent, or a definite refusal (an HTTP 4xx other than 429, an RPC error whose codes are all 3, 7 or 16). Once the request may have reached Flow it is never retried through the browser: it answers a lost, timed-out or unreadable reply with `RpcResponseUnavailableError` (exit 7, `charged: no`, `next_action: reconcile`), and a throttle (HTTP 429, RPC code 8) is a `RateLimitError` with no fallback. `pGCYOe` is idempotent (it sets an archived flag), so its fallback after a lost reply is safe; an RPC error from it is a `FlowApiError` with no fallback. A new direct write that is not safe to send twice follows the `jHPbke` rule.
+
+## Flow Music: a separate service
+
+`gflow audio generate` with `source = "flow-music"` calls [Google Flow Music](https://www.flowmusic.app) ([#1539](https://github.com/ffroliva/gflow-cli/issues/1539)). Flow Music shares neither the sign-in nor the API of flow.google.com: it has no `batchexecute` call, no reCAPTCHA token was seen on its generation requests, and it bills its own credits. It is therefore an adapter behind the sound-generator port, not a Flow transport.
+
+| Part | Module |
+|---|---|
+| Command and MCP twin | `cli_audio.py`, `mcp/audio_tools.py` (`gflow_generate_audio`) |
+| Plan, limits and provenance types | `services/sound_plan.py` |
+| Run loop, cost cap, `manifest.json`, recovery of paid files | `services/sound_generation.py` |
+| Flow Music adapter (siblings: `elevenlabs.py`, `openverse.py`) | `services/sound_generators/flow_music.py` |
+| Trim or loop, MP3 encoding | `services/sound_generators/_audio_fit.py` |
+| Sign-in, stored session, renewal | `auth/flow_music.py` |
+
+**Session.** `gflow auth login --music` opens the profile's browser once for Google sign-in. The Supabase session (access token, refresh token, expiry) and the site's public client key are saved in the profile directory with owner-only permissions, separately from the Flow cookies. gflow leaves Google's own provider tokens out of that file, but the browser profile in the same directory keeps Flow Music's cookies, which contain them, so the whole profile directory is a secret. Later runs renew the session over HTTP under a lock, by sending the refresh token to `sb.flowmusic.app`, and save the rotated one.
+
+**One song.** All steps are plain HTTP; no browser starts.
+
+1. Read the balance (`GET /__api/billing/credits`).
+2. Submit `audio__create_song` (`POST /__api/producer/tool-call`), which returns a `job_id`. This call bypasses the site's chat agent, which rewrites prompts; the clip record then holds the prompt exactly as sent. What the model itself receives cannot be observed. The lyrics are always `[Instrumental]` plus an end marker.
+3. Follow the job's event stream (`GET /__api/messages/{job_id}/stream`) for the operation id and the `clip_id`.
+4. Poll `GET /__api/audio-create-song-status/{operation_id}`, then `POST /__api/clips` until the clip has an `audio_url`.
+5. Download the audio from Google's public storage bucket, read the balance again for the cost, and trim or loop the audio to the plan's `seconds`.
+
+**Decisions.**
+
+- **The bearer token goes only to www.flowmusic.app**, and the refresh token only to `sb.flowmusic.app`. The audio comes from another host, so a separate client without the `Authorization` header downloads it. Neither client follows redirects.
+- **Clips are public by URL**, and the measured clip records also had `allow_public_use: true`, which gflow does not change. For the public URL, a run is refused before any request without `--allow-public-clips` (MCP `allow_public_clips`).
+- **A submit is never repeated automatically.** Once a job may have been accepted, every failure says that a second run can be charged again. It names the job when the reply carried a `job_id`; a submit whose reply was lost has none to name.
+- **Length is fitted locally.** The service treats the requested length as a hint: a 30-second request returned 126 seconds. Only the fitted MP3 is saved. The complete song stays at the `public_url` in `manifest.json`; how long Flow Music keeps it there has not been measured. `--force` replaces the sound's record, including that URL.
+
+Measurements: [generation wire](superpowers/spikes/2026-12-06-flow-music-generation-wire.md), [direct call and cost](superpowers/spikes/2026-12-06-flow-music-open-questions.md), [sign-in](superpowers/spikes/2026-12-06-flow-music-signin-and-direct-reads.md). Command reference: [USAGE § `gflow audio generate`](USAGE.md#gflow-audio-generate).
 
 ## Flow reads per command, and the read caches
 
