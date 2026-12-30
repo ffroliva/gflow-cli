@@ -32,7 +32,7 @@ def test_both_generation_tools_take_wait(mcp_server: Any) -> None:
 def test_keyed_call_documents_a_pending_reply_even_when_waiting(mcp_server: Any, name: str) -> None:
     params = mcp_server._tool_manager._tools[name].parameters["properties"]
     description = params["idempotency_key"]["description"]
-    for phrase in ("wait=true", "pending", "task_id"):
+    for phrase in ("wait=true", "pending", "task_id", "same key", "polling alone"):
         assert phrase in description, f"{name}: idempotency_key lacks {phrase!r}"
 
 

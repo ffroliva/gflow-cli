@@ -246,16 +246,21 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > There is no
 > `tasks/result`: SEP-2663 removed it, and the server answers it `-32601`.
 > A task id is a bearer capability: any client that can reach the server and knows
-> the id can read or cancel it. **The job lives only as long as the server**: when the
-> client closes a stdio server, or `gflow serve` stops, running jobs are stopped and stored
-> by how far they got: `failed` before the submit, `indeterminate` after it (a credit may
+> the id can read or cancel it. **Server shutdown.** When the client closes a stdio server
+> or `gflow serve` stops, gflow stops its running jobs. It records `failed` before submission
+> or `indeterminate` after submission (a credit may
 > have been spent, so check the Flow project for Flow tasks or the Gemini API key's usage
 > for Gemini images before you retry); `tasks/get` reads both as
 > `cancelled`. A job that fails with an unexpected (untyped) error follows the same rule:
 > after its submit it is stored `indeterminate` with `next_action: reconcile`; `tasks/get` reads that job as
 > `completed` (an `isError` result), with a `statusMessage` saying a credit may have been spent. A gflow
 > error keeps the job `failed` with its own `charged` and `next_action`.
-> A server killed outright leaves its row `processing` — see
+>
+> A `wait=false` repeat with the same `idempotency_key` can pick up a queued job that no
+> server claimed. If the recovery server stops before claiming it, the job can stay
+> `pending` with no runner. `tasks/get` reports `working` and never starts the job.
+> To resume it, repeat the generation call with the same arguments and **the same key**.
+> A server killed after claiming a job can leave its row `processing` — see
 > [Known issues](https://github.com/ffroliva/gflow-cli/blob/main/KNOWN_ISSUES.md). Jobs
 > queued with `wait=false` by v0.90.0 or earlier were never run and are not picked up now:
 > they stay `pending`, and `tasks/cancel` clears them. `tasks/get` sends `ttlMs: null`:

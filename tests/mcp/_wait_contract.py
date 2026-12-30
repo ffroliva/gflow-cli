@@ -15,7 +15,11 @@ REQUIRED_PHRASES: tuple[str, ...] = (
 
 # SEP-2663 removed tasks/result (the server answers it -32601, #1102); #1097 made
 # wait=false jobs run, so the old "never generated" warning would be false.
-FORBIDDEN_PHRASES: tuple[str, ...] = ("tasks/result", "never generated")
+FORBIDDEN_PHRASES: tuple[str, ...] = (
+    "tasks/result",
+    "never generated",
+    "if the client closes the server, it is cancelled",  # An unclaimed recovery stays pending.
+)
 
 GENERATION_TOOLS: tuple[str, ...] = ("gflow_generate_image", "gflow_generate_video")
 
