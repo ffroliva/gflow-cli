@@ -102,9 +102,10 @@ listing records count different things, and the catalogue cannot establish the
 current server total.
 
 To repeat the comparison, use `scripts/dev/spike_project_listing_size.py` on a project
-with known clips. A later frame in the same reply would indicate a frame-selection
-issue. Demonstrating pagination requires finding a missing active item through a
-continuation supplied by Flow. Neither occurred in this sample
+with known clips. Finding an active clip only in a later frame of the same reply
+would indicate a frame-selection issue. Demonstrating pagination requires finding
+a missing active item through a continuation supplied by Flow. Neither occurred
+in this sample
 ([#1929](https://github.com/ffroliva/gflow-cli/issues/1929)).
 
 ## Request shape fingerprints (#1228)

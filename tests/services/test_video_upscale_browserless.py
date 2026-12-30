@@ -360,6 +360,32 @@ def test_a_listed_row_lives_for_one_upscale_call_only(profile_dir: Path) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("workflow", "aspect"), [(_OLD_WF, "portrait"), (_WF, "landscape")])
+async def test_a_gif_read_cannot_promote_a_listed_clip_to_direct_4k(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, workflow: str, aspect: str
+) -> None:
+    """A menu export might be invisible to a later direct 4K check (#1929)."""
+    _catalog(workflow_id=workflow, aspect=aspect)
+    original = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert original is not None
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+
+    for scale in ("4k", "270p", "4k"):
+        with listed_row_scope(profile_dir, _SOURCE):
+            saved = await _run(profile_dir, tmp_path, scale=scale)
+            row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+            assert row and (row["workflow_id"], row["aspect"]) == (_WF, "9:16")
+            if scale == "4k":
+                assert saved is None
+                assert upscale_source(_SOURCE, scale, row) is None
+            else:
+                assert saved and Path(str(saved.target)).read_bytes() == _GIF
+        assert upscale_catalog_row(get_settings(), profile_dir, _SOURCE) == original
+
+    assert sent == ["Zzl0ze", "Zzl0ze", "QZasKb", "Zzl0ze"]
+
+
+@pytest.mark.asyncio
 async def test_an_uncatalogued_clip_at_4k_sends_no_upscale_read(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
