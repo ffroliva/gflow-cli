@@ -1137,9 +1137,12 @@ UUID, for each generation you intend, and send it again whenever you repeat that
 | finished | its recorded generation result plus `idempotent_replay: true`; nothing is submitted |
 | failed, or its outcome is unknown | that recorded error, with its own `charged` and `next_action`, plus `idempotent_replay: true`. It is not retried: to try again, use a new key |
 | still running | `wait=true` waits for it when this server runs it; otherwise `status: "pending"` with the same `task_id` |
-| queued, and its server died before it started | the job runs now, once |
+| queued, and its server died before it started | the job runs now, once. Only repeating the call starts it: until then `tasks/get` answers `working`, however long you poll |
 | had other arguments, another profile, or a local file with other content | `400` *Idempotency Key Reused*, `charged: no` |
 
+- If the server that picked up such a queued job stops before the job starts, the job stays
+  queued instead of being stored `failed`. Nothing was submitted: repeat the call with the same
+  key, or clear the job with `tasks/cancel`.
 - For images with `collection`, replay never repeats the move. The generation record does
   not store the move result. When `collection_move_error` says the outcome is unknown,
   check the collection before moving the image yourself.

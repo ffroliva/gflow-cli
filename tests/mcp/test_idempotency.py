@@ -296,6 +296,27 @@ async def test_a_row_never_claimed_runs_once_on_the_next_call(jobs: _Jobs, wait:
     assert len(jobs.ran) == 1
 
 
+async def test_an_orphan_stopped_before_its_claim_runs_only_on_a_repeat(
+    jobs: _Jobs, tmp_path: Path
+) -> None:
+    """docs/MCP.md, 6.4: polling reads ``working``; only the repeated call starts the job."""
+
+    async def dies(*_: Any) -> None:
+        raise asyncio.CancelledError
+
+    with patch("gflow_cli.mcp.tools._execute_claimed", dies), pytest.raises(asyncio.CancelledError):
+        await _image()
+    await _image(wait=False)
+    await tasks_extension.drain_detached()  # this server stops too
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        row = QueueRepository(store).get_task(task_id_for(KEY))
+    assert row is not None and row.status == "pending"
+    assert tasks_extension._mcp_status(row) == "working"
+    assert jobs.ran == []
+    assert (await _image())["status"] == "completed"
+    assert len(jobs.ran) == 1
+
+
 async def test_an_orphan_that_cannot_run_leaves_its_row_alone(jobs: _Jobs, tmp_path: Path) -> None:
     async def breaks(*_: Any) -> None:
         raise RuntimeError("no lock")
