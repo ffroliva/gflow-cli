@@ -20,7 +20,7 @@ import structlog
 
 from gflow_cli.api._engine import engine_timeout_errors, retryable_engine_errors
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, multi_ref_limit
+from gflow_cli.api.generation_route import MEASURED_DIRECT_ASPECTS, missing_caption, multi_ref_limit
 from gflow_cli.api.image import ASPECT_TO_CLI
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
@@ -734,7 +734,7 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
             return "existing-image references mixed with local files"
         reason = f"a Flow media UUID from outside this --project ({_not_direct(request)})"
         return multi_ref_limit(request) or reason
-    if any(not ref.display_name for ref in request.refs):
+    if missing_caption(request):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
         return f"an uncaptioned image reference ({_not_direct(request)})"
     # Character references are attached by name through the `@` picker and verified as

@@ -257,6 +257,17 @@ def test_only_an_in_project_captioned_reference_is_ported(tmp_path: Any) -> None
     )
     no_caption = ImageRef(name=PARENT, in_project=True)
     assert "uncaptioned" in (_unported_image_form(_req(refs=(no_caption,))) or "")
+    blank_caption = ImageRef(name=PARENT, in_project=True, display_name=" \t ")
+    assert "uncaptioned" in (
+        _unported_image_form(
+            replace(
+                _req(refs=(blank_caption,)),
+                model=Model.BELUGA_THINKING_MED,
+                aspect=Aspect.LANDSCAPE,
+            )
+        )
+        or ""
+    )
     local = tmp_path / "x.png"
     local.write_bytes(b"\x89PNG")
     assert _unported_image_form(_req(refs=(_ref(),), ref_paths=(local,))) is not None

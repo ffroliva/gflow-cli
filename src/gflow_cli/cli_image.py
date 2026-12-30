@@ -886,7 +886,6 @@ def t2i(  # NOSONAR
                 project_id=project_id,
                 project_name=project_name,
                 collection=collection,
-                as_json=as_json,
                 output_format=output_format,
                 tool_specs=tool_specs,
             ),
@@ -1257,7 +1256,6 @@ async def _run_t2i(
     project_id: str | None = None,
     project_name: str | None = None,
     collection: str | None = None,
-    as_json: bool = False,
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
 ) -> None:
@@ -1265,7 +1263,7 @@ async def _run_t2i(
     recorder = OperationRecorder.open(settings)
     project: ProjectInfo | None = None
     undownloaded: list[str] = []
-    is_json = as_json or output_format == OutputFormat.JSON.value
+    is_json = output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
         check_request_models(profile_dir, [req.model])
@@ -1789,7 +1787,6 @@ def i2i(  # NOSONAR
             project_id=project_id,
             project_name=project_name,
             collection=collection,
-            as_json=as_json,
             output_format=output_format,
             tool_specs=tool_specs,
         ),
@@ -1805,6 +1802,8 @@ def _planned_i2i_visibility(
     profile_name: str,
     project_id: str | None,
     transport: str | None,
+    *,
+    count: int,
 ) -> BrowserVisibility:
     """The launch visibility of an i2i request, decided before launch on the request the
     client sends. A new project holds none of the references, so a run without ``--project``
@@ -1814,6 +1813,8 @@ def _planned_i2i_visibility(
     refs = [r for r in params.classified_refs if isinstance(r, ImageRef)]
     uuid_refs = _enrich_uuid_refs(refs, profile_name, project_id=project_id)
     request = i2i_request(params, uuid_refs)
+    if count != request.count:
+        request = replace(request, count=count)
     return image_visibility(settings, request, project_id=project_id, transport=transport)
 
 
@@ -1830,7 +1831,6 @@ async def _run_i2i(
     project_id: str | None = None,
     project_name: str | None = None,
     collection: str | None = None,
-    as_json: bool = False,
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
 ) -> None:
@@ -1843,14 +1843,14 @@ async def _run_i2i(
     req: GenerateImageRequest | None = None
     project: ProjectInfo | None = None
     undownloaded: list[str] = []
-    is_json = as_json or output_format == OutputFormat.JSON.value
+    is_json = output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
         check_request_models(profile_dir, [params.model])
         async with FlowApiClient(
             profile_dir=profile_dir,
             visibility=_planned_i2i_visibility(
-                settings, params, profile_name, project_id, transport
+                settings, params, profile_name, project_id, transport, count=count
             ),
             transport=transport,
             out_dir=out if out is not None else output_root,

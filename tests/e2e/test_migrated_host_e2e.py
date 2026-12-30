@@ -910,8 +910,10 @@ async def test_e2e_t2i_binds_nano3_on_the_migrated_host(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
-    """#1922: `--model nano3` reaches the UI picker at 16:9 and picks Nano Banana 3."""
+    """#1922: `--model nano3` reaches the UI picker under `ui_automation` and picks
+    Nano Banana 3."""
     project = _project_id()
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
     _set_flow_host(monkeypatch, None)
     req = GenerateImageRequest(
         prompt="a teal origami crane on a wooden table",
@@ -961,7 +963,12 @@ async def test_e2e_mcp_t2i_accepts_the_nano3_alias(
         "migrated.image_model_selected",
         "migrated.image_model_already_selected",
     )
-    assert picks and picks[-1]["requested"] == "BELUGA_THINKING_MED", picks
+    if result["route"] == "direct":  # BELUGA_THINKING_MED at 16:9 is measured: no picker runs
+        frames = _selected(install_log_capture, "direct.frame_built")
+        assert frames and frames[-1]["model"] == "BELUGA_THINKING_MED", frames
+        assert not picks, picks
+    else:
+        assert picks and picks[-1]["requested"] == "BELUGA_THINKING_MED", picks
 
 
 @pytest.mark.asyncio

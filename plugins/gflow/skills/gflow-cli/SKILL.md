@@ -115,17 +115,21 @@ gflow run --config <batch.json> [--project ID]            # JSON image batch; a 
                                                           # --project (or "project" in the config) reuses an existing project
 gflow run --config <batch.json> --project ID --resume     # skip rows already on disk + in the catalog (#934)
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
-# created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
-# image UUID catalogued in the same --project (referenced in place, #995), and all 14
-# aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
-# Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
-# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several;
-# 2 to 5 with nano3, captioned, 3:4 and count 1; or one with nano2-lite/nano3 at
-# 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
-# a name, image batch, and characters on t2v/i2v are refused there
-# (exit 36); video r2v takes local --ref files and/or --reference-entity with
-# --reference-entity-name, and a character alone is enough (#723, #1213).
+# created when --project is omitted, #864): i2i accepts local --ref files (launching headed under
+# auto except one nano2 file in an existing project on an otherwise direct request, #1554),
+# or a captioned image UUID catalogued in the same --project
+# (referenced in place, #995; with nano3 at count 1, 1 or 2 distinct captioned same-project UUIDs
+# also route over direct HTTP across the five classic aspects), and all 14 aspects (the five
+# classic aspects are measured for direct HTTP; nine dropdown-only ratios use Flow's UI, #1967).
+# Images take a character by name (@Name, or --reference-entity with --reference-entity-name; #723).
+# Cross-project, uncatalogued, or uncaptioned --ref UUIDs can only go by id over direct HTTP at
+# measured shapes, never with --thinking-level or --resolution (#933/#1906/#1922/#2111/#2142:
+# nano2 1 ref across the five classic aspects at count 1-4 or 2-4 distinct captioned at 9:16
+# count 1; nano3 1 ref at 9:16 or 2-5 distinct captioned at 3:4, count 1; nano2-lite 1 ref at 9:16
+# count 1; uncaptioned in-project 1 ref only: nano2 five classic aspects count 1-4, nano3/nano2-lite
+# 9:16 count 1); other cross-project or uncaptioned UUID shapes, an entity id without a name, image
+# batch, and characters on t2v/i2v are refused there (exit 36); video r2v takes local --ref files
+# and/or --reference-entity with --reference-entity-name, and a character alone is enough (#723, #1213).
 # `gflow video extend` runs there one segment per call (accepts a Flow media UUID with
 # --project or a local video file with auto-created project, optional --duration 3..10,
 # up to 3 --ref images, and --max-credits pre-submit quote enforcement); -n > 1,

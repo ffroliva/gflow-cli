@@ -73,8 +73,13 @@ def _run(world: dict[str, Any], model: str, e2e_env: RedactedEnv, tmp_path: Path
             "--out",
             str(out),
         ],
-        # The steps read INFO events from stderr; the CLI defaults to WARNING (#1041, #1332).
-        env=e2e_env | {"GFLOW_CLI_LOG_LEVEL": "INFO", "GFLOW_CLI_LOG_FORMAT": "json"},
+        # A direct request can succeed without ever opening the menu under test.
+        env=e2e_env
+        | {
+            "GFLOW_CLI_TRANSPORT": "ui_automation",
+            "GFLOW_CLI_LOG_LEVEL": "INFO",
+            "GFLOW_CLI_LOG_FORMAT": "json",
+        },
         capture_output=True,
         text=True,
         encoding="utf-8",

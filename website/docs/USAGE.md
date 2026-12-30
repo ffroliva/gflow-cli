@@ -157,6 +157,10 @@ gflow collection rename "Old/Path" "NewName" --project <PROJECT_ID> [--json]
 gflow collection delete "Old/Path" --project <PROJECT_ID> --yes [--json]
 ```
 
+Without `--profile`, these commands use the configured default or the only saved profile. If no
+profile exists, run `gflow auth login`; if multiple profiles have no default, run
+`gflow auth use <name>` or pass `--profile NAME`.
+
 Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image i2i`, or `gflow image generate` to auto-move generated images into a collection (creating missing path segments).
 If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
 was not moved (`missing_ids` or `collection_move_error` in `--json`).
@@ -1117,7 +1121,7 @@ Options:
 |---|---|---|
 | `nano2` (also `nano21`, `nano2.1`, `nano-2.1`) | Nano Banana 2 (`NARWHAL`) | Default. Fast, balanced quality. On `flow.google.com` Flow now offers Nano Banana 2.1 (wire `BELUGA`) in its place, and `nano2` selects it (#958). The `2.1` spellings select the same tier (#1038); a labs request for that tier carries `NARWHAL` (last seen there as Nano Banana 2). |
 | `nano2-lite` | Nano Banana 2 Lite (`HARBOR_SEAL`) | Lightweight Nano Banana 2 variant. Its i2i reference cap is a provisional 3 and its daily quota is unmeasured (#787). |
-| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution, and its output size is not measured). |
+| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution parameter, and explicit `--resolution` always routes to Flow's UI; measured and contributor-reported direct output sizes are listed in [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)). |
 
 **Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
 radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
@@ -1129,13 +1133,18 @@ is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana
 `nano2-lite` panes did not. Any other model is refused before a browser
 opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
-the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
-field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
-carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
-size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
-the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
-which limit or entitlement produced it). `--resolution` is single-prompt
-only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+the groups it showed. An explicit resolution uses Flow's UI. The UI sends the choice in
+`Z9cAtf` entry slot 17 (`2` for 2K and `1` for 1K). Acceptance over direct HTTP is unmeasured.
+
+On 29 December 2026, a square Nano Banana 3 image made with `gflow image t2i`,
+`--aspect 1:1` and `--resolution 1k` was a 1024×1024 JPEG. On the same account,
+the MCP tool `gflow_generate_image` with
+`model="nano3"`, `aspect="1:1"` and `resolution="2k"` delivered a 2048×2048 JPEG.
+Each request produced one native image without an upscale. The Veo credit balance
+stayed unchanged. Image quotas still apply, and other aspect ratios have different dimensions.
+
+`--resolution` accepts a single prompt. The legacy `labs.google` arm and the agent-only
+composer refuse it (gflow does not drive a
 resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
 refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
 `--project` (which only direct HTTP can send) exits 36 with it.
@@ -1647,20 +1656,22 @@ Options:
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](https://github.com/ffroliva/gflow-cli/blob/develop/docs/REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project`
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is refused
-> on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
-> as the only reference: with `nano2` at one of the five classic measured aspects, or with
-> `nano2-lite` or `nano3` at 9:16, count 1 and no `--resolution`
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995); with `nano3` at count 1, 1 or 2
+> distinct captioned in-project UUIDs also route over direct HTTP across the five classic measured
+> aspects); one with no stored caption is refused
+> on the UI path with exit 36. An uncaptioned in-project UUID can be sent over direct HTTP with
+> the stand-in caption `image`, as the only reference: with `nano2` at one of the five classic
+> measured aspects (count 1–4), or with `nano2-lite` or `nano3` at `9:16`, count 1
 > ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), and only
-> when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
+> when the request can go direct (no `--thinking-level`, no explicit `--resolution`, no `--ui-mode agentic`; see
 > [DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)). A dropdown ratio cannot go direct, so it is refused too (exit 36). Image UUIDs from another project, or ones
-> gflow never catalogued, are sent by media id over direct HTTP
-> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
-> `nano2` model at one of the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
-> to 4 captioned references at `9:16` and count 1; 2 to 5 captioned references with `nano3` at `3:4`
-> and count 1; one with `nano2-lite` or `nano3`
-> only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
-> `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
+> gflow never catalogued, are sent by media id over direct HTTP only
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): with `nano2`, 1 reference at one of
+> the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`; count 1–4) or 2 to 4
+> distinct captioned references at `9:16` and count 1; with `nano3`, 1 reference at `9:16` or 2 to 5
+> distinct captioned references at `3:4` (count 1); with `nano2-lite`, 1 reference at `9:16` and
+> count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922), [#2142](https://github.com/ffroliva/gflow-cli/pull/2142)), and never with
+> `--thinking-level` or `--resolution` (`nano3` only, [#1985](https://github.com/ffroliva/gflow-cli/issues/1985)), which send the request to Flow's page, where such a reference is refused; an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
 > instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
 > `labs.google` switches it off — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host).
@@ -4063,11 +4074,12 @@ that row's position in `prompts` (0-based).
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
   picker. Its child references it over direct HTTP with the stand-in caption
   `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)): with `nano2` at one of the
-  five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), and with `nano2-lite`
-  or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
-  Any other shape, including a dropdown ratio such as `4:5`, is refused (exit 36). Direct is its only route, so when direct
-  HTTP cannot start (for example a configured proxy) the row stops with
-  exit 11 naming the cause.
+  five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`; count 1–4), or with
+  `nano2-lite` or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
+  With an uncaptioned parent, a `nano3` child at another aspect or a request for a
+  dropdown ratio such as `4:5` fails before submission (exit 36). An uncaptioned
+  reference needs direct HTTP. If that route cannot start, for example because
+  of a proxy, the row stops with exit 11 and names the cause.
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 

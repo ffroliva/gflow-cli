@@ -63,6 +63,20 @@ async def _rate_limited() -> dict[str, Any] | None:
     return common._rate_limited_envelope()
 
 
+def _resolve_image_output(
+    out_file: str | None, collection: str | None, *, flow: bool
+) -> str | None | dict[str, Any]:
+    output = common._resolve_out_file(out_file)
+    if isinstance(output, dict):
+        return output
+    if not flow and collection is not None and collection.strip():
+        return _bad_param(
+            "Collection Unsupported For Gemini",
+            "collection is only supported when provider='flow'.",
+        )
+    return output
+
+
 def _image_reference_payload(
     reference_images: list[str] | None,
 ) -> tuple[str, dict[str, Any] | None, dict[str, Any] | None]:
@@ -233,21 +247,19 @@ async def _maybe_move_to_collection(
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
         "reference files. The picker uses @Name or reference_entity_names to find characters. "
-        "Same-project catalogued UUIDs attach in place (#995); an uncaptioned one goes alone, "
-        "over direct HTTP (nano2 at a classic aspect, count 1-4; or nano2-lite/nano3 at "
-        "9:16, count 1, and no thinking_level or resolution); UI refuses them. "
-        "Other UUIDs can only go by id over HTTP: "
-        "one with nano2 at one of the five classic aspects, or 2-4 with nano2 (captioned, "
-        "in-project ones with no local file kept, 9:16, count 1), or 2-5 with nano3 (the same at "
-        "3:4), or one with nano2-lite/nano3 at 9:16, count 1, never with a "
-        "thinking_level or resolution (1k/2k, nano3 only, UI route; #933, #1906, #1922, #1985; "
-        "an unknown id is exit 32). Any other UUID, an entity "
-        "id with no name (not in reference_entity_names nor an @Name in the prompt) "
-        "are not ported to it yet and fail before submit; retrying will not clear it. On an "
-        "agent-only composer (#799) only text-to-image runs, so reference_images and character "
-        "references fail there too. Measured shapes are sent over direct HTTP with a headless "
-        "browser that only mints the reCAPTCHA token; other shapes open a visible browser "
-        "(browser_visibility overrides). The result names route, visibility and retried. "
+        "Same-project catalogued UUIDs attach in place (#995). At count 1, nano3 sends "
+        "text alone or one or two distinct captioned images from this project over direct "
+        "HTTP at all five classic aspects. Foreign or uncatalogued UUIDs require direct HTTP "
+        "(#933). With nano3 use one image at 9:16 or 2 to 5 distinct captioned images at "
+        "3:4, count 1. With nano2-lite use one at 9:16, count 1. With nano2 use one at a "
+        "classic aspect, count 1-4, or 2-4 distinct captioned images at 9:16, count 1. "
+        "Uncaptioned references go alone over direct HTTP (#1906, #1922). "
+        "Omit thinking_level and resolution for direct requests. Resolution (1k/2k, "
+        "nano3 only) requires the UI (#1985). An unknown id is exit 32. Unsupported "
+        "UUID combinations and character IDs without names fail before submit. An "
+        "agent-only composer (#799) supports text-to-image only. Direct HTTP uses a "
+        "browser to mint the reCAPTCHA token. Local nano3 files launch headed under auto "
+        "and may go direct after upload. The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
         "to warnings, a saved image off the requested aspect, identical to a reference or under "
         "8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds "
@@ -374,16 +386,12 @@ async def gflow_generate_image(
     """
     if (proj_err := common._validate_project(project)) is not None:
         return proj_err
-    if isinstance(resolved := common._resolve_out_file(out_file), dict):
-        return resolved
-    output = resolved
+    flow = provider.lower() == "flow"
+    output = _resolve_image_output(out_file, collection, flow=flow)
+    if isinstance(output, dict):
+        return output
 
-    if provider.lower() != "flow":  # the adapter refuses any provider but gemini
-        if collection is not None and collection.strip():
-            return _bad_param(
-                "Collection Unsupported For Gemini",
-                "collection is only supported when provider='flow'.",
-            )
+    if not flow:  # the adapter refuses any provider but gemini
         return await generate_gemini_image(
             provider=provider,
             prompt=prompt,

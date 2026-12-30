@@ -12,6 +12,7 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli import profile_store
 from gflow_cli.api import flow_wire
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import GeneratedImage
@@ -153,6 +154,16 @@ def test_parse_collections_reconstructs_nested_paths_and_drops_archived() -> Non
     assert items[0].as_dict(collection_path="World/Locs/Area/Assets")["collection_path"] == (
         "World/Locs/Area/Assets"
     )
+
+
+@pytest.mark.unit
+def test_sparse_collection_items_keep_the_response_specific_project_default() -> None:
+    row = [ITEM_WF_1, " ", None, [0, None, True, None, 7]]
+    _, items = wire.parse_collections_from_zzl0ze([[], [row]], PROJECT_ID)
+    assert items == [wire.CollectionItem(ITEM_WF_1, "", None, "0", True, PROJECT_ID)]
+    assert wire.parse_move_to_collection_response([[row]]) == [
+        {"item_id": ITEM_WF_1, "collection_id": None, "primary_media_id": "", "project_id": ""}
+    ]
 
 
 @pytest.mark.unit
@@ -1225,6 +1236,93 @@ def test_cli_collection_subcommands_all_formats_and_confirmations(
     )
     assert r_multi.exit_code != 0
     assert "--collection is single-prompt only" in r_multi.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["collection", "list", "--project", PROJECT_ID],
+        ["collection", "create", "World/Props", "--project", PROJECT_ID],
+        ["collection", "move", ITEM_WF_1, "--project", PROJECT_ID],
+        ["collection", "rename", "World/Old", "New", "--project", PROJECT_ID],
+        ["collection", "delete", "World/Old", "--project", PROJECT_ID, "--yes"],
+    ],
+    ids=["list", "create", "move", "rename", "delete"],
+)
+@pytest.mark.parametrize(
+    "profile_error",
+    [
+        profile_store.NoProfilesError("No profiles found. Run `gflow auth login` to create one."),
+        profile_store.NoDefaultProfileError(["alpha", "beta"]),
+    ],
+    ids=["no-profile", "ambiguous-profile"],
+)
+def test_collection_profile_resolution_errors_are_preflight_json(
+    args: list[str], profile_error: Exception
+) -> None:
+    from unittest.mock import patch
+
+    with patch.object(profile_store, "resolve_profile", side_effect=profile_error):
+        result = CliRunner().invoke(cli_main, [*args, "--json"])
+
+    assert result.exit_code == 2
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    assert payload["error"]["exit_code"] == 2
+    assert payload["error"]["charged"] == "no"
+    assert payload["error"]["class"] == type(profile_error).__name__
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        (
+            ["-o", "id"],
+            profile_store.NoProfilesError("Run `gflow auth login` to create a profile."),
+        ),
+        (["--output", "ID"], profile_store.NoDefaultProfileError(["alpha[chain]", "beta"])),
+    ],
+)
+def test_collection_id_mode_keeps_profile_errors_off_stdout(
+    options: list[str], error: Exception
+) -> None:
+    from unittest.mock import patch
+
+    with patch.object(profile_store, "resolve_profile", side_effect=error):
+        result = CliRunner().invoke(
+            cli_main, ["collection", "list", "--project", PROJECT_ID, *options]
+        )
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr == f"{error}\n"
+
+
+@pytest.mark.unit
+def test_collection_profile_resolution_error_human_output_is_actionable() -> None:
+    from unittest.mock import patch
+
+    error = profile_store.NoDefaultProfileError(["alpha", "beta"])
+    with patch.object(profile_store, "resolve_profile", side_effect=error):
+        result = CliRunner().invoke(cli_main, ["collection", "list", "--project", PROJECT_ID])
+
+    assert result.exit_code == 2
+    assert "Run `gflow auth use <name>`" in result.output
+    assert "pass --profile" in result.output
+
+
+@pytest.mark.unit
+def test_collection_delete_confirmation_precedes_profile_lookup() -> None:
+    from unittest.mock import patch
+
+    with patch.object(profile_store, "resolve_profile", side_effect=AssertionError):
+        result = CliRunner().invoke(
+            cli_main, ["collection", "delete", "World/Old", "--project", PROJECT_ID, "--json"]
+        )
+
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["type"].endswith("/confirmation-required")
 
 
 @pytest.mark.unit

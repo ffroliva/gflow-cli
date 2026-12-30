@@ -307,11 +307,11 @@ async def test_tasks_cancel_then_get_on_the_wire_per_state(served: DataStore, mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
-@pytest.mark.parametrize("method", ["tasks/get", "tasks/cancel"])
+@pytest.mark.parametrize("method", ["tasks/get", "tasks/update", "tasks/cancel"])
 async def test_non_declaring_client_gets_minus_32021_without_mutating(
     served: DataStore, mode: str, method: str
 ) -> None:
-    """SEP-2663 L799: non-declaring clients MUST receive -32021 for tasks/get and tasks/cancel."""
+    """SEP-2663 requires the missing-capability error before any queue operation."""
     _enqueue(served, "t")
 
     with pytest.raises(BaseExceptionGroup) as caught:
@@ -326,6 +326,47 @@ async def test_non_declaring_client_gets_minus_32021_without_mutating(
     assert data["requiredCapabilities"]["extensions"]["io.modelcontextprotocol/tasks"] == {}
     task = QueueRepository(served).get_task("t")
     assert task is not None and task.status == "pending"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "declaration"),
+    [
+        ("legacy", "none"),
+        ("legacy", "session"),
+        ("legacy", "request"),
+        ("2026-07-28", "none"),
+        ("2026-07-28", "session"),
+    ],
+)
+async def test_update_checks_capability_without_opening_the_store(
+    mode: str, declaration: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp.server import server, tasks_extension
+
+    monkeypatch.setattr(tasks_extension, "_get_store", lambda: pytest.fail("unexpected queue read"))
+    extensions = (
+        [_TasksClientExtension(with_claim=mode != "legacy")] if declaration == "session" else None
+    )
+    required = {"extensions": {"io.modelcontextprotocol/tasks": {}}}
+    async with Client(server, mode=mode, extensions=extensions) as client:
+        session = client._session  # pyright: ignore[reportPrivateUsage]
+        assert session is not None
+        for params in ({}, {"taskId": "t", "inputResponses": {"k": {"value": "private"}}}):
+            if declaration == "request":
+                params["_meta"] = {CLIENT_CAPABILITIES_META_KEY: required}
+            with pytest.raises(MCPError) as caught:
+                await session.send_request(
+                    _Raw(method="tasks/update", params=params), TypeAdapter(dict[str, Any])
+                )
+            error = caught.value
+            if declaration == "none":
+                assert error.code == MISSING_REQUIRED_CLIENT_CAPABILITY
+                assert error.data["requiredCapabilities"] == required
+            else:
+                assert error.code == METHOD_NOT_FOUND
+                assert error.data == "tasks/update"
+            assert "private" not in str(error) + str(error.data)
 
 
 @pytest.mark.asyncio

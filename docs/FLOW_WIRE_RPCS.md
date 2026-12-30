@@ -121,6 +121,13 @@ on build `20261110.00_p0`; the key was `Xa` on `20261108.05_p0`). The key and th
 names are minified and change between builds, so nothing should hard-code them. This
 table and the list below cover the ones gflow has a reason to know.
 
+To compare the canary's saved inventories offline, run
+`uv run python scripts/dev/spike_rpc_archive.py <inventory-directory>` (#1223).
+The report orders builds by their first observation and counts added and removed IDs
+between consecutive builds. It rejects broken links, changed module sets and inconsistent
+counts. The canary saves each build once, so the last timestamp marks the newest build's
+first appearance. The stored IDs alone cannot establish a rename or descriptor stability.
+
 ### Backend method of each id (build `20260929.10_p1`)
 
 Until at least build `20260929.10_p1`, each descriptor named its backend method, as in

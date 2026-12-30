@@ -17,6 +17,7 @@ from gflow_cli.api.generation_route import (
     choose_upscale_route,
     choose_video_route,
     direct_can_serve,
+    missing_caption,
     video_target,
 )
 from gflow_cli.api.image import ImageRef
@@ -58,8 +59,8 @@ def direct_only(request: GenerateImageRequest) -> bool:
     """True when only the direct route can send ``request``: a measured shape with an image
     reference outside the project, which the composer's project-scoped picker cannot select
     (#933), or one with no caption, which the composer refuses (#1906)."""
-    return image_shape_direct(request) and any(
-        not r.in_project or not r.display_name for r in request.refs
+    return image_shape_direct(request) and (
+        missing_caption(request) or any(not r.in_project for r in request.refs)
     )
 
 

@@ -33,11 +33,12 @@ IdempotencyKeyParam = Annotated[
     str | None,
     Field(
         description=(
-            "Your own unique text for this one intended generation (a UUID, for example). "
-            "Repeat the call with the same key and the same arguments after a lost reply: it "
-            "returns the recorded outcome, a failure included, with idempotent_replay true, and "
-            "submits nothing new. The same key with other arguments is a 400. Use a new key for "
-            "a new take, or to try again after a failure."
+            "Choose a unique key for each intended generation. After a lost reply, repeat the "
+            "call with the same key and arguments to recover the recorded outcome, including "
+            "a failure, with idempotent_replay true and no second submission. If another process "
+            "is running the job, even wait=true can return pending with the same task_id. "
+            "A different request with that key returns 400. Check charged and next_action "
+            "before using a new key after a failure."
         )
     ),
 ]

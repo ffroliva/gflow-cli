@@ -60,6 +60,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`nano3` can use direct HTTP at all five classic aspect ratios.** On `flow.google.com`,
+  the CLI and MCP can request one image at `9:16`, `16:9`, `1:1`, `4:3` or `3:4` using
+  text alone or one or two distinct, captioned references from the same project.
+  The previous shapes still work, including one foreign or uncaptioned reference at
+  `9:16` and two to five distinct captioned references at `3:4`. Local `nano3` files
+  still launch a headed browser under `auto`. A qualifying request can go direct after upload.
+  Contributor measurements cover the twelve new combinations. Each used zero Veo credits
+  and counted toward the daily image quota. Explicit resolution, thinking level, characters
+  and dropdown-only aspects still require the composer.
+- **`image i2i` uses the requested count when choosing how to launch the browser.**
+  With `--count` above 1 and a project image reference, `nano3` and `nano2-lite`
+  start headed under `auto`, avoiding an extra browser launch.
+- **`gflow auth renew -o id` sends preflight refusal text to stderr**, leaving stdout empty for scripts.
+- **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
+  `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists
+  or multiple profiles have no default. With `-o id`, profile setup errors go to stderr so
+  scripts receive no ID on failure. See the [collection setup steps](docs/USAGE.md#gflow-collection).
 - **Ambiguous character mentions now stop with exit 11.** If two character names
   such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
   ambiguity instead of silently choosing one. A character still takes
@@ -76,6 +93,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Ambiguous duration or output count controls now stop the run with exit 23 (#2333).** If several
   controls on `flow.google.com` match the requested value, gflow stops before submission.
+- **`gflow auth renew --json` (and `-o json`) emits typed preflight JSON errors when no profile can be resolved (#601).**
+  Without `--profile` or `--all`, running with no saved profiles or with several profiles and no
+  default now emits the standard `no-profile` or `no-default-profile` JSON error envelope and exits
+  `2` instead of printing plain text. Plain-text output, `--all`, explicit `--profile` result rows,
+  and mutual-exclusion errors are unchanged.
+- **MCP `tasks/update` reports a missing Tasks capability (#1105).** Initialized clients
+  that omit the extension now receive `-32021`, as they do for `tasks/get` and `tasks/cancel`.
+  gflow does not request task input, so clients that declare Tasks still receive `-32601`.
 
 ### Security
 

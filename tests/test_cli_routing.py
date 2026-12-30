@@ -534,6 +534,54 @@ def test_t2i_harbor_seal_count4_plans_headed(tmp_path: Path) -> None:
         assert factory.call_args.kwargs["visibility"] is BrowserVisibility.HEADED
 
 
+@pytest.mark.parametrize(
+    ("model", "aspect", "count", "expected"),
+    [
+        ("nano3", "16:9", 1, BrowserVisibility.HEADLESS),
+        ("nano3", "16:9", 2, BrowserVisibility.HEADED),
+        ("nano3", "9:16", 4, BrowserVisibility.HEADED),
+        ("nano2-lite", "9:16", 2, BrowserVisibility.HEADED),
+        ("nano2", "16:9", 2, BrowserVisibility.HEADLESS),
+    ],
+)
+def test_i2i_plans_the_actual_count_before_opening_the_browser(
+    tmp_path: Path, model: str, aspect: str, count: int, expected: BrowserVisibility
+) -> None:
+    from gflow_cli.api.image import ImageRef
+    from gflow_cli.cli import main
+
+    project = "00000000-0000-4000-8000-000000000001"
+    ref = ImageRef("00000000-0000-4000-8000-000000000002", display_name="kite", in_project=True)
+    factory = _recording_client()
+    with (
+        patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+        patch("gflow_cli.cli_image._enrich_uuid_refs", return_value=[ref]),
+        patch("gflow_cli.cli_image.FlowApiClient", factory),
+        patch("gflow_cli.cli_image.OperationRecorder"),
+    ):
+        CliRunner().invoke(
+            main,
+            [
+                "image",
+                "i2i",
+                "a kite",
+                "--ref",
+                ref.name,
+                "--project",
+                project,
+                "--model",
+                model,
+                "--aspect",
+                aspect,
+                "--count",
+                str(count),
+            ],
+        )
+    factory.assert_called_once()
+    assert factory.call_args.kwargs["visibility"] is expected
+
+
 def test_batch_row_count4_harbor_seal_plans_ui() -> None:
     """The planned row is the request the batch sends, count included."""
     from gflow_cli.image_batch import BatchPromptItem, planned_row_route
